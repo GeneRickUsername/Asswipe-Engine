@@ -1,6 +1,6 @@
 using System.Numerics;
 using Arch.Core;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Network;

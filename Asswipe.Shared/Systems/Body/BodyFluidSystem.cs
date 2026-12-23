@@ -1,6 +1,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.EntityEffects;
 using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.EntityEffects.Effects;
 using Asswipe.Shared.Prototypes.Body;

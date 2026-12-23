@@ -10,6 +10,7 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.Physics;

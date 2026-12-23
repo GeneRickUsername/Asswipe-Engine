@@ -3,12 +3,13 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.Maps;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Pipes;
+using Asswipe.Shared.Systems.Pipes;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Pipes;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Pipes;
 
 namespace Asswipe.Client.Systems.Pipes;
 

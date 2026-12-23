@@ -6,6 +6,7 @@ using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Vector3 = System.Numerics.Vector3;
 

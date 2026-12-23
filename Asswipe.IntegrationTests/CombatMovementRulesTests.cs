@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Xunit;
 

@@ -7,6 +7,7 @@ using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Maps;
 using Silk.NET.Input;
 using Asswipe.Shared.Components.Player;

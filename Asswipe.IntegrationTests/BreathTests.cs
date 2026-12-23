@@ -1,5 +1,5 @@
-using Asswipe.Shared.Atmosphere;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Atmosphere;
+using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Body;

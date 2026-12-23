@@ -1,6 +1,7 @@
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Pipes;
+using Asswipe.Shared.Systems.Pipes;
 using Asswipe.Shared.Network;
-using Asswipe.Shared.Pipes;
 using Asswipe.Shared.Prototypes.Pipes;
 using Asswipe.Shared.YAML;
 

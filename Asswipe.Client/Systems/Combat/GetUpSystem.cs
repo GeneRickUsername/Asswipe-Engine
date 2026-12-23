@@ -8,6 +8,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Physics;
 using Asswipe.Systems.Physics;

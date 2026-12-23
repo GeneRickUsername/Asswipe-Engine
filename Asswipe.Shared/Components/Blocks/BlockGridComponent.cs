@@ -1,4 +1,5 @@
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Systems.Blocks;
 
 namespace Asswipe.Shared.Components.Blocks;
 

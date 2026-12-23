@@ -168,9 +168,9 @@ public static class CombatRules
         Vector3 to = (them - me).ToFloat();
         to -= up * Vector3.Dot(to, up);
         if (to.LengthSquared() < 1e-4f) return;
-        move.Yaw = Asswipe.Shared.Movement.CombatMovementSystem.YawOf(up, to);
+        move.Yaw = Asswipe.Shared.Systems.Movement.CombatMovementSystem.YawOf(up, to);
         ref var t = ref e.Get<TransformComponent>();
-        t.Rotation = Asswipe.Shared.Movement.CombatMovementSystem.Orientation(up, move.Yaw);
+        t.Rotation = Asswipe.Shared.Systems.Movement.CombatMovementSystem.Orientation(up, move.Yaw);
     }
 
     public static void Weights(in CombatActionComponent a, out float strike) => AttackAnimationSystem.Weights(a, out _, out strike, out _);

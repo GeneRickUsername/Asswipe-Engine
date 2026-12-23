@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Systems.Weapons;
 using Asswipe.Shared.Weapons;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;

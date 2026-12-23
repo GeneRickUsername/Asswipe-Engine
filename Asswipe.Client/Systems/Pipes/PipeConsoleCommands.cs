@@ -2,10 +2,12 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.UI.DevTools;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Pipes;
+using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Pipes;
 using Asswipe.Shared.Components.Pipes;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Pipes;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Pipes;
 

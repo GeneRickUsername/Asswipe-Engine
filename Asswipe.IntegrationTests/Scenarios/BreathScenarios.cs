@@ -5,14 +5,14 @@ using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Pipes;
 using Asswipe.Client.Systems.UI.Screens;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Systems.Pipes;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Pipes;
-using Asswipe.Shared.Pipes;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
 

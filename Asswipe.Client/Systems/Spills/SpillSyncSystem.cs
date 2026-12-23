@@ -1,12 +1,12 @@
 using System.Numerics;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Networking;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Systems.Spills;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Spills;
 using LiteNetLib;
 
 namespace Asswipe.Client.Systems.Spills;

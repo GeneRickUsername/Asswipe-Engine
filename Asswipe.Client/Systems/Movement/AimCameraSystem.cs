@@ -10,6 +10,7 @@ using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Components;
 
@@ -214,7 +215,7 @@ public sealed class AimCameraSystem : EntitySystem
         CursorTarget = hit;
         HasCursorTarget = true;
         if (len < 0.25f) return;
-        aim.Yaw = Asswipe.Shared.Movement.CombatMovementSystem.YawOf(up, to);
+        aim.Yaw = Asswipe.Shared.Systems.Movement.CombatMovementSystem.YawOf(up, to);
         aim.Pitch = MathF.Asin(Math.Clamp(Vector3.Dot(to / len, up), -1f, 1f));
         aim.Initialized = true;
     }

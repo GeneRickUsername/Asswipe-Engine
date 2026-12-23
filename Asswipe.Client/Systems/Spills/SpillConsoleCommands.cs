@@ -6,7 +6,8 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Body;
-using Asswipe.Shared.Spills;
+using Asswipe.Shared.Data.Spills;
+using Asswipe.Shared.Systems.Spills;
 
 namespace Asswipe.Client.Systems.Spills;
 

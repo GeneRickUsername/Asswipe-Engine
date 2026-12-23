@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Accounts;

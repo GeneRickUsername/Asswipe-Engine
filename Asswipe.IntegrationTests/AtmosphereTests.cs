@@ -1,5 +1,5 @@
 using System.Numerics;
-using Asswipe.Shared.Atmosphere;
+using Asswipe.Shared.Data.Atmosphere;
 using Asswipe.Shared.Components.Planet;
 using Silk.NET.Maths;
 using Xunit;

@@ -16,6 +16,7 @@ using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Asswipe.Systems.Physics;
 using Silk.NET.Maths;

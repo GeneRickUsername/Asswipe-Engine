@@ -1,7 +1,7 @@
 using Asswipe.Shared.Components.Pipes;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Pipes;
+using Asswipe.Shared.Events.Pipes;
 using LiteNetLib;
 
 namespace Asswipe.Server.Systems;

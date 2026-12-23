@@ -2,7 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
-using Asswipe.Shared.Atmosphere;
+using Asswipe.Shared.Data.Atmosphere;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;

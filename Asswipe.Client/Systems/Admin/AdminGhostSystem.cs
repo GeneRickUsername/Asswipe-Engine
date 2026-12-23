@@ -23,6 +23,7 @@ using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Maps;
 using Silk.NET.Input;
 using Silk.NET.Maths;

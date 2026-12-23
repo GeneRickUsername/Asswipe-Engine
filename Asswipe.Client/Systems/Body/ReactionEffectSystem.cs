@@ -2,7 +2,10 @@ using System.Numerics;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Networking;
 using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Reactions;
+using Asswipe.Shared.Events.Reactions;
+using Asswipe.Shared.Systems.EntityEffects;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Body;
@@ -11,7 +14,6 @@ using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Reactions;
-using Asswipe.Shared.Reactions;
 
 namespace Asswipe.Client.Systems.Body;
 

@@ -1,5 +1,5 @@
 using Asswipe.Shared.Network;
-using Asswipe.Shared.Spills;
+using Asswipe.Shared.Data.Spills;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Spills;

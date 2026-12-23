@@ -1,4 +1,4 @@
-using Asswipe.Shared.Atmosphere;
+using Asswipe.Shared.Data.Atmosphere;
 using LiteNetLib.Utils;
 
 namespace Asswipe.Shared.Network.Messages;

@@ -1,0 +1,230 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Engine;
+using Silk.NET.Maths;
+using Asswipe.Shared.Maps;
+
+namespace Asswipe.Shared.Systems.Maps;
+
+/// <summary>
+/// Loads <see cref="MapDocument"/>s into the world and unloads them again (client single player, the Map Editor, the
+/// dedicated server). Every spawned entity carries a <see cref="MapEntityComponent"/> with its uid, so the map can be
+/// dropped as a whole and editors can map entities back to the file.
+///
+/// <para>Whoever runs the map (single player, the server) has <see cref="MapInitEvent"/> raised on every entity once all
+/// of them exist; that is when spawn points fill. Player spawns are only marked; whoever owns players picks one with
+/// <see cref="FindSpawn"/>.</para>
+/// </summary>
+public sealed class MapSystem : EntitySystem
+{
+    public const string DefaultPlayerPrototype = "PlayerCharacter";
+
+    public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+    public override int Order => -150;
+
+    private static readonly QueryDescription MapEntities = new QueryDescription().WithAll<MapEntityComponent>();
+    private static readonly QueryDescription SpawnPoints = new QueryDescription().WithAll<SpawnPointComponent, TransformComponent>();
+    private static readonly QueryDescription Characters = new QueryDescription().WithAll<MapEntityComponent, CombatMovementComponent, TransformComponent>();
+
+    private readonly List<Entity> _scratch = new();
+    private int _nextPlayerSpawn;
+    private float _killHeight;
+
+    public string CurrentMapId { get; private set; } = string.Empty;
+    public string CurrentPath { get; private set; } = string.Empty;
+    public MapDocument? Current { get; private set; }
+    public bool IsLoaded => Current != null;
+
+    /// <summary>Called for every entity the map spawns (the server registers NetIds through it).</summary>
+    public Action<Entity>? EntitySpawned;
+
+    // =========================================================================================================
+    // Load / unload
+    // =========================================================================================================
+
+    /// <summary>Loads a map by id (file name in Assets/Maps) or path, replacing the current one.</summary>
+    public bool Load(string idOrPath, bool mapInit, out string error)
+    {
+        error = string.Empty;
+        string? path = MapFiles.Resolve(idOrPath);
+        if (path == null) { error = $"No map '{idOrPath}' in {MapFiles.EnsureDirectory()}."; return false; }
+        if (!MapSerializer.TryLoad(path, out var doc, out error)) return false;
+        Load(doc, Path.GetFileNameWithoutExtension(path), mapInit);
+        CurrentPath = path;
+        return true;
+    }
+
+    public void Load(MapDocument doc, string mapId, bool mapInit)
+    {
+        Unload();
+        Current = doc;
+        CurrentMapId = mapId;
+        CurrentPath = string.Empty;
+        _nextPlayerSpawn = 0;
+        var spawned = Instantiate(doc, mapId, mapInit);
+        var ev = new MapLoadedEvent(mapId, doc);
+        EventBus.Send(ref ev);
+        LogInfo($"Loaded map '{mapId}' ({spawned.Count} of {doc.Entities.Count} entities).");
+    }
+
+    /// <summary>Despawns every entity of the current map (characters spawned on it included).</summary>
+    public void Unload()
+    {
+        _scratch.Clear();
+        Core.World.Query(in MapEntities, (Entity e) => _scratch.Add(e));
+        foreach (var e in _scratch)
+            if (Core.World.IsAlive(e)) DespawnEntity(e);
+        var ev = new MapUnloadedEvent(CurrentMapId);
+        Current = null;
+        CurrentMapId = string.Empty;
+        CurrentPath = string.Empty;
+        EventBus.Send(ref ev);
+    }
+
+    /// <summary>
+    /// Spawns every entity of <paramref name="doc"/> in uid order and returns them; with <paramref name="mapInit"/>,
+    /// <see cref="MapInitEvent"/> is then raised on each.
+    /// </summary>
+    public List<Entity> Instantiate(MapDocument doc, string mapId, bool mapInit)
+    {
+        var spawned = new List<Entity>();
+        _killHeight = new MapInfoComponent().KillHeight;
+
+        foreach (var entry in doc.Entities.OrderBy(e => e.Uid))
+        {
+            var e = Proto.SpawnMapEntity(entry);
+            if (e == Entity.Null || !Core.World.IsAlive(e)) { LogWarning($"Map '{mapId}': entity {entry.Uid} has unknown prototype '{entry.Proto}'."); continue; }
+            if (e.Has<TransformComponent>() && !e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
+            if (e.Has<MapInfoComponent>()) _killHeight = e.Get<MapInfoComponent>().KillHeight;
+            Tag(e, mapId, entry.Uid);
+            spawned.Add(e);
+        }
+
+        foreach (var e in spawned) EntitySpawned?.Invoke(e);
+
+        if (mapInit)
+        {
+            foreach (var e in spawned)
+            {
+                var init = new MapInitEvent(mapId);
+                EventBus.Raise(e, ref init);
+            }
+        }
+        return spawned;
+    }
+
+    /// <summary>Enemy and item spawn points place their prototype when the map initializes.</summary>
+    [Event]
+    public void OnSpawnPointInit(Entity<SpawnPointComponent> ent, ref MapInitEvent ev)
+    {
+        var spawn = ent.Comp;
+        if (spawn.Kind == SpawnKind.Player) return;
+        int uid = ent.Owner.Has<MapEntityComponent>() ? ent.Owner.Get<MapEntityComponent>().Uid : 0;
+        if (string.IsNullOrWhiteSpace(spawn.Prototype)) { LogWarning($"Map '{ev.MapId}': {spawn.Kind} spawn {uid} has no prototype."); return; }
+        var t = ent.Owner.Get<TransformComponent>();
+        var e = SpawnCharacter(spawn.Prototype, t.Position, YawOf(t.Rotation), playerControlled: false, ev.MapId);
+        if (e != Entity.Null) EntitySpawned?.Invoke(e);
+    }
+
+    private static float YawOf(Quaternion rotation)
+    {
+        Vector3 f = Vector3.Transform(Vector3.UnitZ, rotation);
+        return MathF.Atan2(f.X, f.Z) * 180f / MathF.PI;
+    }
+
+    // =========================================================================================================
+    // Spawns
+    // =========================================================================================================
+
+    public readonly record struct SpawnSite(Vector3D<double> Position, float YawDegrees, string Prototype, int Team);
+
+    /// <summary>
+    /// The next spawn of <paramref name="kind"/> (round robin across calls for players). Falls back to the map origin
+    /// (2 m up) when the map has none, so a map without spawns is still playable.
+    /// </summary>
+    public SpawnSite FindSpawn(SpawnKind kind = SpawnKind.Player)
+    {
+        var found = new List<(int Order, SpawnSite Site)>();
+        Core.World.Query(in SpawnPoints, (Entity e, ref SpawnPointComponent s, ref TransformComponent t) =>
+        {
+            if (s.Kind != kind) return;
+            int order = e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Uid : int.MaxValue;
+            found.Add((order, new SpawnSite(t.Position, YawOf(t.Rotation), s.Prototype ?? string.Empty, s.Team)));
+        });
+        // Uid order, so "the first player spawn" is the oldest one.
+        var sites = found.OrderBy(x => x.Order).Select(x => x.Site).ToList();
+        if (sites.Count == 0) return new SpawnSite(new Vector3D<double>(0, 2, 0), 0f, string.Empty, 0);
+        var site = sites[_nextPlayerSpawn % sites.Count];
+        if (kind == SpawnKind.Player) _nextPlayerSpawn++;
+        return site;
+    }
+
+    /// <summary>Spawns a character prototype standing at a point, facing <paramref name="yawDegrees"/>.</summary>
+    public Entity SpawnCharacter(string prototype, Vector3 position, float yawDegrees, bool playerControlled, string? mapId = null)
+    {
+        var e = Proto.SpawnFromPrototype(prototype);
+        if (!Core.World.IsAlive(e)) { LogError($"Cannot spawn character: unknown prototype '{prototype}'."); return Entity.Null; }
+        Place(e, position, MapMath.Yaw(yawDegrees), null);
+        if (e.Has<CombatMovementComponent>())
+        {
+            ref var m = ref e.Get<CombatMovementComponent>();
+            m.PlayerControlled = playerControlled;
+            m.Initialized = false;
+        }
+        Tag(e, mapId ?? CurrentMapId, 0);
+        var ev = new CharacterSpawnedEvent(e, prototype, playerControlled);
+        EventBus.Send(ref ev);
+        return e;
+    }
+
+    public Entity SpawnCharacter(string prototype, Vector3D<double> position, float yawDegrees, bool playerControlled, string? mapId = null) =>
+        SpawnCharacter(prototype, position.ToFloat(), yawDegrees, playerControlled, mapId);
+
+    // =========================================================================================================
+    // Kill height
+    // =========================================================================================================
+
+    public override void Update(float deltaTime)
+    {
+        if (Current == null || _killHeight == 0f) return;
+        float kill = _killHeight;
+        _scratch.Clear();
+        Core.World.Query(in Characters, (Entity e, ref TransformComponent t) => { if (t.Position.Y < kill) _scratch.Add(e); });
+        foreach (var e in _scratch)
+        {
+            bool player = e.Get<CombatMovementComponent>().PlayerControlled;
+            var site = FindSpawn(player ? SpawnKind.Player : SpawnKind.Enemy);
+            Place(e, site.Position.ToFloat(), MapMath.Yaw(site.YawDegrees), null);
+            ref var m = ref e.Get<CombatMovementComponent>();
+            m.Velocity = Vector3.Zero;
+            m.Initialized = false;
+            LogInfo($"#{e.Id} fell below the kill height ({kill} m) and was respawned.");
+        }
+    }
+
+    // =========================================================================================================
+    // Helpers
+    // =========================================================================================================
+
+    private void Tag(Entity e, string mapId, int uid)
+    {
+        if (!e.Has<MapEntityComponent>()) AddComponent(e, new MapEntityComponent { MapId = mapId, Uid = uid });
+        else e.Get<MapEntityComponent>() = new MapEntityComponent { MapId = mapId, Uid = uid };
+    }
+
+    /// <summary>Moves an entity's Transform (adding one if missing) and marks it dirty.</summary>
+    public void Place(Entity e, Vector3 position, Quaternion rotation, Vector3? scale)
+    {
+        if (!e.Has<TransformComponent>()) AddComponent(e, new TransformComponent());
+        ref var t = ref e.Get<TransformComponent>();
+        t.Position = position.ToDouble();
+        t.Rotation = Quaternion.Normalize(rotation);
+        if (scale is { } s) t.Scale = s;
+        if (!e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
+    }
+}
+

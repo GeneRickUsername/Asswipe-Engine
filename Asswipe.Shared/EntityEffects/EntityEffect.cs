@@ -1,4 +1,5 @@
 ﻿using Asswipe.Shared.YAML;
+using Asswipe.Shared.Systems.EntityEffects;
 
 namespace Asswipe.Shared.EntityEffects;
 
