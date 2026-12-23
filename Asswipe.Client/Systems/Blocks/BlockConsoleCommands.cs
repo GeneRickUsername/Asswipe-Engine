@@ -67,7 +67,7 @@ public sealed class BlockConsoleCommands : EntitySystem
         if (zone == null || room == null) { ctx.Print("Outside: not in a room."); return; }
         float standard = _air.Settings.StandardPressure;
         string gases = string.Join(", ", zone.Gas.Litres.Select(g => $"{g.Key} {zone.Pressure(g.Key, standard):0.0} kPa"));
-        ctx.Print($"Here: {zone.Pressure(standard):0.0} kPa ({(gases.Length > 0 ? gases : "vacuum")}).");
+        ctx.Print($"Here: {zone.Pressure(standard):0.0} kPa ({(gases.Length > 0 ? gases : "vacuum")}), {zone.Gas.Temperature:0.0} C.");
         ctx.Print($"Room: {room.Volume} m3, {room.Pressure(standard):0.0} kPa on average{(room.Holed ? ", with a hole" : "")}.");
     }
 }

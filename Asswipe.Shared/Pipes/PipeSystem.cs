@@ -34,24 +34,30 @@ public sealed class PipeSystem : EntitySystem
         Core.World.Query(in Unmapped, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch)
         {
-            var map = new PipeMap(e.Get<PipeGridComponent>().Grid, Find, StateOf);
+            var map = new PipeMap(e.Get<PipeGridComponent>().Grid, Find, Core.Substances);
             // Pipes that were always there are full of the air of a room they are in, without taking any.
             foreach (var net in map.Nets)
                 if (net.Parts.Select(p => e.Get<AirMapComponent>().Map.ZoneAt(p.Cell)).FirstOrDefault(z => z != null) is { } zone)
+                {
                     net.Gas.Add(zone.Gas, net.CubicMetres / zone.Volume);
+                    net.EvenOut();
+                }
             if (e.Has<PipeLayoutComponent>()) Fill(map, e.Get<PipeGridComponent>().Grid, e.Get<PipeLayoutComponent>());
             AddComponent(e, new PipeMapComponent { Map = map });
         }
 
         _scratch.Clear();
         Core.World.Query(in Mapped, (Entity e) => _scratch.Add(e));
-        float step = MathF.Max(_air.Settings.StepSeconds, 0.01f);
+        float step = MathF.Max(_air.Settings.StepSeconds, 0.01f), heatStep = MathF.Max(_air.Settings.HeatSeconds, step);
         foreach (var e in _scratch)
         {
             ref var pipes = ref e.Get<PipeMapComponent>();
+            var (blocks, air) = (e.Get<BlockGridComponent>().Grid, e.Get<AirMapComponent>().Map);
+            var outside = _air.Outside(e.Get<BlockAirComponent>());
             for (pipes.Waiting += deltaTime; pipes.Waiting >= step; pipes.Waiting -= step)
-                PipeFlow.Step(pipes.Map, e.Get<BlockGridComponent>().Grid, Core.Blocks, e.Get<AirMapComponent>().Map, _air.Settings,
-                    _air.Outside(e.Get<BlockAirComponent>()), step, (cell, litres) => Spill(e, cell, litres));
+                PipeFlow.Step(pipes.Map, blocks, Core.Blocks, air, _air.Settings, outside, step, (cell, litres) => Spill(e, cell, litres));
+            for (pipes.HeatWaiting += deltaTime; pipes.HeatWaiting >= heatStep; pipes.HeatWaiting -= heatStep)
+                PipeHeat.Step(pipes.Map, blocks, Core.Blocks, air, _air.Settings, outside, heatStep);
         }
     }
 
@@ -80,13 +86,12 @@ public sealed class PipeSystem : EntitySystem
                     foreach (var (id, litres) in run.Holds) map.NetOf(part)?.Add(id, litres);
     }
 
-    private SubstanceState StateOf(string id) => Proto.TryIndex<FluidPrototype>(id)?.State ?? SubstanceState.Liquid;
-
     /// <summary>A new part is full of the air around it. In a solid block or in vacuum it starts empty.</summary>
     private static void TakeAir(PipeMap map, PipePart part, AirMap air)
     {
         if (map.NetOf(part) is not { } net || air.ZoneAt(part.Cell) is not { } zone) return;
         net.Gas.Add(zone.Gas.Take(map.VolumeOf(part) / (zone.Volume * GasMix.LitresPerCubicMetre)));
+        net.EvenOut();
     }
 
     private static List<BlockCell>? CellsOf(PipeRun run)

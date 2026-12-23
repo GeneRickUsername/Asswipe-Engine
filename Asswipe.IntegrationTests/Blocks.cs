@@ -1,6 +1,7 @@
 using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Blocks;
+using Asswipe.Shared.Substances;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.IntegrationTests;
@@ -13,11 +14,14 @@ internal static class Blocks
         var protos = new PrototypeManager(Arch.Core.World.Create(), new ComponentRegistry());
         protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Blocks"));
         protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Pipes"));
+        protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Body"));
         return protos;
     });
 
     public static PrototypeManager Protos => Loaded.Value;
     public static RoomAirPrototype Air => Protos.Index<RoomAirPrototype>(RoomAirPrototype.DefaultId);
+    private static readonly Lazy<SubstanceCatalog> Known = new(() => new SubstanceCatalog(Protos));
+    public static SubstanceCatalog Substances => Known.Value;
     public static BlockCatalog Catalog() => new(id => Protos.TryIndex<BlockPrototype>(id));
 
     /// <summary>Floors of rows ('#' = structure), lowest first.</summary>

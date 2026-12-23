@@ -18,7 +18,7 @@ public sealed class FluidPrototype : IPrototype
     /// <summary>Shown in readouts.</summary>
     public string Name = string.Empty;
 
-    /// <summary>Liquid, gas or powder. A gas is counted in the litres it fills at normal pressure (101 kPa).</summary>
+    /// <summary>Liquid, gas or powder. A gas is counted in the litres it fills at normal pressure (101 kPa) and 15 C.</summary>
     public SubstanceState State = SubstanceState.Liquid;
 
     /// <summary>RGBA, for whoever draws it (spills, UI).</summary>
@@ -26,6 +26,13 @@ public sealed class FluidPrototype : IPrototype
 
     /// <summary>kg per litre.</summary>
     public float Density = 1f;
+
+    /// <summary>kJ that warm 1 kg by 1 degree, in a closed container. Most fluids of a body are nearly water.</summary>
+    public float HeatCapacity = 4.19f;
+
+    /// <summary>A liquid: what it turns into in the cold, and when it gets hot or loses its pressure. Null: it never does.</summary>
+    public StateChange? Freezes;
+    public StateChange? Boils;
 
     /// <summary>A gas: litres of it that a litre of blood takes up from air holding it at normal pressure (101 kPa).</summary>
     public float Solubility;

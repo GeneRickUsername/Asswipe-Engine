@@ -8,7 +8,12 @@
 #   equal             neighbours this close (share of standard pressure) are left alone
 #   standardPressure  kPa at which 1 m3 holds 1,000 litres
 #   sameAsOutside     air next to a hole this close to the outside air (share of standard pressure) becomes outside
-#   temperature       degrees Celsius in every room, until rooms hold heat
+#   temperature       degrees Celsius rooms start with, and of any air outside
+#   heatSeconds       seconds between steps of heat passing between pipes and what is around them
+#   airHeat           W that pass between 1 m2 of pipe and normal air for each degree between them
+#   emissivity        share of a perfect radiator's heat that pipes give off in vacuum
+#   spaceTemperature  degrees Celsius of empty space, in shade
+#   equallyWarm       things this close (degrees) pass no heat
 #   breathScale       how many times faster than real people use up a room's air
 #   tellStep          a client hears about the air it breathes when a gas has changed this much (kPa)
 #   breathable        the air rooms start with: fluid id -> share
@@ -24,6 +29,11 @@
   standardPressure: 101.325
   sameAsOutside: 0.005
   temperature: 15
+  heatSeconds: 1
+  airHeat: 10
+  emissivity: 0.9
+  spaceTemperature: -270
+  equallyWarm: 0.01
   breathScale: 10
   tellStep: 0.2
   breathable: { Nitrogen: 0.79, Oxygen: 0.21 }

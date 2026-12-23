@@ -21,6 +21,8 @@ public struct PipeMapComponent : IComponent
     public PipeMap Map;
     /// <summary>Time (s) not yet stepped through.</summary>
     public float Waiting;
+    /// <summary>The same for heat, which has longer steps.</summary>
+    public float HeatWaiting;
 }
 
 /// <summary>Pipes for maps and ship files (<c>- type: PipeLayout</c>), made into a <see cref="PipeGridComponent"/> when it spawns.</summary>

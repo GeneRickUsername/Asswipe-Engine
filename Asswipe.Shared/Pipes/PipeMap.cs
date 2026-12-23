@@ -1,6 +1,7 @@
 using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Pipes;
+using Asswipe.Shared.Substances;
 
 namespace Asswipe.Shared.Pipes;
 
@@ -23,6 +24,9 @@ public sealed class PipeMap
         public (int Net, int Room) EqualAt = (-1, -1);
     }
 
+    /// <summary>All the m^2 of a net in one zone, or outside (<see cref="AirMap.Outside"/>).</summary>
+    internal readonly record struct Surface(PipeNet Net, int Zone, double Area);
+
     private readonly PipeGrid _grid;
     private readonly Func<string, PipePartPrototype?> _find;
     private readonly Dictionary<PipePart, PipeNet> _netOf = new();
@@ -31,12 +35,12 @@ public sealed class PipeMap
     private readonly List<Opening> _openings = new();
     private int _nextId = 1;
 
-    private readonly Func<string, SubstanceState> _stateOf;
+    private readonly SubstanceCatalog _substances;
+    private (int Air, List<Surface> Found) _surfaces = (-1, []);
 
-    /// <param name="stateOf">Whether a substance is a gas, a liquid or a solid.</param>
-    public PipeMap(PipeGrid grid, Func<string, PipePartPrototype?> find, Func<string, SubstanceState> stateOf)
+    public PipeMap(PipeGrid grid, Func<string, PipePartPrototype?> find, SubstanceCatalog substances)
     {
-        _stateOf = stateOf;
+        _substances = substances;
         _grid = grid;
         _find = find;
         Changed(grid.Parts, null);
@@ -71,7 +75,7 @@ public sealed class PipeMap
             for (int s = 0; s < BlockSides.Count; s++)
                 if (_grid.Joined(part, (BlockSide)s) is { } next) Loosen(next);
         }
-        GasMix gasOut = new(), restOut = new();
+        GasMix gasOut = new(_substances), restOut = new(_substances);
         if (removed != null)
         {
             Loosen(removed);
@@ -99,19 +103,41 @@ public sealed class PipeMap
             // The biggest piece of an old net keeps its id.
             var most = from.OrderByDescending(f => f.Share * f.Net.Volume).Select(f => f.Net).FirstOrDefault();
             int id = most != null && _nets.All(n => n.Id != most.Id) ? most.Id : _nextId++;
-            var net = new PipeNet(id, piece, piece.Sum(VolumeOf), _stateOf);
+            var net = new PipeNet(id, piece, piece.Sum(VolumeOf), _substances);
             foreach (var (was, share) in from)
             {
                 net.Gas.Add(was.Gas, share);
                 net.Rest.Add(was.Rest, share);
             }
+            net.EvenOut();
             _nets.Add(net);
             foreach (var part in piece) _netOf[part] = net;
         }
 
         if (removed != null) loose.Add(removed);
         FindWork(loose);
+        _surfaces.Air = -1;
         return (gasOut, restOut);
+    }
+
+    /// <summary>The net a radiator or heater works on: what has come through it, or without anything there its own.</summary>
+    internal PipeNet? Worked(PipePart part) => Ahead(part) ?? NetOf(part);
+
+    /// <summary>Where nets trade heat. Found again only after pipes or rooms changed. Parts inside solid blocks have none.</summary>
+    internal IReadOnlyList<Surface> Surfaces(BlockGrid blocks, BlockCatalog catalog, AirMap air)
+    {
+        if (_surfaces.Air == air.Revision) return _surfaces.Found;
+        var areas = new Dictionary<(PipeNet Net, int Zone), double>();
+        foreach (var (part, own) in _netOf)
+        {
+            if (Kind(part) is not { Surface: > 0.0 and var area } kind) continue;
+            int zone = air.ZoneIdAt(part.Cell);
+            if (zone == AirMap.Outside && !catalog.HoldsAir(blocks, part.Cell)) continue;
+            var key = (kind.Device == PipeDevice.Through ? Worked(part)! : own, zone);
+            areas[key] = areas.GetValueOrDefault(key) + area;
+        }
+        _surfaces = (air.Revision, areas.Select(a => new Surface(a.Key.Net, a.Key.Zone, a.Value)).ToList());
+        return _surfaces.Found;
     }
 
     internal double VolumeOf(PipePart part) => Math.Max(0.001, Kind(part)?.Volume ?? 0.0);
@@ -154,7 +180,7 @@ public sealed class PipeMap
             for (int s = 0; s < BlockSides.Count; s++)
             {
                 var side = (BlockSide)s;
-                if (part.HasEnd(side) && _grid.Joined(part, side) == null) _openings.Add(new Opening { Part = part, Side = side, Vent = false, Switched = StopsAt(part, side) });
+                if (part.HasEnd(side) && _grid.Joined(part, side) == null) _openings.Add(new Opening { Part = part, Side = side, Vent = false, Switched = StopsAt(part, side) && kind.Device != PipeDevice.Through });
             }
         }
     }

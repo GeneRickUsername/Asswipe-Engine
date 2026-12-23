@@ -62,7 +62,7 @@ public sealed class RoomAirSystem : EntitySystem
 
     /// <summary>What a zone's air is like.</summary>
     public Air AirIn(AirZone zone) =>
-        Atmosphere.Air.Of((float)zone.Pressure(Settings.StandardPressure), Settings.Temperature, zone.Gas.Litres.ToDictionary(g => g.Key, g => (float)g.Value));
+        Atmosphere.Air.Of((float)zone.Pressure(Settings.StandardPressure), (float)zone.Gas.Temperature, zone.Gas.Litres.ToDictionary(g => g.Key, g => (float)g.Value));
 
     private T? At<T>(Vector3 point, Func<AirMap, BlockCell, T?> read) where T : class
     {
@@ -72,5 +72,5 @@ public sealed class RoomAirSystem : EntitySystem
         return found;
     }
 
-    private GasMix Fill(double volume, float pressure) => GasMix.Filling(volume, Settings.Breathable, pressure, Settings.StandardPressure);
+    private GasMix Fill(double volume, float pressure) => GasMix.Filling(Core.Substances, volume, Settings.Breathable, pressure, Settings.StandardPressure, Settings.Temperature);
 }

@@ -17,9 +17,11 @@ public enum PipeDevice : byte
     Valve,
     /// <summary>Pushes forward while it is on, even against pressure.</summary>
     Pump,
+    /// <summary>Always lets the pressure even out. A radiator, or while it is on a heater, for the net in front of it.</summary>
+    Through,
 }
 
-/// <summary>A pipe or something built into one (<c>- type: pipePart</c>): valve, pump, filter, tank, vent.</summary>
+/// <summary>A pipe or something built into one (<c>- type: pipePart</c>): valve, pump, filter, radiator, heater, tank, vent.</summary>
 public sealed class PipePartPrototype : IPrototype
 {
     [YamlMember(Alias = "id")]
@@ -35,14 +37,14 @@ public sealed class PipePartPrototype : IPrototype
 
     public PipeDevice Device = PipeDevice.None;
 
-    /// <summary>A pump, or a valve for liquid or powder: litres a second it carries (gas counted at normal pressure).</summary>
+    /// <summary>A pump, or anything else that liquid or powder passes: litres a second it carries (gas counted at normal pressure).</summary>
     public float Rate;
     /// <summary>A pump gives up at this pressure ahead of it (kPa).</summary>
     public float MostPressure = 1000f;
     /// <summary>A filter: a pump that carries only these. Empty: everything.</summary>
     public List<string> Only = new();
 
-    /// <summary>A gas valve: m^2 it opens.</summary>
+    /// <summary>A gas valve, radiator or heater: m^2 it opens.</summary>
     public float Area = 0.03f;
 
     /// <summary>Share of a net (0..1) that has to be solid to block this device. Less slows it.</summary>
@@ -54,6 +56,20 @@ public sealed class PipePartPrototype : IPrototype
     /// <summary>A broken end lets gas out through this many m^2, and anything else at this many litres a second.</summary>
     public float LeakArea = 0.03f;
     public float LeakRate = 20f;
+
+    /// <summary>
+    /// m^2 through which it trades heat with the air around it, or with space. Below 0: the surface of 1 m of bare pipe with
+    /// this <see cref="Volume"/>. Insulation is a smaller one.
+    /// </summary>
+    public float HeatArea = -1f;
+
+    /// <summary>A heater: kW it gives while it is on, and the temperature (C) it stops at.</summary>
+    public float Heat;
+    public float HeatTo = 60f;
+
+    /// <summary>m^2 of <see cref="HeatArea"/>, worked out.</summary>
+    [YamlIgnore]
+    public double Surface => HeatArea >= 0f ? HeatArea : 2.0 * Math.Sqrt(Math.PI * Volume / 1000.0);
 
     /// <summary>How thick (m) the pipe and the thing built into it are drawn, and where in the cell.</summary>
     public float Width = 0.12f;

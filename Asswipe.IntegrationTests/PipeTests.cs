@@ -24,17 +24,16 @@ public sealed class PipeTests
         public readonly AirMap Air;
         public readonly PipeGrid Grid = new();
         public readonly PipeMap Map;
-        public readonly GasMix Spilled = new();
+        public readonly GasMix Spilled = new(IntegrationTests.Blocks.Substances);
 
         public Ship()
         {
             for (int y = 1; y <= 3; y++) for (int z = 1; z <= 3; z++) Blocks[new(6, y, z)] = new Block(Blocks.TypeOf("Structure"), BlockSide.Down);
-            Air = new AirMap(Blocks, Catalog, v => GasMix.Filling(v, IntegrationTests.Blocks.Air.Breathable, Normal, Normal));
-            Map = new PipeMap(Grid, Find, State);
+            Air = new AirMap(Blocks, Catalog, v => GasMix.Filling(IntegrationTests.Blocks.Substances, v, IntegrationTests.Blocks.Air.Breathable, Normal, Normal));
+            Map = new PipeMap(Grid, Find, IntegrationTests.Blocks.Substances);
         }
 
         public static PipePartPrototype? Find(string id) => IntegrationTests.Blocks.Protos.TryIndex<PipePartPrototype>(id);
-        public static SubstanceState State(string id) => id is "Water" ? SubstanceState.Liquid : id is "Ice" ? SubstanceState.Powder : SubstanceState.Gas;
 
         public PipePart Put(int x, string part, BlockSide facing = BlockSide.East, bool on = true, int z = 2)
         {
@@ -57,17 +56,19 @@ public sealed class PipeTests
         public void Run(double seconds)
         {
             for (int i = 0; i < (int)Math.Round(seconds * 10); i++)
-                PipeFlow.Step(Map, Blocks, Catalog, Air, IntegrationTests.Blocks.Air, new GasMix(), 0.1, (_, litres) => Spilled.Add(litres));
+                PipeFlow.Step(Map, Blocks, Catalog, Air, IntegrationTests.Blocks.Air, new GasMix(IntegrationTests.Blocks.Substances), 0.1, (_, litres) => Spilled.Add(litres));
         }
 
         public PipeNet Net(PipePart part) => Map.NetOf(part)!;
         public double Room(int x, string gas) => Air.Zones.Where(z => z.Cells.Any(c => x < 6 ? c.X < 6 : c.X > 6)).Sum(z => z.Gas[gas]);
+        /// <summary>Water that is liquid or has evaporated.</summary>
+        public double Water => Litres("Water") + Litres("WaterVapor") * 0.000762;
         public double Litres(string id) => Map.Nets.Sum(n => n[id]) + Air.Zones.Sum(z => z.Gas[id]) + Spilled[id];
     }
 
     [Fact]
     public void EveryPartLoads() => Assert.All(
-        ["GasPipe", "GasValve", "GasPump", "CarbonDioxideFilter", "GasTank", "Vent", "LiquidPipe", "LiquidValve", "LiquidPump", "LiquidTank", "PowderPipe", "PowderFeeder", "PowderHopper"],
+        ["GasPipe", "GasValve", "GasPump", "CarbonDioxideFilter", "GasTank", "Vent", "LiquidPipe", "LiquidValve", "LiquidPump", "LiquidTank", "GasRadiator", "GasHeater", "LiquidRadiator", "LiquidHeater", "InsulatedLiquidPipe", "PowderPipe", "PowderFeeder", "PowderHopper"],
         id => Assert.NotNull(Ship.Find(id)));
 
     [Fact]
@@ -202,9 +203,11 @@ public sealed class PipeTests
         ship.Net(pipe).Add("Water", 60);
         ship.Spilled.Add(ship.Cut(ship.Grid.At(new(3, 2, 2), SubstanceState.Liquid)!).Others);
         ship.Run(1);
-        Assert.Equal(20.0 + 20.0, ship.Spilled["Water"], 1e-6); // the broken piece's own, then 20 L a second
+        Assert.Equal(20.0 + 20.0, ship.Spilled["Water"], 0.01); // the broken piece's own, then 20 L a second
         ship.Run(5);
-        Assert.Equal((60.0, 0.0), (Math.Round(ship.Spilled["Water"], 6), ship.Net(pipe)["Water"]));
+        Assert.Equal(0.0, ship.Net(pipe)["Water"]);
+        Assert.InRange(ship.Spilled["Water"], 59.9, 60.0); // a little evaporates
+        Assert.Equal(60.0, ship.Water, 1e-6);
     }
 
     [Fact]
@@ -218,8 +221,8 @@ public sealed class PipeTests
         ship.Net(to).Add("Nitrogen", 30);
         Assert.Equal(Normal, ship.Net(to).Pressure(Normal), 0.01);
         ship.Run(0.5);
-        Assert.Equal(10.0, ship.Net(to)["Water"], 1e-6);
-        Assert.Equal(Normal * 30 / 20, ship.Net(to).Pressure(Normal), 0.01);
+        Assert.Equal(10.0, ship.Net(to)["Water"], 0.05);
+        Assert.Equal(Normal * 30 / 20, ship.Net(to).Pressure(Normal), 2.0); // and a little vapor
         ship.Run(20);
         Assert.Equal(1000.0, ship.Net(to).Pressure(Normal), 0.1);
         Assert.True(ship.Net(to)["Water"] < 30);
@@ -238,7 +241,7 @@ public sealed class PipeTests
         ship.Run(20);
         Assert.Equal(ship.Net(full).Pressure(Normal), ship.Net(to).Pressure(Normal), 0.5);
         Assert.InRange(ship.Net(to)["Water"], 50.0, 250.0);
-        Assert.Equal(300.0, ship.Litres("Water"), 1e-6);
+        Assert.Equal(300.0, ship.Water, 1e-6);
     }
 
     [Theory]
@@ -253,6 +256,7 @@ public sealed class PipeTests
         var to = ship.Put(3, "LiquidTank");
         ship.Net(tank).Add("Water", 100);
         ship.Net(tank).Add("Ice", ice);
+        ship.Net(tank).Temperature = 0; // where both last
         ship.Run(1);
         Assert.Equal(expected, ship.Net(to)["Water"], 1.0); // the pump holds a little room of its own
     }

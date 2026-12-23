@@ -21,7 +21,7 @@ public sealed class RoomTests
             Map = new AirMap(Grid, Catalog, v => Air(v, 101.325));
         }
 
-        public static GasMix Air(double volume, double pressure) => GasMix.Filling(volume, Blocks.Air.Breathable, pressure, Blocks.Air.StandardPressure);
+        public static GasMix Air(double volume, double pressure) => GasMix.Filling(Blocks.Substances, volume, Blocks.Air.Breathable, pressure, Blocks.Air.StandardPressure);
         private GasMix Outside(double volume) => Air(volume, OutsidePressure);
 
         public void Set(int x, int y, int z, string? block, BlockSide facing = BlockSide.Down, bool open = false)
@@ -245,7 +245,7 @@ public sealed class RoomTests
                 ship.Set(random.Next(0, 9), random.Next(0, 6), random.Next(0, 8), block, (BlockSide)random.Next(6), random.Next(2) == 0);
                 Assert.True(ship.Total <= before + 1e-6, $"seed {seed} change {i}: gas from nowhere");
 
-                var fresh = new AirMap(ship.Grid, ship.Catalog, v => new GasMix());
+                var fresh = new AirMap(ship.Grid, ship.Catalog, v => new GasMix(Blocks.Substances));
                 foreach (var zone in fresh.Zones)
                 {
                     int id = ship.Map.ZoneIdAt(zone.Cells.First());

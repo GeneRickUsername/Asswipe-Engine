@@ -26,6 +26,9 @@ public sealed class AirMap
     public IReadOnlyCollection<AirZone> Zones => _zones.Values;
     public IReadOnlyList<AirOpening> Openings => _openings;
 
+    /// <summary>Goes up whenever a cell may have come to be in another zone, in none, or in a solid block.</summary>
+    public int Revision { get; private set; }
+
     /// <summary>Finds everything that is sealed. <paramref name="fill"/> gives the gas for a volume (m^3).</summary>
     public AirMap(BlockGrid grid, BlockCatalog catalog, Func<double, GasMix> fill)
     {
@@ -61,6 +64,7 @@ public sealed class AirMap
     /// </summary>
     public void Changed(BlockCell cell, Block before, Func<double, GasMix> outside)
     {
+        Revision++;
         bool wasSolid = _catalog.ShapeOf(_grid, before).Solid;
         bool holdsAir = _catalog.HoldsAir(_grid, cell);
 
@@ -98,7 +102,7 @@ public sealed class AirMap
         {
             // Space a solid block just left has no gas of its own: what is there spreads into it.
             int fresh = piece.Count(c => closedIn.Contains(c) && !(wasSolid && c == cell));
-            var gas = fresh > 0 ? outside(fresh) : new GasMix();
+            var gas = outside(fresh);
             var from = piece.Select(ZoneIdAt).Where(id => id != Outside).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
             foreach (var (id, count) in from) gas.Add(_zones[id].Gas, (double)count / leftOf[id]);
             pieces.Add((piece, gas, from));
@@ -118,6 +122,7 @@ public sealed class AirMap
     /// <summary>Gives a zone back to outside: its hole has let the difference out.</summary>
     internal void Dissolve(AirZone zone)
     {
+        Revision++;
         var near = LinkedTo(new HashSet<int> { zone.Id });
         Drop(zone);
         near.Remove(zone.Id);
