@@ -14,7 +14,7 @@ namespace Asswipe.Client.Graphics.Passes;
 /// <summary>
 /// Bounced light that is kept for whole spaces: a <see cref="ProbeBlock"/> for each of the last few the camera was in, traced a few
 /// probes at a time (Assets/Shaders/probe_trace.comp) and again only where something changed. The lighting pass uses it past the
-/// reach of the live cascades, and their rays take it from what they hit (Assets/Shaders/probes.glsl). It doesn't hold the sky's
+/// reach of the fine live probes, and their rays take it from what they hit (Assets/Shaders/probes.glsl). It doesn't hold the sky's
 /// light but how much of the sky each probe sees, so dusk needs no rays.
 /// </summary>
 public sealed unsafe class KeptLightPass : EngineClass, IDisposable
@@ -124,7 +124,7 @@ public sealed unsafe class KeptLightPass : EngineClass, IDisposable
     /// <summary>Something was built or broken.</summary>
     public void Disturb(Vector3 at) => _current?.Block?.Disturb(at, Rules.Reach);
 
-    /// <summary>Records this frame's share of the work, before the cascades and the lighting pass, which read it.</summary>
+    /// <summary>Records this frame's share of the work, before the live probes and the lighting pass, which read it.</summary>
     public void Record(CommandBuffer cmd, uint frameIndex, Vector3 camera, float seconds, IReadOnlyList<LightKey> lights, in SkyLight sky, bool openSky)
     {
         _time += seconds;

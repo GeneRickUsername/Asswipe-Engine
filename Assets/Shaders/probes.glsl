@@ -23,8 +23,10 @@ vec3 KeptIrradiance(uint probe, vec3 n) {
     return max(light.rgb, vec3(0.0)) + max(light.w, 0.0) * u_KeptBlocks.skyLight.rgb;
 }
 
-// The kept irradiance on a surface. False where no block has any yet. `outside` tells that no block is there at all.
-bool KeptLight(vec3 p, vec3 n, out vec3 irradiance, out bool outside) {
+// The kept irradiance on a surface. False where no block has any yet. `outside` tells that no block is there at all, and `apart`
+// how far apart the probes are of the block that is.
+bool KeptLight(vec3 p, vec3 n, out vec3 irradiance, out bool outside, out float apart) {
+    apart = 0.0;
     irradiance = vec3(0.0);
     outside = true;
     for (int i = 0; i < KEPT_BLOCK_COUNT; i++) {
@@ -35,6 +37,7 @@ bool KeptLight(vec3 p, vec3 n, out vec3 irradiance, out bool outside) {
         vec3 f = (p + n * spacing * 0.5 - block.origin.xyz) / spacing;
         if (any(lessThan(f, vec3(-0.5))) || any(greaterThan(f, vec3(block.dims.xyz) - 0.5))) continue;
         outside = false;
+        apart = spacing;
         f = clamp(f, vec3(0.0), vec3(block.dims.xyz - 1));
         ivec3 cell = ivec3(floor(f));
         vec3 w = f - vec3(cell);
