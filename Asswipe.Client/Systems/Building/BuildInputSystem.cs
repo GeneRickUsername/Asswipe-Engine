@@ -28,7 +28,7 @@ namespace Asswipe.Client.Systems.Building;
 
 /// <summary>
 /// Holding Alt and the right mouse button builds with what is in hand on what the cursor is on, or takes that apart. One
-/// press is one step: the next needs a new press. Online the server is asked to do it.
+/// press is one step: the next needs a new press, except that a torch can go on along a seam. Online the server is asked to do it.
 /// </summary>
 public sealed class BuildInputSystem : EntitySystem
 {
@@ -52,7 +52,8 @@ public sealed class BuildInputSystem : EntitySystem
 
     /// <summary>How the part in hand is held: 0 flat, 1 upright.</summary>
     public int Turn;
-    private bool _done;
+    /// <summary>The step this press has finished. Only more of the same seam can follow it.</summary>
+    private BuildMove? _done;
     private float _unsent;
     private Entity _hint = Entity.Null;
 
@@ -60,14 +61,14 @@ public sealed class BuildInputSystem : EntitySystem
     {
         bool alt = InputActions.IsDown(GameAction.Interact) && !Input.IsGameplayBlockedByUi && !Input.IsMouseCapturedByUi;
         bool works = alt && InputActions.IsDown(GameAction.AimDownSights);
-        if (!works) (_done, _unsent) = (false, 0f);
+        if (!works) (_done, _unsent) = (null, 0f);
         if (alt && InputActions.IsPressed(GameAction.TurnPart)) Turn = 1 - Turn;
 
         string? hint = null;
         if (alt && _clicks.LocalPlayer() is var player && player != Entity.Null && EditorViewport.TryMouseRay(out var origin, out var dir) && Find(player, origin, dir) is { } found)
         {
-            float share = works && !_done ? Work(player, found, deltaTime) : _building.Begun(player, found.Place, found.Move);
-            _done |= share >= 1f;
+            float share = works && (_done == null || _done == found.Move && found.Move.Step.Side == BuildSide.Seam) ? Work(player, found, deltaTime) : _building.Begun(player, found.Place, found.Move);
+            if (share >= 1f) _done = found.Move;
             hint = Describe(found, share);
         }
         ShowHint(hint);
@@ -125,7 +126,7 @@ public sealed class BuildInputSystem : EntitySystem
         if (_network.Connection.ServerPeer is not { } server || !Id(aim.Held, out uint held) || !Id(place.Grid, out uint grid) || !Id(place.Item, out uint item)) return;
         Core.NetworkMessageManager.SendMessage(server, new BuildWorkMessage
         {
-            Held = held, Grid = grid, Item = item, Cell = place.Cell, Side = (byte)place.Side, Turn = (byte)Turn, Point = place.Point, Yaw = place.Yaw, Seconds = seconds
+            Held = held, Grid = grid, Item = item, Cell = place.Cell, Side = (byte)place.Side, Edge = (byte)place.Edge, Turn = (byte)Turn, Point = place.Point, Yaw = place.Yaw, Seconds = seconds
         }, DeliveryMethod.ReliableOrdered);
     }
 

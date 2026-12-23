@@ -12,7 +12,7 @@ public struct BuildWorkMessage : INetworkMessage
     /// <summary>A ship and the side of a cell of it, or something loose. Both 0: bare ground at the point.</summary>
     public uint Grid, Item;
     public BlockCell Cell;
-    public byte Side, Turn;
+    public byte Side, Edge, Turn;
     public Vector3 Point;
     public float Yaw, Seconds;
 
@@ -25,6 +25,7 @@ public struct BuildWorkMessage : INetworkMessage
         writer.Put(Cell.Y);
         writer.Put(Cell.Z);
         writer.Put(Side);
+        writer.Put(Edge);
         writer.Put(Turn);
         writer.Put(Point.X);
         writer.Put(Point.Y);
@@ -40,6 +41,7 @@ public struct BuildWorkMessage : INetworkMessage
         Item = reader.GetUInt();
         Cell = new BlockCell(reader.GetInt(), reader.GetInt(), reader.GetInt());
         Side = reader.GetByte();
+        Edge = reader.GetByte();
         Turn = reader.GetByte();
         Point = new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
         Yaw = reader.GetFloat();

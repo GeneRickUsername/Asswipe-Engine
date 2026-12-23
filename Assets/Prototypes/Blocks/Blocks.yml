@@ -10,6 +10,9 @@
 #   heatShare      share of a bare block's heat that gets through its surface (default 1); insulation is a small one
 #   mostPressure   kPa between its two sides it holds; left out, pressure never hurts it
 #   halfAsStrongAt degrees Celsius at which it holds half as much (default 600)
+#   seams   m2 its sealed sides leak for each of its four edges that isn't welded: a 5 mm gap along 1 m
+#   cracksTo, cracksAt   once only so much of it is whole (default 0.5), it becomes this, with one edge open
+#   breaksTo, sheds      what stays when it breaks, and the build materials that fly off; left out, nothing
 #   color   a solid block without boxes is one box of this colour
 - type: block
   id: Structure
@@ -23,6 +26,9 @@
 - type: block
   id: Plate
   mostPressure: 300
+  cracksTo: LoosePlate
+  breaksTo: Frame
+  sheds: { MetalScrap: 16 }
   name: Floor, wall or ceiling plate
   sealed: [Down]
   boxes:
@@ -100,10 +106,15 @@
   - { min: [0.06, 0, 0], max: [0.94, 0.06, 0.06], color: [0.5, 0.5, 0.53, 1] }
   - { min: [0.06, 0, 0.94], max: [0.94, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
 
-# Looks like a wall, but nothing holds the air in until it is welded.
+# Shuts a room in, but leaks until all four edges are welded.
 - type: block
   id: LoosePlate
   name: Plate, not welded
+  sealed: [Down]
+  seams: 0.005
+  mostPressure: 200
+  breaksTo: Frame
+  sheds: { MetalScrap: 16 }
   heatCapacity: 15
   boxes:
   - { min: [0, 0, 0], max: [0.06, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
@@ -115,6 +126,9 @@
 - type: block
   id: LooseGlass
   name: Window, not sealed
+  sealed: [Down]
+  seams: 0.005
+  mostPressure: 100
   heatCapacity: 15
   boxes:
   - { min: [0, 0, 0], max: [0.06, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
@@ -140,6 +154,7 @@
 - type: block
   id: Girder
   name: Girder
+  seams: 0.005
   heatCapacity: 25
   covers: true
   boxes:

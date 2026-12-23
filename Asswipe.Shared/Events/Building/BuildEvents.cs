@@ -1,5 +1,9 @@
 namespace Asswipe.Shared.Events.Building;
 
+/// <summary>Raised on whoever works on a step, and sent to all, for as long as it takes. Only where the world runs.</summary>
+/// <param name="Point">Where, in the world.</param>
+public record struct BuildWorkedEvent(Data.Building.BuildMove Move, System.Numerics.Vector3 Point, float Seconds);
+
 /// <summary>Raised on whoever finished a step.</summary>
 /// <param name="Step">A <see cref="Prototypes.Building.BuildStepPrototype"/>.</param>
 /// <param name="Undo">It was taken apart.</param>

@@ -7,6 +7,8 @@ namespace Asswipe.Shared.Data.Blocks;
 public enum BlockPassage : byte
 {
     Sealed,
+    /// <summary>Through the gaps around something that isn't welded: air seeps, nothing else passes.</summary>
+    Leak,
     /// <summary>Through an open door: it joins two rooms without making them one.</summary>
     Doorway,
     Open,
@@ -27,7 +29,7 @@ public sealed class BlockCatalog
     {
         if (block.IsEmpty) return BlockShape.Nothing;
         return _shapes.GetOrAdd((grid.IdOf(block), block.Facing, block.Open, detail), static (key, find) =>
-            find(key.Id) is { } prototype ? BlockShape.Of(prototype, key.Facing, key.Open, new BlockSkin(key.Detail)) : BlockShape.Nothing, _find);
+            find(key.Id) is { } prototype ? BlockShape.Of(prototype, key.Facing, key.Open, key.Detail) : BlockShape.Nothing, _find);
     }
 
     /// <summary>The block in a cell with everything on it.</summary>
@@ -35,12 +37,21 @@ public sealed class BlockCatalog
 
     public bool HoldsAir(BlockGrid grid, BlockCell cell) => !ShapeOf(grid, grid[cell]).Solid;
 
+    /// <summary>m^2 of the gaps in a side that is a <see cref="BlockPassage.Leak"/>.</summary>
+    public float LeakArea(BlockGrid grid, BlockCell cell, BlockSide side)
+    {
+        var (here, there) = (ShapeAt(grid, cell), ShapeAt(grid, cell.Next(side)));
+        return MathF.Min((here.Leaks & side.Bit()) != 0 ? here.LeakArea : 1f, (there.Leaks & side.Opposite().Bit()) != 0 ? there.LeakArea : 1f);
+    }
+
     public BlockPassage Passage(BlockGrid grid, BlockCell cell, BlockSide side)
     {
         var here = ShapeAt(grid, cell);
         var there = ShapeAt(grid, cell.Next(side));
         byte bit = side.Bit(), back = side.Opposite().Bit();
-        if ((here.Sealed & bit) != 0 || (there.Sealed & back) != 0) return BlockPassage.Sealed;
+        bool tight = (here.Sealed & ~here.Leaks & bit) != 0 || (there.Sealed & ~there.Leaks & back) != 0;
+        if (tight) return BlockPassage.Sealed;
+        if ((here.Leaks & bit) != 0 || (there.Leaks & back) != 0) return BlockPassage.Leak;
         return (here.Doorway & bit) != 0 || (there.Doorway & back) != 0 ? BlockPassage.Doorway : BlockPassage.Open;
     }
 }

@@ -18,8 +18,8 @@ public sealed class BuildCatalog
 
     private void Add(BuildMove move)
     {
-        // The last side to be welded turns a block into the next one, so that one can be opened up again too.
-        string[] from = move is { Undo: true, Step.Side: BuildSide.Weld } ? [move.From, move.To] : [move.From];
+        // The last weld turns a block into the next one, so that one can be opened up again too.
+        string[] from = move is { Undo: true, Step.Side: BuildSide.Weld or BuildSide.Seam } ? [move.From, move.To] : [move.From];
         foreach (string id in from.Distinct())
         {
             if (!_moves.TryGetValue((id, move.Step.Item), out var list)) _moves[(id, move.Step.Item)] = list = new();

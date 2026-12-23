@@ -87,7 +87,7 @@ public sealed class SpillSystem : EntitySystem
             Vector3 up = Vector3.Transform(normal, Quaternion.Inverse(t.Rotation)), at = BlockGridSystem.ToGrid(t, point + normal * Off);
             var cell = BlockCell.At(at);
             var side = BlockSides.Nearest(-up);
-            if (!Core.Blocks.HoldsAir(g.Grid, cell) || Core.Blocks.Passage(g.Grid, cell, side) != BlockPassage.Sealed) return;
+            if (!Core.Blocks.HoldsAir(g.Grid, cell) || Core.Blocks.Passage(g.Grid, cell, side) is BlockPassage.Open or BlockPassage.Doorway) return;
             // Right on the block's own surface: what is on one side lies in one plane.
             Vector3 local = at - cell.Corner, plane = side.Normal();
             _scratch.Clear();

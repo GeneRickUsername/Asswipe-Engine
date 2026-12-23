@@ -13,16 +13,24 @@ public sealed class BlockShape
     public bool Solid { get; private init; }
     /// <summary>Sides air can't pass, one bit each (<see cref="BlockSides.Bit"/>).</summary>
     public byte Sealed { get; private init; }
+    /// <summary>Those of <see cref="Sealed"/> that let a little through, and how much each: m^2.</summary>
+    public byte Leaks { get; private init; }
+    public float LeakArea { get; private init; }
     /// <summary>Sides that are an open door.</summary>
     public byte Doorway { get; private init; }
     public Box[] Boxes { get; private init; } = [];
     /// <summary>Axes (bit 0 = X, 1 = Y, 2 = Z) along which equal neighbours join into one box.</summary>
     public byte JoinAxes { get; private init; }
 
-    public static BlockShape Of(BlockPrototype block, BlockSide facing, bool open, BlockSkin skin = default)
+    /// <summary>Of the bead a weld leaves (m).</summary>
+    private const float BeadHeight = 0.1f, BeadWidth = 0.05f;
+
+    public static BlockShape Of(BlockPrototype block, BlockSide facing, bool open, ushort detail = 0)
     {
         open &= block.Door;
-        byte sides = 0;
+        byte sides = 0, leaks = 0;
+        var skin = block.Covers ? new BlockSkin(detail) : default;
+        int gaps = BlockSeams.Edges;
         foreach (var side in block.Sealed) sides |= side.Turn(facing).Bit();
 
         var boxes = block.Boxes.Where(b => !(open && b.Leaf)).Select(b =>
@@ -33,10 +41,11 @@ public sealed class BlockShape
         }).ToArray();
         if (block.Solid && boxes.Length == 0) boxes = [new Box(Vector3.Zero, Vector3.One, block.Color, true, true)];
 
-        // The sheets on a girder. Only a welded one keeps air in.
+        // The sheets on a girder. One that isn't welded leaks.
         if (block.Covers)
         {
-            sides |= skin.Welds;
+            sides |= skin.Covers;
+            leaks = (byte)(skin.Covers & ~skin.Welds);
             for (int s = 0; s < BlockSides.Count; s++)
             {
                 var side = (BlockSide)s;
@@ -44,6 +53,26 @@ public sealed class BlockShape
                 Vector3 half = new(0.5f), a = BlockSides.Turn(-half, side) + half, c = BlockSides.Turn(new Vector3(0.5f, block.CoverThickness - 0.5f, 0.5f), side) + half;
                 Vector4 color = skin.Welded(side) ? block.WeldedColor : block.CoverColor;
                 boxes = [.. boxes, new Box(Vector3.Min(a, c), Vector3.Max(a, c), color, true, true)];
+            }
+        }
+
+        // A plate with seams, and a bead along each that is welded.
+        else if (block.Seams > 0f)
+        {
+            gaps -= BitOperations.PopCount((uint)(detail & BlockSeams.All(facing)));
+            if (gaps > 0) leaks = sides;
+            for (int s = 0; s < BlockSides.Count; s++)
+            {
+                var side = (BlockSide)s;
+                if ((detail & BlockSeams.All(facing) & side.Bit()) == 0) continue;
+                Vector3 min = Vector3.Zero, max = Vector3.One;
+                foreach (var (against, thick) in new[] { (facing, BeadHeight), (side, BeadWidth) })
+                {
+                    Vector3 cut = against.Normal() * (1f - thick);
+                    max += Vector3.Min(cut, Vector3.Zero);
+                    min += Vector3.Max(cut, Vector3.Zero);
+                }
+                boxes = [.. boxes, new Box(min, max, block.WeldedColor, false, true)];
             }
         }
 
@@ -55,6 +84,8 @@ public sealed class BlockShape
         {
             Solid = block.Solid,
             Sealed = block.Solid ? BlockSides.All : open ? (byte)0 : sides,
+            Leaks = block.Solid || open ? (byte)0 : leaks,
+            LeakArea = block.Seams * gaps,
             Doorway = open && !block.Solid ? sides : (byte)0,
             Boxes = boxes,
             JoinAxes = join,

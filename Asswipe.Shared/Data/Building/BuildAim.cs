@@ -15,12 +15,16 @@ public static class BuildAim
     public const float Behind = 0.15f;
 
     /// <summary>A block, or an empty cell to put one in, and the side of the cell it is about.</summary>
-    public readonly record struct Spot(BlockCell Cell, BlockSide Side, Vector3 Point);
+    public readonly record struct Spot(BlockCell Cell, BlockSide Side, Vector3 Point)
+    {
+        /// <summary>The edge of the side nearest to the point.</summary>
+        public BlockSide Edge => BlockSeams.Nearest(Cell, Side, Point);
+    }
 
-    /// <param name="fits">Whether something can be done with this block (empty: an empty cell) on this side.</param>
+    /// <param name="fits">Whether something can be done there with this block (empty: an empty cell).</param>
     /// <param name="near">Whether a point is in reach.</param>
     public static Spot? Find(BlockGrid grid, BlockCatalog catalog, Vector3 origin, Vector3 direction, float most,
-        Func<BlockCell, BlockSide, string, bool> fits, Func<Vector3, bool> near)
+        Func<Spot, string, bool> fits, Func<Vector3, bool> near)
     {
         Vector3 dir = Vector3.Normalize(direction);
         float end = BlockRay.Cast(grid, catalog, origin, dir, most, out float hit, out _, out _) ? MathF.Min(most, hit + Behind) : most;
@@ -47,7 +51,7 @@ public static class BuildAim
             };
             var beyond = cell.Next(side);
             Vector3 point = origin + dir * t;
-            if (near(point) && On(grid, catalog, cell, side, fits) is { } found)
+            if (near(point) && On(grid, catalog, cell, side, point, fits) is { } found)
             {
                 var spot = new Spot(found.Cell, found.Side, point);
                 if (!found.Corner) return spot;
@@ -58,15 +62,15 @@ public static class BuildAim
     }
 
     /// <summary>What fits on one square, and whether it would only stand off what is next to it.</summary>
-    private static (BlockCell Cell, BlockSide Side, bool Corner)? On(BlockGrid grid, BlockCatalog catalog, BlockCell cell, BlockSide side, Func<BlockCell, BlockSide, string, bool> fits)
+    private static (BlockCell Cell, BlockSide Side, bool Corner)? On(BlockGrid grid, BlockCatalog catalog, BlockCell cell, BlockSide side, Vector3 point, Func<Spot, string, bool> fits)
     {
         var (beyond, back) = (cell.Next(side), side.Opposite());
-        if (Flat(grid, catalog, cell, side)) return fits(cell, side, grid.IdOf(grid[cell])) ? (cell, side, false) : null;
-        if (Flat(grid, catalog, beyond, back)) return fits(beyond, back, grid.IdOf(grid[beyond])) ? (beyond, back, false) : null;
+        if (Flat(grid, catalog, cell, side)) return fits(new Spot(cell, side, point), grid.IdOf(grid[cell])) ? (cell, side, false) : null;
+        if (Flat(grid, catalog, beyond, back)) return fits(new Spot(beyond, back, point), grid.IdOf(grid[beyond])) ? (beyond, back, false) : null;
         if (Thick(grid, catalog, beyond))
         {
-            if (fits(beyond, back, grid.IdOf(grid[beyond]))) return (beyond, back, false);
-            return grid[cell].IsEmpty && fits(cell, side, string.Empty) ? (cell, side, false) : null; // on it
+            if (fits(new Spot(beyond, back, point), grid.IdOf(grid[beyond]))) return (beyond, back, false);
+            return grid[cell].IsEmpty && fits(new Spot(cell, side, point), string.Empty) ? (cell, side, false) : null; // on it
         }
         if (Thick(grid, catalog, cell)) return null; // from inside it
         if (!Held(grid, catalog, cell, side, out bool here, out bool there)) return null;
@@ -74,7 +78,7 @@ public static class BuildAim
         foreach (bool far in here && !there ? new[] { false, true } : [true, false])
         {
             var (at, against) = far ? (beyond, back) : (cell, side);
-            if (grid[at].IsEmpty && fits(at, against, string.Empty)) return (at, against, !here && !there);
+            if (grid[at].IsEmpty && fits(new Spot(at, against, point), string.Empty)) return (at, against, !here && !there);
         }
         return null;
     }

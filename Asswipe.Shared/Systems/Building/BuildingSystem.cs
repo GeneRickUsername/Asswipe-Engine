@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Building;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Blocks;
 using Asswipe.Shared.Events.Building;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Building;
@@ -34,7 +35,7 @@ public sealed class BuildingSystem : EntitySystem
     private static readonly QueryDescription Maps = new QueryDescription().WithAll<MapInfoComponent>();
 
     /// <summary>Seconds of work done on things that are not finished, by thing and step.</summary>
-    private readonly Dictionary<(Entity On, BlockCell Cell, BlockSide Side, string Move), float> _begun = new();
+    private readonly Dictionary<(Entity On, BlockCell Cell, BlockSide Side, BlockSide Edge, string Move), float> _begun = new();
     /// <summary>How level ground has to be to build on: the upward part of its normal.</summary>
     private const float Level = 0.9f;
 
@@ -56,24 +57,27 @@ public sealed class BuildingSystem : EntitySystem
         if (!_blocks.TryGrid(place.Grid, out var grid)) return null;
         string block = grid.IdOf(grid[place.Cell]);
         if (block.Length == 0 && !BuildAim.Fixed(grid, Core.Blocks, place.Cell, place.Side)) return null;
-        return MoveOn(held, block, turn, SkinAt(grid, place.Cell, block).Of(place.Side));
+        return MoveOn(held, block, turn, StateOf(grid, place.Cell, place.Side, place.Edge, block));
     }
 
     /// <summary>The same for a kind of block, without looking at what is around it.</summary>
     public BuildMove? MoveOn(Entity held, string block, int turn, SideState side) => Best(Catalog.OnBlock(block), held, turn, side);
 
-    /// <summary>What is on one side of a block that is covered side by side.</summary>
+    /// <summary>What is on one side of a block that is covered side by side, or how one edge of a plate is.</summary>
     /// <param name="Bare">Nothing is on any side.</param>
     public readonly record struct SideState(bool Covered, bool Welded, bool Bare = true);
 
-    private readonly record struct Skin(BlockSkin Value)
+    /// <summary>A block without any record of it counts as covered and welded all around.</summary>
+    private SideState StateOf(BlockGrid grid, BlockCell cell, BlockSide side, BlockSide edge, string block)
     {
-        public SideState Of(BlockSide side) => new(Value.Covered(side), Value.Welded(side), Value.Value == 0);
+        ushort detail = grid.DetailAt(cell);
+        return Core.Blocks.Find(block) switch
+        {
+            { Covers: true } => new(new BlockSkin(detail).Covered(side), new BlockSkin(detail).Welded(side), detail == 0),
+            { Seams: > 0f } => new(true, (detail & edge.Bit()) != 0, detail == 0),
+            _ => new(true, true),
+        };
     }
-
-    /// <summary>A finished block of that kind counts as covered and welded all around.</summary>
-    private Skin SkinAt(BlockGrid grid, BlockCell cell, string block) =>
-        new(Core.Blocks.Find(block) is { Solid: true } ? BlockSkin.Whole : new BlockSkin(grid.DetailAt(cell)));
 
     private BuildMove? Best(IReadOnlyList<BuildMove> moves, Entity held, int turn, SideState? side)
     {
@@ -134,10 +138,10 @@ public sealed class BuildingSystem : EntitySystem
             Vector3 local = BlockGridSystem.ToGrid(t, origin), along = Vector3.Transform(dir, back), body = BlockGridSystem.ToGrid(t, from);
             var grid = g.Grid;
             var spot = BuildAim.Find(grid, Core.Blocks, local, along, best,
-                (cell, side, block) => MoveOn(held, block, turn, SkinAt(grid, cell, block).Of(side)) != null, p => Vector3.Distance(p, body) <= Rules.Reach);
+                (at, block) => MoveOn(held, block, turn, StateOf(grid, at.Cell, at.Side, at.Edge, block)) != null, p => Vector3.Distance(p, body) <= Rules.Reach);
             if (spot is not { } at) return;
             best = Vector3.Distance(at.Point, local);
-            found = new BuildPlace(e, at.Cell, at.Side, Entity.Null, origin + dir * best);
+            found = new BuildPlace(e, at.Cell, at.Side, Entity.Null, origin + dir * best, Edge: at.Edge);
         });
         if (found != null) return found;
 
@@ -182,6 +186,10 @@ public sealed class BuildingSystem : EntitySystem
     public float? Work(Entity actor, Entity held, in BuildPlace place, int turn, float seconds)
     {
         if (Advance(actor, held, place, turn, seconds, out var move) is not { } done) return null;
+        Vector3 point = PointOf(place), aside = Shoulders(actor, Rules) - point;
+        // On the side whoever works is on: the point itself lies right between two cells.
+        var ev = new BuildWorkedEvent(move!, point + aside * MathF.Min(1f, 0.1f / MathF.Max(aside.Length(), 0.01f)), seconds);
+        RaiseLocalEvent(actor, ref ev, broadcast: true);
         if (done >= 1f) Finish(actor, held, place, move!);
         return done;
     }
@@ -191,8 +199,7 @@ public sealed class BuildingSystem : EntitySystem
     {
         move = MoveAt(held, place, turn);
         if (move == null) return null;
-        // On the ground there is nothing yet to keep count on but whoever does it.
-        var key = (place.Item != Entity.Null ? place.Item : place.OnGround ? actor : place.Grid, place.Cell, place.Side, move.Id);
+        var key = KeyOf(actor, place, move);
         const float enough = 0.999f; // many small steps don't add up to exactly 1
         float done = _begun.GetValueOrDefault(key) + seconds / SecondsOf(move, held);
         if (done < enough)
@@ -206,7 +213,11 @@ public sealed class BuildingSystem : EntitySystem
 
     /// <summary>How far (0..1) a move is that was left half done.</summary>
     public float Begun(Entity actor, in BuildPlace place, BuildMove move) =>
-        _begun.GetValueOrDefault((place.Item != Entity.Null ? place.Item : place.OnGround ? actor : place.Grid, place.Cell, place.Side, move.Id));
+        _begun.GetValueOrDefault(KeyOf(actor, place, move));
+
+    /// <summary>What work is counted on. On the ground there is nothing yet but whoever does it.</summary>
+    private static (Entity, BlockCell, BlockSide, BlockSide, string) KeyOf(Entity actor, in BuildPlace place, BuildMove move) =>
+        (place.Item != Entity.Null ? place.Item : place.OnGround ? actor : place.Grid, place.Cell, place.Side, move.Step.Side == BuildSide.Seam ? place.Edge : default, move.Id);
 
     private void Finish(Entity actor, Entity held, in BuildPlace place, BuildMove move)
     {
@@ -237,11 +248,40 @@ public sealed class BuildingSystem : EntitySystem
             else _blocks.Swap(ent, place.Cell, move.To);
             return;
         }
-        var skin = SkinAt(grid, place.Cell, grid.IdOf(grid[place.Cell])).Value;
+        if (move.Step.Side == BuildSide.Seam)
+        {
+            WeldSeam(ent, grid, place, move);
+            return;
+        }
+        var skin = Core.Blocks.Find(grid.IdOf(grid[place.Cell])) is { Covers: true } ? new BlockSkin(grid.DetailAt(place.Cell)) : BlockSkin.Whole;
         skin = move.Step.Side == BuildSide.Cover ? skin.WithCover(place.Side, !move.Undo) : skin.WithWeld(place.Side, !move.Undo);
         // Welded all around it is one solid block, and stops being that with the first seam cut open.
         bool whole = skin == BlockSkin.Whole && move.Step.Side == BuildSide.Weld;
         _blocks.Swap(ent, place.Cell, whole ? move.Step.To : move.Step.From, whole ? (ushort)0 : skin.Value);
+    }
+
+    /// <summary>Welds a seam, or cuts it open, for every plate that meets there.</summary>
+    private void WeldSeam(Entity ent, BlockGrid grid, in BuildPlace place, BuildMove move)
+    {
+        foreach (var plate in BlockSeams.Around(place.Cell, place.Side, place.Edge))
+        {
+            var block = grid[plate.Cell];
+            string id = grid.IdOf(block);
+            if (block.IsEmpty || block.Facing != plate.Facing || id != move.Step.From && id != move.Step.To) continue;
+            ushort all = BlockSeams.All(plate.Facing), welds = id == move.Step.To ? all : grid.DetailAt(plate.Cell);
+            welds = (ushort)(move.Undo ? welds & ~plate.Along.Bit() : welds | plate.Along.Bit());
+            _blocks.Swap(ent, plate.Cell, welds == all ? move.Step.To : move.Step.From, welds == all ? (ushort)0 : welds);
+        }
+    }
+
+    /// <summary>What flies off a block that breaks lands beside it.</summary>
+    [Event]
+    public void OnShed(Entity<BlockGridComponent> ent, ref BlockShedEvent ev)
+    {
+        if (Core.Blocks.Find(ev.Block) is not { } block || !ent.Owner.Has<TransformComponent>()) return;
+        var t = ent.Owner.Get<TransformComponent>();
+        Vector3 at = t.Position.ToFloat() + Vector3.Transform(ev.Cell.Center, t.Rotation);
+        foreach (var (material, count) in block.Sheds) _stock.Give(Entity.Null, material, count, at);
     }
 
     private void FinishItem(Entity actor, Entity item, BuildMove move)
