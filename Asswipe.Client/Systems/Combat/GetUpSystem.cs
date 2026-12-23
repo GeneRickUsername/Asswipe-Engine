@@ -116,8 +116,10 @@ public sealed class GetUpSystem : EntitySystem
     private bool AbleToStand(Entity entity) => StandingStrength(entity) >= Config(entity).GetUpMinStrength;
 
     /// <summary>What the body has to stand with: the legs it can stand on (mostly the better one: it gets up and limps on
-    /// one good leg) times the pain's motor gain.</summary>
-    public static float StandingStrength(Entity entity) => LegsComponent.Strength(entity) * LimbConditionComponent.GainOf(entity);
+    /// one good leg) times the pain's motor gain. Without legs, the arms it comes up on to crawl.</summary>
+    public static float StandingStrength(Entity entity) => LegsComponent.Standing(entity).Count > 0
+        ? LegsComponent.Strength(entity) * LimbConditionComponent.GainOf(entity)
+        : 0.5f * (LimbConditionComponent.StrengthOf(entity, Limb.ArmL) + LimbConditionComponent.StrengthOf(entity, Limb.ArmR));
 
     /// <summary>
     /// The struggle of a body too weak to get up: on, the least strength that still tries (below it, it lies still), how

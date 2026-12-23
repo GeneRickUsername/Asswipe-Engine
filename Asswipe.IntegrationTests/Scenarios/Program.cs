@@ -32,6 +32,7 @@ public static class Program
             "wind" => WindScenarios.Run(),
             "comm" => CommScenarios.Run(),
             "power" => PowerScenarios.Run(),
+            "legs" => LegScenarios.Run(),
             "light" => LightScenarios.Run(),
             "gravity" => GravityScenarios.Run(),
             "planet" => PlanetScenarios.Run(),

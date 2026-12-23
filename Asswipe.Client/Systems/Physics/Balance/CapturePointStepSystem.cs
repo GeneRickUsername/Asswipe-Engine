@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
@@ -156,8 +157,12 @@ public sealed class CapturePointStepSystem : EntitySystem
             m.PelvisTiltAngle = trunk.LengthSquared() > 1e-6f ? MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(trunk), up), -1f, 1f)) * 180f / MathF.PI : 90f;
         }
 
+        // A leg that is gone holds nothing up, and can't step.
+        bool hasL = LimbConditionComponent.Works(e, Limb.LegL), hasR = LimbConditionComponent.Works(e, Limb.LegR);
         UpdateFoot(ref m.Left, footLBody, footL, Flat, dt, m.ActiveSwingFoot == SwingFoot.Left);
         UpdateFoot(ref m.Right, footRBody, footR, Flat, dt, m.ActiveSwingFoot == SwingFoot.Right);
+        m.Left.Contact &= hasL;
+        m.Right.Contact &= hasR;
 
         // ------------------------------------------------------------------ Base of Support
         bool downL = m.Left.Contact && m.ActiveSwingFoot != SwingFoot.Left;
@@ -192,7 +197,7 @@ public sealed class CapturePointStepSystem : EntitySystem
 
         if (m.ActiveSwingFoot == SwingFoot.None && m.Strategy is BalanceStrategy.CatchStep or BalanceStrategy.Stepping && (downL || downR))
         {
-            SwingFoot swing = ChooseSwing(m, downL, downR, cp, comG, Flat(footL), Flat(footR));
+            SwingFoot swing = hasL && hasR ? ChooseSwing(m, downL, downR, cp, comG, Flat(footL), Flat(footR)) : SwingFoot.None;
             if (swing != SwingFoot.None)
             {
                 Vector3 from = swing == SwingFoot.Left ? Flat(footL) : Flat(footR);

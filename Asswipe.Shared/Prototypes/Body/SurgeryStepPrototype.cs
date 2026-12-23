@@ -25,8 +25,8 @@ public sealed class SurgeryStepPrototype : IPrototype
     public WoundLayer? Layer;
     public bool? Stuck, Dirty, Set;
 
-    /// <summary>How the arm has to be, for steps about one. Null: either way.</summary>
-    public ArmState? Arm;
+    /// <summary>How the arm or leg has to be, for steps about one. Null: either way.</summary>
+    public LimbState? Limb;
     public bool? Tied, Machine;
     /// <summary>It puts the loose part in hand into the body.</summary>
     public bool PutsPart;

@@ -185,7 +185,11 @@ public sealed class BalanceSystem : EntitySystem
         // The body's state shows whether pushed or not: the pace the legs allow, the knees sagging under pain, a limp.
         move.SpeedFactor = (0.35f + 0.65f * legs) * (0.55f + 0.45f * gain) * (1f - LimpSlow * LegsComponent.Limp(rig));
 
-        bool standing = Enabled && Standing(rig) && !move.GettingUp && move.Woozy < 0.25f;
+        // Without legs it drags itself along, as fast as the arms can. Nothing is left to balance on.
+        bool crawls = LegsComponent.Standing(rig).Count == 0;
+        if (crawls) move.SpeedFactor = 0.5f * (cond.Function(Limb.ArmL) + cond.Function(Limb.ArmR)) * (0.55f + 0.45f * gain);
+
+        bool standing = Enabled && !crawls && Standing(rig) && !move.GettingUp && move.Woozy < 0.25f;
         // Just up off the floor: a short grace, so a body doesn't fall straight back down on its first frame up.
         if (move.GettingUp) s.WasGettingUp = true;
         else if (s.WasGettingUp) { s.WasGettingUp = false; s.Grace = GetUpGrace; s.Steps = 0; }

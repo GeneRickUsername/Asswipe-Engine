@@ -12,7 +12,7 @@ public sealed class UselessHandSystem : EntitySystem
     [Dependency] private HandsSystem _hands = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
-    public override int Order => -60; // after ArmSystem
+    public override int Order => -60; // after LimbSystem
 
     private static readonly QueryDescription Armed = new QueryDescription().WithAll<HandsComponent>();
     private readonly List<Entity> _scratch = [];
@@ -22,15 +22,15 @@ public sealed class UselessHandSystem : EntitySystem
         _scratch.Clear();
         Core.World.Query(in Armed, (Entity e, ref HandsComponent hands) =>
         {
-            if (e.Has<ArmsComponent>() || hands.Hands?.Any(h => SkeletonHierarchy.IsAlive(h) && h.Has<UselessHandComponent>()) == true) _scratch.Add(e);
+            if (e.Has<LimbsComponent>() || hands.Hands?.Any(h => SkeletonHierarchy.IsAlive(h) && h.Has<UselessHandComponent>()) == true) _scratch.Add(e);
         });
         foreach (var body in _scratch)
         {
-            var arms = body.Has<ArmsComponent>() ? body.Get<ArmsComponent>() : new ArmsComponent();
+            var arms = body.Has<LimbsComponent>() ? body.Get<LimbsComponent>() : new LimbsComponent();
             foreach (var hand in HandsSystem.All(body))
             {
                 if (!SkeletonHierarchy.IsAlive(hand) || !hand.Has<HandComponent>()) continue;
-                bool useless = (hand.Get<HandComponent>().Left ? arms.Left : arms.Right).Works <= 0f;
+                bool useless = (hand.Get<HandComponent>().Left ? arms.ArmL : arms.ArmR).Works <= 0f;
                 if (useless == hand.Has<UselessHandComponent>()) continue;
                 if (useless)
                 {

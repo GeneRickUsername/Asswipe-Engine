@@ -98,8 +98,7 @@ public sealed class SkinningPaletteSystem : EntitySystem
             ? skeleton.GlobalInverseTransform
             : Matrix4x4.Identity;
 
-        HideArm(entity, Limb.ArmL);
-        HideArm(entity, Limb.ArmR);
+        foreach (var limb in Enum.GetValues<Limb>()) HideLost(entity, limb);
         for (int i = 0; i < count; i++)
         {
             if (!_filled[i])
@@ -125,12 +124,12 @@ public sealed class SkinningPaletteSystem : EntitySystem
         return true;
     }
 
-    /// <summary>An arm that is gone shrinks to a point at its shoulder.</summary>
-    private void HideArm(Entity rig, Limb limb)
+    /// <summary>An arm or leg that is gone shrinks to a point at its shoulder or hip.</summary>
+    private void HideLost(Entity rig, Limb limb)
     {
-        if (ArmSystem.StateOf(rig, limb) != ArmState.Gone) return;
+        if (LimbSystem.StateOf(rig, limb) != LimbState.Gone) return;
         var bones = SkeletonHierarchy.BoneMap(rig);
-        if (!bones.TryGetValue(limb == Limb.ArmL ? "upper_arm.L" : "upper_arm.R", out var shoulder) || !Filled(shoulder, out uint at)) return;
+        if (!bones.TryGetValue(LimbConditionComponent.RootOf(limb), out var shoulder) || !Filled(shoulder, out uint at)) return;
         var stump = Matrix4X4.CreateScale(1e-4) * _boneModel[at];
         foreach (var (name, bone) in bones)
             if (LimbConditionComponent.LimbOf(name) == limb && Filled(bone, out uint index)) _boneModel[index] = stump;

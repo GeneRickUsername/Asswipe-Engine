@@ -57,7 +57,7 @@ public sealed class BodyPressureSystem : EntitySystem
     private static float HurtLimb(Entity body, Limb limb, List<string> bones, in PressureLimitsComponent limits,
         List<PressureProtectionComponent> worn, float pressure, float seconds)
     {
-        if (ArmSystem.Of(body, limb) is { Flesh: false }) return 0f;
+        if (LimbSystem.Of(body, limb) is { Flesh: false }) return 0f;
         float worst = 0f;
         int bare = 0;
         string? first = null;

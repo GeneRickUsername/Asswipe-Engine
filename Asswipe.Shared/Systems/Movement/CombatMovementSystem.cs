@@ -287,6 +287,7 @@ public sealed class CombatMovementSystem : EntitySystem
         Vector3 hVel = Upright.Level(move.Velocity - drifted, up);
         // On a curved planet "up" turns a little as the character moves; don't let that leak into a vertical speed.
         if (move.Grounded && move.Mode != MovementMode.WallRun && MathF.Abs(vUp) < 0.5f) vUp = 0f;
+        if (entity.Has<LostLegsComponent>()) MovementManeuvers.WithLostLegs(ref move.Intent, entity.Get<LostLegsComponent>());
         var intent = move.Intent;
         move.GetUpRequested = false;
 

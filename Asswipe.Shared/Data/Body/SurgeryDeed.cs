@@ -23,12 +23,12 @@ public enum SurgeryDeed : byte
     PutOrgan,
     JoinOrgan,
 
-    /// <summary>The blood to an arm is held back.</summary>
+    /// <summary>The blood to an arm or leg is held back.</summary>
     TieOff,
-    /// <summary>The arm comes off, the one in hand goes in its place, or that is joined.</summary>
-    TakeArm,
-    PutArm,
-    JoinArm,
+    /// <summary>The arm or leg comes off, the one in hand goes in its place, or that is joined.</summary>
+    TakeLimb,
+    PutLimb,
+    JoinLimb,
 
     /// <summary>A machine part gets power, or is repaired.</summary>
     Charge,

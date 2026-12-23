@@ -181,6 +181,29 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         loco.Bounce = y;
     }
 
+    private static CrawlPoseConfigComponent CrawlConfig(Entity rig) => rig.Has<CrawlPoseConfigComponent>() ? rig.Get<CrawlPoseConfigComponent>() : new CrawlPoseConfigComponent();
+
+    /// <summary>On one leg the body has to leave the ground for the foot to come forward.</summary>
+    private void ApplyHop(Entity rig, in ProceduralLocomotionComponent loco, Dictionary<string, BonePoseSample> working)
+    {
+        if (!rig.Has<LostLegsComponent>() || !rig.Has<SkeletonComponent>() || loco.Limbs == null) return;
+        var lost = rig.Get<LostLegsComponent>();
+        float height = HopHeight(loco, lost, CrawlConfig(rig).HopHeight);
+        if (height > 1e-4f) RigPoseMath.TransformRoot(rig, _grounding.RootBone(rig), working, Quaternion.Identity, Vector3.Zero, Vector3.UnitY * height);
+    }
+
+    /// <summary>How high (m) the body is in a hop now: on the ground while its last foot stands, and up while that swings.</summary>
+    public static float HopHeight(in ProceduralLocomotionComponent loco, in LostLegsComponent lost, float most)
+    {
+        foreach (var limb in loco.Limbs)
+        {
+            if (limb.EndEffectorBone != lost.Foot) continue;
+            float swing = (GaitSequenceSampler.Wrap01(loco.CurrentPhase + limb.PhaseOffset) - 0.5f) * 2f;
+            return swing <= 0f ? 0f : most * lost.Hop * Math.Clamp(loco.StrideAmount, 0f, 1f) * MathF.Sin(MathF.PI * swing);
+        }
+        return 0f;
+    }
+
     /// <summary>Key the legs take for a side step (feet together; the stride targets shuffle the feet apart and back).</summary>
     public string SideStepPose = "Idle";
 
@@ -261,6 +284,11 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                 ApplyLimpFeet(ev.RootEntity, ev);
                 break;
 
+            // After the pose layers, which would put the hips back.
+            case PoseEvaluationStage.Priority:
+                ApplyHop(ev.RootEntity, in ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
+                break;
+
             case PoseEvaluationStage.IkTargets:
                 if (ev.RootEntity.Has<FabrikChainSourceComponent>() && ev.RootEntity.Has<TransformComponent>())
                     PlaceIkTargets(ev.RootEntity, ev.WorkingBones, ev.RestPose, ev.DeltaTime);
@@ -338,12 +366,24 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             }
             else offset = EvaluateStrideOffset(moveDir, rightDir, rootRot, limb, phase, amount, strideScale);
 
+            bool foot = limb.Role is GaitLimbRole.LeftFoot or GaitLimbRole.RightFoot, standsOn = true;
+            if (foot && rootEntity.Has<LostLegsComponent>() && rootEntity.Get<LostLegsComponent>() is var lost)
+            {
+                standsOn = limb.EndEffectorBone == lost.Foot;
+                // The last foot goes under the middle of the body.
+                if (standsOn)
+                {
+                    Vector3 left = Vector3.Transform(Vector3.UnitX, rootRot), rests = Vector3.Transform(limb.RestLocalOffset, rootRot) + rightDir * limb.LateralOffset;
+                    offset -= left * (Vector3.Dot(rests, left) * CrawlConfig(rootEntity).HopFootUnder * lost.Hop);
+                }
+            }
+
             if (FabrikSolver.IsFinite(offset))
             {
                 var spec = chainSource.Chains[chainIndex];
                 spec.TargetPosition = rootPos + offset.ToDouble(); // offset in float, absolute position in double
                 chainSource.Chains[chainIndex] = spec;
-                _placed.Add(new PlacedLimb(chainIndex, limb.Role is GaitLimbRole.LeftFoot or GaitLimbRole.RightFoot, limb.EndEffectorBone));
+                if (standsOn) _placed.Add(new PlacedLimb(chainIndex, foot, limb.EndEffectorBone));
             }
         }
 
@@ -353,6 +393,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
     }
 
     [Dependency] private GuardAnimationSystem _guards = default!;
+    [Dependency] private RigGroundingSystem _grounding = default!;
 
     /// <summary>Last guard stance shift of the feet per rig (m, largest foot; tests, debug).</summary>
     public readonly RigMap<float> LastStanceShift = new();
@@ -379,6 +420,8 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                           - Asswipe.Client.Systems.Animation.RigPoseMath.CharPosition(rig, foot, restPose);
             shift.Y = 0f; // across the ground; the gait and the surface keep the height
             shift *= scale;
+            // On one leg there is no stance to hold: the foot stays under the body.
+            if (rig.Has<LostLegsComponent>()) shift *= 1f - rig.Get<LostLegsComponent>().Hop * CrawlConfig(rig).HopFootUnder;
             if (!FabrikSolver.IsFinite(shift)) continue;
             var spec = source.Chains[limb.Chain];
             spec.TargetPosition += Vector3.Transform(shift, rootRot).ToDouble();
