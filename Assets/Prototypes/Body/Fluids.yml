@@ -87,6 +87,21 @@
     conditions: [{ type: InContainer, ids: [Bloodstream] }]
 
 - type: fluid
+  id: Sepsis
+  name: Blood poison
+  toxin: true
+  color: [0.6, 0.65, 0.3, 0.7]
+  density: 1.02
+  # An infected wound puts it in the blood. A healthy liver keeps up with a small one.
+  effects:
+  - type: CausePain
+    perLitre: 40
+    conditions: [{ type: InContainer, ids: [Bloodstream] }]
+  - type: DamageOrgans
+    perLitre: 10
+    conditions: [{ type: InContainer, ids: [Bloodstream] }]
+
+- type: fluid
   id: Protein
   name: Protein
   color: [0.8, 0.6, 0.5, 0.8]

@@ -1,9 +1,11 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Body;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
@@ -372,6 +374,29 @@ public sealed class CirculationSystem : EntitySystem
         };
         AddBleed(ref c, bleed);
         _lastBleed = (ev.Target, bleed, _frame);
+    }
+
+    /// <summary>A wound that had clotted bleeds again, less than it did at first.</summary>
+    [Event]
+    private void OnWoundReopened(Entity<CirculationComponent> ent, ref WoundReopenedEvent ev)
+    {
+        var wound = ev.Wound;
+        if (wound.Type.From is not { } kind || !SkeletonHierarchy.BoneMap(ent.Owner).TryGetValue(wound.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return;
+        ref var c = ref ent.Comp;
+        Init(ref c);
+        var world = SkeletonHierarchy.ComputeWorldMatrix(bone);
+        static Silk.NET.Maths.Vector3D<double> Wide(Vector3 v) => new(v.X, v.Y, v.Z);
+        var bleed = new Bleed
+        {
+            Id = c.NextBleedId++,
+            Kind = kind,
+            Rate = wound.Damage * ev.Share * c.BleedPerDamage * (kind == WoundKind.Hacking ? c.SlashBleedScale : c.PierceBleedScale),
+            Bone = wound.Bone,
+            Point = Silk.NET.Maths.Vector3D.Transform(Wide(wound.Local), world),
+            Direction = -Silk.NET.Maths.Vector3D.TransformNormal(Wide(wound.LocalOut), world).ToFloat(),
+        };
+        AddBleed(ref c, bleed);
+        wound.BleedId = bleed.Id;
     }
 
     /// <summary>How long a cut of <paramref name="damage"/> is along the skin (m).</summary>

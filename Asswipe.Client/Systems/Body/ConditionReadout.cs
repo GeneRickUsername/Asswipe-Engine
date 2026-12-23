@@ -5,6 +5,8 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Data.Body;
+using Asswipe.Shared.Systems.Body;
 using Asswipe.Systems.Physics;
 
 namespace Asswipe.Client.Systems.Body;
@@ -64,6 +66,7 @@ public static class ConditionReadout
         if (rig.Has<PressureLimitsComponent>() && rig.Get<PressureLimitsComponent>().Hurting > 0f)
             lines.Add(new("pressure", "Harmful pressure", ConditionSeverity.Serious));
         AddLimbs(rig, lines);
+        AddWounds(rig, lines);
         AddOrgans(rig, body, lines);
     }
 
@@ -258,6 +261,19 @@ public static class ConditionReadout
         var sev = worst <= 0.35f ? ConditionSeverity.Serious : ConditionSeverity.Mild;
         lines.Add(new("limbs", "Hurt " + sb, sev));
     }
+
+    /// <summary>The worst few wounds, in words.</summary>
+    private static void AddWounds(Entity rig, List<ConditionLine> lines)
+    {
+        if (WoundWork.Of(rig) is not { } wounds) return;
+        int line = 0;
+        foreach (var w in wounds.All.Where(w => w.Damage >= WoundShown).OrderByDescending(w => w.Damage).Take(WoundLines))
+            lines.Add(new($"wound{line++}", WoundWords.Of(w, wounds.Rules), w.State == WoundState.Open || !w.Heals ? ConditionSeverity.Serious : ConditionSeverity.Mild));
+    }
+
+    /// <summary>Wounds listed at most, and the least damage of one that is worth a line.</summary>
+    private const int WoundLines = 3;
+    private const float WoundShown = 5f;
 
     private static readonly (Limb, string)[] Limbs = { (Limb.ArmL, "L arm"), (Limb.ArmR, "R arm"), (Limb.LegL, "L leg"), (Limb.LegR, "R leg") };
 

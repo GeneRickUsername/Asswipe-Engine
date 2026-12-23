@@ -4,12 +4,13 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Systems.Body;
 
 namespace Asswipe.Client.Systems.Body;
 
 /// <summary>
-/// Keeps each character's <see cref="LimbConditionComponent"/>: body damage that lands on an arm or a leg adds to that
-/// limb and heals slowly. Characters that fight
+/// Keeps each character's <see cref="LimbConditionComponent"/>: how hurt a limb is comes from its
+/// wounds (WoundSystem). Characters that fight
 /// (they have a <see cref="NerveComponent"/> and move) get the component on their first limb hit. What the condition does is
 /// read elsewhere: BalanceSystem (limp, buckle, sag, collapse, step reach), CombatActionSystem (strike and guard power per
 /// arm), RagdollSystem (muscle per body).
@@ -46,11 +47,9 @@ public sealed class LimbConditionSystem : EntitySystem
         {
             if (!rig.Has<NerveComponent>() || !rig.Has<CombatMovementComponent>()) return;
             AddComponent(rig, new LimbConditionComponent());
+            WoundWork.Sync(rig);
         }
-        ref var c = ref rig.Get<LimbConditionComponent>();
-        float d = ev.Result.BodyDamage;
-        c.Hurt(limb, d);
-        LastLimbHit = (rig, limb, d);
+        LastLimbHit = (rig, limb, ev.Result.BodyDamage);
     }
 
     public override void Update(float deltaTime)
@@ -66,11 +65,6 @@ public sealed class LimbConditionSystem : EntitySystem
         {
             ref var c = ref rig.Get<LimbConditionComponent>();
             UseOxygen(rig, ref c, deltaTime);
-            float heal = MathF.Max(0f, c.HealRate) * deltaTime;
-            c.ArmL = MathF.Max(0f, c.ArmL - heal);
-            c.ArmR = MathF.Max(0f, c.ArmR - heal);
-            c.LegL = MathF.Max(0f, c.LegL - heal);
-            c.LegR = MathF.Max(0f, c.LegR - heal);
 
             float gain = 1f;
             if (rig.Has<DeadComponent>()) gain = 0f;
@@ -131,6 +125,7 @@ public sealed class LimbConditionSystem : EntitySystem
     public void Restore(Entity rig)
     {
         if (!rig.IsAlive() || !rig.Has<LimbConditionComponent>()) return;
+        WoundWork.Clear(rig);
         ref var c = ref rig.Get<LimbConditionComponent>();
         c.ArmL = c.ArmR = c.LegL = c.LegR = 0f;
         c.BuckleL = c.BuckleR = 0f;
