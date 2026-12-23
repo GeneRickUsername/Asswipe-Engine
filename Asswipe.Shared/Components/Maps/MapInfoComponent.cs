@@ -10,6 +10,8 @@ public struct MapInfoComponent : IComponent
     public string Mode;
     /// <summary>Characters below this height (m) are respawned. 0 = off.</summary>
     public float KillHeight;
+    /// <summary>Pressure (kPa) of the breathable air where neither a room nor a planet has any. 0 is space.</summary>
+    public float AirPressure;
 
-    public MapInfoComponent() { Name = string.Empty; Author = string.Empty; Description = string.Empty; Mode = "combat"; KillHeight = -50f; }
+    public MapInfoComponent() { Name = string.Empty; Author = string.Empty; Description = string.Empty; Mode = "combat"; KillHeight = -50f; AirPressure = 101.325f; }
 }

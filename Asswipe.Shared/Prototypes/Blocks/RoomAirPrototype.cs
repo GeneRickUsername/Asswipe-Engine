@@ -38,6 +38,15 @@ public sealed class RoomAirPrototype : IPrototype
     /// <summary>A zone with a hole whose air is this close to outside's (share of the standard pressure, every gas) is outside.</summary>
     public float SameAsOutside = 0.005f;
 
+    /// <summary>Degrees Celsius in every room, until rooms hold heat.</summary>
+    public float Temperature = 15f;
+
+    /// <summary>How many times faster than real people use up a room's air. Real breathing takes days to spoil a room.</summary>
+    public float BreathScale = 10f;
+
+    /// <summary>The server tells a client about the air its character breathes when any gas has changed this much (kPa).</summary>
+    public float TellStep = 0.2f;
+
     /// <summary>The air sealed rooms start with: gas id to share.</summary>
     public Dictionary<string, float> Breathable = new() { ["Nitrogen"] = 0.79f, ["Oxygen"] = 0.21f };
 }

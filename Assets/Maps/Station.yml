@@ -6,7 +6,7 @@ entities:
   entities:
   - uid: 1
     components:
-    - { type: MapInfo, name: Station, author: Asswipe, description: "Two rooms and an airlock built from 1 m blocks, with vacuum outside.", mode: sandbox, killHeight: -30 }
+    - { type: MapInfo, name: Station, author: Asswipe, description: "Two rooms and an airlock built from 1 m blocks, with vacuum outside.", mode: sandbox, killHeight: -30, airPressure: 0 }
 - proto: BlockStation
   entities:
   - uid: 2

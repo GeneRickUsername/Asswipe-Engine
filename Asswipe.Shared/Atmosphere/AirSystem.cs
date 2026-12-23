@@ -1,5 +1,7 @@
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Silk.NET.Maths;
@@ -7,13 +9,17 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Atmosphere;
 
 /// <summary>
-/// "What is the air here?" Server and client answer from the same components, so nothing extra is sent. Outdoors the
-/// nearest planet answers; with none, or none with air, it is vacuum. (Sealed rooms and suits will answer first once
-/// they exist.)
+/// "What is the air here?" A room of blocks answers first, then the nearest planet, then the map
+/// (<see cref="MapInfoComponent.AirPressure"/>). Rooms are only known to whoever runs the world, so a client that is
+/// connected asks this for the outdoors only; the server tells it what its own character breathes.
 /// </summary>
 public sealed class AirSystem : EntitySystem
 {
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
+
+    private static readonly QueryDescription Maps = new QueryDescription().WithAll<MapInfoComponent>();
+
+    [Dependency] private RoomAirSystem _rooms = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -40,8 +46,18 @@ public sealed class AirSystem : EntitySystem
 
     public Air AirAt(Vector3D<double> point)
     {
+        if (_rooms.ZoneAt(point.ToFloat()) is { } zone) return _rooms.AirIn(zone);
         Entity planet = NearestPlanet(point, out var centre);
-        if (planet == Entity.Null || !Core.World.Has<AtmosphereComponent>(planet)) return Air.Vacuum;
-        return AirModel.At(Core.World.Get<PlanetComponent>(planet), Core.World.Get<AtmosphereComponent>(planet), centre, point);
+        if (planet != Entity.Null && Core.World.Has<AtmosphereComponent>(planet))
+        {
+            Air outdoors = AirModel.At(Core.World.Get<PlanetComponent>(planet), Core.World.Get<AtmosphereComponent>(planet), centre, point);
+            if (!outdoors.IsVacuum) return outdoors;
+        }
+        float pressure = new MapInfoComponent().AirPressure;
+        Core.World.Query(in Maps, (ref MapInfoComponent map) => pressure = map.AirPressure);
+        return Breathable(pressure);
     }
+
+    /// <summary>The air rooms start with, at a pressure (kPa).</summary>
+    public Air Breathable(float pressure) => Air.Of(pressure, _rooms.Settings.Temperature, _rooms.Settings.Breathable);
 }

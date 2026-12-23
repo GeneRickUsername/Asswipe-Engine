@@ -7,12 +7,24 @@ namespace Asswipe.Shared.Atmosphere;
 /// <param name="Pressure">kPa.</param>
 /// <param name="Density">kg/m^3.</param>
 /// <param name="Temperature">Degrees Celsius; meaningless in vacuum.</param>
-/// <param name="Oxygen">Share of the gas.</param>
-/// <param name="Poison">Share of the gas.</param>
-public readonly record struct Air(float Pressure, float Density, float Temperature, float Oxygen, float Poison)
+/// <param name="Gases">What it is made of: gas (fluid id) to its part. Only their proportions matter.</param>
+public readonly record struct Air(float Pressure, float Density, float Temperature, IReadOnlyDictionary<string, float>? Gases)
 {
     public static Air Vacuum => default;
     public bool IsVacuum => Pressure <= 0f;
+
+    /// <summary>What one gas adds to the pressure (kPa): how much of it a breath gets.</summary>
+    public float PressureOf(string gas)
+    {
+        if (IsVacuum || Gases == null || !Gases.TryGetValue(gas, out float part)) return 0f;
+        float all = 0f;
+        foreach (float p in Gases.Values) all += p;
+        return all > 0f ? Pressure * part / all : 0f;
+    }
+
+    /// <summary>Air of this pressure (kPa), temperature (C) and make-up; its density follows.</summary>
+    public static Air Of(float pressure, float temperature, IReadOnlyDictionary<string, float> gases) =>
+        pressure <= 0f ? Vacuum : new Air(pressure, pressure * 1000f / (AirModel.GasConstant * (temperature + 273.15f)), temperature, gases);
 }
 
 /// <summary>The rules of a planet's air: a pure function of the planet and the point, so every machine agrees.</summary>
@@ -21,7 +33,7 @@ public static class AirModel
     /// <summary>The air ends this many thinning heights above sea level (Earth: about 100 km).</summary>
     public const float TopInScaleHeights = 12f;
     /// <summary>J / (kg K) for air.</summary>
-    private const float GasConstant = 287.05f;
+    internal const float GasConstant = 287.05f;
 
     public static double SeaRadius(in PlanetComponent planet) => planet.Radius + planet.WaterLevelRatio * planet.MaxElevationInMeters;
 
@@ -52,8 +64,6 @@ public static class AirModel
         Vector3D<double> fromCentre = point - centre;
         float pressure = PressureAt(air, fromCentre.Length - SeaRadius(planet));
         if (pressure <= 0f) return Air.Vacuum;
-        float temperature = TemperatureAt(planet, fromCentre);
-        float density = pressure * 1000f / (GasConstant * (temperature + 273.15f));
-        return new Air(pressure, density, temperature, air.Oxygen, air.Poison);
+        return Air.Of(pressure, TemperatureAt(planet, fromCentre), air.Gases);
     }
 }

@@ -5,6 +5,7 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
 
 namespace Asswipe.Client.Systems.Body;
@@ -23,7 +24,7 @@ namespace Asswipe.Client.Systems.Body;
 /// <see cref="CirculationComponent.ArterialFloorRate"/>, pressed or not.</item>
 /// <item>The heart pumps with its efficiency (<see cref="BodySystem.Efficiency"/>: its integrity less pain shock). A stopped
 /// heart bleeds less (no pressure) but no oxygen reaches the tissues.</item>
-/// <item>Oxygen: the lungs (by their efficiency) load the blood, the limbs draw on it (<see cref="CirculationComponent.LimbDraw"/>,
+/// <item>Oxygen: the lungs (<see cref="BreathingComponent.Share"/>: how well they work, times the air) load the blood, the limbs draw on it (<see cref="CirculationComponent.LimbDraw"/>,
 /// organs first), and what reaches the tissues is that saturation times how undiluted the blood is (oxygenated blood against
 /// everything in the bloodstream) and the pump. NerveSystem rolls knockouts on it.</item>
 /// <item>Starvation, not death: under the oxygen line each organ loses health by its oxygen demand
@@ -55,7 +56,7 @@ public sealed class CirculationSystem : EntitySystem
     {
         bool dead = rig.Has<DeadComponent>();
         float heart = dead ? 0f : _body.Efficiency(rig, OrganKind.Heart);
-        float lungs = _body.Efficiency(rig, OrganKind.Lung);
+        float lungs = rig.Has<BreathingComponent>() ? rig.Get<BreathingComponent>().Share : _body.Efficiency(rig, OrganKind.Lung);
         float pain = rig.Has<NerveComponent>() && rig.Get<NerveComponent>().InPain ? 1f : 0f;
 
         ref var c = ref rig.Get<CirculationComponent>();
@@ -124,9 +125,9 @@ public sealed class CirculationSystem : EntitySystem
         c.HeartRate = pump <= 0f ? 0f : (70f + pain * 0.5f + (1f - bloodFraction) * 140f) * MathF.Sqrt(pump);
 
         float perfusion = SmoothStep(c.NoPerfusionBlood, c.FaintBlood, bloodFraction);
-        float target = MathF.Min(1f, pump * 1.15f) * (0.35f + 0.65f * lungs) * perfusion;
+        float target = MathF.Min(1f, pump * 1.15f) * lungs * perfusion;
         // The lungs load the blood; the limbs draw on it, but organs come first: they never take it under the reserve.
-        float tau = target < c.Saturation ? 3f : 2f;
+        float tau = MathF.Max(0.01f, target < c.Saturation ? c.SaturationFallTime : c.SaturationRiseTime);
         c.Saturation += (target - c.Saturation) * (1f - MathF.Exp(-dt / tau));
         if (c.LimbDraw > 0f)
         {
@@ -156,7 +157,10 @@ public sealed class CirculationSystem : EntitySystem
         foreach (var x in _fluids.Containers(rig))
             if (string.Equals(x.Id, containerId, StringComparison.OrdinalIgnoreCase)) { container = x; break; }
         if (container == null) return 1f;
-        float total = container.Volume;
+        // Dissolved gas takes no room.
+        float total = 0f;
+        foreach (var (id, litres) in container.Contents)
+            if (Proto.TryIndex<FluidPrototype>(id) is not { State: SubstanceState.Gas }) total += litres;
         if (total <= 1e-5f) return 1f;
         float blood = container.Get(BloodstreamComponent.OxygenatedBlood) + container.Get(BloodstreamComponent.DeoxygenatedBlood);
         var def = container.Definition.Contents;

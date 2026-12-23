@@ -32,8 +32,8 @@ public sealed class AtmosphereTests
     public void SeaLevelAirHasEarthsGas()
     {
         Air air = Above(0);
-        Assert.Equal(0.21f, air.Oxygen);
-        Assert.Equal(0f, air.Poison);
+        Assert.Equal(21.3f, air.PressureOf("Oxygen"), 0.1f);
+        Assert.Equal(0f, air.PressureOf("CarbonDioxide"));
         Assert.InRange(air.Density, 1.1f, 1.3f);
         Assert.InRange(air.Temperature, 40f, 45f); // the climate map's equator: 110 F
     }

@@ -13,10 +13,8 @@ public struct AtmosphereComponent : IComponent
     public float SurfacePressure = 101.325f;
     /// <summary>Thinning height (m): pressure falls by a factor of e for every this much climbed.</summary>
     public float ScaleHeight = 8500f;
-    /// <summary>Share of the gas that is oxygen.</summary>
-    public float Oxygen = 0.21f;
-    /// <summary>Share of the gas that is poisonous.</summary>
-    public float Poison = 0f;
+    /// <summary>What the air is made of: gas (fluid id) to its part. What a gas does to a body is up to its own effects.</summary>
+    public Dictionary<string, float> Gases = new() { ["Nitrogen"] = 0.79f, ["Oxygen"] = 0.21f };
     /// <summary>
     /// Air color: how much red, green and blue the gas scatters, looking straight up from sea level at Earth's pressure
     /// (optical depth). The thinning height does not change it, so a small world with a thin shell still has a full sky.

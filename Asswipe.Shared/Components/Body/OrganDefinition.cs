@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Asswipe.Shared.Prototypes.Body;
 
 namespace Asswipe.Shared.Components.Body;
 
@@ -18,6 +19,8 @@ public sealed class OrganDefinition
     public float Pain { get; set; } = 0.5f;
     /// <summary>Bleeding (litres/s) added per point of organ damage.</summary>
     public float Bleed { get; set; } = 0.002f;
+    /// <summary>A lung: which kind (a <c>lung</c> prototype), so what it breathes and how well.</summary>
+    public string Lung { get; set; } = LungPrototype.DefaultId;
     /// <summary>How much oxygen the organ needs (0..1+; the brain is the most demanding). Negative: the default for its kind.</summary>
     public float OxygenDemand { get; set; } = -1f;
     /// <summary>How much of a pain shock (NerveComponent.Shock) cuts its efficiency. Negative: the default for its kind.</summary>
