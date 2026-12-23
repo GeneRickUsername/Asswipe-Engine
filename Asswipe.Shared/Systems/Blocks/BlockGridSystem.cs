@@ -149,7 +149,7 @@ public sealed class BlockGridSystem : EntitySystem
     public static Vector3D<double> ToWorld(in TransformComponent grid, Vector3 local) => grid.Position + Vector3.Transform(local, grid.Rotation).ToDouble();
 
     /// <summary>The first block a world ray hits, and the side of it that was hit.</summary>
-    public bool Raycast(Vector3D<double> origin, Vector3 direction, float maxDistance, out Entity grid, out BlockCell cell, out BlockSide side)
+    public bool Raycast(Vector3D<double> origin, Vector3 direction, float maxDistance, out Entity grid, out BlockCell cell, out BlockSide side, bool shutDoors = false)
     {
         Entity found = Entity.Null;
         BlockCell at = default;
@@ -159,7 +159,7 @@ public sealed class BlockGridSystem : EntitySystem
         Core.World.Query(in Grids, (Entity e, ref BlockGridComponent g, ref TransformComponent t) =>
         {
             Vector3 local = Vector3.Transform(dir, Quaternion.Inverse(t.Rotation));
-            if (!BlockRay.Cast(g.Grid, Core.Blocks, ToGrid(t, origin), local, best, out float d, out Vector3 n, out var c)) return;
+            if (!BlockRay.Cast(g.Grid, Core.Blocks, ToGrid(t, origin), local, best, out float d, out Vector3 n, out var c, shutDoors)) return;
             (best, found, at, normal) = (d, e, c, n);
         });
         (grid, cell, side) = (found, at, BlockSides.Nearest(normal));

@@ -12,6 +12,8 @@ public sealed class BlockStationTests : IClassFixture<BlockRun>
 
     [Fact] public void ItIsDrawnAndSolid() { _run.Assert("view"); _run.Assert("solid"); _run.Assert("stand"); }
 
+    [Fact] public void AltClickOpensAndShutsADoorInReach() { _run.Assert("door.click"); _run.Assert("door.far"); _run.Assert("door.behind"); }
+
     [Fact] public void TheAirlockEmptiesAloneThroughItsOuterDoor() => _run.Assert("airlock");
 
     [Fact] public void BreakingAWallOpensItAndTheRoomDrains() { _run.Assert("break"); _run.Assert("drain"); }
