@@ -2,6 +2,10 @@ using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Systems;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Engine;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -40,8 +44,13 @@ public static class StampScenarios
         var ships = Sys<ShipSystem>();
         var stamps = Sys<LevelStampSystem>();
         var gravity = Sys<GravitySystem>();
+        // Nothing here looks at the picture, so draw as little of it as there is.
+        var graphics = Sys<GraphicsSettingsSystem>().Current;
+        graphics.Quality = GraphicsQuality.Low;
+        foreach (var effect in GraphicsSettings.Effects) effect.Set(graphics, false);
+        IoCManager.Resolve<AtmospherePass>().Quality = SkyQuality.Off;
         bool playing = sp.Play("Solar");
-        foreach (var _ in Wait(1.5f)) yield return null;
+        foreach (var _ in Wait(0.5f)) yield return null;
         var player = sp.PlayerEntity;
         Report.Check("load", playing && player.IsAlive() && player.Get<CombatMovementComponent>().Grounded, $"{sp.LastError}, player at {(player.IsAlive() ? player.Get<TransformComponent>().Position : default)}");
         if (!playing || !player.IsAlive()) yield break;
@@ -62,7 +71,7 @@ public static class StampScenarios
         // To a level that is locked, and to one in orbit.
         bool went = stamps.TryEntrance(Of("Arena"), out var to, out string error);
         spaces.Cross(player, to, Quaternion.Identity);
-        foreach (var _ in Wait(1.5f)) yield return null;
+        foreach (var _ in Wait(0.5f)) yield return null;
         Report.Check("go.arena", went && stamps.Holds(State("Arena"), player.Get<TransformComponent>().Position) && player.Get<CombatMovementComponent>().Grounded, error);
         Report.Check("occupied", !stamps.Remove(Of("Arena"), out error), error);
 
@@ -74,7 +83,7 @@ public static class StampScenarios
         var clock = ScenarioApp.C.NetworkMessageManager.Clock;
         yield return null;
         var (was, since) = (ships.MotionOf(slot)!.Value, clock.Now.TotalSeconds);
-        foreach (var _ in Wait(2f)) yield return null;
+        foreach (var _ in Wait(0.4f)) yield return null;
         var now = ships.MotionOf(slot)!.Value;
         double passed = clock.Now.TotalSeconds - since, high = (now.Position - new Vector3D<double>(0, -3025.877, 0)).Length - 3000.0;
         // The ground turns under it by some 1.5 m/s.
