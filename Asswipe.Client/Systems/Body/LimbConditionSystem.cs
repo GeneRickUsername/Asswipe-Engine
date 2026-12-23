@@ -71,17 +71,33 @@ public sealed class LimbConditionSystem : EntitySystem
             ref var c = ref rig.Get<LimbConditionComponent>();
             UseOxygen(rig, ref c, deltaTime);
 
-            float gain = 1f;
-            if (rig.Has<DeadComponent>()) gain = 0f;
-            c.MotorGain = Math.Clamp(gain, 0f, 1f);
+            UpdateStrength(rig, ref c, deltaTime);
         }
+    }
+
+    private void UpdateStrength(Entity rig, ref LimbConditionComponent c, float dt)
+    {
+        if (rig.Has<DeadComponent>()) { c.MotorGain = 0f; return; }
+        float deficit = 0f;
+        if (rig.Has<CirculationComponent>() && rig.Get<CirculationComponent>() is { Initialized: true } blood)
+        {
+            // Blood loss can weaken the limbs before saturation falls. Avoid counting the same deficit twice.
+            float volume = SmoothStep(blood.NoPerfusionBlood, 0.95f, blood.BloodFraction);
+            float oxygen = SmoothStep(CirculationSystem.LimbReserve, FullAvailabilityOxygen, blood.Oxygen);
+            deficit = 1f - MathF.Min(volume, oxygen);
+        }
+        float tau = deficit > c.Weakness ? c.FatigueSeconds : c.RecoverySeconds;
+        c.Weakness += (deficit - c.Weakness) * (1f - MathF.Exp(-dt / MathF.Max(0.05f, tau)));
+        if (c.Weakness < 0.001f && deficit == 0f) c.Weakness = 0f;
+        c.MotorGain = 1f - 0.94f * c.Weakness;
+        c.SwayPhase = c.Weakness > 0f ? (c.SwayPhase + dt * (2.8f - c.Weakness)) % (20f * MathF.PI) : 0f;
     }
 
     /// <summary>
     /// The limbs' oxygen this frame: charges what the powered actions take from the blood (linear: more attacks, more oxygen),
     /// then sets how much of it the limbs can have (<see cref="LimbConditionComponent.Availability"/>).
     /// </summary>
-    private static void UseOxygen(Entity rig, ref LimbConditionComponent c, float dt)
+    private void UseOxygen(Entity rig, ref LimbConditionComponent c, float dt)
     {
         if (!rig.Has<CirculationComponent>()) { c.Availability = 1f; return; }
         ref var blood = ref rig.Get<CirculationComponent>();
@@ -113,7 +129,7 @@ public sealed class LimbConditionSystem : EntitySystem
 
         // What the blood has over the organs' reserve is what the limbs can have.
         float reserve = CirculationSystem.LimbReserve;
-        float t = Math.Clamp((blood.Oxygen - reserve) / MathF.Max(0.05f, 0.8f - reserve), 0f, 1f);
+        float t = Math.Clamp((blood.Oxygen - reserve) / MathF.Max(0.05f, FullAvailabilityOxygen - reserve), 0f, 1f);
         c.Availability = MathF.Max(Math.Clamp(c.MinAvailability, 0f, 1f), t * t * (3f - 2f * t));
     }
 
@@ -138,6 +154,7 @@ public sealed class LimbConditionSystem : EntitySystem
         ref var c = ref rig.Get<LimbConditionComponent>();
         c.ArmL = c.ArmR = c.LegL = c.LegR = 0f;
         c.BuckleL = c.BuckleR = 0f;
+        c.Weakness = c.SwayPhase = 0f;
         c.MotorGain = 1f;
         c.Availability = 1f;
         c.PrevAction = 0;

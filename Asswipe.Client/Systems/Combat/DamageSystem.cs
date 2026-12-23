@@ -304,7 +304,7 @@ public sealed class DamageSystem : EntitySystem
         if (input.IsMelee && SkeletonHierarchy.IsAlive(attacker) && attacker.Has<CombatActionComponent>())
         {
             ref readonly var action = ref attacker.Get<CombatActionComponent>();
-            if (action.State == CombatActionState.Active && action.StrikeRolled && action.StrikeLands && action.StrikeDefender == target)
+            if (action.WonAgainst(target))
                 defender.Blocking = false;
         }
         DefenseDetail detail = default;

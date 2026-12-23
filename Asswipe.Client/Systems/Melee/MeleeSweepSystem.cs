@@ -116,8 +116,25 @@ public sealed class MeleeSweepSystem : EntitySystem
     public void ForgetTips(Entity e)
     {
         _lastTip.Remove(e);
-        if (_lastBoneTip.Count == 0) return;
+        _tipVelocity.Remove(e);
+        foreach (var key in _lastShapePos.Keys.Where(k => k.Item1 == e).ToList()) _lastShapePos.Remove(key);
         foreach (var key in _lastBoneTip.Keys.Where(k => k.Item1 == e).ToList()) _lastBoneTip.Remove(key);
+    }
+
+    /// <summary>Sample the drawn blade before the first active step, never the end of a previous swing.</summary>
+    public void BeginSwing(Entity e, CombatWeaponPrototype? weapon, in CombatActionComponent action)
+    {
+        ForgetTips(e);
+        if (weapon == null || weapon.Kind == WeaponKind.Unarmed ||
+            CombatRules.CurrentAttack(weapon, action) is not { } attack ||
+            attack.Limb is not (AttackLimb.HandL or AttackLimb.HandR) ||
+            !_blades.TryBladeSegment(e, out _, out var tip, out _, out bool left) ||
+            left != CombatRules.LeftLimb(CombatRules.PhysicalLimb(e, attack.Limb))) return;
+
+        _lastTip[e] = tip.ToDouble();
+        foreach (var shape in _blades.HitShapesOf(e))
+            if ((shape.B - shape.A).LengthSquared() <= 1e-6f)
+                _lastShapePos[(e, shape.Name)] = shape.B.ToDouble();
     }
 
     /// <summary>The active window's hit test and hit-list pruning for one frame.</summary>
@@ -209,7 +226,7 @@ public sealed class MeleeSweepSystem : EntitySystem
             var key = (e, sh.Name);
             if (capsule) Cast(e, ref a, w, atk, sh.A.ToDouble(), tip, facing, cfg, MathF.Max(cfg.ExtraShapeMinRadius, sh.Radius), sh.Damage);
             else if (_lastShapePos.TryGetValue(key, out var prev)) Cast(e, ref a, w, atk, prev, tip, facing, cfg, MathF.Max(cfg.ExtraShapeMinRadius, sh.Radius), sh.Damage);
-            _lastShapePos[key] = tip;
+            if (!capsule) _lastShapePos[key] = tip;
         }
     }
 
@@ -245,7 +262,8 @@ public sealed class MeleeSweepSystem : EntitySystem
         a.HitThisSwing ??= new List<Entity>();
         if (a.HitThisSwing.Contains(hit.Target)) return true;
         a.HitThisSwing.Add(hit.Target);
-        _contact.Record(e, hit, to, facing);
+        // A blade crossing is handled by the parry response, never a hand planted on a body.
+        if (!onBlade) _contact.Record(e, hit, to, facing);
 
         float massScale = a.HeavyAttack ? PoseGraphSystem.Config(e).HeavyMassScale : 1f;
         // Strength puts more mass behind the blow, agility more speed into it (square roots: a superhuman hits hard, not

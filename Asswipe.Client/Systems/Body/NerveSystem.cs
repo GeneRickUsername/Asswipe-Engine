@@ -100,10 +100,8 @@ public sealed partial class NerveSystem : EntitySystem
         // Maneuverability: pain takes 20% off movement and 50% off limb speed, and the brain's integrity (1 whole, no
         // minimum) multiplies both. Everything multiplies.
         float brain = Math.Clamp(_body.Function(rig, OrganKind.Brain), 0f, 1f);
-        // Limbs draw oxygen from the blood: tired ones (LimbConditionSystem's availability) are one more multiplier.
-        float tired = rig.Has<LimbConditionComponent>() ? rig.Get<LimbConditionComponent>().Availability : 1f;
-        n.MoveScale = (n.InPain ? 0.8f : 1f) * brain * tired;
-        n.LimbSpeedScale = (n.InPain ? 0.5f : 1f) * brain * tired;
+        n.MoveScale = (n.InPain ? 0.8f : 1f) * brain;
+        n.LimbSpeedScale = (n.InPain ? 0.5f : 1f) * brain;
         // Pain shock: while in pain the organs work worse (the heart pumps weaker, the lungs breathe less, ...).
         n.Shock = dead || !n.InPain ? 0f : ShockOnPain;
 

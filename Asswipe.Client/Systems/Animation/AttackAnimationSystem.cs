@@ -334,7 +334,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (action.PoseAim && StrikePoseSystem.Steerable(rig, limb.Bone))
         {
             float k = Math.Clamp(action.AimWeight * Math.Clamp(strike, 0f, 1f), 0f, 1f);
-            tip += (CombatActionSystem.PoseAimHand(rig, action, limb) - tip) * k;
+            tip += limb.Tip.LengthSquared() > 1e-6f
+                ? StrikeAimSystem.AimShift(rig, action, strike).ToDouble()
+                : (CombatActionSystem.PoseAimHand(rig, action, limb) - tip) * k;
         }
         return IsFinite(root) && IsFinite(tip);
     }
@@ -498,8 +500,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             {
                 ref readonly var actP = ref rig.Get<CombatActionComponent>();
                 Weights(actP, out _, out float strikeP, out _);
-                float k = Math.Clamp(actP.AimWeight * Math.Clamp(strikeP, 0f, 1f), 0f, 1f);
-                spec.TargetPosition += (CombatActionSystem.PoseAimHand(rig, actP, aimed) - spec.TargetPosition) * k;
+                // Aim moves the wrist only. Keep its authored local rotation as contact bends the elbow.
+                if (aimed.Tip.LengthSquared() > 1e-6f)
+                    spec.TargetPosition += StrikeAimSystem.AimShift(rig, actP, strikeP).ToDouble();
+                else
+                {
+                    float k = Math.Clamp(actP.AimWeight * Math.Clamp(strikeP, 0f, 1f), 0f, 1f);
+                    spec.TargetPosition += (CombatActionSystem.PoseAimHand(rig, actP, aimed) - spec.TargetPosition) * k;
+                }
             }
             else if (name == striker && !attack.HasChain && rig.Has<CombatActionComponent>())
             {

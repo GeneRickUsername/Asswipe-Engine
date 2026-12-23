@@ -101,7 +101,10 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public SharedRandom Random;
     /// <summary>The attack/defense roll made when the current strike launched: whether it was rolled, against whom, and whether the blow lands.</summary>
     [YamlIgnore] public bool StrikeRolled, StrikeLands;
+    [YamlIgnore] public float GuardError;
     [YamlIgnore] public Entity StrikeDefender;
+    public readonly bool WonAgainst(Entity target) =>
+        State == CombatActionState.Active && StrikeRolled && StrikeLands && StrikeDefender == target;
     [YamlIgnore] public float AimWeight;
     [YamlIgnore] public string? AimBone;
     /// <summary>The spot (world) the current blow is aiming at, valid while <see cref="AimBone"/> is set (debug overlay).</summary>

@@ -160,7 +160,7 @@ public sealed class MoveMapSystem : EntitySystem
         a.ChainQueued = a.ThrowQueued = false;
         a.ChainCount = chained ? a.ChainCount + 1 : 1;
         a.StrikeRate = 1f;
-        a.AimWeight = 0f; a.AimOffset = Vector3.Zero; a.AimBone = null; a.AimLocked = false;
+        a.AimWeight = 0f; a.AimOffset = Vector3.Zero; a.AimBone = null; a.AimLocked = false; a.PoseAim = false;
         var atk = w.Moves[index];
         LastMove = (atk.Name, chained);
         float d = _targets.NearestOpponent(e, out var target);

@@ -109,13 +109,9 @@ public sealed class ParrySystem : EntitySystem
         bool checkedLeg = ta.Defense == AutoDefense.Check && meeting && CombatRules.IsLeg(hit.Bone);
         bool intercepted = ta.Defense == AutoDefense.Intercept && meeting && onArm && frontal;
         if (outcome == DefenseOutcome.None && (checkedLeg || intercepted || (BladeContact && armedBlade))) outcome = DefenseOutcome.Blocked;
-        // The attack/defense roll made at launch decides the exchange: a blow that won the roll gets through the guard (unless
-        // the blades physically cross), one that lost it meets a guard that is up.
-        if (a.StrikeRolled && a.StrikeDefender == target)
-        {
-            if (a.StrikeLands && !BladeContact) return false;
-            if (!a.StrikeLands && outcome == DefenseOutcome.None && defender.Blocking) outcome = DefenseOutcome.Blocked;
-        }
+        if (a.WonAgainst(target)) return false;
+        if (a.StrikeRolled && a.StrikeDefender == target && !a.StrikeLands &&
+            outcome == DefenseOutcome.None && defender.Blocking) outcome = DefenseOutcome.Blocked;
         if (outcome is not (DefenseOutcome.Blocked or DefenseOutcome.Parried or DefenseOutcome.GuardBroken)) return false;
 
         Vector3 dir = input.Direction;

@@ -18,6 +18,8 @@ public struct DefenseConfigComponent : IComponent
     public float ManualBlockReaction = 0.5f;
     /// <summary>Seconds before a blow lands at which the guarding limb starts to go in (at agility 1001).</summary>
     public float InterceptLead = 0.09f;
+    public float MissDistance = 0.46f;
+    public float MissDelay = 0.24f;
     /// <summary>How fast (1/s) the guard's meeting point follows the blow's predicted line once the guard is coming up.</summary>
     public float DefendPointFollow = 18f;
     /// <summary>How far in front of the body (m) a weapon crosses the blow.</summary>

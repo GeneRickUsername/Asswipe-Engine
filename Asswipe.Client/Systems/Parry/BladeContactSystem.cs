@@ -12,10 +12,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
-/// The weapons' physical bodies and blade contact: the spring profile of a fighter's weapon, the second-order weapon
-/// offset and the sweep test against a guarding defender's blade. The weapon's spring body is fed each tick
-/// (<see cref="FeedWeaponBody"/>), and a sweep checks the blade before the body behind it
-/// (<see cref="TryBladeContact"/>). Tuned by <see cref="ParryConfigComponent"/>.
+/// Sweeps actual weapon geometry and exposes impact recoil for blades and limbs.
 /// </summary>
 public sealed class BladeContactSystem : EntitySystem
 {
@@ -46,13 +43,6 @@ public sealed class BladeContactSystem : EntitySystem
     public float GuardBladeLength(Entity e) =>
         _weaponry.DefenderGuard(e) is { } g && g.Kind != WeaponKind.Unarmed ? _reach.MeleeLengthOf(g) : 0f;
 
-    /// <summary>Gives the drawn blade its physics body (every tick): the knock and the bounce are the engine's.</summary>
-    public void FeedWeaponBody(Entity e, CombatWeaponPrototype? w)
-    {
-        if (w == null || w.Kind == WeaponKind.Unarmed || !_blades.TryBladeSegment(e, out _, out var tip, out float radius, out bool left)) return;
-        _dynamics.SetTip(e, left, WeaponSpringProfile.Of(w, 1f), tip.ToDouble(), w.MassKg, radius);
-    }
-
     /// <summary>
     /// The sweep from <paramref name="from"/> to <paramref name="to"/> against the blade (hand out along the forearm, the
     /// weapon's length) of any guarding defender: where it crosses first, before <paramref name="beforeDistance"/> along the
@@ -66,6 +56,7 @@ public sealed class BladeContactSystem : EntitySystem
         Vector3 p0 = from.ToFloat(), p1 = to.ToFloat();
         var attackerCfg = ParrySystem.Config(e);
         float slack = attackerCfg.BladeContactSlack;
+        var action = e.Has<CombatActionComponent>() ? e.Get<CombatActionComponent>() : default;
         foreach (var target in entities)
         {
             if (target == e || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) continue;
@@ -112,8 +103,15 @@ public sealed class BladeContactSystem : EntitySystem
                 BlockMath.ClosestPoints(ownGrip, ownTip, q0, q1, out var onOwn, out var onOther);
                 if ((onOwn - onOther).Length() <= reach + ownRadius + slack) { crossed = true; onBlade = onOther; distance = 0f; }
             }
-            if (!crossed) continue;
-            if (distance >= bestAlong) continue;
+            if (!crossed || distance >= bestAlong) continue;
+            // A beaten guard yields. Never replace a real body hit with a synthetic hand hit
+            // or consume this swing just because the two weapons brushed each other.
+            if (action.WonAgainst(target))
+            {
+                ref var swing = ref e.Get<CombatActionComponent>();
+                swing.GuardError = MathF.Max(swing.GuardError, 0.65f);
+                continue;
+            }
             var def = _damage.ProfileOf(target)?.Find(handName);
             if (def == null) continue;
             Vector3 normal = Vector3.Normalize(p0 - p1 + new Vector3(1e-4f));

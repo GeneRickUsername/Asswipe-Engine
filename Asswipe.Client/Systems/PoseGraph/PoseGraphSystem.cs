@@ -118,7 +118,7 @@ public sealed class PoseGraphSystem : EntitySystem
                 LastPoseStep = (from.Name, strike.Name, t);
                 CombatRules.Enter(ref a, CombatActionState.Active, MathF.Max(cfg.MinEdgeTime, t));
                 (a.HitThisSwing ??= new List<Entity>()).Clear();
-                _sweep.ForgetTips(e);
+                _sweep.BeginSwing(e, w, a);
                 RollStrike(e, ref a, w);
                 return true;
             }
@@ -166,12 +166,21 @@ public sealed class PoseGraphSystem : EntitySystem
     private void RollStrike(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w)
     {
         a.StrikeRolled = false;
+        a.GuardError = 0f;
         float dist = _targets.NearestOpponent(e, out Entity target);
         var cfg = Config(e);
         if (target == Entity.Null || dist > MathF.Max(w.Reach, cfg.RollReachFloor) + cfg.RollReachSlack) return;
         var roll = _weaponry.RollAttack(ref a.Random, e, target);
         a.StrikeRolled = true; a.StrikeLands = roll.Lands; a.StrikeDefender = target;
         ApplyFumble(roll, e, target);
+        // One stable misread for the exchange. A close win primarily costs the guard time.
+        if (roll.Lands)
+            a.GuardError = roll.Outcome switch
+            {
+                RollOutcome.DefenderFumble => 1f,
+                RollOutcome.CriticalHit => 0.85f,
+                _ => 0.2f + 0.55f * Math.Clamp((roll.AttackRoll - roll.DefenseRoll) / 60f, 0f, 1f)
+            };
         var shown = new ContestRollEvent { Kind = ContestKind.Skill, First = e, Second = target, FirstValue = roll.AttackRoll, SecondValue = roll.DefenseRoll };
         EventBus.Send(ref shown);
     }
@@ -213,7 +222,7 @@ public sealed class PoseGraphSystem : EntitySystem
             _moves.StartMove(e, ref a, w, index, chained);
             CombatRules.Enter(ref a, CombatActionState.Active, MathF.Max(Config(e).MinEdgeTime, t));
             (a.HitThisSwing ??= new List<Entity>()).Clear();
-            _sweep.ForgetTips(e);
+            _sweep.BeginSwing(e, w, a);
             RollStrike(e, ref a, w);
         }
         a.PoseFrom = fromIndex;

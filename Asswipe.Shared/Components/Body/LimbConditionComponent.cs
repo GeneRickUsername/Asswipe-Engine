@@ -28,6 +28,9 @@ public struct LimbConditionComponent : IComponent
     [YamlIgnore] public float WorksArmL = 1f, WorksArmR = 1f, WorksLegL = 1f, WorksLegR = 1f;
     /// <summary>Muscle gain from pain and shock (1 none .. 0 nothing left), set by LimbConditionSystem.</summary>
     [YamlIgnore] public float MotorGain = 1f;
+    [YamlIgnore] public float Weakness, SwayPhase;
+    public float FatigueSeconds = 1.8f;
+    public float RecoverySeconds = 3f;
     /// <summary>
     /// How much oxygen the blood can give the limbs now (<see cref="MinAvailability"/> .. 1): limbs draw their oxygen straight
     /// from the bloodstream, so thin blood means tired limbs. One more multiplier on movement and limb speed (NerveSystem),

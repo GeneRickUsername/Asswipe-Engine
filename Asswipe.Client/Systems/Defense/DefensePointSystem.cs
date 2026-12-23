@@ -100,7 +100,7 @@ public sealed class DefensePointSystem : EntitySystem
     /// wobble in the prediction.
     /// </summary>
     public void Meet(Entity e, ref CombatActionComponent a, DefenseConfigComponent cfg, in TransformComponent me, Vector3 up, Vector3 ahead,
-        Vector3 myLeft, float side, bool low, float height, bool havePath, Vector3D<double> root, Vector3D<double> tip, Vector3 travelDir, float dt)
+        Vector3 myLeft, float side, bool low, float height, bool havePath, Vector3D<double> root, Vector3D<double> tip, Vector3 travelDir, float dt, float error = 0f)
     {
         a.DefendPoint = me.Position.ToFloat() + up * height + ahead * cfg.BlockReach + myLeft * (side * cfg.SideOffset);
         if (havePath)
@@ -156,10 +156,12 @@ public sealed class DefensePointSystem : EntitySystem
             float h = Vector3.Dot(rel, up);
             if (low && h < cfg.MinLowMeetHeight) a.DefendPoint += up * (cfg.MinLowMeetHeight - h);
         }
+        // Commit too far outside on the guarding side, even as the live blade comes back inside.
+        if (error > 0f) a.DefendPoint += myLeft * (side * cfg.MissDistance * error);
         // The meeting point is a smoothed target, not read fresh each frame: the attacker's aim and the pose it is predicted from
         // wobble as it winds up, and a limb chasing that wobble jumps. (No spring on it: the guard goes where the solver says.)
         if (_defendPrev.TryGetValue(e, out var smoothFrom) && a.DefendWeight > cfg.SmoothMinWeight && Vector3.DistanceSquared(smoothFrom, a.DefendPoint) < cfg.SmoothMaxDistance * cfg.SmoothMaxDistance)
-            a.DefendPoint = Vector3.Lerp(smoothFrom, a.DefendPoint, 1f - MathF.Exp(-cfg.DefendPointFollow * dt));
+            a.DefendPoint = Vector3.Lerp(smoothFrom, a.DefendPoint, 1f - MathF.Exp(-cfg.DefendPointFollow * (1f - 0.8f * error) * dt));
         _defendPrev[e] = a.DefendPoint;
     }
 }

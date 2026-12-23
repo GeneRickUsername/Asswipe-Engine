@@ -187,11 +187,11 @@ public sealed class BalanceSystem : EntitySystem
         float fL = cond.Function(Limb.LegL), fR = cond.Function(Limb.LegR);
 
         // The body's state shows whether pushed or not: the pace the legs allow, the knees sagging under pain, a limp.
-        move.SpeedFactor = (0.35f + 0.65f * legs) * (0.55f + 0.45f * gain) * (1f - LimpSlow * LegsComponent.Limp(rig) * without);
+        move.SpeedFactor = (0.35f + 0.65f * legs) * (1f - LimpSlow * LegsComponent.Limp(rig) * without);
 
         // Without legs it drags itself along, as fast as the arms can. Nothing is left to balance on.
         bool crawls = LegsComponent.Standing(rig).Count == 0;
-        if (crawls) move.SpeedFactor = 0.5f * (cond.Function(Limb.ArmL) + cond.Function(Limb.ArmR)) * (0.55f + 0.45f * gain);
+        if (crawls) move.SpeedFactor = 0.5f * (cond.Function(Limb.ArmL) + cond.Function(Limb.ArmR));
 
         bool standing = Enabled && !crawls && Standing(rig) && !move.GettingUp && move.Woozy < 0.25f;
         // Just up off the floor: a short grace, so a body doesn't fall straight back down on its first frame up.
@@ -235,7 +235,7 @@ public sealed class BalanceSystem : EntitySystem
             }
         }
         float buckle = MathF.Max(c.BuckleL, c.BuckleR);
-        move.BodyCrouch = (1f - gain) * 0.45f + (1f - legs) * 0.15f + buckle * 0.4f;
+        move.BodyCrouch = (1f - legs) * 0.15f + buckle * 0.4f;
 
         // Too weak to stand: it goes down under its own weight.
         if (legs * gain < CollapseStrength && s.Grace <= 0f)
@@ -284,6 +284,11 @@ public sealed class BalanceSystem : EntitySystem
         if (thrashing) move.BodyCrouch = MathF.Max(move.BodyCrouch, 0.15f);
         // A limp: the body leans off the hurt leg (toward the sound one).
         leanBody.Y += (fL - fR) * LimpLean * (move.Velocity.LengthSquared() > 0.25f ? 1f : 0.5f);
+        if (cond.Weakness > 0f)
+        {
+            float p = cond.SwayPhase, w = cond.Weakness;
+            leanBody += w * new Vector2(6f + 4f * MathF.Sin(1.3f * p), 7f * MathF.Sin(p) + 2f * MathF.Sin(2.7f * p));
+        }
         move.BalanceLean = leanBody;
 
         float edge = Math.Clamp((s.Offset.Length() + s.Velocity.Length() / s.Tips) / MathF.Max(0.05f, s.Reach), 0f, 1f);

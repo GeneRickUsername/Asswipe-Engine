@@ -139,7 +139,8 @@ public sealed class DefenseSystem : EntitySystem
             bool limbFree = _blocks.ChooseBlock(e, ref a, tipHeight, sideNow, busy, out low, out sideNow);
             LastBlockLimb = (low, sideNow, busy);
             Limb blockLimb = low ? (sideNow >= 0f ? Limb.LegL : Limb.LegR) : (sideNow >= 0f ? Limb.ArmL : Limb.ArmR);
-            float limb = MathF.Max(cfg.MinLimbStrength, LimbConditionComponent.StrengthOf(e, blockLimb));
+            float limb = MathF.Max(cfg.MinLimbStrength, e.Has<LimbConditionComponent>()
+                ? e.Get<LimbConditionComponent>().Function(blockLimb) : 1f);
             float blockTime = raise * (low ? cfg.CheckRaiseScale : 1f) / limb * (manualBlock ? cfg.ManualBlockTimeShare : 1f);
             bool canBlock = limbFree && remaining >= blockTime;
             a.Defense = !canBlock ? AutoDefense.None : low ? AutoDefense.Check : AutoDefense.Intercept;
@@ -174,7 +175,9 @@ public sealed class DefenseSystem : EntitySystem
         // The meeting point: on the blow's line where it passes BlockReach in front of us (its limb from the shoulder or hip
         // out to the aimed fist or foot); without the line, in front of us at the blow's height on its side.
         float height = havePath ? tipHeight : (low ? cfg.LowFallbackHeight : CombatRules.HeightOf(atk!.Height) + cfg.StandingBlowLift);
-        _points.Meet(e, ref a, cfg, me, up, ahead, myLeft, side, low, height, havePath, root, tip, travelDir, dt);
+        var attackerState = attacker.Get<CombatActionComponent>();
+        float error = attackerState.WonAgainst(e) ? attackerState.GuardError : 0f;
+        _points.Meet(e, ref a, cfg, me, up, ahead, myLeft, side, low, height, havePath, root, tip, travelDir, dt, error);
         a.DefendDirection = toward;
         a.DefendSide = side;
         // A parry is an intercept: the guarding limb or weapon goes in so it meets the blow on its way, not before. It holds
@@ -183,7 +186,7 @@ public sealed class DefenseSystem : EntitySystem
         float untilLanding = a.SignalFrom == attacker ? a.SignalEta - a.SignalAge : timeLeft + cfg.ReactionSlack / MathF.Max(cfg.MinRate, speed);
         // The signal's time is the move's planned timing, sent before the graph sets its real (slower or faster) windup and
         // strike: read what is left from the attacker's own state instead.
-        var attackerState = attacker.Get<CombatActionComponent>();
+
         // A sword's blade is out past the hand: it meets the guard early in the strike, a fist later.
         float contactShare = _weaponry.CurrentWeapon(attacker) is { Kind: not WeaponKind.Unarmed } ? cfg.ActiveBladeContactShare : cfg.ActiveContactShare;
         if (attackerState.State == CombatActionState.Windup)
@@ -200,6 +203,13 @@ public sealed class DefenseSystem : EntitySystem
             untilLanding = MathF.Max(0f, attackerState.StateLength * contactShare - attackerState.StateTime) / MathF.Max(cfg.MinRate, attackerState.Speed);
         float goIn = cfg.InterceptLead / MathF.Max(cfg.MinRate, speed);
         float want = untilLanding <= goIn || a.DefendWeight > cfg.InterceptRiseWeight ? 1f : 0f;
+        // A guard already moving during windup can still commit to the wrong line.
+        if (error > 0f)
+        {
+            float sinceContact = (attackerState.StateTime - attackerState.StateLength * contactShare) / MathF.Max(cfg.MinRate, attackerState.Speed);
+            if (sinceContact < cfg.MissDelay * error) want = 0f;
+            want *= 1f - error * error;
+        }
         SpringDamper.Step(ref a.DefendWeight, ref a.DefendVelocity, want, cfg.DefendFrequency * speed, cfg.DefendDamping, dt);
         a.DefendWeight = Math.Clamp(a.DefendWeight, 0f, cfg.DefendWeightMax);
     }

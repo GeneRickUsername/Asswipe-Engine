@@ -151,7 +151,6 @@ public sealed class CombatActionSystem : EntitySystem
             e.Get<CombatMovementComponent>().InCombat = a.State != CombatActionState.Idle || a.Defense != AutoDefense.None || a.Blocking;
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery ? dt * speed * rate : dt;
         var weapon = _weaponry.CurrentWeapon(e);
-        _bladeContact.FeedWeaponBody(e, weapon);
         _aim.StepAim(e, ref a, weapon, dt);
 
         // Guard and duck: only from neutral (or while recovering, which the guard cancels).
@@ -220,7 +219,7 @@ public sealed class CombatActionSystem : EntitySystem
                 var windupAtk = CombatRules.CurrentAttack(weapon, a);
                 CombatRules.Enter(ref a, CombatActionState.Active, windupAtk != null ? AttackChain.Timing(windupAtk).Active : cfg.DefaultActiveTime);
                 (a.HitThisSwing ??= new List<Entity>()).Clear();
-                _sweep.ForgetTips(e);
+                _sweep.BeginSwing(e, weapon, a);
                 return;
             case CombatActionState.Active:
             {

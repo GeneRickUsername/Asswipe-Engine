@@ -110,8 +110,8 @@ public sealed class StrikeAimSystem : EntitySystem
     {
         var strike = _poses.PoseStrikeOf(atk, e);
         if (strike == null) { a.PoseAim = false; return false; }
-        a.AimOffset = Vector3.Zero;
         if (a.State != CombatActionState.Windup && !direct && a.PoseAim) return true; // committed
+        a.AimOffset = Vector3.Zero;
         string spot = a.AimOverride ?? StrikePoseSystem.MatchedSpot(a, strike.Band) ?? _poses.PoseSpot(e, atk, strike);
         // Strike lock: the vital point is taken once, when the move starts, and held there in the world.
         Vector3D<double> vital = a.AimLockPoint;
@@ -132,7 +132,21 @@ public sealed class StrikeAimSystem : EntitySystem
         if (a.Countering || (a.State != CombatActionState.Windup && !direct)) progress = 1f;
         a.AimWeight = MathF.Max(a.AimWeight, progress * progress * (3f - 2f * progress));
         var t = e.Get<TransformComponent>();
-        LastAim = (e, spot, vital, t.Position);
+        var end = t.Position;
+        string hand = AttackAnimationSystem.EffectorBone(AttackAnimationSystem.LimbOf(e, atk));
+        var weapon = strike.Effectors.FirstOrDefault(x => x.Bone == hand && x.Tip.LengthSquared() > 1e-6f);
+        if (weapon != null && _attackAnim.TryStrikeLimb(e, atk, 1f, out _, out var wrist))
+        {
+            // Correct the authored endpoint once. At close range let the edge meet the target
+            // along its length instead of retracting the wrist to put the point on it.
+            end = wrist + Vector3.Transform(weapon.Tip, t.Rotation).ToDouble();
+            var shift = Vector3.Transform((StrikePoseSystem.PoseAimTarget(e, a, weapon) - end).ToFloat(), Quaternion.Inverse(t.Rotation));
+            shift.Z = MathF.Max(0f, shift.Z);
+            float limit = MathF.Max(0f, cfg.MaxAimShift);
+            if (shift.LengthSquared() > limit * limit) shift = Vector3.Normalize(shift) * limit;
+            if (float.IsFinite(shift.LengthSquared())) a.AimOffset = shift;
+        }
+        LastAim = (e, spot, vital, end);
         return true;
     }
 
@@ -149,7 +163,10 @@ public sealed class StrikeAimSystem : EntitySystem
             var rot = attacker.Get<TransformComponent>().Rotation;
             // Use the full aim: the defender reads where the blow is going, not how far the attacker has bent it yet.
             if (a.AimBone != null && a.PoseAim && _poses.PoseStrikeOf(atk, attacker) is { } ps && ps.Effectors.FirstOrDefault(x => x.Bone == AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb))) is { } fx)
-                tip = StrikePoseSystem.PoseAimTarget(attacker, a, fx);
+                // DefensePointSystem adds weapon reach to this wrist position.
+                tip = fx.Tip.LengthSquared() > 1e-6f
+                    ? tip + Vector3.Transform(a.AimOffset, rot).ToDouble()
+                    : StrikePoseSystem.PoseAimTarget(attacker, a, fx);
             else if (a.AimBone != null) tip += Vector3.Transform(a.AimOffset, rot).ToDouble();
         }
         return true;
