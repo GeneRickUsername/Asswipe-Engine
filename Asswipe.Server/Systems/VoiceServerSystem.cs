@@ -7,21 +7,22 @@ using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Prototypes.Audio;
-using Asswipe.Shared.Systems.Wormholes;
+using Asswipe.Shared.Data.Audio;
+using Asswipe.Shared.Systems.Audio;
 using LiteNetLib;
 
 namespace Asswipe.Server.Systems;
 
 /// <summary>
 /// Passes on what players say to whoever may hear it: ghosts hear everyone, the living hear the living near them, and a
-/// ghost's voice never reaches a living player's machine. The sound itself is not opened here.
+/// ghost's voice never reaches a living player's machine. A comm unit that hears someone alive says it again at every other one on
+/// its channel. The sound itself is not opened here.
 /// </summary>
 public sealed class VoiceServerSystem : EntitySystem
 {
     [Dependency] private ServerNetworkManager _net = default!;
-    [Dependency] private WormholeSystem _wormholes = default!;
+    [Dependency] private CommSystem _comms = default!;
 
     private sealed class Allowance
     {
@@ -32,7 +33,16 @@ public sealed class VoiceServerSystem : EntitySystem
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private VoiceChatPrototype _settings = default!;
 
-    public override void RegisterSystem() => Core.NetworkMessageManager.Subscribe<VoiceMessage>(OnVoice);
+    public override void RegisterSystem()
+    {
+        Core.NetworkMessageManager.Subscribe<VoiceMessage>(OnVoice);
+        Core.NetworkMessageManager.Subscribe<CommChannelMessage>(OnTune);
+    }
+
+    private void OnTune(NetPeer? peer, CommChannelMessage message)
+    {
+        if (_net.ActiveSessions.FirstOrDefault(s => s.Peer == peer)?.PlayerEntity is { } body && Placed(body) && !GhostRules.IsGhost(body)) _comms.Tune(body, message.Channel);
+    }
 
     private void OnVoice(NetPeer? peer, VoiceMessage voice)
     {
@@ -55,16 +65,22 @@ public sealed class VoiceServerSystem : EntitySystem
         };
 
         float range = _settings.MaxDistance + _settings.RelayMargin;
+        var saying = ghost ? [] : _comms.Answering(body, from.ToDouble());
         foreach (var listener in _net.ActiveSessions)
         {
             if (listener == speaker) continue;
             bool listenerGhost = GhostRules.IsGhost(listener);
             if (!GhostRules.CanPerceive(listenerGhost, ghost)) continue;
             // Only a ghost's own machine knows where it is, so ghosts get everything and drop what is too far.
-            if (!listenerGhost && Placed(listener.PlayerEntity) && Wormhole.Apparent(_wormholes.Open, PositionOf(listener.PlayerEntity).ToDouble(), from.ToDouble(), out _) > range) continue;
-            Core.NetworkMessageManager.SendMessage(listener.Peer, heard, DeliveryMethod.Unreliable);
+            if (listenerGhost || !Placed(listener.PlayerEntity)) { Send(listener, heard); continue; }
+            var at = PositionOf(listener.PlayerEntity).ToDouble();
+            if (_comms.Apart(at, from.ToDouble(), range) <= range) Send(listener, heard);
+            if (CommNet.Nearest(saying, listener.PlayerEntity, unit => _comms.Apart(at, unit, _comms.Net.Carries + _settings.RelayMargin), _settings.RelayMargin) is { } comm)
+                Send(listener, heard with { BodyNetId = GetNetEntity(comm.Holder).Id, Position = comm.At.ToFloat(), Comm = comm.Carries });
         }
     }
+
+    private void Send(ClientSession to, in HeardVoiceMessage heard) => Core.NetworkMessageManager.SendMessage(to.Peer, heard, DeliveryMethod.Unreliable);
 
     private bool Allow(ClientSession speaker)
     {

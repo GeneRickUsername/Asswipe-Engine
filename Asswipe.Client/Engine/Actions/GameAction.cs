@@ -60,6 +60,8 @@ public enum GameAction
     /// <summary>Hold to talk, when voice chat is set to push to talk.</summary>
     Talk,
     MuteVoice,
+    /// <summary>The next channel of the comm unit you wear; after the last it is off.</summary>
+    CommChannel,
 }
 
 

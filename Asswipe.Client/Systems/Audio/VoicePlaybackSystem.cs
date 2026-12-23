@@ -36,11 +36,12 @@ public sealed class VoicePlaybackSystem : EntitySystem
         public uint Body;
         public Vector3 Position;
         public double HeardAt;
+        public required SoundPrototype As { get; init; }
     }
 
-    private readonly Dictionary<int, Speaker> _speakers = new();
+    /// <summary>One may be heard as they are and through a comm unit at the same time.</summary>
+    private readonly Dictionary<(int Id, float Comm), Speaker> _speakers = new();
     private VoiceChatPrototype? _tuning;
-    private SoundPrototype? _voice;
     private double _time;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
@@ -53,14 +54,15 @@ public sealed class VoicePlaybackSystem : EntitySystem
     public override void RegisterSystem()
     {
         Core.NetworkMessageManager.Subscribe<HeardVoiceMessage>((_, m) =>
-            Hear(m.Speaker, m.BodyNetId, m.Position, m.Sequence, new VoiceFrame(m.Data, m.Last)));
+            Hear(m.Speaker, m.BodyNetId, m.Position, m.Sequence, new VoiceFrame(m.Data, m.Last), m.Comm));
         _network.Disconnected += _ => _speakers.Clear();
     }
 
-    /// <param name="body">The net id of the body it comes from, or 0 for just a place.</param>
-    public void Hear(int speaker, uint body, Vector3 position, ushort sequence, VoiceFrame frame)
+    /// <param name="body">The net id of the body it comes from, or of what holds the comm unit, or 0 for just a place.</param>
+    /// <param name="comm">How far (m) the comm unit it comes from carries. 0 without one.</param>
+    public void Hear(int speaker, uint body, Vector3 position, ushort sequence, VoiceFrame frame, float comm = 0f)
     {
-        if (!_speakers.TryGetValue(speaker, out var s)) _speakers[speaker] = s = new Speaker { Stream = new VoiceStream(Tuning) };
+        if (!_speakers.TryGetValue((speaker, comm), out var s)) _speakers[(speaker, comm)] = s = new Speaker { Stream = new VoiceStream(Tuning), As = Voice(comm) };
         s.Body = body;
         s.Position = position;
         s.HeardAt = _time;
@@ -83,14 +85,14 @@ public sealed class VoicePlaybackSystem : EntitySystem
             }
             if (!speaker.Stream.HasFrames) continue;
             speaker.Stream.Resume();
-            speaker.Sound = _sound.PlayStream(speaker.Stream, Voice, position, follow, offset);
+            speaker.Sound = _sound.PlayStream(speaker.Stream, speaker.As, position, follow, offset);
         }
     }
 
-    private SoundPrototype Voice => _voice ??= new SoundPrototype
+    private SoundPrototype Voice(float comm) => new()
     {
         ID = "Voice", Loop = true, Volume = Tuning.Volume, Priority = Tuning.Priority,
-        ReferenceDistance = Tuning.ReferenceDistance, MaxDistance = Tuning.MaxDistance,
+        ReferenceDistance = Tuning.ReferenceDistance, MaxDistance = comm > 0f ? comm : Tuning.MaxDistance,
     };
 
     /// <summary>What the voice moves with, where on it, and where that is now.</summary>

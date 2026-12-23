@@ -43,6 +43,9 @@ public struct HeardVoiceMessage : INetworkMessage
     public int Speaker;
     /// <summary>The body it comes from, or 0 for a ghost.</summary>
     public uint BodyNetId;
+    /// <summary>It is heard through a comm unit, which <see cref="BodyNetId"/> then holds or wears, and which carries this far (m). 0 when it is
+    /// heard as it is.</summary>
+    public float Comm;
     /// <summary>Where it was said: a ghost's place, or the body's in case it hasn't arrived here.</summary>
     public Vector3 Position;
     public ushort Sequence;
@@ -56,6 +59,7 @@ public struct HeardVoiceMessage : INetworkMessage
         VoiceWire.Put(writer, Position);
         writer.Put(Sequence);
         writer.Put(Last);
+        writer.Put(Comm);
         writer.PutBytesWithLength(Data);
     }
 
@@ -66,6 +70,7 @@ public struct HeardVoiceMessage : INetworkMessage
         Position = VoiceWire.GetVector(reader);
         Sequence = reader.GetUShort();
         Last = reader.GetBool();
+        Comm = reader.GetFloat();
         Data = reader.GetBytesWithLength();
     }
 }

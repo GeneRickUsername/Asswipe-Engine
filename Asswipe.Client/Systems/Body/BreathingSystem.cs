@@ -37,6 +37,9 @@ public sealed class BreathingSystem : EntitySystem
     private readonly List<Lung> _lungs = new();
     private AirMessage? _told;
 
+    /// <summary>What the server last said the air at the player is.</summary>
+    public Air? Told => _told?.Air;
+
     public override void RegisterSystem() => Core.NetworkMessageManager.Subscribe<AirMessage>((_, message) => _told = message);
 
     public override void Update(float deltaTime)

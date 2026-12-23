@@ -1,0 +1,162 @@
+# Comm units (Asswipe.Shared/Systems/Audio/CommSystem.cs): what one hears, every other one on its channel says again. The level
+# of the net it is on is its channel, and 0 is off. How many channels there are is in Prototypes/Audio/Comms.yml.
+#   hears     how far it hears someone from (m)
+#   carries   how far what it says is heard (m)
+
+# A console with a dial for off and channels 1 to 8.
+- type: entity
+  id: CommConsole
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/console_frame.fbx"
+    offset: [0.0, 0.4, 0.0]
+  - type: Machine
+    interactRange: 1.8
+    pickCenter: [0.0, 1.4, 0.35]
+    pickRadius: 0.6
+    panelNormal: [0.0, 0.6, 0.8]
+    panelHalfSize: [0.82, 0.25]
+    controls: [CommDial]
+    indicators: [CommSpeaker, CommScreen]
+  # The dial is wired straight to the unit.
+  - type: BoardBay
+    center: [0.0, 0.33, 0.402]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.45
+  - type: Board
+    parts: []
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.32, 0.33, 0.35]
+      colorB: [0.24, 0.24, 0.25]
+      colorC: [0.22, 0.15, 0.09]
+      dirty: 0.15
+      damage: 0.15
+
+- type: entity
+  id: CommDial
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.1, 0.3]
+      colorB: [0.02, 0.1, 0.3]
+      colorC: [0.02, 0.1, 0.3]
+  - type: MachineControl
+    id: channel
+    kind: Rotary
+    pivot: [0.0, 1.434, 0.387]
+    axis: [0.0, 0.6, 0.8]
+    handle: [0.0, 1.446, 0.403]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.08
+    min: 0
+    max: 240
+    rest: 30
+    detents: [0, 30, 60, 90, 120, 150, 180, 210, 240]
+    damping: 14
+    grabStiffness: 200
+  - type: DoodadOutput
+    pin: channel
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 8.0 }]
+
+- type: entity
+  id: CommSpeaker
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.2, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+  - type: MachineIndicator
+    kind: Lamp
+    net: channel
+    pivot: [-0.5, 1.45, 0.36]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    threshold: 0.5
+    onColor: [0.05, 0.2, 0.5]
+  - type: CommUnit
+    hears: 3
+    carries: 40
+
+- type: entity
+  id: CommScreen
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.36, 0.09, 0.02]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.03, 0.02]
+      colorB: [0.02, 0.03, 0.02]
+      colorC: [0.02, 0.03, 0.02]
+  - type: MachineIndicator
+    kind: Screen
+    net: channel
+    pivot: [0.0, 1.68, -0.1]
+    threshold: 0.5
+    onText: "CHANNEL {0:0}"
+    offText: "OFF"
+
+# The same as something to carry, and to fit in a machine of one's own. Whatever drives its net picks the channel.
+- type: entity
+  id: CommPart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.16, 0.12, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.1, 0.3]
+      colorB: [0.02, 0.1, 0.3]
+      colorC: [0.02, 0.1, 0.3]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: CommPart
+    fits: FittedCommPart
+
+- type: entity
+  id: FittedCommPart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.09, 0.09, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.05, 0.1]
+      colorB: [0.02, 0.05, 0.1]
+      colorC: [0.02, 0.05, 0.1]
+  - type: MachineIndicator
+    kind: Lamp
+    net: channel
+    threshold: 0.5
+    pivot: [0.0, 0.0, 0.025]
+    onColor: [0.05, 0.2, 0.5]
+  - type: CommUnit
+    hears: 3
+    carries: 40

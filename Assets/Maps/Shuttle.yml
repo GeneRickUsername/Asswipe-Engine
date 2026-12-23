@@ -1,6 +1,6 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 12 }
+meta: { format: 3, nextUid: 13 }
 entities:
 # A small ship, open at the back. Its front is -Z. Whoever is in the hull's box is aboard.
 - proto: MapSettings
@@ -62,3 +62,8 @@ entities:
   - uid: 11
     components:
     - { type: Transform, position: [0, 0, 1], rotation: [0, 180, 0] }
+- proto: CommConsole
+  entities:
+  - uid: 12
+    components:
+    - { type: Transform, position: [-1.6, 0, 0.8], rotation: [0, 90, 0] }

@@ -346,6 +346,7 @@ public static class InputActions
 
             new(GameAction.Talk, "Talk (hold; only with push to talk on)", Vc, G, new[] { K(Key.K) }),
             new(GameAction.MuteVoice, "Mute / unmute your microphone", Vc, G, new[] { K(Key.M) }),
+            new(GameAction.CommChannel, "Next channel of the comm unit you wear", Vc, G, new[] { K(Key.O) }),
         };
         list.Sort((x, y) => x.Action.CompareTo(y.Action));
         for (int i = 0; i < list.Count; i++)
