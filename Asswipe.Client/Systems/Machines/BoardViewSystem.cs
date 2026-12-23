@@ -1,0 +1,197 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Components;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
+using Asswipe.Systems.IK;
+
+namespace Asswipe.Client.Systems.Machines;
+
+/// <summary>
+/// Draws every <see cref="BoardBayComponent"/> (cover and screws, or the hooks, mount and board behind them) and the parts
+/// and wires of boards that are out of one, from stand-in boxes.
+/// </summary>
+public sealed class BoardViewSystem : EntitySystem
+{
+    [Dependency] private BoardToolSystem _tools = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
+    public override int Order => 45; // after the hands have solved, for a held board
+
+    private static readonly QueryDescription Bays = new QueryDescription().WithAll<BoardBayComponent, TransformComponent>();
+    private static readonly QueryDescription LooseBoards = new QueryDescription().WithAll<BoardComponent, ItemComponent, TransformComponent>()
+        .WithNone<StoredMeshComponent, CarriedUnseenComponent>();
+
+    /// <summary>What a piece moves with.</summary>
+    private enum Rides : byte { Bay, Board, Mount }
+
+    private readonly record struct Piece(Entity Entity, Vector2 At, float Lift, float Turn, Rides On);
+
+    /// <summary>What a drawing depends on, besides where it is. Edits replace a board's lists, so those compare by reference.</summary>
+    private readonly record struct Look(bool Bay, bool Open, int Screws, bool Board, List<BoardPart>? Parts, List<BoardWire>? Wires,
+        string Hooks, BoardPin? Selected);
+
+    private readonly record struct Place(BoardFrame Frame, float Mount, float Lift);
+
+    private sealed class Drawing
+    {
+        public Look Look;
+        public Place? At;
+        public readonly List<Piece> Pieces = new();
+    }
+
+    private readonly Dictionary<Entity, Drawing> _drawings = new();
+    private readonly List<Entity> _bays = new(), _loose = new(), _gone = new();
+
+    public override void Update(float deltaTime)
+    {
+        _bays.Clear();
+        _loose.Clear();
+        Core.World.Query(in Bays, (Entity e) => _bays.Add(e));
+        Core.World.Query(in LooseBoards, (Entity e) => _loose.Add(e));
+
+        foreach (var machine in _bays)
+        {
+            var bay = machine.Get<BoardBayComponent>();
+            bool board = bay.CoverOff && !bay.BoardOut && machine.Has<BoardComponent>();
+            var (sources, sinks) = bay.CoverOff ? BoardTerminals.Of(Core.World, machine) : (new List<string>(), new List<string>());
+            var look = new Look(true, bay.CoverOff, bay.ScrewsOut, board, board ? machine.Get<BoardComponent>().Parts : null,
+                board ? machine.Get<BoardComponent>().Wires : null, $"{string.Join(",", sources)}|{string.Join(",", sinks)}",
+                _tools.Selected is { } s && s.Machine == machine ? s.Pin : null);
+            var place = new Place(BoardBays.FrameOf(in machine.Get<TransformComponent>(), in bay), bay.Mount, BoardBays.LiftOf(in bay));
+            Show(machine, look, place, sources, sinks);
+        }
+
+        foreach (var item in _loose)
+        {
+            var board = item.Get<BoardComponent>();
+            var frame = BoardFrame.From(SkeletonHierarchy.ComputeWorldMatrix(item).GetTranslation(), FABRIKSolverSystem.ComputeWorldRotation(item));
+            Show(item, new Look(false, false, 0, true, board.Parts, board.Wires, "", null), new Place(frame, 0f, 0f), new(), new());
+        }
+
+        _gone.Clear();
+        foreach (var owner in _drawings.Keys)
+            if (!_bays.Contains(owner) && !_loose.Contains(owner)) _gone.Add(owner);
+        foreach (var owner in _gone)
+        {
+            Erase(_drawings[owner]);
+            _drawings.Remove(owner);
+        }
+    }
+
+    private void Erase(Drawing drawing)
+    {
+        foreach (var piece in drawing.Pieces)
+            if (piece.Entity.IsAlive()) DespawnEntity(piece.Entity);
+        drawing.Pieces.Clear();
+        drawing.At = null;
+    }
+
+    private void Show(Entity owner, Look look, Place place, List<string> sources, List<string> sinks)
+    {
+        if (!_drawings.TryGetValue(owner, out var drawing)) _drawings[owner] = drawing = new Drawing();
+        if (drawing.Pieces.Count == 0 || drawing.Look != look)
+        {
+            Erase(drawing);
+            drawing.Look = look;
+            if (look.Bay) DrawBay(drawing, look);
+            if (look.Board || look.Open) DrawBoard(drawing, look, sources, sinks);
+        }
+        if (drawing.At == place) return;
+        drawing.At = place;
+        var facing = place.Frame.Rotation;
+        foreach (var piece in drawing.Pieces)
+        {
+            if (!piece.Entity.IsAlive()) continue;
+            ref var t = ref piece.Entity.Get<TransformComponent>();
+            var at = piece.On == Rides.Mount ? piece.At + new Vector2(0f, BoardBays.MountHeight(place.Mount)) : piece.At;
+            t.Position = place.Frame.World(at, piece.Lift + (piece.On == Rides.Board ? place.Lift : 0f));
+            t.Rotation = facing * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, piece.Turn);
+            t.WorldMatrix = t.LocalMatrix;
+        }
+    }
+
+    private void Box(Drawing drawing, string prototype, Rides on, Vector2 at, float lift, Vector3 size, float turn = 0f)
+    {
+        var e = Proto.SpawnFromPrototype(prototype);
+        if (e == Entity.Null) return;
+        e.Get<TransformComponent>().Scale = size;
+        drawing.Pieces.Add(new Piece(e, at, lift, turn, on));
+    }
+
+    private void DrawBay(Drawing drawing, Look look)
+    {
+        var half = BoardBays.HalfSize;
+        const float rim = 0.012f, depth = BoardBays.CoverLift;
+        Box(drawing, "BayHousing", Rides.Bay, Vector2.Zero, 0.003f, new Vector3(half.X * 2f, half.Y * 2f, 0.006f));
+        foreach (int side in new[] { -1, 1 })
+        {
+            Box(drawing, "BayHousing", Rides.Bay, new Vector2(side * half.X, 0f), depth / 2f, new Vector3(rim, half.Y * 2f + rim, depth));
+            Box(drawing, "BayHousing", Rides.Bay, new Vector2(0f, side * half.Y), depth / 2f, new Vector3(half.X * 2f, rim, depth));
+        }
+        if (!look.Open)
+        {
+            Box(drawing, "BayCoverPlate", Rides.Bay, Vector2.Zero, depth, new Vector3(half.X * 2f, half.Y * 2f, 0.008f));
+            for (int i = 0; i < BoardBays.Screws.Length; i++)
+                if ((look.Screws >> i & 1) == 0)
+                    Box(drawing, "BayScrew", Rides.Bay, BoardBays.Screws[i], depth + 0.006f, new Vector3(0.022f, 0.022f, 0.008f), MathF.PI / 4f);
+            return;
+        }
+        // The mount: a bar over the board's top edge, with a grip in the middle.
+        Box(drawing, "BayMount", Rides.Mount, Vector2.Zero, 0.05f, new Vector3(BoardBays.BoardSize.X, 0.012f, 0.04f));
+        Box(drawing, "BayMount", Rides.Mount, new Vector2(0f, 0.004f), 0.082f, new Vector3(0.16f, 0.022f, 0.026f));
+    }
+
+    private void DrawBoard(Drawing drawing, Look look, List<string> sources, List<string> sinks)
+    {
+        // A loose board's own model is its plate.
+        if (look.Bay && look.Board)
+            Box(drawing, "BoardPlate", Rides.Board, Vector2.Zero, 0f, new Vector3(BoardBays.BoardSize.X, BoardBays.BoardSize.Y, 0.006f));
+
+        var parts = BoardEditing.Laid(look.Parts);
+        var wires = look.Board ? BoardEditing.Wires(parts, look.Wires, sources, sinks) : new List<BoardWire>();
+        foreach (var part in parts)
+        {
+            if (part.X < 0 || part.Y < 0) continue;
+            string block = part.Kind switch
+            {
+                BoardPartKind.Actuator => "BoardBlockActuator",
+                BoardPartKind.Latch or BoardPartKind.Pulse => "BoardBlockMemory",
+                BoardPartKind.Not or BoardPartKind.And or BoardPartKind.Or or BoardPartKind.Comparator => "BoardBlockGate",
+                _ => "BoardBlockLevel"
+            };
+            var size = BoardEditing.PartSize;
+            Box(drawing, block, Rides.Board, BoardEditing.CellCenter(part.X, part.Y), 0.01f, new Vector3(size.X, size.Y, 0.014f));
+        }
+
+        var pins = BoardEditing.Pins(parts, wires, sources, sinks);
+        foreach (var pin in pins)
+        {
+            bool picked = look.Selected == pin;
+            if (!BoardEditing.NeedsSolder(in pin))
+            {
+                // A hook: a stem out of the bay's back, turned up at the end.
+                string hook = picked ? "BoardPinPicked" : "BoardHook";
+                Box(drawing, hook, Rides.Bay, pin.At, 0.025f, new Vector3(0.008f, 0.008f, 0.05f));
+                Box(drawing, hook, Rides.Bay, pin.At + new Vector2(0f, 0.008f), 0.05f, new Vector3(0.008f, 0.024f, 0.008f));
+                continue;
+            }
+            string pad = picked ? "BoardPinPicked" : pin.Kind == BoardPinKind.Out ? "BoardPinOut" : "BoardPinIn";
+            Box(drawing, pad, Rides.Board, pin.At, 0.018f, new Vector3(0.014f, 0.014f, 0.012f));
+        }
+
+        // Wires to hooks that aren't here (a loose board's) hang unseen.
+        var places = pins.ToDictionary(p => BoardEditing.Point(in p), p => p.At);
+        foreach (var wire in wires)
+        {
+            if (!places.TryGetValue(wire.A, out var from) || !places.TryGetValue(wire.B, out var to)) continue;
+            var line = to - from;
+            Box(drawing, BoardEditing.Carries(wire) ? "BoardWire" : "BoardWireLoose", Rides.Board, (from + to) / 2f, 0.022f,
+                new Vector3(line.Length(), 0.004f, 0.004f), MathF.Atan2(line.Y, line.X));
+        }
+    }
+}

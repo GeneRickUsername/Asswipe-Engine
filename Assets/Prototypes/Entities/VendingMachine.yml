@@ -23,6 +23,11 @@
     slots:
     - { actuator: vend_a, item: VendedCanteen, stock: 6 }
     - { actuator: vend_b, item: VendedKnife, stock: 3 }
+  # Its board, behind a screwed-on cover between the keys and the tray.
+  - type: BoardBay
+    center: [0.0, 0.76, 0.301]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.3
   # A coin pulls in "paid", which lets one button sell one item and then clears.
   - type: Board
     parts:

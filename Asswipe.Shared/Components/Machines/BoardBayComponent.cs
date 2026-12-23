@@ -1,0 +1,32 @@
+using System.Numerics;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Components.Machines;
+
+/// <summary>
+/// Where a machine's logic board sits (<c>- type: BoardBay</c>), like a tape in a cassette player: a shallow box behind a
+/// screwed-on cover, with the hooks its doodads' wires hang from and a mount that is pulled down to free the board.
+/// Sizes and rules are in <see cref="Asswipe.Shared.Machines.BoardBays"/>. See machine-interaction/DESIGN.md section 28.
+/// </summary>
+public struct BoardBayComponent : IComponent
+{
+    /// <summary>Middle of the bay's back and the way it faces, in the machine's space (m).</summary>
+    public Vector3 Center, Normal;
+    /// <summary>How far in front of the bay (m) a loose cover or board starts falling: clear of the machine's collision.</summary>
+    public float Eject;
+
+    // State. All zero = closed, with the board locked in.
+    /// <summary>One bit for each screw that is out.</summary>
+    [YamlIgnore] public int ScrewsOut;
+    [YamlIgnore] public bool CoverOff, BoardOut;
+    /// <summary>The mount: 0 = up, holding the board and connecting it to the hooks; 1 = down, letting it go.</summary>
+    [YamlIgnore] public float Mount;
+    /// <summary>How far a crowbar has worked the board out (0 to 1).</summary>
+    [YamlIgnore] public float Pry;
+
+    public BoardBayComponent()
+    {
+        Normal = Vector3.UnitZ;
+        Eject = 0.3f;
+    }
+}

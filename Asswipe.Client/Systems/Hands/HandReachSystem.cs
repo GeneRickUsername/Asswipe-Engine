@@ -19,6 +19,7 @@ public sealed class HandReachSystem : EntitySystem
 {
     [Dependency] private AttachedPickupSystem _attached = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private LooseBodySystem _bodies = default!;
     private readonly QueryDescription _query = new QueryDescription().WithAll<HandReachComponent, TransformComponent>();
     private readonly List<Entity> _owners = new();
     private readonly QueryDescription _slots = new QueryDescription().WithAll<ContainerComponent>();
@@ -233,7 +234,8 @@ public sealed class HandReachSystem : EntitySystem
         {
             if (!_hands.LetGo(e, item)) return;
             item.Get<TransformComponent>().Position = reach.Target + new Vector3D<double>(0, config.DropHeight, 0);
-            AddComponent(item, new FloorItemComponent { Falling = true, Ground = reach.Target.Y, Gravity = config.Gravity });
+            if (!_bodies.TryLoosen(item))
+                AddComponent(item, new FloorItemComponent { Falling = true, Ground = reach.Target.Y, Gravity = config.Gravity });
         }
         else
         {
