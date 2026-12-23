@@ -100,10 +100,29 @@ public sealed class WoundSystem : EntitySystem
         return c.Bleeds?.Find(b => b.Id == c.NextBleedId - 1 && b.Bone == bone);
     }
 
+    /// <summary>A wound made on purpose, or by a hand that slipped. It bleeds this much, against a blow as bad.</summary>
+    public Wound? Make(Entity body, string wound, string bone, Vector3 local, Vector3 outward, float damage, float bleeds)
+    {
+        if (WoundWork.Of(body) is not { } list || list.Type(wound) is not { } type) return null;
+        var made = list.Add(type, bone, LimbConditionComponent.LimbOf(bone), damage);
+        if (!made.HasLocal) (made.Local, made.LocalOut, made.HasLocal) = (local, outward, true);
+        Bleed(body, made, bleeds);
+        WoundWork.Sync(body);
+        return made;
+    }
+
+    /// <summary>Makes a wound that doesn't bleed do so.</summary>
+    public void Bleed(Entity body, Wound wound, float share)
+    {
+        if (!wound.Type.Open || share <= 0f) return;
+        var ev = new WoundReopenedEvent(wound, share);
+        RaiseLocalEvent(body, ref ev);
+    }
+
     private void Reopen(Entity body, WoundList list, string bone, float damage)
     {
         foreach (var w in list.All)
-            if (w.Bone == bone && (w.State == WoundState.Clotted && damage >= Rules.ReopenBlow || w.Shut && damage >= Rules.ReopenClosedBlow))
+            if (w.Bone == bone && (damage >= (w.Shut && w.Care >= 0 ? Rules.ReopenClosedBlow : Rules.ReopenBlow) && (w.Shut || w.State == WoundState.Clotted)))
                 Reopen(body, w);
     }
 
@@ -112,8 +131,7 @@ public sealed class WoundSystem : EntitySystem
         wound.Strain = 0f;
         if (!wound.Type.Open || wound.Damage < Rules.ReopenLeast) return;
         wound.Shut = false;
-        var ev = new WoundReopenedEvent(wound, Rules.ReopenBleed);
-        RaiseLocalEvent(body, ref ev);
+        Bleed(body, wound, Rules.ReopenBleed);
     }
 
     // ------------------------------------------------------------------ time

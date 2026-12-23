@@ -19,3 +19,10 @@
   abilities: [Strength, Agility]
   universal: false
   experienceCost: 100
+# Treating wounds (Body/Surgery.yml).
+- type: skill
+  id: Medicine
+  name: "Medicine"
+  abilities: [Agility]
+  universal: false
+  experienceCost: 100

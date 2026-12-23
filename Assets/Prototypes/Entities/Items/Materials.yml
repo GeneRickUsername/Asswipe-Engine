@@ -196,3 +196,43 @@
     size: Medium
   - type: BuildPart
     id: WrappedRod
+
+- type: entity
+  id: BandageRoll
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.08, 0.08, 0.12]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.92, 0.91, 0.88]
+      colorB: [0.78, 0.77, 0.74]
+      colorC: [0.60, 0.59, 0.56]
+  - type: Item
+    size: Small
+  - type: BuildMaterial
+    material: Bandage
+    count: 5
+
+- type: entity
+  id: SwabPack
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.12, 0.04, 0.09]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.75, 0.90]
+      colorB: [0.42, 0.60, 0.74]
+      colorC: [0.30, 0.44, 0.56]
+  - type: Item
+    size: Small
+  - type: BuildMaterial
+    material: Swab
+    count: 10

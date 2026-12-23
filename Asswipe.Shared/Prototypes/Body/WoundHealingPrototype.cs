@@ -17,9 +17,11 @@ public sealed class WoundHealingPrototype : IPrototype
     public float Rate = 0.15f;
     /// <summary>How fast an open wound that only clotted heals, against a closed one.</summary>
     public float Clotted = 0.5f;
+    /// <summary>The same for one that was closed badly, and what each step of better work adds.</summary>
+    public float Botched = 0.6f, PerCare = 0.25f;
     /// <summary>Seconds after it was last hurt before a wound heals.</summary>
     public float Rest = 1.5f;
-    /// <summary>A wound deeper than this (m) that nobody closed leaves a scar.</summary>
+    /// <summary>A wound deeper than this (m) that nobody closed well leaves a scar.</summary>
     public float ScarDepth = 0.02f;
 
     /// <summary>A blow of this much damage on the same bone opens a clotted wound again, and one of so much a closed one.</summary>

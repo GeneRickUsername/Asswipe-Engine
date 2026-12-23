@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Services;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Editor;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Inventory;
@@ -39,6 +40,7 @@ public sealed class BuildInputSystem : EntitySystem
     [Dependency] private HandReachSystem _reach = default!;
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private LooseBodySystem _bodies = default!;
+    [Dependency] private SurgeryInputSystem _surgery = default!;
     [Dependency] private WorkingHandSystem _working = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
@@ -82,7 +84,7 @@ public sealed class BuildInputSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _resultFor -= deltaTime;
-        bool alt = InputActions.IsDown(GameAction.Interact) && !Input.IsGameplayBlockedByUi && !Input.IsMouseCapturedByUi;
+        bool alt = InputActions.IsDown(GameAction.Interact) && !Input.IsGameplayBlockedByUi && !Input.IsMouseCapturedByUi && !_surgery.Busy;
         bool works = alt && InputActions.IsDown(GameAction.AimDownSights);
         if (!works) (_done, _unsent) = (null, 0f);
         if (alt && InputActions.IsPressed(GameAction.TurnPart)) Turn = 1 - Turn;

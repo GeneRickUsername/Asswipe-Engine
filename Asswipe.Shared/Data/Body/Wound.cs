@@ -26,8 +26,13 @@ public sealed class Wound(WoundPrototype type, string bone, Limb? limb)
     public float Dirt;
     /// <summary>Things still in it, by name.</summary>
     public readonly List<string> Stuck = [];
-    /// <summary>Someone closed it.</summary>
+    /// <summary>How far someone opened it on purpose.</summary>
+    public WoundLayer Layer;
+    /// <summary>The bone is in place, but doesn't hold yet.</summary>
+    public bool Set;
+    /// <summary>Someone closed it, and how well: below 0 badly, above 0 better than usual.</summary>
     public bool Shut;
+    public int Care;
 
     /// <summary>The <see cref="Bleed.Id"/> of its bleed, -1 when it doesn't bleed.</summary>
     public int BleedId = -1;
@@ -37,5 +42,5 @@ public sealed class Wound(WoundPrototype type, string bone, Limb? limb)
     public WoundState State => !Type.Open || Shut ? WoundState.Closed : BleedId >= 0 ? WoundState.Open : WoundState.Clotted;
 
     /// <summary>It gets better by itself.</summary>
-    public bool Heals => Stuck.Count == 0 && State != WoundState.Open && (Shut || Type.Heals && Depth <= Type.HealsAbove);
+    public bool Heals => Stuck.Count == 0 && Layer == WoundLayer.None && State != WoundState.Open && (Shut || Type.Heals && Depth <= Type.HealsAbove);
 }

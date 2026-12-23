@@ -79,6 +79,9 @@ public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPro
         into.Foul = MathF.Max(into.Foul, from.Foul);
         into.Quiet = MathF.Min(into.Quiet, from.Quiet);
         into.Shut &= from.Shut;
+        into.Set &= from.Set;
+        into.Care = Math.Min(into.Care, from.Care);
+        if (from.Layer > into.Layer) into.Layer = from.Layer;
         into.Stuck.AddRange(from.Stuck);
         if (into.Organ.Length == 0) into.Organ = from.Organ;
         if (into.BleedId < 0) into.BleedId = from.BleedId;
@@ -97,7 +100,7 @@ public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPro
         foreach (var w in _all)
         {
             if (!Ready(w)) continue;
-            float speed = w.State == WoundState.Clotted ? Rules.Clotted : 1f;
+            float speed = w.State == WoundState.Clotted ? Rules.Clotted : w.Care < 0 ? Rules.Botched : 1f + w.Care * Rules.PerCare;
             w.Damage -= rate * seconds * speed * w.Damage / sums[Region(w)];
         }
         Close();
@@ -134,7 +137,7 @@ public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPro
         {
             var w = _all[i];
             if (w.Damage > Healed) continue;
-            if (w.Type.Open && !w.Shut && w.Depth > Rules.ScarDepth) _scars.Add(new Scar(w.Type.ID, w.Bone, w.Local));
+            if (w.Type.Open && w.Depth > Rules.ScarDepth && (!w.Shut || w.Care < 0)) _scars.Add(new Scar(w.Type.ID, w.Bone, w.Local));
             _all.RemoveAt(i);
         }
     }
