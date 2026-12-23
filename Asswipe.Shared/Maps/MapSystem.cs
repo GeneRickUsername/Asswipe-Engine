@@ -2,6 +2,8 @@
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
@@ -27,7 +29,9 @@ public sealed class MapSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => -150;
 
-    private static readonly QueryDescription MapEntities = new QueryDescription().WithAll<MapEntityComponent>();
+    // What Unload drops: everything the map or the session placed, plus item entities (made at runtime by hands and
+    // loadouts, dropped on the floor or not), which belong to the session that made them.
+    private static readonly QueryDescription SessionEntities = new QueryDescription().WithAny<MapEntityComponent, FloorItemComponent, WeaponItemComponent>();
     private static readonly QueryDescription SpawnPoints = new QueryDescription().WithAll<SpawnPointComponent, TransformComponent>();
     private static readonly QueryDescription Characters = new QueryDescription().WithAll<MapEntityComponent, CombatMovementComponent, TransformComponent>();
 
@@ -71,11 +75,11 @@ public sealed class MapSystem : EntitySystem
         LogInfo($"Loaded map '{mapId}' ({doc.Geometry.Count} brushes, {doc.Lanes.Count} lanes, {doc.Zones.Count} zones, {doc.Spawns.Count} spawns, {doc.Props.Count} props).");
     }
 
-    /// <summary>Despawns every entity of the current map (characters spawned on it included).</summary>
+    /// <summary>Despawns every entity of the current map (characters, console spawns and items included).</summary>
     public void Unload()
     {
         _scratch.Clear();
-        Core.World.Query(in MapEntities, (Entity e) => _scratch.Add(e));
+        Core.World.Query(in SessionEntities, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch)
             if (Core.World.IsAlive(e)) DespawnEntity(e);
         var ev = new MapUnloadedEvent(CurrentMapId);
@@ -251,6 +255,12 @@ public sealed class MapSystem : EntitySystem
         AddComponent(e, new TransformDirtyComponent());
         AddComponent(e, new MapEntityComponent { MapId = mapId, Kind = kind, Index = index });
         return e;
+    }
+
+    /// <summary>Makes an entity placed at runtime part of the current map, so unloading or restarting it removes it.</summary>
+    public void Adopt(Entity e)
+    {
+        if (!e.Has<MapEntityComponent>()) Tag(e, CurrentMapId, MapObjectKind.Spawned, -1);
     }
 
     private void Tag(Entity e, string mapId, MapObjectKind kind, int index)

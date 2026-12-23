@@ -5,6 +5,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.Physics;
 using Silk.NET.Maths;
@@ -47,6 +48,14 @@ public sealed class ThrowSystem : EntitySystem
             Velocity = facing * speed + up * cfg.ReleaseLift,
             Input = input
         });
+    }
+
+    /// <summary>Throws belong to the map they were made in.</summary>
+    [Event]
+    public void OnMapUnloaded(ref MapUnloadedEvent ev)
+    {
+        Projectiles.Clear();
+        Landed.Clear();
     }
 
     /// <summary>Flies every projectile one frame.</summary>

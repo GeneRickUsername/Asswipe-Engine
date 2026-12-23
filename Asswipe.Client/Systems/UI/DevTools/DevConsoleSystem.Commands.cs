@@ -5,6 +5,7 @@ using Asswipe.Client.Services;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.UI;
 
 namespace Asswipe.Client.Systems.UI.DevTools;
@@ -13,6 +14,7 @@ namespace Asswipe.Client.Systems.UI.DevTools;
 public sealed partial class DevConsoleSystem
 {
     [Dependency] private ClientNetworkManager _network = default!;
+    [Dependency] private MapSystem _maps = default!;
 
     private void RegisterBuiltInCommands()
     {
@@ -146,6 +148,7 @@ public sealed partial class DevConsoleSystem
 
         if (entity.Has<TransformComponent>() && !entity.Has<TransformDirtyComponent>())
             entity.Add(new TransformDirtyComponent());
+        _maps.Adopt(entity);
 
         ctx.Success($"Spawned '{id}' as #{entity.Id}" + (overrides != null ? $" at ({ctx.Args[1]}, {ctx.Args[2]}, {ctx.Args[3]})." : "."));
     }
