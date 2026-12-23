@@ -1,0 +1,106 @@
+#version 460
+#extension GL_EXT_ray_query : require
+
+// The probes of KeptLightPass.cs. Stage 0 traces the listed ones, one work group each: rays all round, the light of what they hit
+// (lamps with shadows, and what is already kept there, so light bounces on), and the share of the sky where they hit nothing.
+// Stage 1 fades what is shown to what was traced.
+
+layout(local_size_x = 64) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT u_Tlas;
+struct DirectLight {
+    vec4 position;      // xyz position, w type (0 directional, 1 point, 2 spot)
+    vec4 direction;     // xyz forward, w range
+    vec4 color;         // rgb colour, a intensity
+    mat4 lightViewProj;
+    vec4 params;        // x cos inner, y cos outer
+};
+layout(std430, set = 0, binding = 1) readonly buffer LightBuffer { DirectLight lights[]; };
+#define KEPT_PROBES 2
+#define KEPT_BLOCKS 3
+#include "probes.glsl"
+layout(std430, set = 0, binding = 4) buffer TracedProbes { vec4 traced[]; };
+layout(std430, set = 0, binding = 5) buffer ShownProbes { vec4 shown[]; }; // the same as u_Kept, to write to
+layout(std430, set = 0, binding = 6) readonly buffer Jobs { uint jobs[]; };
+
+layout(push_constant) uniform Push {
+    ivec4 work;  // x stage, y where the job list starts, z where the list of lights starts, w how many lights
+    ivec4 block; // x which block, y directions per side
+    vec4 look;   // x albedo of what is hit, y how far a ray goes (m), z share faded this frame, w share of rays that may be inside something
+    vec4 sun;    // rgb what the air leaves of the sunlight
+} pc;
+
+vec3 SunShare() { return pc.sun.rgb; }
+#include "bounce.glsl"
+
+const uint STILL = 0x02u; // what never moves
+const float PI = 3.14159265359;
+
+shared vec4 s_Light[64][4];
+shared float s_Inside[64];
+
+vec3 octDecode(vec2 e) {
+    vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (v.z < 0.0) v.xy = (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+    return normalize(v);
+}
+
+vec4 Look(vec3 from, vec3 dir, inout float inside) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, u_Tlas, gl_RayFlagsOpaqueEXT, STILL, from, 0.01, dir, pc.look.y);
+    while (rayQueryProceedEXT(q)) {}
+    if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
+        // The sky is darker toward and under the horizon.
+        float up = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+        return vec4(0.0, 0.0, 0.0, mix(0.15, 1.0, up * up));
+    }
+    if (!rayQueryGetIntersectionFrontFaceEXT(q, true)) { inside += 1.0; return vec4(0.0); }
+    // The rays don't know what they hit, so it is grey and faces them.
+    vec3 p = from + dir * (rayQueryGetIntersectionTEXT(q, true) - 0.02), n = -dir;
+    vec3 light = vec3(0.0), kept;
+    for (int i = 0; i < pc.work.w; i++) light += LightOn(lights[jobs[pc.work.z + i]], p, n, STILL, true);
+    bool outside;
+    if (KeptLight(p, n, kept, outside)) light += kept / PI;
+    return vec4(light * pc.look.x, 0.0);
+}
+
+void main() {
+    KeptBlock block = u_KeptBlocks.blocks[pc.block.x];
+    uint count = uint(block.dims.x * block.dims.y * block.dims.z);
+    if (pc.work.x == 1) {
+        uint id = gl_GlobalInvocationID.x;
+        if (id >= count) return;
+        uint at = (uint(block.dims.w) + id) * 4u;
+        float now = shown[at].w, next = traced[at].w;
+        if (next == KEPT_NEW) return;
+        float share = now < 0.0 || next < 0.0 ? 1.0 : pc.look.z;
+        for (uint i = 0u; i < 4u; i++) shown[at + i] = mix(shown[at + i], traced[at + i], share);
+        return;
+    }
+
+    uint job = jobs[pc.work.y + gl_WorkGroupID.x], me = gl_LocalInvocationIndex;
+    ivec3 cell = ivec3(int(job) % block.dims.x, (int(job) / block.dims.x) % block.dims.y, int(job) / (block.dims.x * block.dims.y));
+    vec3 from = block.origin.xyz + vec3(cell) * block.origin.w;
+    uint side = uint(pc.block.y), rays = side * side;
+    vec4 sum[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    float inside = 0.0, solid = 4.0 * PI / float(rays);
+    for (uint ray = me; ray < rays; ray += 64u) {
+        vec3 dir = octDecode((vec2(ray % side, ray / side) + 0.5) / float(side) * 2.0 - 1.0);
+        vec4 light = Look(from, dir, inside) * solid;
+        sum[0] += light * 0.282095;
+        sum[1] += light * 0.488603 * dir.x;
+        sum[2] += light * 0.488603 * dir.y;
+        sum[3] += light * 0.488603 * dir.z;
+    }
+    for (int i = 0; i < 4; i++) s_Light[me][i] = sum[i];
+    s_Inside[me] = inside;
+    barrier();
+    if (me != 0u) return;
+    for (uint other = 1u; other < 64u; other++) {
+        for (int i = 0; i < 4; i++) sum[i] += s_Light[other][i];
+        inside += s_Inside[other];
+    }
+    if (inside > pc.look.w * float(rays)) sum[0].w = KEPT_BURIED;
+    uint at = (uint(block.dims.w) + job) * 4u;
+    for (uint i = 0u; i < 4u; i++) traced[at + i] = sum[i];
+}

@@ -1,0 +1,7 @@
+# Light that bounces off walls. Every field and its default: BounceLightPrototype.cs.
+- type: bounceLight
+  id: Default
+  # Rays traced in a frame for the light kept for a whole ship or map. Fewer is faster, and slower to follow a change.
+  raysPerFrame: 50000
+  fade: 0.3
+  sunStep: 1

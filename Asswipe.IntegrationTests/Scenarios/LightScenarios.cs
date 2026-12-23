@@ -1,0 +1,70 @@
+using System.Collections;
+using System.Numerics;
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Client.Graphics.Lights;
+using Asswipe.Client.Systems;
+using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Systems.Blocks;
+
+namespace Asswipe.IntegrationTests.Scenarios;
+
+/// <summary>Reads the light kept for the Station map: in a closed room, with a hole in its wall, and with its lamp out.</summary>
+public static class LightScenarios
+{
+    public static IEnumerator Run()
+    {
+        for (int i = 0; i < 5; i++) yield return null;
+        var (sp, bounce) = (ScenarioApp.Sys<SinglePlayerSystem>(), ScenarioApp.Sys<BounceLightSystem>());
+        bounce.Kept.Rules.RaysPerFrame = 200_000; // frames are slow here anyway
+        bounce.Kept.Rules.Fade = 0.05f;
+        bool playing = sp.Play("Station");
+        for (int i = 0; i < 10; i++) yield return null;
+        Entity station = Entity.Null, lamp = Entity.Null;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<BlockGridComponent, TransformComponent>(), (Entity e) => station = e);
+        for (int i = 0; i < 100 && bounce.Kept.Current?.Settled != true; i++) yield return null;
+        var block = bounce.Kept.Current;
+        Report.Check("load", playing && station != Entity.Null && block?.Settled == true, $"{block?.Count} probes {block?.Spacing} m apart, {bounce.Kept.Traced} traced. {sp.LastError}");
+        if (station == Entity.Null || block == null) yield break;
+
+        var grid = station.Get<TransformComponent>();
+        Vector3 World(Vector3 cell) => Vector3.Transform(cell, grid.Rotation) + grid.Position.ToFloat();
+        // The probe nearest to a place: the light on something level there, and the share of the sky.
+        (float Light, float Sky) At(Vector3 place)
+        {
+            int probe = Enumerable.Range(0, block.Count).MinBy(p => Vector3.DistanceSquared(block.At(p), place));
+            var sh = bounce.Kept.Read(probe);
+            return ((sh[0].Y * 0.886227f + sh[2].Y * 1.023328f) / MathF.PI, sh[0].W);
+        }
+        IEnumerable Settle()
+        {
+            for (int i = 0; i < 3; i++) yield return null;
+            for (int i = 0; i < 100 && !block.Settled; i++) yield return null;
+            for (int i = 0; i < 6; i++) yield return null;
+        }
+        foreach (var _ in Settle()) yield return null;
+        Vector3 west = World(new Vector3(2.5f, 2.5f, 4f)), outside = World(new Vector3(-0.9f, 2.5f, 4f));
+        var (room, open) = (At(west), At(outside));
+        Report.Check("room", room.Sky < 0.02f && room.Sky >= 0f && open.Sky > 0.5f && room.Light > 0.01f, $"inside {room}, outside {open}");
+
+        long before = bounce.Kept.Traced;
+        for (int y = 1; y < 4; y++) ScenarioApp.Sys<BlockGridSystem>().Break(station, new BlockCell(0, y, 3));
+        foreach (var _ in Settle()) yield return null;
+        var hole = At(west);
+        Report.Check("hole", hole.Sky > room.Sky + 0.03f, $"inside {hole}, {bounce.Kept.Traced - before} traced again");
+
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<LightComponent, TransformComponent>(), (Entity e, ref TransformComponent t) =>
+        {
+            if (lamp == Entity.Null || Vector3.Distance(t.Position.ToFloat(), west) < Vector3.Distance(lamp.Get<TransformComponent>().Position.ToFloat(), west)) lamp = e;
+        });
+        lamp.Get<LightComponent>().Intensity = 0f;
+        foreach (var _ in Settle()) yield return null;
+        var dark = At(west);
+        Report.Check("lamp", dark.Light < room.Light * 0.4f && dark.Light >= 0f, $"{room.Light} with it, {dark.Light} without");
+    }
+}
