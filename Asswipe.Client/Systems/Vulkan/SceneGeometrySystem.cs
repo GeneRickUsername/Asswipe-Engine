@@ -187,7 +187,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 };
             }
             var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-            foreach (var (meshId, at) in tree.Visible)
+            foreach (var (meshId, at, _) in tree.Visible)
             {
                 if (_patches >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) == null) continue;
                 // Textures repeat, so they only need the last few kilometres of where they are.

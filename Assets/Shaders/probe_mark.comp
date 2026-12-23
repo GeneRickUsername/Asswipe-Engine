@@ -1,0 +1,34 @@
+#version 460
+
+// Tells BounceLightPass.cs which chunks of probes the picture uses: one pixel of every tile, another one each frame, puts the number of a
+// table entry it needs into a list. Two that want the same place in the list overwrite each other, and land elsewhere next frame.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#define PROBE_LIGHT 3
+#define PROBE_TABLE 4
+#define PROBE_PLACES 5
+#define PROBE_TRUST 6
+#include "probes.glsl"
+#include "random.glsl"
+layout(std430, set = 0, binding = 7) writeonly buffer Marks { uint marks[]; };
+layout(set = 0, binding = 9) uniform sampler2D u_Depth;  // reversed: 0 is the sky
+layout(set = 0, binding = 10) uniform sampler2D u_Normal;
+
+layout(push_constant) uniform Push {
+    mat4 invViewProj;
+    ivec4 work; // x where the marks start, y how many there is room for, z the frame, w pixels along a tile
+} pc;
+
+void main() {
+    ivec2 size = textureSize(u_Depth, 0), tile = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(tile * pc.work.w, size))) return;
+    vec3 random = RandomOf(uvec3(tile, pc.work.z));
+    ivec2 pixel = min(tile * pc.work.w + ivec2(random.xy * float(pc.work.w)), size - 1);
+    float depth = texelFetch(u_Depth, pixel, 0).r;
+    if (depth <= 0.0) return;
+    vec4 at = pc.invViewProj * vec4((vec2(pixel) + 0.5) / vec2(size) * 2.0 - 1.0, depth, 1.0);
+    vec3 normal = normalize(texelFetch(u_Normal, pixel, 0).rgb * 2.0 - 1.0);
+    int entry = ProbeNeeded(at.xyz / at.w, normal, RandomOf(uvec3(tile.yx, pc.work.z + 7)));
+    if (entry >= 0) marks[uint(pc.work.x) + Scramble(uvec3(entry, pc.work.z, 0u)).x % uint(pc.work.y)] = uint(entry) + 1u;
+}

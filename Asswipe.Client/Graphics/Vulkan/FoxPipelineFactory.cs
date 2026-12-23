@@ -80,12 +80,12 @@ public static class FoxPipelineFactory
             Binding(6, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit),
             Binding(7, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit),  // surface lighting LUT
             Binding(8, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // light clusters (LightClusterGrid)
-            Binding(9, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // live SH light probes
-            Binding(10, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // where the live probe grids are
+            Binding(9, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // which chunks of light probes there are
+            Binding(10, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // the spaces they are in
             Binding(11, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // atmosphere parameters (AtmospherePass)
             Binding(12, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // atmosphere transmittance
             Binding(13, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // sky view
-            Binding(14, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // where the kept light is (KeptLightPass)
+            Binding(14, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // how far each chunk of light probes is shown yet (BounceLightPass)
 
     // =========================================================================
     // PIPELINE CREATION BUILDER WRAPPER

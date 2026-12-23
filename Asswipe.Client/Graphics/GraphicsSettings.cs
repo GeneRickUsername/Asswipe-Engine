@@ -15,8 +15,8 @@ public sealed class GraphicsSettings
 
     /// <summary>Lamps, the strongest at each place, that throw shadows there. The sun always does.</summary>
     [YamlIgnore] public int ShadowedLamps => Quality == GraphicsQuality.Low ? 2 : AllShadows;
-    /// <summary>The light bounced near the camera is traced once in this many frames.</summary>
-    [YamlIgnore] public int LiveLightEvery => Quality == GraphicsQuality.Low ? 2 : 1;
+    /// <summary>Share of the rays for bounced light that are traced in a frame.</summary>
+    [YamlIgnore] public float BounceLightEffort => Quality == GraphicsQuality.Low ? 0.5f : 1f;
 
     /// <summary>Where they are saved (tests point it elsewhere).</summary>
     public static string FilePath { get; set; } = Path.Combine(

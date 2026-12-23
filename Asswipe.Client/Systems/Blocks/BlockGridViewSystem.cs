@@ -102,7 +102,6 @@ public sealed class BlockGridViewSystem : EntitySystem
         view.Drawn = SpawnEntity();
         AddComponent(view.Drawn, new TransformComponent { Position = place.Position.ToDouble(), Rotation = place.Rotation });
         AddComponent(view.Drawn, new TransformDirtyComponent());
-        AddComponent(view.Drawn, new StillMeshComponent());
         AddComponent(view.Drawn, new RenderMeshComponent { MeshId = view.Mesh });
         return view;
     }

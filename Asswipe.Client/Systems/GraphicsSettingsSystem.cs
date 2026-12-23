@@ -19,7 +19,7 @@ public sealed class GraphicsSettingsSystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        _console.Commands.Register("graphics", "graphics [low|medium]", "How much the graphics card has to do. Low: only the sun and the two strongest lamps at each place throw shadows, and bounced light is traced every other frame.", ctx =>
+        _console.Commands.Register("graphics", "graphics [low|medium]", "How much the graphics card has to do. Low: only the sun and the two strongest lamps at each place throw shadows, and bounced light takes twice as long to follow a change.", ctx =>
         {
             if (ctx.Args.Length > 0)
             {

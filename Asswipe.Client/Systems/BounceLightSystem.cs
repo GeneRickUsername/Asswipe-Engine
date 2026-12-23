@@ -3,59 +3,69 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Lights;
 using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Systems.Ground;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Blocks;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Graphics;
+using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems;
 
 /// <summary>
-/// Tells the passes that bounce light which space the camera is in, how big it is, what light comes from its sky, and where walls
-/// were built or broken.
+/// Tells <see cref="BounceLightPass"/> which spaces are in sight, what light comes from the sky, and where a light, a wall or the ground
+/// changed, so that the bounced light there is traced again.
 /// </summary>
 public sealed class BounceLightSystem : EntitySystem
 {
-    [Dependency] private KeptLightPass _kept = default!;
-    [Dependency] private LiveLightPass _live = default!;
+    [Dependency] private BounceLightPass _pass = default!;
     [Dependency] private AtmospherePass _atmosphere = default!;
+    [Dependency] private GroundDrawSystem _ground = default!;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
 
-    private static readonly QueryDescription Brushes = new QueryDescription().WithAll<MapBrushComponent, TransformComponent>();
-    private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
+    private static readonly QueryDescription Lamps = new QueryDescription().WithAll<LightComponent, TransformComponent>();
 
-    private readonly List<LightKey> _lights = [];
-    private Vector3 _min, _max;
-    private float _wait;
-    private int _slot = -1;
+    /// <summary>What is in the doorway of a ship still belongs to it (m).</summary>
+    private const float Doorstep = 0.25f;
+
+    private readonly List<ProbeSight> _sights = [];
+    private readonly List<int> _known = [];
+    private LightChanges<Entity> _lights = new(1f, 1f);
+    private HashSet<uint> _patches = [], _patchesBefore = [];
+    private double _time;
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>After the lights and the sky are known, before VulkanRenderSystem draws.</summary>
     public override int Order => -5;
 
-    public KeptLightPass Kept => _kept;
-    public LiveLightPass Live => _live;
+    public BounceLightPass Pass => _pass;
     /// <summary>The light of the sky this frame.</summary>
     public SkyLight Sky { get; private set; } = SkyLight.Plain;
-    /// <summary>What lies outside of the space's walls is under that sky.</summary>
+    /// <summary>What nothing is known of is under that sky.</summary>
     public bool OpenSky { get; private set; }
-    /// <summary>This frame's lights, in the order the shaders have them.</summary>
-    public IReadOnlyList<LightKey> Lights => _lights;
 
-    public override void RegisterSystem() =>
-        _kept.Rules = _live.Rules = Proto.TryIndex<BounceLightPrototype>(BounceLightPrototype.DefaultId) ?? new BounceLightPrototype();
+    public override void RegisterSystem()
+    {
+        _pass.Use(Proto.TryIndex<BounceLightPrototype>(BounceLightPrototype.DefaultId) ?? new BounceLightPrototype());
+        _lights = new(_pass.Rules.SteadyAfter, _pass.Rules.SunStep);
+    }
 
     [Event]
     public void OnMapUnloaded(ref MapUnloadedEvent ev)
     {
-        _kept.Clear();
-        _live.Clear();
-        _slot = -1;
+        _pass.Cache.Forget();
+        _lights.Clear();
+        _patchesBefore.Clear();
     }
 
     [Event]
@@ -63,51 +73,91 @@ public sealed class BounceLightSystem : EntitySystem
     {
         if (ev.Before == ev.After || !ent.Owner.Has<TransformComponent>()) return;
         ref var place = ref ent.Owner.Get<TransformComponent>();
-        Vector3 at = place.Position.ToFloat() + Vector3.Transform(ev.Cell.Center, place.Rotation);
-        _kept.Disturb(at);
-        _wait = MathF.Min(_wait, 0.1f); // it may have outgrown its probes
+        Disturb(_spaces.SlotOf(ent.Owner), place.Position.ToFloat() + Vector3.Transform(ev.Cell.Center, place.Rotation), _pass.Rules.WallReach, gradual: false);
     }
 
-    public override unsafe void Update(float deltaTime)
-    {
-        _lights.Clear();
-        ref readonly var lights = ref RenderFrameContext.LightBufferContext;
-        for (int i = 0; lights.HostLightsPtr != null && i < lights.ActiveLightCount; i++) _lights.Add(new LightKey(lights.HostLightsPtr[i]));
+    /// <summary>Has bounced light round a place worked out again.</summary>
+    public void Disturb(int space, Vector3 at, float reach, bool gradual) => _pass.Cache.Disturb(space, at, reach, gradual);
 
+    public override void Update(float deltaTime)
+    {
+        _time += deltaTime;
         Sky = SkyLight.Of(_atmosphere.View, _atmosphere.Space);
         OpenSky = _atmosphere.View != null || _atmosphere.Space != null;
-
-        int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble());
-        if ((_wait -= deltaTime) > 0f && slot == _slot) return;
-        (_wait, _slot) = (_kept.Rules.Often, slot);
-        if (Measure(slot)) _kept.Enter(slot, _min, _max);
-        else _kept.Leave();
+        FindSights(_spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble()));
+        LookAtLights();
+        LookAtGround();
     }
 
-    /// <summary>The box round everything solid in a space.</summary>
-    private bool Measure(int slot)
+    /// <summary>The ships that can be seen, the smallest first, and then what is round all of them.</summary>
+    private void FindSights(int camera)
     {
-        (_min, _max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
-        Core.World.Query(in Brushes, (Entity e, ref MapBrushComponent brush, ref TransformComponent t) =>
-        {
-            if (!brush.Visible || _spaces.SlotOf(e) != slot) return;
-            Add(t.Position.ToFloat(), -brush.Size * 0.5f, brush.Size * 0.5f, t.Rotation);
-        });
-        Core.World.Query(in Grids, (Entity e, ref BlockGridComponent grid, ref TransformComponent t) =>
-        {
-            if (grid.Grid.BlockCount == 0 || _spaces.SlotOf(e) != slot) return;
-            var (min, end) = grid.Grid.Bounds();
-            Add(t.Position.ToFloat(), min.Corner, end.Corner, t.Rotation);
-        });
-        return _min.X <= _max.X;
-    }
+        foreach (int gone in _known.Where(s => !_spaces.Map.Open.Contains(s)).ToList()) _pass.Cache.Forget(gone);
+        _known.Clear();
+        _known.AddRange(_spaces.Map.Open);
 
-    private void Add(Vector3 at, Vector3 min, Vector3 max, Quaternion turn)
-    {
-        for (int corner = 0; corner < 8; corner++)
+        _sights.Clear();
+        int around = camera;
+        while (_ships.Around(around) is >= 0 and var next && next != around) around = next;
+        foreach (int slot in _ships.Slots.Where(s => s != around))
+            if (_ships.Between(camera, slot, out var into) && _spaces.EntityOf(slot) is var ship && ship != Entity.Null && ship.Has<ShipComponent>())
+            {
+                var hull = ship.Get<ShipComponent>().Hull;
+                Vector3 middle = _spaces.Map.Middle(slot).ToFloat();
+                _sights.Add(new ProbeSight(slot, into, new ShipHull(hull.Center + middle, hull.Half + new Vector3(Doorstep))));
+            }
+        // The one the camera is in counts, however far others are.
+        var eye = RenderFrameContext.CameraPosition.ToDouble();
+        double Away(ProbeSight s) => s.Space == camera ? -1.0 : (s.Into.Of(eye) - s.Hull!.Value.Center.ToDouble()).Length;
+        if (_sights.Count >= ProbeTable.Frames)
         {
-            Vector3 p = at + Vector3.Transform(new Vector3((corner & 1) == 0 ? min.X : max.X, (corner & 2) == 0 ? min.Y : max.Y, (corner & 4) == 0 ? min.Z : max.Z), turn);
-            (_min, _max) = (Vector3.Min(_min, p), Vector3.Max(_max, p));
+            _sights.Sort((a, b) => Away(a).CompareTo(Away(b)));
+            _sights.RemoveRange(ProbeTable.Frames - 1, _sights.Count - ProbeTable.Frames + 1);
         }
+        _sights.Sort((a, b) => a.Hull!.Value.Volume.CompareTo(b.Hull!.Value.Volume));
+        if (_ships.Between(camera, around, out var outside)) _sights.Add(new ProbeSight(around, outside, null));
+        _pass.Look(_sights);
+    }
+
+    private void LookAtLights()
+    {
+        _lights.Begin();
+        Core.World.Query(in Lamps, (Entity e, ref LightComponent light, ref TransformComponent t) =>
+        {
+            int own = _spaces.SlotOf(e);
+            var key = Key(light, t.WorldMatrix);
+            // Each in the coordinates of its own space, where it stays while a ship flies.
+            if (_sights.Exists(s => s.Space == own)) _lights.Look(e, own, key, _time);
+            if (light.LightType != LightType.Directional) return;
+            // The sun outside also shines on every ship, from where that is turned to.
+            foreach (var sight in _sights)
+                if (sight.Space != own && _ships.Inside(sight.Space, own) && _ships.Between(own, sight.Space, out var into))
+                    _lights.Look(e, sight.Space, key with { Direction = new Vector4(Vector3.Transform(key.Way, into.TurnFloat), key.Range) }, _time);
+        });
+        _lights.End();
+        foreach (var change in _lights.Changed)
+            if (change.Everywhere) _pass.Cache.DisturbAll(change.Space);
+            else Disturb(change.Space, change.At, change.Range + _pass.Rules.LampReach, change.Gradual);
+    }
+
+    private static LightKey Key(in LightComponent light, in Matrix4X4<double> world)
+    {
+        Vector3 way = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, world.ToFloat()));
+        return new LightKey(new Vector4(world.GetTranslation().ToFloat(), (float)light.LightType), new Vector4(way, light.Range), new Vector4(light.Color, light.Intensity),
+            new Vector4(light.InnerConeAngle, light.OuterConeAngle, 0f, 0f));
+    }
+
+    /// <summary>Ground that is drawn finer or coarser than before throws light back from elsewhere.</summary>
+    private void LookAtGround()
+    {
+        _patches.Clear();
+        foreach (var (planet, tree) in _ground.Trees)
+        {
+            var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+            int space = _spaces.SlotOf(planet);
+            foreach (var (mesh, middle, width) in tree.Visible)
+                if (_patches.Add(mesh) && !_patchesBefore.Contains(mesh)) Disturb(space, frame.Out(middle).ToFloat(), (float)width, gradual: false);
+        }
+        (_patches, _patchesBefore) = (_patchesBefore, _patches);
     }
 }

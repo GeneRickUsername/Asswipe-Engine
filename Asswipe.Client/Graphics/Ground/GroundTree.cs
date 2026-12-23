@@ -26,8 +26,8 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     private readonly List<GroundPatch> _old = [];
     private int _making, _frame;
 
-    /// <summary>What to draw this frame: the mesh, and its middle from the middle of the planet.</summary>
-    public List<(uint Mesh, Vector3D<double> Middle)> Visible { get; } = [];
+    /// <summary>What to draw this frame: the mesh, its middle from the middle of the planet, and how wide it is (m).</summary>
+    public List<(uint Mesh, Vector3D<double> Middle, double Width)> Visible { get; } = [];
 
     /// <summary>Everything the camera should see is there.</summary>
     public bool Settled { get; private set; }
@@ -94,7 +94,7 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
                 }
             }
         }
-        Visible.Add((_patches[patch].Mesh, middle));
+        Visible.Add((_patches[patch].Mesh, middle, width));
     }
 
     /// <summary>Behind the horizon, whatever stands there.</summary>

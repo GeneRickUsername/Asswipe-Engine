@@ -72,7 +72,7 @@ public sealed class GroundDrawSystem : EntitySystem
             if (!near) _ships.Between(far, _spaces.SlotOf(planet), out pose);
             tree.Look(frame.In(pose.Of(near ? camera : through)));
             var back = pose.Back;
-            foreach (var (mesh, at) in tree.Visible)
+            foreach (var (mesh, at, _) in tree.Visible)
                 _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat)) * Matrix4x4.CreateTranslation(back.Of(frame.Out(at)).ToFloat())));
         }
     }

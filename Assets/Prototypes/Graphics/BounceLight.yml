@@ -1,9 +1,10 @@
 # Light that bounces off walls. Every field and its default: BounceLightPrototype.cs.
 - type: bounceLight
   id: Default
-  # Rays traced in a frame for the light kept for a whole ship or map. Fewer is faster, and slower to follow a change.
-  raysPerFrame: 50000
-  # Rays traced in a frame for the probes near the camera. Fewer is faster, and slower to follow a change.
-  liveRays: 262144
-  fade: 0.3
+  # Rays traced in a frame, at most. Fewer is faster, and slower to follow a change.
+  raysPerFrame: 300000
+  # Memory for light that is remembered. More of the places one has been keep their light.
+  megabytes: 256
+  # Up to this far (m) from the camera probes are 1 m apart.
+  near: 24
   sunStep: 1

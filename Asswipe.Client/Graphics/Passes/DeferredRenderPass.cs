@@ -10,9 +10,8 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
-    [Dependency] private LiveLightPass _live = default!;
+    [Dependency] private BounceLightPass _bounce = default!;
     [Dependency] private AtmospherePass _atmosphere = default!;
-    [Dependency] private KeptLightPass _kept = default!;
     private Vk _vk => _vulkan.Vk;
     private Device _device => _vulkan.Device;
     private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
@@ -67,7 +66,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             DescriptorSet = default;
         }
 
-        // 4 CombinedImageSamplers, 9 StorageBuffers (kept light + placement, lights, clusters, live probes + placement, sky), 2 UniformBuffers
+        // 4 CombinedImageSamplers, 9 StorageBuffers (light probes, their table, places and trust, lights, clusters, sky), 2 UniformBuffers
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
         poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 9 };
@@ -158,7 +157,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         imageInfos[3] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = DepthTarget.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
 
         // Buffer Information
-        DescriptorBufferInfo probeBufferInfo = new() { Buffer = _kept.Shown.Handle, Offset = 0, Range = Vk.WholeSize };
+        DescriptorBufferInfo probeBufferInfo = new() { Buffer = _bounce.Probes.Handle, Offset = 0, Range = Vk.WholeSize };
         DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
         DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
 
@@ -178,7 +177,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             };
         }
 
-        // Binding 4: the light kept for whole spaces
+        // Binding 4: the light probes
         writes[4] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
@@ -223,11 +222,11 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             PBufferInfo = &lutInfo
         };
 
-        // Binding 8: light clusters (every frame region; the push constants say which one), 9 / 10: live probes
+        // Binding 8: light clusters (every frame region; the push constants say which one), 9 / 10: which chunks of light probes there are, and the spaces they are in
         DescriptorBufferInfo* extra = stackalloc DescriptorBufferInfo[3];
         extra[0] = new DescriptorBufferInfo { Buffer = _clusters.Buffer.Handle, Offset = 0, Range = Vk.WholeSize };
-        extra[1] = new DescriptorBufferInfo { Buffer = _live.Shown.Handle, Offset = 0, Range = Vk.WholeSize };
-        extra[2] = new DescriptorBufferInfo { Buffer = _live.Placed.Handle, Offset = 0, Range = Vk.WholeSize };
+        extra[1] = new DescriptorBufferInfo { Buffer = _bounce.Entries.Handle, Offset = 0, Range = Vk.WholeSize };
+        extra[2] = new DescriptorBufferInfo { Buffer = _bounce.Places.Handle, Offset = 0, Range = Vk.WholeSize };
         for (int b = 0; b < 3; b++)
         {
             writes[8 + b] = new WriteDescriptorSet
@@ -259,8 +258,8 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             };
         }
 
-        // Binding 14: where that light is
-        DescriptorBufferInfo placedInfo = new() { Buffer = _kept.Placed.Handle, Offset = 0, Range = Vk.WholeSize };
+        // Binding 14: how far each chunk is shown yet
+        DescriptorBufferInfo placedInfo = new() { Buffer = _bounce.Trust.Handle, Offset = 0, Range = Vk.WholeSize };
         writes[14] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
@@ -272,6 +271,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         };
 
         _vk.UpdateDescriptorSets(_device, 15, writes, 0, null);
+        _bounce.Watch(DepthTarget.ImageView, GBufferRT1.ImageView, GBufferSampler);
     }
 
     public unsafe void Dispose()
