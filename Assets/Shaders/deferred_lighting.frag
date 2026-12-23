@@ -128,15 +128,32 @@ vec3 ShIrradiance(uint probe, vec3 n) {
     return max(3.141593 * 0.282095 * l0 + 2.094395 * 0.488603 * l1, vec3(0.0));
 }
 
-// Irradiance at a surface; returns false outside the probe volume.
-bool SampleCascades(vec3 worldPos, vec3 n, out vec3 irradiance) {
+// The probe volume fades into the flat ambient over this distance (m) at its edge, or over this share of its half size on
+// an axis too thin for that.
+const float RC_EDGE_BLEND = 4.0;
+const float RC_EDGE_BLEND_SHARE = 0.4;
+
+// How much of the ambient comes from the probes at a sample point: 1 inside the volume, 0 at its edge. Measured from the
+// camera, not from the grid: the grid moves in whole cells, so a weight measured from it would step as the camera moves.
+float CascadeWeight(vec3 samplePos, vec3 dims, float spacing) {
+    // The outermost probe centres are at least this far from the camera, wherever it is in its cell.
+    vec3 halfSize = max(dims * 0.5 - 1.5, vec3(0.0)) * spacing;
+    vec3 blend = max(min(vec3(RC_EDGE_BLEND), halfSize * RC_EDGE_BLEND_SHARE), vec3(1e-3));
+    vec3 inside = clamp((halfSize - abs(samplePos - pc.cameraPos.xyz)) / blend, 0.0, 1.0);
+    return smoothstep(0.0, 1.0, min(inside.x, min(inside.y, inside.z)));
+}
+
+// Irradiance at a surface; returns how much of it to use (0 outside the probe volume, see CascadeWeight).
+float SampleCascades(vec3 worldPos, vec3 n, out vec3 irradiance) {
     irradiance = vec3(0.0);
     ivec3 dims = u_RcMeta.dims.xyz;
-    if (dims.x <= 0 || pc.clusterParams.z < 0.5) return false;
+    if (dims.x <= 0 || pc.clusterParams.z < 0.5) return 0.0;
     float spacing = u_RcMeta.originSpacing.w;
     // Nudge along the normal so the surface does not sit between probes inside and outside its own wall.
-    vec3 f = (worldPos + n * spacing * 0.5 - u_RcMeta.originSpacing.xyz) / spacing - 0.5;
-    if (any(lessThan(f, vec3(0.0))) || any(greaterThan(f, vec3(dims - 1)))) return false;
+    vec3 samplePos = worldPos + n * spacing * 0.5;
+    float edge = CascadeWeight(samplePos, vec3(dims), spacing);
+    vec3 f = (samplePos - u_RcMeta.originSpacing.xyz) / spacing - 0.5;
+    if (edge <= 0.0 || any(lessThan(f, vec3(0.0))) || any(greaterThan(f, vec3(dims - 1)))) return 0.0;
     ivec3 b = ivec3(floor(f));
     vec3 w = f - vec3(b);
     float total = 0.0;
@@ -154,7 +171,7 @@ bool SampleCascades(vec3 worldPos, vec3 n, out vec3 irradiance) {
         total += weight;
     }
     irradiance /= max(total, 1e-5);
-    return true;
+    return edge;
 }
 
 // =============================================================================
@@ -309,9 +326,10 @@ void main() {
         }
     }
 
-    // 2. INDIRECT (AMBIENT) LIGHTING: radiance cascades, flat fallback outside their volume
+    // 2. INDIRECT (AMBIENT) LIGHTING: radiance cascades, fading to a flat fallback at the edge of their volume
     vec3 irradiance;
-    vec3 ambient = SampleCascades(worldPos, N, irradiance) ? irradiance / 3.141593 : pc.ambientFallback.rgb;
+    float cascadeWeight = SampleCascades(worldPos, N, irradiance);
+    vec3 ambient = mix(pc.ambientFallback.rgb, irradiance / 3.141593, cascadeWeight);
     vec3 indirectLighting = albedo * ambient * diffuseWeight;
 
     // 3. COMPOSITE DIRECT + INDIRECT
