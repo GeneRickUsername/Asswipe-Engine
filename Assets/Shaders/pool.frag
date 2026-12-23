@@ -50,7 +50,7 @@ void main() {
             if (f.mine && f.total > pc.skin.x) {
                 vec3 normal = skinNormal(v_Index, on);
                 if (dot(normal, ray) > 0.0) normal = -normal; // seen from below
-                vec4 clip = pc.viewProjection * vec4(hit, 1.0);
+                vec4 clip = pc.viewProjection * vec4(hit - eye, 1.0);
                 gl_FragDepth = clip.z / clip.w;
                 writeLiquid(v_Index, f, smoothstep(0.0, 0.02, f.total - pc.skin.x), normal);
                 return;

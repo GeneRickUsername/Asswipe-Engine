@@ -38,27 +38,12 @@ public sealed class CameraSystem : EntitySystem
         var forward = Vector3D.TransformNormal(-Vector3D<double>.UnitZ, transform.WorldMatrix);
         var up = Vector3D.TransformNormal(Vector3D<double>.UnitY, transform.WorldMatrix);
 
-        var view = Matrix4X4.CreateLookAt(position, position + forward, up);
-
         float fov = (float)(Math.Clamp(cameraComp.FieldOfView * Math.PI / 180, 0.001f, MathF.PI - 0.001f));
-        var proj = Matrix4X4.CreatePerspectiveFieldOfView(
-            (double)fov,
-            (double)aspectRatio,
-            cameraComp.NearClip,
-            cameraComp.FarClip
-        );
-
-        proj.M22 *= -1; // Flip Y for Vulkan
-
-        // Reversed Z: the near plane maps to depth 1 and the far plane to 0 (z' = w - z), which spreads the 32-bit float
-        // depth's precision evenly with distance instead of crowding it next to the camera. The g-buffer clears depth to
-        // 0 and tests with Greater; a depth of 0 in the lighting pass is the sky.
-        proj = ReverseDepth(proj);
-
-        RenderFrameContext.ViewProjectionMatrix = (view * proj).ToFloat();
-
-        if (!Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out RenderFrameContext.DeferredLightingPushConstants.InvViewProj))
-            LogWarning($"Failed to invert matrix {RenderFrameContext.ViewProjectionMatrix}");
+        RenderFrameContext.Eye = position;
+        RenderFrameContext.ViewFromEye = ViewFromEye(forward, up, fov, aspectRatio, cameraComp.NearClip, cameraComp.FarClip);
+        RenderFrameContext.ViewProjectionMatrix = RenderFrameContext.ViewProjectionFrom(default);
+        if (!FromPicture(RenderFrameContext.ViewFromEye, out RenderFrameContext.DeferredLightingPushConstants.InvViewProj))
+            LogWarning($"Failed to invert matrix {RenderFrameContext.ViewFromEye}");
 
         RenderFrameContext.DeferredLightingPushConstants.CameraView = new Vector4(position.ToFloat(), 1);
 
@@ -72,6 +57,26 @@ public sealed class CameraSystem : EntitySystem
         RenderFrameContext.CameraFar = (float)cameraComp.FarClip;
         RenderFrameContext.CameraFovY = fov;
         RenderFrameContext.CameraAspect = aspectRatio;
+    }
+
+    /// <summary>View and projection for places measured from the camera.</summary>
+    public static Matrix4X4<double> ViewFromEye(in Vector3D<double> forward, in Vector3D<double> up, double fov, double aspect, double near, double far)
+    {
+        var projection = Matrix4X4.CreatePerspectiveFieldOfView(fov, aspect, near, far);
+        projection.M22 *= -1; // Flip Y for Vulkan
+
+        // Reversed Z: the near plane maps to depth 1 and the far plane to 0 (z' = w - z), which spreads the 32-bit float
+        // depth's precision evenly with distance instead of crowding it next to the camera. The g-buffer clears depth to
+        // 0 and tests with Greater; a depth of 0 in the lighting pass is the sky.
+        return Matrix4X4.CreateLookAt(default, forward, up) * ReverseDepth(projection);
+    }
+
+    /// <summary>The way back from the picture to places measured from the camera. Inverted as doubles: with floats the error is many pixels.</summary>
+    public static bool FromPicture(in Matrix4X4<double> viewFromEye, out Matrix4x4 back)
+    {
+        bool works = Matrix4X4.Invert(viewFromEye, out var exact);
+        back = works ? exact.ToFloat() : Matrix4x4.Identity;
+        return works;
     }
 
     /// <summary>

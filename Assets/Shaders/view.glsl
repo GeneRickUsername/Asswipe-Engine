@@ -1,7 +1,7 @@
 // What the effects after the lighting know of the camera (EffectView.cs). Declare VIEW (a set 0 binding) before this.
 layout(std430, set = 0, binding = VIEW) readonly buffer EffectView {
-    mat4 invViewProj;
-    mat4 viewProj;
+    mat4 invViewProj; // from the picture to places measured from the camera
+    mat4 viewProj;    // and back
     vec4 camera;   // xyz where it is, w exposure
     vec4 forward;  // xyz, w pixels of the picture that are 1 m wide at 1 m
     vec4 ambient;  // rgb where no bounced light is known, w = 1 when the scene may be traced
@@ -13,5 +13,5 @@ layout(std430, set = 0, binding = VIEW) readonly buffer EffectView {
 
 vec3 ViewPlace(vec2 uv, float depth) {
     vec4 at = u_View.invViewProj * vec4(uv * 2.0 - 1.0, depth, 1.0);
-    return at.xyz / at.w;
+    return at.xyz / at.w + u_View.camera.xyz;
 }

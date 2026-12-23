@@ -13,5 +13,5 @@ void main() {
     vec3 n = p.normalDepth.xyz;
     v_World = p.centerReach.xyz + p.along.xyz * corner.x + cross(p.along.xyz, n) * corner.y + n * (pc.look.x + p.normalDepth.w);
     v_Index = gl_InstanceIndex;
-    gl_Position = pc.viewProjection * vec4(v_World, 1.0);
+    gl_Position = pc.viewProjection * vec4(v_World - pc.cameraPosition.xyz, 1.0);
 }

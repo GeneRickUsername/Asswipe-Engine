@@ -43,6 +43,7 @@ public static class Program
             "spaces" => SpaceScenarios.Run(),
             "wormhole" => WormholeScenarios.Run(),
             "sky" => SkyScenarios.Run(),
+            "distant" => DistantScenarios.Run(),
             "impact-sounds" => ImpactSoundScenarios.Run(),
             _ => null
         };

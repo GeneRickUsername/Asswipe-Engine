@@ -11,7 +11,7 @@ layout(location = 6) in vec2 inUV1;     // x = material slot, y = extra per-tria
 layout(location = 7) in vec2 inUV2;     // detail / overlay UVs
 
 struct InstanceData {
-    mat4 worldMatrix;
+    mat4 worldMatrix; // from the origin of the scene, near the camera
     uint boneBufferOffset;
     uint materialSlotOffset; // absolute index into the material slot SSBO (set 2, binding 0)
     uint materialSlotCount;  // 0 = no surface materials: draw the old way

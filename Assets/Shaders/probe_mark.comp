@@ -16,7 +16,8 @@ layout(set = 0, binding = 9) uniform sampler2D u_Depth;  // reversed: 0 is the s
 layout(set = 0, binding = 10) uniform sampler2D u_Normal;
 
 layout(push_constant) uniform Push {
-    mat4 invViewProj;
+    mat4 invViewProj; // to places measured from the camera
+    vec4 camera;      // xyz where it is
     ivec4 work; // x where the marks start, y how many there is room for, z the frame, w pixels along a tile
 } pc;
 
@@ -29,6 +30,6 @@ void main() {
     if (depth <= 0.0) return;
     vec4 at = pc.invViewProj * vec4((vec2(pixel) + 0.5) / vec2(size) * 2.0 - 1.0, depth, 1.0);
     vec3 normal = normalize(texelFetch(u_Normal, pixel, 0).rgb * 2.0 - 1.0);
-    int entry = ProbeNeeded(at.xyz / at.w, normal, RandomOf(uvec3(tile.yx, pc.work.z + 7)));
+    int entry = ProbeNeeded(at.xyz / at.w + pc.camera.xyz, normal, RandomOf(uvec3(tile.yx, pc.work.z + 7)));
     if (entry >= 0) marks[uint(pc.work.x) + Scramble(uvec3(entry, pc.work.z, 0u)).x % uint(pc.work.y)] = uint(entry) + 1u;
 }

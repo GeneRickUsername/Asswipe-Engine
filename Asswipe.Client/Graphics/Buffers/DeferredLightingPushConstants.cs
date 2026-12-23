@@ -7,6 +7,7 @@ namespace Asswipe.Client.Graphics.Buffers;
 [StructLayout(LayoutKind.Sequential)]
 public struct DeferredLightingPushConstants
 {
+    /// <summary>From the picture to places measured from the camera.</summary>
     public Matrix4x4 InvViewProj;
     public Vector4 CameraView;      // xyz camera position
     /// <summary>xyz camera forward (unit), w = this frame's region of the light cluster buffer.</summary>

@@ -26,8 +26,9 @@ public static class Upright
     public static Quaternion Toward(Vector3 up, Vector3 wanted, Vector3 side, float most)
     {
         Vector3 axis = Vector3.Cross(up, wanted);
-        float sine = axis.Length(), angle = MathF.Atan2(sine, Vector3.Dot(up, wanted));
+        float sine = axis.Length(), cosine = Vector3.Dot(up, wanted), angle = MathF.Atan2(sine, cosine);
         if (angle <= 1e-7f) return Quaternion.Identity;
-        return Quaternion.CreateFromAxisAngle(sine > 1e-5f ? axis / sine : side, MathF.Min(angle, most));
+        // Someone who walks on a planet turns by about 1e-5 in a frame. That is small too, but not opposite.
+        return Quaternion.CreateFromAxisAngle(sine > 1e-5f || cosine > 0f ? axis / sine : side, MathF.Min(angle, most));
     }
 }
