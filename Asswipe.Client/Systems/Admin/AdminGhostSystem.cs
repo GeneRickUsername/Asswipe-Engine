@@ -44,6 +44,7 @@ public sealed class AdminGhostSystem : EntitySystem
     [Dependency] private CombatCameraSystem _combatCamera = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private LooseBodySystem _bodies = default!;
     [Dependency] private BagGridSystem _bags = default!;
     [Dependency] private AdminSystem _admin = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
@@ -352,7 +353,7 @@ public sealed class AdminGhostSystem : EntitySystem
             var held = HandsSystem.Held(hand);
             if (held == Entity.Null || !_hands.LetGo(ghost, held)) continue;
             held.Get<TransformComponent>().Position = position;
-            AddComponent(held, new FloorItemComponent { Falling = true, Ground = 0, Gravity = 9.81f });
+            if (!_bodies.TryLoosen(held)) AddComponent(held, new FloorItemComponent { Falling = true, Ground = 0, Gravity = 9.81f });
         }
         if (parts.Bag.IsAlive())
             foreach (var entry in parts.Bag.Get<InventoryGridComponent>().Entries?.ToArray() ?? [])

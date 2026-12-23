@@ -6,12 +6,14 @@ using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Hands;
+using Asswipe.Systems.IK;
 
 namespace Asswipe.Client.Systems.Hands;
 
 public sealed class HandsSystem : EntitySystem
 {
     [Dependency] private EntityHierarchySystem _hierarchy = default!;
+    [Dependency] private LooseBodySystem _bodies = default!;
 
     public static bool Valid(Entity hand) => SkeletonHierarchy.IsAlive(hand) && hand.Has<HandComponent>();
 
@@ -85,6 +87,7 @@ public sealed class HandsSystem : EntitySystem
         if (previous is { } from && !Unparent(from, item)) return false;
         if (!item.Has<TransformComponent>()) AddComponent(item, new TransformComponent());
         if (item.Has<FloorItemComponent>()) RemoveComponent<FloorItemComponent>(item);
+        _bodies.Still(item);
         _hierarchy.AttachChild(hands[0], item);
         item.Get<TransformComponent>().Position = default;
         foreach (var hand in hands) hand.Get<HandComponent>().Held = item;
@@ -103,10 +106,12 @@ public sealed class HandsSystem : EntitySystem
     {
         if (!SkeletonHierarchy.TryGetParent(item, out var parent) || !All(owner).Contains(parent) || Held(parent) != item) return false;
         var world = SkeletonHierarchy.ComputeWorldMatrix(item);
+        var turn = item.Has<LooseBodyComponent>() ? FABRIKSolverSystem.ComputeWorldRotation(item) : item.Get<TransformComponent>().Rotation;
         foreach (var hand in All(owner))
             if (Held(hand) == item) hand.Get<HandComponent>().Held = Entity.Null;
         _hierarchy.DetachChild(parent, item);
         item.Get<TransformComponent>().Position = world.GetTranslation();
+        item.Get<TransformComponent>().Rotation = turn;
         return true;
     }
 }

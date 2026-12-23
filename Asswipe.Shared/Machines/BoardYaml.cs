@@ -33,7 +33,7 @@ public static class BoardYaml
         {
             var runs = wires.ToList();
             text.Append(runs.Count == 0 ? "    wires: []\n" : "    wires:\n");
-            foreach (var w in runs) text.Append($"    - {{ a: {Quote(w.A)}, b: {Quote(w.B)} }}\n");
+            foreach (var w in runs) text.Append($"    - {{ a: {Quote(w.A)}, b: {Quote(w.B)}{(w.LooseA ? ", looseA: true" : "")}{(w.LooseB ? ", looseB: true" : "")} }}\n");
         }
         return text.ToString();
     }

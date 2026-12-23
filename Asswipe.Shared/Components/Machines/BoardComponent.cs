@@ -5,7 +5,8 @@ using YamlDotNet.Serialization;
 namespace Asswipe.Shared.Components.Machines;
 
 /// <summary>
-/// A machine's logic board (<c>- type: Board</c>): the only way its doodads affect each other. Parts read and write
+/// A logic board (<c>- type: Board</c>), on the machine it is in or on the item it is while out of one (see
+/// <see cref="BoardBayComponent"/>): the only way a machine's doodads affect each other. Parts read and write
 /// named nets; controls drive nets through <see cref="DoodadOutputComponent"/>. See machine-interaction/DESIGN.md
 /// sections 18 and 21. Evaluated where the machine is authoritative (the server, or an offline client).
 /// </summary>

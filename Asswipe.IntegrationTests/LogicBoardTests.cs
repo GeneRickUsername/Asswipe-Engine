@@ -157,10 +157,21 @@ public sealed class LogicBoardTests
             return board;
         }
 
+        // A wire is laid, then its end on the board is soldered; hooks hold their ends by themselves.
+        void Wire(BoardPin a, BoardPin b)
+        {
+            Assert.True(BoardEditing.Lay(ref wires, a, b));
+            Assert.False(BoardEditing.Lay(ref wires, b, a));
+        }
+
         // key - lamp - gauge - vend, joined end to end in either direction.
-        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.Sink, "lamp"), Pin(BoardPinKind.Source, "key")));
-        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.Sink, "lamp"), Pin(BoardPinKind.Sink, "gauge")));
-        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.In, part: "vend"), Pin(BoardPinKind.Sink, "gauge")));
+        Wire(Pin(BoardPinKind.Sink, "lamp"), Pin(BoardPinKind.Source, "key"));
+        Wire(Pin(BoardPinKind.Sink, "lamp"), Pin(BoardPinKind.Sink, "gauge"));
+        Wire(Pin(BoardPinKind.In, part: "vend"), Pin(BoardPinKind.Sink, "gauge"));
+        Assert.Empty(BoardEditing.Compile(parts, wires).Parts[0].In);
+        Assert.False(BoardEditing.Solder(ref wires, Pin(BoardPinKind.Sink, "gauge")));
+        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.In, part: "vend")));
+        Assert.Single(BoardEditing.Compile(parts, wires).Parts[0].In);
 
         Assert.Equal(1.2f, Run().Level("lamp"));
         Assert.Equal(1.2f, Run().Level("gauge"));

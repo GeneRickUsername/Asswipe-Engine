@@ -1,6 +1,8 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Admin;
 using Asswipe.Client.Systems.Combat;
@@ -20,48 +22,52 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
-/// Work on a machine's logic board with what is in your hands, the same for a character and the admin ghost. Holding a
-/// board tool or part near a machine shows its board over the panel; Alt-click then places the held part, solders two
-/// pins, cuts or pulses one, and an empty hand lifts a part off. Offline only.
+/// Work on a machine's board bay with what is in your hands, by Alt-click, the same for a character and the admin ghost.
+/// A screwdriver takes the cover's screws out; behind it parts are placed and lifted, and wires laid, soldered, cut and
+/// pulsed. An empty hand tilts the mount open by its bar, which frees the board; a crowbar then pries it out, into the
+/// hand that holds it or onto the floor. A board goes back in the open mount and is swung shut by hand.
+/// Offline only. <see cref="BoardViewSystem"/> draws it all.
 /// </summary>
 public sealed class BoardToolSystem : EntitySystem
 {
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private LooseBodySystem _bodies = default!;
     [Dependency] private ClientNetworkManager _network = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 6; // after the admin ghost has placed its hands
 
     private const float ShowRange = 3f;
-    private const float Lift = 0.16f;
+    /// <summary>Seconds of prying that free a board, and how fast (1/s) a mount let go halfway finishes its travel.</summary>
+    private const float PrySeconds = 1.2f, MountSpeed = 6f;
 
-    private static readonly QueryDescription Machines = new QueryDescription().WithAll<MachineComponent, BoardComponent, TransformComponent>();
+    private static readonly QueryDescription Bays = new QueryDescription().WithAll<BoardBayComponent, BoardComponent, TransformComponent>();
+    private static readonly QueryDescription Grips = new QueryDescription().WithAll<BayGripComponent>();
     private static readonly QueryDescription Players = new QueryDescription().WithAll<HandsComponent, CombatMovementComponent>();
-    private static readonly QueryDescription Outputs = new QueryDescription().WithAll<MachineControlComponent, DoodadOutputComponent>();
-    private static readonly QueryDescription Readers = new QueryDescription().WithAll<MachineControlComponent, MachineSlotComponent>();
-    private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
-
-    private readonly List<Entity> _visuals = new();
-    private Entity _shown = Entity.Null;
-    private string _drawn = "";
+    private readonly List<Entity> _scratch = new();
     private Entity _hint = Entity.Null;
-    private BoardPin? _selected;
-    private Entity _selectedOn = Entity.Null;
 
-    private readonly record struct Frame(Vector3D<double> Center, Vector3 Right, Vector3 Up, Vector3 Normal)
-    {
-        public Vector3D<double> World(Vector2 at, float lift = 0f) => Center + (Right * at.X + Up * at.Y + Normal * lift).ToDouble();
-    }
+    /// <summary>The pin a wire is being run from.</summary>
+    public (Entity Machine, BoardPin Pin)? Selected { get; private set; }
 
-    private static Frame FrameOf(Entity machine)
+    private enum Job : byte { Bar, Board, Pry }
+
+    /// <summary>
+    /// What the held attack button is doing: swinging the mount by its bar or by the board in it (from a height on the
+    /// bay, known a moment after the click, and from how far open), or prying.
+    /// </summary>
+    private readonly record struct Work(Entity Machine, Job Job, float Start = 0f, float? From = null, bool Held = false, bool Moved = false);
+    private Work? _work;
+
+    private static BoardFrame FrameOf(Entity machine) =>
+        BoardBays.FrameOf(in machine.Get<TransformComponent>(), in machine.Get<BoardBayComponent>());
+
+    /// <summary>The plane being worked on: the cover, or the mount behind it however far it is open.</summary>
+    private static BoardFrame WorkFrame(Entity machine)
     {
-        var t = machine.Get<TransformComponent>();
-        var m = machine.Get<MachineComponent>();
-        var normal = Vector3.Normalize(Vector3.Transform(m.PanelNormal, t.Rotation));
-        var right = Vector3.Cross(Vector3.UnitY, normal);
-        right = right.LengthSquared() > 1e-6f ? Vector3.Normalize(right) : Vector3.Transform(Vector3.UnitX, t.Rotation);
-        var center = MachineInteraction.PickPoint(in t, in m) + (normal * Lift).ToDouble();
-        return new Frame(center, right, Vector3.Cross(normal, right), normal);
+        var bay = machine.Get<BoardBayComponent>();
+        var frame = FrameOf(machine);
+        return bay.CoverOff ? BoardBays.MountFrame(in frame, in bay) : frame;
     }
 
     /// <summary>The ghost if there is one, else the local character.</summary>
@@ -76,56 +82,65 @@ public sealed class BoardToolSystem : EntitySystem
         return found;
     }
 
-    private static bool Workable(Entity item) => item != Entity.Null && (item.Has<BoardToolComponent>() || item.Has<BoardPartItemComponent>());
+    private static bool Is(Entity item, BoardTool tool) => item != Entity.Null && item.Has<BoardToolComponent>() && item.Get<BoardToolComponent>().Tool == tool;
 
-    private bool Working(Entity actor) => actor != Entity.Null && actor.Has<HandsComponent>() &&
+    private static bool Workable(Entity item) => item != Entity.Null && (item.Has<BoardToolComponent>() || item.Has<BoardPartItemComponent>() ||
+        item.Has<BayCoverComponent>() || item.Has<BoardComponent>());
+
+    private static bool Working(Entity actor) => actor != Entity.Null && actor.Has<HandsComponent>() &&
         HandsSystem.All(actor).Any(hand => Workable(HandsSystem.Held(hand)));
 
-    /// <summary>Where the cursor's line meets a shown board, on the board's plane.</summary>
-    private bool UnderCursor(Entity actor, Vector3D<double> origin, Vector3 dir, out Entity machine, out Vector2 at)
+    /// <summary>Where a line meets a bay's plane, and how far along.</summary>
+    private static bool Meets(in BoardFrame frame, Vector3D<double> origin, Vector3 dir, out Vector2 at, out float distance)
     {
-        machine = _shown;
         at = default;
-        if (!Working(actor) || machine == Entity.Null || !machine.IsAlive()) return false;
-        var frame = FrameOf(machine);
+        distance = 0f;
         float facing = Vector3.Dot(dir, frame.Normal);
         if (facing > -1e-3f) return false;
-        float distance = Vector3.Dot((frame.Center - origin).ToFloat(), frame.Normal) / facing;
+        distance = Vector3.Dot((frame.Center - origin).ToFloat(), frame.Normal) / facing;
         if (distance <= 0f) return false;
         var hit = (origin - frame.Center).ToFloat() + dir * distance;
         at = new Vector2(Vector3.Dot(hit, frame.Right), Vector3.Dot(hit, frame.Up));
-        return MathF.Abs(at.X) <= BoardEditing.TerminalU + 0.03f && MathF.Abs(at.Y) <= 0.25f;
+        return true;
     }
 
-    private (List<string> Sources, List<string> Sinks) Terminals(Entity machine)
+    /// <summary>The nearest bay the cursor's line goes into.</summary>
+    private bool UnderCursor(Vector3D<double> origin, Vector3 dir, out Entity machine, out Vector2 at)
     {
-        var sources = new SortedSet<string>(StringComparer.Ordinal);
-        var sinks = new SortedSet<string>(StringComparer.Ordinal);
-        Core.World.Query(in Outputs, (ref MachineControlComponent c, ref DoodadOutputComponent o) =>
+        var found = Entity.Null;
+        Vector2 where = default;
+        float best = float.MaxValue;
+        Core.World.Query(in Bays, (Entity e) =>
         {
-            if (c.Machine == machine && !string.IsNullOrEmpty(o.Pin)) sources.Add(o.Pin);
+            if (!Meets(WorkFrame(e), origin, dir, out var hit, out float distance) || distance >= best || !BoardBays.Contains(hit)) return;
+            (found, where, best) = (e, hit, distance);
         });
-        Core.World.Query(in Readers, (ref MachineControlComponent c, ref MachineSlotComponent s) =>
-        {
-            if (c.Machine == machine && !string.IsNullOrEmpty(s.Pin)) sources.Add(s.Pin);
-        });
-        Core.World.Query(in Indicators, (ref MachineIndicatorComponent i) =>
-        {
-            if (i.Machine == machine && !string.IsNullOrEmpty(i.Net)) sinks.Add(i.Net);
-        });
-        return (sources.ToList(), sinks.ToList());
+        (machine, at) = (found, where);
+        return found != Entity.Null;
+    }
+
+    private static bool InReach(Entity actor, Entity machine, Vector2 at) =>
+        HandReachSystem.AttachedDistance(actor, FrameOf(machine).World(at)) <= HandReachSystem.Config(actor).Reach;
+
+    /// <summary>Whether the actor can do something there now; says so when it is too far.</summary>
+    private static bool Able(Entity actor, Entity machine, Vector2 at, ref string message)
+    {
+        if (!InReach(actor, machine, at)) { message += ": too far"; return false; }
+        return !HandReachSystem.Busy(actor) && ActRules.CanAct(actor);
     }
 
     private static string Describe(List<BoardWire> wires, in BoardPin pin)
     {
-        var nodes = new WireNodes(wires.Select(w => (w.A, w.B)));
+        var nodes = new WireNodes(wires.Where(BoardEditing.Carries).Select(w => (w.A, w.B)));
         string point = BoardEditing.Point(in pin);
         int others = wires.SelectMany(w => new[] { w.A, w.B }).Distinct().Count(p => p != point && nodes.Joined(p, point));
         string wire = others > 0 ? $"joined to {others} other pin{(others == 1 ? "" : "s")}" : "not wired";
+        int loose = BoardEditing.LooseEnds(wires, pin);
+        if (loose > 0) wire += $", {loose} loose wire end{(loose == 1 ? "" : "s")} to solder";
         return pin.Kind switch
         {
-            BoardPinKind.Source => $"terminal '{pin.Net}' (from a control), {wire}",
-            BoardPinKind.Sink => $"terminal '{pin.Net}' (to a lamp or gauge), {wire}",
+            BoardPinKind.Source => $"hook '{pin.Net}' (from a control), {wire}",
+            BoardPinKind.Sink => $"hook '{pin.Net}' (to a lamp or gauge), {wire}",
             BoardPinKind.In => $"{pin.Part} input {pin.Index + 1}, {wire}",
             BoardPinKind.Power => $"{pin.Part} power, {wire}",
             _ => $"{pin.Part} output, {wire}"
@@ -133,16 +148,156 @@ public sealed class BoardToolSystem : EntitySystem
     }
 
     /// <summary>
-    /// Alt-click (or hover, with <paramref name="click"/> false) on a shown board. False when the cursor is not on one,
-    /// so the click goes to whatever else is there.
+    /// Alt-click (or hover, with <paramref name="click"/> false) on a board bay. False when there is nothing to do there
+    /// with what is in hand, so the click goes to whatever else is there.
     /// </summary>
     public bool Use(Entity actor, Vector3D<double> origin, Vector3 dir, bool click, out string message)
     {
         message = "";
-        if (_network.IsConnected || !UnderCursor(actor, origin, dir, out var machine, out var at)) return false;
+        if (_network.IsConnected || !UnderCursor(origin, dir, out var machine, out var at)) return false;
         var item = HandsSystem.Held(HandsSystem.Active(actor));
+        if (item != Entity.Null && !Workable(item)) return false;
+        return machine.Get<BoardBayComponent>().CoverOff
+            ? UseOpen(actor, item, machine, at, click, ref message)
+            : UseCover(actor, item, machine, at, click, ref message);
+    }
+
+    private bool UseCover(Entity actor, Entity item, Entity machine, Vector2 at, bool click, ref string message)
+    {
+        ref var bay = ref machine.Get<BoardBayComponent>();
+        bool unscrewed = BoardBays.Unscrewed(in bay);
+        if (Is(item, BoardTool.Screwdriver))
+        {
+            int screw = BoardBays.ScrewAt(at);
+            message = screw < 0 ? "panel cover: click its screws" : (bay.ScrewsOut >> screw & 1) == 0 ? "screw: take out" : "screw: put in";
+            if (screw < 0 || !click || !Able(actor, machine, at, ref message)) return true;
+            bay.ScrewsOut ^= 1 << screw;
+            if (BoardBays.Unscrewed(in bay)) TakeCover(actor, machine, Entity.Null);
+            return true;
+        }
+        if (item == Entity.Null && unscrewed)
+        {
+            message = "panel cover: take off";
+            if (click && Able(actor, machine, at, ref message)) TakeCover(actor, machine, HandsSystem.Active(actor));
+            return true;
+        }
+        if (item == Entity.Null) return false; // the machine behind it
+        message = "panel cover: it is screwed on";
+        return true;
+    }
+
+    private void TakeCover(Entity actor, Entity machine, Entity hand)
+    {
+        var cover = Release("BayCover", actor, machine, hand);
+        if (cover != Entity.Null) machine.Get<BoardBayComponent>().CoverOff = true;
+    }
+
+    private bool UseOpen(Entity actor, Entity item, Entity machine, Vector2 at, bool click, ref string message)
+    {
+        var bay = machine.Get<BoardBayComponent>();
+        if (item != Entity.Null && item.Has<BayCoverComponent>())
+        {
+            bool shut = !BoardBays.Unlocked(in bay);
+            message = shut ? "put the cover on" : "shut the mount first";
+            if (!click || !shut || !Able(actor, machine, at, ref message) || !_hands.LetGo(actor, item)) return true;
+            DespawnEntity(item);
+            machine.Get<BoardBayComponent>().CoverOff = false; // its screws are still out
+            return true;
+        }
+        if (item != Entity.Null && item.Has<BoardComponent>())
+        {
+            message = !bay.BoardOut ? "there is a board in it already"
+                : !BoardBays.Unlocked(in bay) ? "open the mount first" : "put the board in the mount";
+            if (!click || !bay.BoardOut || !BoardBays.Unlocked(in bay) || !Able(actor, machine, at, ref message)) return true;
+            var board = item.Get<BoardComponent>();
+            if (!_hands.LetGo(actor, item)) return true;
+            DespawnEntity(item);
+            machine.Get<BoardComponent>() = new BoardComponent { Parts = board.Parts, Wires = board.Wires };
+            machine.Get<BoardBayComponent>().BoardOut = false;
+            return true;
+        }
+        if (Is(item, BoardTool.Crowbar))
+        {
+            bool ready = !bay.BoardOut && BoardBays.Unlocked(in bay);
+            message = ready ? "pry the board out: hold the button" : bay.BoardOut ? "no board" : "the mount holds the board: open it first";
+            if (ready && click && Able(actor, machine, at, ref message)) _work = new Work(machine, Job.Pry);
+            return true;
+        }
+        if (Is(item, BoardTool.Screwdriver)) { message = "the cover is off"; return true; }
+
+        if (item == Entity.Null && BoardBays.OnBar(at))
+        {
+            message = BoardBays.Unlocked(in bay) ? "mount: drag up to shut it" : "mount: drag down to open it";
+            if (!click || !Able(actor, machine, at, ref message)) return true;
+            _work = new Work(machine, Job.Bar, bay.Mount);
+            var grip = GripOn(actor, machine);
+            grip.MountHand = HandsSystem.Active(actor);
+            grip.MountAt = at.X;
+            if (grip.BoardHand == grip.MountHand) grip.BoardHand = Entity.Null;
+            AddComponent(actor, grip);
+            return true;
+        }
+        if (bay.BoardOut) { message = "no board"; return true; }
+        if (item == Entity.Null && BoardBays.Unlocked(in bay))
+        {
+            var hand = HandsSystem.Active(actor);
+            var grip = GripOn(actor, machine);
+            bool holding = grip.BoardHand == hand;
+            message = holding ? "board: drag up to shut it in, or click to let go" : "board: click to hold it, or drag up to shut it in";
+            if (!click || !Able(actor, machine, at, ref message)) return true;
+            _work = new Work(machine, Job.Board, bay.Mount, Held: holding);
+            grip.BoardHand = hand;
+            grip.BoardAt = at;
+            AddComponent(actor, grip);
+            return true;
+        }
+        UseBoard(actor, item, machine, at, click, ref message);
+        return true;
+    }
+
+    private static BayGripComponent GripOn(Entity actor, Entity machine)
+    {
+        var grip = actor.Has<BayGripComponent>() ? actor.Get<BayGripComponent>() : new BayGripComponent();
+        return grip.Machine == machine ? grip : new BayGripComponent { Machine = machine };
+    }
+
+    /// <summary>
+    /// Makes the item that comes off a bay: into <paramref name="hand"/> if that can take it, else falling in front of it.
+    /// </summary>
+    private Entity Release(string prototype, Entity actor, Entity machine, Entity hand)
+    {
+        var item = Proto.SpawnFromPrototype(prototype);
+        if (item == Entity.Null) return item;
+        var frame = FrameOf(machine);
+        var t = item.Get<TransformComponent>();
+        t.Position = frame.World(Vector2.Zero, machine.Get<BoardBayComponent>().Eject);
+        t.Rotation = frame.Rotation;
+        t.WorldMatrix = t.LocalMatrix;
+        SetComponent(item, t);
+        if (HandsSystem.Valid(hand) && _hands.Grip(actor, item, new[] { hand })) item.Get<TransformComponent>().Rotation = Quaternion.Identity;
+        else _bodies.TryLoosen(item);
+        return item;
+    }
+
+    private void TakeBoard(Entity actor, Entity machine)
+    {
+        var hand = actor.Has<BayGripComponent>() && actor.Get<BayGripComponent>().Machine == machine ? actor.Get<BayGripComponent>().BoardHand : Entity.Null;
+        var item = Release("CircuitBoard", actor, machine, hand);
+        if (item == Entity.Null) return;
+        var board = machine.Get<BoardComponent>();
+        item.Get<BoardComponent>() = new BoardComponent { Parts = board.Parts, Wires = board.Wires };
+        machine.Get<BoardComponent>() = new BoardComponent { Parts = new() };
+        ref var bay = ref machine.Get<BoardBayComponent>();
+        bay.BoardOut = true;
+        bay.Pry = 0f;
+        Selected = null;
+    }
+
+    /// <summary>Parts and wires, on a board that is in its bay.</summary>
+    private void UseBoard(Entity actor, Entity item, Entity machine, Vector2 at, bool click, ref string message)
+    {
         var parts = BoardEditing.Laid(machine.Get<BoardComponent>().Parts);
-        var (sources, sinks) = Terminals(machine);
+        var (sources, sinks) = BoardTerminals.Of(Core.World, machine);
         var wires = BoardEditing.Wires(parts, machine.Get<BoardComponent>().Wires, sources, sinks);
         var pins = BoardEditing.Pins(parts, wires, sources, sinks);
         var pin = BoardEditing.PinAt(pins, at);
@@ -151,17 +306,10 @@ public sealed class BoardToolSystem : EntitySystem
         var part = cell is { } c ? BoardEditing.PartAt(parts, c.X, c.Y) : null;
 
         message = pin is { } p ? Describe(wires, in p)
-            : run != null ? "wire"
+            : run != null ? BoardEditing.Carries(run) ? "wire" : "wire, not soldered"
             : part != null ? $"{part.Id} ({part.Kind})"
             : cell != null ? "empty slot" : "board";
-        if (!click) return true;
-
-        if (HandReachSystem.AttachedDistance(actor, FrameOf(machine).World(at)) > HandReachSystem.Config(actor).Reach)
-        {
-            message += ": too far";
-            return true;
-        }
-        if (HandReachSystem.Busy(actor) || !ActRules.CanAct(actor)) return true;
+        if (!click || !Able(actor, machine, at, ref message)) return;
 
         if (item != Entity.Null && item.Has<BoardPartItemComponent>())
         {
@@ -174,7 +322,7 @@ public sealed class BoardToolSystem : EntitySystem
             if (cell is not { } free || !BoardEditing.Place(ref parts, added, free.X, free.Y) || !_hands.LetGo(actor, item))
             {
                 message += ": put it in an empty slot";
-                return true;
+                return;
             }
             DespawnEntity(item);
             Commit(machine, parts, wires);
@@ -186,28 +334,32 @@ public sealed class BoardToolSystem : EntitySystem
             {
                 BoardEditing.CutWire(ref wires, run);
                 Commit(machine, parts, wires);
-                return true;
+                return;
             }
-            if (pin is not { } target) return true;
+            if (pin is not { } target) return;
             switch (tool)
             {
-                case BoardTool.Solder:
-                    if (_selected is not { } first || _selectedOn != machine)
+                case BoardTool.Wire:
+                    if (Selected is not { } first || first.Machine != machine)
                     {
-                        (_selected, _selectedOn) = (target, machine);
+                        Selected = (machine, target);
                         message += ": now click the other end";
-                        return true;
+                        return;
                     }
-                    _selected = null;
-                    if (BoardEditing.Solder(ref wires, first, target)) Commit(machine, parts, wires);
+                    Selected = null;
+                    if (BoardEditing.Lay(ref wires, first.Pin, target)) Commit(machine, parts, wires);
                     else message += ": already wired";
+                    break;
+                case BoardTool.Solder:
+                    if (BoardEditing.Solder(ref wires, target)) Commit(machine, parts, wires);
+                    else message += BoardEditing.NeedsSolder(in target) ? ": no loose wire here" : ": hooks need no solder";
                     break;
                 case BoardTool.Cutter:
                     if (BoardEditing.CutPin(ref wires, target)) Commit(machine, parts, wires);
                     else message += ": nothing to cut";
                     break;
                 case BoardTool.Pulser:
-                    // A terminal is driven by its own name; a part's pin by its node's.
+                    // A hook is driven by its own name; a part's pin by its node's.
                     var net = target.Kind is BoardPinKind.Source or BoardPinKind.Sink
                         ? target.Net
                         : BoardEditing.Nets(wires)(BoardEditing.Point(in target));
@@ -224,14 +376,13 @@ public sealed class BoardToolSystem : EntitySystem
         else if (item == Entity.Null && part != null)
         {
             var taken = SpawnPart(part, FrameOf(machine).World(at, 0.02f));
-            if (taken == Entity.Null) { message = $"No item for a {part.Kind}."; return true; }
+            if (taken == Entity.Null) { message = $"No item for a {part.Kind}."; return; }
             var grips = HandsSystem.SelectFree(actor, taken);
-            if (grips.Length == 0 || !_hands.Grip(actor, taken, grips)) { DespawnEntity(taken); return true; }
+            if (grips.Length == 0 || !_hands.Grip(actor, taken, grips)) { DespawnEntity(taken); return; }
             BoardEditing.Take(ref parts, ref wires, part.Id);
-            _selected = null;
+            Selected = null;
             Commit(machine, parts, wires);
         }
-        return true;
     }
 
     private static void Commit(Entity machine, List<BoardPart> parts, List<BoardWire> wires)
@@ -262,107 +413,105 @@ public sealed class BoardToolSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         var actor = Actor();
-        var nearest = Entity.Null;
-        if (!_network.IsConnected && Working(actor) && actor.Has<TransformComponent>())
+        bool ray = EditorViewport.TryMouseRay(out var origin, out var dir);
+        if (_work is { } work && !Continue(work, actor, ray, origin, dir, deltaTime))
         {
+            _work = null;
+            // A click on a board already held, without moving it, lets go of it.
+            if (work is { Job: Job.Board, Held: true, Moved: false } && actor.IsAlive() && actor.Has<BayGripComponent>())
+                actor.Get<BayGripComponent>().BoardHand = Entity.Null;
+        }
+        Settle(deltaTime);
+        CheckGrips(actor);
+        if (Selected is { } from && (!from.Machine.IsAlive() || !Is(HandsSystem.Held(HandsSystem.Active(actor)), BoardTool.Wire))) Selected = null;
+        ShowHint(actor, ray, origin, dir);
+    }
+
+    /// <summary>One frame of swinging a mount or prying. False when it stops.</summary>
+    private bool Continue(Work work, Entity actor, bool ray, Vector3D<double> origin, Vector3 dir, float deltaTime)
+    {
+        if (!ray || actor == Entity.Null || !work.Machine.IsAlive() || !work.Machine.Has<BoardBayComponent>() || !ActRules.CanAct(actor) ||
+            !InputActions.IsDown(GameAction.Interact) || !InputActions.IsDown(GameAction.Attack) ||
+            !Meets(FrameOf(work.Machine), origin, dir, out var at, out _) || !InReach(actor, work.Machine, Vector2.Zero))
+            return false;
+        ref var bay = ref work.Machine.Get<BoardBayComponent>();
+        var held = HandsSystem.Held(HandsSystem.Active(actor));
+        if (work.Job != Job.Pry)
+        {
+            // The hand that took it, still empty: switching hands lets go.
+            if (held != Entity.Null || !actor.Has<BayGripComponent>()) return false;
+            var grip = actor.Get<BayGripComponent>();
+            if ((work.Job == Job.Bar ? grip.MountHand : grip.BoardHand) != HandsSystem.Active(actor)) return false;
+            float from = work.From ?? at.Y;
+            bay.Mount = BoardBays.Dragged(work.Start, from, at.Y);
+            _work = work with { From = from, Moved = work.Moved || MathF.Abs(at.Y - from) > 0.01f };
+            return true;
+        }
+        if (!Is(held, BoardTool.Crowbar) || bay.BoardOut || !BoardBays.Unlocked(in bay) ||
+            !Meets(WorkFrame(work.Machine), origin, dir, out var on, out _) || !BoardBays.Contains(on)) return false;
+        bay.Pry = MathF.Min(1f, bay.Pry + deltaTime / PrySeconds);
+        if (bay.Pry < 1f) return true;
+        TakeBoard(actor, work.Machine);
+        return false;
+    }
+
+    /// <summary>A mount let go halfway goes to the nearer end, and a board let go halfway sinks back.</summary>
+    private void Settle(float deltaTime)
+    {
+        Core.World.Query(in Bays, (Entity e, ref BoardBayComponent bay) =>
+        {
+            bool worked = _work is { } work && work.Machine == e;
+            if (!worked || _work!.Value.Job == Job.Pry)
+                bay.Mount = BoardBays.Unlocked(in bay) ? MathF.Min(1f, bay.Mount + MountSpeed * deltaTime) : MathF.Max(0f, bay.Mount - MountSpeed * deltaTime);
+            if (!worked || _work!.Value.Job != Job.Pry) bay.Pry = MathF.Max(0f, bay.Pry - 2f * deltaTime);
+        });
+    }
+
+    /// <summary>Hands come off a bay when they are needed elsewhere, can't reach it, or there is nothing left to hold.</summary>
+    private void CheckGrips(Entity actor)
+    {
+        _scratch.Clear();
+        Core.World.Query(in Grips, (Entity e) => _scratch.Add(e));
+        foreach (var e in _scratch)
+        {
+            var grip = e.Get<BayGripComponent>();
+            bool Free(Entity hand) => HandsSystem.Valid(hand) && HandsSystem.All(e).Contains(hand) && HandsSystem.Held(hand) == Entity.Null;
+            bool near = e == actor && grip.Machine.IsAlive() && grip.Machine.Has<BoardBayComponent>() && !HandReachSystem.Busy(e) &&
+                ActRules.CanAct(e) && !e.Has<MachineOperatorComponent>() && InReach(e, grip.Machine, Vector2.Zero);
+            if (!near || _work is not { Job: Job.Bar } || !Free(grip.MountHand)) grip.MountHand = Entity.Null;
+            if (!near || !Free(grip.BoardHand)) grip.BoardHand = Entity.Null;
+            else
+            {
+                var bay = grip.Machine.Get<BoardBayComponent>();
+                if (!bay.CoverOff || bay.BoardOut || !BoardBays.Unlocked(in bay) && _work is not { Job: Job.Board }) grip.BoardHand = Entity.Null;
+            }
+            if (grip.MountHand == Entity.Null && grip.BoardHand == Entity.Null) RemoveComponent<BayGripComponent>(e);
+            else e.Get<BayGripComponent>() = grip;
+        }
+    }
+
+    /// <summary>Says what the cursor is on while the actor is by an open bay, or by any bay with something to use on it.</summary>
+    private void ShowHint(Entity actor, bool ray, Vector3D<double> origin, Vector3 dir)
+    {
+        bool show = false;
+        if (!_network.IsConnected && actor != Entity.Null && actor.Has<TransformComponent>())
+        {
+            bool working = Working(actor);
             var from = actor.Get<TransformComponent>().Position;
-            double best = ShowRange;
-            Core.World.Query(in Machines, (Entity e, ref TransformComponent t) =>
+            Core.World.Query(in Bays, (Entity e, ref BoardBayComponent bay, ref TransformComponent t) =>
             {
                 var d = t.Position - from;
-                double flat = Math.Sqrt(d.X * d.X + d.Z * d.Z);
-                if (flat < best) (nearest, best) = (e, flat);
+                show |= (working || bay.CoverOff) && Math.Sqrt(d.X * d.X + d.Z * d.Z) < ShowRange;
             });
         }
-
-        if (nearest == Entity.Null)
+        if (!show)
         {
-            Clear();
-            _selected = null;
+            if (_hint.IsAlive()) Proto.DespawnWidget(_hint);
+            _hint = Entity.Null;
             return;
         }
-
-        var parts = BoardEditing.Laid(nearest.Get<BoardComponent>().Parts);
-        var (sources, sinks) = Terminals(nearest);
-        if (_selectedOn != nearest) _selected = null;
-        var wires = BoardEditing.Wires(parts, nearest.Get<BoardComponent>().Wires, sources, sinks);
-        string signature = $"{BoardYaml.Write(parts, wires)}|{string.Join(",", sources)}|{string.Join(",", sinks)}|{_selected}";
-        if (nearest != _shown || signature != _drawn) Draw(nearest, parts, wires, sources, sinks, signature);
-
-        if (_hint.IsAlive() && EditorViewport.TryMouseRay(out var origin, out var dir))
-        {
-            string text = Use(actor, origin, dir, false, out var message) ? message : "Board: hold Alt and click";
-            _hint.Get<WidgetTextComponent>().Text = text;
-        }
-    }
-
-    private void Clear()
-    {
-        foreach (var e in _visuals)
-            if (e.IsAlive()) DespawnEntity(e);
-        _visuals.Clear();
-        _shown = Entity.Null;
-        _drawn = "";
-        if (_hint.IsAlive()) Proto.DespawnWidget(_hint);
-        _hint = Entity.Null;
-    }
-
-    private void Draw(Entity machine, List<BoardPart> parts, List<BoardWire> wires, List<string> sources, List<string> sinks, string signature)
-    {
-        Clear();
-        _shown = machine;
-        _drawn = signature;
-        _hint = Proto.SpawnWidget("BoardHint", layer: 6);
-        var frame = FrameOf(machine);
-        var facing = Quaternion.CreateFromRotationMatrix(new Matrix4x4(
-            frame.Right.X, frame.Right.Y, frame.Right.Z, 0,
-            frame.Up.X, frame.Up.Y, frame.Up.Z, 0,
-            frame.Normal.X, frame.Normal.Y, frame.Normal.Z, 0,
-            0, 0, 0, 1));
-
-        void Box(string prototype, Vector2 at, float lift, Vector3 size, float turn = 0f)
-        {
-            var e = Proto.SpawnFromPrototype(prototype);
-            if (e == Entity.Null) return;
-            var t = e.Get<TransformComponent>();
-            t.Position = frame.World(at, lift);
-            t.Rotation = facing * Quaternion.CreateFromAxisAngle(frame.Normal, turn);
-            t.Scale = size;
-            t.WorldMatrix = t.LocalMatrix;
-            SetComponent(e, t);
-            _visuals.Add(e);
-        }
-
-        Box("BoardPlate", Vector2.Zero, -0.012f, new Vector3(BoardEditing.TerminalU * 2f + 0.06f, 0.48f, 0.006f));
-        foreach (var part in parts)
-        {
-            if (part.X < 0 || part.Y < 0) continue;
-            string block = part.Kind switch
-            {
-                BoardPartKind.Actuator => "BoardBlockActuator",
-                BoardPartKind.Latch or BoardPartKind.Pulse => "BoardBlockMemory",
-                BoardPartKind.Not or BoardPartKind.And or BoardPartKind.Or or BoardPartKind.Comparator => "BoardBlockGate",
-                _ => "BoardBlockLevel"
-            };
-            var size = BoardEditing.PartSize;
-            Box(block, BoardEditing.CellCenter(part.X, part.Y), 0f, new Vector3(size.X, size.Y, 0.014f));
-        }
-
-        var pins = BoardEditing.Pins(parts, wires, sources, sinks);
-        foreach (var pin in pins)
-        {
-            string look = _selected is { } s && s.Kind == pin.Kind && s.Part == pin.Part && s.Index == pin.Index && s.Net == pin.Net
-                ? "BoardPinPicked"
-                : pin.Kind is BoardPinKind.Out or BoardPinKind.Source ? "BoardPinOut" : "BoardPinIn";
-            Box(look, pin.At, 0.008f, new Vector3(0.014f, 0.014f, 0.012f));
-        }
-
-        var places = pins.ToDictionary(p => BoardEditing.Point(in p), p => p.At);
-        foreach (var wire in wires)
-        {
-            if (!places.TryGetValue(wire.A, out var from) || !places.TryGetValue(wire.B, out var to)) continue;
-            var line = to - from;
-            Box("BoardWire", (from + to) / 2f, 0.012f, new Vector3(line.Length(), 0.004f, 0.004f), MathF.Atan2(line.Y, line.X));
-        }
+        if (!_hint.IsAlive()) _hint = Proto.SpawnWidget("BoardHint", layer: 6);
+        if (_hint.IsAlive())
+            _hint.Get<WidgetTextComponent>().Text = ray && Use(actor, origin, dir, false, out var message) ? message : "Board: hold Alt and click";
     }
 }

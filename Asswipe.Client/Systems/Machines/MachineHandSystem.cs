@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Engine.Extensions;
@@ -14,7 +15,8 @@ namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
 /// The operator's active hand: hovers over the panel where the cursor is, and takes hold of (and rides) the held control.
-/// Switching hands passes the panel, and any control being held, to the other hand.
+/// Switching hands passes the panel, and any control being held, to the other hand. Also puts the hands on a board bay's
+/// mount and board (<see cref="BayGripComponent"/>).
 /// Runs at the IkPriority pose stage, called by <see cref="HolsterSystem"/> after the weapon hand layers.
 /// </summary>
 public sealed class MachineHandSystem : EntitySystem
@@ -24,8 +26,9 @@ public sealed class MachineHandSystem : EntitySystem
     /// <summary>How far the hand stays off the panel, and off a control it has not taken (m).</summary>
     public const float HoverPanel = 0.06f, HoverControl = 0.035f;
 
-    /// <summary>The hand bone each operator has on the panel.</summary>
-    private readonly Dictionary<Entity, string> _driving = new();
+    /// <summary>The hand bones this put somewhere last frame.</summary>
+    private readonly Dictionary<Entity, List<string>> _driving = new();
+    private readonly List<(Entity Hand, string Bone, Vector3 Target, Quaternion Rotation)> _hands = new();
 
     public override void Update(float deltaTime)
     {
@@ -36,17 +39,39 @@ public sealed class MachineHandSystem : EntitySystem
     public void PoseRig(Entity e)
     {
         if (!e.Has<FabrikChainSourceComponent>()) return;
-        var machine = MachineInteraction.Operating(Core.World, e);
-        bool operating = machine != Entity.Null && machine.IsAlive() && machine.Has<MachineComponent>();
-        var hand = operating ? HandsSystem.Active(e) : Entity.Null;
-        string? bone = HandsSystem.Valid(hand) && hand.Has<BoneComponent>() ? hand.Get<BoneComponent>().BoneName : null;
-        if (_driving.TryGetValue(e, out var last) && last != bone)
-        {
-            _driving.Remove(e);
-            Release(e, last);
-        }
-        if (bone == null) return;
+        _hands.Clear();
+        AtPanel(e);
+        AtBay(e);
 
+        if (_driving.TryGetValue(e, out var before))
+            foreach (var bone in before)
+                if (!_hands.Any(h => h.Bone == bone)) Release(e, bone);
+        if (_hands.Count == 0) { _driving.Remove(e); return; }
+        _driving[e] = _hands.Select(h => h.Bone).ToList();
+
+        foreach (var (hand, bone, wanted, rotation) in _hands)
+        {
+            var target = wanted;
+            // Never past the arm: something far gets a straight arm toward it.
+            if (TryArm(hand, out var shoulder, out float reach))
+            {
+                Vector3 to = target - shoulder;
+                if (to.Length() > reach) target = shoulder + Vector3.Normalize(to) * reach;
+            }
+            SetHand(e, bone, target, rotation);
+        }
+    }
+
+    private void Put(Entity hand, Vector3 target, Vector3 normal, Vector3 up)
+    {
+        if (HandsSystem.Valid(hand) && hand.Has<BoneComponent>())
+            _hands.Add((hand, hand.Get<BoneComponent>().BoneName, target, HolsterSystem.LookRotation(-normal, up)));
+    }
+
+    private void AtPanel(Entity e)
+    {
+        var machine = MachineInteraction.Operating(Core.World, e);
+        if (machine == Entity.Null || !machine.IsAlive() || !machine.Has<MachineComponent>()) return;
         var t = machine.Get<TransformComponent>();
         var m = machine.Get<MachineComponent>();
         var op = e.Get<MachineOperatorComponent>();
@@ -61,15 +86,21 @@ public sealed class MachineHandSystem : EntitySystem
             if (op.Grab == Entity.Null) target += normal * HoverControl;
         }
         else target = MachineCursor.SurfacePoint(in t, in m, op.Cursor) + normal * HoverPanel;
+        Put(HandsSystem.Active(e), target, normal, up);
+    }
 
-        // Never past the arm: a far panel gets a straight arm toward it.
-        if (TryArm(hand, out var shoulder, out float reach))
-        {
-            Vector3 to = target - shoulder;
-            if (to.Length() > reach) target = shoulder + Vector3.Normalize(to) * reach;
-        }
-        _driving[e] = bone;
-        SetHand(e, bone, target, HolsterSystem.LookRotation(-normal, up));
+    private void AtBay(Entity e)
+    {
+        if (!e.Has<BayGripComponent>()) return;
+        var grip = e.Get<BayGripComponent>();
+        if (!grip.Machine.IsAlive() || !grip.Machine.Has<BoardBayComponent>()) return;
+        var bay = grip.Machine.Get<BoardBayComponent>();
+        var frame = BoardBays.MountFrame(BoardBays.FrameOf(in grip.Machine.Get<TransformComponent>(), in bay), in bay);
+        if (grip.MountHand != Entity.Null)
+            Put(grip.MountHand, frame.World(new Vector2(grip.MountAt, BoardBays.MountTop), 0.06f).ToFloat(),
+                frame.Normal, frame.Up);
+        if (grip.BoardHand != Entity.Null)
+            Put(grip.BoardHand, frame.World(grip.BoardAt).ToFloat(), frame.Normal, frame.Up);
     }
 
     private static bool TryArm(Entity hand, out Vector3 shoulder, out float reach)
@@ -85,7 +116,7 @@ public sealed class MachineHandSystem : EntitySystem
         return reach > 0.1f && float.IsFinite(reach);
     }
 
-    /// <summary>Claims a hand for a target on the panel.</summary>
+    /// <summary>Claims a hand for a target.</summary>
     private static void SetHand(Entity e, string bone, Vector3 position, Quaternion rotation)
     {
         var chains = e.Get<FabrikChainSourceComponent>().Chains;

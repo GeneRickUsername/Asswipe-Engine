@@ -86,6 +86,13 @@ public sealed class MachineBoardSystem : EntitySystem
         foreach (var machine in _scratch)
         {
             if (!machine.IsAlive()) continue;
+            if (machine.Has<BoardBayComponent>() && !BoardBays.Connected(in machine.Get<BoardBayComponent>()))
+            {
+                // Off its hooks, a board forgets and the machine goes dark.
+                machine.Get<BoardComponent>().Logic = null;
+                ShowLevels(machine, null);
+                continue;
+            }
             var logic = machine.Get<BoardComponent>().Logic;
             if (logic == null)
             {
@@ -122,7 +129,7 @@ public sealed class MachineBoardSystem : EntitySystem
     }
 
     /// <summary>Puts the levels the machine's indicators watch where they (and clients) can read them.</summary>
-    private void ShowLevels(Entity machine, LogicBoard logic)
+    private void ShowLevels(Entity machine, LogicBoard? logic)
     {
         var indicators = machine.Get<MachineComponent>().Indicators;
         if (indicators == null || indicators.Count == 0) return;
@@ -132,7 +139,7 @@ public sealed class MachineBoardSystem : EntitySystem
         for (int i = 0; i < indicators.Count && i < state.Levels.Count; i++)
         {
             if (!_nets.TryGetValue((machine, i), out var net)) continue;
-            float level = logic.Level(net);
+            float level = logic?.Level(net) ?? 0f;
             if (MathF.Abs(state.Levels[i] - level) < 1e-3f) continue;
             state.Levels[i] = level;
             state.Version++;

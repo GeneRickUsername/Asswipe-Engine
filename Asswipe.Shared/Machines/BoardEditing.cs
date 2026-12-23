@@ -15,7 +15,7 @@ public readonly record struct BoardPin(BoardPinKind Kind, string Part, int Index
 
 /// <summary>
 /// Changes to a logic board made with hands and tools. Every change returns a new list and leaves the old one alone.
-/// Wires join any two pins, and everything joined is one node (<see cref="WireNodes"/>). Terminals are the machine's doodads: sources (controls, readers) on the left, sinks (lamps, gauges) on the right.
+/// Wires join any two pins once their ends on the board are soldered, and everything joined is one node (<see cref="WireNodes"/>). Terminals are the machine's doodads: sources (controls, readers) on the left, sinks (lamps, gauges) on the right.
 /// </summary>
 public static class BoardEditing
 {
@@ -158,6 +158,7 @@ public static class BoardEditing
     /// <summary>What the node on each point is called; empty for a point nothing is wired to.</summary>
     public static Func<string, string> Nets(IReadOnlyList<BoardWire> wires)
     {
+        wires = wires.Where(Carries).ToList();
         var nodes = new WireNodes(wires.Select(w => (w.A, w.B)));
         var points = wires.SelectMany(w => new[] { w.A, w.B }).ToHashSet();
 
@@ -177,6 +178,7 @@ public static class BoardEditing
     public static (List<BoardPart> Parts, Dictionary<string, string> Aliases) Compile(IEnumerable<BoardPart>? parts,
         IReadOnlyList<BoardWire> wires)
     {
+        wires = wires.Where(Carries).ToList();
         var net = Nets(wires);
         var aliases = new Dictionary<string, string>();
         foreach (var point in wires.SelectMany(w => new[] { w.A, w.B }))
@@ -225,12 +227,40 @@ public static class BoardEditing
         return part;
     }
 
-    /// <summary>Runs a wire between two pins, making their nodes one. False if it is already there.</summary>
-    public static bool Solder(ref List<BoardWire> wires, BoardPin a, BoardPin b)
+    /// <summary>Whether a wire joins its two pins: no end is loose.</summary>
+    public static bool Carries(BoardWire wire) => !wire.LooseA && !wire.LooseB;
+
+    /// <summary>A wire end on this pin has to be soldered. A machine's terminals are hooks, which hold a wire by themselves.</summary>
+    public static bool NeedsSolder(in BoardPin pin) => pin.Kind is not (BoardPinKind.Source or BoardPinKind.Sink);
+
+    /// <summary>Lays a wire between two pins, loose until its ends are soldered. False if it is already there.</summary>
+    public static bool Lay(ref List<BoardWire> wires, BoardPin a, BoardPin b)
     {
         string from = Point(in a), to = Point(in b);
         if (from == to || wires.Any(w => w.A == from && w.B == to || w.A == to && w.B == from)) return false;
-        wires = new List<BoardWire>(wires) { new() { A = from, B = to } };
+        wires = new List<BoardWire>(wires) 
+        {
+            new() { A = from, B = to, LooseA = NeedsSolder(in a), LooseB = NeedsSolder(in b) }
+        };
+        return true;
+    }
+
+    /// <summary>Loose wire ends lying on a pin.</summary>
+    public static int LooseEnds(IEnumerable<BoardWire> wires, BoardPin pin)
+    {
+        string point = Point(in pin);
+        return wires.Count(w => w.A == point && w.LooseA || w.B == point && w.LooseB);
+    }
+
+    /// <summary>Solders every loose wire end on a pin. False if there is none.</summary>
+    public static bool Solder(ref List<BoardWire> wires, BoardPin pin)
+    {
+        if (LooseEnds(wires, pin) == 0) return false;
+        string point = Point(in pin);
+        wires = wires.Select(w => new BoardWire
+        {
+            A = w.A, B = w.B, LooseA = w.LooseA && w.A != point, LooseB = w.LooseB && w.B != point
+        }).ToList();
         return true;
     }
 

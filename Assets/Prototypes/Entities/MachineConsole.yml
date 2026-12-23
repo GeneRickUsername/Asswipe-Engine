@@ -17,6 +17,11 @@
     panelHalfSize: [0.82, 0.25]
     controls: [MachineConsoleLever, MachineConsoleButton1, MachineConsoleButton2, MachineConsoleButton3, MachineConsoleButton4, MachineConsoleKnob, MachineConsoleReader]
     indicators: [MachineConsoleArmedLamp, MachineConsoleGauge, MachineConsoleScreen]
+  # Its board, behind a screwed-on cover in the recess under the desk. It comes out past the desk's lip.
+  - type: BoardBay
+    center: [0.0, 0.33, 0.402]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.45
   # One hand is enough: press button 1, then button 2 to arm, or press the reader while holding the console's key card (button 4 disarms), then pull the lever to fire "vend".
   - type: Board
     parts:

@@ -4,6 +4,8 @@ namespace Asswipe.Shared.Components.Machines;
 public sealed class BoardWire
 {
     public string A = string.Empty, B = string.Empty;
+    /// <summary>That end lies on its pin but is not soldered, so the wire carries nothing. An end on a hook needs no solder.</summary>
+    public bool LooseA, LooseB;
 }
 
 public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator, Pulse }
