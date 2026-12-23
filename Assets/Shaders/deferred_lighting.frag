@@ -64,6 +64,19 @@ layout(std430, set = 0, binding = 8) readonly buffer LightClusters { uint u_Clus
 layout(std430, set = 0, binding = 9) readonly buffer RcIrradiance { vec4 u_RcSh[]; };
 layout(std430, set = 0, binding = 10) readonly buffer RcMeta { vec4 originSpacing; ivec4 dims; } u_RcMeta;
 
+// The planet's sky (AtmospherePass.cs, atmosphere.comp: keep the uv mappings in step). sunLight.a = 0: no air.
+layout(std430, set = 0, binding = 11) readonly buffer AtmosphereParams {
+    vec4 camera;    // xyz camera from the planet centre, w ground radius
+    vec4 rayleigh;
+    vec4 mie;
+    vec4 sun;       // xyz direction to the sun, w top of the air (radius)
+    vec4 sunLight;  // rgb sunlight above the air, a = enabled
+    vec4 quality;   // x sky view width, y height
+    vec4 centre;    // xyz planet centre
+} u_Air;
+layout(std430, set = 0, binding = 12) readonly buffer AtmosphereTransmittance { vec4 u_Transmittance[]; };
+layout(std430, set = 0, binding = 13) readonly buffer AtmosphereSky { vec4 u_Sky[]; };
+
 // =============================================================================
 // SET 1: RAY TRACING ACCELERATION STRUCTURE
 // =============================================================================
@@ -175,6 +188,77 @@ float SampleCascades(vec3 worldPos, vec3 n, out vec3 irradiance) {
 }
 
 // =============================================================================
+// ATMOSPHERE
+// =============================================================================
+const float PI = 3.14159265359;
+const float SUN_RADIUS = 0.00465; // the sun's angular radius (radians)
+
+// Sunlight left after the air, seen from radius r toward a direction mu (cosine from straight up); 0 behind the planet.
+vec3 SunThroughAir(float r, float mu) {
+    float ground = u_Air.camera.w, top = u_Air.sun.w;
+    r = max(r, ground + 1.0);
+    // The planet's edge, softened by the width of the sun.
+    float horizon = -sqrt(max(0.0, (r - ground) * (r + ground))) / r;
+    float visible = smoothstep(horizon - SUN_RADIUS, horizon + SUN_RADIUS, mu);
+    if (visible <= 0.0) return vec3(0.0);
+    mu = max(mu, horizon);
+    if (r > top) {
+        // Seen from above the air: move to where the ray enters it, if it does.
+        float disc = r * r * (mu * mu - 1.0) + top * top;
+        if (mu >= 0.0 || disc <= 0.0) return vec3(visible);
+        float t = -r * mu - sqrt(disc);
+        mu = (r * mu + t) / top;
+        r = top;
+    }
+    float H = sqrt(max(0.0, (top - ground) * (top + ground)));
+    float rho = sqrt(max(0.0, (r - ground) * (r + ground)));
+    float d = max(0.0, -r * mu + sqrt(max(0.0, r * r * (mu * mu - 1.0) + top * top)));
+    float dMin = top - r, dMax = rho + H;
+    ivec2 size = ivec2(256, 64);
+    vec2 f = clamp(vec2((d - dMin) / max(dMax - dMin, 1e-3), rho / max(H, 1e-3)), 0.0, 1.0) * vec2(size - 1);
+    ivec2 a = ivec2(f), b = min(a + 1, size - 1);
+    vec2 w = f - vec2(a);
+    vec3 low = mix(u_Transmittance[a.y * size.x + a.x].rgb, u_Transmittance[a.y * size.x + b.x].rgb, w.x);
+    vec3 high = mix(u_Transmittance[b.y * size.x + a.x].rgb, u_Transmittance[b.y * size.x + b.x].rgb, w.x);
+    return mix(low, high, w.y) * visible;
+}
+
+// The sky along a view ray, with the sun's disc. From above the air only the disc shows (the view from space is later).
+vec3 SkyRadiance(vec3 viewDir) {
+    float ground = u_Air.camera.w, top = u_Air.sun.w;
+    float r = max(length(u_Air.camera.xyz), ground + 0.5);
+    vec3 up = normalize(u_Air.camera.xyz);
+    float mu = clamp(dot(viewDir, up), -1.0, 1.0);
+    vec3 sky = vec3(0.0);
+    if (r < top) {
+        float beta = acos(clamp(sqrt(max(0.0, (r - ground) * (r + ground))) / r, 0.0, 1.0));
+        float horizon = PI - beta;
+        float zenith = acos(mu);
+        float v = zenith < horizon
+            ? (1.0 - sqrt(max(0.0, 1.0 - zenith / horizon))) * 0.5
+            : sqrt(clamp((zenith - horizon) / max(beta, 1e-4), 0.0, 1.0)) * 0.5 + 0.5;
+        // Compass angle between the view and the sun.
+        vec3 flatView = viewDir - up * mu;
+        vec3 flatSun = u_Air.sun.xyz - up * dot(u_Air.sun.xyz, up);
+        float lengths = length(flatView) * length(flatSun);
+        float azimuth = lengths > 1e-6 ? acos(clamp(dot(flatView, flatSun) / lengths, -1.0, 1.0)) : 0.0;
+        float x = sqrt(azimuth / PI);
+
+        ivec2 size = ivec2(u_Air.quality.xy);
+        vec2 f = clamp(vec2(x, v), 0.0, 1.0) * vec2(size - 1);
+        ivec2 a = ivec2(f), b = min(a + 1, size - 1);
+        vec2 w = f - vec2(a);
+        vec3 low = mix(u_Sky[a.y * size.x + a.x].rgb, u_Sky[a.y * size.x + b.x].rgb, w.x);
+        vec3 high = mix(u_Sky[b.y * size.x + a.x].rgb, u_Sky[b.y * size.x + b.x].rgb, w.x);
+        sky = mix(low, high, w.y) * u_Air.sunLight.rgb;
+    }
+    float angle = length(viewDir - u_Air.sun.xyz);
+    float disc = 1.0 - smoothstep(SUN_RADIUS * 0.85, SUN_RADIUS * 1.15, angle);
+    if (disc > 0.0) sky += disc * SunThroughAir(r, mu) * u_Air.sunLight.rgb * 2.0;
+    return sky;
+}
+
+// =============================================================================
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
 float TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
@@ -220,6 +304,10 @@ void main() {
     // Background / Sky Handling (reversed Z: nothing drawn leaves the cleared 0)
     if (depth <= 0.0) {
         out_Color = texelFetch(u_RT0, pixelCoord, 0);
+        if (u_Air.sunLight.a > 0.5) {
+            vec3 viewDir = normalize(ReconstructWorldPos(uv, 1.0) - pc.cameraPos.xyz);
+            out_Color.rgb += SkyRadiance(viewDir) * pc.ambientFallback.w;
+        }
         return;
     }
 
@@ -312,6 +400,12 @@ void main() {
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
+        // Sunlight comes through the planet's air: redder and weaker when low, gone once the planet is in the way.
+        if (lightType == 0 && u_Air.sunLight.a > 0.5) {
+            vec3 fromCentre = worldPos - u_Air.centre.xyz;
+            float r = length(fromCentre);
+            radiance *= SunThroughAir(r, dot(fromCentre / r, L));
+        }
         // Diffuse, plus the scattered light past the plain N.L, tinted by the LUT's scatter colour.
         vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
         directAccumulation += albedo * radiance * diffuse * shadowFactor * diffuseWeight;

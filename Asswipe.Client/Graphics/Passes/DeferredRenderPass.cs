@@ -11,6 +11,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
     [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private AtmospherePass _atmosphere = default!;
     private Vk _vk => _vulkan.Vk;
     private Device _device => _vulkan.Device;
     private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
@@ -65,10 +66,10 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             DescriptorSet = default;
         }
 
-        // 4 CombinedImageSamplers, 5 StorageBuffers (probes, lights, clusters, cascade irradiance + placement), 2 UniformBuffers
+        // 4 CombinedImageSamplers, 8 StorageBuffers (probes, lights, clusters, cascade irradiance + placement, sky), 2 UniformBuffers
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
-        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 5 };
+        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 8 };
         poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 2 }; // light counts + surface lighting LUT
 
         DescriptorPoolCreateInfo poolInfo = new()
@@ -160,7 +161,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
         DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
 
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[11];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[14];
 
         // Bindings 0-3: G-Buffer & Depth
         for (uint i = 0; i < 4; i++)
@@ -239,7 +240,25 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             };
         }
 
-        _vk.UpdateDescriptorSets(_device, 11, writes, 0, null);
+        // Bindings 11-13: the sky (parameters, transmittance, sky view)
+        DescriptorBufferInfo* sky = stackalloc DescriptorBufferInfo[3];
+        sky[0] = new DescriptorBufferInfo { Buffer = _atmosphere.Params.Handle, Offset = 0, Range = Vk.WholeSize };
+        sky[1] = new DescriptorBufferInfo { Buffer = _atmosphere.Transmittance.Handle, Offset = 0, Range = Vk.WholeSize };
+        sky[2] = new DescriptorBufferInfo { Buffer = _atmosphere.Sky.Handle, Offset = 0, Range = Vk.WholeSize };
+        for (int b = 0; b < 3; b++)
+        {
+            writes[11 + b] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = DescriptorSet,
+                DstBinding = (uint)(11 + b),
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.StorageBuffer,
+                PBufferInfo = &sky[b]
+            };
+        }
+
+        _vk.UpdateDescriptorSets(_device, 14, writes, 0, null);
     }
 
     public unsafe void Dispose()

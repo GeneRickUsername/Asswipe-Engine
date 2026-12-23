@@ -1,0 +1,207 @@
+#version 460
+
+// The sky's lookup tables (Hillaire 2020), one shader, three stages (AtmospherePass.cs records them):
+//   0: transmittance  - how much light survives from a height to the top of the air, per direction
+//   1: multiscatter   - light that has bounced more than once, per height and sun angle
+//   2: sky view       - the whole sky as seen from the camera's height, redone every frame
+// Stages 0 and 1 only run when the planet's air changes. All light is per unit of sunlight at the top of the air;
+// the lighting pass multiplies by the sun's colour. Keep the uv mappings in step with deferred_lighting.frag.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Params {
+    vec4 camera;    // xyz camera from the planet centre, w ground (sea level) radius
+    vec4 rayleigh;  // xyz scattering per metre at sea level, w thinning height
+    vec4 mie;       // x scattering, y extinction, z thinning height, w anisotropy g
+    vec4 sun;       // xyz direction to the sun, w top of the air (radius)
+    vec4 sunLight;  // rgb sunlight above the air, a = 1 when there is air to draw
+    vec4 quality;   // x sky view width, y height, z ray steps
+    vec4 centre;    // xyz planet centre in the world
+} u;
+layout(std430, set = 0, binding = 1) buffer Transmittance { vec4 u_Transmittance[]; };
+layout(std430, set = 0, binding = 2) buffer MultiScatter { vec4 u_Multi[]; };
+layout(std430, set = 0, binding = 3) writeonly buffer SkyView { vec4 u_Sky[]; };
+
+layout(push_constant) uniform Push { uint stage; } pc;
+
+const float PI = 3.14159265359;
+const ivec2 TRANSMITTANCE_SIZE = ivec2(256, 64);
+const ivec2 MULTI_SIZE = ivec2(32, 32);
+const float GROUND_ALBEDO = 0.3;
+
+float Ground() { return u.camera.w; }
+float Top() { return u.sun.w; }
+
+// Distance along a ray from radius r, at mu = cosine from straight up, to a sphere; negative when it misses.
+float DistanceToTop(float r, float mu) {
+    float disc = r * r * (mu * mu - 1.0) + Top() * Top();
+    return max(0.0, -r * mu + sqrt(max(disc, 0.0)));
+}
+float DistanceToGround(float r, float mu) {
+    float disc = r * r * mu * mu - (r - Ground()) * (r + Ground());
+    if (mu >= 0.0 || disc < 0.0) return -1.0;
+    return max(0.0, -r * mu - sqrt(disc));
+}
+
+void Medium(float r, out vec3 rayleigh, out float mie, out vec3 extinction) {
+    float h = max(r - Ground(), 0.0);
+    float mieDensity = exp(-h / u.mie.z);
+    rayleigh = u.rayleigh.xyz * exp(-h / u.rayleigh.w);
+    mie = u.mie.x * mieDensity;
+    extinction = rayleigh + vec3(u.mie.y * mieDensity);
+}
+
+// ---- transmittance table (Bruneton's mapping) ----
+vec2 TransmittanceUv(float r, float mu) {
+    float H = sqrt(max(0.0, (Top() - Ground()) * (Top() + Ground())));
+    float rho = sqrt(max(0.0, (r - Ground()) * (r + Ground())));
+    float d = DistanceToTop(r, mu);
+    float dMin = Top() - r, dMax = rho + H;
+    return vec2((d - dMin) / max(dMax - dMin, 1e-3), rho / max(H, 1e-3));
+}
+
+vec3 TransmittanceAt(float r, float mu) {
+    vec2 f = clamp(TransmittanceUv(r, mu), 0.0, 1.0) * vec2(TRANSMITTANCE_SIZE - 1);
+    ivec2 a = ivec2(f), b = min(a + 1, TRANSMITTANCE_SIZE - 1);
+    vec2 w = f - vec2(a);
+    vec4 top = mix(u_Transmittance[a.y * TRANSMITTANCE_SIZE.x + a.x], u_Transmittance[a.y * TRANSMITTANCE_SIZE.x + b.x], w.x);
+    vec4 bottom = mix(u_Transmittance[b.y * TRANSMITTANCE_SIZE.x + a.x], u_Transmittance[b.y * TRANSMITTANCE_SIZE.x + b.x], w.x);
+    return mix(top, bottom, w.y).rgb;
+}
+
+vec3 MultiAt(float r, float sunMu) {
+    vec2 uv = vec2(sunMu * 0.5 + 0.5, (r - Ground()) / max(Top() - Ground(), 1e-3));
+    vec2 f = clamp(uv, 0.0, 1.0) * vec2(MULTI_SIZE - 1);
+    ivec2 a = ivec2(f), b = min(a + 1, MULTI_SIZE - 1);
+    vec2 w = f - vec2(a);
+    vec4 top = mix(u_Multi[a.y * MULTI_SIZE.x + a.x], u_Multi[a.y * MULTI_SIZE.x + b.x], w.x);
+    vec4 bottom = mix(u_Multi[b.y * MULTI_SIZE.x + a.x], u_Multi[b.y * MULTI_SIZE.x + b.x], w.x);
+    return mix(top, bottom, w.y).rgb;
+}
+
+void Transmit(ivec2 p) {
+    vec2 uv = vec2(p) / vec2(TRANSMITTANCE_SIZE - 1);
+    float H = sqrt(max(0.0, (Top() - Ground()) * (Top() + Ground())));
+    float rho = uv.y * H;
+    float r = sqrt(rho * rho + Ground() * Ground());
+    float d = mix(Top() - r, rho + H, uv.x);
+    float mu = d <= 0.0 ? 1.0 : clamp((H * H - rho * rho - d * d) / (2.0 * r * d), -1.0, 1.0);
+    const int STEPS = 64;
+    float dt = DistanceToTop(r, mu) / float(STEPS);
+    vec3 depth = vec3(0.0);
+    for (int i = 0; i < STEPS; i++) {
+        float t = (float(i) + 0.5) * dt;
+        vec3 rayleigh, extinction; float mie;
+        Medium(sqrt(r * r + t * t + 2.0 * r * mu * t), rayleigh, mie, extinction);
+        depth += extinction * dt;
+    }
+    u_Transmittance[p.y * TRANSMITTANCE_SIZE.x + p.x] = vec4(exp(-depth), 1.0);
+}
+
+// Sunlight reaching a point: transmittance, or nothing when the planet is in the way.
+vec3 SunAt(float r, float sunMu) {
+    return DistanceToGround(r, sunMu) >= 0.0 ? vec3(0.0) : TransmittanceAt(r, sunMu);
+}
+
+void Multi(ivec2 p) {
+    vec2 uv = vec2(p) / vec2(MULTI_SIZE - 1);
+    float sunMu = uv.x * 2.0 - 1.0;
+    float r = Ground() + clamp(uv.y, 0.001, 0.999) * (Top() - Ground());
+    vec3 sunDir = vec3(sqrt(max(0.0, 1.0 - sunMu * sunMu)), sunMu, 0.0);
+    const int DIRS = 8, STEPS = 20;
+    vec3 second = vec3(0.0), factor = vec3(0.0);
+    for (int i = 0; i < DIRS; i++) {
+        for (int j = 0; j < DIRS; j++) {
+            float cosTheta = 1.0 - 2.0 * (float(i) + 0.5) / float(DIRS);
+            float phi = 2.0 * PI * (float(j) + 0.5) / float(DIRS);
+            float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+            vec3 dir = vec3(sinTheta * cos(phi), cosTheta, sinTheta * sin(phi));
+            float ground = DistanceToGround(r, dir.y);
+            float dt = (ground >= 0.0 ? ground : DistanceToTop(r, dir.y)) / float(STEPS);
+            vec3 through = vec3(1.0);
+            for (int s = 0; s < STEPS; s++) {
+                vec3 pos = vec3(0.0, r, 0.0) + dir * ((float(s) + 0.5) * dt);
+                float pr = length(pos);
+                vec3 rayleigh, extinction; float mie;
+                Medium(pr, rayleigh, mie, extinction);
+                vec3 step = exp(-extinction * dt);
+                vec3 scattering = rayleigh + vec3(mie);
+                vec3 weight = through * (vec3(1.0) - step) / max(extinction, vec3(1e-20));
+                second += weight * scattering * SunAt(pr, dot(pos / pr, sunDir)) / (4.0 * PI);
+                factor += weight * scattering;
+                through *= step;
+            }
+            if (ground >= 0.0) {
+                vec3 n = normalize(vec3(0.0, r, 0.0) + dir * ground);
+                float ndl = dot(n, sunDir);
+                if (ndl > 0.0) second += through * TransmittanceAt(Ground(), ndl) * ndl * GROUND_ALBEDO / PI;
+            }
+        }
+    }
+    float weight = 1.0 / float(DIRS * DIRS);
+    // The average of second-order light over the sphere, then the whole series of further bounces.
+    vec3 psi = second * weight / (vec3(1.0) - min(factor * weight, vec3(0.99)));
+    u_Multi[p.y * MULTI_SIZE.x + p.x] = vec4(psi, 1.0);
+}
+
+void Sky(ivec2 p) {
+    ivec2 size = ivec2(u.quality.xy);
+    if (p.x >= size.x || p.y >= size.y) return;
+    vec2 uv = vec2(p) / vec2(size - 1);
+    float r = clamp(length(u.camera.xyz), Ground() + 0.5, Top());
+    vec3 up = normalize(u.camera.xyz);
+    float sunMu = dot(up, u.sun.xyz);
+
+    // Rows: half above the horizon, half below, both crowded toward it.
+    float beta = acos(clamp(sqrt(max(0.0, (r - Ground()) * (r + Ground()))) / r, 0.0, 1.0));
+    float horizon = PI - beta;
+    float zenith;
+    if (uv.y < 0.5) { float c = 1.0 - uv.y * 2.0; zenith = horizon * (1.0 - c * c); }
+    else { float c = uv.y * 2.0 - 1.0; zenith = horizon + beta * c * c; }
+    // Columns: angle from the sun's compass bearing, 0 .. 180 degrees (the other side mirrors it).
+    float azimuth = uv.x * uv.x * PI;
+
+    float mu = cos(zenith), sinZ = sin(zenith);
+    float sinSun = sqrt(max(0.0, 1.0 - sunMu * sunMu));
+    // Local frame: y up, x toward the sun.
+    vec3 sunDir = vec3(sinSun, sunMu, 0.0);
+    vec3 dir = vec3(sinZ * cos(azimuth), mu, sinZ * sin(azimuth));
+
+    float ground = uv.y > 0.5 ? DistanceToGround(r, mu) : -1.0;
+    float length_ = ground >= 0.0 ? ground : DistanceToTop(r, mu);
+    float cosSun = dot(dir, sunDir);
+    float phaseR = 3.0 / (16.0 * PI) * (1.0 + cosSun * cosSun);
+    float g = u.mie.w;
+    float phaseM = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + cosSun * cosSun)
+        / ((2.0 + g * g) * pow(max(1.0 + g * g - 2.0 * g * cosSun, 1e-4), 1.5));
+
+    int steps = int(u.quality.z);
+    vec3 light = vec3(0.0), through = vec3(1.0);
+    float from = 0.0;
+    for (int i = 0; i < steps; i++) {
+        // Short steps near the camera, long ones far off.
+        float e = float(i + 1) / float(steps);
+        float to = length_ * e * e;
+        float dt = to - from;
+        float t = from + dt * 0.5;
+        from = to;
+        vec3 pos = vec3(0.0, r, 0.0) + dir * t;
+        float pr = length(pos);
+        vec3 rayleigh, extinction; float mie;
+        Medium(pr, rayleigh, mie, extinction);
+        float localSunMu = dot(pos / pr, sunDir);
+        vec3 source = (rayleigh * phaseR + vec3(mie * phaseM)) * SunAt(pr, localSunMu)
+            + (rayleigh + vec3(mie)) * MultiAt(pr, localSunMu);
+        vec3 step = exp(-extinction * dt);
+        light += through * source * (vec3(1.0) - step) / max(extinction, vec3(1e-20));
+        through *= step;
+    }
+    u_Sky[p.y * size.x + p.x] = vec4(light, 1.0);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (pc.stage == 0u) { if (all(lessThan(p, TRANSMITTANCE_SIZE))) Transmit(p); }
+    else if (pc.stage == 1u) { if (all(lessThan(p, MULTI_SIZE))) Multi(p); }
+    else Sky(p);
+}

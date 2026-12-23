@@ -31,6 +31,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public LightClusterGrid LightClusters { get; private set; } = null!;
     public RadianceCascadesPass RadianceCascades { get; private set; } = null!;
+    public AtmospherePass Atmosphere { get; private set; } = null!;
     public BloodFlowPass BloodFlow { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
 
@@ -169,6 +170,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         LightClusters.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         RadianceCascades = new RadianceCascadesPass();
         RadianceCascades.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        Atmosphere = new AtmospherePass();
+        Atmosphere.Initialize();
         DeferredPass = new DeferredRenderPass();
         DeferredPass.Initialize(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();

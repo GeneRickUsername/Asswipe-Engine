@@ -26,3 +26,6 @@
     - temperate_forest
     - tropical_rainforest
     - tundra
+  # A small world needs a thin shell of air, or it would reach far past the planet. Its 100 m peaks feel like Everest.
+  - type: Atmosphere
+    scaleHeight: 100
