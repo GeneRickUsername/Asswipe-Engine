@@ -40,7 +40,7 @@ public sealed class WormholeViewSystem : EntitySystem
     {
         _dark.Clear();
         // The one that is seen through is drawn by the pass, and nothing may stand in front of its far mouth.
-        foreach (var hole in _wormholes.Open) if (_pass.Sight is not { } sight || hole != sight.Hole && hole != sight.Hole.Back) _dark.Add(hole);
+        foreach (var hole in _wormholes.Open) if (_pass.Sight is not { } sight || !hole.Joins(sight.Hole) && !hole.Joins(sight.Hole.Back)) _dark.Add(hole);
         _surfaces.RemoveAll(e => !SkeletonHierarchy.IsAlive(e));
         while (_surfaces.Count > _dark.Count)
         {
@@ -73,8 +73,20 @@ public sealed class WormholeViewSystem : EntitySystem
         double length = way.Length;
         if (length < 1e-6) return;
         way /= length;
+        var feet = _aim.Player.Get<TransformComponent>().Position;
+        if (_wormholes.ThroatAt(feet) is { } around)
+        {
+            // Between both ends of the throat. Near one it is right behind the player, who has just come in or is about to go out.
+            var place = WormholeThroat.At(around, from);
+            double goes = place.Depth - WormholeThroat.At(around, from + way).Depth;
+            double least = Math.Min(gap, around.Length / 2.0), room = goes > 0.0 ? place.Depth - least : around.Length - least - place.Depth;
+            if (Math.Abs(goes) > 1e-6) length = Math.Clamp(room / Math.Abs(goes), 0.0, length);
+        }
         foreach (var hole in _wormholes.Open)
         {
+            // It draws in as the player gets to a mouth with a throat, to go in right behind them.
+            double off = (feet - hole.Near.Center).Length - hole.Radius;
+            if (hole.HasThroat && off < _wormholes.Rules.CameraNear) length = Math.Min(length, Math.Max(gap, off * _wormholes.Rules.CameraFollow));
             var wide = hole with { Radius = hole.Radius + gap };
             if (!wide.Meets(from, way.ToFloat(), out double at) || at >= length) continue;
             length = at;

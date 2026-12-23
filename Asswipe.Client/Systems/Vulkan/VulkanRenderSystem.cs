@@ -80,8 +80,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble()); // only the space the camera is in is drawn
             _geometry.Begin(frameIndex);
             _geometry.Gather(slot);
-            int farSlot = _wormhole.Sight is { } sight ? _spaces.SlotAt(sight.Capture) : slot;
-            _geometry.Gather(farSlot);
+            if (_wormhole.Sight is { } sight) foreach (var views in sight.Views) _geometry.Gather(_spaces.SlotAt(views.From));
 
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
@@ -112,7 +111,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 _ray.HasSceneThisFrame ? 1f : 0f); // w: the TLAS is safe to trace this frame (else no shadow rays)
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
-            _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, view => _geometry.Draw(cmd, farSlot, view));
+            _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, (views, view) => _geometry.Draw(cmd, _spaces.SlotAt(views.From), view));
             _timers.Mark(cmd, "Wormhole view");
 
             // =========================================================================

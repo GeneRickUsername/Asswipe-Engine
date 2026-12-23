@@ -4,24 +4,32 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Components.Wormholes;
 using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Prototypes.Wormholes;
+using Asswipe.Shared.Systems.Gravity;
+using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems.Wormholes;
 
 /// <summary>
 /// Opens a wormhole between two machines while both have a part of the same pair with power on it, and closes both mouths when
-/// either stops. A mouth only opens where there is room for it. Runs where the machines are decided: on the server, or on a
+/// either stops. A mouth only opens where there is room for it. Between them lies a throat, a small space of its own that comes and goes with them. Runs where the machines are decided: on the server, or on a
 /// client that plays alone.
 /// </summary>
 public sealed class WormholeMachineSystem : EntitySystem
 {
     [Dependency] private WormholeSystem _wormholes = default!;
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private GravitySystem _gravity = default!;
+
+    private const string Throat = "WormholeThroat", ThroatLight = "WormholeThroatLight";
 
     private static readonly QueryDescription Parts = new QueryDescription().WithAll<WormholePartComponent>();
     private static readonly QueryDescription Mouths = new QueryDescription().WithAll<WormholeMouthComponent>();
@@ -31,6 +39,7 @@ public sealed class WormholeMachineSystem : EntitySystem
     private readonly HashSet<Entity> _hosts = [], _held = [];
     private readonly Dictionary<Entity, float> _waiting = new();
     private readonly List<Entity> _scratch = [];
+    private readonly List<(Wormhole Hole, List<Entity> Parts)> _throats = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => 11; // after the boards
@@ -53,6 +62,14 @@ public sealed class WormholeMachineSystem : EntitySystem
         _scratch.Clear();
         Core.World.Query(in Mouths, (Entity e) => { if (Decides(e) && !_held.Contains(e)) _scratch.Add(e); });
         foreach (var e in _scratch) RemoveComponent<WormholeMouthComponent>(e);
+        for (int i = _throats.Count - 1; i >= 0; i--)
+        {
+            var (hole, parts) = _throats[i];
+            if (_held.Any(e => e.Get<WormholeMouthComponent>().Hole() == hole)) continue;
+            _wormholes.Clear(hole);
+            foreach (var e in parts) if (e.IsAlive()) DespawnEntity(e);
+            _throats.RemoveAt(i);
+        }
         foreach (var e in _waiting.Keys.Where(e => !_hosts.Contains(e)).ToList()) _waiting.Remove(e);
     }
 
@@ -82,6 +99,7 @@ public sealed class WormholeMachineSystem : EntitySystem
             if (wait > 0f) return;
             _waiting[a.Host] = Rules.Retry;
             if ((hole.Near.Center - hole.Far.Center).Length < hole.Radius * 2.0 || !Clear(hole.Near, hole.Radius) || !Clear(hole.Far, hole.Radius)) return;
+            hole = Lead(hole, MathF.Max(a.Part.Throat, b.Part.Throat));
             Set(a.Host, hole);
             Set(b.Host, hole.Back);
             _waiting.Remove(a.Host);
@@ -90,13 +108,52 @@ public sealed class WormholeMachineSystem : EntitySystem
         _held.Add(b.Host);
     }
 
+    /// <summary>Makes the throat: a floor in a space of its own, and light from both ends. When every space is taken the two mouths touch.</summary>
+    private Wormhole Lead(in Wormhole hole, float length)
+    {
+        _spaces.Look();
+        if (length <= 0f || _spaces.Map.Free() is var slot && slot < 0) return hole;
+        var led = hole with { Length = length, Throat = _spaces.Map.Middle(slot) };
+        Vector3D<double> front = Outside(hole.Near, hole.Radius), back = Outside(hole.Far, hole.Radius);
+        var floor = Proto.SpawnFromPrototype(Throat);
+        if (floor == Entity.Null) return hole;
+        ref var brush = ref floor.Get<MapBrushComponent>();
+        brush.Size = new Vector3((float)(WormholeThroat.AroundLength(led) + WormholeThroat.Margin * 2.0), brush.Size.Y, length + (float)WormholeThroat.Margin * 2f);
+        Put(floor, led.Throat - new Vector3D<double>(0, brush.Size.Y / 2f, 0));
+        // It pulls half as hard as both ends do together.
+        AddComponent(floor, new SpaceComponent { Slot = slot, Gravity = (_gravity.At(front).Length() + _gravity.At(back).Length()) / 2f / Rules.OneG });
+        AddComponent(floor, new WormholeThroatComponent { Front = front, Back = back });
+        List<Entity> parts = [floor];
+        foreach (double depth in (double[])[0.0, length])
+        {
+            var light = Proto.SpawnFromPrototype(ThroatLight);
+            if (light == Entity.Null) continue;
+            Put(light, WormholeThroat.PointAt(led, new ThroatPlace(0.0, Rules.ThroatLightHeight, depth)));
+            parts.Add(light);
+        }
+        _spaces.Look();
+        _throats.Add((led, parts));
+        return led;
+    }
+
+    private void Put(Entity e, in Vector3D<double> at)
+    {
+        ref var transform = ref e.Get<TransformComponent>();
+        transform.Position = at;
+        transform.WorldMatrix = transform.LocalMatrix;
+        if (!e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
+    }
+
+    /// <summary>Right over a mouth.</summary>
+    private static Vector3D<double> Outside(in WormholeEnd end, double radius) => end.Center + Vector3.Transform(Vector3.UnitY, end.Facing).ToDouble() * (radius + 1.0);
+
     private static WormholeEnd End(Entity host, in WormholePartComponent part)
     {
         var at = host.Get<TransformComponent>();
         return new WormholeEnd(at.Position + Vector3.Transform(part.Offset, at.Rotation).ToDouble(), at.Rotation);
     }
 
-    private static bool Same(Entity host, in Wormhole hole) => host.Has<WormholeMouthComponent>() && host.Get<WormholeMouthComponent>().Hole() == hole;
+    private static bool Same(Entity host, in Wormhole hole) => host.Has<WormholeMouthComponent>() && host.Get<WormholeMouthComponent>().Hole().Joins(hole);
 
     private void Set(Entity host, in Wormhole hole)
     {
