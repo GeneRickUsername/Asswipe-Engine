@@ -54,7 +54,7 @@ public sealed partial class MeshLoadSystem : EntitySystem
         uint loadedId;
         try
         {
-            loadedId = _mesh.GetOrLoadMesh(meshComp.MeshPath);
+            loadedId = _mesh.GetOrLoadMesh(meshComp.MeshPath, meshComp.Offset);
         }
         catch (Exception ex)
         {
