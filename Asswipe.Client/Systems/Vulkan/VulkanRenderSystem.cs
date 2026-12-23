@@ -37,6 +37,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private BloodFlowPass _bloodFlow = default!;
     [Dependency] private SceneRayTracingManager _ray = default!;
 
@@ -153,6 +154,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             uint clusterRegion = _clusters.Build(frameIndex);
             Vector4 camView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
             bool cascadesOn = _cascades.Record(cmd, frameIndex, new Vector3(camView.X, camView.Y, camView.Z));
+            _atmosphere.Record(cmd); // the sky's tables (SkySystem set this frame's view)
             ref DeferredLightingPushConstants lightingPush = ref RenderFrameContext.DeferredLightingPushConstants;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
             lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f,

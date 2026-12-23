@@ -1,0 +1,26 @@
+# Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
+# component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
+meta: { format: 3, nextUid: 5 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: "Sky Test", author: Asswipe, description: "On top of the small test planet, to look at its air. Open the console: sun <elevation>, sky <high|low|off>, ghost.", killHeight: -10000 }
+- proto: Planet
+  entities:
+  - uid: 2
+    components:
+    # The planet hangs below: the origin is 75 m above its sea level, just above its highest peaks.
+    - { type: Transform, position: [0, -3105, 0] }
+- proto: LightSun
+  entities:
+  - uid: 3
+    components:
+    - { type: Transform, position: [0, 10, 0], rotation: [-30, 0, 0] }
+    - { type: Light, intensity: 2.5 }
+- proto: PlayerSpawn
+  entities:
+  - uid: 4
+    components:
+    - { type: Transform, position: [0, 0, 0] }
