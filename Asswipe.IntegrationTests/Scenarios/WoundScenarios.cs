@@ -12,6 +12,8 @@ using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Data.Body;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Body;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Systems.Physics;
@@ -181,5 +183,38 @@ public static class WoundScenarios
         damage.Strike(foe, "forearm.R", DamageInput.Melee(DamageType.Blunt, 2f, 10f, 20f) with { IgnoreGuard = true }, -Vector3.UnitX, out _);
         yield return null;
         Report.Check("wounds.reopen", cut.State == WoundState.Open && foe.Get<CirculationComponent>().Bleeds!.Exists(b => b.Id == cut.BleedId), All());
+
+        // ------------------------------------------------------------------ surgery: every step goes as well as usual
+        var surgery = Sys<SurgerySystem>();
+        var tools = new Dictionary<string, Entity>();
+        var made = new List<string>();
+        Entity Tool(string id) => id.Length == 0 ? Entity.Null : tools.TryGetValue(id, out var t) && t.IsAlive() ? t : tools[id] = ScenarioApp.C.PrototypeManager.SpawnFromPrototype(id);
+        void Treat(string bone, string tool)
+        {
+            damage.TryGetColliderPose(foe, bone, out var pose, out _);
+            var at = cut.Bone == bone && cut.HasLocal ? cut : null;
+            var point = at != null ? Vector3D.Transform(new Vector3D<double>(at.Local.X, at.Local.Y, at.Local.Z), BoneOf(bone).Get<TransformComponent>().WorldMatrix).ToFloat() : pose.Center.ToFloat();
+            var held = Tool(tool);
+            if (surgery.Find(p, held, foe, bone, point, Vector3.UnitX) is not { } aim) { made.Add($"nothing with {tool} on {bone}"); return; }
+            surgery.Finish(p, held, aim, 0);
+            made.Add(aim.Step.ID);
+        }
+        Entity BoneOf(string bone) => SkeletonHierarchy.BoneMap(foe)[bone];
+        cut.Dirt = 0.5f;
+        foreach (string tool in new[] { "NeedleAndThread", "SwabPack", "NeedleAndThread" }) Treat("forearm.R", tool);
+        foreach (string tool in new[] { "Crowbar", "MetalRod" }) Treat("shin.L", tool);
+        yield return null;
+        yield return null;
+        var broken = list.All.FirstOrDefault(w => w.Type.ID == "Broken");
+        Report.Check("surgery.close", cut.Shut && broken is { Shut: true } && !foe.Get<CirculationComponent>().Bleeds!.Exists(b => b.Bone == "forearm.R" && b.Kind != WoundKind.Crushing),
+            $"{string.Join(" ", made)}: {All()}");
+
+        made.Clear();
+        var liver = Sys<BodySystem>().Organs(foe).First(o => o.Get<OrganComponent>().Kind == OrganKind.Liver);
+        liver.Get<OrganComponent>().Health = 20f;
+        foreach (string tool in new[] { "Scalpel", "", "BoneSaw", "NeedleAndThread", "", "NeedleAndThread", "SwabPack", "NeedleAndThread" }) Treat(liver.Get<OrganComponent>().Bone, tool);
+        Report.Check("surgery.organ", liver.Get<OrganComponent>().Health > 30f && list.All.Where(w => w.Bone == liver.Get<OrganComponent>().Bone && w.Type.Open).All(w => w is { Shut: true, Layer: WoundLayer.None }),
+            $"liver {liver.Get<OrganComponent>().Health:0}, {string.Join(" ", made)}: {All()}");
+        foreach (var tool in tools.Values) if (tool.IsAlive()) Sys<SurgerySystem>().DespawnEntity(tool);
     }
 }

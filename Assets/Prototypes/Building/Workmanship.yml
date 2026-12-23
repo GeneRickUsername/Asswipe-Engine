@@ -17,3 +17,17 @@
   mostPoints: 3
   teachesBelow: 110
   difficultyPerExperience: 10
+
+# The same roll for surgery (Body/Surgery.yml): scrapAt or less does harm, inferiorAt or less works badly.
+- type: workmanship
+  id: Medicine
+  skill: Medicine
+  scrapAt: -30
+  shoddyAt: -20
+  inferiorAt: -10
+  superiorFrom: 10
+  masterworkFrom: 20
+  perPoint: 5
+  mostPoints: 3
+  teachesBelow: 110
+  difficultyPerExperience: 10

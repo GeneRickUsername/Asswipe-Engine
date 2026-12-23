@@ -18,6 +18,9 @@ public static class WoundWords
         else if (w.Damage >= Bad) words.Append("Bad ");
         else if (w.Damage < Small) words.Append("Small ");
         words.Append(words.Length > 0 ? w.Type.Name : Capital(w.Type.Name)).Append(", ").Append(Place(w.Bone));
+        if (w.Layer != WoundLayer.None) words.Append(w.Layer switch { WoundLayer.Skin => ", cut open", WoundLayer.Muscle => ", held open", _ => ", open to the organs" });
+        if (w.Set && !w.Shut) words.Append(", set");
+        if (w.Shut && !w.Type.Open) words.Append(", healing");
         if (w.Type.Open) words.Append(w.State switch { WoundState.Open => ", bleeding", WoundState.Clotted => ", clotted", _ => ", closed" });
         foreach (string thing in w.Stuck) words.Append(", ").Append(thing).Append(" in it");
         if (w.Foul >= rules.InfectSeconds) words.Append(", infected");

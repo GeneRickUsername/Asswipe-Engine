@@ -1,0 +1,38 @@
+# Treating wounds by hand (Asswipe.Shared/Prototypes/Body/SurgeryStepPrototype.cs). As in Building/Steps.yml, what is held
+# and how the wound is decide the step.
+#   does        CutOpen, Deeper, Shallower (a layer in or out), Clean, Pull, Set, Close, Mend
+#   wounds, bones   kinds of wound and bones it is for
+#   layer       how far it has been opened: None, Skin, Muscle, Bone
+#   stuck, dirty, set   whether something is in it, it is dirty, or its bone is in place; left out, it doesn't matter
+#   uses/needs  what it uses up, or what it asks of the tool
+#   difficulty  added to the medic's side of the roll: more is easier
+#   pain        what someone awake feels, as a blow of this much damage
+#   hurts, harm, harmDamage, bleeds   damage it does, and what is left behind when it goes wrong
+- type: surgeryRules
+  id: Default
+  workmanship: Medicine
+  cleaner: Swab
+
+# Every wound
+- { type: surgeryStep, id: CleanWound, name: clean the wound, does: Clean, branch: WoundCare, wounds: [Cut, Hole, Burn], uses: { Swab: 1 }, seconds: 2, difficulty: 90, pain: 8, harmDamage: 2 }
+- { type: surgeryStep, id: Bandage, name: bandage it, does: Close, branch: WoundCare, wounds: [Cut, Hole, Burn], layer: None, stuck: false, dirty: false, uses: { Bandage: 1 }, seconds: 3, difficulty: 70, pain: 5, harmDamage: 2 }
+- { type: surgeryStep, id: SewShut, name: sew it shut, does: Close, branch: WoundCare, wounds: [Cut, Hole], layer: None, stuck: false, dirty: false, needs: { Sewing: 2, Precision: 2 }, seconds: 5, difficulty: 60, pain: 12, harmDamage: 4 }
+- { type: surgeryStep, id: SewSkin, name: sew the skin, does: Close, branch: WoundCare, wounds: [Cut, Hole], layer: Skin, stuck: false, dirty: false, needs: { Sewing: 2, Precision: 2 }, seconds: 5, difficulty: 60, pain: 12, harmDamage: 4 }
+- { type: surgeryStep, id: BurnShut, name: burn it shut, does: Close, branch: WoundCare, wounds: [Cut, Hole], layer: None, stuck: false, dirty: false, needs: { Heating: 2 }, seconds: 2, difficulty: 60, pain: 30, hurts: 3, harm: Burn, harmDamage: 8 }
+
+# Taking something out
+- { type: surgeryStep, id: Widen, name: widen the hole, does: Deeper, branch: WoundCare, wounds: [Cut, Hole], layer: None, stuck: true, needs: { Cutting: 2 }, seconds: 3, difficulty: 60, pain: 20, hurts: 3, bleeds: 0.5 }
+- { type: surgeryStep, id: PullOut, name: pull out what is stuck, does: Pull, branch: WoundCare, wounds: [Cut, Hole], layer: Skin, stuck: true, needs: { Gripping: 2, Precision: 3 }, seconds: 3, difficulty: 40, pain: 20, bleeds: 0.5 }
+
+# Bones
+- { type: surgeryStep, id: PutBack, name: push the joint back, does: Close, branch: Bones, wounds: [Dislocated], needs: { Prying: 3 }, seconds: 1, difficulty: 40, pain: 30, harm: Broken, harmDamage: 8 }
+- { type: surgeryStep, id: SetBone, name: set the bone, does: Set, branch: Bones, wounds: [Broken], set: false, needs: { Prying: 2 }, seconds: 3, difficulty: 40, pain: 30, harm: Bruise, harmDamage: 8 }
+- { type: surgeryStep, id: Splint, name: tie on a splint, does: Close, branch: Bones, wounds: [Broken], set: true, uses: { MetalRod: 1 }, seconds: 5, difficulty: 70, pain: 10, harm: Bruise, harmDamage: 3 }
+
+# Into the body and back out
+- { type: surgeryStep, id: Incision, name: cut the skin open, does: CutOpen, branch: Organs, bones: [chest, spine], needs: { Cutting: 2, Precision: 3 }, seconds: 4, difficulty: 60, pain: 25, hurts: 6, bleeds: 0.4 }
+- { type: surgeryStep, id: Spread, name: hold the muscle apart, does: Deeper, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Skin, stuck: false, needs: { Gripping: 2 }, seconds: 3, difficulty: 70, pain: 25 }
+- { type: surgeryStep, id: SawRibs, name: saw through the ribs, does: Deeper, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Muscle, needs: { Sawing: 2 }, seconds: 6, difficulty: 50, pain: 40, hurts: 6 }
+- { type: surgeryStep, id: MendOrgan, name: sew the organ, does: Mend, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Bone, needs: { Sewing: 3, Precision: 4 }, seconds: 6, difficulty: 40, pain: 30, mends: 15 }
+- { type: surgeryStep, id: CloseRibs, name: put the ribs back, does: Shallower, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Bone, needs: { Prying: 1 }, seconds: 4, difficulty: 60, pain: 30 }
+- { type: surgeryStep, id: SewMuscle, name: sew the muscle, does: Shallower, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Muscle, needs: { Sewing: 2, Precision: 2 }, seconds: 5, difficulty: 60, pain: 20 }

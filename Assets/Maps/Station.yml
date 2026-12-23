@@ -85,3 +85,28 @@ entities:
   - uid: 15
     components:
     - { type: Transform, position: [0.2, 0.1, 1.9] }
+- proto: Scalpel
+  entities:
+  - uid: 16
+    components:
+    - { type: Transform, position: [1.4, 0.1, 1.2] }
+- proto: NeedleAndThread
+  entities:
+  - uid: 17
+    components:
+    - { type: Transform, position: [2.0, 0.1, 1.2] }
+- proto: BandageRoll
+  entities:
+  - uid: 18
+    components:
+    - { type: Transform, position: [0.8, 0.1, 1.9] }
+- proto: SwabPack
+  entities:
+  - uid: 19
+    components:
+    - { type: Transform, position: [1.4, 0.1, 1.9] }
+- proto: BoneSaw
+  entities:
+  - uid: 20
+    components:
+    - { type: Transform, position: [2.0, 0.1, 1.9] }

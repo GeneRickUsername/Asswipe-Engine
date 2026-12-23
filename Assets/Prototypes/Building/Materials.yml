@@ -78,3 +78,19 @@
   kg: 1
   stack: 2
   scrapsTo: MetalScrap
+
+- type: buildMaterial
+  id: Bandage
+  name: bandages
+  item: BandageRoll
+  of: Cloth
+  kg: 0.05
+  stack: 10
+
+- type: buildMaterial
+  id: Swab
+  name: alcohol swabs
+  item: SwabPack
+  of: Cloth
+  kg: 0.01
+  stack: 20
