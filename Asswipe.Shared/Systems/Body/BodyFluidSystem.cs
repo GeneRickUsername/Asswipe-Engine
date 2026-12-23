@@ -134,10 +134,7 @@ public sealed class BodyFluidSystem : EntitySystem
                 if (SkeletonHierarchy.IsAlive(o) && o.Has<OrganComponent>())
                     OrganWork.Wear(o, rate * o.Get<OrganComponent>().PressureSensitivity, "overpressure");
         if (e.Has<LimbConditionComponent>())
-        {
-            ref var l = ref e.Get<LimbConditionComponent>();
-            l.ArmL += rate; l.ArmR += rate; l.LegL += rate; l.LegR += rate;
-        }
+            foreach (var limb in Enum.GetValues<Limb>()) WoundWork.Hurt(e, "Pressure", limb, rate);
     }
 
     /// <summary>The lungs load it and the tissues use it: the oxygenated share of the blood follows its oxygen.</summary>
@@ -212,15 +209,7 @@ public sealed class BodyFluidSystem : EntitySystem
 
         // Count what is hurt, then share the budget evenly.
         int hurt = 0;
-        bool limbs = e.Has<LimbConditionComponent>();
-        if (limbs)
-        {
-            var l = e.Get<LimbConditionComponent>();
-            if (l.ArmL > 0f) hurt++;
-            if (l.ArmR > 0f) hurt++;
-            if (l.LegL > 0f) hurt++;
-            if (l.LegR > 0f) hurt++;
-        }
+        foreach (var limb in Enum.GetValues<Limb>()) if (WoundWork.CanHeal(e, limb)) hurt++;
         var organs = Organs(e);
         foreach (var o in organs)
         {
@@ -231,11 +220,7 @@ public sealed class BodyFluidSystem : EntitySystem
         if (hurt == 0) return;
 
         float each = budget / hurt, healed = 0f;
-        if (limbs)
-        {
-            ref var l = ref e.Get<LimbConditionComponent>();
-            healed += HealLimb(ref l.ArmL, each) + HealLimb(ref l.ArmR, each) + HealLimb(ref l.LegL, each) + HealLimb(ref l.LegR, each);
-        }
+        foreach (var limb in Enum.GetValues<Limb>()) healed += WoundWork.Heal(e, limb, each);
         foreach (var o in organs)
         {
             if (!SkeletonHierarchy.IsAlive(o) || !o.Has<OrganComponent>()) continue;
@@ -290,13 +275,5 @@ public sealed class BodyFluidSystem : EntitySystem
         if (a.Container is not { } c || a.Fluid == null) return;
         float gone = -c.Add(a.Fluid, -c.Get(a.Fluid) * Math.Clamp(args.Effect.Rate * a.Scale, 0f, 1f));
         if (gone > 0f && !string.IsNullOrEmpty(args.Effect.Into)) c.Add(args.Effect.Into, gone);
-    }
-
-    private static float HealLimb(ref float damage, float amount)
-    {
-        if (damage <= 0f) return 0f;
-        float h = MathF.Min(damage, amount);
-        damage -= h;
-        return h;
     }
 }

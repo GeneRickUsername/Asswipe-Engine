@@ -3,6 +3,7 @@ using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
+using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -10,6 +11,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Data.Body;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Systems.Physics;
@@ -152,5 +154,32 @@ public static class WoundScenarios
         var after = foe.Get<NerveComponent>();
         Report.Check("press.lets-go", weightAfter < 0.05f && !after.ClutchFromPress, $"clutch weight {weightAfter:0.00} 2 s after letting go");
         foe.Get<CombatActionComponent>().Intent = default;
+
+        // ------------------------------------------------------------------ wounds stay after the bleeding
+        BalanceScenarios.Heal(foe);
+        yield return null;
+        Sys<ArmorPieceSystem>().StripAll(foe);
+        var list = foe.Get<WoundsComponent>().List;
+        var damage = Sys<DamageSystem>();
+        damage.Strike(foe, "forearm.R", DamageInput.Melee(DamageType.Blade, 1.2f, 12f, 18f, 0.9f) with { IgnoreGuard = true }, -Vector3.UnitX, out var slash);
+        damage.Strike(foe, "shin.L", DamageInput.Melee(DamageType.Blunt, 3f, 14f, 60f) with { IgnoreGuard = true }, -Vector3.UnitX, out var smash);
+        yield return null;
+        string All() => string.Join("; ", list.All.Select(w => $"{WoundWords.Of(w, list.Rules)} {w.Damage:0.0}"));
+        var cut = list.All.FirstOrDefault(w => w.Type.ID == "Cut");
+        bool sums = Enum.GetValues<Limb>().All(l => MathF.Abs(foe.Get<LimbConditionComponent>().Damage(l) - list.Damage(l)) < 0.01f);
+        Report.Check("wounds.of-blows", cut is { State: WoundState.Open } && list.All.Any(w => w.Type.ID == "Broken") && sums && foe.Get<LimbConditionComponent>().ArmR > 5f,
+            $"cut {slash.Result.BodyDamage:0.0}, blow {smash.Result.BodyDamage:0.0}: {All()}, sums {sums}");
+        if (cut == null) yield break;
+
+        foe.Get<CirculationComponent>().Bleeds!.Clear();
+        yield return null;
+        yield return null;
+        bool clotted = cut.State == WoundState.Clotted && list.All.Contains(cut);
+        float before = cut.Damage;
+        for (float t = 0; t < 4f; t += ScenarioApp.LastDelta) yield return null;
+        Report.Check("wounds.clotted", clotted && cut.Damage < before - 0.05f, $"{before:0.00} -> {cut.Damage:0.00}: {All()}");
+        damage.Strike(foe, "forearm.R", DamageInput.Melee(DamageType.Blunt, 2f, 10f, 20f) with { IgnoreGuard = true }, -Vector3.UnitX, out _);
+        yield return null;
+        Report.Check("wounds.reopen", cut.State == WoundState.Open && foe.Get<CirculationComponent>().Bleeds!.Exists(b => b.Id == cut.BleedId), All());
     }
 }

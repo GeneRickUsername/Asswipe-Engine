@@ -1,0 +1,59 @@
+# Kinds of wounds. A blow leaves the hardest kind it is enough for (from, atLeast, chance, bones), and an ordinary one for
+# what is left of its damage. Those without `from` come from other things: fire, acid, thin air.
+- type: wound
+  id: Cut
+  name: cut
+  from: Hacking
+  open: true
+  depthPerDamage: 0.0015
+  dirt: 0.05
+
+- type: wound
+  id: Hole
+  name: hole
+  from: Piercing
+  open: true
+  healsAbove: 0.03
+  depthPerDamage: 0.004
+  dirt: 0.1
+
+- type: wound
+  id: Bruise
+  name: bruise
+  from: Crushing
+
+- type: wound
+  id: Dislocated
+  name: dislocated joint
+  from: Crushing
+  atLeast: 14
+  chance: 0.15
+  share: 0.5
+  bones: [upper_arm, forearm, hand, shin]
+  heals: false
+
+- type: wound
+  id: Broken
+  name: broken bone
+  from: Crushing
+  atLeast: 25
+  share: 0.6
+  bones: [upper_arm, forearm, hand, thigh, shin, foot]
+  heals: false
+
+- type: wound
+  id: Burn
+  name: burn
+  open: true
+  depthPerDamage: 0.0005
+
+- type: wound
+  id: Pressure
+  name: pressure injury
+
+- type: woundHealing
+  id: Default
+  toxin: Sepsis
+  missiles:
+    Ballistic: { name: bullet, through: 150 }
+    Arrow: { name: arrow }

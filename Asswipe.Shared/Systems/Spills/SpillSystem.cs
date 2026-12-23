@@ -8,6 +8,7 @@ using Asswipe.Shared.Events.Reactions;
 using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.Engine;
@@ -155,6 +156,20 @@ public sealed class SpillSystem : EntitySystem
         Core.World.Query(in Spilled, (Entity e, ref SpillMapComponent c) =>
         {
             if (found == null && e.Has<TransformComponent>()) found = c.Map.Over(BlockGridSystem.ToGrid(e.Get<TransformComponent>(), point));
+        });
+        return found;
+    }
+
+    /// <summary>Whether anything but water lies on the floor at a world point.</summary>
+    public bool Messy(Vector3 point)
+    {
+        static bool Dirty(SpillPatch? patch) => patch != null && patch.Holds.Litres.Any(l => l.Key != FluidContainersComponent.Water && l.Value > SpillMap.Least);
+
+        point += Vector3.UnitY * Off;
+        bool found = Dirty(Open?.Lying(BlockCell.At(point)));
+        Core.World.Query(in Spilled, (Entity e, ref SpillMapComponent c) =>
+        {
+            if (!found && e.Has<TransformComponent>()) found = Dirty(c.Map.Lying(BlockCell.At(BlockGridSystem.ToGrid(e.Get<TransformComponent>(), point))));
         });
         return found;
     }

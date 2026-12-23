@@ -5,8 +5,8 @@ using Asswipe.Shared.Prototypes.Physics;
 namespace Asswipe.Shared.Components.Body;
 
 /// <summary>
-/// How hurt each arm and leg is (<c>- type: LimbCondition</c>). LimbConditionSystem adds up the body damage that lands on a
-/// limb (upper arm, forearm, hand; thigh, shin, foot) and lets it heal slowly. A limb's <see cref="Function"/> (1 whole ..
+/// How hurt each arm and leg is (<c>- type: LimbCondition</c>). It is the sum of the wounds on the limb
+/// (upper arm, forearm, hand; thigh, shin, foot; <see cref="WoundsComponent"/>), and heals as they do. A limb's <see cref="Function"/> (1 whole ..
 /// 0 useless) is what the rest of the body reads: a hurt leg limps, buckles and catches the body's balance less well; a hurt
 /// arm strikes and guards weaker and its muscles in an active ragdoll are weaker; pain takes muscle from all of them
 /// (<see cref="MotorGain"/>) until the character sags and goes down under its own weight.
@@ -16,11 +16,12 @@ public struct LimbConditionComponent : IComponent
     /// <summary>Damage that leaves a limb useless (function 0). Function falls off as the square root of the share, so
     /// the first hits on a limb tell.</summary>
     public float MaxDamage = 60f;
-    /// <summary>Damage healed per second on each limb.</summary>
+    /// <summary>Damage healed per second on each limb, with its wounds closed.</summary>
     public float HealRate = 0.15f;
     /// <summary>The least a limb works however hurt it is (a broken leg still props a little).</summary>
     public float MinFunction = 0.1f;
 
+    /// <summary>What each limb's wounds add up to. WoundWork changes the wounds and then these.</summary>
     [YamlIgnore] public float ArmL, ArmR, LegL, LegR;
     /// <summary>Muscle gain from pain and shock (1 none .. 0 nothing left), set by LimbConditionSystem.</summary>
     [YamlIgnore] public float MotorGain = 1f;
@@ -119,6 +120,13 @@ public struct LimbConditionComponent : IComponent
             return left ? Limb.LegL : Limb.LegR;
         return null;
     }
+
+    /// <summary>A bone's name without the .L or .R of its side.</summary>
+    public static string WithoutSide(string bone) =>
+        bone.EndsWith(".L", StringComparison.Ordinal) || bone.EndsWith(".R", StringComparison.Ordinal) ? bone[..^2] : bone;
+
+    /// <summary>The bone in the middle of a limb, for harm that hits all of it.</summary>
+    public static string BoneOf(Limb limb) => limb switch { Limb.ArmL => "forearm.L", Limb.ArmR => "forearm.R", Limb.LegL => "shin.L", _ => "shin.R" };
 
     /// <summary>A limb's function times the pain's motor gain for any entity (1 when it has no limb condition).</summary>
     public static float StrengthOf(Entity e, Limb limb)

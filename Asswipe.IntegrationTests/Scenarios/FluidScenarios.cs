@@ -342,7 +342,7 @@ public static class FluidScenarios
         // A hurt arm: the nutrients heal it through the body.
         bool hadLimbs = foe.Has<LimbConditionComponent>();
         if (!hadLimbs) foe.Add(new LimbConditionComponent());
-        foe.Get<LimbConditionComponent>().ArmL = 10f;
+        WoundWork.Hurt(foe, "Bruise", Limb.ArmL, 10f);
         food0 = stream.Get(FluidContainersComponent.Nutrients);
         fluids.Tick(foe, 1f);
         float arm = foe.Get<LimbConditionComponent>().ArmL;
@@ -350,17 +350,17 @@ public static class FluidScenarios
         food1 = stream.Get(FluidContainersComponent.Nutrients);
         Report.Info($"heal: arm 10 -> {arm:0.000}, {healed:0.000} points healed, nutrients {food0 * 1000f:0.000} -> {food1 * 1000f:0.000} ml");
         Report.Check("effects.heal", arm < 10f && healed > 0f && food1 < food0, $"arm {arm:0.000}, healed {healed:0.000}");
-        foe.Get<LimbConditionComponent>().ArmL = 0f;
+        WoundWork.Clear(foe);
 
         // Directed: HealBody is handled for Entity<BodyComponent>, so a bare entity with a hurt arm is left alone.
         var bare = ScenarioApp.C.World.Create(new LimbConditionComponent { ArmL = 5f });
         bool applied = Sys<EntityEffectSystem>().TryApply(new HealBody { Rate = 10f, PerPoint = 0f }, new EntityEffectArgs(bare, 1f, Quantity: 1f));
         float bareArm = bare.Get<LimbConditionComponent>().ArmL;
         // ...and the same effect on the foe goes through.
-        foe.Get<LimbConditionComponent>().ArmL = 5f;
+        WoundWork.Hurt(foe, "Bruise", Limb.ArmL, 5f);
         Sys<EntityEffectSystem>().TryApply(new HealBody { Rate = 10f, PerPoint = 0f, NeedsOxygen = false }, new EntityEffectArgs(foe, 1f, Quantity: 1f));
         float foeArm = foe.Get<LimbConditionComponent>().ArmL;
-        foe.Get<LimbConditionComponent>().ArmL = 0f;
+        WoundWork.Clear(foe);
         if (!hadLimbs) foe.Remove<LimbConditionComponent>();
         ScenarioApp.C.World.Destroy(bare);
         Report.Check("effects.directed", applied && bareArm == 5f && foeArm < 5f, $"bare entity arm {bareArm}, foe arm {foeArm}");

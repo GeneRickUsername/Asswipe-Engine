@@ -29,8 +29,7 @@ public sealed class BodyPressureSystem : EntitySystem
         float dealt = 0f;
         if (body.Has<LimbConditionComponent>())
         {
-            ref var state = ref body.Get<LimbConditionComponent>();
-            foreach (var (limb, bones) in limits.Limbs) dealt += HurtLimb(ref state, limb, bones, limits, worn, outside, seconds);
+            foreach (var (limb, bones) in limits.Limbs) dealt += HurtLimb(body, limb, bones, limits, worn, outside, seconds);
         }
         dealt += HurtOrgans(body, limits, worn, outside, seconds);
         limits.Hurting = dealt / MathF.Max(1e-3f, seconds);
@@ -55,24 +54,26 @@ public sealed class BodyPressureSystem : EntitySystem
         return Harm(limits, pressure, least, most);
     }
 
-    private static float HurtLimb(ref LimbConditionComponent state, Limb limb, List<string> bones, in PressureLimitsComponent limits,
+    private static float HurtLimb(Entity body, Limb limb, List<string> bones, in PressureLimitsComponent limits,
         List<PressureProtectionComponent> worn, float pressure, float seconds)
     {
         float worst = 0f;
         int bare = 0;
+        string? first = null;
         foreach (string bone in bones)
         {
             float harm = HarmAt(bone, limits, worn, pressure);
             if (harm <= 0f) continue;
             bare++;
+            first ??= bone;
             worst = MathF.Max(worst, harm);
         }
         // A lost glove costs the hand, not the arm.
+        var state = body.Get<LimbConditionComponent>();
         float before = state.Damage(limb), costs = state.MaxDamage * bare / MathF.Max(1, bones.Count);
         if (worst <= 0f || before >= costs) return 0f;
-        // It doesn't heal while this goes on, so what it heals by itself is put back.
         float dealt = worst * seconds;
-        state.Hurt(limb, MathF.Min(costs - before, dealt + MathF.Max(0f, state.HealRate) * seconds));
+        WoundWork.Hurt(body, "Pressure", limb, MathF.Min(costs - before, dealt), first);
         return dealt;
     }
 

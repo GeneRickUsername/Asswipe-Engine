@@ -12,10 +12,7 @@ public sealed class BurnSystem : EntitySystem
     private void OnBurnLimbs(Entity<LimbConditionComponent> ent, ref EntityEffectEvent<Burn> args)
     {
         float damage = args.Effect.Damage * args.Args.Scale;
-        ent.Comp.ArmL += damage;
-        ent.Comp.ArmR += damage;
-        ent.Comp.LegL += damage;
-        ent.Comp.LegR += damage;
+        foreach (var limb in Enum.GetValues<Limb>()) WoundWork.Hurt(ent.Owner, "Burn", limb, damage);
     }
 
     [Event]
