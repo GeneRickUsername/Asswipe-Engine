@@ -5,10 +5,12 @@ namespace Asswipe.Engine;
 public static class IoCManager
 {
     private static readonly Dictionary<Type, object> _registeredTypes = new();
+    /// <summary>Held around every use of the table: tests start engines on several threads.</summary>
+    private static readonly Lock _gate = new();
 
     public static void RegisterInstance(object instance, Type type)
     {
-        _registeredTypes[type] = instance;
+        lock (_gate) _registeredTypes[type] = instance;
     }
 
     /// <summary>
@@ -16,7 +18,7 @@ public static class IoCManager
     /// </summary>
     public static void Register<T>(T instance) where T : class
     {
-        _registeredTypes[typeof(T)] = instance;
+        lock (_gate) _registeredTypes[typeof(T)] = instance;
     }
 
     /// <summary>
@@ -24,8 +26,8 @@ public static class IoCManager
     /// </summary>
     public static T Resolve<T>() where T : class
     {
-        if (_registeredTypes.TryGetValue(typeof(T), out var instance))
-            return (T)instance;
+        if (TryResolve<T>() is { } instance)
+            return instance;
 
         throw new KeyNotFoundException($"[IoCManager] No dependency registered for type '{typeof(T).Name}'.");
     }
@@ -35,10 +37,7 @@ public static class IoCManager
     /// </summary>
     public static T? TryResolve<T>() where T : class
     {
-        if (_registeredTypes.TryGetValue(typeof(T), out var instance))
-            return (T)instance;
-
-        return null;
+        lock (_gate) return _registeredTypes.TryGetValue(typeof(T), out var instance) ? (T)instance : null;
     }
 
     /// <summary>
@@ -46,7 +45,7 @@ public static class IoCManager
     /// </summary>
     public static void InjectAllRegistered()
     {
-        foreach (var instance in _registeredTypes.Values.Distinct().ToList())
+        foreach (var instance in Snapshot().Select(r => r.Value).Distinct())
         {
             InjectDependencies(instance);
         }
@@ -97,8 +96,15 @@ public static class IoCManager
         }
     }
 
+    private static KeyValuePair<Type, object>[] Snapshot()
+    {
+        lock (_gate) return _registeredTypes.ToArray();
+    }
+
     private static bool TryResolve(Type dependencyType, out object? dependency)
     {
+        using var held = _gate.EnterScope();
+
         // Direct match
         if (_registeredTypes.TryGetValue(dependencyType, out dependency))
             return true;
@@ -126,30 +132,33 @@ public static class IoCManager
         var skip = new HashSet<object>(keep, ReferenceEqualityComparer.Instance);
         var disposed = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
-        foreach (var (type, instance) in _registeredTypes.ToArray())
+        foreach (var (type, instance) in Snapshot())
         {
             if (skip.Contains(instance)) continue;
 
             if (instance is IDisposable disposable && disposed.Add(instance))
                 disposable.Dispose();
 
-            _registeredTypes.Remove(type);
+            lock (_gate) _registeredTypes.Remove(type);
         }
     }
 
     /// <summary>Forgets every registration without disposing anything.</summary>
-    public static void Clear() => _registeredTypes.Clear();
+    public static void Clear()
+    {
+        lock (_gate) _registeredTypes.Clear();
+    }
 
     public static void DisposeAll()
     {
-        foreach (var instance in _registeredTypes.Values)
+        foreach (var (_, instance) in Snapshot())
         {
             if (instance is IDisposable disposable)
             {
                 disposable.Dispose();
             }
         }
-        _registeredTypes.Clear();
+        Clear();
     }
 
 }

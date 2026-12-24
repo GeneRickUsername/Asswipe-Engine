@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
@@ -59,7 +60,7 @@ public sealed partial class TurnStepAnimationSystem : EntitySystem
     {
         if (ev.Stage != PoseEvaluationStage.IkOverrides) return;
         Entity rig = ev.RootEntity;
-        if (!rig.Has<CombatMovementComponent>() || !rig.Has<FabrikChainSourceComponent>()) return;
+        if (rig.Has<CreatureRigComponent>() || !rig.Has<CombatMovementComponent>() || !rig.Has<FabrikChainSourceComponent>()) return;
         var chains = rig.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;
         var move = rig.Get<CombatMovementComponent>();

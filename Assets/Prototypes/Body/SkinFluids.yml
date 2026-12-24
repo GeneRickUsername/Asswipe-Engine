@@ -1,0 +1,10 @@
+# How fluids get onto the skin and from one body to another (SkinFluidSystem).
+- type: skinFluidRules
+  id: SkinFluids
+  touchGap: 0.03
+  touchReach: 0.07
+  bodyReach: 2.5
+  leaveDistance: 0.25
+  mergeDistance: 0.04
+  landingsPerFrame: 4
+  rainDropLitres: 0.0002

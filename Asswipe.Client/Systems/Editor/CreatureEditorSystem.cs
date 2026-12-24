@@ -9,6 +9,7 @@ using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -61,7 +62,7 @@ public sealed class CreatureEditorSystem : EntitySystem
     private readonly List<string> _boneNames = new();
     private readonly CreatureOrgans _organs = new();
     private readonly CreatureSkin _skin = new();
-    private readonly List<OrganProperty> _properties = new();
+    private readonly List<CreatureProperty> _properties = new();
     private CreatureEditorRulesPrototype _rules = new();
     private BodyComponent _bodyPlan = new();
     private RagdollProfilePrototype? _colliders;
@@ -150,7 +151,7 @@ public sealed class CreatureEditorSystem : EntitySystem
         _view.PlaceStage(StagePlace);
         _view.EnsureCamera();
 
-        string first = _creatures.Contains(_view.PreviewPrototype) ? _view.PreviewPrototype : _creatures.Contains(DefaultPrototype) ? DefaultPrototype : _creatures.FirstOrDefault() ?? string.Empty;
+        string first = _creatures.Contains(OpensWith) ? OpensWith : _creatures.Contains(DefaultPrototype) ? DefaultPrototype : _creatures.FirstOrDefault() ?? string.Empty;
         if (first.Length > 0) LoadCreature(first);
         else SetStatus("There is no creature with a body.");
     }
@@ -175,6 +176,9 @@ public sealed class CreatureEditorSystem : EntitySystem
             Proto.TryGetEntityPrototype(id)!.Components.Keys.Any(k => string.Equals(k, OrganAuthoring.ComponentName, StringComparison.OrdinalIgnoreCase))));
     }
 
+    /// <summary>The creature to start with the next time the screen opens.</summary>
+    public string OpensWith { get; set; } = DefaultPrototype;
+
     /// <summary>Puts a creature on the stage with the organs its prototype has. What wasn't saved is gone.</summary>
     public void LoadCreature(string id)
     {
@@ -184,6 +188,16 @@ public sealed class CreatureEditorSystem : EntitySystem
         (_ready, _changed, _selected, _uiStale) = (false, false, -1, true);
         if (!_view.LoadPreview(id, out string error)) { SetStatus(error); return; }
 
+        TakeOrgans();
+        _colliders = _view.PrototypeRagdollProfile(id) is { } profile ? Proto.TryIndex<RagdollProfilePrototype>(profile) : null;
+        _skin.Take(Entity.Null, _meshes);
+        OpensWith = id;
+        SetText("CreatureInput", id);
+        SetStatus($"Loading {id}.");
+    }
+
+    private void TakeOrgans()
+    {
         _bodyPlan = _view.Preview.Has<BodyComponent>() ? _view.Preview.Get<BodyComponent>() : new BodyComponent();
         foreach (var organ in _bodyPlan.Organs ?? new List<OrganDefinition>())
         {
@@ -191,16 +205,15 @@ public sealed class CreatureEditorSystem : EntitySystem
             if (mine.Id.Length == 0) mine.Id = mine.Kind.ToString();
             _organs.All.Add(mine);
         }
-        _colliders = _view.PrototypeRagdollProfile(id) is { } profile ? Proto.TryIndex<RagdollProfilePrototype>(profile) : null;
-        _skin.Take(Entity.Null, _meshes);
-        SetText("CreatureInput", id);
-        SetStatus($"Loading {id}.");
     }
 
     private void StandUp()
     {
         if (_evaluation.GetRestPose(_view.Preview) == null || !_organs.Stand(_view.Preview)) return;
         _ready = _clipsStale = true;
+        // A creature that is made of parts gets its hit shapes from them, and its organs unless it has its own.
+        if (_view.Preview.Has<RagdollComponent>()) _colliders ??= Proto.TryIndex<RagdollProfilePrototype>(_view.Preview.Get<RagdollComponent>().Profile.Id ?? string.Empty);
+        if (_organs.All.Count == 0) TakeOrgans();
         _boneNames.AddRange(_organs.Bones.Keys.Order(StringComparer.OrdinalIgnoreCase));
         Select(_organs.All.Count > 0 ? 0 : -1);
         SetStatus($"{_view.PreviewPrototype} has {_organs.All.Count} organs.");

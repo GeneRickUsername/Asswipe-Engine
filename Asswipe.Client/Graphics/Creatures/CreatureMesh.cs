@@ -20,10 +20,13 @@ public sealed class CreatureMesh
     private readonly AssimpSkeletonData _skeleton;
     private readonly List<string> _names;
     private readonly List<Matrix4x4> _inverseBinds;
+    private readonly List<BoneSource> _sources;
+    /// <summary>The joint whose skin is in each UV area: -1 the body, null new skin between two parts.</summary>
+    private readonly List<int?> _areaOf = [-1];
     private int _areas = 1;
     private float _slots;
 
-    private CreatureMesh(MeshData body)
+    private CreatureMesh(string id, MeshData body)
     {
         if (body.Skeleton is not { } bones) throw new InvalidOperationException("The body has no skeleton.");
         _skin = _start = PartSkin.From(body.Vertices, body.Indices, 0);
@@ -31,6 +34,7 @@ public sealed class CreatureMesh
         _inverseBinds = _names.Select(n => bones.BoneInfo[n].InvBindPose).ToList();
         _skeleton = new AssimpSkeletonData { RootNode = Copy(bones.RootNode, m => m, n => n) };
         _slots = SlotsOf(_skin);
+        _sources = _names.Select(n => new BoneSource(-1, id, n, false)).ToList();
     }
 
     /// <summary>The creature that a mesh path names, or null for a file.</summary>
@@ -40,31 +44,46 @@ public sealed class CreatureMesh
     public static MeshData Build(string id, PrototypeManager protos, Func<string, MeshData> read)
     {
         var creature = protos.TryIndex<CreaturePrototype>(id) ?? throw new InvalidOperationException($"There is no creature '{id}'.");
-        var made = new CreatureMesh(PartOf(creature.Body));
-        foreach (var joint in creature.Parts)
+        return Build(creature, protos, read, out _);
+    }
+
+    public static MeshData Build(CreaturePrototype creature, PrototypeManager protos, Func<string, MeshData> read, out BoneSource[] sources) =>
+        Build(creature, (part, shape) => PartOf(part, shape, protos, read), out sources);
+
+    public static MeshData PartOf(string id, List<ClayBall> shape, PrototypeManager protos, Func<string, MeshData> read)
+    {
+        var proto = protos.TryIndex<CreaturePartPrototype>(id) ?? throw new InvalidOperationException($"There is no creature part '{id}'.");
+        return proto.Mesh.Length > 0 ? read(proto.Mesh) : ClayMesh.Build(proto, shape);
+    }
+
+    /// <param name="sources">For each bone, where it came from.</param>
+    /// <param name="problems">Gets what is wrong with a joint, which is then left out. Without it a bad joint throws.</param>
+    public static MeshData Build(CreaturePrototype creature, Func<string, List<ClayBall>, MeshData> partOf, out BoneSource[] sources, IDictionary<int, string>? problems = null)
+    {
+        var made = new CreatureMesh(creature.Body.Id ?? string.Empty, partOf(creature.Body.Id ?? string.Empty, creature.Shape));
+        for (int i = 0; i < creature.Parts.Count; i++)
         {
-            var part = PartOf(joint.Part);
+            int at = i;
+            var joint = creature.Parts[i];
             try
             {
+                var part = partOf(joint.Part.Id ?? string.Empty, joint.Shape);
                 var place = made.PlaceOf(joint);
-                made.Put(part, joint.Bone, place, joint.Blend);
-                if (joint.Mirror) made.Put(Mirrored(part), OtherSide(joint.Bone), Flip(place), joint.Blend);
+                made.Put(part, joint.Bone, place, joint.Blend, n => new BoneSource(at, joint.Part.Id!, n, false));
+                if (joint.Mirror) made.Put(Mirrored(part), OtherSide(joint.Bone), Flip(place), joint.Blend, n => new BoneSource(at, joint.Part.Id!, OtherSide(n), true));
             }
             catch (InvalidOperationException ex)
             {
-                throw new InvalidOperationException($"Part '{joint.Part.Id}' on '{joint.Bone}': {ex.Message}", ex);
+                if (problems == null) throw new InvalidOperationException($"Part '{joint.Part.Id}' on '{joint.Bone}': {ex.Message}", ex);
+                problems[i] = ex.Message;
             }
         }
-        return made.Finish();
-
-        MeshData PartOf(ProtoId<CreaturePartPrototype> part)
-        {
-            var proto = protos.TryIndex<CreaturePartPrototype>(part.Id ?? string.Empty) ?? throw new InvalidOperationException($"There is no creature part '{part.Id}'.");
-            return proto.Mesh.Length > 0 ? read(proto.Mesh) : ClayMesh.Build(proto);
-        }
+        sources = made._sources.ToArray();
+        return made.Finish(creature);
     }
 
-    private static string OtherSide(string bone) =>
+    /// <summary>The name of the same bone on the other side, or the same name for one in the middle.</summary>
+    public static string OtherSide(string bone) =>
         bone.EndsWith(".L", StringComparison.Ordinal) ? bone[..^1] + 'R' : bone.EndsWith(".R", StringComparison.Ordinal) ? bone[..^1] + 'L' : bone;
 
     private static readonly Matrix4x4 Across = Matrix4x4.CreateScale(-1f, 1f, 1f);
@@ -105,7 +124,7 @@ public sealed class CreatureMesh
         return Matrix4x4.Invert(_inverseBinds[slot], out var at) ? at : throw new InvalidOperationException($"The bone '{bone}' has no place.");
     }
 
-    private void Put(MeshData part, string bone, Matrix4x4 place, float blend)
+    private void Put(MeshData part, string bone, Matrix4x4 place, float blend, Func<string, BoneSource> source)
     {
         var bones = part.Skeleton ?? throw new InvalidOperationException("It has no skeleton.");
         var on = Find(_skeleton.RootNode, bone) ?? throw new InvalidOperationException($"There is no bone '{bone}'.");
@@ -126,6 +145,7 @@ public sealed class CreatureMesh
         _skin = PartJoin.Join(_skin, skin, blend, _areas + 1);
         _slots += slots;
         _areas += 2;
+        _areaOf.AddRange([source(string.Empty).Joint, null]);
 
         // The part's bones hang from the bone it is on. A name that is taken gets a number.
         var names = new Dictionary<string, string>();
@@ -137,6 +157,7 @@ public sealed class CreatureMesh
         foreach (string name in bones.BoneNames)
         {
             _names.Add(names[name]);
+            _sources.Add(source(name));
             _inverseBinds.Add(back * bones.BoneInfo[name].InvBindPose);
         }
     }
@@ -167,8 +188,11 @@ public sealed class CreatureMesh
         Name = name(node.Name), Transformation = move(node.Transformation), Children = node.Children.Select(c => Copy(c, move, name)).ToList(),
     };
 
-    private MeshData Finish()
+    private MeshData Finish(CreaturePrototype creature)
     {
+        CreaturePaint? body = creature.Paint ?? (creature.Parts.Any(p => p.Paint != null) ? new CreaturePaint() : null);
+        CreaturePaint PaintOf(int joint) => (joint < 0 ? null : creature.Parts[joint].Paint) ?? body!;
+        var patterns = _areaOf.Select(joint => body == null ? 0f : joint is { } j ? PaintCode.Of(PaintOf(j)) : PaintCode.Plain).ToArray();
         if (_skin != _start) UvAreas.Pack(_skin, _areas, Gap);
         var known = new Dictionary<PartCorner, uint>();
         var vertices = new List<Vertex>();
@@ -180,7 +204,9 @@ public sealed class CreatureMesh
             {
                 known[c] = indices[i] = (uint)vertices.Count;
                 var bones = _skin.Bones[c.Point];
-                vertices.Add(new Vertex { Position = _skin.Points[c.Point], Normal = c.Normal, Color = Vector4.One, UV0 = c.Uv, UV1 = c.Slot, UV2 = c.Detail, BoneIndices = bones.Bones, BoneWeights = bones.Weights });
+                vertices.Add(new Vertex { Position = _skin.Points[c.Point], Normal = c.Normal, 
+                    Color = body == null ? Vector4.One : PaintCode.At(bones, b => (_sources[b].Joint, PaintOf(_sources[b].Joint))),
+                    UV0 = c.Uv, UV1 = body == null ? c.Slot : c.Slot with { Y = patterns[c.Area] }, UV2 = c.Detail, BoneIndices = bones.Bones, BoneWeights = bones.Weights });
             }
         }
         _skeleton.BoneCount = (uint)_names.Count;

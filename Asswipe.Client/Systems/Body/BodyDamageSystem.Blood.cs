@@ -5,6 +5,7 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Particles;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Gravity;
 using Silk.NET.Maths;
 using Asswipe.Shared.Components.Mesh;
@@ -16,7 +17,8 @@ namespace Asswipe.Client.Systems.Body;
 /// Blood running down the skin. The running itself is on the GPU (<see cref="BloodFlowPass"/>): this side turns blood
 /// lost at a wound (<see cref="AddBlood"/>, fed by WoundBleedSystem from the circulation's real loss) into parcels on
 /// the body's surface, keeps each bleeding body declared to the pass, and turns the drips the pass reads back into drip
-/// particles. Parcels follow gravity along the skinned surface and cross UV seams; see BloodFlowPass.
+/// particles. Parcels follow gravity along the skinned surface and cross UV seams; see BloodFlowPass. Any other fluid runs in
+/// the same way (<see cref="AddFluid"/>, fed by <see cref="SkinFluidSystem"/>).
 /// </summary>
 public sealed partial class BodyDamageSystem
 {
@@ -52,6 +54,9 @@ public sealed partial class BodyDamageSystem
         public SkinPoint At;
         public float Pending; // fully-bloody texels not yet sent off
         public float Quiet;   // seconds since blood last came out here
+        public byte Fluid;
+        public bool Came;     // it landed or came over: all of it runs on
+        public bool Arrived;  // over from a body that touches here
     }
 
     private sealed class BloodBody
@@ -60,13 +65,17 @@ public sealed partial class BodyDamageSystem
         public readonly List<Source> Sources = new();
         /// <summary>Seconds since blood was last sent off: the body stays declared to the pass while its parcels live.</summary>
         public float Idle;
+        /// <summary>What <see cref="BodyDamageTextures.FluidOther"/> on it is.</summary>
+        public string Other = "Water";
     }
 
     private readonly Dictionary<Entity, BloodBody> _blood = new();
     private readonly List<Entity> _bloodScratch = new();
 
-    /// <summary>Least blood (litres) a drop that runs off the skin carries down to the ground (it pools there).</summary>
-    public float DripOffLitres = 0.002f;
+    /// <summary>What went over from one body to another that touches it, in litres so far (tests, debug).</summary>
+    public float CrossedLitres { get; private set; }
+    /// <summary>Bodies that a fluid runs on.</summary>
+    public IReadOnlyCollection<Entity> WetBodies => _blood.Keys;
     /// <summary>Fluid that did not fit on the skin and was thrown off as drops, in litres so far (tests, debug).</summary>
     public float SpilledLitres { get; private set; }
     /// <summary>Times fluid that did not fit was thrown off (tests, debug).</summary>
@@ -76,6 +85,7 @@ public sealed partial class BodyDamageSystem
     private readonly Dictionary<Entity, Vector3> _fluidPaintedAt = new();
     /// <summary>Parcels that ran off the skin and dripped (tests, debug).</summary>
     public int DrippedOff { get; private set; }
+    public float DrippedLitres { get; private set; }
     /// <summary>Parcels sent off so far (tests, debug).</summary>
     public long ParcelsSent => _bloodPass.ParcelsEmitted;
     /// <summary>Milliseconds the last blood step took on the CPU, and the slowest so far (profiling).</summary>
@@ -203,14 +213,71 @@ public sealed partial class BodyDamageSystem
         float units = litres * SkinShare / (FilmLitresPerSquareMetre * body.Mesh.TexelArea);
         for (int i = 0; i < body.Sources.Count; i++)
         {
-            if (body.Sources[i].At != at) continue;
+            if (body.Sources[i].At != at || body.Sources[i].Came) continue;
             var s = body.Sources[i];
             s.Pending = MathF.Min(s.Pending + units, ParcelSize * 4f); // a backlog past this dries where it is
             s.Quiet = 0f;
             body.Sources[i] = s;
             return;
         }
-        body.Sources.Add(new Source { At = at, Pending = units });
+        body.Sources.Add(new Source { At = at, Pending = units, Fluid = BodyDamageTextures.FluidBlood });
+    }
+
+    /// <summary>
+    /// <paramref name="litres"/> of a fluid (a <see cref="FluidPrototype"/>) come onto the skin at <paramref name="at"/> and run on
+    /// from there, all of it. False when this body can't take it.
+    /// </summary>
+    /// <param name="arrived">It came over from a body that touches this one there.</param>
+    public bool AddFluid(Entity entity, SkinPoint at, string fluid, float litres, bool arrived = false)
+    {
+        if (!BloodFlow || !(litres > 0f) || !entity.IsAlive() || BodyFor(entity) is not { Mesh: { } mesh } body) return false;
+        if (!_textures.Has(entity)) _textures.Acquire(entity);
+        byte type = TypeOf(fluid);
+        if (type == BodyDamageTextures.FluidOther) body.Other = fluid;
+        float units = litres / (FilmLitresPerSquareMetre * mesh.TexelArea);
+        int i = body.Sources.FindIndex(s => s.Came && s.Arrived == arrived && s.Fluid == type && s.At.Triangle == at.Triangle);
+        if (i < 0) body.Sources.Add(new Source { At = at, Pending = units, Fluid = type, Came = true, Arrived = arrived });
+        else body.Sources[i] = body.Sources[i] with { Pending = body.Sources[i].Pending + units, Quiet = 0f };
+        body.Idle = 0f;
+        return true;
+    }
+
+    /// <summary>What a fluid is on the skin (<see cref="BodyDamageTextures"/>).</summary>
+    private byte TypeOf(string fluid) => fluid == Water ? BodyDamageTextures.FluidWater
+        : fluid is ParticleSystem.VenousBlood or ParticleSystem.ArterialBlood || Proto.TryIndex<FluidPrototype>(fluid)?.Tags.Contains("Blood") == true ? BodyDamageTextures.FluidBlood
+        : BodyDamageTextures.FluidOther;
+
+    private string NameOf(Entity entity, byte type) => type switch
+    {
+        BodyDamageTextures.FluidWater => Water,
+        BodyDamageTextures.FluidOther when _blood.TryGetValue(entity, out var body) => body.Other,
+        _ => ParticleSystem.VenousBlood,
+    };
+
+    public const string Water = "Water";
+
+    /// <summary>It has a skin that can be painted and that fluids can run on.</summary>
+    public bool IsPaintable(Entity entity) => entity.IsAlive() && entity.Has<RenderMeshComponent>() && entity.Has<TransformComponent>()
+        && _mesh.GetMesh(entity.Get<RenderMeshComponent>().MeshId) is { SkinSourceVertices.Length: > 0, SkinSourceIndices.Length: >= 3 };
+
+    /// <summary>Where the body touches others in this frame, the closest first: what runs there goes over to them.</summary>
+    public void SetContacts(Entity entity, IEnumerable<BloodFlowPass.Contact> contacts) => _bloodPass.SetContacts(_textures.IndexOf(entity), contacts);
+
+    /// <summary>What ran off a body goes onto the one it touches there, or falls.</summary>
+    private void Leave(Entity entity, in BloodFlowPass.Drip drip, byte type, float volume)
+    {
+        if (!(volume > 0f) || !_blood.TryGetValue(entity, out var body) || body.Mesh == null) return;
+        float litres = volume * FilmLitresPerSquareMetre * body.Mesh.TexelArea;
+        string fluid = NameOf(entity, type);
+        var at = MeshToWorld(entity, drip.MeshPoint);
+        if (drip.With != Entity.Null && TryFindSkin(drip.With, at, out var on) && AddFluid(drip.With, on, fluid, litres, arrived: true))
+        {
+            CrossedLitres += litres;
+            return;
+        }
+        _particles.Drip(at, fluid, litres, entity);
+        DrippedOff++;
+        DrippedLitres += litres;
     }
 
     private uint _bloodFrame;
@@ -231,7 +298,7 @@ public sealed partial class BodyDamageSystem
         if (record == null) return;
         float litres = units / BodyDamageTextures.FluidFull * FilmLitresPerSquareMetre * record.TexelArea;
         if (!(litres > 1e-6f)) return;
-        string pooled = fluid == BodyDamageTextures.FluidWater ? "Water" : ParticleSystem.VenousBlood;
+        string pooled = NameOf(entity, fluid);
         // A few drops per millilitre, slow, off the skin and down.
         float amount = Math.Clamp(litres * 2000f, 0f, 60f);
         _particles.EmitBlood(MeshToWorld(entity, meshPoint), DownAt(entity), amount, 0.6f, litres, pooled, entity);
@@ -276,16 +343,12 @@ public sealed partial class BodyDamageSystem
         _bloodPass.Enabled = BloodFlow;
 
         // Drips the GPU saw run off the skin, a few frames ago, with the blood they still carried.
-        foreach (var (meshPoint, layer, volume) in _bloodPass.TakeDrips())
+        foreach (var drip in _bloodPass.TakeDrips())
         {
-            foreach (var (entity, body) in _blood)
-            {
-                if (_textures.IndexOf(entity) != layer || !entity.IsAlive()) continue;
-                float litres = body.Mesh != null ? volume * FilmLitresPerSquareMetre * body.Mesh.TexelArea : 0f;
-                _particles.EmitBlood(MeshToWorld(entity, meshPoint), DownAt(entity), 0f, 0.2f, MathF.Max(litres, DripOffLitres), source: entity);
-                DrippedOff++;
-                break;
-            }
+            Entity entity = _textures.OwnerOf(drip.Layer);
+            if (!entity.IsAlive()) continue;
+            Leave(entity, drip, drip.Fluid, drip.Volume - drip.Blood);
+            Leave(entity, drip, BodyDamageTextures.FluidBlood, drip.Blood);
         }
 
         // Fluid painted onto skin that was already full: it runs off as drops from where it was painted.
@@ -328,16 +391,17 @@ public sealed partial class BodyDamageSystem
                 var s = body.Sources[i];
                 s.Quiet += dt;
                 int sent = 0;
+                float least = s.Came ? 0.01f : ParcelSize * 0.1f;
                 // The wound stopped: what is left goes as one last, smaller parcel.
-                if (s.Quiet > 0.5f && s.Pending < ParcelSize && s.Pending > ParcelSize * 0.1f && _bloodPass.Emit(layer, s.At.Triangle, s.At.B1, s.At.B2, s.Pending))
+                if (s.Quiet > 0.5f && s.Pending < ParcelSize && s.Pending > least && _bloodPass.Emit(layer, s.At.Triangle, s.At.B1, s.At.B2, s.Pending, s.Fluid, s.Arrived))
                     s.Pending = 0f;
-                while (s.Pending >= ParcelSize && sent < MaxParcelsPerSourcePerFrame && _bloodPass.Emit(layer, s.At.Triangle, s.At.B1, s.At.B2, ParcelSize))
+                while (s.Pending >= ParcelSize && sent < MaxParcelsPerSourcePerFrame && _bloodPass.Emit(layer, s.At.Triangle, s.At.B1, s.At.B2, ParcelSize, s.Fluid, s.Arrived))
                 {
                     s.Pending -= ParcelSize;
                     sent++;
                     body.Idle = 0f;
                 }
-                if (s.Pending <= 0.01f || s.Quiet > 0.5f && s.Pending <= ParcelSize * 0.1f) body.Sources.RemoveAt(i);
+                if (s.Pending <= 0.01f || s.Quiet > 0.5f && s.Pending <= least) body.Sources.RemoveAt(i);
                 else body.Sources[i] = s;
             }
         }

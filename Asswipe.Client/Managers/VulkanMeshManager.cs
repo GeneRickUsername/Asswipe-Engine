@@ -138,6 +138,9 @@ public class VulkanMeshManager : EngineClass, IDisposable
         return made;
     }
 
+    /// <summary>The next one that asks for <paramref name="key"/> gets it made anew. Who has the old one keeps it.</summary>
+    public void Forget(string key) => _pathToId.Remove(key);
+
     /// <summary>Reads a model without putting it on the graphics card.</summary>
     public unsafe MeshData ReadFile(string filePath, Vector3 offset = default)
     {

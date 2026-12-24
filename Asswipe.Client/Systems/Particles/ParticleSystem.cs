@@ -2,6 +2,7 @@ using System.Numerics;
 using Silk.NET.Maths;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Spills;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
@@ -34,6 +35,7 @@ public sealed class ParticleSystem : EntitySystem
     [Dependency] private ParticleRenderPass _renderPass = default!;
     [Dependency] private SpillSyncSystem _spills = default!;
     [Dependency] private GravitySystem _gravity = default!;
+    [Dependency] private SkinFluidSystem _skin = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 900; // after cameras and transforms settle
@@ -81,6 +83,7 @@ public sealed class ParticleSystem : EntitySystem
         public float Litres;    // fluid it carries: it is spilled where it lands (SpillSyncSystem)
         public string? Fluid;
         public Entity Source;   // the body it came out of
+        public Vector3D<double> Start;
         public bool HasWall;    // a wall in its way, seen when it left
         public Vector3D<double> WallPoint;
         public Vector3 WallNormal;
@@ -196,6 +199,9 @@ public sealed class ParticleSystem : EntitySystem
             });
         }
     }
+
+    /// <summary>A few slow drops that fall off a body.</summary>
+    public void Drip(Vector3D<double> point, string fluid, float litres, Entity source) => EmitBlood(point, PullAt(point).Pull, 0f, 0.2f, litres, fluid, source);
 
     /// <summary>
     /// A jet of blood from an open artery: <paramref name="count"/> drops in a tight stream along
@@ -337,7 +343,7 @@ public sealed class ParticleSystem : EntitySystem
     private void Spawn(in Particle p)
     {
         if (_count >= MaxParticles) return; // full: drop new ones rather than pop live ones
-        _particles[_count++] = p;
+        _particles[_count++] = p with { Start = p.Position };
     }
 
     // =========================================================================================================
@@ -359,7 +365,13 @@ public sealed class ParticleSystem : EntitySystem
             switch (p.Kind)
             {
                 case Kind.Rain:
+                    var above = p.Position;
                     p.Position += (p.Velocity * dt).ToDouble();
+                    if (_skin.Catch(above, p.Position, p.Start, Entity.Null, BodyDamageSystem.Water, _skin.Rules.RainDropLitres))
+                    {
+                        Kill(i);
+                        continue;
+                    }
                     if (p.Height <= p.Ground)
                     {
                         Particle drop = p;
@@ -378,7 +390,14 @@ public sealed class ParticleSystem : EntitySystem
                 case Kind.Blood:
                     p.Velocity += p.Pull * dt;
                     p.Velocity *= MathF.Max(0f, 1f - 0.6f * dt); // air drag
+                    var before = p.Position;
                     p.Position += (p.Velocity * dt).ToDouble();
+                    // The first skin in its way.
+                    if (p.Fluid != null && _skin.Catch(before, p.Position, p.Start, p.Source, p.Fluid, p.Litres))
+                    {
+                        Kill(i);
+                        continue;
+                    }
                     if (p.HasWall && p.Height > p.Ground && Vector3.Dot((p.Position - p.WallPoint).ToFloat(), p.WallNormal) is <= 0f and var through)
                     {
                         if (Pooling && p.Litres > 0f && p.Fluid != null) _spills.Landed(p.Position - (p.WallNormal * through).ToDouble(), p.WallNormal, p.Fluid, p.Litres, p.Source);

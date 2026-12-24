@@ -19,7 +19,7 @@ public struct Vertex
     /// <summary>
     /// Location 6. Per-triangle data, read <c>flat</c> in the shader so the triangle's first (provoking) vertex decides it.
     /// X = material slot (index into the instance's <c>MaterialComponent.Slots</c>), Y = extra per-triangle data
-    /// (free for now; passed through to the fragment shader as <c>v_TriangleExtra</c>).
+    /// (the pattern on painted creatures, see <c>PaintCode</c>; 0 on every model).
     /// </summary>
     public Vector2 UV1;
 

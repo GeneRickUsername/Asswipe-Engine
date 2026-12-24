@@ -330,6 +330,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         float amount = Math.Clamp(loco.StrideAmount, 0f, 1f);
         _placed.Clear();
         var (hurtL, hurtR) = LimpOf(rootEntity);
+        Vector3 turning = TurnRate(rootEntity, rootRot, dt);
 
         foreach (var limb in loco.Limbs)
         {
@@ -368,6 +369,12 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                          + rightDir * (outSide * LimpWiden * hurt);
             }
             else offset = EvaluateStrideOffset(moveDir, rightDir, rootRot, limb, phase, amount, strideScale);
+
+            if (turning != Vector3.Zero)
+            {
+                Vector3 rests = Vector3.Transform(limb.RestLocalOffset, rootRot);
+                offset += TurnStep(turning, rests, Vector3.Dot(offset - rests, moveDir), loco.MoveSpeed, limb.StrideLength * strideScale);
+            }
 
             bool foot = limb.Role is GaitLimbRole.LeftFoot or GaitLimbRole.RightFoot, standsOn = true;
             if (foot && rootEntity.Has<LostLegsComponent>() && rootEntity.Get<LostLegsComponent>() is var lost)

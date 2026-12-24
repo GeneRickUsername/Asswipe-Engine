@@ -14,6 +14,7 @@ namespace Asswipe.Client.Systems.MeshSetup;
 public sealed partial class MeshLoadSystem : EntitySystem
 {
     [Dependency] private VulkanMeshManager _mesh = default!;
+    [Dependency] private CreatureBodySystem _creatures = default!;
     [Dependency] private EntityHierarchySystem _hierarchy = default!; // Injected for parent/child mapping
 
     // Arch: Declarative query to scan entities requesting mesh loading/updates
@@ -53,10 +54,11 @@ public sealed partial class MeshLoadSystem : EntitySystem
         }
 
         uint loadedId;
+        string? creature = CreatureMesh.IdIn(meshComp.MeshPath);
         try
         {
-            loadedId = CreatureMesh.IdIn(meshComp.MeshPath) is { } creature
-                ? _mesh.GetOrMake(meshComp.MeshPath, () => CreatureMesh.Build(creature, Proto, path => _mesh.ReadFile(path)))
+            loadedId = creature != null
+                ? _mesh.GetOrMake(meshComp.MeshPath, () => _creatures.Make(creature))
                 : _mesh.GetOrLoadMesh(meshComp.MeshPath, meshComp.Offset);
         }
         catch (Exception ex)
@@ -95,6 +97,7 @@ public sealed partial class MeshLoadSystem : EntitySystem
             ClearSkeletonHierarchy(entity);
             RebuildSkeletonHierarchy(entity, loadedId);
         }
+        if (creature != null) _creatures.Fit(entity, creature);
 
         LogInfo($"Loaded Mesh ID {loadedId} for entity #{entity.Id}");
 

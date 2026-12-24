@@ -7,6 +7,7 @@ using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
+using Silk.NET.Maths;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
@@ -14,7 +15,9 @@ using Pipeline = Silk.NET.Vulkan.Pipeline;
 namespace Asswipe.Client.Graphics.Passes;
 
 /// <summary>
-/// Blood running down the skin, simulated on the GPU (blood_flow.comp).
+/// Fluids running down the skin, simulated on the GPU (blood_flow.comp). It says blood for short: every parcel remembers which
+/// fluid it is, and water washes blood off. What reaches a place where its body touches another (<see cref="SetContacts"/>)
+/// leaves the skin as a drip does, and says where it goes.
 /// <para>
 /// Blood that leaves a wound becomes parcels: points on the body's surface (a triangle and barycentrics), up to
 /// <see cref="ParcelsPerBody"/> per body. Each frame every parcel is skinned with its body's palette (the same bones the
@@ -43,6 +46,18 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     public const int ParcelsPerBody = 64;
     public const int MaxEmitsPerFrame = 256;
     public const int MaxDripsPerFrame = 64;
+    /// <summary>Places where one body touches others that its fluids can cross at.</summary>
+    public const int MaxContacts = 8;
+    private const uint ArrivedFlag = 2;
+    private const int FluidShift = 4;
+
+    /// <summary>Where a body touches another one: what runs within <paramref name="Reach"/> (m) of it goes over to <paramref name="With"/>.</summary>
+    /// <param name="Gap">How far they are apart there. The closest ones count when there are too many.</param>
+    public readonly record struct Contact(Vector3D<double> At, float Reach, float Gap, Entity With);
+
+    /// <summary>What left a body's skin (full texels' worth): <paramref name="Blood"/> is the blood in the <paramref name="Volume"/> that water took along.</summary>
+    /// <param name="With">The body it goes over to. Null: it falls.</param>
+    public readonly record struct Drip(Vector3 MeshPoint, int Layer, float Volume, byte Fluid, float Blood, Entity With);
     /// <summary>Units of a full texel: the damage texture's fluid amount (B) is one byte.</summary>
     public const uint Full = BodyDamageTextures.FluidFull;
 
@@ -55,6 +70,8 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     public float PoolSlope = 0.22f;
     /// <summary>Share of a full texel a texel keeps from a parcel crossing it.</summary>
     public float TrailDeposit = 0.18f;
+    /// <summary>Share of a full texel of blood that water crossing it takes along.</summary>
+    public float WaterWash = 0.35f;
     public float StuckSeconds = 0.75f;
     public float ParcelLife = 8f;
     public bool Enabled = true;
@@ -82,21 +99,24 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct GpuBody
     {
+        // Mirrors Body in blood_flow.comp.
         public uint FirstVertex, FirstTriangle, TriangleCount, BoneOffset;
         public Vector4 Gravity;
         public uint NormalFirst, NormalWidth, NormalHeight, Generation;
         public Vector4 Params;
+        public fixed float Contacts[MaxContacts * 4];
+        public fixed float ContactWith[MaxContacts];
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct GpuEmit { public uint Slot, Tri; public float B1, B2, Volume; public uint Body, Generation, Pad; }
+    private struct GpuEmit { public uint Slot, Tri; public float B1, B2, Volume; public uint Body, Generation, Flags; }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Push
     {
         public float Dt;
         public uint Mode, Count, BodyBase, EmitBase, DripBase, DripRegion, DripCapacity;
-        public float RunSpeed, PoolSlope, Trail, StuckSeconds, Life, Full, Pad0, Pad1;
+        public float RunSpeed, PoolSlope, Trail, StuckSeconds, Life, Full, Wash, Pad;
     }
 
     /// <summary>A mesh's place in the shared vertex and triangle buffers.</summary>
@@ -116,7 +136,9 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     private readonly uint[] _generation = new uint[Layers];
     private readonly List<GpuEmit> _emits = new();
     private readonly int[] _nextSlot = new int[Layers];
-    private readonly List<(Vector3 MeshPoint, int Layer, float Volume)> _drips = new();
+    private readonly List<Drip> _drips = new();
+    private readonly List<Contact>?[] _contacts = new List<Contact>?[Layers];
+    private readonly Dictionary<int, Entity> _touching = new();
     private long _lastTicks;
 
     /// <summary>Parcels emitted and drips read back so far (tests, debug).</summary>
@@ -393,14 +415,24 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         _bodies[layer] = default;
     }
 
+    /// <summary>Where the body with this layer touches others in this frame, the closest first.</summary>
+    public void SetContacts(int layer, IEnumerable<Contact> contacts)
+    {
+        if ((uint)layer >= Layers || layer == 0) return;
+        var mine = _contacts[layer] ??= new List<Contact>(MaxContacts);
+        mine.Clear();
+        mine.AddRange(contacts.Take(MaxContacts));
+    }
+
     /// <summary>Queues a parcel of <paramref name="volume"/> full texels at a point of the body's surface.</summary>
-    public bool Emit(int layer, uint triangle, float b1, float b2, float volume)
+    /// <param name="arrived">It came over from a body that touches this one there, so it stays on this one until it is away from there.</param>
+    public bool Emit(int layer, uint triangle, float b1, float b2, float volume, byte fluid = BodyDamageTextures.FluidBlood, bool arrived = false)
     {
         if ((uint)layer >= Layers || layer == 0 || _emits.Count >= MaxEmitsPerFrame || !(volume > 0f)) return false;
         if (_generation[layer] == 0) _generation[layer] = 1;
         int slot = layer * ParcelsPerBody + _nextSlot[layer];
         _nextSlot[layer] = (_nextSlot[layer] + 1) % ParcelsPerBody; // the oldest gives way
-        _emits.Add(new GpuEmit { Slot = (uint)slot, Tri = triangle, B1 = b1, B2 = b2, Volume = volume * Full, Body = (uint)layer, Generation = _generation[layer] });
+        _emits.Add(new GpuEmit { Slot = (uint)slot, Tri = triangle, B1 = b1, B2 = b2, Volume = volume * Full, Body = (uint)layer, Generation = _generation[layer], Flags = (uint)fluid << FluidShift | (arrived ? ArrivedFlag : 0u) });
         ParcelsEmitted++;
         return true;
     }
@@ -409,9 +441,9 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     /// Drips read back since the last call: where they left the skin (mesh space), the body's layer and the blood they
     /// carry (full texels' worth).
     /// </summary>
-    public List<(Vector3 MeshPoint, int Layer, float Volume)> TakeDrips()
+    public List<Drip> TakeDrips()
     {
-        var list = new List<(Vector3, int, float)>(_drips);
+        var list = new List<Drip>(_drips);
         _drips.Clear();
         return list;
     }
@@ -441,7 +473,7 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             for (int k = 0; k < (int)dripCount; k++)
             {
                 Vector4 d = slots[k * 2], v = slots[k * 2 + 1];
-                _drips.Add((new Vector3(d.X, d.Y, d.Z), (int)d.W, v.X / Full));
+                _drips.Add(new Drip(new Vector3(d.X, d.Y, d.Z), (int)d.W, v.X / Full, (byte)v.Y, v.Z / Full, _touching.GetValueOrDefault((int)v.W, Entity.Null)));
             }
             DripsRead += dripCount;
         }
@@ -474,8 +506,24 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
                 Generation = _generation[l],
                 Params = new Vector4(mesh.NormalStrength, 0, 0, 0)
             };
+            if (_contacts[l] is { Count: > 0 } contacts)
+            {
+                var middle = entity.Get<TransformComponent>().WorldMatrix.GetTranslation();
+                for (int c = 0; c < contacts.Count; c++)
+                {
+                    Vector3 at = Vector3.Transform((contacts[c].At - middle).ToFloat(), inv);
+                    bodies[l].Contacts[c * 4] = at.X;
+                    bodies[l].Contacts[c * 4 + 1] = at.Y;
+                    bodies[l].Contacts[c * 4 + 2] = at.Z;
+                    bodies[l].Contacts[c * 4 + 3] = contacts[c].Reach / scale;
+                    int id = contacts[c].With.Id + 1; // 0 is nobody
+                    bodies[l].ContactWith[c] = id;
+                    _touching[id] = contacts[c].With;
+                }
+            }
             any = true;
         }
+        foreach (var contacts in _contacts) contacts?.Clear();
         // Bodies are re-declared every frame they have blood; one that stops being declared stops running.
         for (int l = 0; l < Layers; l++) _bodies[l] = default;
 
@@ -498,7 +546,8 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             Trail = TrailDeposit * Full,
             StuckSeconds = StuckSeconds,
             Life = ParcelLife,
-            Full = Full
+            Full = Full,
+            Wash = WaterWash * Full
         };
 
         // The previous frame's step and the fragment shader reads are done with the parcels and the damage texture.
@@ -544,9 +593,9 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     public long FramesRecorded { get; private set; }
 
     /// <summary>Every live parcel (blocking readback; tests and debug only): its body's layer, where it is, pooled or running.</summary>
-    public List<(int Layer, uint Triangle, float B1, float B2, bool Pooled, float Volume)> ReadParcels()
+    public List<(int Layer, uint Triangle, float B1, float B2, bool Pooled, float Volume, byte Fluid)> ReadParcels()
     {
-        var list = new List<(int, uint, float, float, bool, float)>();
+        var list = new List<(int, uint, float, float, bool, float, byte)>();
         if (!_initialized) return list;
         _vulkan.Vk.DeviceWaitIdle(_vulkan.Device);
         ulong bytes = Parcels.Size;
@@ -562,7 +611,7 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             uint body = words[o + 5];
             if (body == 0) continue;
             list.Add(((int)body, words[o], BitConverter.UInt32BitsToSingle(words[o + 1]), BitConverter.UInt32BitsToSingle(words[o + 2]),
-                (words[o + 6] & 1u) != 0, BitConverter.UInt32BitsToSingle(words[o + 3]) / Full));
+                (words[o + 6] & 1u) != 0, BitConverter.UInt32BitsToSingle(words[o + 3]) / Full, (byte)(words[o + 6] >> FluidShift & 15u)));
         }
         return list;
     }

@@ -27,7 +27,7 @@ layout(set = 2, binding = 2) uniform sampler2DArray u_EffectMasks;
 // R = damage (cuts, scratches), G = dirt, B = fluid amount (1 = a full film), A = fluid type (FLUID_*, as a byte).
 // Blood running down the body (BloodFlowPass) is written straight into B and A. Layer 0 is blank and never read.
 layout(set = 2, binding = 3) uniform sampler2DArray u_BodyDamage;
-const uint FLUID_WATER = 1u, FLUID_BLOOD = 2u; // BodyDamageTextures.Fluid*
+const uint FLUID_WATER = 1u, FLUID_BLOOD = 2u, FLUID_OTHER = 3u; // BodyDamageTextures.Fluid*
 
 // Keep in step with SurfaceMaterial.cs
 const uint SURFACE_FLESH   = 0u;
@@ -91,7 +91,7 @@ vec4 bodyDamage() {
     // Gather order: (0,1), (1,1), (1,0), (0,0) of the footprint.
     vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
     vec4 a = amount * w;
-    float water = dot(a, vec4(equal(type, uvec4(FLUID_WATER))));
+    float water = dot(a, vec4(equal(type, uvec4(FLUID_WATER))) + vec4(equal(type, uvec4(FLUID_OTHER)))); // any other one looks wet
     float blood = dot(a, vec4(equal(type, uvec4(FLUID_BLOOD))));
     return vec4(rg, water, blood);
 }
@@ -231,6 +231,34 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     return r;
 }
 
+// How much of a creature's pattern is at a place on the skin (m around the part, m along it). Soft edges as wide as a pixel.
+float patternAt(uint pattern, float size, vec2 place) {
+    vec2 cell = place / size;
+    if (pattern == 3u) {
+        cell.x += 0.5 * mod(floor(cell.y), 2.0); // every other row of spots is moved by half
+        float off = length(fract(cell) - 0.5);
+        float soft = max(fwidth(place.x) + fwidth(place.y), 1e-5) / size;
+        return 1.0 - smoothstep(0.3 - soft, 0.3 + soft, off);
+    }
+    float at = pattern == 1u ? cell.y : cell.x;
+    float edge = max((pattern == 1u ? fwidth(place.y) : fwidth(place.x)) / size, 1e-5);
+    return 1.0 - smoothstep(0.25 - edge, 0.25 + edge, abs(fract(at) - 0.5));
+}
+
+// Gives the material the paint of a creature (PaintCode.cs). Only the colours change, so pores, dirt and blood stay.
+void paintSkin(inout MaterialSlot m) {
+    uint code = uint(v_TriangleData.y + 0.5);
+    float size = 0.01 * pow(50.0, float(code >> 12 & 511u) / 511.0);
+    uint pattern = code >> 21 & 3u;
+    float amount = patternAt(pattern, size, v_UV2);
+    vec3 over = vec3(code >> 8 & 15u, code >> 4 & 15u, code & 15u) / 15.0;
+    vec3 paint = pattern == 0u ? v_Color.rgb : mix(v_Color.rgb, over * over, amount * clamp(v_Color.a, 0.0, 1.0));
+    float bright = max(luminance(m.colorA.rgb), 0.05);
+    m.colorB.rgb = paint * luminance(m.colorB.rgb) / bright;
+    m.colorC.rgb = paint * luminance(m.colorC.rgb) / bright;
+    m.colorA.rgb = paint;
+}
+
 void main() {
     // Bayer Matrix Dither Alpha Test (Fox Engine LOD/Alpha Transition Style)
     ivec2 screenCoord = ivec2(gl_FragCoord.xy) % 8;
@@ -244,6 +272,10 @@ void main() {
         // Surface material path: UV1.x picks the slot, the slot's type picks how it is shaded.
         uint slot = min(uint(max(v_TriangleData.x + 0.5, 0.0)), slotCount - 1u);
         MaterialSlot m = materialSlots[v_MaterialSlots.x + slot];
+        if (v_TriangleData.y >= 8388608.0) { // bit 23: a painted creature
+            paintSkin(m);
+            tint = vec3(1.0);
+        }
         SurfaceResult s = resolveSurface(m, bodyDamage());
         uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
 

@@ -79,6 +79,15 @@
           action: cre:creature-next
     - widget: AnimEditorDropList
       name: CreatureDropdown
+    - widget: SmallButton
+      name: PartsButton
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetText
+        text: "Body parts"
+      - type: WidgetClickAction
+        action: screen:CreatureParts
     - widget: AnimEditorSection
       components:
       - type: WidgetText

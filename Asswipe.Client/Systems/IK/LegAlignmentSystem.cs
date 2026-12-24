@@ -58,7 +58,7 @@ public sealed class LegAlignmentSystem : EntitySystem
         Core.World.Query(in _query, (Entity rig) => _rigs.Add(rig));
         foreach (var rig in _rigs)
         {
-            if (!SkeletonHierarchy.IsAlive(rig)) continue;
+            if (!SkeletonHierarchy.IsAlive(rig) || rig.Has<CreatureRigComponent>()) continue;
             if (rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Mode != RagdollMode.Animated) continue;
             var rest = _evaluation.GetRestPose(rig);
             if (rest == null) continue;
