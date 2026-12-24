@@ -82,3 +82,19 @@
   - type: Transform
     position: [0, 0, 0]
   - type: MapSpace
+
+# Another level, stamped into this one (LevelStampSystem). It stands where its Transform is, or on a body of the solar system.
+- type: entity
+  id: LevelStamp
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: LevelStamp
+
+# A moon with ground: the map says which body it is and which planet prototype its ground is (SolarBodySystem).
+- type: entity
+  id: Moon
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: SolarBody

@@ -92,14 +92,17 @@ public static class MapComponents
     private static object Encode(object value) => value switch
     {
         float f => F(f),
-        double d => F((float)d),
+        double d => D(d),
         bool b => b ? "true" : "false",
         Vector3 v => List(v.X, v.Y, v.Z),
-        Vector3D<double> v => List((float)v.X, (float)v.Y, (float)v.Z),
+        Vector3D<double> v => new List<object> { D(v.X), D(v.Y), D(v.Z) },
         Vector4 v => List(v.X, v.Y, v.Z, v.W),
         Quaternion q => List(q.X, q.Y, q.Z, q.W),
         _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty
     };
+
+    /// <summary>To a hundredth of a millimetre, however far out it is.</summary>
+    private static string D(double d) => d.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture);
 
     private static List<object> List(params float[] values) => values.Select(v => (object)F(v)).ToList();
 }

@@ -25,7 +25,25 @@ public sealed class SpaceMap(double apart)
     private readonly SortedSet<int> _open = [0];
     private readonly Dictionary<int, TurningFrame> _moving = new();
 
+    /// <summary>Whole planets, which reach further than halfway to the next space.</summary>
+    private readonly Dictionary<int, (Vector3D<double> Center, double Radius)> _worlds = new();
+
     public static int Most => Lattice.Length;
+
+    /// <summary>Everything in a ball belongs to a space, and no other opens where it would be in the way. A radius of 0 ends that.</summary>
+    public void Hold(int slot, in Vector3D<double> center, double radius)
+    {
+        if (radius > 0.0) _worlds[slot] = (center, radius); else _worlds.Remove(slot);
+    }
+
+    /// <summary>No planet is there any more.</summary>
+    public void LetGo() => _worlds.Clear();
+
+    private bool Taken(int slot)
+    {
+        foreach (var (other, world) in _worlds) if (other != slot && (Middle(slot) - world.Center).Length < world.Radius + apart * 0.5) return true;
+        return false;
+    }
 
     /// <summary>There is more than the map.</summary>
     public bool Several => _open.Count > 1;
@@ -37,7 +55,7 @@ public sealed class SpaceMap(double apart)
     /// <summary>The lowest slot nobody has. -1 when all are taken.</summary>
     public int Free()
     {
-        for (int slot = 1; slot < Most; slot++) if (!_open.Contains(slot)) return slot;
+        for (int slot = 1; slot < Most; slot++) if (!_open.Contains(slot) && !Taken(slot)) return slot;
         return -1;
     }
 
@@ -48,6 +66,7 @@ public sealed class SpaceMap(double apart)
 
     public void Close(int slot)
     {
+        _worlds.Remove(slot);
         if (slot > 0) _open.Remove(slot);
     }
 
@@ -72,6 +91,7 @@ public sealed class SpaceMap(double apart)
     public int SlotAt(in Vector3D<double> at)
     {
         if (!Several) return 0;
+        foreach (var (slot, world) in _worlds) if (_open.Contains(slot) && (at - world.Center).LengthSquared < world.Radius * world.Radius) return slot;
         int best = 0;
         double nearest = double.MaxValue;
         foreach (int slot in _open)

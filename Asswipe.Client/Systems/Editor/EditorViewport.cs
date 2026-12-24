@@ -50,6 +50,10 @@ public sealed class EditorViewport
     /// <summary>Furthest zoom (m). The Map Editor raises it to frame whole levels.</summary>
     public float MaxDistance = 40f;
 
+    /// <summary>What is up in the view: the turn from +Y to it. On the far side of a planet up isn't +Y.</summary>
+    public Quaternion Upright = Quaternion.Identity;
+
+    private const float NearShare = 0.001f, FarShare = 8f, NearClip = 0.05f, FarClip = 5000f;
     private const float OrbitSensitivity = 0.008f;
     private const float PanSensitivity = 0.0015f;
 
@@ -101,7 +105,7 @@ public sealed class EditorViewport
         if (!_sun.IsAlive()) _sun = EditorSun.Spawn(_owner, _proto);
         Camera = _owner.SpawnEntity();
         _owner.AddComponent(Camera, new TransformComponent());
-        _owner.AddComponent(Camera, new CameraComponent { FieldOfView = 45f, NearClip = 0.05f, FarClip = 5000f, IsActive = true });
+        _owner.AddComponent(Camera, new CameraComponent { FieldOfView = 45f, NearClip = NearClip, FarClip = FarClip, IsActive = true });
         Yaw = 0f;
         Pitch = 0.15f;
         Distance = 3.2f;
@@ -154,6 +158,9 @@ public sealed class EditorViewport
         transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
         transform.Scale = Vector3.One;
         transform.WorldMatrix = transform.LocalMatrix;
+        // Zoomed out over a planet the near things don't matter and the far ones do.
+        ref var lens = ref Camera.Get<CameraComponent>();
+        (lens.NearClip, lens.FarClip) = (MathF.Max(NearClip, Distance * NearShare), MathF.Max(FarClip, Distance * FarShare));
         EditorSun.Follow(_sun, transform.Rotation);
     }
 
@@ -164,6 +171,21 @@ public sealed class EditorViewport
         forward = Vector3.Normalize(-offset);
         right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         up = Vector3.Cross(right, forward);
+        if (Upright.IsIdentity) return;
+        (forward, right, up) = (Vector3.Transform(forward, Upright), Vector3.Transform(right, Upright), Vector3.Transform(up, Upright));
+    }
+
+    /// <summary>Moves the view and what it looks at.</summary>
+    public void Fly(Vector3 way) => FocusOffset += way;
+
+    /// <summary>Turns the view where it is, instead of around what it looks at.</summary>
+    public void Look(Vector2 delta)
+    {
+        Basis(out Vector3 before, out _, out _);
+        Yaw -= delta.X * OrbitSensitivity * 0.5f;
+        Pitch = Math.Clamp(Pitch + delta.Y * OrbitSensitivity * 0.5f, -1.45f, 1.45f);
+        Basis(out Vector3 after, out _, out _);
+        FocusOffset += (after - before) * Distance;
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -285,7 +307,10 @@ public sealed class EditorViewport
         return true;
     }
 
-    public static bool TryMouseRay(out Vector3D<double> origin, out Vector3 direction)
+    public static bool TryMouseRay(out Vector3D<double> origin, out Vector3 direction) => TryRay(Input.MousePosition, out origin, out direction);
+
+    /// <summary>The ray through a pixel.</summary>
+    public static bool TryRay(Vector2 pixel, out Vector3D<double> origin, out Vector3 direction)
     {
         origin = default;
         direction = default;
@@ -293,8 +318,8 @@ public sealed class EditorViewport
         if (size.X <= 0 || size.Y <= 0 || !Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out var inverse))
             return false;
 
-        float x = 2f * Input.MousePosition.X / size.X - 1f;
-        float y = 2f * Input.MousePosition.Y / size.Y - 1f;
+        float x = 2f * pixel.X / size.X - 1f;
+        float y = 2f * pixel.Y / size.Y - 1f;
         // Reversed Z (CameraSystem): depth 1 is the near plane, 0 the far plane.
         Vector4 near = Vector4.Transform(new Vector4(x, y, 1f, 1f), inverse);
         Vector4 far = Vector4.Transform(new Vector4(x, y, 0f, 1f), inverse);

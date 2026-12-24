@@ -43,6 +43,18 @@ public readonly record struct Orbit(Vector3D<double> Position, Vector3D<double> 
     /// <summary>1 over half the long axis. Below 0 it leaves.</summary>
     private double Bound => 2.0 / Position.Length - Velocity.LengthSquared / Mu;
 
+    /// <summary>The nearest and farthest it gets from the middle (m). The farthest is infinite when it never comes back.</summary>
+    public (double Low, double High) Range
+    {
+        get
+        {
+            double distance = Position.Length, bound = Bound;
+            double stretched = ((Position * (Velocity.LengthSquared / Mu - 1.0 / distance)) - Velocity * (Vector3D.Dot(Position, Velocity) / Mu)).Length;
+            double turning = Vector3D.Cross(Position, Velocity).LengthSquared / Mu;
+            return (turning / (1.0 + stretched), bound > 0.0 && stretched < 1.0 ? turning / (1.0 - stretched) : double.PositiveInfinity);
+        }
+    }
+
     /// <summary>Where it is, and how fast it goes, at a time.</summary>
     public (Vector3D<double> Position, Vector3D<double> Velocity) At(double time)
     {

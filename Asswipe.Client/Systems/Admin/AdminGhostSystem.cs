@@ -69,6 +69,7 @@ public sealed class AdminGhostSystem : EntitySystem
     private static readonly QueryDescription Cameras = new QueryDescription().WithAll<CameraComponent>();
 
     private readonly List<Entity> _suspended = new();
+    private Entity _lent = Entity.Null;
     private bool _altFreed;
     private object? _map;
     private Entity _body = Entity.Null, _orbit = Entity.Null;
@@ -139,6 +140,40 @@ public sealed class AdminGhostSystem : EntitySystem
         _map = _maps.Current;
         Input.SetCursorMode(EngineCursorMode.Raw);
         return true;
+    }
+
+    /// <summary>
+    /// An admin ghost for an editor: the editor flies it and looks through its own camera. It outlives the maps that are loaded, with all
+    /// it holds, until <see cref="Return"/>.
+    /// </summary>
+    public Entity Lend()
+    {
+        Return();
+        var old = FindGhost(Core.World);
+        if (old != Entity.Null) Dissolve(old);
+        ReleaseBody();
+        var ghost = Proto.SpawnFromPrototype("AdminGhost");
+        if (ghost == Entity.Null) return Entity.Null;
+        RemoveComponent<CameraComponent>(ghost);
+        RemoveComponent<PlayerComponent>(ghost);
+        GiveHands(ghost);
+        return _lent = ghost;
+    }
+
+    /// <summary>The editor is done with its ghost. What it held and had in its bag goes with it.</summary>
+    public void Return()
+    {
+        if (_lent.IsAlive()) Dissolve(_lent);
+        _lent = Entity.Null;
+    }
+
+    /// <summary>Opens or shuts the ghost's bag.</summary>
+    public static void ToggleBag(Entity ghost)
+    {
+        var bag = ghost.Get<AdminGhostComponent>().Bag;
+        if (!bag.IsAlive()) return;
+        ref var grid = ref bag.Get<InventoryGridComponent>();
+        grid.IsOpen = !grid.IsOpen;
     }
 
     /// <summary>The server's ids for our ghost and its bag, so items can be said to be in them.</summary>
@@ -404,7 +439,7 @@ public sealed class AdminGhostSystem : EntitySystem
         if (_body != Entity.Null) Inhabit();
         var ghost = FindGhost(Core.World);
         if (ghost == Entity.Null) return;
-        if (!ReferenceEquals(_map, _maps.Current))
+        if (ghost != _lent && !ReferenceEquals(_map, _maps.Current))
         {
             // Leaving or changing the map ends the haunting.
             Dissolve(ghost);
@@ -417,7 +452,8 @@ public sealed class AdminGhostSystem : EntitySystem
         var eye = ghost.Get<TransformComponent>();
         // Holding Interact (Alt) lends the mouse to the cursor, so things can be clicked without stopping to unlock it.
         bool alt = InputActions.IsDown(GameAction.Interact);
-        if (alt && !_altFreed && Input.CursorMode == EngineCursorMode.Raw)
+        if (ghost == _lent) _altFreed = false; // the editor has the mouse
+        else if (alt && !_altFreed && Input.CursorMode == EngineCursorMode.Raw)
         {
             _altFreed = true;
             Input.SetCursorMode(EngineCursorMode.Normal);
@@ -427,19 +463,17 @@ public sealed class AdminGhostSystem : EntitySystem
             _altFreed = false;
             Input.SetCursorMode(EngineCursorMode.Raw);
         }
-        if (!Input.IsKeyboardCapturedByUi && Input.IsKeyPressed(Key.B) && parts.Bag.IsAlive())
-        {
-            ref var grid = ref parts.Bag.Get<InventoryGridComponent>();
-            grid.IsOpen = !grid.IsOpen;
-        }
+        if (!Input.IsKeyboardCapturedByUi && Input.IsKeyPressed(Key.B)) ToggleBag(ghost);
 
         var hands = ghost.Get<GhostHandsComponent>();
         // The bag rides along with the hands.
         foreach (var (hand, glove, index) in new[] { (hands.RightHand, hands.RightGlove, 0), (hands.LeftHand, hands.LeftGlove, 1) })
         {
-            var at = GhostBodyComponent.HandAt(eye, index);
-            Move(hand, at, eye.Rotation);
-            Move(glove, at, eye.Rotation);
+            var (at, turn) = (GhostBodyComponent.HandAt(eye, index), eye.Rotation);
+            // The hand in use is where the tool is.
+            if (ghost.Has<GhostToolComponent>() && hand == HandsSystem.Active(ghost)) (at, turn) = (ghost.Get<GhostToolComponent>().At, ghost.Get<GhostToolComponent>().Turn);
+            Move(hand, at, turn);
+            Move(glove, at, turn);
         }
         Move(parts.Bag, eye.Position, eye.Rotation);
     }

@@ -2,10 +2,10 @@
 # world (MapSystem, no characters). Saves Assets/Maps/<id>.yml (format 3, see Asswipe.Shared/Maps/MapDocument.cs).
 # Viewport: click to select, drag (left mouse) to move on the object's height plane, arrows / PageUp / PageDown nudge by
 # the grid, [ and ] turn 15 deg (Shift: 90), Tab cycles objects, F frames the selection, G changes the grid, Delete,
-# Ctrl+D duplicate, Ctrl+S save. Camera: RMB orbit, MMB pan, wheel zoom.
+# Ctrl+D duplicate, Ctrl+S save. WASD, Space and Ctrl fly, V looks around, RMB orbit, MMB pan, wheel zoom. Escape goes back.
 # Actions:
 #   map:file-prev / map:file-next / map:load / map:new / map:save / map:id (submit) / map:name (submit) / map:play
-#   map:add-floor / -wall / -platform / -ramp / -cover / -lane / -zone / -player / -enemy / -prop
+#   map:spawn (the spawn menu) / map:hands / map:fly / map:ruler / map:time / map:view-system / -planet / -level / map:into / map:out
 #   map:sel-prev / map:sel-next / map:duplicate / map:delete / map:focus
 #   map:prop-select / map:prop-dec / map:prop-inc / map:prop-set (the property table) / map:step / map:grid
 - type: widget
@@ -16,7 +16,6 @@
     anchorMax: [1, 1]
   - type: UiScreen
     screenId: MapEditor
-    back: EditorSelector
   children:
   - name: Overlay
     components:
@@ -145,94 +144,105 @@
         placeholder: display name (Enter sets)
         action: map:name
         maxLength: 64
-    - widget: AnimEditorSection
+    - widget: DimMonoLabel
+      name: WhereLabel
       components:
+      - type: WidgetRect
+        size: [312, 18]
+        clipChildren: true
       - type: WidgetText
-        text: "Add (at the screen centre, on the grid)"
+        text: ""
     - widget: HRow
       children:
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [54, 26]
+          size: [72, 26]
         - type: WidgetText
-          text: "Floor"
+          text: "System"
         - type: WidgetClickAction
-          action: map:add-floor
+          action: map:view-system
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [52, 26]
+          size: [72, 26]
         - type: WidgetText
-          text: "Wall"
+          text: "Planet"
         - type: WidgetClickAction
-          action: map:add-wall
+          action: map:view-planet
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [64, 26]
+          size: [72, 26]
         - type: WidgetText
-          text: "Platform"
+          text: "Map"
         - type: WidgetClickAction
-          action: map:add-platform
+          action: map:view-level
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [54, 26]
+          size: [72, 26]
         - type: WidgetText
-          text: "Ramp"
+          text: "Back out"
         - type: WidgetClickAction
-          action: map:add-ramp
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [52, 26]
-        - type: WidgetText
-          text: "Cover"
-        - type: WidgetClickAction
-          action: map:add-cover
+          action: map:out
     - widget: HRow
       children:
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [54, 26]
+          size: [152, 26]
         - type: WidgetText
-          text: "Lane"
+          text: "Spawn menu (F7)"
         - type: WidgetClickAction
-          action: map:add-lane
+          action: map:spawn
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [54, 26]
+          size: [152, 26]
         - type: WidgetText
-          text: "Zone"
+          text: "Into the level"
         - type: WidgetClickAction
-          action: map:add-zone
+          action: map:into
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: HandsButton
+        components:
+        - type: WidgetRect
+          size: [152, 26]
+        - type: WidgetText
+          text: "Hands grab: off"
+        - type: WidgetClickAction
+          action: map:hands
+      - widget: SmallButton
+        name: FlyButton
+        components:
+        - type: WidgetRect
+          size: [152, 26]
+        - type: WidgetText
+          text: "Look around (V)"
+        - type: WidgetClickAction
+          action: map:fly
+    - widget: HRow
+      children:
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [58, 26]
+          size: [152, 26]
         - type: WidgetText
-          text: "Player"
+          text: "Ruler"
         - type: WidgetClickAction
-          action: map:add-player
+          action: map:ruler
       - widget: SmallButton
+        name: TimeButton
         components:
         - type: WidgetRect
-          size: [58, 26]
+          size: [152, 26]
         - type: WidgetText
-          text: "Enemy"
+          text: "Time x1"
         - type: WidgetClickAction
-          action: map:add-enemy
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [52, 26]
-        - type: WidgetText
-          text: "Prop"
-        - type: WidgetClickAction
-          action: map:add-prop
+          action: map:time
     - widget: AnimEditorSection
       components:
       - type: WidgetText
@@ -325,7 +335,7 @@
         - type: WidgetRect
           size: [312, 30]
         - type: WidgetClickAction
-          action: screen:EditorSelector
+          action: map:close
   - widget: DimMonoLabel
     name: HelpLabel
     components:
@@ -334,7 +344,7 @@
       anchorMax: [1, 1]
       pivot: [1, 1]
       position: [-12, -12]
-      size: [560, 20]
+      size: [700, 20]
     - type: WidgetText
-      text: "Click select | drag move | arrows/PgUp/PgDn nudge | [ ] turn | Tab next | F frame | Del | Ctrl+D | Ctrl+S | RMB orbit, MMB pan, wheel zoom"
+      text: "Click select | drag move | arrows/PgUp/PgDn nudge | [ ] turn | Tab next | F frame | Del | Ctrl+D | Ctrl+S | WASD Space Ctrl fly | RMB orbit | wheel zoom"
       horizontalAlignment: End

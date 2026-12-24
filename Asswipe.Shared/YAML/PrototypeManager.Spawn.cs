@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Reflection;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
@@ -28,7 +29,7 @@ public sealed partial class PrototypeManager
         LogInfo($"Cached Entity Prototype Blueprint: '{bp.ID}'");
     }
 
-    public Entity SpawnFromPrototype(ProtoId<EntityPrototype> protoName, Dictionary<Type, Dictionary<string, object>>? componentOverrides = null, Vector3D<double> origin = default)
+    public Entity SpawnFromPrototype(ProtoId<EntityPrototype> protoName, Dictionary<Type, Dictionary<string, object>>? componentOverrides = null, Vector3D<double> origin = default, Quaternion? turn = null)
     {
         if (!_prototypes.TryGetValue(protoName.Id, out EntityPrototype bp))
         {
@@ -47,7 +48,7 @@ public sealed partial class PrototypeManager
 
         // 2. Apply runtime component overrides if provided
         ApplyOverrides(componentsToInstantiate, componentOverrides, protoName.Id ?? string.Empty);
-        Move(componentsToInstantiate, origin);
+        Move(componentsToInstantiate, origin, turn);
 
         componentsToInstantiate.RemoveAll(c => c is SpawnedFromComponent);
         componentsToInstantiate.Add(new SpawnedFromComponent { Prototype = protoName.Id ?? string.Empty });
@@ -61,7 +62,8 @@ public sealed partial class PrototypeManager
     /// lists. <see cref="Entity.Null"/> when the prototype doesn't exist.
     /// </summary>
     /// <param name="origin">Where the map's own origin is in the world.</param>
-    public Entity SpawnMapEntity(MapEntity entry, Vector3D<double> origin = default)
+    /// <param name="turn">From the map's axes to the world's.</param>
+    public Entity SpawnMapEntity(MapEntity entry, Vector3D<double> origin = default, Quaternion? turn = null)
     {
         var overrides = new Dictionary<Type, Dictionary<string, object>>();
         foreach (var component in entry.Components)
@@ -71,19 +73,24 @@ public sealed partial class PrototypeManager
             overrides[compType] = component.Where(f => f.Key != "type" && f.Value != null).ToDictionary(f => f.Key, f => f.Value);
         }
 
-        if (entry.Proto.Length > 0) return SpawnFromPrototype(entry.Proto, overrides, origin);
+        if (entry.Proto.Length > 0) return SpawnFromPrototype(entry.Proto, overrides, origin, turn);
 
         var components = new List<object>();
         ApplyOverrides(components, overrides, string.Empty);
-        Move(components, origin);
+        Move(components, origin, turn);
         return CreateEntityWithComponents(components);
     }
 
     /// <summary>Places are relative to the origin of their map. Done before anything can ask where the entity is.</summary>
-    private static void Move(List<object> components, Vector3D<double> origin)
+    private static void Move(List<object> components, Vector3D<double> origin, Quaternion? turn)
     {
-        if (origin == default || components.FindIndex(c => c is TransformComponent) is var i && i < 0) return;
+        if (origin == default && turn == null || components.FindIndex(c => c is TransformComponent) is var i && i < 0) return;
         var transform = (TransformComponent)components[i];
+        if (turn is { } turned)
+        {
+            transform.Position = Vector3D.Transform(transform.Position, new Quaternion<double>(turned.X, turned.Y, turned.Z, turned.W));
+            transform.Rotation = Quaternion.Normalize(turned * transform.Rotation);
+        }
         transform.Position += origin;
         components[i] = transform;
     }

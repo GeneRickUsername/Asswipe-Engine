@@ -1,6 +1,20 @@
-# The entity spawn menu (SpawnMenuSystem): F7 or the 'spawnmenu' command.
+# The spawn menu (SpawnMenuSystem): F7 or the 'spawnmenu' command. The Map Editor shows the same body in its own screen.
 - type: widget
   id: SpawnMenu
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 0.5]
+    anchorMax: [0.5, 0.5]
+    pivot: [0.5, 0.5]
+    size: [820, 620]
+  - type: UiScreen
+    screenId: SpawnMenu
+  children:
+  - widget: SpawnMenuBody
+    name: SpawnBody
+
+- type: widget
+  id: SpawnMenuBody
   components:
   - type: WidgetRect
     anchorMin: [0.5, 0.5]
@@ -11,65 +25,257 @@
     color: [0.035, 0.043, 0.058, 0.97]
     cornerRadius: 8
   - type: WidgetInteractable
-  - type: UiScreen
-    screenId: SpawnMenu
   children:
-  - widget: Label
+  - widget: SmallButton
+    name: TabThings
     components:
     - type: WidgetRect
-      position: [14, 10]
-      size: [300, 30]
+      position: [14, 8]
+      size: [96, 34]
     - type: WidgetText
-      text: "SPAWN    pick one, then left click to place it"
-  - widget: TextField
-    name: SpawnSearch
+      text: "Things"
+    - type: WidgetClickAction
+      action: spawn:tab-things
+  - widget: SmallButton
+    name: TabParts
     components:
     - type: WidgetRect
-      position: [430, 8]
-      size: [280, 34]
-    - type: WidgetTextInput
-      placeholder: search
+      position: [116, 8]
+      size: [110, 34]
+    - type: WidgetText
+      text: "Map parts"
+    - type: WidgetClickAction
+      action: spawn:tab-parts
+  - widget: SmallButton
+    name: TabLevels
+    components:
+    - type: WidgetRect
+      position: [232, 8]
+      size: [96, 34]
+    - type: WidgetText
+      text: "Levels"
+    - type: WidgetClickAction
+      action: spawn:tab-levels
   - widget: Button
     components:
     - type: WidgetRect
       position: [724, 8]
       size: [82, 34]
     - type: WidgetText
-      text: Close
+      text: "Close"
     - type: WidgetClickAction
       action: spawn:close
-  - widget: SpawnArea
-    name: SpawnGrid
-  - widget: Button
+  - name: SpawnGridPage
     components:
     - type: WidgetRect
-      position: [14, 570]
-      size: [110, 36]
-    - type: WidgetText
-      text: Previous
-    - type: WidgetClickAction
-      action: spawn:prev
-  - widget: Button
+      position: [0, 48]
+      size: [820, 572]
+    children:
+    - widget: TextField
+      name: SpawnSearch
+      components:
+      - type: WidgetRect
+        position: [430, -40]
+        size: [280, 34]
+      - type: WidgetTextInput
+        placeholder: search
+    - widget: SpawnArea
+      name: SpawnGrid
+    - widget: Button
+      components:
+      - type: WidgetRect
+        position: [14, 522]
+        size: [110, 36]
+      - type: WidgetText
+        text: "Previous"
+      - type: WidgetClickAction
+        action: spawn:prev
+    - widget: Button
+      components:
+      - type: WidgetRect
+        position: [696, 522]
+        size: [110, 36]
+      - type: WidgetText
+        text: "Next"
+      - type: WidgetClickAction
+        action: spawn:next
+    - widget: Label
+      name: SpawnStatus
+      components:
+      - type: WidgetRect
+        position: [300, 528]
+        size: [240, 26]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+        horizontalAlignment: Start
+  - name: SpawnLevelsPage
     components:
     - type: WidgetRect
-      position: [696, 570]
-      size: [110, 36]
-    - type: WidgetText
-      text: Next
-    - type: WidgetClickAction
-      action: spawn:next
-  - widget: Label
-    name: SpawnStatus
-    components:
-    - type: WidgetRect
-      position: [300, 576]
-      size: [240, 26]
+      position: [0, 48]
+      size: [820, 572]
+    children:
+    - widget: Label
+      components:
+      - type: WidgetRect
+        position: [14, 0]
+        size: [200, 24]
+        clipChildren: true
+      - type: WidgetText
+        text: "Level"
+        horizontalAlignment: Start
+    - name: LevelRows
+      components:
+      - type: WidgetRect
+        position: [14, 28]
+        size: [210, 460]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 2
+    - widget: Label
+      components:
+      - type: WidgetRect
+        position: [236, 0]
+        size: [240, 24]
+        clipChildren: true
+      - type: WidgetText
+        text: "Where it goes"
+        horizontalAlignment: Start
+    - name: StampProps
+      components:
+      - type: WidgetRect
+        position: [236, 28]
+        size: [310, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [0, 2, 0, 2]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.045, 1.0]
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        position: [236, 360]
+        size: [150, 30]
+      - type: WidgetText
+        text: "Where I look"
+      - type: WidgetClickAction
+        action: stamp:here
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        position: [392, 360]
+        size: [154, 30]
+      - type: WidgetText
+        text: "Round orbit"
+      - type: WidgetClickAction
+        action: stamp:round
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        position: [236, 396]
+        size: [150, 30]
+      - type: WidgetText
+        text: "No speed"
+      - type: WidgetClickAction
+        action: stamp:still
+    - widget: SmallButton
+      name: StampButton
+      components:
+      - type: WidgetRect
+        position: [392, 396]
+        size: [154, 30]
+      - type: WidgetText
+        text: "Stamp"
+      - type: WidgetClickAction
+        action: stamp:make
+    - widget: Label
+      components:
+      - type: WidgetRect
+        position: [558, 0]
+        size: [240, 24]
+        clipChildren: true
+      - type: WidgetText
+        text: "Stamps here"
+        horizontalAlignment: Start
+    - name: StampRows
+      components:
+      - type: WidgetRect
+        position: [558, 28]
+        size: [248, 400]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 2
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        position: [558, 440]
+        size: [78, 30]
+      - type: WidgetText
+        text: "Go there"
+      - type: WidgetClickAction
+        action: stamp:go
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        position: [642, 440]
+        size: [78, 30]
+      - type: WidgetText
+        text: "Move"
+      - type: WidgetClickAction
+        action: stamp:move
+    - widget: DangerButton
+      components:
+      - type: WidgetRect
+        position: [726, 440]
+        size: [80, 30]
+      - type: WidgetText
+        text: "Remove"
+      - type: WidgetClickAction
+        action: stamp:remove
+    - widget: DimMonoLabel
+      name: StampNote
+      components:
+      - type: WidgetRect
+        position: [14, 500]
+        size: [792, 60]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+        horizontalAlignment: Start
+
+# A line of a list in the menu.
+- type: widget
+  id: SpawnRow
+  parent: SmallButton
+  components:
+  - type: WidgetRect
+    size: [0, 26]
+  - type: WidgetText
+    text: ""
+    fontSize: 13
+    horizontalAlignment: Start
+  - type: WidgetClickAction
+    action: ""
+  - type: ListRow
+    list: spawn
+
+# Where the outline of what is about to be put down is drawn.
+- type: widget
+  id: SpawnOverlay
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
 
 - type: widget
   id: SpawnArea
   components:
   - type: WidgetRect
-    position: [12, 56]
+    position: [12, 8]
     size: [800, 500]
 
 - type: widget

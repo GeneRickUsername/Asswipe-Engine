@@ -116,6 +116,9 @@ public static class MapSerializer
         return sb.ToString();
     }
 
+    /// <summary>One entity on a line, to see whether it changed.</summary>
+    public static string Write(MapEntity entity) => entity.Proto + " " + string.Join(" ", entity.Components.Select(Value));
+
     private static string Value(object? value)
     {
         switch (value)

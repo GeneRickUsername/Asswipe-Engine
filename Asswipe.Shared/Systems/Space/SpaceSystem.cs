@@ -127,7 +127,9 @@ public sealed class SpaceSystem : EntitySystem
     [Event]
     public void OnMapInit(Entity<MapSpaceComponent> ent, ref MapInitEvent ev)
     {
-        if (SlotOf(ent.Owner) != 0) return;
+        int around = SlotOf(ent.Owner);
+        // A stamped level brings its ships too, but not without end.
+        if (around != 0 && (MapSystem.StampOf(ent.Owner) == 0 || EntityOf(around) is var here && (here == Entity.Null || !here.Has<RailsComponent>()))) return;
         int slot = Open(ent.Comp.Map, mapInit: true, out string error);
         if (slot < 0) { LogWarning(error); return; }
         // A ship starts where its marker stands.
@@ -135,7 +137,8 @@ public sealed class SpaceSystem : EntitySystem
         {
             ref var ship = ref space.Get<ShipComponent>();
             var at = ent.Owner.Get<TransformComponent>();
-            ship.Motion = new ShipMotion(at.Position, new Quaternion<double>(at.Rotation.X, at.Rotation.Y, at.Rotation.Z, at.Rotation.W), default, default, default);
+            ship.Around = around;
+            ship.Motion = new ShipMotion(at.Position - Map.Middle(around), new Quaternion<double>(at.Rotation.X, at.Rotation.Y, at.Rotation.Z, at.Rotation.W), default, default, default);
         }
     }
 }

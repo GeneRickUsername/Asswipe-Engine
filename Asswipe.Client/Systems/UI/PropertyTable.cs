@@ -209,7 +209,7 @@ public sealed class PropertyTable
         if (end < t.Length) { unit = t[end..]; t = t[..end].Trim(); }
         if (!float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value) || !float.IsFinite(value)) return false;
         if (unit.Length == 0) unit = ShownUnit(shown);
-        value *= unit switch { "mm" => 0.001f, "cm" => 0.01f, _ => 1f };
+        value *= unit switch { "mm" => 0.001f, "cm" => 0.01f, "km" => 1000f, _ => 1f };
         return true;
     }
 
@@ -217,7 +217,7 @@ public sealed class PropertyTable
     {
         var parts = shown.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         foreach (var p in parts)
-            if (p is "mm" or "cm") return p;
+            if (p is "mm" or "cm" or "km") return p;
         return string.Empty;
     }
 
