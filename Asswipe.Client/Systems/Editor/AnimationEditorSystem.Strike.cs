@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -12,16 +15,17 @@ using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Client.Systems.Editor;
 
-/// <summary>One rig-local capture sphere. Target height is authored independently of its position.</summary>
+/// <summary>One rig-local capture sphere. Height follows the posed support plane.</summary>
 public sealed partial class AnimationEditorSystem
 {
     private readonly TransformGizmo _strikeGizmo = new() { ShowMove = true, ShowRotate = false, Local = true };
     private bool _strikeEnabled, _movingStrike;
     private Vector3 _strikeCenter = StrikeZones.Point(AttackHeight.Mid);
     private float _strikeRadius = StrikeZones.Radius;
-    private AttackHeight _strikeBand = AttackHeight.Mid;
+    private readonly Dictionary<string, BonePoseSample> _strikeRest = new(StringComparer.Ordinal);
+    private static readonly RigGroundingConfigComponent DefaultGrounding = new();
     private Entity _strikeToggle, _strikeMove, _strikeLabel, _radiusInput;
-    private Entity _highButton, _midButton, _lowButton;
+    private Entity _strikeMeasures;
     private float _radiusShown = -1f;
     private string _strikeText = string.Empty;
 
@@ -31,19 +35,16 @@ public sealed partial class AnimationEditorSystem
         _strikeMove = Proto.FindWidget(root, "StrikeMove");
         _strikeLabel = Proto.FindWidget(root, "StrikeLabel");
         _radiusInput = Proto.FindWidget(root, "StrikeRadiusInput");
-        _highButton = Proto.FindWidget(root, "StrikeHigh");
-        _midButton = Proto.FindWidget(root, "StrikeMid");
-        _lowButton = Proto.FindWidget(root, "StrikeLow");
+        _strikeMeasures = Proto.FindWidget(root, "StrikeMeasures");
         _radiusShown = -1f;
         _strikeText = string.Empty;
     }
 
     private void LoadStrike(PoseStrike? strike)
     {
-        _movingStrike = false;
+        _movingStrike = strike != null;
         _strikeEnabled = strike != null;
-        _strikeBand = strike?.Band ?? AttackHeight.Mid;
-        _strikeCenter = strike is { Radius: > 0f } ? strike.Center : StrikeZones.Point(_strikeBand, strike?.Distance ?? 0f);
+        _strikeCenter = strike is { Radius: > 0f } ? strike.Center : StrikeZones.Point(strike?.Band ?? AttackHeight.Mid, strike?.Distance ?? 0f);
         _strikeRadius = strike is { Radius: > 0f } ? strike.Radius : StrikeZones.Radius;
         _radiusShown = -1f;
     }
@@ -53,8 +54,27 @@ public sealed partial class AnimationEditorSystem
         var frame = PoseAuthoring.GetRigFrame(_preview);
         var position = frame.ToWorld(_strikeCenter);
         var rotation = frame.Rotation;
-        if (_strikeGizmo.Update(ref position, ref rotation, CameraPosition, !Input.IsMouseCapturedByUi))
+        if (_strikeGizmo.Update(ref position, ref rotation, CameraPosition, !Input.IsMouseCapturedByUi && _dragEffector < 0 && !Gizmo.Dragging))
             _strikeCenter = frame.ToLocal(position);
+    }
+
+    // Correct for the rig's rest ankle offset, so the plane is at the sole even with bent legs.
+    private float StrikeFloor(PoseAuthoring.RigFrame frame)
+    {
+        if (_evaluation.GetRestPose(_preview) is not { } rest) return 0f;
+        var cfg = _preview.Has<RigGroundingConfigComponent>() ? _preview.Get<RigGroundingConfigComponent>() : DefaultGrounding;
+        PoseMath.CopyInto(_strikeRest, rest);
+        float low = float.PositiveInfinity, high = float.NegativeInfinity, restLow = float.PositiveInfinity;
+        foreach (var name in cfg.FootBones)
+        {
+            if (!_boneLookup.TryGetValue(name, out var bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
+            float y = frame.ToLocal(BoneWorldPosition(name)).Y;
+            low = MathF.Min(low, y);
+            high = MathF.Max(high, y);
+            restLow = MathF.Min(restLow, RigPoseMath.CharPosition(_preview, bone, _strikeRest).Y);
+        }
+        float floor = RigPoseMath.StandingFootHeight(low, high, cfg.FootMergeTolerance) - restLow;
+        return float.IsFinite(floor) ? floor : 0f;
     }
 
     public PoseStrike? CaptureStrike()
@@ -62,9 +82,12 @@ public sealed partial class AnimationEditorSystem
         if (!_strikeEnabled || !_rigReady || !SkeletonHierarchy.IsAlive(_preview)) return null;
         var frame = PoseAuthoring.GetRigFrame(_preview);
         var tips = WeaponTips(frame);
+        float height = MathF.Max(0f, _strikeCenter.Y - StrikeFloor(frame));
         var strike = new PoseStrike
         {
-            Center = _strikeCenter, Radius = _strikeRadius, Band = _strikeBand,
+            Center = _strikeCenter, Radius = _strikeRadius, EffectiveHeight = height,
+            // Retain a derived band for directional inputs and existing defense rules.
+            Band = StrikeZones.Bands.MinBy(b => MathF.Abs(StrikeZones.Point(b).Y - height)),
             Distance = MathF.Max(0f, _strikeCenter.Z)
         };
         // Include contact bones (knees, elbows, head) and the actual IK endpoints of this rig.
@@ -107,9 +130,6 @@ public sealed partial class AnimationEditorSystem
                 _strikeEnabled = true;
                 _movingStrike = !_movingStrike;
                 break;
-            case "anim:strike-high": _strikeBand = AttackHeight.High; _strikeEnabled = true; break;
-            case "anim:strike-mid": _strikeBand = AttackHeight.Mid; _strikeEnabled = true; break;
-            case "anim:strike-low": _strikeBand = AttackHeight.Low; _strikeEnabled = true; break;
             case "anim:strike-radius-dec": _strikeRadius = MathF.Max(0.001f, _strikeRadius - 0.05f); break;
             case "anim:strike-radius-inc": _strikeRadius += 0.05f; break;
             case "anim:strike-radius":
@@ -126,7 +146,7 @@ public sealed partial class AnimationEditorSystem
         }
         if (_movingStrike) _dragEffector = -1;
         SetStatus(_movingStrike ? "Drag the strike point using the arrows. Done returns to posing." :
-            _strikeEnabled ? $"Target height {_strikeBand}. Save the pose to keep the sphere." : "Strike disabled for this pose.");
+            _strikeEnabled ? "Save the pose to keep the strike sphere." : "Strike disabled for this pose.");
         return true;
     }
 
@@ -134,15 +154,14 @@ public sealed partial class AnimationEditorSystem
     {
         SetText(_strikeToggle, _strikeEnabled ? "Strike: on" : "Strike: off");
         SetText(_strikeMove, _movingStrike ? "Done" : "Move point");
-        SetText(_highButton, _strikeBand == AttackHeight.High ? "[High]" : "High");
-        SetText(_midButton, _strikeBand == AttackHeight.Mid ? "[Mid]" : "Mid");
-        SetText(_lowButton, _strikeBand == AttackHeight.Low ? "[Low]" : "Low");
         if (_radiusShown != _strikeRadius)
         {
             _radiusShown = _strikeRadius;
             SetText(_radiusInput, _strikeRadius.ToString("0.###", CultureInfo.InvariantCulture));
         }
         var strike = CaptureStrike();
+        SetText(_strikeMeasures, strike == null ? "Height / reach (m)" :
+            $"Height {strike.EffectiveHeight:0.00} m   Reach {strike.Distance:0.00} m");
         string text = "Strike off";
         if (strike != null)
         {
@@ -162,7 +181,10 @@ public sealed partial class AnimationEditorSystem
                 Pen.Point(point, color, 6f);
                 Pen.Line(point, center, color, 2f);
             }
-            if (_movingStrike) _strikeGizmo.Draw(Pen, center, frame.Rotation, CameraPosition);
+            var floor = frame.ToWorld(_strikeCenter - Vector3.UnitY * strike.EffectiveHeight.GetValueOrDefault());
+            Pen.Line(floor, center, color, 1f);
+            Pen.Line(floor - (x * 0.06f).ToDouble(), floor + (x * 0.06f).ToDouble(), color, 2f);
+            _strikeGizmo.Draw(Pen, center, frame.Rotation, CameraPosition);
             text = strike.Effectors.Count == 0 ? "No contacts in sphere" : string.Join(" + ", strike.Effectors.Select(e => e.Bone));
         }
         if (text != _strikeText) { _strikeText = text; SetText(_strikeLabel, text); }

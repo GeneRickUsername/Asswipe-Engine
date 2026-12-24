@@ -13,6 +13,8 @@ public sealed class PoseStrike
     /// <summary>Animation editor capture sphere in rig space. Zero radius identifies a legacy pose.</summary>
     public System.Numerics.Vector3 Center;
     public float Radius;
+    /// <summary>Target height above the supporting foot plane in metres. Older poses only specify Band.</summary>
+    public float? EffectiveHeight;
 
     /// <summary>Empty keeps automatic multi-limb aiming. All contacts still participate in sweeps.</summary>
     public string TargetBone = string.Empty;

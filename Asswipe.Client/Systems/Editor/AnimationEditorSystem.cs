@@ -167,8 +167,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             if (_rigReady)
             {
                 UpdateResnap();
-                if (_movingStrike) UpdateStrikeGizmo();
-                else
+                if (_strikeEnabled) UpdateStrikeGizmo();
+                if (!_movingStrike && !_strikeGizmo.Dragging)
                 {
                     UpdateDrag();
                     UpdateGizmo();
@@ -1177,7 +1177,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
 
         DrawOverrideOverlay(frame);
         DrawStrikeZones(frame);
-        if (_movingStrike) return;
+        if (_movingStrike || _strikeGizmo.Dragging) return;
 
         if (HasOverrideSelection())
         {

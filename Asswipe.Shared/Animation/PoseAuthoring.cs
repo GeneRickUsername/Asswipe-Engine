@@ -193,6 +193,8 @@ public static class PoseAuthoring
             sb.Append("  strike:\n");
             sb.Append("    band: ").Append(strike.Band.ToString()).Append('\n');
             sb.Append("    distance: ").Append(F(strike.Distance)).Append('\n');
+            if (strike.EffectiveHeight is { } height)
+                sb.Append("    effectiveHeight: ").Append(F(height)).Append('\n');
             if (strike.Radius > 0f)
             {
                 sb.Append("    center: ").Append(V(strike.Center)).Append('\n');
