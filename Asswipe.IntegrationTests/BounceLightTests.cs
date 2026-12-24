@@ -137,6 +137,39 @@ public sealed class BounceLightTests
     }
 
     [Fact]
+    public void MuchNewGroundIsWorkedOffOverFramesTheNearestFirst()
+    {
+        var changes = new GroundChanges();
+        for (uint i = 1; i <= 10; i++) changes.Add(new GroundChange(i, 0, new Vector3(110 - i * 10f, 0, 0), 1f));
+        changes.Add(new GroundChange(11, 5, Vector3.Zero, 1f)); // nothing of that space is in sight
+        var done = new List<uint>();
+        void Frame(int checks) => changes.Work(checks, space => space == 0 ? Vector3.Zero : null, change => { done.Add(change.Mesh); return 100; });
+        Frame(250);
+        Assert.Equal([10u, 9u, 8u], done);
+        Frame(1); // always at least one
+        Assert.Equal(7u, done[^1]);
+        // Ground that isn't drawn any more is dropped.
+        changes.Keep(new HashSet<uint> { 1, 2, 11 });
+        Frame(1000);
+        Assert.Equal([2u, 1u, 11u], done[4..]);
+        Assert.Equal(0, changes.Count);
+    }
+
+    [Fact]
+    public void AChangeLooksOnlyThroughWhatIsNearIt()
+    {
+        var cache = new ProbeCache(4000, Rules);
+        for (int i = 0; i < 1000; i++)
+        {
+            cache.See(new ProbeKey(0, 0, i % 32, 0, i / 32), pixel: true, 0);
+            cache.See(new ProbeKey(0, 0, 10000 + i % 32, 0, i / 32), pixel: true, 0);
+        }
+        // Wide ground between two places that are known, as two mouths of a wormhole on one planet.
+        Assert.InRange(cache.Disturb(0, new Vector3(20000, 0, 0), 5000f, gradual: false), 0, 50);
+        Assert.True(cache.Disturb(0, new Vector3(0, 0, 0), 5000f, gradual: false) >= 1000);
+    }
+
+    [Fact]
     public void EveryoneGetsATurn()
     {
         var cache = new ProbeCache(200, Rules);

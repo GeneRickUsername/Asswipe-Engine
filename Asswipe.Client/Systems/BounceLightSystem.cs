@@ -49,6 +49,7 @@ public sealed class BounceLightSystem : EntitySystem
     private List<Wormhole> _open = [];
     private LightChanges<Entity> _lights = new(1f, 1f);
     private HashSet<uint> _patches = [], _patchesBefore = [];
+    private readonly GroundChanges _changes = new();
     private double _time;
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -73,6 +74,7 @@ public sealed class BounceLightSystem : EntitySystem
         _pass.Cache.Forget();
         _lights.Clear();
         _patchesBefore.Clear();
+        _changes.Clear();
         _open.Clear();
     }
 
@@ -85,14 +87,16 @@ public sealed class BounceLightSystem : EntitySystem
     }
 
     /// <summary>Has bounced light round a place worked out again.</summary>
-    public void Disturb(int space, Vector3 at, float reach, bool gradual)
+    /// <returns>How much there was to look through (<see cref="ProbeCache.Disturb"/>).</returns>
+    public int Disturb(int space, Vector3 at, float reach, bool gradual)
     {
-        _pass.Cache.Disturb(space, at, reach, gradual);
+        int looked = _pass.Cache.Disturb(space, at, reach, gradual);
         foreach (var hole in _open)
-            if (_spaces.SlotAt(hole.Far.Center) == space && Vector3.Distance(hole.Far.Center.ToFloat(), at) < reach + _pass.Rules.MouthReach) DisturbMouth(hole, gradual);
+            if (_spaces.SlotAt(hole.Far.Center) == space && Vector3.Distance(hole.Far.Center.ToFloat(), at) < reach + _pass.Rules.MouthReach) looked += DisturbMouth(hole, gradual);
+        return looked;
     }
 
-    private void DisturbMouth(in Wormhole hole, bool gradual) => _pass.Cache.Disturb(_spaces.SlotAt(hole.Near.Center), hole.Near.Center.ToFloat(), _pass.Rules.MouthReach, gradual);
+    private int DisturbMouth(in Wormhole hole, bool gradual) => _pass.Cache.Disturb(_spaces.SlotAt(hole.Near.Center), hole.Near.Center.ToFloat(), _pass.Rules.MouthReach, gradual);
 
     public override void Update(float deltaTime)
     {
@@ -184,7 +188,8 @@ public sealed class BounceLightSystem : EntitySystem
             new Vector4(light.InnerConeAngle, light.OuterConeAngle, 0f, 0f));
     }
 
-    /// <summary>Ground that is drawn finer or coarser than before throws light back from elsewhere.</summary>
+    /// <summary>Ground that is drawn finer or coarser than before throws light back from elsewhere. Hundreds of patches can come at once, so
+    /// each frame takes on only some of them.</summary>
     private void LookAtGround()
     {
         _patches.Clear();
@@ -193,8 +198,12 @@ public sealed class BounceLightSystem : EntitySystem
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             int space = _spaces.SlotOf(planet);
             foreach (var (mesh, middle, width, _) in tree.Visible)
-                if (_patches.Add(mesh) && !_patchesBefore.Contains(mesh)) Disturb(space, frame.Out(middle).ToFloat(), (float)width, gradual: false);
+                if (_patches.Add(mesh) && !_patchesBefore.Contains(mesh)) _changes.Add(new GroundChange(mesh, space, frame.Out(middle).ToFloat(), (float)width));
         }
+        _changes.Keep(_patches);
+        var eye = RenderFrameContext.CameraPosition.ToDouble();
+        _changes.Work(_pass.Rules.GroundChecks, space => _sights.FindIndex(s => s.Space == space) is >= 0 and var i ? _sights[i].Into.Of(eye).ToFloat() : null,
+            change => Disturb(change.Space, change.At, change.Reach, gradual: false));
         (_patches, _patchesBefore) = (_patchesBefore, _patches);
     }
 }

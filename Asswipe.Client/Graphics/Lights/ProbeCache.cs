@@ -21,8 +21,8 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
     private readonly List<ProbeChunk> _pending = [];
     private readonly Stack<int> _free = new(Enumerable.Range(0, most).Reverse());
     private readonly PriorityQueue<ProbeChunk, float> _next = new();
-    /// <summary>For each space, what its chunks lie in. Chunks that go don't make it smaller, until many do.</summary>
-    private readonly Dictionary<int, (Vector3 Low, Vector3 High)> _bounds = new();
+    /// <summary>The chunks of every level by the chunk of the widest level they lie in, so that a change finds those near it.</summary>
+    private readonly Dictionary<ProbeKey, List<ProbeChunk>> _regions = new();
     private double _fullSince = double.NegativeInfinity;
 
     public int Most => most;
@@ -49,7 +49,9 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
             if (_free.Count == 0) MakeRoom(now);
             if (!_free.TryPop(out int slot)) return null;
             _chunks[key] = chunk = new ProbeChunk(key, slot);
-            Widen(key);
+            var region = key.Widest;
+            if (!_regions.TryGetValue(region, out var there)) _regions[region] = there = [];
+            there.Add(chunk);
         }
         chunk.Used = now;
         if (pixel) chunk.Looked = now;
@@ -61,26 +63,30 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
 
     /// <summary>The light round a place changed.</summary>
     /// <param name="gradual">It keeps changing, as next to something that moves.</param>
-    public void Disturb(int space, Vector3 at, float reach, bool gradual)
+    /// <returns>How much there was to look through: regions and chunks.</returns>
+    public int Disturb(int space, Vector3 at, float reach, bool gradual)
     {
-        // Ground far from the camera changes a lot, and nothing is known there.
-        if (!_bounds.TryGetValue(space, out var all) || Vector3.DistanceSquared(at, Vector3.Clamp(at, all.Low, all.High)) > reach * reach) return;
-        int through = 0;
-        for (int level = 0; level < ProbeTable.Levels; level++)
+        const int widest = ProbeTable.Levels - 1;
+        int looked = 0;
+        var (from, to) = (ProbeKey.At(space, widest, at - new Vector3(reach)), ProbeKey.At(space, widest, at + new Vector3(reach)));
+        double boxes = (to.X - (double)from.X + 1) * (to.Y - (double)from.Y + 1) * (to.Z - (double)from.Z + 1);
+        if (boxes > _regions.Count)
         {
-            var (from, to) = (ProbeKey.At(space, level, at - new Vector3(reach)), ProbeKey.At(space, level, at + new Vector3(reach)));
-            long boxes = (long)(to.X - from.X + 1) * (to.Y - from.Y + 1) * (to.Z - from.Z + 1);
-            if (boxes > _chunks.Count)
+            foreach (var (region, chunks) in _regions)
             {
-                through |= 1 << level;
-                continue;
+                looked++;
+                if (region.Space == space && Reaches(region, at, reach)) looked += Reach(chunks, at, reach, gradual);
             }
-            for (int z = from.Z; z <= to.Z; z++)
-                for (int y = from.Y; y <= to.Y; y++)
-                    for (int x = from.X; x <= to.X; x++)
-                        if (_chunks.TryGetValue(new ProbeKey(space, level, x, y, z), out var chunk)) Reach(chunk, at, reach, gradual);
+            return looked;
         }
-        if (through != 0) foreach (var chunk in _chunks.Values) if (chunk.Key.Space == space && (through >> chunk.Key.Level & 1) != 0) Reach(chunk, at, reach, gradual);
+        for (int z = from.Z; z <= to.Z; z++)
+            for (int y = from.Y; y <= to.Y; y++)
+                for (int x = from.X; x <= to.X; x++)
+                {
+                    looked++;
+                    if (_regions.TryGetValue(new ProbeKey(space, widest, x, y, z), out var chunks)) looked += Reach(chunks, at, reach, gradual);
+                }
+        return looked;
     }
 
     public void DisturbAll(int space)
@@ -92,7 +98,6 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
     public void Forget(int? space = null)
     {
         foreach (var chunk in _chunks.Values.Where(c => space == null || c.Key.Space == space).ToList()) Remove(chunk);
-        Measure();
     }
 
     /// <summary>
@@ -140,22 +145,17 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
         if (++chunk.Passes >= rules.Passes) chunk.Wanted = false;
     }
 
-    private void Reach(ProbeChunk chunk, Vector3 at, float reach, bool gradual)
+    private int Reach(List<ProbeChunk> chunks, Vector3 at, float reach, bool gradual)
     {
-        Vector3 half = new(ProbeKey.Size(chunk.Key.Level) * 0.5f), off = Vector3.Max(Vector3.Abs(at - chunk.Key.Middle) - half, Vector3.Zero);
-        if (off.LengthSquared() <= reach * reach) Restart(chunk, gradual ? Gradual : Sudden);
+        int worth = gradual ? Gradual : Sudden;
+        foreach (var chunk in chunks) if (chunk.Passes > worth && Reaches(chunk.Key, at, reach)) Restart(chunk, worth);
+        return chunks.Count;
     }
 
-    private void Widen(in ProbeKey key)
+    private static bool Reaches(in ProbeKey key, Vector3 at, float reach)
     {
-        Vector3 half = new(ProbeKey.Size(key.Level) * 0.5f), low = key.Middle - half, high = key.Middle + half;
-        _bounds[key.Space] = _bounds.TryGetValue(key.Space, out var all) ? (Vector3.Min(all.Low, low), Vector3.Max(all.High, high)) : (low, high);
-    }
-
-    private void Measure()
-    {
-        _bounds.Clear();
-        foreach (var key in _chunks.Keys) Widen(key);
+        Vector3 half = new(ProbeKey.Size(key.Level) * 0.5f), off = Vector3.Max(Vector3.Abs(at - key.Middle) - half, Vector3.Zero);
+        return off.LengthSquared() <= reach * reach;
     }
 
     private void Restart(ProbeChunk chunk, int worth)
@@ -179,12 +179,15 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
         var old = _chunks.Values.Where(c => now - c.Used > rules.SeenFor).OrderBy(c => c.Used).Take(Math.Max(1, most / Clearing)).ToList();
         if (old.Count == 0) _fullSince = now;
         foreach (var chunk in old) Remove(chunk);
-        if (old.Count > 0) Measure();
     }
 
     private void Remove(ProbeChunk chunk)
     {
         _chunks.Remove(chunk.Key);
+        var region = chunk.Key.Widest;
+        var there = _regions[region];
+        there.Remove(chunk);
+        if (there.Count == 0) _regions.Remove(region);
         chunk.Gone = true;
         _free.Push(chunk.Slot);
         Gone.Add(chunk.Key);
