@@ -61,9 +61,15 @@ public sealed class MapPatchSystem : EntitySystem
         }
         foreach (var entry in changed)
         {
-            if (_there.Remove(entry.Uid, out var known)) Take(known.Entity);
+            bool near = _there.Remove(entry.Uid, out var known) && known.Entity.IsAlive() && known.Entity.Has<LevelStampStateComponent>() && known.Entity.Get<LevelStampStateComponent>().Loaded;
+            Take(known.Entity);
             var entity = _maps.SpawnEntry(entry);
-            if (entity != Entity.Null) Begin(entry, entity);
+            if (entity != Entity.Null)
+            {
+                Begin(entry, entity);
+                // A level that was there doesn't blink.
+                if (near && entity.Has<LevelStampStateComponent>()) _stamps.Load(entity, out _);
+            }
             else _there[entry.Uid] = (MapSerializer.Write(entry), Entity.Null); // don't try it every frame
         }
         return false;
@@ -86,7 +92,7 @@ public sealed class MapPatchSystem : EntitySystem
 
     private void Take(Entity entity)
     {
-        if (!entity.IsAlive()) return;
+        if (entity == default || !entity.IsAlive()) return;
         if (entity.Has<LevelStampStateComponent>()) _stamps.Remove(entity, out _, force: true);
         else DespawnEntity(entity);
     }

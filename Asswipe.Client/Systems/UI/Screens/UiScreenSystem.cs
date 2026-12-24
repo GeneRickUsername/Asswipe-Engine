@@ -88,7 +88,7 @@ public sealed class UiScreenSystem : EntitySystem
         }
 
         // Menus and the console are modal for gameplay keys.
-        Input.IsGameplayBlockedByUi = CurrentRoot != Entity.Null || _console.IsOpen;
+        Input.IsGameplayBlockedByUi = CurrentRoot != Entity.Null && CurrentRoot.Get<UiScreenComponent>().Modal || _console.IsOpen;
     }
 
     /// <summary>Switches screens immediately. Prefer <see cref="UiRequests.ShowScreen"/> from event handlers.</summary>

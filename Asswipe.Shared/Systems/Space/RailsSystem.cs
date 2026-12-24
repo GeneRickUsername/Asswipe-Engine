@@ -5,6 +5,7 @@ using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Space;
+using Asswipe.Shared.Prototypes.Space;
 using Asswipe.Shared.Engine;
 using Silk.NET.Maths;
 
@@ -74,6 +75,25 @@ public sealed class RailsSystem : EntitySystem
         var orbit = rails.Orbit;
         double period = double.IsFinite(orbit.Period) ? orbit.Period : OpenPath;
         for (int i = 0; i <= points; i++) path.Add(frame.Out(Vector3D.Transform(middle + orbit.At(rails.Since + period * i / points).Position, toPlanet)));
+    }
+
+    /// <summary>Every body of the map's solar system, from the space around a planet, with the way each goes.</summary>
+    public List<(SkyBody Body, Vector3D<double> At, List<Vector3D<double>> Path)> Chart(int around, int points)
+    {
+        var chart = new List<(SkyBody, Vector3D<double>, List<Vector3D<double>>)>();
+        if (!_bodies.TrySky(out var system, out double time, out _) || !_bodies.TryPlanet(around, out string home, out var frame)) return chart;
+        int from = system.IndexOf(home);
+        if (from < 0) return chart;
+        var toPlanet = Quaternion<double>.Conjugate(system.Turned(from, time));
+        for (int i = 0; i < system.Bodies.Count; i++)
+        {
+            var path = new List<Vector3D<double>>();
+            if (system.Around(i) is >= 0 and var middle && double.IsFinite(system.OrbitOf(i).Period))
+                for (int k = 0; k <= points; k++)
+                    path.Add(frame.Out(Vector3D.Transform(system.Between(from, middle, time) + system.OrbitOf(i).At(time + system.OrbitOf(i).Period * k / points).Position, toPlanet)));
+            chart.Add((system.Bodies[i], frame.Out(Vector3D.Transform(system.Between(from, i, time), toPlanet)), path));
+        }
+        return chart;
     }
 
     private static SpacePose At(SolarSystem system, in RailsComponent rails, int from, int to, in PlanetFrame frame, double time, Vector3 spin)

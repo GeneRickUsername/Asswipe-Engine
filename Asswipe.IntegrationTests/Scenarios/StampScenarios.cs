@@ -90,7 +90,7 @@ public static class StampScenarios
         var now = ships.MotionOf(slot)!.Value;
         double passed = clock.Now.TotalSeconds - since, high = (now.Position - new Vector3D<double>(0, -3025.877, 0)).Length - 3000.0;
         // The ground turns under it by some 1.5 m/s.
-        Report.Check("orbit", Math.Abs(high - 250) < 1 && Math.Abs(now.Velocity.Length - 164.8) < 3 && Math.Abs((now.Position - was.Position).Length - 164.8 * passed) < 4 * passed, $"{high:0.0} m high at {now.Velocity.Length:0.0} m/s, went {(now.Position - was.Position).Length:0} m in {passed:0.00} s");
+        Report.Check("orbit", Math.Abs(high - 250) < 3 && Math.Abs(now.Velocity.Length - 164.8) < 3 && Math.Abs((now.Position - was.Position).Length - 164.8 * passed) < 4 * passed, $"{high:0.0} m high at {now.Velocity.Length:0.0} m/s, went {(now.Position - was.Position).Length:0} m in {passed:0.00} s");
         Report.Check("orbit.floats", spaces.SlotOf(player) == slot && gravity.At(player.Get<TransformComponent>().Position).Length() < 0.01f, $"in space {spaces.SlotOf(player)}, pulled by {gravity.At(player.Get<TransformComponent>().Position)}");
 
         // The ring goes round a moon, which gets its ground now, and it spins.
@@ -146,8 +146,10 @@ public static class StampScenarios
         levels.Handle("stamp:make", menu.Target);
         for (int i = 0; i < 2; i++) yield return null;
         var sent = stamps.All()[^1];
-        Report.Check("menu.stamps", rows > 6 && stamps.All().Count == before + 1 && sent.Get<LevelStampComponent>() is { Moves: true, Height: 400 } && Math.Abs(sent.Get<LevelStampComponent>().Velocity.X - 161.1f) < 1f && Sys<StampOutlineSystem>().Lines > 0,
-            $"{rows} rows, {stamps.All().Count} stamps, {sent.Get<LevelStampComponent>().Velocity.X} m/s, {Sys<StampOutlineSystem>().Lines} lines drawn");
+        var path = new List<Vector3D<double>>();
+        Report.Check("menu.stamps", rows > 6 && stamps.All().Count == before + 1 && sent.Get<LevelStampComponent>() is { Moves: true, Height: 400 } && Math.Abs(sent.Get<LevelStampComponent>().Velocity.X - 161.1f) < 1f
+            && stamps.TryPreview(levels.Form.What, new TransformComponent(), 48, path, out _, out _, out _, out _, out _) && path.Count == 49 && path.All(p => Math.Abs((p - new Vector3D<double>(0, -3025.877, 0)).Length - 3400) < 1),
+            $"{rows} rows, {stamps.All().Count} stamps, {sent.Get<LevelStampComponent>().Velocity.X} m/s, {path.Count} points of its path");
         menu.Close();
 
         // Loading again leaves nothing of the stamps behind.

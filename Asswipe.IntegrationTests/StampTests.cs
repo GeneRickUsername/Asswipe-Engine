@@ -77,3 +77,27 @@ public sealed class CoordinateTests
         Assert.Equal(longitude, lon, 6);
     }
 }
+
+/// <summary>Runs the map editor scenario once for all its tests.</summary>
+public sealed class MapEditorRun
+{
+    public readonly ScenarioRun Run = new("map-editor", ScenarioRun.Timeout(8));
+}
+
+/// <summary>Editing the Solar map as the admin ghost.</summary>
+public sealed class MapEditorTests(MapEditorRun fixture) : IClassFixture<MapEditorRun>
+{
+    private readonly ScenarioRun _run = fixture.Run;
+
+    [Fact] public void OnlyWhatChangedIsSpawnedAgain() { _run.Assert("open"); _run.Assert("stamps.load"); _run.Assert("patch"); }
+
+    [Fact] public void AStampIsOneObject() { _run.Assert("stamp.move"); _run.Assert("stamp.drag"); _run.Assert("stamp.put"); _run.Assert("stamp.delete"); }
+
+    [Fact] public void OneGoesIntoAStampAndOut() { _run.Assert("into"); _run.Assert("system"); }
+
+    [Fact] public void WhatTheHandsHoldIsNotSaved() { _run.Assert("hands.off"); _run.Assert("hands.take"); _run.Assert("reload"); }
+
+    [Fact] public void WhatIsPutDownIsBackInTheMap() { _run.Assert("hands.put"); _run.Assert("close"); }
+
+    [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}
