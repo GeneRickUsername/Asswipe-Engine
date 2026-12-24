@@ -51,8 +51,13 @@ public static class GraphicsMenuScenarios
         bool allOff = GraphicsSettings.Effects.All(e => Shown(e.Id) == "Off" && !e.Get(settings.Current)) && Shown("quality") == "Low";
         Report.Check("switches", allOn && allOff, $"at first {first}; pressed {Labels()}, {Shown("quality")}");
 
+        bool usual = Shown("bounces") == "Unlimited" && Shown("bends") == "2";
+        foreach (var limit in GraphicsSettings.Limits) Click("graphics:" + limit.Id);
+        foreach (var _ in Wait(3)) yield return null;
+        Report.Check("limits", usual && Shown("bounces") == "0" && Shown("bends") == "3" && settings.Current is { LightBounces: 0, GlassPasses: 3 }, $"bounces {Shown("bounces")}, bends {Shown("bends")}");
+
         var saved = GraphicsSettings.Load(_ => { });
-        Report.Check("saved", saved.Quality == GraphicsQuality.Low && GraphicsSettings.Effects.All(e => !e.Get(saved)));
+        Report.Check("saved", saved.Quality == GraphicsQuality.Low && saved is { LightBounces: 0, GlassPasses: 3 } && GraphicsSettings.Effects.All(e => !e.Get(saved)));
 
         File.Delete(GraphicsSettings.FilePath);
         GraphicsSettings.FilePath = before;

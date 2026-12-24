@@ -6,7 +6,8 @@ namespace Asswipe.Shared.Components.Space;
 
 /// <summary>
 /// Puts a copy of another map into this one (<c>- type: LevelStamp</c>). Only the name of the level is kept, so editing the level
-/// changes every stamp of it. Without a velocity it is locked where it is. With one it is a satellite, in a space of its own.
+/// changes every stamp of it. Without a velocity it is locked where it is, and with one it is a satellite, in a space of its own.
+/// A ship, or a level that spins, always has a space of its own.
 /// </summary>
 public struct LevelStampComponent : IComponent
 {

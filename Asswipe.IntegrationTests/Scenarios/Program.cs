@@ -22,6 +22,7 @@ public static class Program
             "layers" => LayerScenarios.Run(),
             "pain" => PainScenarios.Run(),
             "death" => DeathScenarios.Run(),
+            "death-ghost" => DeathGhostScenarios.Run(),
             "crowd" => CrowdScenarios.Run(),
             "corpses" => CorpseScenarios.Run(),
             "sword-belt" => SwordBeltScenarios.Run(),
@@ -48,6 +49,7 @@ public static class Program
             "legs" => LegScenarios.Run(),
             "light" => LightScenarios.Run(),
             "effects" => EffectScenarios.Run(),
+            "glass" => GlassScenarios.Run(),
             "glare" => GlareScenarios.Run(),
             "sun" => SunScenarios.Run(),
             "graphics-menu" => GraphicsMenuScenarios.Run(),
@@ -67,7 +69,7 @@ public static class Program
             Console.Error.WriteLine($"unknown scenario '{name}'");
             return 2;
         }
-        using var app = new ScenarioApp(small: name is "close-quarters" or "hold-to-strike" or "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers");
+        using var app = new ScenarioApp(small: name is "close-quarters" or "hold-to-strike" or "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers" or "death-ghost");
         app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }

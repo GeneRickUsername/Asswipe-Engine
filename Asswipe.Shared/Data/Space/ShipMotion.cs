@@ -13,14 +13,20 @@ namespace Asswipe.Shared.Data.Space;
 /// <param name="Velocity">In the space around it (m/s).</param>
 /// <param name="Turning">About its own axes (radians a second).</param>
 /// <param name="Push">What the engines do, along its own axes (m/s^2).</param>
-public readonly record struct ShipMotion(Vector3D<double> Position, Quaternion<double> Rotation, Vector3D<double> Velocity, Vector3 Turning, Vector3 Push)
+/// <param name="Fall">What gravity does, in the space around it (m/s^2). None while something solid holds it up.</param>
+/// <param name="Held">What something solid does that it rests against, along its own axes (m/s^2).</param>
+public readonly record struct ShipMotion(Vector3D<double> Position, Quaternion<double> Rotation, Vector3D<double> Velocity, Vector3 Turning, Vector3 Push, Vector3 Fall = default, Vector3 Held = default)
 {
+    /// <summary>What the crew feels, the other way round: everything that moves the ship but gravity, which pulls the crew along just as much.</summary>
+    public Vector3 Felt => Push + Held;
+
+
     /// <summary>The same, some seconds later. A ship that pushes while it turns flies a curve, which only comes out right in short steps.</summary>
     public ShipMotion After(double seconds)
     {
         if (seconds <= 0.0) return this;
         var turned = Turned(seconds);
-        var push = Vector3D.Transform(Push.ToDouble(), Turned(seconds * 0.5));
+        var push = Vector3D.Transform(Push.ToDouble(), Turned(seconds * 0.5)) + Fall.ToDouble();
         return this with { Position = Position + Velocity * seconds + push * (0.5 * seconds * seconds), Rotation = turned, Velocity = Velocity + push * seconds };
     }
 

@@ -12,7 +12,7 @@ struct MaterialSlot {
     vec4 colorB;  // rgb: where the detail texture's R mask is set
     vec4 colorC;  // rgb: where the detail texture's G mask is set
     vec4 params;  // x = dirty, y = damage, z = dirt, w = surface type
-    vec4 extra;   // x = how much it glows
+    vec4 extra;   // x = how much it glows, y = how glass bends light
 };
 
 layout(std430, set = 2, binding = 0) readonly buffer MaterialSlotBuffer {
@@ -35,7 +35,8 @@ const uint SURFACE_METAL   = 1u;
 const uint SURFACE_LEATHER = 2u;
 const uint SURFACE_WOOD    = 3u;
 const uint SURFACE_PLASTIC = 4u;
-const uint SURFACE_COUNT   = 5u;
+const uint SURFACE_GLASS   = 5u; // drawn by glass.frag instead
+const uint SURFACE_COUNT   = 6u;
 
 layout(location = 0) in vec3 v_WorldPos;
 layout(location = 1) in vec3 v_Normal;
@@ -43,7 +44,7 @@ layout(location = 2) in vec2 v_UV;  // UV0
 layout(location = 3) in vec4 v_Color; // vertex colour (imported meshes: white; map brushes: their colour)
 layout(location = 4) in vec2 v_UV2;
 layout(location = 5) flat in vec2 v_TriangleData;    // UV1: x = material slot, y = extra per-triangle data
-layout(location = 6) flat in uvec2 v_MaterialSlots;  // x = first slot (absolute), y = slot count
+layout(location = 6) flat in uint v_MaterialSlot;    // 1 + absolute index of the slot, 0 = none
 layout(location = 7) flat in uint v_DamageLayer;     // 0 = no damage texture
 layout(location = 8) flat in float v_Glow;           // of the whole thing
 
@@ -267,11 +268,10 @@ void main() {
     vec3 N = dentNormal(normalize(v_Normal));
     vec3 tint = v_Color.a > 0.001 ? clamp(v_Color.rgb, 0.0, 1.0) : vec3(1.0);
 
-    uint slotCount = v_MaterialSlots.y;
-    if (slotCount > 0u) {
-        // Surface material path: UV1.x picks the slot, the slot's type picks how it is shaded.
-        uint slot = min(uint(max(v_TriangleData.x + 0.5, 0.0)), slotCount - 1u);
-        MaterialSlot m = materialSlots[v_MaterialSlots.x + slot];
+    if (v_MaterialSlot > 0u) {
+        // Surface material path: the vertex shader picked the slot, the slot's type picks how it is shaded.
+        MaterialSlot m = materialSlots[v_MaterialSlot - 1u];
+        if (uint(m.params.w + 0.5) == SURFACE_GLASS) discard; // what is behind it belongs here
         if (v_TriangleData.y >= 8388608.0) { // bit 23: a painted creature
             paintSkin(m);
             tint = vec3(1.0);

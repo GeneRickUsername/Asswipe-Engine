@@ -7,7 +7,7 @@ namespace Asswipe.Shared.Components.Planet;
 public struct PlanetComponent : IComponent
 {
     public float Radius;
-    /// <summary>The pull at its surface, in g. 0 is 1 g.</summary>
+    /// <summary>The pull at its surface, in g. 0 is 1 g. It weakens with the square of the distance.</summary>
     public float Gravity;
     /// <summary>How far from its center it pulls (m). 0 is everywhere.</summary>
     public float GravityReach;

@@ -41,6 +41,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
     [Dependency] private VulkanPipelineManager _pipelines = default!;
     [Dependency] private DeferredRenderPass _deferred = default!;
     [Dependency] private ShadowRenderPass _shadow = default!;
+    [Dependency] private SceneRayTracingManager _ray = default!;
 
     public const int Faces = 6, MostViews = 4, MostSize = 512, MostLights = 16;
     private const float Near = 0.05f, Far = 5000f;
@@ -91,6 +92,8 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
 
     /// <summary>What to show this frame, set by WormholeViewSystem. Null when no mouth is in sight.</summary>
     public WormholeSight? Sight { get; set; }
+    /// <summary>How many pieces of glass light gets through.</summary>
+    public int GlassPasses { get; set; } = GraphicsSettings.UsualGlassPasses;
     /// <summary>Frames in which a mouth was seen through (tests).</summary>
     public long FramesShown { get; private set; }
 
@@ -206,7 +209,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         static Vector4 Turned(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
         var hole = sight.Hole;
         GpuHole gpu = default;
-        for (int i = 0; i < sight.Views.Count; i++) gpu.Views[i] = Of(sight.Views[i], sight.Size, shadows);
+        for (int i = 0; i < sight.Views.Count; i++) gpu.Views[i] = Of(sight.Views[i], sight.Size, shadows, GlassPasses);
         float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f);
         gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.Eye).ToFloat(), (float)hole.Radius);
         gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), sight.Lens.Behind);
@@ -221,7 +224,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         _holes.GetMappedSpan<GpuHole>()[(int)(frame % _regions)] = gpu;
     }
 
-    private static GpuViews Of(in WormholeViews views, int size, bool shadows)
+    private static GpuViews Of(in WormholeViews views, int size, bool shadows, int glassPasses)
     {
         GpuViews gpu = default;
         for (int face = 0; face < Faces; face++)
@@ -234,7 +237,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         gpu.Capture = new Vector4(views.From.ToFloat(), size);
         int lights = Math.Min(views.Lights.Count, MostLights);
         gpu.SkyUp = new Vector4(views.SkyUp, lights);
-        gpu.SkyLevel = new Vector4(views.SkyLevel, 0f);
+        gpu.SkyLevel = new Vector4(views.SkyLevel, glassPasses);
         gpu.SkyDown = new Vector4(views.SkyDown, 0f);
         gpu.Ambient = new Vector4(views.Ambient, shadows ? 1f : 0f);
         for (int i = 0; i < lights; i++)
@@ -268,16 +271,19 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
             if (vk.CreateSampler(device, &smooth, null, out _smooth) != Result.Success) throw new Exception("[WormholePass] Failed to create the sampler.");
             DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2];
             sizes[0] = new() { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 8 };
-            sizes[1] = new() { Type = DescriptorType.StorageBuffer, DescriptorCount = 1 };
+            sizes[1] = new() { Type = DescriptorType.StorageBuffer, DescriptorCount = 2 };
             DescriptorPoolCreateInfo pool = new() { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes };
             if (vk.CreateDescriptorPool(device, &pool, null, out _pool) != Result.Success) throw new Exception("[WormholePass] Failed to create the descriptor pool.");
             DescriptorSetAllocateInfo alloc = new() { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _pool, DescriptorSetCount = 1, PSetLayouts = &layout };
             if (vk.AllocateDescriptorSets(device, &alloc, out _set) != Result.Success) throw new Exception("[WormholePass] Failed to allocate the descriptor set.");
             ImageView[] views = [_rt0.ImageView, _rt1.ImageView, _rt2.ImageView, _depth.ImageView, _lit.ImageView, _lit.ImageView];
             for (uint i = 0; i < views.Length; i++) Bind(i, views[i], i == 4 ? _smooth : _deferred.GBufferSampler);
-            DescriptorBufferInfo holes = new() { Buffer = _holes.Handle, Offset = 0, Range = Vk.WholeSize };
-            WriteDescriptorSet write = new() { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 7, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &holes };
-            vk.UpdateDescriptorSets(device, 1, &write, 0, null);
+            foreach (var (binding, buffer) in new[] { (7u, _holes), (9u, _ray.Hits.Buffer) })
+            {
+                DescriptorBufferInfo info = new() { Buffer = buffer.Handle, Offset = 0, Range = Vk.WholeSize };
+                WriteDescriptorSet write = new() { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = binding, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &info };
+                vk.UpdateDescriptorSets(device, 1, &write, 0, null);
+            }
         }
         if (_sceneDepth.Handle != _deferred.DepthTarget.ImageView.Handle)
         {

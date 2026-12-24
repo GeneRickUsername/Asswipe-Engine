@@ -89,7 +89,7 @@ public static class HoldToStrikeScenarios
         for (var w = For(1.5f, () => Act(p).State == CombatActionState.Recovery); w.MoveNext();) yield return null;
         Button(false);
         for (var w = For(1.5f); w.MoveNext();) yield return null;
-        float full = speed, fullOut = away;
+        float fullOut = away;
         Report.Check("hold.strikes", strikes == 1 && feints == 0 && missed == 1 && Act(p).State == CombatActionState.Idle,
             $"held to the end: {strikes} strike(s), {feints} feint(s), out of guard {missed == 1}, hand out {away:0.00} m at up to {speed:0.0} m/s");
 
@@ -99,13 +99,14 @@ public static class HoldToStrikeScenarios
         Button(true);
         for (var w = For(1.5f, () => Act(p).State == CombatActionState.Active && Act(p).StateTime > 0.35f * Act(p).StateLength); w.MoveNext();) yield return null;
         Button(false);
+        speed = 0f; // only the way back: the way out starts from the relaxed stance
         float back = 0f;
         for (var w = For(1f, () => Act(p).State == CombatActionState.Idle); w.MoveNext();) { back += Dt; yield return null; }
         for (var w = For(0.4f); w.MoveNext();) yield return null;
         Report.Check("release.feints", feints == 1 && missed == 0 && Act(p).State == CombatActionState.Idle && back < 0.4f,
             $"let go early: {feints} feint(s) from {reach:0.00} of the way out, back in guard after {back:0.00} s, out of guard {missed == 1}");
         Report.Check("release.smooth", speed <= 15f && away < fullOut && (Hand() - rest).Length() < 0.1f,
-            $"hand out {away:0.00} m of {fullOut:0.00}, at up to {speed:0.0} m/s against {full:0.0} for the whole strike, ends {(Hand() - rest).Length():0.00} m from the guard");
+            $"hand out {away:0.00} m of {fullOut:0.00}, back at up to {speed:0.0} m/s, ends {(Hand() - rest).Length():0.00} m from the guard");
 
         // Kept down.
         Watch();

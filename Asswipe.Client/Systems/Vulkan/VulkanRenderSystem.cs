@@ -49,6 +49,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private SceneRayTracingManager _ray = default!;
     [Dependency] private EffectViewBuffer _effectView = default!;
     [Dependency] private ReflectionPass _reflections = default!;
+    [Dependency] private GlassPass _glass = default!;
     [Dependency] private PictureEffectsPass _pictureEffects = default!;
 
     private static readonly PictureEffectsPrototype DefaultEffects = new();
@@ -98,6 +99,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             var eye = new Vector3(camView.X, camView.Y, camView.Z);
             _timers.Mark(cmd, "Blood and wounds");
             _bounceLight.Effort = _settings.Current.BounceLightEffort;
+            _bounceLight.Limit(_settings.Current.LightBounces, _settings.Current.GlassPasses);
             _bounceLight.Record(cmd, frameIndex, eye, deltaTime, _bounce.Sky, _bounce.OpenSky);
             _timers.Mark(cmd, "Bounced light");
             var effects = Proto.TryIndex<PictureEffectsPrototype>(PictureEffectsPrototype.DefaultId) ?? DefaultEffects;
@@ -108,9 +110,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             lightingPush.CameraView.W = _settings.Current.ShadowedLamps;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
             lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _bounceLight.Enabled ? 1f : 0f,
-                _ray.HasSceneThisFrame ? 1f : 0f); // w: the TLAS is safe to trace this frame (else no shadow rays)
+                _ray.HasSceneThisFrame ? 1f + _settings.Current.GlassPasses : 0f); // w: 0 when the TLAS isn't safe to trace this frame (no shadow rays)
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
+            _wormhole.GlassPasses = _settings.Current.GlassPasses;
             _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, (views, view) => _geometry.Draw(cmd, _spaces.SlotAt(views.From), views.From, view));
             _timers.Mark(cmd, "Wormhole view");
 
@@ -242,8 +245,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _deferred.HdrTarget.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.General);
             _effectView.Send(cmd, ViewOf(effects, settings, lightingPush));
             _reflections.Record(cmd, frameIndex, settings.Reflections, settings.LampHalos && _ray.HasSceneThisFrame);
-            _deferred.HdrTarget.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
             _timers.Mark(cmd, "Reflections");
+            if (_geometry.HasGlass(slot)) _glass.Record(cmd, frameIndex, () => _geometry.DrawGlass(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye));
+            _timers.Mark(cmd, "Glass");
+            _deferred.HdrTarget.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
 
             _wormhole.Show(cmd, frameIndex);
 
@@ -266,7 +271,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         Ambient = new Vector4(FallbackAmbient, _ray.HasSceneThisFrame ? 1f : 0f),
         Sun = new Vector4(_bounce.Sky.SunShare, _bounceLight.Enabled ? 1f : 0f),
         Reflect = new Vector4(effects.MirrorRoughness, effects.MirrorReach, settings.Reflections ? effects.MirrorStrength : 0f, settings.TracedReflections ? 1f : 0f),
-        Halo = new Vector4(effects.Halo, _seconds, 0f, 0f),
+        Halo = new Vector4(effects.Halo, _seconds, settings.GlassPasses, 0f),
         Focus = _pictureEffects.Focus
     };
 

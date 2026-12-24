@@ -44,11 +44,11 @@ public sealed class SceneGeometrySystem : EntitySystem
     [Dependency] private SurfaceLightingLut _lut = default!;
 
     private const int MaxInstancesPerBatch = 512;
-    private const string MeshPipeline = "gbuffer", GroundPipeline = "terrain";
+    private const string MeshPipeline = "gbuffer", GlassPipeline = "glass", GroundPipeline = "terrain";
     /// <summary>A whole number of ground texture tiles (m).</summary>
     private const double TexturePeriod = 16384;
 
-    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance);
+    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass);
     private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius, Planet Planet, Vector3D<double> At, double Width);
 
     /// <param name="Pose">Where its space lies in the one that is drawn.</param>
@@ -114,19 +114,25 @@ public sealed class SceneGeometrySystem : EntitySystem
         {
             uint mesh = items[start].MeshId, first = (uint)region + RenderFrameContext.GlobalInstanceOffset;
             int count = 0;
+            bool glass = false;
             for (; start + count < items.Count && items[start + count].MeshId == mesh && count < MaxInstancesPerBatch
                    && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame; count++, RenderFrameContext.GlobalInstanceOffset++)
+            {
+                glass |= HasGlass(items[start + count].Entity);
                 instances[region + (int)RenderFrameContext.GlobalInstanceOffset] = InstanceOf(items[start + count].Entity, items[start + count].Pose, scene.Origin);
+            }
             if (count == 0)
             {
                 Warn(ref _instanceOverflowWarned, $"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
                 break;
             }
-            scene.Batches.Add(new Batch(mesh, (uint)count, first));
+            scene.Batches.Add(new Batch(mesh, (uint)count, first, glass));
             start += count;
         }
         GatherGround(slot, scene);
     }
+
+    private static bool HasGlass(Entity e) => e.Has<MaterialComponent>() && e.Get<MaterialComponent>().Slots is { } slots && slots.Exists(s => s.IsGlass);
 
     /// <summary>Uploads this frame's palette. Offsets are absolute indices into the bone SSBO (frame region base included) so the shader can
     /// index globalBones[] directly.</summary>
@@ -246,17 +252,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     {
         if (!_scenes.TryGetValue(slot, out var scene)) return;
         var viewProjection = (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat();
-        if (scene.Batches.Count > 0)
-        {
-            DescriptorSet* sets = stackalloc DescriptorSet[3];
-            sets[0] = _material.DefaultMaterialDescriptorSet;
-            sets[1] = _gbuffer.SkinningDescriptorSet;
-            sets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
-            var pipeline = Bind(cmd, MeshPipeline, &viewProjection);
-            _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 3, sets, 0, null);
-            Buffer indexed = default;
-            foreach (var batch in scene.Batches) DrawMesh(cmd, batch.MeshId, batch.Count, batch.FirstInstance, ref indexed);
-        }
+        if (scene.Batches.Count > 0) DrawMeshes(cmd, MeshPipeline, scene.Batches, viewProjection);
         if (scene.Patches.Count == 0) return;
         var ground = Bind(cmd, GroundPipeline, &viewProjection);
         DescriptorSet bound = default;
@@ -273,6 +269,27 @@ public sealed class SceneGeometrySystem : EntitySystem
             }
             DrawMesh(cmd, patch.MeshId, 1, patch.Instance, ref indices);
         }
+    }
+
+    /// <summary>Whether anything in a space that was gathered this frame has glass on it.</summary>
+    public bool HasGlass(int slot) => _scenes.TryGetValue(slot, out var scene) && scene.Batches.Exists(b => b.Glass);
+
+    /// <summary>Draws the glass of a space that was gathered this frame into the glass buffer that is bound, as <see cref="Draw"/> does the rest.</summary>
+    public void DrawGlass(CommandBuffer cmd, int slot, in Vector3D<double> eye, in Matrix4X4<double> fromEye)
+    {
+        if (_scenes.TryGetValue(slot, out var scene)) DrawMeshes(cmd, GlassPipeline, scene.Batches.Where(b => b.Glass), (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat());
+    }
+
+    private unsafe void DrawMeshes(CommandBuffer cmd, string shader, IEnumerable<Batch> batches, Matrix4x4 viewProjection)
+    {
+        DescriptorSet* sets = stackalloc DescriptorSet[3];
+        sets[0] = _material.DefaultMaterialDescriptorSet;
+        sets[1] = _gbuffer.SkinningDescriptorSet;
+        sets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
+        var pipeline = Bind(cmd, shader, &viewProjection);
+        _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 3, sets, 0, null);
+        Buffer indexed = default;
+        foreach (var batch in batches) DrawMesh(cmd, batch.MeshId, batch.Count, batch.FirstInstance, ref indexed);
     }
 
     private unsafe VulkanPipelineBuilder Bind(CommandBuffer cmd, string id, Matrix4x4* viewProjection)

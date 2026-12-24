@@ -118,7 +118,7 @@ public class VulkanBLAS : IDisposable
     {
         SType = StructureType.AccelerationStructureGeometryKhr,
         GeometryType = GeometryTypeKHR.TrianglesKhr,
-        Flags = GeometryFlagsKHR.OpaqueBitKhr, // Flag as Opaque for shadow ray query optimization
+        Flags = GeometryFlagsKHR.OpaqueBitKhr | GeometryFlagsKHR.NoDuplicateAnyHitInvocationBitKhr, // Opaque: shadow rays end there at once. No duplicates: each pane of glass colours a ray once
         Geometry = new AccelerationStructureGeometryDataKHR
         {
             Triangles = new AccelerationStructureGeometryTrianglesDataKHR

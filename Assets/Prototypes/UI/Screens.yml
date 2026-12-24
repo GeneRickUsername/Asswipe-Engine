@@ -1075,7 +1075,7 @@
         action: screen:OptionsMenu
 
 # --- Graphics ------------------------------------------------------------------------------------------
-# GraphicsMenuSystem adds a SwitchRow for the quality and one for each effect.
+# GraphicsMenuSystem adds a SwitchRow for the quality, one for each limit and one for each effect.
 
 - type: widget
   id: SwitchRow

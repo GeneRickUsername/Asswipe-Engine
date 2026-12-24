@@ -43,7 +43,7 @@
   boxes:
   - { min: [0, 0, 0], max: [1, 0.15, 1], color: [0.75, 0.72, 0.6, 1] }
 
-# A frame you see, and a pane you don't.
+# A frame, and thin glass in it. What stops things is a box of its own.
 - type: block
   id: Window
   mostPressure: 150
@@ -51,6 +51,7 @@
   sealed: [Down]
   boxes:
   - { min: [0, 0, 0], max: [1, 0.1, 1], visible: false }
+  - { min: [0.08, 0.04, 0.08], max: [0.92, 0.06, 0.92], color: [0.88, 0.95, 0.94, 1], collide: false, glass: true }
   - { min: [0, 0, 0], max: [1, 0.1, 0.08], color: [0.3, 0.34, 0.4, 1], collide: false }
   - { min: [0, 0, 0.92], max: [1, 0.1, 1], color: [0.3, 0.34, 0.4, 1], collide: false }
   - { min: [0, 0, 0.08], max: [0.08, 0.1, 0.92], color: [0.3, 0.34, 0.4, 1], collide: false }
@@ -136,6 +137,7 @@
   - { min: [0.06, 0, 0], max: [0.94, 0.06, 0.06], color: [0.5, 0.5, 0.53, 1] }
   - { min: [0.06, 0, 0.94], max: [0.94, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
   - { min: [0, 0, 0], max: [1, 0.09, 1], visible: false }
+  - { min: [0.06, 0.02, 0.06], max: [0.94, 0.04, 0.94], color: [0.88, 0.95, 0.94, 1], collide: false, glass: true }
 
 - type: block
   id: DoorFrame
