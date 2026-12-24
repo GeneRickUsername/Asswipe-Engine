@@ -9,6 +9,7 @@ using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -187,13 +188,7 @@ public sealed class CreatureEditorSystem : EntitySystem
         (_ready, _changed, _selected, _uiStale) = (false, false, -1, true);
         if (!_view.LoadPreview(id, out string error)) { SetStatus(error); return; }
 
-        _bodyPlan = _view.Preview.Has<BodyComponent>() ? _view.Preview.Get<BodyComponent>() : new BodyComponent();
-        foreach (var organ in _bodyPlan.Organs ?? new List<OrganDefinition>())
-        {
-            var mine = OrganAuthoring.Clone(organ);
-            if (mine.Id.Length == 0) mine.Id = mine.Kind.ToString();
-            _organs.All.Add(mine);
-        }
+        TakeOrgans();
         _colliders = _view.PrototypeRagdollProfile(id) is { } profile ? Proto.TryIndex<RagdollProfilePrototype>(profile) : null;
         _skin.Take(Entity.Null, _meshes);
         OpensWith = id;
@@ -201,10 +196,24 @@ public sealed class CreatureEditorSystem : EntitySystem
         SetStatus($"Loading {id}.");
     }
 
+    private void TakeOrgans()
+    {
+        _bodyPlan = _view.Preview.Has<BodyComponent>() ? _view.Preview.Get<BodyComponent>() : new BodyComponent();
+        foreach (var organ in _bodyPlan.Organs ?? new List<OrganDefinition>())
+        {
+            var mine = OrganAuthoring.Clone(organ);
+            if (mine.Id.Length == 0) mine.Id = mine.Kind.ToString();
+            _organs.All.Add(mine);
+        }
+    }
+
     private void StandUp()
     {
         if (_evaluation.GetRestPose(_view.Preview) == null || !_organs.Stand(_view.Preview)) return;
         _ready = _clipsStale = true;
+        // A creature that is made of parts gets its hit shapes from them, and its organs unless it has its own.
+        if (_view.Preview.Has<RagdollComponent>()) _colliders ??= Proto.TryIndex<RagdollProfilePrototype>(_view.Preview.Get<RagdollComponent>().Profile.Id ?? string.Empty);
+        if (_organs.All.Count == 0) TakeOrgans();
         _boneNames.AddRange(_organs.Bones.Keys.Order(StringComparer.OrdinalIgnoreCase));
         Select(_organs.All.Count > 0 ? 0 : -1);
         SetStatus($"{_view.PreviewPrototype} has {_organs.All.Count} organs.");

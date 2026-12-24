@@ -56,8 +56,8 @@ public sealed class CreatureAssembly(Func<string, MeshData> read)
             _work = Task.Run(() =>
             {
                 var problems = new Dictionary<int, string>();
-                var mesh = CreatureMesh.Build(now, id => parts[id], out int[] owners, problems);
-                return new CreatureBuild(mesh, owners.Select(o => o < 0 ? null : joints[o]).ToArray(), problems.ToDictionary(p => joints[p.Key], p => p.Value));
+                var mesh = CreatureMesh.Build(now, id => parts[id], out var sources, problems);
+                return new CreatureBuild(mesh, sources.Select(s => s.Joint < 0 ? null : joints[s.Joint]).ToArray(), problems.ToDictionary(p => joints[p.Key], p => p.Value));
             });
         }
         return done;

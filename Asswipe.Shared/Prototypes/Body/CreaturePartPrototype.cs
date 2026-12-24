@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 
@@ -19,4 +20,9 @@ public sealed class CreaturePartPrototype : IPrototype
     public bool Open { get; set; }
     /// <summary>Points around the clay.</summary>
     public int Sides { get; set; } = 24;
+
+    /// <summary>What its bones are. One that isn't here is what its name says.</summary>
+    public List<PartBone> Bones { get; set; } = new();
+    /// <summary>What is inside, on the part's own bones.</summary>
+    public List<OrganDefinition> Organs { get; set; } = new();
 }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Client.Graphics.Buffers;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Graphics.Creatures;
@@ -34,4 +35,16 @@ public readonly record struct BoneShares(Vector4D<uint> Bones, Vector4 Weights)
     }
 
     public BoneShares From(uint first) => this with { Bones = Bones + new Vector4D<uint>(first) };
+
+    /// <summary>The bone that a triangle follows most.</summary>
+    public static uint Main(Vertex[] vertices, uint[] corners, int triangle)
+    {
+        var shares = new Dictionary<uint, float>();
+        for (int k = 0; k < 3; k++)
+        {
+            var v = vertices[corners[triangle + k]];
+            for (int b = 0; b < 4; b++) shares[v.BoneIndices[b]] = shares.GetValueOrDefault(v.BoneIndices[b]) + v.BoneWeights[b];
+        }
+        return shares.MaxBy(s => s.Value).Key;
+    }
 }

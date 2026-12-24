@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Shared.Prototypes.Body;
 
@@ -26,7 +27,7 @@ public sealed record CreatureBuild(MeshData Mesh, CreatureJoint?[] Owners, IRead
         at = from + direction * nearest;
         for (int k = 0; k < 3; k++) outward += vertices[corners[triangle + k]].Normal;
         outward = Vector3.Normalize(outward);
-        bone = (int)CreatureSkin.MainBone(vertices, corners, triangle);
+        bone = (int)BoneShares.Main(vertices, corners, triangle);
         return bone < Owners.Length;
     }
 }

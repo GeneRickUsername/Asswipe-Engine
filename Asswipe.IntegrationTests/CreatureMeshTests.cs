@@ -14,7 +14,7 @@ namespace Asswipe.IntegrationTests;
 [Collection("Game")]
 public sealed class CreatureMeshTests(ITestOutputHelper output)
 {
-    private static readonly Lazy<PrototypeManager> Loaded = new(() =>
+    internal static readonly Lazy<PrototypeManager> Loaded = new(() =>
     {
         var protos = new Core().PrototypeManager;
         protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Creatures"));
