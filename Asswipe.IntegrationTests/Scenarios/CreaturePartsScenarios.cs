@@ -11,6 +11,7 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
 using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
@@ -64,6 +65,19 @@ public static class CreaturePartsScenarios
         bool same = Vector3.Distance(Bone("hand.L") - handAt, new Vector3(0.1f, 0.1f, 0)) < 1e-3f && Vector3.Distance(Bone("hand.R") - otherAt, new Vector3(-0.1f, 0.1f, 0)) < 1e-3f;
         Report.Check("parts.clay", same && Vector3.Distance(Bone("head") - headAt, new Vector3(0, 0.2f, 0)) < 1e-3f && ed.Assembly.Last!.Problems.Count == 0 && ed.Assembly.Creature.Shape[0].Radius == 0.25f,
             $"head {Bone("head") - headAt}, hands {Bone("hand.L") - handAt} {Bone("hand.R") - otherAt}, {string.Join("; ", ed.Assembly.Last!.Problems.Values)}");
+
+        // Paint: the whole body green, then the first arms blue with spots.
+        var paint = Sys<CreaturePaintSystem>();
+        ed.Select(null);
+        paint.Handle("paint:color 0.1 0.6 0.1");
+        ed.Select(joints[0]);
+        paint.Handle("paint:color", "0, 0, 1");
+        for (int i = 0; i < 3; i++) paint.Handle("paint:pattern");
+        for (int i = 0; i < 2000 && !ed.Settled; i++) yield return null;
+        for (int i = 0; i < 5; i++) yield return null;
+        var skin = ed.Assembly.Last!.Mesh.Vertices;
+        var painted = Sys<PrototypeManager>().FindWidget(Sys<UiScreenSystem>().CurrentRoot, "PaintPanel").Get<WidgetRectComponent>().ComputedSize;
+        Report.Check("parts.paint", skin.Any(v => v.Color == new Vector4(0, 0, 1, 1)) && skin.Any(v => v.Color == new Vector4(0.1f, 0.6f, 0.1f, 1)) && joints[1].Paint == null && joints[0].Paint!.Pattern == PaintPattern.Spots && painted.Y is > 200f and < 500f, $"panel {painted}");
         ed.Select(arm);
 
         // As the gizmo does: up, turned and bigger, all in one go.
@@ -99,7 +113,7 @@ public static class CreaturePartsScenarios
 
         bool saved = ed.Save(Made);
         for (int i = 0; i < 2000 && !ed.Settled; i++) yield return null;
-        Report.Check("parts.save", saved && File.Exists(file) && ed.View.PreviewPrototype == Made && ed.Assembly.Joints.Count == 2 && ed.Assembly.Creature.Shape.Count == 5 && ed.Assembly.Joints[0].Shape.Count == 3 && !ed.Changed, ed.StatusText);
+        Report.Check("parts.save", saved && File.Exists(file) && ed.View.PreviewPrototype == Made && ed.Assembly.Joints.Count == 2 && ed.Assembly.Creature.Shape.Count == 5 && ed.Assembly.Joints[0].Shape.Count == 3 && ed.Assembly.Joints[0].Paint != null && !ed.Changed, ed.StatusText);
         if (File.Exists(file)) File.Delete(file);
         if (!saved) yield break;
 

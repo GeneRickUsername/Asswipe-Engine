@@ -14,14 +14,19 @@ public static class CreatureAuthoring
 
     public static CreatureJoint Clone(CreatureJoint j) => new()
     {
-        Part = j.Part, Bone = j.Bone, Offset = j.Offset, Rotation = OrganShape.Turn(j.Rotation), Scale = j.Scale, Blend = j.Blend, Mirror = j.Mirror, Shape = Clone(j.Shape),
+        Part = j.Part, Bone = j.Bone, Offset = j.Offset, Rotation = OrganShape.Turn(j.Rotation), Scale = j.Scale, Blend = j.Blend, Mirror = j.Mirror, Shape = Clone(j.Shape), Paint = Clone(j.Paint),
     };
 
     public static List<ClayBall> Clone(IEnumerable<ClayBall> clay) => clay.Select(b => new ClayBall { Bone = b.Bone, At = b.At, Radius = b.Radius }).ToList();
 
+    public static CreaturePaint? Clone(CreaturePaint? p) => p == null ? null : new() { Color = p.Color, Pattern = p.Pattern, PatternColor = p.PatternColor, PatternSize = p.PatternSize };
+
+    private static string Text(CreaturePaint p) =>
+        $"{{ color: {V(p.Color)}" + (p.Pattern == PaintPattern.None ? " }" : $", pattern: {p.Pattern}, patternColor: {V(p.PatternColor)}, patternSize: {F(p.PatternSize)} }}");
+
     private static string Text(ClayBall b) => $"{{ bone: {b.Bone}, at: {V(b.At)}, radius: {F(b.Radius)} }}";
 
-    public static CreaturePrototype Clone(CreaturePrototype c, string id) => new() { ID = id, Body = c.Body, Shape = Clone(c.Shape), Parts = c.Parts.Select(Clone).ToList() };
+    public static CreaturePrototype Clone(CreaturePrototype c, string id) => new() { ID = id, Body = c.Body, Shape = Clone(c.Shape), Paint = Clone(c.Paint), Parts = c.Parts.Select(Clone).ToList() };
 
     public static List<string> Lines(CreaturePrototype creature)
     {
@@ -31,6 +36,7 @@ public static class CreatureAuthoring
             lines.Add("  shape:");
             lines.AddRange(creature.Shape.Select(b => "  - " + Text(b)));
         }
+        if (creature.Paint is { } paint) lines.Add("  paint: " + Text(paint));
         if (creature.Parts.Count == 0) { lines.Add("  parts: []"); return lines; }
         lines.Add("  parts:");
         foreach (var j in creature.Parts)
@@ -42,6 +48,7 @@ public static class CreatureAuthoring
             fields.Add($"blend: {F(j.Blend)}");
             if (j.Mirror) fields.Add("mirror: true");
             if (j.Shape.Count > 0) fields.Add($"shape: [{string.Join(", ", j.Shape.Select(Text))}]");
+            if (j.Paint is { } own) fields.Add("paint: " + Text(own));
             lines.Add("  - { " + string.Join(", ", fields) + " }");
         }
         return lines;

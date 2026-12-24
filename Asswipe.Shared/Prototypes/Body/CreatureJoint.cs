@@ -18,4 +18,6 @@ public sealed class CreatureJoint
     public bool Mirror { get; set; }
     /// <summary>The part's clay as it was shaped here, with the same bones. Empty: as the part has it.</summary>
     public List<ClayBall> Shape { get; set; } = new();
+    /// <summary>Its colors. Null: as the body.</summary>
+    public CreaturePaint? Paint { get; set; }
 }

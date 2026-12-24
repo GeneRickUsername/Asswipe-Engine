@@ -33,6 +33,8 @@ public sealed class CreatureEditorRulesPrototype : IPrototype
     public float LeastClay { get; set; } = 0.02f;
     public float MostClay { get; set; } = 1f;
     public float ClayStep { get; set; } = 0.06f;
+    /// <summary>How many times bigger a pattern gets with one press.</summary>
+    public float PatternStep { get; set; } = 1.25f;
     /// <summary>How deep the root of a part goes into the skin it is put on, as a share of the root's radius.</summary>
     public float RootDepth { get; set; } = 1.2f;
 }

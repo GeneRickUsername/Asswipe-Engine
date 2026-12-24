@@ -21,6 +21,8 @@ public sealed class CreatureMesh
     private readonly List<string> _names;
     private readonly List<Matrix4x4> _inverseBinds;
     private readonly List<BoneSource> _sources;
+    /// <summary>The joint whose skin is in each UV area: -1 the body, null new skin between two parts.</summary>
+    private readonly List<int?> _areaOf = [-1];
     private int _areas = 1;
     private float _slots;
 
@@ -77,7 +79,7 @@ public sealed class CreatureMesh
             }
         }
         sources = made._sources.ToArray();
-        return made.Finish();
+        return made.Finish(creature);
     }
 
     /// <summary>The name of the same bone on the other side, or the same name for one in the middle.</summary>
@@ -143,6 +145,7 @@ public sealed class CreatureMesh
         _skin = PartJoin.Join(_skin, skin, blend, _areas + 1);
         _slots += slots;
         _areas += 2;
+        _areaOf.AddRange([source(string.Empty).Joint, null]);
 
         // The part's bones hang from the bone it is on. A name that is taken gets a number.
         var names = new Dictionary<string, string>();
@@ -185,8 +188,11 @@ public sealed class CreatureMesh
         Name = name(node.Name), Transformation = move(node.Transformation), Children = node.Children.Select(c => Copy(c, move, name)).ToList(),
     };
 
-    private MeshData Finish()
+    private MeshData Finish(CreaturePrototype creature)
     {
+        CreaturePaint? body = creature.Paint ?? (creature.Parts.Any(p => p.Paint != null) ? new CreaturePaint() : null);
+        CreaturePaint PaintOf(int joint) => (joint < 0 ? null : creature.Parts[joint].Paint) ?? body!;
+        var patterns = _areaOf.Select(joint => body == null ? 0f : joint is { } j ? PaintCode.Of(PaintOf(j)) : PaintCode.Plain).ToArray();
         if (_skin != _start) UvAreas.Pack(_skin, _areas, Gap);
         var known = new Dictionary<PartCorner, uint>();
         var vertices = new List<Vertex>();
@@ -198,7 +204,9 @@ public sealed class CreatureMesh
             {
                 known[c] = indices[i] = (uint)vertices.Count;
                 var bones = _skin.Bones[c.Point];
-                vertices.Add(new Vertex { Position = _skin.Points[c.Point], Normal = c.Normal, Color = Vector4.One, UV0 = c.Uv, UV1 = c.Slot, UV2 = c.Detail, BoneIndices = bones.Bones, BoneWeights = bones.Weights });
+                vertices.Add(new Vertex { Position = _skin.Points[c.Point], Normal = c.Normal, 
+                    Color = body == null ? Vector4.One : PaintCode.At(bones, b => (_sources[b].Joint, PaintOf(_sources[b].Joint))),
+                    UV0 = c.Uv, UV1 = body == null ? c.Slot : c.Slot with { Y = patterns[c.Area] }, UV2 = c.Detail, BoneIndices = bones.Bones, BoneWeights = bones.Weights });
             }
         }
         _skeleton.BoneCount = (uint)_names.Count;

@@ -18,5 +18,7 @@ public sealed class CreaturePartsTests : IClassFixture<CreaturePartsRun>
 
     [Fact] public void ClayIsShaped() => _run.Assert("parts.clay");
 
+    [Fact] public void ItIsPainted() => _run.Assert("parts.paint");
+
     [Fact] public void ASavedCreatureIsInTheGame() { _run.Assert("parts.save"); _run.Assert("parts.game"); _run.Assert("parts.organs"); }
 }

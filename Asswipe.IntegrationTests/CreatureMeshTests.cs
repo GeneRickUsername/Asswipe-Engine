@@ -4,6 +4,7 @@ using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Systems.Body;
 using Asswipe.Shared.YAML;
 using Xunit;
 using Xunit.Abstractions;
@@ -55,6 +56,27 @@ public sealed class CreatureMeshTests(ITestOutputHelper output)
         for (int i = 0; i < skin.Corners.Count; i += 3)
             for (int k = 0; k < 3; k++) Assert.True(edges.Add((skin.Corners[i + k].Point, skin.Corners[i + (k + 1) % 3].Point)), "two triangles go over an edge the same way");
         Assert.DoesNotContain(edges, e => !edges.Contains((e.Item2, e.Item1)));
+    }
+
+    [Fact]
+    public void PaintFadesAcrossAJoin()
+    {
+        var creature = CreatureAuthoring.Clone(Loaded.Value.TryIndex<CreaturePrototype>("ClayGrub")!, "Painted");
+        Assert.All(Grub.Vertices, v => Assert.True(v.Color == Vector4.One && v.UV1.Y == 0f));
+        creature.Paint = new CreaturePaint { Color = new(1, 0, 0), Pattern = PaintPattern.Bands };
+        creature.Parts[0].Paint = new CreaturePaint { Color = new(0, 0, 1), Pattern = PaintPattern.Spots };
+        var mesh = CreatureMesh.Build(creature, Loaded.Value, _ => throw new InvalidOperationException(), out _);
+        static int Pattern(Vertex v) => (int)v.UV1.Y >> 21 & 3;
+        foreach (var v in mesh.Vertices)
+        {
+            Assert.InRange(v.Color.X + v.Color.Z, 0.999f, 1.001f);
+            Assert.True(v.UV1.Y >= PaintCode.Plain);
+            if (v.Position.Y > 1.3f || v.Position.Y < 0.5f && MathF.Abs(v.Position.X) < 0.2f) Assert.True(v.Color == new Vector4(1, 0, 0, 1) && Pattern(v) == (int)PaintPattern.Bands);
+            // Where the pattern changes there is none.
+            if (Pattern(v) == 0) Assert.InRange(v.Color.W, 0f, 0.4f);
+        }
+        Assert.Contains(mesh.Vertices, v => v.Color.X is > 0.4f and < 0.6f);
+        foreach (int side in new[] { -1, 1 }) Assert.Contains(mesh.Vertices, v => v.Position.X * side > 0.5f && v.Color == new Vector4(0, 0, 1, 1) && Pattern(v) == (int)PaintPattern.Spots);
     }
 
     [Fact]

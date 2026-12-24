@@ -280,7 +280,8 @@ public sealed class CreaturePartsSystem : EntitySystem
         _uiStale = true;
     }
 
-    private void Touch()
+    /// <summary>The creature changed, so its skin is made again.</summary>
+    public void Touch()
     {
         _assembly.Touch();
         _changed = _uiStale = true;
