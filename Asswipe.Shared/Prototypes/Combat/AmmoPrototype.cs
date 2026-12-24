@@ -31,6 +31,8 @@ public sealed class AmmoPrototype : IPrototype
     public float HarmPerJoule = 0.1f;
     /// <summary>How many times the energy it loses in soft layers: a rifle bullet tumbles, an arrow slides.</summary>
     public float Spread = 1f;
+    /// <summary>Share of its damage that goes on as crushing when armor stops it.</summary>
+    public float Crushes = 0.5f;
     /// <summary>The kinds of damage it does (<see cref="DamagePrototype"/>), as shares of 1. What it shatters is crushed besides.</summary>
     public Dictionary<string, float> Harm = new(StringComparer.Ordinal) { ["Piercing"] = 1f };
 
@@ -46,6 +48,6 @@ public sealed class AmmoPrototype : IPrototype
 
     public DamageInput ToInput(float velocityMps = 0f) => DamageInput.Projectile(DamageType, ToComponent(), velocityMps > 0f ? velocityMps : MuzzleVelocityMps, BaseDamage) with
     {
-        Shot = new LayerShot { Harm = Harm, PerJoule = HarmPerJoule, Spread = Spread }
+        Shot = new LayerShot { Harm = Harm, PerJoule = HarmPerJoule, Spread = Spread, Crushes = Crushes }
     };
 }

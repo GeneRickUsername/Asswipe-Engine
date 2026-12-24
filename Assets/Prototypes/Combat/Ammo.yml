@@ -5,6 +5,7 @@
 # (Body/HumanParts.yml) goes by these instead:
 #   harmPerJoule  damage for each joule the shot loses in it
 #   spread        times the energy it loses in soft layers: rifle bullets tumble, arrows slide through
+#   crushes       share of its damage that goes on as crushing when armor stops it
 #   harm          kinds of damage (Damage.yml) as shares of 1, besides what the material makes it crush
 - type: ammo
   id: Pistol9mm
@@ -58,6 +59,7 @@
   penetrationFactor: 0.2
   baseDamage: 45
   harmPerJoule: 0.6
+  crushes: 0.2
   spread: 0.15
   harm: { Piercing: 0.7, Hacking: 0.3 }
 
@@ -71,5 +73,6 @@
   penetrationFactor: 0.2
   baseDamage: 60
   harmPerJoule: 0.35
+  crushes: 0.2
   spread: 0.15
   harm: { Piercing: 0.8, Hacking: 0.2 }

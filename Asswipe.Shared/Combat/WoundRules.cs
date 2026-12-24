@@ -9,7 +9,7 @@ public static class WoundRules
     /// </summary>
     public static WoundKind Of(DamageType type, float sharpness, PenetrationOutcome outcome)
     {
-        if (outcome is PenetrationOutcome.Stopped or PenetrationOutcome.Ricochet) return WoundKind.Crushing;
+        if (outcome is PenetrationOutcome.Stopped or PenetrationOutcome.Partial or PenetrationOutcome.Ricochet) return WoundKind.Crushing;
         return type switch
         {
             DamageType.Ballistic or DamageType.Arrow => WoundKind.Piercing,

@@ -3,7 +3,10 @@ using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Prototypes.Body;
 
-/// <summary>What a layer of a body is made of (<c>- type: layerMaterial</c>): skin, muscle, bone, chitin.</summary>
+/// <summary>
+/// What a layer is made of (<c>- type: layerMaterial</c>), in a body or worn on it: skin, muscle, bone, chitin, steel, leather.
+/// A hit runs down armor and flesh by the same rules.
+/// </summary>
 public sealed class LayerMaterialPrototype : IPrototype
 {
     [YamlMember(Alias = "id")] public string ID { get; set; } = string.Empty;
@@ -24,4 +27,26 @@ public sealed class LayerMaterialPrototype : IPrototype
     public bool Moves;
     /// <summary>Broken under this share of its integrity. A limb with a broken layer is useless. 0: it never breaks.</summary>
     public float BreaksBelow;
+    /// <summary>Cut through under this share of its integrity: when it is all that holds an arm or leg, that comes off. 0: never.</summary>
+    public float PartsBelow;
+    /// <summary>Harm to it neither hurts nor bleeds.</summary>
+    public bool Numb;
+
+    // ------------------------------------------------------------------ hard materials
+
+    /// <summary>
+    /// 0 (flesh) .. 1 (hardened steel). What a hard layer stops goes on as crushing. It also makes blades bounce and hurts
+    /// bare fists.
+    /// </summary>
+    public float Hardness;
+    /// <summary>Share of a stopped hit that gets through 10 mm of it. Thicker layers compound: transfer^(mm / 10).</summary>
+    public float BluntTransfer = 1f;
+    /// <summary>Shots at a steeper angle than this (degrees from square on) skip off it. 90: none do.</summary>
+    public float RicochetAngleDegrees = 90f;
+    /// <summary>Density (kg/m³), for the weight of armor.</summary>
+    public float Density = 1000f;
+    /// <summary>Integrity (of 1) that armor loses to a hit that gets all the way into it.</summary>
+    public float WearRate = 0.08f;
+
+    [YamlIgnore] public bool Hard => Hardness > 0f;
 }

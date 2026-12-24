@@ -1,3 +1,4 @@
+using Asswipe.Shared.Prototypes.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -367,7 +368,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
             case "arm:mat-prev":
             case "arm:mat-next":
                 if (CurrentLayer is not { } ml) break;
-                var mats = Proto.EnumeratePrototypes<ArmorMaterialPrototype>().Select(m => m.ID).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+                var mats = Proto.EnumeratePrototypes<LayerMaterialPrototype>().Where(m => m.Hard).Select(m => m.ID).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
                 if (mats.Count == 0) break;
                 int mi = mats.IndexOf(ml.Material.Id ?? string.Empty);
                 ml.Material = mats[((mi < 0 ? 0 : mi) + Dir(action) + mats.Count) % mats.Count];
@@ -411,7 +412,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         _colliders != null && _bodyIndex >= 0 && _bodyIndex < _colliders.Bodies.Count ? _colliders.Bodies[_bodyIndex] : null;
 
     private string FirstMaterial() =>
-        Proto.EnumeratePrototypes<ArmorMaterialPrototype>().Select(m => m.ID).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? "MildSteel";
+        Proto.EnumeratePrototypes<LayerMaterialPrototype>().Where(m => m.Hard).Select(m => m.ID).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? "MildSteel";
 
     public void SelectBody(int index)
     {

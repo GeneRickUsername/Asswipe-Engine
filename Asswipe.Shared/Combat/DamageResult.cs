@@ -31,6 +31,10 @@ public struct DamageResult
     /// <summary>Integrity removed from each plate in the stack, outermost first (callers apply it).</summary>
     public float[] PlateWear;
 
+    /// <summary>How much it bleeds and hurts for its damage.</summary>
+    public readonly float Bleeds => (Harm?.Bleeds ?? 1f) * (Layers?.Felt ?? 1f);
+    public readonly float Pain => (Harm?.Pain ?? 1f) * (Layers?.Felt ?? 1f);
+
     public readonly bool Glancing => Outcome is PenetrationOutcome.Ricochet or PenetrationOutcome.Stopped;
 
     public override readonly string ToString() =>

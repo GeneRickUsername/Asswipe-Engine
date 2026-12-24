@@ -29,6 +29,7 @@ public sealed class SurgerySystem : EntitySystem
     [Dependency] private SkillWorkSystem _skill = default!;
     [Dependency] private WoundSystem _wounds = default!;
     [Dependency] private LimbSystem _limbs = default!;
+    [Dependency] private LimbLossSystem _loss = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -180,7 +181,7 @@ public sealed class SurgerySystem : EntitySystem
     {
         var (patient, step, wound) = (aim.Patient, aim.Step, aim.Wound);
         if (step.Pain > 0f && Awake(patient) && patient.Has<NerveComponent>()) patient.Get<NerveComponent>().PendingPain += step.Pain;
-        var (local, outward) = LocalOf(aim);
+        var (local, outward) = LimbLossSystem.LocalOf(aim.Patient, aim.Bone, aim.Point, aim.Normal);
         bool took = false;
         if (went is { } well && step.Wounds.Count == 0 && step.Does != SurgeryDeed.CutOpen || went != null && NeedsOrgan(step.Does)) took = DoPart(actor, held, aim, went ?? 0);
         else if (went is { } done) wound = Do(aim, wound, done, local, outward);
@@ -223,7 +224,7 @@ public sealed class SurgerySystem : EntitySystem
             case SurgeryDeed.Close:
                 (wound.Shut, wound.Layer, wound.Quiet) = (true, WoundLayer.None, 0f);
                 wound.Care = wound.Care < 0 ? wound.Care : well;
-                StopBleeding(aim.Patient, wound);
+                LimbLossSystem.StopBleeding(aim.Patient, wound);
                 return wound;
         }
         if (step.Bleeds > 0f) _wounds.Bleed(aim.Patient, wound, step.Bleeds);
@@ -261,57 +262,24 @@ public sealed class SurgerySystem : EntitySystem
             case SurgeryDeed.Charge: o.Charge = o.MostCharge; break;
             case SurgeryDeed.TakeOrgan:
                 var part = OrganSwap.TakeOut(organ);
-                Drop(part, part.Slot + "Part", aim);
+                _loss.Drop(part, part.Slot + "Part", aim.Point);
                 break;
             case SurgeryDeed.PutOrgan: OrganSwap.PutIn(organ, held.Get<BodyPartComponent>()); return true;
         }
         return false;
     }
 
-    /// <summary>The arm or leg comes off with its wounds. One of flesh leaves a stump, which bleeds unless it is tied off.</summary>
     private void TakeLimb(in SurgeryAim aim, Wound? cut)
     {
-        var patient = aim.Patient;
-        if (LimbConditionComponent.LimbOf(aim.Bone) is not { } limb || _limbs.Open(patient, limb) is not { } socket || WoundWork.Of(patient) is not { } list) return;
-        var part = socket.Part;
-        bool flesh = socket.Flesh;
-        if (flesh) part.Health = MathF.Max(0f, part.MaxHealth - list.Damage(limb));
-        foreach (var w in list.All) if (w.Limb == limb) StopBleeding(patient, w);
-        list.Remove(limb);
-        socket.State = LimbState.Gone;
-        if (flesh && cut != null) _wounds.Make(patient, "Stump", cut.Bone, cut.Local, cut.LocalOut, aim.Step.Hurts, socket.Tied ? 0.1f : 1f);
-        socket.Tied = false;
-        Drop(part, socket.Slot + "Part", aim);
+        if (LimbConditionComponent.LimbOf(aim.Bone) is { } limb) _loss.TakeOff(aim.Patient, limb, cut == null ? null : (cut.Bone, cut.Local, cut.LocalOut), aim.Step.Hurts, aim.Point);
     }
 
     private static void PutLimb(Entity patient, Limb limb, LimbSocket socket, Entity held)
     {
-        var list = WoundWork.Of(patient)!;
-        foreach (var w in list.All) if (w.Limb == limb) StopBleeding(patient, w);
-        list.Remove(limb);
+        LimbLossSystem.RemoveWounds(patient, limb);
         (socket.Part, socket.State, socket.Tied) = (held.Get<BodyPartComponent>(), LimbState.Loose, false);
         // It is as hurt as it was when it came off.
         if (socket.Flesh && socket.Part.Health < socket.Part.MaxHealth) WoundWork.Hurt(patient, "Bruise", limb, socket.Part.MaxHealth - socket.Part.Health);
-    }
-
-    private void Drop(BodyPartComponent part, string flesh, in SurgeryAim aim) =>
-        _stock.Make(part.Item.Length > 0 ? part.Item : flesh, aim.Point, item =>
-        {
-            if (item.Has<BodyPartComponent>()) item.Set(part);
-            else AddComponent(item, part);
-        });
-
-    private static void StopBleeding(Entity patient, Wound wound)
-    {
-        if (wound.BleedId >= 0 && patient.Has<CirculationComponent>() && patient.Get<CirculationComponent>().Bleeds?.Find(b => b.Id == wound.BleedId) is { } bleed) bleed.Rate = 0f;
-        wound.BleedId = -1;
-    }
-
-    private static (Vector3 Local, Vector3 Outward) LocalOf(in SurgeryAim aim)
-    {
-        if (!SkeletonHierarchy.BoneMap(aim.Patient).TryGetValue(aim.Bone, out var bone) || !Matrix4X4.Invert(bone.Get<TransformComponent>().WorldMatrix, out var back)) return (Vector3.Zero, Vector3.UnitY);
-        var outward = Vector3D.TransformNormal(new Vector3D<double>(aim.Normal.X, aim.Normal.Y, aim.Normal.Z), back).ToFloat();
-        return (Vector3D.Transform(new Vector3D<double>(aim.Point.X, aim.Point.Y, aim.Point.Z), back).ToFloat(), outward.LengthSquared() > 1e-8f ? Vector3.Normalize(outward) : Vector3.UnitY);
     }
 
     // ------------------------------------------------------------------ dirty tools

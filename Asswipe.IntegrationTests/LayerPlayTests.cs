@@ -21,6 +21,10 @@ public sealed class LayerPlayTests(LayerRun fixture) : IClassFixture<LayerRun>
 
     [Fact] public void HurtLayersCostALimbItsUse() { _run.Assert("cut.weakens"); _run.Assert("smash.breaks"); _run.Assert("wounds.hold-the-harm"); }
 
+    [Fact] public void AnAxeTakesAnArmOff() => _run.Assert("axe.takes-the-arm");
+
+    [Fact] public void ABugWearsItsShell() => _run.Assert("bug.shell");
+
     [Fact] public void ThePathThroughTheLayersIsCheap() => _run.Assert("hit.cheap");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, r.Detail);

@@ -21,8 +21,20 @@
   # Tough from its size, not hit points: twice the blood to lose before it dies of its wounds.
   - type: Circulation
     maxBlood: 10
-  - type: Armor
-    profile: BigBugCarapace
+  # The shell is part of its body (Assets/Prototypes/Body/BugParts.yml), and there is no bone under it.
+  - type: BodyLayers
+    parts:
+      head: BugHead
+      neck: BugNeck
+      chest: BugChest
+      spine: BugAbdomen
+      hips: BugPelvis
+      upper_arm: BugUpperArm
+      forearm: BugForearm
+      hand: BugHand
+      thigh: BugThigh
+      shin: BugShin
+      foot: BugFoot
   - type: CombatMovement
     playerControlled: false
     velocityFacing: true          # the brain steers by direction (free movement, no lanes); the body faces where it goes

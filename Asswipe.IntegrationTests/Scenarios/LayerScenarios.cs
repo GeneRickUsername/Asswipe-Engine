@@ -12,6 +12,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Data.Body;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Systems.Body;
@@ -26,6 +27,8 @@ public static class LayerScenarios
 {
     private static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
 
+    private static bool IsBuiltOf(Entity e, string arm) => e.Get<BodyLayersComponent>().Parts.TryGetValue("upper_arm", out var id) && id.Id == arm;
+
     public static IEnumerator Run()
     {
         for (int i = 0; i < 5; i++) yield return null;
@@ -39,7 +42,7 @@ public static class LayerScenarios
         {
             yield return null;
             ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, BodyComponent, BodyLayersComponent, LimbConditionComponent, WoundsComponent>(),
-                (Entity e, ref BodyComponent body) => { if (foe == Entity.Null && body.Spawned) foe = e; });
+                (Entity e, ref BodyComponent body) => { if (foe == Entity.Null && body.Spawned && IsBuiltOf(e, "HumanUpperArm")) foe = e; });
         }
         Report.Check("foe", foe != Entity.Null);
         if (foe == Entity.Null) yield break;
@@ -100,5 +103,27 @@ public static class LayerScenarios
         for (int i = 0; i < Hits; i++) Strike("forearm.L", DamageType.Blunt, 5f);
         double whole = clock.Elapsed.TotalMilliseconds / Hits;
         Report.Check("hit.cheap", inLayers < 0.1, $"{inLayers * 1000:0.0} us in the layers, {whole:0.00} ms for the whole hit");
+
+        // An axe at the shoulder, until the arm is off. It lies there, and what is left bleeds.
+        BalanceScenarios.Heal(foe);
+        yield return null;
+        int blows = 0;
+        while (blows < 12 && LimbSystem.StateOf(foe, Limb.ArmL) == LimbState.On)
+        {
+            Strike("upper_arm.L", DamageType.Blade, 55f, 0.7f);
+            blows++;
+        }
+        yield return null;
+        int arms = 0;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<BodyPartComponent>(), (ref BodyPartComponent p) => { if (p.Slot == PartSlot.Arm) arms++; });
+        Report.Check("axe.takes-the-arm", blows > 1 && LimbSystem.StateOf(foe, Limb.ArmL) == LimbState.Gone && arms == 1 && list.All.Any(w => w.Type.ID == "Stump") && Arm(Limb.ArmL) < 0.1f,
+            $"{blows} blows, {arms} arms, function {Arm(Limb.ArmL):0.00}: {All()}");
+
+        // A bug has its shell on, and nothing breaks.
+        Entity bug = Entity.Null;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<BodyLayersComponent, WoundsComponent>(), (Entity e) => { if (bug == Entity.Null && IsBuiltOf(e, "BugUpperArm")) bug = e; });
+        AppliedHit shell = default;
+        if (bug != Entity.Null) damage.Strike(bug, "shin.L", DamageInput.Melee(DamageType.Blade, 1.5f, 10f, 30f, 0.9f) with { IgnoreGuard = true }, -Vector3.UnitX, out shell);
+        Report.Check("bug.shell", shell.Result.Layers is { Numb: > 0f } && !bug.Has<ArmorComponent>(), $"{shell.Result}");
     }
 }

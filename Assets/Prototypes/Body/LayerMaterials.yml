@@ -6,6 +6,8 @@
 #   soft         an ammo's spread counts in it
 #   moves        the limb is as weak as this layer is hurt
 #   breaksBelow  broken under this share of its integrity
+#   partsBelow   cut through under this share: an arm or leg that nothing else holds comes off
+# Armor and shells: Armor/Materials.yml.
 - type: layerMaterial
   id: Skin
   resist: { Crushing: 1, Hacking: 1 }
@@ -30,6 +32,7 @@
   crushShare: 0.2
   soft: true
   moves: true
+  partsBelow: 0.1
 
 - type: layerMaterial
   id: Bone
@@ -38,6 +41,7 @@
   strengthMpa: 30
   crushShare: 0.6
   breaksBelow: 0.5
+  partsBelow: 0.1
 
 # What fills a chest or a head, for shots that go through it.
 - type: layerMaterial

@@ -286,11 +286,25 @@ public sealed class DamageSystem : EntitySystem
         return Vector3.Transform(worldNormal, Quaternion.Inverse(rot));
     }
 
-    public ArmorMaterialPrototype? Material(string id) => Proto.TryIndex<ArmorMaterialPrototype>(id);
+    public LayerMaterialPrototype? Material(string id) => Proto.TryIndex<LayerMaterialPrototype>(id);
 
-    /// <summary>Resolves armor only (no body damage, no reaction): editor test shots and AI estimates.</summary>
-    public DamageResult Evaluate(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone, bool layered = false) =>
-        DamageModel.Resolve(input, surfaceNormal, stack, zone, Material, _ballistics.ComputePenetrationMmSq, layered);
+    /// <summary>Resolves armor only (no body damage, no reaction): editor test shots and AI estimates. The dice are the wearer's.</summary>
+    public DamageResult Evaluate(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone, bool layered = false, Entity wearer = default)
+    {
+        var dice = BodyLayerSystem.DiceOf(wearer, input.BaseDamage);
+        var result = DamageModel.Resolve(input, KindOf(input), surfaceNormal, stack, zone, _material ??= Material, _penetration ??= _ballistics.ComputePenetrationMmSq, ref dice, layered);
+        BodyLayerSystem.Keep(wearer, dice);
+        return result;
+    }
+
+    private Func<string, LayerMaterialPrototype?>? _material;
+    private PenetrationMmSqFn? _penetration;
+    private static readonly DamagePrototype Unknown = new() { ID = DamagePrototype.Crushing };
+
+    /// <summary>The kind of damage a hit does until something stops it.</summary>
+    private DamagePrototype KindOf(in DamageInput input) =>
+        (input.Harm.IsValid ? Proto.TryIndex<DamagePrototype>(input.Harm.Id!) : null)
+        ?? Proto.TryIndex<DamagePrototype>(NameOf(WoundRules.Of(input.Type, input.Sharpness, PenetrationOutcome.Unarmored))) ?? Unknown;
 
     // =========================================================================================================
     // Applying hits
@@ -340,13 +354,14 @@ public sealed class DamageSystem : EntitySystem
             {
                 // The shield is armor in front of the body: run the hit through its layers first.
                 var shieldPlate = new ArmorPlateDefinition { Name = guard.ID, CoverageDegrees = 180f, Layers = guard.ShieldLayers };
-                var shieldResult = Evaluate(input, -input.Direction, new[] { new ArmorStackEntry(shieldPlate, 1f) }, zone, layered);
+                var shieldResult = Evaluate(input, -input.Direction, new[] { new ArmorStackEntry(shieldPlate, 1f) }, zone, layered, target);
                 if (shieldResult.Outcome == PenetrationOutcome.Full)
                 {
                     // Punched through the shield: continue into the body with what is left.
-                    float keep = shieldResult.ResidualVelocityMps / MathF.Max(1f, input.VelocityMps);
+                    float keep = input.Type is DamageType.Ballistic or DamageType.Arrow ? shieldResult.ResidualVelocityMps / MathF.Max(1f, input.VelocityMps)
+                        : shieldResult.BodyDamage / MathF.Max(1e-3f, input.BaseDamage * (layered ? 1f : DamageModel.ZoneMultiplier(zone)));
                     input.BaseDamage *= keep;
-                    input.VelocityMps = shieldResult.ResidualVelocityMps;
+                    input.VelocityMps *= keep;
                 }
                 else
                 {
@@ -360,7 +375,7 @@ public sealed class DamageSystem : EntitySystem
             if (!resolved)
             {
                 stack = ArmorFor(hit, input.Direction);
-                result = Evaluate(input, hit.Normal, stack, zone, layered);
+                result = Evaluate(input, hit.Normal, stack, zone, layered, target);
                 kept = 1f - absorb;
                 result.BodyDamage *= kept;
                 if (defense == DefenseOutcome.Blocked) result.Impulse *= 1f - absorb * 0.6f;
@@ -372,7 +387,7 @@ public sealed class DamageSystem : EntitySystem
         if (!resolved)
         {
             stack = ArmorFor(hit, input.Direction);
-            result = Evaluate(input, hit.Normal, stack, zone, layered);
+            result = Evaluate(input, hit.Normal, stack, zone, layered, target);
         }
 
         result.BodyDamage = LimbSystem.Absorb(target, hit.Bone, result.BodyDamage);
@@ -404,13 +419,19 @@ public sealed class DamageSystem : EntitySystem
         // 4. Reaction and events.
         Vector3 pushDir = result.Outcome == PenetrationOutcome.Ricochet ? -hit.Normal : input.Direction;
         var reactionEvent = new CharacterHitEvent(target, hit.Bone, hit.Point, pushDir, result.Impulse, result.BodyDamage, flags, result.Wound,
-            CutAxisOf(input, hit.Normal), result.Harm?.Bleeds ?? 1f);
+            CutAxisOf(input, hit.Normal), result.Bleeds);
         if (!wasDead || result.Impulse > 0f) EventBus.Send(ref reactionEvent);
 
         var dealt = new DamageDealtEvent(target, attacker, hit.Bone, zone, input.Type, result);
         EventBus.Send(ref dealt);
         bool lethal = !wasDying && _body.IsDeadOrDying(target);
         if (lethal) SendLethal(target, hit.Bone, hit.Point, pushDir, result.BodyDamage);
+
+        if (result.Layers is { Severed: true } && LimbConditionComponent.LimbOf(hit.Bone) is { } limb)
+        {
+            var severed = new LimbSeveredEvent(limb, hit.Bone, hit.Point, hit.Normal);
+            EventBus.Raise(target, ref severed);
+        }
 
         // Blades that bounce off hard armor (or a shield) jar the attacker.
         if (result.Recoil >= 0.5f && SkeletonHierarchy.IsAlive(attacker))
@@ -431,15 +452,32 @@ public sealed class DamageSystem : EntitySystem
         result.Wound = harm.Wound;
         if (part == null || result.BodyDamage <= 0f) return;
 
+        Vector3 side = LocalNormal(hit.Target, hit.Bone, hit.Normal);
+        float obliquity = DamageModel.ObliquityOf(input.Direction, hit.Normal);
+        if (through && input.HasAmmo && _layers.Skips(hit.Target, hit.Bone, part, input, result.ResidualVelocityMps, side, ref obliquity))
+        {
+            DamageModel.Ricochet(input, input.Direction, hit.Normal, obliquity, ref result);
+            result.BodyDamage *= kept;
+            through = false;
+            Crushes(ref result);
+        }
         if (through && input.HasAmmo && input.Shot.Harm != null && _boneMaps.TryGetValue(hit.Target, out var bones) && bones.TryGetValue(hit.Bone, out var bone))
         {
             var pose = BoneColliderMath.GetWorldPose(bone.Get<TransformComponent>().WorldMatrix, hit.Collider);
             var shot = input.Shot with { Ammo = input.Ammo, Speed = result.ResidualVelocityMps * MathF.Sqrt(MathF.Max(0f, kept)) };
-            result.Layers = _layers.Shot(hit.Target, hit.Bone, part, shot, LayerModel.PathThrough(part, hit.Collider, pose, hit.Point, input.Direction));
+            result.Layers = _layers.Shot(hit.Target, hit.Bone, part, shot, LayerModel.PathThrough(part, hit.Collider, pose, hit.Point, input.Direction, hit.Normal));
             result.ResidualVelocityMps = result.Layers.ExitSpeed;
         }
-        else result.Layers = _layers.Blow(hit.Target, hit.Bone, part, harm, result.BodyDamage);
+        else result.Layers = _layers.Blow(hit.Target, hit.Bone, part, result.Harm ?? harm, result.BodyDamage, side);
+        if (result.Layers.Held) Crushes(ref result);
         result.BodyDamage = result.Layers.Total;
+    }
+
+    /// <summary>It didn't open the skin.</summary>
+    private void Crushes(ref DamageResult result)
+    {
+        result.Harm = Proto.TryIndex<DamagePrototype>(DamagePrototype.Crushing);
+        result.Wound = WoundKind.Crushing;
     }
 
     /// <summary>The kind of damage that leaves a wound, when a hit names none itself.</summary>
@@ -628,7 +666,7 @@ public sealed class DamageSystem : EntitySystem
             Harm = Proto.TryIndex<DamagePrototype>(DamagePrototype.Crushing) };
         if (result.Harm != null && _layers.PartOf(target, impact.Bone) is { } part)
         {
-            result.Layers = _layers.Blow(target, impact.Bone, part, result.Harm, impact.Damage);
+            result.Layers = _layers.Blow(target, impact.Bone, part, result.Harm, impact.Damage, LocalNormal(target, impact.Bone, -impact.Direction));
             result.BodyDamage = result.Layers.Total;
         }
         var dealt = new DamageDealtEvent(target, Entity.Null, impact.Bone, impact.Zone, DamageType.Blunt, result);
