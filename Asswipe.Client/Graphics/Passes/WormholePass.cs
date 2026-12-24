@@ -13,7 +13,11 @@ namespace Asswipe.Client.Graphics.Passes;
 
 /// <summary>Six views from one point, and what lights what they show.</summary>
 /// <param name="SkyUp">The sky straight up, at the horizon and below it.</param>
-public readonly record struct WormholeViews(Vector3D<double> From, IReadOnlyList<FarLight> Lights, Vector3 Ambient, Vector3 SkyUp, Vector3 SkyLevel, Vector3 SkyDown);
+public readonly record struct WormholeViews(Vector3D<double> From, IReadOnlyList<FarLight> Lights, Vector3 Ambient, Vector3 SkyUp, Vector3 SkyLevel, Vector3 SkyDown)
+{
+    /// <summary>The light of the whole sky as one color, as <see cref="SkyLight.Radiance"/>.</summary>
+    public Vector3 Sky => (SkyUp + SkyLevel) * 0.5f;
+}
 
 /// <summary>How a wormhole bends light around it (WormholeRulesPrototype).</summary>
 public readonly record struct WormholeLens(float Bend, float Fall, float Radii, float FadeAfter, float Behind);
@@ -27,7 +31,11 @@ public readonly record struct WormholeLens(float Bend, float Fall, float Radii, 
 /// <param name="Views">First from the far mouth's middle, or closer to where the camera would come out. Then the near side: from the camera, or
 /// from inside the throat as for the far mouth. While someone is in the throat, that comes last: once from outside, and from inside from the
 /// left and from the right, for light that comes back around to where it was.</param>
-public readonly record struct WormholeSight(Wormhole Hole, int Size, bool Inside, ThroatPlace Eye, double Aside, WormholeLens Lens, IReadOnlyList<WormholeViews> Views);
+public readonly record struct WormholeSight(Wormhole Hole, int Size, bool Inside, ThroatPlace Eye, double Aside, WormholeLens Lens, IReadOnlyList<WormholeViews> Views)
+{
+    /// <summary>Whose bounced light there is in one of the views. The near side, seen from the camera, has the camera's. People in a throat have none.</summary>
+    public ProbeSide SideOf(int view) => view switch { 0 => ProbeSide.Beyond, 1 => Inside ? ProbeSide.Behind : ProbeSide.Camera, _ => ProbeSide.None };
+}
 
 /// <summary>
 /// Shows the other side of a wormhole (wormhole_light.frag, wormhole_view.frag): the far space is drawn into six views around a
@@ -41,9 +49,13 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
     [Dependency] private VulkanPipelineManager _pipelines = default!;
     [Dependency] private DeferredRenderPass _deferred = default!;
     [Dependency] private ShadowRenderPass _shadow = default!;
+    [Dependency] private BounceLightPass _bounce = default!;
 
     public const int Faces = 6, MostViews = 4, MostSize = 512, MostLights = 16;
     private const float Near = 0.05f, Far = 5000f;
+    private const string MarkShader = "Assets/Shaders/wormhole_mark.comp";
+    /// <summary>Pixels of the views that ask for bounced light together, along one side. As in wormhole_mark.comp, eight times.</summary>
+    private const int MarkGroup = 64;
     /// <summary>A little wider than a right angle, so that the views overlap.</summary>
     private const float Wide = 1.02f;
 
@@ -83,6 +95,8 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
     private VulkanDepthTarget? _depth;
     private StorageImage? _before;
     private VulkanBuffer _holes = null!;
+    private ComputeProgram _marker = null!;
+    private int _marked;
     private Sampler _smooth;
     private DescriptorPool _pool;
     private DescriptorSet _set;
@@ -98,6 +112,12 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
     {
         _regions = Math.Max(1u, framesInFlight);
         _holes = _buffers.CreateBuffer(_regions * (ulong)sizeof(GpuHole), BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        const DescriptorType storage = DescriptorType.StorageBuffer, image = DescriptorType.CombinedImageSampler;
+        _marker = new ComputeProgram(_vulkan, 1, (uint)sizeof(Vector4D<int>), storage, storage, storage, storage, storage, image, image, storage);
+        VulkanBuffer[] read = [_bounce.Probes, _bounce.Entries, _bounce.Places, _bounce.Trust, _bounce.Asking];
+        for (uint i = 0; i < read.Length; i++) _marker.Bind(i, read[i].Handle);
+        _marker.Bind(7, _holes.Handle);
+        _marker.Load(MarkShader);
     }
 
     /// <summary>The far space as the camera of a view sees it, for places measured from the point the views are taken from.</summary>
@@ -144,10 +164,21 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         var lit = Attachment(_lit.ImageView, ImageLayout.ColorAttachmentOptimal);
         info = new() { SType = StructureType.RenderingInfo, RenderArea = area, LayerCount = 1, ColorAttachmentCount = 1, PColorAttachments = &lit };
         Fill(cmd, info, "wormhole_light", frame, withScene: true);
+        if (_bounce.Enabled) Mark(cmd, frame, sight.Size);
         VulkanBarrierHelper.TransitionImageLayout(vk, cmd, _lit.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
 
         var whole = _vulkan.PrimaryTarget.Swapchain.Extent;
         Look(cmd, 0, 0, whole.Width, whole.Height);
+    }
+
+    /// <summary>Asks for the bounced light that the views need, which is there a few frames later.</summary>
+    private void Mark(CommandBuffer cmd, uint frame, int size)
+    {
+        var (at, room) = _bounce.AskBeyond(frame);
+        static uint Groups(int pixels) => (uint)(pixels + MarkGroup - 1) / MarkGroup;
+        _marker.Run(cmd, 0, MarkShader, new Vector4D<int>((int)(frame % _regions), at, room, _marked++), Groups(size * 3), Groups(size * 4));
+        MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.ShaderWriteBit, DstAccessMask = AccessFlags.HostReadBit };
+        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.HostBit, 0, 1, &barrier, 0, null, 0, null);
     }
 
     /// <summary>Fills the near mouth in the lit picture, where nothing is in front of it, and bends what is around it. Outside any rendering pass, while the picture can be
@@ -206,7 +237,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         static Vector4 Turned(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
         var hole = sight.Hole;
         GpuHole gpu = default;
-        for (int i = 0; i < sight.Views.Count; i++) gpu.Views[i] = Of(sight.Views[i], sight.Size, shadows);
+        for (int i = 0; i < sight.Views.Count; i++) gpu.Views[i] = Of(sight.Views[i], sight.SideOf(i), sight.Size, shadows);
         float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f);
         gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.Eye).ToFloat(), (float)hole.Radius);
         gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), sight.Lens.Behind);
@@ -221,7 +252,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         _holes.GetMappedSpan<GpuHole>()[(int)(frame % _regions)] = gpu;
     }
 
-    private static GpuViews Of(in WormholeViews views, int size, bool shadows)
+    private static GpuViews Of(in WormholeViews views, ProbeSide side, int size, bool shadows)
     {
         GpuViews gpu = default;
         for (int face = 0; face < Faces; face++)
@@ -235,7 +266,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         int lights = Math.Min(views.Lights.Count, MostLights);
         gpu.SkyUp = new Vector4(views.SkyUp, lights);
         gpu.SkyLevel = new Vector4(views.SkyLevel, 0f);
-        gpu.SkyDown = new Vector4(views.SkyDown, 0f);
+        gpu.SkyDown = new Vector4(views.SkyDown, (float)side);
         gpu.Ambient = new Vector4(views.Ambient, shadows ? 1f : 0f);
         for (int i = 0; i < lights; i++)
         {
@@ -268,16 +299,19 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
             if (vk.CreateSampler(device, &smooth, null, out _smooth) != Result.Success) throw new Exception("[WormholePass] Failed to create the sampler.");
             DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2];
             sizes[0] = new() { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 8 };
-            sizes[1] = new() { Type = DescriptorType.StorageBuffer, DescriptorCount = 1 };
+            sizes[1] = new() { Type = DescriptorType.StorageBuffer, DescriptorCount = 6 };
             DescriptorPoolCreateInfo pool = new() { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes };
             if (vk.CreateDescriptorPool(device, &pool, null, out _pool) != Result.Success) throw new Exception("[WormholePass] Failed to create the descriptor pool.");
             DescriptorSetAllocateInfo alloc = new() { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _pool, DescriptorSetCount = 1, PSetLayouts = &layout };
             if (vk.AllocateDescriptorSets(device, &alloc, out _set) != Result.Success) throw new Exception("[WormholePass] Failed to allocate the descriptor set.");
             ImageView[] views = [_rt0.ImageView, _rt1.ImageView, _rt2.ImageView, _depth.ImageView, _lit.ImageView, _lit.ImageView];
             for (uint i = 0; i < views.Length; i++) Bind(i, views[i], i == 4 ? _smooth : _deferred.GBufferSampler);
-            DescriptorBufferInfo holes = new() { Buffer = _holes.Handle, Offset = 0, Range = Vk.WholeSize };
-            WriteDescriptorSet write = new() { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 7, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &holes };
-            vk.UpdateDescriptorSets(device, 1, &write, 0, null);
+            Bind(7, _holes);
+            VulkanBuffer[] light = [_bounce.Probes, _bounce.Entries, _bounce.Places, _bounce.Trust];
+            for (uint i = 0; i < light.Length; i++) Bind(10 + i, light[i]);
+            Bind(14, _bounce.Mouths);
+            _marker.Bind(5, _depth.ImageView, _deferred.GBufferSampler);
+            _marker.Bind(6, _rt1.ImageView, _deferred.GBufferSampler);
         }
         if (_sceneDepth.Handle != _deferred.DepthTarget.ImageView.Handle)
         {
@@ -298,8 +332,16 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         _vulkan.Vk.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
     }
 
+    private void Bind(uint binding, VulkanBuffer buffer)
+    {
+        DescriptorBufferInfo info = new() { Buffer = buffer.Handle, Offset = 0, Range = Vk.WholeSize };
+        WriteDescriptorSet write = new() { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = binding, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &info };
+        _vulkan.Vk.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
+    }
+
     public void Dispose()
     {
+        _marker?.Dispose();
         foreach (var target in (VulkanRenderTarget?[])[_rt0, _rt1, _rt2, _lit, _depth, _before]) target?.Dispose();
         if (_smooth.Handle != 0) _vulkan.Vk.DestroySampler(_vulkan.Device, _smooth, null);
         if (_pool.Handle != 0) _vulkan.Vk.DestroyDescriptorPool(_vulkan.Device, _pool, null);

@@ -7,7 +7,8 @@
 #endif
 
 // As in ProbeTable.cs and ProbeChunk.cs.
-const int PROBE_FRAMES = 4, PROBE_LEVELS = 5, PROBE_WINDOW = 32, PROBE_SIDE = 4;
+// The first PROBE_SIGHTS frames are of spaces the camera sees into, the others of what is seen through a wormhole.
+const int PROBE_SIGHTS = 4, PROBE_FRAMES = 6, PROBE_LEVELS = 5, PROBE_WINDOW = 32, PROBE_SIDE = 4;
 const float PROBE_BURIED = -1.0; // in the first w: inside something solid
 
 struct ProbeFrame {
@@ -16,14 +17,15 @@ struct ProbeFrame {
     vec4 back;     // and the other way
     vec4 backOffset;
     vec4 low, high; // the box, in this space
-    vec4 eye;      // xyz the camera in this space
+    vec4 eye;      // xyz the camera in this space, or where it is seen from
+    vec4 sky;      // rgb the radiance of its sky, w up to where its probes are 1 m apart
     ivec4 base[PROBE_LEVELS]; // the first chunk of each window
 };
 layout(std430, set = 0, binding = PROBE_LIGHT) PROBE_ACCESS buffer ProbeLightBuffer { vec4 u_Probes[]; };
 layout(std430, set = 0, binding = PROBE_TABLE) readonly buffer ProbeTableBuffer { uint u_ProbeTable[]; };
 layout(std430, set = 0, binding = PROBE_PLACES) readonly buffer ProbePlaces {
     vec4 skyLight; // rgb the sky's radiance, a = 1 when open ground is lit by it
-    vec4 look;     // x up to where probes are 1 m apart, y how many frames there are (0: off)
+    vec4 look;     // x up to where probes are 1 m apart, y how many frames the camera sees into (0: off), z which set of mouths is this frame's (mouths.glsl)
     ProbeFrame frames[PROBE_FRAMES];
 } u_ProbePlaces;
 layout(std430, set = 0, binding = PROBE_TRUST) PROBE_ACCESS buffer ProbeTrust { float u_ProbeTrust[]; }; // how far a chunk is shown yet
@@ -53,17 +55,17 @@ int ProbeEntry(int frame, int level, ivec3 chunk) {
 
 // Which level is meant for a point (as a fraction: the way to the next one).
 float ProbeLevel(int frame, vec3 there) {
-    return clamp(log2(max(distance(there, u_ProbePlaces.frames[frame].eye.xyz) / u_ProbePlaces.look.x, 1.0)), 0.0, float(PROBE_LEVELS - 1));
+    return clamp(log2(max(distance(there, u_ProbePlaces.frames[frame].eye.xyz) / u_ProbePlaces.frames[frame].sky.w, 1.0)), 0.0, float(PROBE_LEVELS - 1));
 }
 float ProbeBlend(float level) { return smoothstep(0.7, 1.0, fract(level)); }
 
 // Off the wall a little, so that the probes behind it count for less.
 vec3 ProbeFrom(vec3 there, vec3 n, int level) { return (there + n * float(1 << level) * 0.5) / float(1 << level) - 0.5; }
 
-vec3 ProbeIrradiance(uint probe, vec3 n) {
+vec3 ProbeIrradiance(uint probe, vec3 n, vec3 sky) {
     vec4 basis = PROBE_COSINE * vec4(1.0, n);
     vec4 light = u_Probes[probe] * basis.x + u_Probes[probe + 1u] * basis.y + u_Probes[probe + 2u] * basis.z + u_Probes[probe + 3u] * basis.w;
-    return max(light.rgb, vec3(0.0)) + max(light.w, 0.0) * u_ProbePlaces.skyLight.rgb;
+    return max(light.rgb, vec3(0.0)) + max(light.w, 0.0) * sky;
 }
 
 // The irradiance on a surface from one level. Returns how much is known of it (0: nothing).
@@ -93,7 +95,7 @@ float ProbeSample(int frame, int level, vec3 there, vec3 n, out vec3 irradiance)
         vec3 toProbe = (vec3(cell) + 0.5) * spacing - there;
         float facing = clamp(dot(normalize(toProbe + n * 1e-3), n) * 0.5 + 0.6, 0.05, 1.0);
         float weight = (share + 1e-4) * facing * trust;
-        irradiance += ProbeIrradiance(probe, n) * weight;
+        irradiance += ProbeIrradiance(probe, n, u_ProbePlaces.frames[frame].sky.rgb) * weight;
         total += weight;
     }
     if (total <= 1e-6) return 0.0;
@@ -101,14 +103,11 @@ float ProbeSample(int frame, int level, vec3 there, vec3 n, out vec3 irradiance)
     return clamp(known, 0.0, 1.0);
 }
 
-// The irradiance on a surface, in the camera's space. Returns how much is known of it. Levels go over into each other with
+// The irradiance on a surface, in the coordinates of a frame. Returns how much is known of it. Levels go over into each other with
 // the distance, and where one has nothing yet the next coarser one that has something is used, then a finer one.
-float ProbeLight(vec3 p, vec3 n, out vec3 irradiance) {
+float ProbeLightIn(int frame, vec3 there, vec3 facing, out vec3 irradiance) {
     irradiance = vec3(0.0);
-    vec3 there, light;
-    int frame = ProbeFrameOf(p, there);
-    if (frame < 0) return 0.0;
-    vec3 facing = ProbeTurn(u_ProbePlaces.frames[frame].turn, n);
+    vec3 light;
     float level = ProbeLevel(frame, there), rest = 1.0;
     int first = int(level);
     vec3 own = vec3(0.0);
@@ -136,11 +135,23 @@ float ProbeLight(vec3 p, vec3 n, out vec3 irradiance) {
     return found;
 }
 
-// A chunk that a surface needs: one of those round it, picked by three random numbers. -1: none.
-int ProbeNeeded(vec3 p, vec3 n, vec3 random) {
+// The same for a surface in the camera's space.
+float ProbeLight(vec3 p, vec3 n, out vec3 irradiance) {
+    irradiance = vec3(0.0);
     vec3 there;
     int frame = ProbeFrameOf(p, there);
-    if (frame < 0) return -1;
+    return frame < 0 ? 0.0 : ProbeLightIn(frame, there, ProbeTurn(u_ProbePlaces.frames[frame].turn, n), irradiance);
+}
+
+// The same for a surface on some side of a wormhole. `side`: 0 one nothing is known of, 1 the camera's, 2 and up those that are seen through it.
+float ProbeLightOn(int side, vec3 p, vec3 n, out vec3 irradiance) {
+    irradiance = vec3(0.0);
+    if (side < 1 || u_ProbePlaces.look.y < 0.5) return 0.0;
+    return side == 1 ? ProbeLight(p, n, irradiance) : ProbeLightIn(PROBE_SIGHTS + side - 2, p, n, irradiance);
+}
+
+// A chunk that a surface needs, in the coordinates of a frame: one of those round it, picked by three random numbers. -1: none.
+int ProbeNeededIn(int frame, vec3 there, vec3 facing, vec3 random) {
     float exact = ProbeLevel(frame, there);
     int level = int(exact);
     // Now and then a coarser one, to fall back on.
@@ -148,6 +159,13 @@ int ProbeNeeded(vec3 p, vec3 n, vec3 random) {
     if (random.y < 0.12) level += 2;
     level = min(level, PROBE_LEVELS - 1);
     uint corner = uint(random.z * 8.0);
-    ivec3 cell = ivec3(floor(ProbeFrom(there, ProbeTurn(u_ProbePlaces.frames[frame].turn, n), level))) + ivec3(corner & 1u, (corner >> 1) & 1u, (corner >> 2) & 1u);
+    ivec3 cell = ivec3(floor(ProbeFrom(there, facing, level))) + ivec3(corner & 1u, (corner >> 1) & 1u, (corner >> 2) & 1u);
     return ProbeEntry(frame, level, cell >> 2);
+}
+
+// The same for a surface in the camera's space.
+int ProbeNeeded(vec3 p, vec3 n, vec3 random) {
+    vec3 there;
+    int frame = ProbeFrameOf(p, there);
+    return frame < 0 ? -1 : ProbeNeededIn(frame, there, ProbeTurn(u_ProbePlaces.frames[frame].turn, n), random);
 }

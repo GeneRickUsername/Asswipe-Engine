@@ -7,7 +7,8 @@
 // what is remembered there, so light bounces on), and the share of the sky where they hit nothing. The result goes into what the probe
 // has, by the share its chunk's number of passes gives it. Neighbours may be written while they are read: then a probe gets a little of
 // this pass and a little of the last, and the next pass evens it out.
-// A wormhole turns rays that pass close to it, and lets those that meet it go on from its other side (mouths.glsl).
+// A wormhole turns rays that pass close to it, and lets those that meet it go on from its other side (mouths.glsl). Lamps there also shine
+// straight through it. Probes on that other side are traced the same way, with the lamps and the sky that are there.
 
 layout(local_size_x = 64) in;
 
@@ -46,10 +47,12 @@ layout(push_constant) uniform Push {
 #define MOUTHS 12
 #include "mouths.glsl"
 uint mouthSet = 0u;
-int mouthOver = -1; // the mouth a ray went through, -1 none
+int mouthOver = -1; // the mouth behind which a ray is, -1 on the camera's side
 
 // The air between the sun and the camera says nothing about the other side.
 vec3 SunShare() { return mouthOver < 0 ? pc.sun.rgb : vec3(1.0); }
+// Which side of a wormhole that is (ProbeLightOn).
+int SideNow() { return mouthOver < 0 ? 1 : int(u_Mouths[mouthSet].mouths[mouthOver].skyUp.w); }
 Lamp LampAt(uint i) {
     if (mouthOver >= 0) return u_Mouths[mouthSet].mouths[mouthOver].lamps[i];
     return Lamp(lights[i].position, lights[i].direction, lights[i].color, lights[i].params);
@@ -60,6 +63,29 @@ Lamp LampAt(uint i) {
 
 const int RAYS = 64;
 const float PI = 3.14159265359;
+
+// The straight light that comes out of the mouths near a surface, irradiance / pi. As in LightAt, one lamp stands for all.
+vec3 MouthLightAt(vec3 p, vec3 n, float random) {
+    ivec2 which = MouthsOn(mouthSet, SideNow());
+    vec3 picked = vec3(0.0);
+    float total = 0.0, strength = 0.0;
+    Shine shine, from;
+    for (int mouth = which.x; mouth < which.x + which.y; mouth++)
+        for (int lamp = 0; lamp < int(u_Mouths[mouthSet].mouths[mouth].ambient.w); lamp++) {
+            if (!MouthShine(mouthSet, mouth, lamp, p, shine)) continue;
+            vec3 gives = shine.light * max(dot(n, shine.way), 0.0);
+            float most = max(gives.r, max(gives.g, gives.b));
+            if (most <= 0.0) continue;
+            total += most;
+            float chance = most / total;
+            if (random < chance) {
+                picked = gives; strength = most; from = shine;
+                random /= chance;
+            } else random = (random - chance) / (1.0 - chance);
+        }
+    if (strength <= 0.0 || !visible(p + n * 0.05, from.way, max(from.far - 0.1, 0.0)) || !visible(from.from, from.back, max(from.farBack - 0.1, 0.0))) return vec3(0.0);
+    return picked * (total / strength);
+}
 
 void main() {
     if (gl_WorkGroupID.x >= uint(pc.work.y)) return;
@@ -77,6 +103,9 @@ void main() {
     vec4 sum[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
     float inside = 0.0;
     mouthSet = floatBitsToUint(pc.look.w);
+    int home = frame < PROBE_SIGHTS ? -1 : MOUTH_MOST + frame - PROBE_SIGHTS;
+    mouthOver = home;
+    ivec2 mouths = MouthsOn(mouthSet, SideNow());
     for (int ray = 0; ray < RAYS; ray++) {
         float z = 1.0 - 2.0 * (float(ray) + turn.x) / float(RAYS), around = 2.0 * PI * fract(float(ray) * 0.61803399 + turn.y);
         vec3 way = vec3(sqrt(max(0.0, 1.0 - z * z)) * vec2(cos(around), sin(around)), z), dir = ProbeTurn(back, way);
@@ -86,9 +115,9 @@ void main() {
         bool hits = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT;
         vec3 start = from;
         float through = 1.0;
-        mouthOver = -1;
+        mouthOver = home;
         Kink kink;
-        if (u_Mouths[mouthSet].count.x > 0.0 && !(hits && !rayQueryGetIntersectionFrontFaceEXT(q, true)) && MouthKink(mouthSet, from, dir, hits ? rayQueryGetIntersectionTEXT(q, true) : pc.look.y, kink)) {
+        if (mouths.y > 0 && !(hits && !rayQueryGetIntersectionFrontFaceEXT(q, true)) && MouthKink(mouthSet, mouths, from, dir, hits ? rayQueryGetIntersectionTEXT(q, true) : pc.look.y, kink)) {
             rayQueryInitializeEXT(q, u_Tlas, gl_RayFlagsOpaqueEXT, 0xFF, kink.from, 0.01, kink.dir, pc.look.y);
             while (rayQueryProceedEXT(q)) {}
             hits = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT;
@@ -97,10 +126,10 @@ void main() {
             start = kink.from;
             dir = kink.dir;
             through = kink.kept;
-            mouthOver = kink.over;
+            if (kink.over >= 0) mouthOver = kink.over;
         }
         vec4 light;
-        if (!hits && mouthOver >= 0) {
+        if (!hits && mouthOver != home) {
             light = vec4(MouthSky(mouthSet, mouthOver, dir) * through, 0.0);
         } else if (!hits) {
             // The sky is darker toward and under the horizon.
@@ -113,19 +142,16 @@ void main() {
             Hit hit = HIT_OF(q, dir);
             vec3 n = hit.normal, p = start + dir * rayQueryGetIntersectionTEXT(q, true) + n * 0.02, kept;
             vec3 random = RandomOf(uvec3(cell + 0x100000) + uvec3(uint(ray) * 7919u, job.how.y * 104729u, uint(level)));
-            bool over = mouthOver >= 0;
-            light = vec4(LightAt(p, n, over ? uint(u_Mouths[mouthSet].mouths[mouthOver].ambient.w) : min(u_Counts.activeLightCount, 256u), random.x), 0.0);
-            // Nothing is remembered on the other side.
-            vec3 remembered;
-            if (over) remembered = u_Mouths[mouthSet].mouths[mouthOver].ambient.rgb;
-            else {
-                float known = ProbeLight(p, n, kept);
-                remembered = kept * known / PI;
-            }
+            bool over = mouthOver != home;
+            light = vec4(LightAt(p, n, mouthOver >= 0 ? uint(u_Mouths[mouthSet].mouths[mouthOver].ambient.w) : min(u_Counts.activeLightCount, 256u), random.x) + MouthLightAt(p, n, random.y), 0.0);
+            // On another side than the probe's own there is an even light where nothing is remembered.
+            float known = ProbeLightOn(SideNow(), p, n, kept);
+            vec3 remembered = mix(over ? u_Mouths[mouthSet].mouths[mouthOver].ambient.rgb : vec3(0.0), kept / PI, known);
             light.rgb = ((light.rgb + remembered) * pc.look.x + hit.glow) * hit.color * through;
             // What is in sight needs the light that is thrown at it, too. One place a probe, another one each pass.
             if (seen && !over && uint(ray) == (job.how.y * 13u + me * 5u) % uint(RAYS)) {
-                int entry = ProbeNeeded(p, n, RandomOf(uvec3(cell + 0x100000).zxy + job.how.y));
+                vec3 pick = RandomOf(uvec3(cell + 0x100000).zxy + job.how.y);
+                int entry = home < 0 ? ProbeNeeded(p, n, pick) : ProbeNeededIn(frame, p, n, pick);
                 if (entry >= 0) marks[uint(pc.work.z) + Scramble(uvec3(entry, job.how.y, 1u)).x % uint(pc.work.w)] = uint(entry) + 1u;
             }
         }

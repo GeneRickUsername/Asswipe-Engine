@@ -66,3 +66,8 @@
       descriptorType: StorageBuffer
       count: 1
       stageFlags: FragmentBit
+    # Wormholes near the camera, and the lamps behind them (MouthTable)
+    - binding: 16
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit

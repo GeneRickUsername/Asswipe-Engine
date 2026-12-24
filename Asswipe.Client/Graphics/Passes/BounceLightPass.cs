@@ -14,6 +14,12 @@ namespace Asswipe.Client.Graphics.Passes;
 /// <summary>A space in sight: how to get into it from the camera's, and for a ship the box that what is aboard lies in.</summary>
 public readonly record struct ProbeSight(int Space, SpacePose Into, ShipHull? Hull);
 
+/// <summary>A side of a wormhole that is seen through its mouth.</summary>
+/// <param name="Eye">Where it is seen from.</param>
+/// <param name="Sky">The radiance of its sky.</param>
+/// <param name="Sharpness">How far from there probes are close together, as a share of what it is round the camera.</param>
+public readonly record struct ProbeBeyond(int Space, Vector3 Eye, Vector3 Sky, float Sharpness);
+
 /// <summary>
 /// Bounced light that is remembered where it is (<see cref="ProbeCache"/>). Pixels tell which chunks of probes they need
 /// (probe_mark.comp), which is read a few frames later. Those get traced (probe_trace.comp) until they are good, and again when
@@ -29,12 +35,12 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     private const int ProbeBytes = 64, ChunkBytes = ProbeKey.Probes * ProbeBytes, RaysPerProbe = 64;
     private const int MostJobs = 1024, MarkTile = 8;
     /// <summary>Room for what pixels ask for in a frame, and for what the light thrown at them does.</summary>
-    private const int PixelMarks = 8192, LightMarks = 4096, Marks = PixelMarks + LightMarks;
+    private const int PixelMarks = 8192, LightMarks = 4096, Marks = 2 * PixelMarks + LightMarks;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct GpuFrame
     {
-        public Vector4 Turn, Offset, Back, BackOffset, Low, High, Eye;
+        public Vector4 Turn, Offset, Back, BackOffset, Low, High, Eye, Sky;
         public fixed int Bases[ProbeTable.Levels * 4];
     }
 
@@ -77,16 +83,24 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     public ProbeCache Cache { get; private set; } = null!;
     public ProbeTable Table { get; } = new();
     private readonly MouthTable _mouths = new();
-    private readonly List<MouthLight> _through = [];
+    private readonly List<MouthLight> _through = [], _seen = [];
     private WormholeLens _lens;
+    private float _lightRadii;
     public VulkanBuffer Probes { get; private set; } = null!;
     public VulkanBuffer Entries { get; private set; } = null!;
     public VulkanBuffer Places { get; private set; } = null!;
     public VulkanBuffer Trust { get; private set; } = null!;
+    /// <summary>Which mouths there are, a set for each frame in flight (mouths.glsl).</summary>
+    public VulkanBuffer Mouths => _mouthSets;
+    /// <summary>Where shaders say which chunks they need.</summary>
+    public VulkanBuffer Asking => _marks;
     /// <summary>Chunks traced since the start (tests, console).</summary>
     public long Traced { get; private set; }
 
     private readonly List<ProbeSight> _sights = [];
+    private readonly List<ProbeBeyond> _beyond = [];
+    /// <summary>Whether what is remembered of a space was last traced as the camera's own side.</summary>
+    private readonly Dictionary<int, bool> _own = new();
     private readonly Dictionary<int, Vector3> _eyes = new();
     private readonly List<ProbeChunk> _taken = [];
     private readonly HashSet<uint> _once = [];
@@ -152,15 +166,25 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     public void Look(IReadOnlyList<ProbeSight> sights)
     {
         _sights.Clear();
-        _sights.AddRange(sights.Take(ProbeTable.Frames));
+        _sights.AddRange(sights.Take(ProbeTable.Sights));
+    }
+
+    /// <summary>Which sides of a wormhole are seen through its mouth, as <see cref="ProbeSide.Beyond"/> and <see cref="ProbeSide.Behind"/>.</summary>
+    public void LookThrough(IReadOnlyList<ProbeBeyond> beyond)
+    {
+        _beyond.Clear();
+        _beyond.AddRange(beyond.Take(ProbeTable.Beyond));
     }
 
     /// <summary>Which wormholes light can go through this frame, the nearest first.</summary>
-    public void Bend(IReadOnlyList<MouthLight> mouths, in WormholeLens lens)
+    /// <param name="seen">As in <see cref="MouthTable.Write"/>.</param>
+    public void Bend(IReadOnlyList<MouthLight> mouths, IReadOnlyList<MouthLight> seen, in WormholeLens lens, float lightRadii)
     {
         _through.Clear();
         _through.AddRange(mouths);
-        _lens = lens;
+        _seen.Clear();
+        _seen.AddRange(seen);
+        (_lens, _lightRadii) = (lens, lightRadii);
     }
 
     /// <summary>Has the light at a place worked out, seen or not (tests, console).</summary>
@@ -176,13 +200,21 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         Hear((int)region);
 
         _eyes.Clear();
-        for (int i = 0; i < ProbeTable.Frames; i++)
+        for (int i = 0; i < ProbeTable.Sights; i++)
         {
             if (i >= _sights.Count) { Table.Leave(i); continue; }
             Vector3 eye = _sights[i].Into.Of(camera.ToDouble()).ToFloat();
             _eyes[_sights[i].Space] = eye;
             Table.Place(i, _sights[i].Space, eye, Cache);
+            Own(_sights[i].Space, true);
         }
+        // These stay as they are while no mouth is in sight, so that nothing has to be looked up again when one is.
+        for (int i = 0; i < _beyond.Count; i++)
+        {
+            Table.Place(ProbeTable.Sights + i, _beyond[i].Space, _beyond[i].Eye, Cache);
+            if (_eyes.TryAdd(_beyond[i].Space, _beyond[i].Eye)) Own(_beyond[i].Space, false);
+        }
+        _mouths.Write(_mouthSets.GetMappedSpan<byte>().Slice((int)region * MouthTable.Size, MouthTable.Size), _through, _seen, _lens, _lightRadii, Rules.LeastBend);
         if (traces) Cache.Take(Math.Clamp((int)(Rules.RaysPerFrame * Effort) / (RaysPerProbe * ProbeKey.Probes), 1, MostJobs), _time, space => _eyes.TryGetValue(space, out var eye) ? eye : null, _taken);
         else _taken.Clear();
         foreach (var key in Cache.Gone) Table.Set(key, null);
@@ -191,7 +223,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
 
         Barrier(cmd, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit);
         SendTable(cmd, region);
-        SendPlaces(cmd, sky, openSky);
+        SendPlaces(cmd, region, sky, openSky);
         Barrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
         if (_taken.Count > 0) Trace(cmd, region, sky);
         Barrier(cmd, PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit);
@@ -208,6 +240,10 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         _program.Run(cmd, (uint)region, MarkShader, new MarkPush { InvViewProj = invViewProj, Camera = new Vector4(camera, 0f), MarksAt = region * Marks, Marks = PixelMarks, Frame = _frame, Tile = MarkTile }, Groups(picture.Width), Groups(picture.Height));
         Barrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.HostBit);
     }
+
+    /// <summary>Where in <see cref="Asking"/> the views through a wormhole say which chunks they need, and how many fit. After <see cref="Record"/>,
+    /// before <see cref="Mark"/>.</summary>
+    public (int At, int Room) AskBeyond(uint frameIndex) => ((int)(frameIndex % (uint)_asked.Length) * Marks + PixelMarks + LightMarks, PixelMarks);
 
     /// <summary>What a probe holds now. Waits for the graphics card (tests, console).</summary>
     public Vector4[] Read(ProbeChunk chunk, int probe)
@@ -229,19 +265,36 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         var asked = _asked[region];
         if (asked.Any)
         {
-            for (int part = 0; part < 2; part++)
+            for (int part = 0; part < 3; part++)
             {
                 _once.Clear();
-                foreach (uint mark in part == 0 ? marks[..PixelMarks] : marks[PixelMarks..])
+                foreach (uint mark in part switch { 0 => marks[..PixelMarks], 1 => marks.Slice(PixelMarks, LightMarks), _ => marks[(PixelMarks + LightMarks)..] })
                 {
                     if (mark == 0 || mark > ProbeTable.Size || !_once.Add(mark)) continue;
                     var key = ProbeTable.Read((int)mark - 1, asked.Spaces, asked.Bases);
-                    if (key.Space >= 0) Cache.See(key, pixel: part == 0, _time);
+                    if (key.Space >= 0) Cache.See(key, pixel: part != 1, _time);
                 }
             }
         }
         marks.Clear();
         asked.Any = false;
+    }
+
+    /// <summary>The lamps, the air and the sky are known better for the camera's side than for one behind a wormhole. When a space goes from one to
+    /// the other, its light slowly goes over as well.</summary>
+    private void Own(int space, bool own)
+    {
+        if (_own.TryGetValue(space, out bool before) && before != own) Cache.DisturbAll(space, gradual: true);
+        _own[space] = own;
+    }
+
+    /// <summary>The frame that a chunk is traced in: one whose window it is in, if there is one.</summary>
+    private int FrameOf(ProbeKey key)
+    {
+        for (int i = 0; i < _sights.Count; i++) if (Table.Holds(i, key)) return i;
+        for (int i = 0; i < _beyond.Count; i++) if (Table.Holds(ProbeTable.Sights + i, key)) return ProbeTable.Sights + i;
+        int sight = _sights.FindIndex(s => s.Space == key.Space);
+        return sight >= 0 ? sight : ProbeTable.Sights + _beyond.FindIndex(b => b.Space == key.Space);
     }
 
     private void SendTable(CommandBuffer cmd, uint region)
@@ -260,24 +313,36 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         fixed (BufferCopy* copy = CollectionsMarshal.AsSpan(copies)) _vulkan.Vk.CmdCopyBuffer(cmd, _entriesStaging.Handle, Entries.Handle, (uint)copies.Count, copy);
     }
 
-    private void SendPlaces(CommandBuffer cmd, in SkyLight sky, bool openSky)
+    private void SendPlaces(CommandBuffer cmd, uint region, in SkyLight sky, bool openSky)
     {
         byte* data = stackalloc byte[32 + ProbeTable.Frames * sizeof(GpuFrame)];
         ((Vector4*)data)[0] = new Vector4(sky.Radiance, openSky ? 1f : 0f);
-        ((Vector4*)data)[1] = new Vector4(MathF.Max(Rules.Near, 1f), Enabled ? _sights.Count : 0, 0f, 0f);
+        ((Vector4*)data)[1] = new Vector4(MathF.Max(Rules.Near, 1f), Enabled ? _sights.Count : 0, region, 0f);
         var frames = (GpuFrame*)(data + 32);
         for (int i = 0; i < ProbeTable.Frames; i++)
         {
             frames[i] = default;
-            if (i >= _sights.Count) continue;
-            static Vector4 Of(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
-            var (into, back) = (_sights[i].Into, _sights[i].Into.Back);
-            frames[i].Turn = Of(into.TurnFloat);
-            frames[i].Offset = new Vector4(into.Offset.ToFloat(), _sights[i].Hull != null ? 1f : 0f);
-            frames[i].Back = Of(back.TurnFloat);
-            frames[i].BackOffset = new Vector4(back.Offset.ToFloat(), 0f);
-            if (_sights[i].Hull is { } hull) (frames[i].Low, frames[i].High) = (new Vector4(hull.Center - hull.Half, 0f), new Vector4(hull.Center + hull.Half, 0f));
-            frames[i].Eye = new Vector4(_eyes[_sights[i].Space], 0f);
+            if (i - ProbeTable.Sights is >= 0 and var past)
+            {
+                if (past >= _beyond.Count) continue;
+                var beyond = _beyond[past];
+                frames[i].Turn = frames[i].Back = Vector4.UnitW;
+                frames[i].Eye = new Vector4(beyond.Eye, 0f);
+                frames[i].Sky = new Vector4(beyond.Sky, MathF.Max(Rules.Near * beyond.Sharpness, 1f));
+            }
+            else
+            {
+                if (i >= _sights.Count) continue;
+                static Vector4 Of(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
+                var (into, back) = (_sights[i].Into, _sights[i].Into.Back);
+                frames[i].Turn = Of(into.TurnFloat);
+                frames[i].Offset = new Vector4(into.Offset.ToFloat(), _sights[i].Hull != null ? 1f : 0f);
+                frames[i].Back = Of(back.TurnFloat);
+                frames[i].BackOffset = new Vector4(back.Offset.ToFloat(), 0f);
+                if (_sights[i].Hull is { } hull) (frames[i].Low, frames[i].High) = (new Vector4(hull.Center - hull.Half, 0f), new Vector4(hull.Center + hull.Half, 0f));
+                frames[i].Eye = new Vector4(_eyes[_sights[i].Space], 0f);
+                frames[i].Sky = new Vector4(sky.Radiance, MathF.Max(Rules.Near, 1f));
+            }
             for (int level = 0; level < ProbeTable.Levels; level++)
             {
                 var first = Table.Base(i, level);
@@ -293,7 +358,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         for (int i = 0; i < _taken.Count; i++)
         {
             var (chunk, key) = (_taken[i], _taken[i].Key);
-            int frame = _sights.FindIndex(s => s.Space == key.Space);
+            int frame = FrameOf(key);
             bool looked = _time - chunk.Looked <= Rules.SeenFor;
             jobs[i] = new Job
             {
@@ -303,7 +368,6 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
             };
             Cache.Traced(chunk);
         }
-        _mouths.Write(_mouthSets.GetMappedSpan<byte>().Slice((int)region * MouthTable.Size, MouthTable.Size), _through, _lens, Rules.LeastBend);
         _program.Bind(region, 0, _ray.Tlas.Handle);
         _program.Run(cmd, region, TraceShader, new TracePush
         {

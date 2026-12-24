@@ -14,7 +14,8 @@
 #                               radii it ends
 #   lensBehind                  how many radii behind a mouth things are bent in full. The ground closer to it is bent less
 #   fadeAfter                   how far around the throat light goes before it fades (radians)
-#   ambient, skyShare           light from all sides on the other side, and how much of its sky is added to it
+#   lightRadii                  up to how many radii from a mouth the sun and lamps on its other side shine straight through it. 0 is off
+#   ambient, skyShare           light from all sides on the other side until its bounced light is known, and how much of its sky is added to it
 #   skyUp, skyLevel, skyDown    the sky there straight up, at the horizon and below it, as parts of the sunlight
 - type: wormholeRules
   id: Default
@@ -36,6 +37,7 @@
   lensFall: 1.4
   lensRadii: 8
   lensBehind: 3
+  lightRadii: 8
   ambient: [0.05, 0.05, 0.05]
   skyShare: 0.25
   skyUp: [0.06, 0.13, 0.32]

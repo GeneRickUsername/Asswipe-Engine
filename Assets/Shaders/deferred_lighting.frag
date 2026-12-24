@@ -59,6 +59,8 @@ layout(std430, set = 0, binding = 8) readonly buffer LightClusters { uint u_Clus
 #define SKY_VIEW 13
 #include "sky.glsl"
 #include "glow.glsl"
+#define MOUTHS 16
+#include "mouths.glsl"
 
 // =============================================================================
 // SET 1: RAY TRACING ACCELERATION STRUCTURE
@@ -301,6 +303,26 @@ void main() {
             directAccumulation += F * spec * radiance * NdotL * shadowFactor;
         }
     }
+
+    // Lamps on the other side of a wormhole, whose light comes out of its mouth.
+    uint mouthSet = uint(u_ProbePlaces.look.z);
+    ivec2 mouths = MouthsOn(mouthSet, 1);
+    for (int mouth = mouths.x; mouth < mouths.x + mouths.y; mouth++)
+        for (int i = 0; i < int(u_Mouths[mouthSet].mouths[mouth].ambient.w); i++) {
+            Shine shine;
+            if (!MouthShine(mouthSet, mouth, i, worldPos, shine)) continue;
+            float facing = dot(N, shine.way), NdotL = max(facing, 0.0), wrapped = max((facing + wrap) / (1.0 + wrap), 0.0);
+            if (wrapped <= 0.0) continue;
+            vec3 arrives = shine.light * TraceShadowRay(worldPos, N, V, shine.way, shine.far, distToCam);
+            if (arrives == vec3(0.0)) continue;
+            arrives *= TraceShadowRay(shine.from, shine.back, shine.back, shine.back, shine.farBack, 0.0);
+            directAccumulation += albedo * arrives * (vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb) * diffuseWeight;
+            if (hasSpecular && NdotL > 0.0) {
+                vec3 H = normalize(shine.way + V);
+                float spec = pow(max(dot(N, H), 0.0), shininess) * (shininess + 8.0) / 25.1327, f = pow(1.0 - max(dot(V, H), 0.0), 5.0) * fresnelStrength;
+                directAccumulation += (F0 + (vec3(1.0) - F0) * f) * spec * arrives * NdotL;
+            }
+        }
 
     // 2. INDIRECT (AMBIENT) LIGHTING: what the probes know, and else what the sky gives.
     vec3 ambient = pc.ambientFallback.rgb, bounced;

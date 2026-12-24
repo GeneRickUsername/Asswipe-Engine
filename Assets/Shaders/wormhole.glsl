@@ -11,7 +11,7 @@ struct Views {
     mat4 toFace[6];
     mat4 fromFace[6];
     vec4 capture;   // xyz in the world, w pixels along one view
-    vec4 skyUp, skyLevel, skyDown; // rgb, skyUp.w lights
+    vec4 skyUp, skyLevel, skyDown; // rgb, skyUp.w lights, skyDown.w which side of the wormhole it is for the probes (ProbeLightOn)
     vec4 ambient;   // rgb, w 1 when the ray scene can be used
     FarLight lights[16];
 };
