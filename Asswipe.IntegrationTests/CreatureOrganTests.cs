@@ -12,6 +12,7 @@ using Xunit;
 namespace Asswipe.IntegrationTests;
 
 /// <summary>Where organs are, how big they are to hit, and how the Creature Editor writes them down.</summary>
+[Collection("Game")]
 public sealed class CreatureOrganTests
 {
     private static string Prototypes => Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes");

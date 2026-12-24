@@ -19,4 +19,6 @@ public sealed class CreatureEditorTests : IClassFixture<CreatureEditorRun>
     [Fact] public void TheOtherSideFollows() => _run.Assert("mirror.follows");
 
     [Fact] public void AShotFindsABiggerOrgan() { _run.Assert("shot.editor"); _run.Assert("save.new"); _run.Assert("shot.game"); }
+
+    [Fact] public void ACreatureJoinedFromPartsLoads() { _run.Assert("joined.loaded"); _run.Assert("joined.arm"); }
 }

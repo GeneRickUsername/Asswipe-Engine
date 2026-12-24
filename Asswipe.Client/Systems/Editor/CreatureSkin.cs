@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
@@ -24,6 +25,8 @@ public sealed class CreatureSkin
     private Vector3[] _points = [];
     private Vector3[] _unit = [];
     private uint[] _corners = [];
+    private Vertex[] _source = [];
+    private string[] _bones = [];
     private Vector3D<double> _origin;
 
     public bool Ready => _corners.Length > 0;
@@ -51,6 +54,7 @@ public sealed class CreatureSkin
             var turn = world.ToFloat() with { M41 = 0f, M42 = 0f, M43 = 0f };
             for (int i = 0; i < _points.Length; i++) _points[i] = Vector3.Transform(_points[i], turn);
             _corners = indices;
+            (_source, _bones) = (vertices, mesh.SkeletonData?.BoneNames ?? []);
             _unit = new Vector3[_points.Length];
             return true;
         }
@@ -80,6 +84,25 @@ public sealed class CreatureSkin
         if (way < 0) return false;
         point = from + (direction * ((through[0] + through[way]) * 0.5f)).ToDouble();
         return true;
+    }
+
+    /// <summary>The bone that the skin follows most where a ray first meets it, or null.</summary>
+    public string? BoneAt(Vector3D<double> from, Vector3 direction)
+    {
+        var start = (from - _origin).ToFloat();
+        (float nearest, int triangle) = (float.MaxValue, -1);
+        for (int i = 0; i + 2 < _corners.Length; i += 3)
+            if (Crosses(start, direction, _points[_corners[i]], _points[_corners[i + 1]], _points[_corners[i + 2]], out float at) && at < nearest) (nearest, triangle) = (at, i);
+        if (triangle < 0) return null;
+
+        var shares = new Dictionary<uint, float>();
+        for (int k = 0; k < 3; k++)
+        {
+            var v = _source[_corners[triangle + k]];
+            for (int b = 0; b < 4; b++) shares[v.BoneIndices[b]] = shares.GetValueOrDefault(v.BoneIndices[b]) + v.BoneWeights[b];
+        }
+        uint most = shares.MaxBy(s => s.Value).Key;
+        return most < _bones.Length ? _bones[most] : null;
     }
 
     public bool Holds(Vector3D<double> point)

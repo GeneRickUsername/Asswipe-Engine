@@ -115,6 +115,20 @@ public static class CreatureEditorScenarios
         var lost = targets.ToDictionary(t => t.Key, t => Shot(t.Value));
         Report.Check("shot.game", lost[CreatureEditorSystem.DefaultPrototype] >= 0f && lost[Made] > 2f * lost[CreatureEditorSystem.DefaultPrototype], string.Join(", ", lost.Select(l => $"{l.Key} lost {l.Value}")));
 
+        // A creature that is joined from parts loads like any other, and an organ goes into its arm.
+        ed.LoadCreature("ClayGrub");
+        for (int i = 0; i < 600 && !(ed.Ready && ed.SkinReady); i++) yield return null;
+        for (int i = 0; i < 2; i++) yield return null;
+        bool ready = ed.Ready && ed.SkinReady && ed.View.PreviewPrototype == "ClayGrub";
+        Report.Check("joined.loaded", ready && organs.All.Count == 2 && organs.Clips.All(c => c is { Skin: 0f, Outside: false }), string.Join("; ", organs.All.Zip(organs.Clips, (o, c) => $"{o.Id} {c}")));
+        if (!ready) yield break;
+        Organ("Heart").HalfExtents = new Vector3(0.02f);
+        ed.Select(organs.All.IndexOf(Organ("Heart")));
+        organs.TryPose(Organ("Heart"), out heart);
+        ed.Handle("cre:place");
+        put = ed.PlaceAt(InFrontOf(heart.Center) + new Vector3D<double>(0.45, 0, 0), way);
+        Report.Check("joined.arm", put && Organ("Heart").Bone is "upper_arm.L" or "forearm.L", $"{put} {Organ("Heart").Bone}");
+
         // What the heart loses to a shot as far beside the usual heart's middle as in the editor.
         float Shot(Entity body)
         {

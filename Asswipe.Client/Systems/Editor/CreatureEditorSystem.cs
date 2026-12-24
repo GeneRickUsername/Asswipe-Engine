@@ -333,9 +333,9 @@ public sealed class CreatureEditorSystem : EntitySystem
             (nearest, bone) = (hit.Distance, part.Bone);
             middle = from + (direction * Vector3.Dot((there.Center - from).ToFloat(), direction)).ToDouble();
         }
-        // A creature without hit shapes keeps the organ on the bone it has.
+        // A creature without hit shapes has its skin to go by.
         bool onPart = bone.Length > 0;
-        if (!onPart) bone = organ.Bone;
+        if (!onPart) bone = _skin.BoneAt(from, direction) ?? organ.Bone;
         if (_skin.Middle(from, direction, out var inside)) middle = inside;
         else if (!onPart) return false;
         if (!_organs.Bones.TryGetValue(bone, out var on) || !SkeletonHierarchy.IsAlive(on)) return false;
