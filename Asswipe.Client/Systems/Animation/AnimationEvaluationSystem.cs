@@ -43,6 +43,11 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
 {
     [Dependency] private PoseCache _poses = default!;
 
+    /// <summary>What a creature made of parts gets (<see cref="CreatureRigComponent"/>): no poses at all.</summary>
+    private readonly PoseCache _noPoses = new(null);
+
+    private PoseCache PosesFor(Entity rig) => rig.Has<CreatureRigComponent>() ? _noPoses : _poses;
+
     private sealed class RigState
     {
         public Entity SkeletonRoot = Entity.Null;
@@ -109,7 +114,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         }
 
         // 3. Layers through the event, in a fixed order
-        var ev = new PoseEvaluationEvent(rootEntity, deltaTime, PoseEvaluationStage.Locomotion, _poses, _workingBones, state.Rest, graph, state.Baked);
+        var ev = new PoseEvaluationEvent(rootEntity, deltaTime, PoseEvaluationStage.Locomotion, PosesFor(rootEntity), _workingBones, state.Rest, graph, state.Baked);
         EventBus.Send(ref ev);
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
@@ -325,7 +330,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             if (state.Bones[i].Has<IKJointConstraintComponent>())
                 state.Skeleton.Constraints[state.BoneNames[i]] = state.Bones[i].Get<IKJointConstraintComponent>();
 
-        state.Baked = new BakedPoseSet(state.Skeleton, _poses, id => Proto.TryIndex<PosePrototype>(id));
+        state.Baked = new BakedPoseSet(state.Skeleton, PosesFor(rootEntity), id => Proto.TryIndex<PosePrototype>(id));
     }
 
     /// <summary>Clears last frame's target claims (and nothing else) before this frame's IK layers run.</summary>

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
@@ -95,13 +96,7 @@ public sealed class CreatureSkin
             if (Crosses(start, direction, _points[_corners[i]], _points[_corners[i + 1]], _points[_corners[i + 2]], out float at) && at < nearest) (nearest, triangle) = (at, i);
         if (triangle < 0) return null;
 
-        var shares = new Dictionary<uint, float>();
-        for (int k = 0; k < 3; k++)
-        {
-            var v = _source[_corners[triangle + k]];
-            for (int b = 0; b < 4; b++) shares[v.BoneIndices[b]] = shares.GetValueOrDefault(v.BoneIndices[b]) + v.BoneWeights[b];
-        }
-        uint most = shares.MaxBy(s => s.Value).Key;
+        uint most = BoneShares.Main(_source, _corners, triangle);
         return most < _bones.Length ? _bones[most] : null;
     }
 

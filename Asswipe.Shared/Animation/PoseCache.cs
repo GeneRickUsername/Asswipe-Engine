@@ -17,7 +17,7 @@ namespace Asswipe.Shared.Animation;
 /// </summary>
 public sealed class PoseCache : EngineClass
 {
-    private readonly PrototypeManager _prototypes;
+    private readonly PrototypeManager? _prototypes;
     private readonly Dictionary<string, CompiledPose> _compiled = new(StringComparer.Ordinal);
     private readonly HashSet<string> _generatedMirrors = new(StringComparer.Ordinal);
     private readonly HashSet<string> _reportedMissing = new(StringComparer.Ordinal);
@@ -25,7 +25,8 @@ public sealed class PoseCache : EngineClass
     /// <summary>Bumped whenever a pose is registered, replaced or invalidated.</summary>
     public int Revision { get; private set; }
 
-    public PoseCache(PrototypeManager prototypes)
+    /// <param name="prototypes">Null: a cache without any poses.</param>
+    public PoseCache(PrototypeManager? prototypes)
     {
         _prototypes = prototypes;
     }
@@ -35,7 +36,7 @@ public sealed class PoseCache : EngineClass
     public bool TryGet(ProtoId<PosePrototype> id, out CompiledPose pose)
     {
         string? key = id.Id;
-        if (string.IsNullOrEmpty(key))
+        if (string.IsNullOrEmpty(key) || _prototypes == null)
         {
             pose = null!;
             return false;

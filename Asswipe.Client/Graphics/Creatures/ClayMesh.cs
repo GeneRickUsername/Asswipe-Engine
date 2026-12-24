@@ -11,9 +11,10 @@ public static class ClayMesh
 {
     private readonly record struct Ring(Vector3 Middle, Vector3 Way, float Radius, float At, float Along);
 
-    public static MeshData Build(CreaturePartPrototype part)
+    /// <param name="shape">The balls to use for the part's own.</param>
+    public static MeshData Build(CreaturePartPrototype part, List<ClayBall>? shape = null)
     {
-        var balls = part.Balls;
+        var balls = shape is { Count: > 0 } ? shape : part.Balls;
         if (balls.Count < 2) throw new InvalidOperationException($"The clay part '{part.ID}' needs two balls or more.");
         int sides = Math.Max(part.Sides, 6);
         var rings = Rings(balls, sides, part.Open);

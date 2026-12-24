@@ -2,21 +2,36 @@
 # A part is balls along a spine, from its root at zero up along +Y; each ball is a bone. A model goes in "mesh" instead.
 - type: creaturePart
   id: ClayTorso
+  kind: Torso
   balls:
   - { bone: hips, at: [0, 0.35, 0], radius: 0.17 }
   - { bone: spine, at: [0, 0.6, 0.02], radius: 0.19 }
   - { bone: chest, at: [0, 0.9, 0], radius: 0.23 }
   - { bone: neck, at: [0, 1.2, 0.02], radius: 0.11 }
   - { bone: head, at: [0, 1.38, 0.04], radius: 0.15 }
+  bones:
+  - { bone: hips, layers: HumanPelvis }
+  - { bone: spine, layers: HumanAbdomen }
+  - { bone: chest, layers: HumanChest }
+  - { bone: neck, layers: HumanNeck }
+  - { bone: head, layers: HumanHead }
+  organs:
+  - { id: Brain, kind: Brain, bone: head, offset: [0, 0.03, 0], halfExtents: [0.07, 0.065, 0.075], maxHealth: 30, pain: 1, bleed: 0.002 }
+  - { id: Heart, kind: Heart, bone: chest, offset: [0, 0.05, 0.05], halfExtents: [0.05, 0.06, 0.045], maxHealth: 35, pain: 0.8, bleed: 0.012 }
 
 - type: creaturePart
   id: ClayArm
+  kind: Arm
   open: true
   sides: 16
   balls:
   - { bone: upper_arm.L, at: [0, 0, 0], radius: 0.075 }
   - { bone: forearm.L, at: [0, 0.34, 0], radius: 0.06 }
   - { bone: hand.L, at: [0, 0.62, 0.03], radius: 0.055 }
+  bones:
+  - { bone: upper_arm.L, layers: HumanUpperArm }
+  - { bone: forearm.L, layers: HumanForearm }
+  - { bone: hand.L, layers: HumanHand }
 
 - type: creature
   id: ClayGrub
@@ -39,7 +54,13 @@
       colorA: [0.55, 0.47, 0.32]
       colorB: [0.50, 0.32, 0.25]
       colorC: [0.38, 0.32, 0.20]
+  # Its hit shapes, layers and organs come from its parts.
   - type: Body
-    organs:
-    - { id: Brain, kind: Brain, bone: head, offset: [0, 0.03, 0], halfExtents: [0.07, 0.065, 0.075], maxHealth: 30, pain: 1, bleed: 0.002 }
-    - { id: Heart, kind: Heart, bone: chest, offset: [0, 0.05, 0.05], halfExtents: [0.05, 0.06, 0.045], maxHealth: 35, pain: 0.8, bleed: 0.012 }
+  - type: HitReaction
+    stability: 0.8
+    partialThreshold: 8
+    knockdownThreshold: 45
+    launchThreshold: 100
+  - type: Nerve
+  - type: Circulation
+    maxBlood: 6

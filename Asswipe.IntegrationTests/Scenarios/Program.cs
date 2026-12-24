@@ -30,6 +30,11 @@ public static class Program
             "stamps" => StampScenarios.Run(),
             "map-editor" => MapEditorScenarios.Run(),
             "creature-editor" => CreatureEditorScenarios.Run(),
+            "creature-body" => CreatureBodyScenarios.Run(),
+            "creature-walk" => CreatureWalkScenarios.Run(),
+            "skin-fluids" => SkinFluidScenarios.Run(),
+            "creature-try" => CreatureTryScenarios.Run(),
+            "creature-parts" => CreaturePartsScenarios.Run(),
             "blocks" => BlockScenarios.Run(),
             "breath" => BreathScenarios.Run(),
             "ship" => ShipScenarios.Run(),
@@ -60,7 +65,7 @@ public static class Program
             Console.Error.WriteLine($"unknown scenario '{name}'");
             return 2;
         }
-        using var app = new ScenarioApp(small: name is "stamps" or "map-editor" or "creature-editor" or "crowd" or "layers");
+        using var app = new ScenarioApp(small: name is "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers");
         app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }
