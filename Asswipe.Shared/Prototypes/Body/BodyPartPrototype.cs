@@ -16,6 +16,9 @@ public sealed class BodyPartPrototype : IPrototype
     /// <summary>How hard harm that gets in is on the organs (a skull leaves nowhere to go).</summary>
     public float InsideHarm = 1f;
 
+    /// <summary>The arm or leg comes off here when a cut goes through the innermost layer.</summary>
+    public bool ComesOff;
+
     /// <summary>All the layers together (mm).</summary>
     [YamlIgnore]
     public float ThicknessMm

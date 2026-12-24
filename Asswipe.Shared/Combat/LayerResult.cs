@@ -17,6 +17,16 @@ public sealed class LayerResult(BodyPartPrototype part)
     /// <summary>A bullet's speed (m/s) out of the other side. 0: it is still in there.</summary>
     public float ExitSpeed;
 
+    /// <summary>Something hard in the body stopped it: from there on it only crushed.</summary>
+    public bool Held;
+    /// <summary>It went through the last of what held the arm or leg on.</summary>
+    public bool Severed;
+    /// <summary>Harm to layers that feel nothing.</summary>
+    public float Numb;
+
+    /// <summary>Share (0..1) of the harm that hurts and bleeds.</summary>
+    public float Felt => Total is > 0f and var total ? Math.Clamp(1f - Numb / total, 0f, 1f) : 1f;
+
     /// <summary>All the harm to the body.</summary>
     public float Total
     {
@@ -39,5 +49,5 @@ public sealed class LayerResult(BodyPartPrototype part)
     }
 
     public override string ToString() =>
-        string.Join(", ", Part.Layers.Select((l, i) => $"{l.Material} {Harm[i]:0.0}{((Broke >> i & 1) != 0 ? " broken" : "")}")) + $", inside {Inside:0.0}";
+        string.Join(", ", Part.Layers.Select((l, i) => $"{l.Material} {Harm[i]:0.0}{((Broke >> i & 1) != 0 ? " broken" : "")}")) + $", inside {Inside:0.0}{(Severed ? ", severed" : "")}";
 }

@@ -3,6 +3,8 @@
 #   wound    the marks it leaves: Crushing (bruise), Piercing (hole) or Hacking (cut)
 #   bleeds   how much it bleeds and hurts, against others that leave the same marks
 #   pain
+#   crushes  share of a blow that goes on as crushing when something hard stops it
+#   severs   it can cut an arm or leg off
 #   areaMm2  area of a blow where it lands. A layer with bigger gaps can miss it
 - type: damage
   id: Crushing
@@ -21,3 +23,4 @@
   name: hacking
   wound: Hacking
   areaMm2: 400
+  severs: true

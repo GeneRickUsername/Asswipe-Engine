@@ -20,20 +20,20 @@ public sealed class LayerTests
     private static readonly Lazy<PrototypeManager> Loaded = new(() =>
     {
         var protos = new Core().PrototypeManager;
-        foreach (string folder in new[] { "Body", "Combat", "Ragdolls" })
+        foreach (string folder in new[] { "Body", "Combat", "Ragdolls", "Armor" })
             protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", folder));
         return protos;
     });
 
-    private static PrototypeManager Protos => Loaded.Value;
-    private static LayerMaterialPrototype? Material(string id) => Protos.TryIndex<LayerMaterialPrototype>(id);
+    internal static PrototypeManager Protos => Loaded.Value;
+    internal static LayerMaterialPrototype? Material(string id) => Protos.TryIndex<LayerMaterialPrototype>(id);
     private static BodyPartPrototype Part(string id) => Protos.Index<BodyPartPrototype>(id);
-    private static readonly Lazy<BallisticPenetrationCalculatorSystem> Formula = new(() => { _ = Protos; return new(); });
+    internal static readonly Lazy<BallisticPenetrationCalculatorSystem> Formula = new(() => { _ = Protos; return new(); });
 
     private static LayerResult Blow(string part, string kind, float damage, uint seed = 1, float[]? worn = null)
     {
         var dice = new SharedRandom(seed);
-        return LayerModel.Blow(Part(part), worn ?? new float[Part(part).Layers.Count], kind, damage, Protos.Index<DamagePrototype>(kind).AreaMm2, ref dice, Material);
+        return LayerModel.Blow(Part(part), worn ?? new float[Part(part).Layers.Count], Protos.Index<DamagePrototype>(kind), damage, ref dice, Material);
     }
 
     private static LayerResult Shoot(string part, string ammo, LayerPath path, uint seed = 1)
@@ -237,8 +237,8 @@ public sealed class LayerTests
             Assert.Equal((WoundKind.Hacking, 2f), (kind.Wound, kind.Bleeds));
             var dice = new SharedRandom(1);
             var leg = protos.Index<BodyPartPrototype>("Leg");
-            Assert.Equal(7f, LayerModel.Blow(leg, new float[1], "Sawing", 10f, 100f, ref dice, protos.TryIndex<LayerMaterialPrototype>).Harm[0]);
-            Assert.Equal(0f, LayerModel.Blow(leg, new float[1], "Hacking", 10f, 100f, ref dice, protos.TryIndex<LayerMaterialPrototype>).Harm[0]);
+            Assert.Equal(7f, LayerModel.Blow(leg, new float[1], kind, 10f, ref dice, protos.TryIndex<LayerMaterialPrototype>).Harm[0]);
+            Assert.Equal(0f, LayerModel.Blow(leg, new float[1], new DamagePrototype { ID = "Hacking" }, 10f, ref dice, protos.TryIndex<LayerMaterialPrototype>).Harm[0]);
         }
         finally { folder.Delete(recursive: true); }
     }
@@ -266,16 +266,19 @@ public sealed class LayerTests
         foreach (var wound in Protos.EnumeratePrototypes<WoundPrototype>())
             if (wound.Breaks.IsValid) Assert.True(Material(wound.Breaks.Id!)!.BreaksBelow > 0f);
 
-        // Every hit shape of the human has a part, and every organ is behind something.
-        string human = File.ReadAllText(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities", "HumanBody.yml"));
+        // Every hit shape of the human and the bug has a part, and every organ is behind something.
+        string human = Entity("HumanBody.yml");
+        foreach (var (text, prefix) in new[] { (human, "Human"), (Entity(Path.Combine("Enemies", "BigBug.yml")), "Bug") })
         foreach (var body in Protos.Index<RagdollProfilePrototype>("PlayerRagdoll").Bodies)
         {
-            var named = System.Text.RegularExpressions.Regex.Match(human, $@"^      {LimbConditionComponent.WithoutSide(body.Bone)}: (Human\w+)", System.Text.RegularExpressions.RegexOptions.Multiline);
+            var named = System.Text.RegularExpressions.Regex.Match(text, $@"^      {LimbConditionComponent.WithoutSide(body.Bone)}: ({prefix}\w+)", System.Text.RegularExpressions.RegexOptions.Multiline);
             Assert.True(named.Success, body.Bone);
             var part = Part(named.Groups[1].Value);
             if (!part.Inside.IsValid && body.Shape != ColliderShapeKind.Box) Assert.InRange(part.ThicknessMm, body.Radius * 1000f - 3f, body.Radius * 1000f + 3f);
         }
         var held = Protos.EnumeratePrototypes<BodyPartPrototype>().SelectMany(p => p.Layers).SelectMany(l => l.Holds).ToHashSet();
         foreach (System.Text.RegularExpressions.Match organ in System.Text.RegularExpressions.Regex.Matches(human, @"\{ id: (\w+), kind:")) Assert.Contains(organ.Groups[1].Value, held);
+
+        static string Entity(string file) => File.ReadAllText(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities", file));
     }
 }

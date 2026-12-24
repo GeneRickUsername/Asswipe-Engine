@@ -426,7 +426,7 @@ public sealed class CirculationSystem : EntitySystem
         if (ev.Result.Wound != WoundKind.Crushing) return;
         ref var c = ref ev.Target.Get<CirculationComponent>();
         Init(ref c);
-        float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage * (ev.Result.Harm?.Bleeds ?? 1f);
+        float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage * ev.Result.Bleeds;
         c.InternalBleeding += add;
         c.Bleeding += add;
     }

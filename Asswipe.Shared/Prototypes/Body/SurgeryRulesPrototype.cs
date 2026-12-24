@@ -20,6 +20,8 @@ public sealed class SurgeryRulesPrototype : IPrototype
     public float Bloody = 0.6f, Soils = 0.6f;
     /// <summary>A tool with this much heating burns clean, and cleans others.</summary>
     public int CleansAt = 3;
+    /// <summary>Damage of the stump when a blow cuts an arm or leg off.</summary>
+    public float StumpHurts = 15f;
     /// <summary>The material that cleans tools.</summary>
     public string Cleaner = "Swab";
 }

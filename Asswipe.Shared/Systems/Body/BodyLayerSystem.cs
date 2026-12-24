@@ -25,6 +25,8 @@ public sealed class BodyLayerSystem : EntitySystem
 
     private Func<string, LayerMaterialPrototype?> Materials => _materials ??= Proto.TryIndex<LayerMaterialPrototype>;
 
+    private PenetrationMmSqFn Penetration => _penetration ??= _ballistics.ComputePenetrationMmSq;
+
     /// <summary>What a bone's part is built of, if the body has layers there.</summary>
     public BodyPartPrototype? PartOf(Entity body, string? bone)
     {
@@ -33,10 +35,10 @@ public sealed class BodyLayerSystem : EntitySystem
             ? Proto.TryIndex<BodyPartPrototype>(id.Id!) : null;
     }
 
-    public LayerResult Blow(Entity body, string bone, BodyPartPrototype part, DamagePrototype kind, float damage)
+    public LayerResult Blow(Entity body, string bone, BodyPartPrototype part, DamagePrototype kind, float damage, Vector3 side = default)
     {
         var dice = DiceOf(body, damage);
-        var result = LayerModel.Blow(part, Worn(body, bone, part), kind.ID, damage, kind.AreaMm2, ref dice, Materials);
+        var result = LayerModel.Blow(part, Worn(body, bone, part), kind, damage, ref dice, Materials, side);
         Keep(body, dice);
         return result;
     }
@@ -44,10 +46,18 @@ public sealed class BodyLayerSystem : EntitySystem
     public LayerResult Shot(Entity body, string bone, BodyPartPrototype part, in LayerShot shot, in LayerPath path)
     {
         var dice = DiceOf(body, shot.Speed);
-        _penetration ??= _ballistics.ComputePenetrationMmSq;
-        var result = LayerModel.Shot(part, Worn(body, bone, part), shot, path, ref dice, Materials, _penetration);
+        var result = LayerModel.Shot(part, Worn(body, bone, part), shot, path, ref dice, Materials, Penetration);
         Keep(body, dice);
         return result;
+    }
+
+    /// <summary>Whether a shot skips off the outside of a part, when that is hard. The slope is in <paramref name="obliquity"/> (degrees) then.</summary>
+    public bool Skips(Entity body, string bone, BodyPartPrototype part, in DamageInput input, float speed, Vector3 side, ref float obliquity)
+    {
+        if (part.Layers.Count == 0 || part.Layers[0] is not { Material.IsValid: true } outer || Materials(outer.Material.Id!) is not { Hard: true } material || !outer.Covers(side)) return false;
+        obliquity = MathF.Min(89f, obliquity + outer.AngleDegrees);
+        float whole = outer.Integrity > 0f ? Math.Clamp(1f - Worn(body, bone, part)[0] / outer.Integrity, 0f, 1f) : 0f;
+        return DamageModel.Skips(input.Type, input.Ammo, speed, obliquity, material, outer.Mm * whole, Penetration);
     }
 
     /// <summary>The harm each layer of a part has from its wounds.</summary>
@@ -59,16 +69,16 @@ public sealed class BodyLayerSystem : EntitySystem
     }
 
     /// <summary>The body's own dice, which every machine rolls the same. A body without any gets them from the hit.</summary>
-    private static SharedRandom DiceOf(Entity body, float hit)
+    public static SharedRandom DiceOf(Entity body, float hit)
     {
         uint seed = SharedRandom.Hash(BitConverter.SingleToUInt32Bits(hit), (uint)body.Id) | 1u;
-        if (!body.Has<NerveComponent>()) return new SharedRandom(seed);
+        if (!SkeletonHierarchy.IsAlive(body) || !body.Has<NerveComponent>()) return new SharedRandom(seed);
         var dice = body.Get<NerveComponent>().Random;
         return dice.Seed == 0 ? new SharedRandom(seed) : dice;
     }
 
-    private static void Keep(Entity body, SharedRandom dice)
+    public static void Keep(Entity body, SharedRandom dice)
     {
-        if (body.Has<NerveComponent>()) body.Get<NerveComponent>().Random = dice;
+        if (SkeletonHierarchy.IsAlive(body) && body.Has<NerveComponent>()) body.Get<NerveComponent>().Random = dice;
     }
 }

@@ -22,4 +22,8 @@ public sealed class DamagePrototype : IPrototype
     public float Bleeds = 1f, Pain = 1f;
     /// <summary>Area of a blow of this kind where it lands (mm²). A layer with bigger gaps can miss it.</summary>
     public float AreaMm2 = 2000f;
+    /// <summary>Share of a blow that goes on as crushing when something hard stops it.</summary>
+    public float Crushes = 0.5f;
+    /// <summary>It can cut an arm or leg off (<see cref="Body.BodyPartPrototype.ComesOff"/>).</summary>
+    public bool Severs;
 }
