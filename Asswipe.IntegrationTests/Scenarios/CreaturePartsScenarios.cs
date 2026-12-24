@@ -52,6 +52,20 @@ public static class CreaturePartsScenarios
         Report.Check("parts.add", !nothing && put && joints.Count == 2 && arm.Mirror && arm.Bone is "hips" or "spine" && ed.Assembly.Last!.Problems.Count == 0 && Bones() == 17,
             $"{arm.Bone} {arm.Offset}, {Bones()} bones, {string.Join("; ", ed.Assembly.Last!.Problems.Values)}");
 
+        // Clay: the neck gets longer and takes the head along, the hands go out, and the hips get thick.
+        Vector3 Bone(string name) => ed.Assembly.Last!.BoneAt(name)!.Value.Translation;
+        var (headAt, handAt, otherAt) = (Bone("head"), Bone("hand.L"), Bone("hand.R"));
+        ed.Select(null);
+        ed.ShapeBall(4, ed.View.Origin + (headAt + new Vector3(0.1f, 0.2f, 0)).ToDouble(), 0.15f);
+        ed.ShapeBall(0, ed.View.Origin + Bone("hips").ToDouble(), 0.25f);
+        ed.Select(joints[0]);
+        ed.ShapeBall(2, ed.View.Origin + (handAt + new Vector3(0.1f, 0.1f, 0)).ToDouble(), 0.055f);
+        for (int i = 0; i < 2000 && !ed.Settled; i++) yield return null;
+        bool same = Vector3.Distance(Bone("hand.L") - handAt, new Vector3(0.1f, 0.1f, 0)) < 1e-3f && Vector3.Distance(Bone("hand.R") - otherAt, new Vector3(-0.1f, 0.1f, 0)) < 1e-3f;
+        Report.Check("parts.clay", same && Vector3.Distance(Bone("head") - headAt, new Vector3(0, 0.2f, 0)) < 1e-3f && ed.Assembly.Last!.Problems.Count == 0 && ed.Assembly.Creature.Shape[0].Radius == 0.25f,
+            $"head {Bone("head") - headAt}, hands {Bone("hand.L") - handAt} {Bone("hand.R") - otherAt}, {string.Join("; ", ed.Assembly.Last!.Problems.Values)}");
+        ed.Select(arm);
+
         // As the gizmo does: up, turned and bigger, all in one go.
         ed.Assembly.TryPose(arm, out var at, out var turn);
         float Reach() => ed.Assembly.Last!.Mesh.Vertices.Where(v => v.Position.Y < 0.75f).Max(v => v.Position.X);
@@ -85,7 +99,7 @@ public static class CreaturePartsScenarios
 
         bool saved = ed.Save(Made);
         for (int i = 0; i < 2000 && !ed.Settled; i++) yield return null;
-        Report.Check("parts.save", saved && File.Exists(file) && ed.View.PreviewPrototype == Made && ed.Assembly.Joints.Count == 2 && !ed.Changed, ed.StatusText);
+        Report.Check("parts.save", saved && File.Exists(file) && ed.View.PreviewPrototype == Made && ed.Assembly.Joints.Count == 2 && ed.Assembly.Creature.Shape.Count == 5 && ed.Assembly.Joints[0].Shape.Count == 3 && !ed.Changed, ed.StatusText);
         if (File.Exists(file)) File.Delete(file);
         if (!saved) yield break;
 

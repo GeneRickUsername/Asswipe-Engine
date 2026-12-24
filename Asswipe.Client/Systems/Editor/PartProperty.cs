@@ -9,6 +9,10 @@ public static class PartProperty
     private const float CmPerM = 100f, Percent = 100f;
     private static readonly string[] Axes = ["X", "Y", "Z"];
 
+    /// <summary>How thick the clay is at each of its balls.</summary>
+    public static IEnumerable<CreatureProperty> OfClay(int balls, Func<int, ClayBall> ball, Action<int, float> set) =>
+        Enumerable.Range(0, balls).Select(i => new CreatureProperty($"Thickness: {ball(i).Bone} (cm)", 1f, () => ball(i).Radius * 2f * CmPerM, v => set(i, v / (2f * CmPerM))));
+
     public static IEnumerable<CreatureProperty> Of(CreatureJoint joint, CreatureEditorRulesPrototype rules)
     {
         yield return new("Blend (cm)", 1f, () => joint.Blend * CmPerM, v => joint.Blend = Math.Clamp(v / CmPerM, 0f, rules.MostBlend));

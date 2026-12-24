@@ -13,5 +13,7 @@ public sealed class CreaturePrototype : IPrototype
 
     /// <summary>The part that the others are put on.</summary>
     public ProtoId<CreaturePartPrototype> Body { get; set; }
+    /// <summary>The body's clay as it was shaped for this creature, with the same bones. Empty: as the part has it.</summary>
+    public List<ClayBall> Shape { get; set; } = new();
     public List<CreatureJoint> Parts { get; set; } = new();
 }

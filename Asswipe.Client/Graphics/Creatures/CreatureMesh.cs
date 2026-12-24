@@ -46,26 +46,26 @@ public sealed class CreatureMesh
     }
 
     public static MeshData Build(CreaturePrototype creature, PrototypeManager protos, Func<string, MeshData> read, out BoneSource[] sources) =>
-        Build(creature, part => PartOf(part, protos, read), out sources);
+        Build(creature, (part, shape) => PartOf(part, shape, protos, read), out sources);
 
-    public static MeshData PartOf(string id, PrototypeManager protos, Func<string, MeshData> read)
+    public static MeshData PartOf(string id, List<ClayBall> shape, PrototypeManager protos, Func<string, MeshData> read)
     {
         var proto = protos.TryIndex<CreaturePartPrototype>(id) ?? throw new InvalidOperationException($"There is no creature part '{id}'.");
-        return proto.Mesh.Length > 0 ? read(proto.Mesh) : ClayMesh.Build(proto);
+        return proto.Mesh.Length > 0 ? read(proto.Mesh) : ClayMesh.Build(proto, shape);
     }
 
     /// <param name="sources">For each bone, where it came from.</param>
     /// <param name="problems">Gets what is wrong with a joint, which is then left out. Without it a bad joint throws.</param>
-    public static MeshData Build(CreaturePrototype creature, Func<string, MeshData> partOf, out BoneSource[] sources, IDictionary<int, string>? problems = null)
+    public static MeshData Build(CreaturePrototype creature, Func<string, List<ClayBall>, MeshData> partOf, out BoneSource[] sources, IDictionary<int, string>? problems = null)
     {
-        var made = new CreatureMesh(creature.Body.Id ?? string.Empty, partOf(creature.Body.Id ?? string.Empty));
+        var made = new CreatureMesh(creature.Body.Id ?? string.Empty, partOf(creature.Body.Id ?? string.Empty, creature.Shape));
         for (int i = 0; i < creature.Parts.Count; i++)
         {
             int at = i;
             var joint = creature.Parts[i];
             try
             {
-                var part = partOf(joint.Part.Id ?? string.Empty);
+                var part = partOf(joint.Part.Id ?? string.Empty, joint.Shape);
                 var place = made.PlaceOf(joint);
                 made.Put(part, joint.Bone, place, joint.Blend, n => new BoneSource(at, joint.Part.Id!, n, false));
                 if (joint.Mirror) made.Put(Mirrored(part), OtherSide(joint.Bone), Flip(place), joint.Blend, n => new BoneSource(at, joint.Part.Id!, OtherSide(n), true));

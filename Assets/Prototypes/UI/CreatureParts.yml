@@ -6,6 +6,7 @@
 #   part:joint-prev / -next / -dropdown, part:remove      the picked part
 #   part:place / part:bone-dropdown / part:copy           move it with the mouse, hang it on a bone, put on another like it
 #   part:space / part:mirror / part:step                  how the gizmo and the arrows work, and whether the other side has one too
+#   part:body                                             pick the body, to shape its clay
 #   part:property-prev / -next, part:value-prev / -next, part:value   exact numbers
 #   part:save                                             write the parts into the creature, or make a new one
 - type: widget
@@ -129,6 +130,14 @@
           action: part:joint-next
     - widget: AnimEditorDropList
       name: JointDropdown
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetText
+        text: "Pick the body"
+      - type: WidgetClickAction
+        action: part:body
     - widget: DimMonoLabel
       name: SelectedLabel
       components:
@@ -308,7 +317,7 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick a part, drag arrows / rings / the big ring for size   red = not joined"
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick a part or the body, drag arrows / rings / dots   wheel on a dot: thickness   red = not joined"
 
 - type: widget
   id: CreaturePartsDropRow

@@ -29,6 +29,10 @@ public sealed class CreatureEditorRulesPrototype : IPrototype
     /// <summary>The blend (m) of a new part, and the widest there can be.</summary>
     public float PartBlend { get; set; } = 0.06f;
     public float MostBlend { get; set; } = 0.3f;
+    /// <summary>The thinnest and the thickest that clay gets (m), and how much a notch of the wheel changes it.</summary>
+    public float LeastClay { get; set; } = 0.02f;
+    public float MostClay { get; set; } = 1f;
+    public float ClayStep { get; set; } = 0.06f;
     /// <summary>How deep the root of a part goes into the skin it is put on, as a share of the root's radius.</summary>
     public float RootDepth { get; set; } = 1.2f;
 }

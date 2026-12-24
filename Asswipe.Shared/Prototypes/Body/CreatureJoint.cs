@@ -16,4 +16,6 @@ public sealed class CreatureJoint
     public float Blend { get; set; } = 0.08f;
     /// <summary>The other side gets one too, with .L and .R swapped in the bones' names.</summary>
     public bool Mirror { get; set; }
+    /// <summary>The part's clay as it was shaped here, with the same bones. Empty: as the part has it.</summary>
+    public List<ClayBall> Shape { get; set; } = new();
 }

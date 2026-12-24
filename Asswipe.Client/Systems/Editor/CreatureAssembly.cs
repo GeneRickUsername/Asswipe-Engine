@@ -3,6 +3,7 @@ using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
+using Asswipe.Shared.YAML;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -10,10 +11,11 @@ namespace Asswipe.Client.Systems.Editor;
 /// The parts that the body part editor works on. After a change they are joined again on another thread, so dragging a part
 /// stays smooth, and the skin follows a moment later. Everything here is in the creature's own space.
 /// </summary>
-public sealed class CreatureAssembly(Func<string, MeshData> read)
+public sealed class CreatureAssembly(PrototypeManager protos, Func<string, MeshData> read)
 {
+    /// <summary>The parts that have the shape they were made in.</summary>
     private readonly Dictionary<string, MeshData> _meshes = new();
-    private readonly Dictionary<string, PartShape> _shapes = new();
+    private readonly Dictionary<CreatureJoint, PartShape> _shapes = new();
     private Task<CreatureBuild>? _work;
     private bool _stale;
 
@@ -32,7 +34,11 @@ public sealed class CreatureAssembly(Func<string, MeshData> read)
         Touch();
     }
 
-    public void Touch() => _stale = true;
+    public void Touch()
+    {
+        _stale = true;
+        _shapes.Clear();
+    }
 
     /// <summary>Once a frame. True when there is a new <see cref="Last"/>.</summary>
     /// <exception cref="InvalidOperationException">The body itself can't be made.</exception>
@@ -51,21 +57,58 @@ public sealed class CreatureAssembly(Func<string, MeshData> read)
             var joints = Joints.ToArray();
             var now = CreatureAuthoring.Clone(Creature, Creature.ID);
             // The parts are read here, since the reader isn't made for two threads.
-            var parts = new Dictionary<string, MeshData> { [now.Body.Id ?? string.Empty] = PartOf(now.Body.Id ?? string.Empty) };
-            foreach (var joint in now.Parts) parts[joint.Part.Id ?? string.Empty] = PartOf(joint.Part.Id ?? string.Empty);
+            var parts = new Dictionary<List<ClayBall>, MeshData>(ReferenceEqualityComparer.Instance) { [now.Shape] = PartOf(now.Body.Id, now.Shape) };
+            foreach (var joint in now.Parts) parts[joint.Shape] = PartOf(joint.Part.Id, joint.Shape);
             _work = Task.Run(() =>
             {
                 var problems = new Dictionary<int, string>();
-                var mesh = CreatureMesh.Build(now, id => parts[id], out var sources, problems);
+                var mesh = CreatureMesh.Build(now, (_, shape) => parts[shape], out var sources, problems);
                 return new CreatureBuild(mesh, sources.Select(s => s.Joint < 0 ? null : joints[s.Joint]).ToArray(), problems.ToDictionary(p => joints[p.Key], p => p.Value));
             });
         }
         return done;
     }
 
-    private MeshData PartOf(string id) => _meshes.TryGetValue(id, out var known) ? known : _meshes[id] = read(id);
+    private MeshData PartOf(string? part, List<ClayBall> shape)
+    {
+        string id = part ?? string.Empty;
+        if (shape.Count == 0 && _meshes.TryGetValue(id, out var known)) return known;
+        var mesh = CreatureMesh.PartOf(id, shape, protos, read);
+        if (shape.Count == 0) _meshes[id] = mesh;
+        return mesh;
+    }
 
-    public PartShape ShapeOf(string part) => _shapes.TryGetValue(part, out var known) ? known : _shapes[part] = PartShape.Of(PartOf(part));
+    public PartShape ShapeOf(CreatureJoint joint) => _shapes.TryGetValue(joint, out var known) ? known : _shapes[joint] = PartShape.Of(PartOf(joint.Part.Id, joint.Shape));
+
+    // ------------------------------------------------------------------ clay
+
+    /// <summary>The clay of a part, or of the body for null. Empty: it is a model.</summary>
+    public IReadOnlyList<ClayBall> Clay(CreatureJoint? joint)
+    {
+        var shape = joint?.Shape ?? Creature.Shape;
+        if (shape.Count > 0) return shape;
+        var part = protos.TryIndex<CreaturePartPrototype>((joint?.Part ?? Creature.Body).Id ?? string.Empty);
+        return part is { Mesh.Length: 0 } ? part.Balls : [];
+    }
+
+    /// <summary>Moves a ball of clay (in its part's space) and sets how thick it is. The rest of the creature hangs along.</summary>
+    /// <param name="least">The thinnest it gets, and the least way to the next ball.</param>
+    public void Shape(CreatureJoint? joint, int ball, Vector3 at, float radius, float least, float most)
+    {
+        var shape = joint?.Shape ?? Creature.Shape;
+        // From here on this creature has its own.
+        if (shape.Count == 0) shape.AddRange(CreatureAuthoring.Clone(Clay(joint)));
+        for (int side = -1; side <= 1; side += 2)
+        {
+            if (ball + side < 0 || ball + side >= shape.Count) continue;
+            var next = shape[ball + side].At;
+            if (Vector3.Distance(at, next) >= least) continue;
+            var way = at - next;
+            at = next + (way.LengthSquared() > 1e-10f ? Vector3.Normalize(way) : Vector3.UnitY * -side) * least;
+        }
+        (shape[ball].At, shape[ball].Radius) = (at, Math.Clamp(radius, least, most));
+        Touch();
+    }
 
     // ------------------------------------------------------------------ places
 
@@ -95,7 +138,7 @@ public sealed class CreatureAssembly(Func<string, MeshData> read)
         if (Last is not { } last || !last.Hit(from, direction, out var skin, out var outward, out int on)) return false;
         string bone = last.Mesh.Skeleton!.BoneNames[on];
         TurnOf(last.BoneAt(bone) ?? Matrix4x4.Identity, out float size);
-        var root = skin - outward * (ShapeOf(joint.Part.Id ?? string.Empty).Radius * joint.Scale * size * rootDepth);
+        var root = skin - outward * (ShapeOf(joint).Radius * joint.Scale * size * rootDepth);
         // The front of the part stays to the front, or to the top when it points forward itself.
         var front = MathF.Abs(outward.Z) < 0.9f ? Vector3.UnitZ : Vector3.UnitY;
         front = Vector3.Normalize(front - outward * Vector3.Dot(front, outward));

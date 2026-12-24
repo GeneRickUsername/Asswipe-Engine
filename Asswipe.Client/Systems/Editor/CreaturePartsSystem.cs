@@ -55,7 +55,10 @@ public sealed class CreaturePartsSystem : EntitySystem
     private readonly List<CreatureProperty> _properties = new();
     private CreatureEditorRulesPrototype _rules = new();
     private CreatureAssembly _assembly = null!;
+    /// <summary>The part that is picked. Null: the body.</summary>
     private CreatureJoint? _selected;
+    private readonly ClayHandles _handles = new();
+    private readonly List<Vector3D<double>> _clay = new();
     private int _property, _kind, _version;
     /// <summary>The mesh that the preview is about to take, held so that it isn't thrown away before.</summary>
     private uint? _held;
@@ -79,7 +82,7 @@ public sealed class CreaturePartsSystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        _assembly = new CreatureAssembly(part => CreatureMesh.PartOf(part, Proto, path => _meshes.ReadFile(path)));
+        _assembly = new CreatureAssembly(Proto, path => _meshes.ReadFile(path));
         _view = new EditorViewport(this, Proto, StagePlace, "EditorOverlayDot");
         _drops = new EditorDropdowns(Proto, "CreaturePartsDropRow", SetText);
         _creatureDrop = _drops.Add("creature", "CreatureDropdown", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => LoadCreature(_creatures[i]));
@@ -103,7 +106,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         while (_pending.TryDequeue(out var next)) Handle(next.Action, next.Widget, next.Text);
 
         Build();
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging || OverList());
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _handles.HasMouse || OverList());
         UseMouse();
         Draw();
         _drops.Sync();
@@ -245,7 +248,7 @@ public sealed class CreaturePartsSystem : EntitySystem
                 break;
             case "part:joint-prev" or "part:joint-next" when _assembly.Joints.Count > 0: Select(_assembly.Joints[Step(Index, action, _assembly.Joints.Count)]); break;
             case "part:property-prev" or "part:property-next" when _properties.Count > 0: _property = Step(_property, action, _properties.Count); break;
-            case "part:value-prev" or "part:value-next" when _selected != null && _property < _properties.Count:
+            case "part:value-prev" or "part:value-next" when _property < _properties.Count:
                 var stepped = _properties[_property];
                 SetProperty(stepped.Get() + (action.EndsWith("next") ? 1f : -1f) * stepped.Step * (_coarse ? 5f : 1f));
                 break;
@@ -257,6 +260,7 @@ public sealed class CreaturePartsSystem : EntitySystem
             case "part:place": StartPlacing(); break;
             case "part:copy" when _selected is { } like && _placing == null: Hold(CreatureAuthoring.Clone(like), null); break;
             case "part:remove": Remove(); break;
+            case "part:body": Select(null); break;
             case "part:revert": LoadCreature(_view.PreviewPrototype); break;
             case "part:save": Save((text.Length > 0 ? text : GetText("CreatureInput")).Trim()); break;
         }
@@ -269,6 +273,9 @@ public sealed class CreaturePartsSystem : EntitySystem
         _selected = joint;
         _properties.Clear();
         if (joint != null) _properties.AddRange(PartProperty.Of(joint, _rules));
+        if (_assembly.Clay(joint) is { Count: > 0 } clay)
+            _properties.AddRange(PartProperty.OfClay(clay.Count, i => _assembly.Clay(joint)[i], (i, radius) => _assembly.Shape(joint, i, _assembly.Clay(joint)[i].At, radius, _rules.LeastClay, _rules.MostClay)));
+        _handles.Drop();
         _property = Math.Clamp(_property, 0, Math.Max(0, _properties.Count - 1));
         _uiStale = true;
     }
@@ -292,7 +299,7 @@ public sealed class CreaturePartsSystem : EntitySystem
     private void StartPlacing()
     {
         if (_placing != null) { StopPlacing(); return; }
-        if (_selected is not { } joint) { SetStatus("Pick a part first."); return; }
+        if (_selected is not { } joint) { SetStatus("The body stays where it is. Pick a part."); return; }
         // Off it comes, so that the skin under it can be clicked.
         int from = Index;
         _assembly.Joints.Remove(joint);
@@ -323,7 +330,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         // Until the part in hand is off the skin, a click could put it on itself.
         if (_placing is not { } joint || !_assembly.Settled || !_assembly.FindSpot(Near(from), direction, joint, _rules.RootDepth, out var spot)) return false;
         // One in the middle has no other side, and parts are made for the left, which is +X.
-        if (MathF.Abs(spot.Skin.X) < _assembly.ShapeOf(joint.Part.Id ?? string.Empty).Radius * joint.Scale) joint.Mirror = false;
+        if (MathF.Abs(spot.Skin.X) < _assembly.ShapeOf(joint).Radius * joint.Scale) joint.Mirror = false;
         if (joint.Mirror && spot.Skin.X < 0f) spot = spot.Flipped();
         if (!_assembly.Place(joint, spot.Root, spot.Turn, spot.Bone)) return false;
         _assembly.Joints.Insert(Math.Min(_tookFrom ?? int.MaxValue, _assembly.Joints.Count), joint);
@@ -373,7 +380,7 @@ public sealed class CreaturePartsSystem : EntitySystem
 
     private void SetProperty(float value)
     {
-        if (_selected == null || _property >= _properties.Count) return;
+        if (_property >= _properties.Count) return;
         _properties[_property].Set(value);
         Touch();
     }
@@ -438,14 +445,49 @@ public sealed class CreaturePartsSystem : EntitySystem
             if (Gizmo.Update(ref place, ref turn, ref size, Eye, !overUi)) Transform(place, turn, size.X);
             if (Gizmo.Dragging || Gizmo.Hover != TransformGizmo.Handle.None) return;
         }
+        ListClay();
+        _view.Basis(out var forward, out _, out _);
+        if (_handles.Update(_clay, forward, !overUi, out int ball, out var to, out float notches))
+            ShapeBall(ball, to, _assembly.Clay(_selected)[ball].Radius * MathF.Max(0.1f, 1f + notches * _rules.ClayStep));
+        if (_handles.HasMouse) return;
         if (!overUi && Input.IsMouseButtonPressed(MouseButton.Left) && EditorViewport.TryMouseRay(out var from, out var direction)) PickAt(from, direction);
     }
 
-    /// <summary>Picks the part under a ray, on whichever side it is.</summary>
+    /// <summary>Where the balls of what is picked are now.</summary>
+    private void ListClay()
+    {
+        _clay.Clear();
+        var (at, turn, size) = (Vector3.Zero, Quaternion.Identity, 1f);
+        if (_selected is { } joint)
+        {
+            if (!_assembly.TryPose(joint, out at, out turn)) return;
+            size = joint.Scale;
+        }
+        foreach (var ball in _assembly.Clay(_selected)) _clay.Add(World(at + Vector3.Transform(ball.At * size, turn)));
+    }
+
+    /// <summary>Puts a ball of the picked clay somewhere and sets how thick it is, as its handle does. The root of a part stays: the gizmo moves it.</summary>
+    public void ShapeBall(int ball, Vector3D<double> to, float radius)
+    {
+        var clay = _assembly.Clay(_selected);
+        if (ball < 0 || ball >= clay.Count) return;
+        var near = Near(to);
+        if (_selected is { } joint)
+        {
+            if (!_assembly.TryPose(joint, out var at, out var turn)) return;
+            near = ball == 0 ? clay[0].At : Vector3.Transform(near - at, Quaternion.Inverse(turn)) / joint.Scale;
+        }
+        // Both sides of a body match, so its middle stays in the middle.
+        else near.X = clay[ball].At.X;
+        _assembly.Shape(_selected, ball, near, radius, _rules.LeastClay, _rules.MostClay);
+        _changed = _uiStale = true;
+    }
+
+    /// <summary>Picks the part under a ray, on whichever side it is, or the body.</summary>
     public bool PickAt(Vector3D<double> from, Vector3 direction)
     {
-        if (_assembly.Last is not { } last || !last.Hit(Near(from), direction, out _, out _, out int bone) || last.Owners[bone] is not { } joint || !_assembly.Joints.Contains(joint)) return false;
-        Select(joint);
+        if (_assembly.Last is not { } last || !last.Hit(Near(from), direction, out _, out _, out int bone) || (last.Owners[bone] is { } owner && !_assembly.Joints.Contains(owner))) return false;
+        Select(last.Owners[bone]);
         return true;
     }
 
@@ -473,7 +515,12 @@ public sealed class CreaturePartsSystem : EntitySystem
             if (!Input.IsMouseCapturedByUi && EditorViewport.TryMouseRay(out var from, out var way) && _assembly.FindSpot(Near(from), way, held, _rules.RootDepth, out var spot))
                 Outline(held, spot.Root, spot.Turn, GhostColor, true);
         }
-        else if (_selected is { } joint && _assembly.TryPose(joint, out var at, out var turn)) Gizmo.Draw(_view.Pen, World(at), turn, Eye);
+        else
+        {
+            ListClay();
+            _handles.Draw(_view.Pen, _clay, SelectedColor);
+            if (_selected is { } joint && _assembly.TryPose(joint, out var at, out var turn)) Gizmo.Draw(_view.Pen, World(at), turn, Eye);
+        }
         _view.EndDots();
     }
 
@@ -481,7 +528,7 @@ public sealed class CreaturePartsSystem : EntitySystem
     private void Outline(CreatureJoint joint, Vector3 at, Quaternion turn, Vector4 color, bool strong)
     {
         const int around = 28;
-        var shape = _assembly.ShapeOf(joint.Part.Id ?? string.Empty);
+        var shape = _assembly.ShapeOf(joint);
         Vector3D<double> Put(Vector3 p) => World(at + Vector3.Transform(p * joint.Scale, turn));
         var ring = new Vector3D<double>[around];
         for (int i = 0; i < around; i++)
@@ -506,7 +553,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         var joint = _placing ?? _selected;
         SetText("StatusLabel", _status);
         SetText("CreatureLabel", _view.PreviewPrototype + (_changed ? " *" : "") + EditorDropdowns.Arrow(_creatureDrop));
-        SetText("JointLabel", (joint == null ? "(no part)" : Describe(joint)) + EditorDropdowns.Arrow(_jointDrop));
+        SetText("JointLabel", (joint == null ? "The body" : Describe(joint)) + EditorDropdowns.Arrow(_jointDrop));
         SetText("KindLabel", (_kind < _kinds.Count ? _kinds[_kind] : "-") + EditorDropdowns.Arrow(_kindDrop));
         SetText("BoneLabel", (joint?.Bone ?? "-") + EditorDropdowns.Arrow(_boneDrop));
         SetText("PlaceButton", _placing != null ? "Stop" : "Move with mouse");
@@ -516,7 +563,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         bool any = _property < _properties.Count;
         SetText("PropertyLabel", any ? _properties[_property].Name : "-");
         SetText("ValueInput", any ? _properties[_property].Get().ToString("0.####", CultureInfo.InvariantCulture) : string.Empty);
-        SetText("SelectedLabel", joint == null ? string.Empty
+        SetText("SelectedLabel", joint == null ? "Drag a dot to shape the clay, scroll over it to make it thicker."
             : _assembly.Last?.Problems.TryGetValue(joint, out string? problem) == true ? $"Not joined: {problem}" : $"{joint.Scale * 100f:0}%, blended over {joint.Blend * 100f:0.#} cm");
     }
 

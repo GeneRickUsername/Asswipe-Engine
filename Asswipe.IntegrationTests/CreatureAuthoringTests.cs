@@ -16,11 +16,11 @@ public sealed class CreatureAuthoringTests
 
     private static CreaturePrototype Grub() => new()
     {
-        ID = "ClayGrub", Body = "ClayTorso",
+        ID = "ClayGrub", Body = "ClayTorso", Shape = [new() { Bone = "hips", At = new(0, 0.3f, 0), Radius = 0.2f }, new() { Bone = "head", At = new(0, 1.5f, 0.1f), Radius = 0.12f }],
         Parts =
         [
             new() { Part = "ClayArm", Bone = "chest", Offset = new(0.1f, -0.02f, 0.003f), Rotation = new(0, 0, -0.6f, 0.8f), Scale = 1.25f, Blend = 0.05f, Mirror = true },
-            new() { Part = "ClayArm", Bone = "hand.L", Blend = 0f },
+            new() { Part = "ClayArm", Bone = "hand.L", Blend = 0f, Shape = [new() { Bone = "upper_arm.L", Radius = 0.07f }, new() { Bone = "hand.L", At = new(0.1f, 0.5f, 0), Radius = 0.05f }] },
         ],
     };
 
@@ -46,6 +46,8 @@ public sealed class CreatureAuthoringTests
             var (was, now) = (Grub(), protos.TryIndex<CreaturePrototype>("ClayGrub")!);
             Assert.Equal(was.Body, now.Body);
             Assert.Equal(was.Parts.Count, now.Parts.Count);
+            static IEnumerable<(string, Vector3, float)> Clay(CreaturePrototype c) => c.Shape.Concat(c.Parts.SelectMany(p => p.Shape)).Select(b => (b.Bone, b.At, b.Radius));
+            Assert.Equal(Clay(was), Clay(now));
             foreach (var (a, b) in was.Parts.Zip(now.Parts))
             {
                 Assert.Equal((a.Part, a.Bone, a.Scale, a.Blend, a.Mirror), (b.Part, b.Bone, b.Scale, b.Blend, b.Mirror));
