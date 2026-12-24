@@ -12,6 +12,9 @@ public enum SurfaceMaterial : uint
     Leather = 2,
     Wood = 3,
     Plastic = 4,
+    /// <summary>Light goes through, and bends once for each piece of it (<see cref="MaterialSlot.Bend"/>). Colour A is what of each colour a piece lets
+    /// through; the other colours aren't used.</summary>
+    Glass = 5,
 }
 
 

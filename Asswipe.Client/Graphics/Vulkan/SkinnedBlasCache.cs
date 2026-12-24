@@ -111,7 +111,7 @@ public sealed unsafe class SkinnedBlasCache : IDisposable
         {
             SType = StructureType.AccelerationStructureGeometryKhr,
             GeometryType = GeometryTypeKHR.TrianglesKhr,
-            Flags = GeometryFlagsKHR.OpaqueBitKhr,
+            Flags = GeometryFlagsKHR.OpaqueBitKhr | GeometryFlagsKHR.NoDuplicateAnyHitInvocationBitKhr,
             Geometry = new AccelerationStructureGeometryDataKHR
             {
                 Triangles = new AccelerationStructureGeometryTrianglesDataKHR

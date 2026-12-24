@@ -57,8 +57,11 @@ public sealed unsafe class SceneHitTable : IDisposable
         if (slots is { Count: > 0 } && Room(slots.Count, out var rows) is > 0 and var first)
         {
             (thing.Rows, thing.Count) = (first, (uint)slots.Count);
+            // In w how much it glows, or how glass bends light, below 0.
             // About as much of each colour as the detail textures show.
-            for (int i = 0; i < slots.Count; i++) rows[i] = new Vector4(slots[i].ColorA * 0.6f + slots[i].ColorB * 0.25f + slots[i].ColorC * 0.15f, MathF.Max(glow, slots[i].Glow));
+            for (int i = 0; i < slots.Count; i++) rows[i] = slots[i].IsGlass
+                ? new Vector4(Vector3.Clamp(slots[i].ColorA, Vector3.Zero, Vector3.One) * (1f - 0.6f * Math.Clamp(slots[i].Dirty, 0f, 1f)) * (1f - 0.9f * Math.Clamp(slots[i].Dirt, 0f, 1f)), -slots[i].BendIndex) // as glass.frag
+                : new Vector4(slots[i].ColorA * 0.6f + slots[i].ColorB * 0.25f + slots[i].ColorC * 0.15f, MathF.Max(glow, slots[i].Glow));
         }
         return Write(thing);
     }

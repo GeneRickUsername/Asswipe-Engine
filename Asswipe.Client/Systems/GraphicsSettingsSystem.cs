@@ -11,6 +11,7 @@ public sealed class GraphicsSettingsSystem : EntitySystem
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private GpuTimers _timers = default!;
 
+    private const string Usage = "graphics [low|medium | <effect> on|off | <limit> <number>]";
     private GraphicsSettings? _current;
 
     public GpuTimers Timers => _timers;
@@ -26,20 +27,22 @@ public sealed class GraphicsSettingsSystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        _console.Commands.Register("graphics", "graphics [low|medium | <effect> on|off]", "How much the graphics card has to do. Low: only the sun and the two strongest lamps at each place throw shadows, bounced light takes twice as long to follow a change, and mirrors show only the light from each side. Effects: " + string.Join(", ", GraphicsSettings.Effects.Select(e => e.Id)) + ".", ctx =>
+        _console.Commands.Register("graphics", Usage, "How much the graphics card has to do. Low: only the sun and the two strongest lamps at each place throw shadows, bounced light takes twice as long to follow a change, and mirrors show only the light from each side. Effects: " + string.Join(", ", GraphicsSettings.Effects.Select(e => e.Id)) + ". Limits: " + string.Join(", ", GraphicsSettings.Limits.Select(l => $"{l.Id} {l.Least} to {l.Most}")) + $" ({GraphicsSettings.Unlimited}: no limit).", ctx =>
         {
             if (ctx.Args.Length > 1 && GraphicsSettings.Effects.FirstOrDefault(e => e.Id == ctx.Args[0].ToLowerInvariant()) is { } effect && ctx.Args[1].ToLowerInvariant() is ("on" or "off") and var state)
                 Change(s => effect.Set(s, state == "on"));
+            else if (ctx.Args.Length > 1 && GraphicsSettings.Limits.FirstOrDefault(l => l.Id == ctx.Args[0].ToLowerInvariant()) is { } limit && int.TryParse(ctx.Args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int number))
+                Change(s => limit.Set(s, number));
             else if (ctx.Args.Length > 0)
             {
                 if (!Enum.TryParse(ctx.Args[0], true, out GraphicsQuality quality) || !Enum.IsDefined(quality))
                 {
-                    ctx.Error("Usage: graphics [low|medium | <effect> on|off]");
+                    ctx.Error("Usage: " + Usage);
                     return;
                 }
                 Change(s => s.Quality = quality);
             }
-            ctx.Print($"Graphics: {Current.Quality}. " + string.Join(", ", GraphicsSettings.Effects.Select(e => $"{e.Id} {(e.Get(Current) ? "on" : "off")}")) + ".");
+            ctx.Print($"Graphics: {Current.Quality}. " + string.Join(", ", GraphicsSettings.Effects.Select(e => $"{e.Id} {(e.Get(Current) ? "on" : "off")}")) + ", " + string.Join(", ", GraphicsSettings.Limits.Select(l => $"{l.Id} {l.Shown(Current).ToLowerInvariant()}")) + ".");
         });
         _console.Commands.Register("gpu", "gpu", "How long the graphics card takes for each part of a frame.", ctx =>
         {

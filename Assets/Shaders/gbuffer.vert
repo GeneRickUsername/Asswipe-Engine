@@ -42,9 +42,17 @@ layout(location = 3) out vec4 outColor;
 layout(location = 4) out vec2 outUV2;
 // Flat: a triangle takes these from its provoking (first) vertex, which makes UV1 per-triangle data.
 layout(location = 5) flat out vec2 outTriangleData;
-layout(location = 6) flat out uvec2 outMaterialSlots; // x = offset, y = count
+layout(location = 6) flat out uint outMaterialSlot; // 1 + absolute index of the triangle's material slot, 0 = none: draw the old way
 layout(location = 7) flat out uint outDamageLayer;
 layout(location = 8) flat out float outGlow;
+
+// Which slot of the material a triangle has. UV1.x is a whole number kept as a float: divided by how many slots there are it says how far
+// along them it lies (0..1), and that picks the slot. Past the last one is the last one.
+uint MaterialSlotOf(float number, uint offset, uint count) {
+    if (count == 0u) return 0u;
+    float along = clamp((number + 0.5) / float(count), 0.0, 1.0);
+    return offset + min(uint(along * float(count)), count - 1u) + 1u;
+}
 
 void main() {
     InstanceData instance = instances[gl_InstanceIndex];
@@ -82,7 +90,7 @@ void main() {
     outUV2 = inUV2;
     outGlow = instance.glow;
     outTriangleData = inUV1;
-    outMaterialSlots = uvec2(instance.materialSlotOffset, instance.materialSlotCount);
+    outMaterialSlot = MaterialSlotOf(inUV1.x, instance.materialSlotOffset, instance.materialSlotCount);
     outDamageLayer = instance.damageLayer;
 
     gl_Position = pc.viewProjection * worldPosition;

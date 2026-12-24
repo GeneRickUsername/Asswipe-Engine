@@ -125,7 +125,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
                 InstanceCustomIndex = Hits.Add(mesh, posed, slots, color, glow),
                 Mask = Everything,
                 InstanceShaderBindingTableRecordOffset = 0,
-                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                // Shadow rays look at each triangle of what has glass on it (glass.glsl). They end at anything else at once.
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr | (slots != null && slots.Exists(s => s.IsGlass) ? GeometryInstanceFlagsKHR.ForceNoOpaqueBitKhr : 0),
                 AccelerationStructureReference = blasAddress
             };
             instances.Add(instance);

@@ -7,6 +7,7 @@ public sealed class GraphicsMenuTests(GraphicsMenuRun fixture) : IClassFixture<G
 {
     [Fact] public void TheOptionsMenuOpensIt() => fixture.Run.Assert("opens");
     [Fact] public void EveryEffectHasASwitchThatWorks() => fixture.Run.Assert("switches");
+    [Fact] public void LightBendsAndBouncesCanBeSet() => fixture.Run.Assert("limits");
     [Fact] public void ChoicesAreSaved() => fixture.Run.Assert("saved");
 }
 

@@ -35,6 +35,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public BounceLightPass BounceLight { get; private set; } = null!;
     public EffectViewBuffer EffectView { get; private set; } = null!;
     public ReflectionPass Reflections { get; private set; } = null!;
+    public GlassPass Glass { get; private set; } = null!;
     public PictureEffectsPass PictureEffects { get; private set; } = null!;
     public GpuTimers GpuTimers { get; private set; } = null!;
     public AtmospherePass Atmosphere { get; private set; } = null!;
@@ -185,6 +186,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         Reflections = new ReflectionPass();
         Reflections.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         DeferredPass = new DeferredRenderPass();
+        Glass = new GlassPass();
+        Glass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         DeferredPass.Initialize(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();
         ShadowPass.Initialize(ShadowSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);

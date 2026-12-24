@@ -8,6 +8,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
 using Asswipe.Systems.Physics;
@@ -16,7 +17,7 @@ using BepuPhysics;
 namespace Asswipe.Client.Systems.Blocks;
 
 /// <summary>
-/// Draws block grids and makes them solid. Each chunk is one mesh, on an entity of its own that only this machine has, and a
+/// Draws block grids and makes them solid. Each chunk is one mesh, and one more for its glass, on entities of their own that only this machine has, and a
 /// few static boxes that belong to the grid. Only a chunk that changed is built again.
 /// </summary>
 public sealed class BlockGridViewSystem : EntitySystem
@@ -29,13 +30,18 @@ public sealed class BlockGridViewSystem : EntitySystem
 
     private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
 
+    private sealed class Model
+    {
+        public readonly List<Vertex> Vertices = new();
+        public readonly List<uint> Indices = new();
+    }
+
     private sealed class ChunkView
     {
         public Entity Grid;
         public int Revision;
         public (Silk.NET.Maths.Vector3D<double> Position, Quaternion Rotation) Place;
-        public Entity Drawn = Entity.Null;
-        public uint Mesh;
+        public readonly List<(Entity Drawn, uint Mesh)> Drawn = new();
         public readonly List<StaticHandle> Statics = new();
         public bool Seen;
     }
@@ -79,8 +85,8 @@ public sealed class BlockGridViewSystem : EntitySystem
     private ChunkView Build(Entity grid, BlockGrid blocks, BlockChunk chunk, (Silk.NET.Maths.Vector3D<double> Position, Quaternion Rotation) place)
     {
         var view = new ChunkView { Grid = grid, Revision = chunk.Revision, Place = place, Seen = true };
-        var vertices = new List<Vertex>();
-        var indices = new List<uint>();
+        var (solid, panes) = (new Model(), new Model());
+        var colors = new List<Vector4>(); // of the glass, one material slot each
         foreach (var box in BlockBoxes.Build(blocks, chunk, Core.Blocks))
         {
             Vector3 center = (box.Min + box.Max) * 0.5f, size = box.Max - box.Min;
@@ -92,26 +98,42 @@ public sealed class BlockGridViewSystem : EntitySystem
             }
             if (!box.Visible) continue;
             var (cube, faces) = MapBrushSystem.BuildCube(box.Color);
-            uint first = (uint)vertices.Count;
-            foreach (var v in cube) vertices.Add(v with { Position = center + v.Position * size });
-            foreach (uint i in faces) indices.Add(first + i);
+            if (box.Glass && !colors.Contains(box.Color)) colors.Add(box.Color);
+            var model = box.Glass ? panes : solid;
+            uint first = (uint)model.Vertices.Count;
+            foreach (var v in cube)
+                model.Vertices.Add(v with { Position = center + v.Position * size, MaterialSlot = box.Glass ? colors.IndexOf(box.Color) : 0, Color = box.Glass ? Vector4.One : v.Color });
+            foreach (uint i in faces) model.Indices.Add(first + i);
         }
 
-        view.Mesh = _meshes.UploadDynamicMesh(vertices.ToArray(), indices.ToArray());
-        if (view.Mesh == 0) return view;
-        view.Drawn = SpawnEntity();
-        AddComponent(view.Drawn, new TransformComponent { Position = place.Position, Rotation = place.Rotation });
-        AddComponent(view.Drawn, new TransformDirtyComponent());
-        AddComponent(view.Drawn, new RenderMeshComponent { MeshId = view.Mesh });
+        Draw(view, solid);
+        if (Draw(view, panes) is { } glass)
+            AddComponent(glass, new MaterialComponent { Slots = colors.Select(c => new MaterialSlot(SurfaceMaterial.Glass, new Vector3(c.X, c.Y, c.Z), Vector3.Zero, Vector3.Zero)).ToList() });
         return view;
+    }
+
+    private Entity? Draw(ChunkView view, Model model)
+    {
+        if (model.Indices.Count == 0) return null;
+        uint mesh = _meshes.UploadDynamicMesh(model.Vertices.ToArray(), model.Indices.ToArray());
+        if (mesh == 0) return null;
+        var drawn = SpawnEntity();
+        AddComponent(drawn, new TransformComponent { Position = view.Place.Position, Rotation = view.Place.Rotation });
+        AddComponent(drawn, new TransformDirtyComponent());
+        AddComponent(drawn, new RenderMeshComponent { MeshId = mesh });
+        view.Drawn.Add((drawn, mesh));
+        return drawn;
     }
 
     private void Drop(ChunkView view)
     {
         foreach (var handle in view.Statics) _bepu.RemoveStatic(handle);
         view.Statics.Clear();
-        if (SkeletonHierarchy.IsAlive(view.Drawn)) DespawnEntity(view.Drawn);
-        if (view.Mesh != 0) _meshes.UnloadMesh(view.Mesh);
-        view.Mesh = 0;
+        foreach (var (drawn, mesh) in view.Drawn)
+        {
+            if (SkeletonHierarchy.IsAlive(drawn)) DespawnEntity(drawn);
+            _meshes.UnloadMesh(mesh);
+        }
+        view.Drawn.Clear();
     }
 }

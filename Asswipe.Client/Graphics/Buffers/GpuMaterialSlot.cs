@@ -16,7 +16,7 @@ public struct GpuMaterialSlot
     public Vector4 ColorB;   // rgb, a = sub-surface translucency (RT2.A)
     public Vector4 ColorC;   // rgb, a = view-dependent roughness coefficient (RT1.A)
     public Vector4 Params;   // x = dirty, y = damage, z = dirt, w = surface type (SurfaceMaterial as float)
-    public Vector4 Extra;    // x = glow
+    public Vector4 Extra;    // x = glow, y = how glass bends light
 
     public static GpuMaterialSlot From(in MaterialSlot slot, SurfaceLightingLut.SurfaceDefaults surface) => new()
     {
@@ -24,6 +24,6 @@ public struct GpuMaterialSlot
         ColorB = new Vector4(slot.ColorB, surface.Translucency),
         ColorC = new Vector4(slot.ColorC, surface.ViewRoughness),
         Params = new Vector4(Math.Clamp(slot.Dirty, 0f, 1f), Math.Clamp(slot.Damage, 0f, 1f), Math.Clamp(slot.Dirt, 0f, 1f), (float)slot.Type),
-        Extra = new Vector4(MathF.Max(slot.Glow, 0f), 0f, 0f, 0f)
+        Extra = new Vector4(MathF.Max(slot.Glow, 0f), slot.BendIndex, 0f, 0f)
     };
 }

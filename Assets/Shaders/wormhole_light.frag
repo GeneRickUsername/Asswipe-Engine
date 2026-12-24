@@ -1,5 +1,7 @@
 #version 460
 #extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_GOOGLE_include_directive : require
 #include "wormhole.glsl"
 
@@ -12,6 +14,11 @@ layout(set = 0, binding = 3) uniform sampler2D u_Depth;
 layout(set = 1, binding = 0) uniform accelerationStructureEXT u_Scene;
 
 #include "glow.glsl"
+#define HIT_THINGS 9
+#include "hit.glsl"
+#define GLASS_SCENE u_Scene
+#define GLASS_PASSES int(holes[pc.at.x].views[0].skyLevel.w)
+#include "glass.glsl"
 
 layout(location = 0) out vec4 out_Color;
 
@@ -19,13 +26,6 @@ float RangeFalloff(float dist, float range) {
     float x = dist / max(range, 1e-4);
     float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
     return window * window / (1.0 + 0.09 * dist + 0.032 * dist * dist);
-}
-
-bool Shadowed(vec3 from, vec3 way, float far) {
-    rayQueryEXT ray;
-    rayQueryInitializeEXT(ray, u_Scene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, from, 0.0, way, far);
-    while (rayQueryProceedEXT(ray)) {}
-    return rayQueryGetIntersectionTypeEXT(ray, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 
 void main() {
@@ -65,9 +65,11 @@ void main() {
         }
         float facing = dot(normal, way);
         if (facing <= 0.0 || strength <= 1e-4) continue;
-        if (holes[pc.at.x].views[at6].ambient.w > 0.5 && Shadowed(from, way, far - 0.05)) continue;
+        vec3 arrives = vec3(1.0);
+        if (holes[pc.at.x].views[at6].ambient.w > 0.5) arrives = LightThrough(from, 0.0, way, far - 0.05);
+        if (arrives == vec3(0.0)) continue;
         float glint = pow(max(dot(normal, normalize(way + toEye)), 0.0), shine) * (shine + 8.0) / 25.0 * 0.08 * surface.g;
-        light += (albedo + glint) * lamp.color.rgb * strength * facing;
+        light += (albedo + glint) * lamp.color.rgb * strength * facing * arrives;
     }
     out_Color = vec4(light * exposure, min(length(at), SKY));
 }

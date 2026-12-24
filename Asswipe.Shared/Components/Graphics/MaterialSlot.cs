@@ -31,6 +31,14 @@ public struct MaterialSlot
     /// <summary>How brightly it shines in its own colour, as <see cref="GlowComponent.Strength"/>. 0: not at all.</summary>
     public float Glow;
 
+    /// <summary>For glass: how strongly it bends light toward the way it faces, once for the whole piece. Things look this many times as large through
+    /// a flat piece, so 4 is a scope that magnifies four times. 0 and 1 don't bend it, as a window.</summary>
+    public float Bend;
+
+    public readonly bool IsGlass => Type == SurfaceMaterial.Glass;
+    /// <summary><see cref="Bend"/> as the shaders take it.</summary>
+    public readonly float BendIndex => Bend > 0f ? Math.Clamp(Bend, 0.25f, 32f) : 1f;
+
     public MaterialSlot(SurfaceMaterial type, Vector3 colorA, Vector3 colorB, Vector3 colorC, float dirty = 0f, float damage = 0f, float dirt = 0f)
     {
         Type = type;
