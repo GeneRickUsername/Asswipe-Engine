@@ -63,7 +63,16 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
 
     public DeviceMemory AllocateBufferMemory(Buffer buffer, MemoryPropertyFlags properties)
     {
+        var (memory, _) = AllocateMemoryFor(buffer, properties, 1);
+        _vk.BindBufferMemory(_device, buffer, memory, 0);
+        return memory;
+    }
+
+    /// <summary>Memory for so many buffers like this one, and how many bytes apart they go in it. None is bound to it yet.</summary>
+    public (DeviceMemory Memory, ulong Step) AllocateMemoryFor(Buffer buffer, MemoryPropertyFlags properties, int count)
+    {
         _vk.GetBufferMemoryRequirements(_device, buffer, out MemoryRequirements memReqs);
+        ulong step = (memReqs.Size + memReqs.Alignment - 1) / memReqs.Alignment * memReqs.Alignment;
 
         uint memoryTypeIndex = FindMemoryType(memReqs.MemoryTypeBits, properties);
 
@@ -77,15 +86,14 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
         {
             SType = StructureType.MemoryAllocateInfo,
             PNext = &flagsInfo,
-            AllocationSize = memReqs.Size,
+            AllocationSize = step * (ulong)(count - 1) + memReqs.Size,
             MemoryTypeIndex = memoryTypeIndex
         };
 
         if (_vk.AllocateMemory(_device, &allocInfo, null, out DeviceMemory memory) != Result.Success)
             throw new Exception("[VulkanBufferManager] Failed to allocate buffer memory.");
 
-        _vk.BindBufferMemory(_device, buffer, memory, 0);
-        return memory;
+        return (memory, step);
     }
 
     public CommandBuffer BeginSingleTimeCommands()

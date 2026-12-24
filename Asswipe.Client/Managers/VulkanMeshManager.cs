@@ -29,8 +29,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
     private uint _nextMeshId = 1;
 
     private readonly DeferredDeletionQueue _deletionQueue = new();
-    /// <summary>Index buffers that many meshes have in common (<see cref="UploadPatch"/>).</summary>
-    private readonly Dictionary<uint[], (Buffer Buffer, DeviceMemory Memory)> _sharedIndices = new(ReferenceEqualityComparer.Instance);
+    /// <summary>What meshes with the same triangles are made in (<see cref="UploadPatch"/>).</summary>
+    private readonly Dictionary<uint[], VulkanPatchPool> _patches = new(ReferenceEqualityComparer.Instance);
 
     public VulkanMeshManager()
     {
@@ -108,12 +108,14 @@ public class VulkanMeshManager : EngineClass, IDisposable
         {
             if (pair.Value == meshId) { targetPath = pair.Key; break; }
         }
-        if (targetPath != null) _pathToId.Remove(targetPath);
+        if (targetPath != null)
+        {
+            _pathToId.Remove(targetPath);
+            LogInfo($"Queued mesh {targetPath} for deferred disposal.");
+        }
 
         _freeMeshIds.Add(meshId);
         TrimFreeIds();
-
-        LogInfo($"Queued Mesh ID {meshId} for deferred disposal on tick {_deletionQueue.CurrentFrameIndex}.");
     }
 
     private unsafe VulkanMeshAsset LoadMeshFromFile(string filePath, Vector3 offset)
@@ -397,21 +399,18 @@ public class VulkanMeshManager : EngineClass, IDisposable
     /// Uploads one of many meshes that have the same triangles between other points, while a frame is recorded. Nothing waits for the graphics card: it gets the
     /// mesh ready for the rays as part of that frame, so they may meet it from the next frame on.
     /// </summary>
+    /// <param name="vertices">Always as many for the same triangles.</param>
     /// <param name="indices">Always the same array. It is uploaded once and kept.</param>
     /// <param name="cmd">Outside any rendering pass.</param>
     public unsafe uint UploadPatch<T>(T[] vertices, uint[] indices, CommandBuffer cmd) where T : unmanaged
     {
-        const BufferUsageFlags rays = BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
-        if (!_sharedIndices.TryGetValue(indices, out var shared))
+        if (!_patches.TryGetValue(indices, out var pool))
         {
-            CreateGpuBuffer(indices, BufferUsageFlags.IndexBufferBit | rays, out shared.Buffer, out shared.Memory);
-            _sharedIndices[indices] = shared;
+            CreateGpuBuffer(indices, BufferUsageFlags.IndexBufferBit | VulkanPatchPool.Rays, out Buffer buffer, out DeviceMemory memory);
+            _patches[indices] = pool = new VulkanPatchPool(_vk, _device, _khrAccel, _buffer, buffer, memory, (uint)indices.Length, (uint)vertices.Length, (uint)sizeof(T));
         }
-        CreateGpuBuffer(vertices, BufferUsageFlags.VertexBufferBit | rays, out Buffer points, out DeviceMemory memory);
-        var blas = new VulkanBLAS(_vk, _device, _khrAccel);
-        _deletionQueue.Enqueue(blas.Record(cmd, points, (uint)vertices.Length, (uint)sizeof(T), shared.Buffer, (uint)indices.Length, _buffer));
         uint id = GetNextMeshId();
-        _loadedMeshes[id] = new VulkanMeshAsset(_vk, _device, points, memory, shared.Buffer, shared.Memory, (uint)indices.Length, blas, blas.DeviceAddress) { SharesIndices = true };
+        _loadedMeshes[id] = pool.Make<T>(vertices, cmd);
         return id;
     }
 
@@ -466,15 +465,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
         _deletionQueue.DisposeAll();
         foreach (var mesh in _loadedMeshes.Values) mesh.Dispose();
         _loadedMeshes.Clear();
-        unsafe
-        {
-            foreach (var (buffer, memory) in _sharedIndices.Values)
-            {
-                _vk.DestroyBuffer(_device, buffer, null);
-                _vk.FreeMemory(_device, memory, null);
-            }
-        }
-        _sharedIndices.Clear();
+        foreach (var pool in _patches.Values) pool.Dispose();
+        _patches.Clear();
         _pathToId.Clear();
         _freeMeshIds.Clear();
     }

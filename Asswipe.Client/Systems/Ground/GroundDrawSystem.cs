@@ -35,10 +35,15 @@ public sealed class GroundDrawSystem : EntitySystem
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
     private readonly Dictionary<Entity, GroundTree> _trees = new();
+    /// <summary>Those of planets that went out of sight, and since when. One often looks back, as at a wormhole.</summary>
+    private readonly Dictionary<Entity, (GroundTree Tree, double Since)> _resting = new();
     private readonly Dictionary<Entity, GroundLook> _looks = new();
     private readonly List<Entity> _planets = [];
     private readonly List<(int Slot, Vector3D<double> Eye)> _from = [];
     private readonly List<Vector3D<double>> _eyes = [];
+    /// <summary>Seconds a planet out of sight keeps its ground.</summary>
+    private const double KeptFor = 30;
+    private double _time;
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Before VulkanRenderSystem draws it.</summary>
@@ -59,19 +64,22 @@ public sealed class GroundDrawSystem : EntitySystem
         _rays.Ground.Clear();
         _rays.AlsoAt = _ships.Slots.Any() ? at => _spaces.SlotAt(at) is var other && other != slot && _ships.Between(other, slot, out SpacePose seen) ? seen.Matrix : null : null;
         Core.World.Query(in Planets, (Entity e, ref PlanetComponent _) => { if (_spaces.SlotOf(e) is var at && _from.Any(f => _ships.Between(at, f.Slot, out SpacePose _))) _planets.Add(e); });
-        foreach (var gone in _trees.Keys.Where(e => !_planets.Contains(e)).ToList())
-        {
-            _trees[gone].Dispose();
-            _trees.Remove(gone);
-            _looks.Remove(gone);
-        }
+        Rest(deltaTime);
         foreach (var planet in _planets)
         {
             if (!_trees.TryGetValue(planet, out var tree))
             {
                 var settings = planet.Get<PlanetComponent>();
-                _trees[planet] = tree = new GroundTree(_ground.Of(settings), settings.MaxElevationInMeters, _meshes);
-                Dress(planet);
+                if (_resting.Remove(planet, out var rested)) tree = rested.Tree;
+                else
+                {
+                    // The camera's own planet is needed at once. One behind a wormhole shows as soon as it is worked out.
+                    var ground = _spaces.SlotOf(planet) == slot ? _ground.Of(settings) : _ground.Soon(settings);
+                    if (ground == null) continue;
+                    tree = new GroundTree(ground, settings.MaxElevationInMeters, _meshes);
+                    Dress(planet);
+                }
+                _trees[planet] = tree;
             }
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             // From aboard a ship the planet moves, and its own coordinates stay.
@@ -86,8 +94,29 @@ public sealed class GroundDrawSystem : EntitySystem
             tree.Look(_eyes, RenderFrameContext.CommandBuffer);
             var back = first!.Value.Back;
             if (!_looks.TryGetValue(planet, out var look)) _looks[planet] = look = LookOf(planet.Get<PlanetComponent>());
+            var place = Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat));
             foreach (var (mesh, at, _, _) in tree.Visible)
-                _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat)) * Matrix4x4.CreateTranslation(back.Of(frame.Out(at)).ToFloat()), look));
+            {
+                place.Translation = back.Of(frame.Out(at)).ToFloat();
+                _rays.Ground.Add((mesh, place, look));
+            }
+        }
+    }
+
+    /// <summary>Sets the ground of planets that aren't in sight aside, and lets go of it after a while.</summary>
+    private void Rest(float deltaTime)
+    {
+        _time += deltaTime;
+        foreach (var gone in _trees.Keys.Where(e => !_planets.Contains(e)).ToList())
+        {
+            _resting[gone] = (_trees[gone], _time);
+            _trees.Remove(gone);
+        }
+        foreach (var (planet, (tree, since)) in _resting.Where(r => _time - r.Value.Since > KeptFor || !Core.World.IsAlive(r.Key)).ToList())
+        {
+            tree.Dispose();
+            _resting.Remove(planet);
+            _looks.Remove(planet);
         }
     }
 
