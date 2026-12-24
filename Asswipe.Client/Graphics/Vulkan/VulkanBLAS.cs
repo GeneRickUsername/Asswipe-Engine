@@ -33,128 +33,116 @@ public class VulkanBLAS : IDisposable
     }
 
     /// <summary>Records the build, for what is recorded after it to use. Returns memory that is needed until the graphics card is done with it.</summary>
-    public unsafe VulkanBuffer Record(
-        CommandBuffer cmd,
-        Buffer vertexBuffer,
-        uint vertexCount,
-        ulong vertexStride,
-        Buffer indexBuffer,
-        uint indexCount,
-        VulkanBufferManager bufferManager)
+    public VulkanBuffer Record(CommandBuffer cmd, Buffer vertexBuffer, uint vertexCount, ulong vertexStride, Buffer indexBuffer, uint indexCount, VulkanBufferManager bufferManager)
     {
-        // 1. Query Buffer Device Addresses
-        ulong vertexAddress = GetBufferDeviceAddress(vertexBuffer);
-        ulong indexAddress = GetBufferDeviceAddress(indexBuffer);
+        var (size, scratchSize) = SizesOf(vertexBuffer, vertexCount, vertexStride, indexBuffer, indexCount);
+        CreateBuffer(size);
+        Memory = bufferManager.AllocateBufferMemory(Buffer, MemoryPropertyFlags.DeviceLocalBit);
+        CreateHandle(size);
+        var scratch = CreateScratch(scratchSize, bufferManager);
+        Record(cmd, vertexBuffer, vertexCount, vertexStride, indexBuffer, indexCount, scratch);
+        return scratch;
+    }
 
-        // 2. Define Triangle Geometry
-        AccelerationStructureGeometryKHR geometry = new()
-        {
-            SType = StructureType.AccelerationStructureGeometryKhr,
-            GeometryType = GeometryTypeKHR.TrianglesKhr,
-            Flags = GeometryFlagsKHR.OpaqueBitKhr, // Flag as Opaque for shadow ray query optimization
-            Geometry = new AccelerationStructureGeometryDataKHR
-            {
-                Triangles = new AccelerationStructureGeometryTrianglesDataKHR
-                {
-                    SType = StructureType.AccelerationStructureGeometryTrianglesDataKhr,
-                    VertexFormat = Format.R32G32B32Sfloat, // Vec3 Position
-                    VertexData = new DeviceOrHostAddressConstKHR { DeviceAddress = vertexAddress },
-                    VertexStride = vertexStride,
-                    MaxVertex = vertexCount,
-                    IndexType = IndexType.Uint32,
-                    IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = indexAddress },
-                    TransformData = new DeviceOrHostAddressConstKHR { DeviceAddress = 0 }
-                }
-            }
-        };
+    public static VulkanBuffer CreateScratch(ulong size, VulkanBufferManager bufferManager) =>
+        bufferManager.CreateBuffer(size, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit, MemoryPropertyFlags.DeviceLocalBit);
 
-        // 3. Build Range Information
+    /// <summary>How much memory it needs for these triangles, and how much while it is built.</summary>
+    public unsafe (ulong Size, ulong Scratch) SizesOf(Buffer vertexBuffer, uint vertexCount, ulong vertexStride, Buffer indexBuffer, uint indexCount)
+    {
+        var geometry = Triangles(vertexBuffer, vertexCount, vertexStride, indexBuffer);
+        var buildInfo = BuildOf(&geometry);
         uint primitiveCount = indexCount / 3;
-        AccelerationStructureBuildGeometryInfoKHR buildInfo = new()
-        {
-            SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
-            Type = AccelerationStructureTypeKHR.BottomLevelKhr,
-            Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
-            Mode = BuildAccelerationStructureModeKHR.BuildKhr,
-            GeometryCount = 1,
-            PGeometries = &geometry
-        };
+        AccelerationStructureBuildSizesInfoKHR sizeInfo = new() { SType = StructureType.AccelerationStructureBuildSizesInfoKhr };
+        _khrAccel.GetAccelerationStructureBuildSizes(_device, AccelerationStructureBuildTypeKHR.DeviceKhr, &buildInfo, &primitiveCount, &sizeInfo);
+        return (sizeInfo.AccelerationStructureSize, sizeInfo.BuildScratchSize);
+    }
 
-        // 4. Query Scratch & BLAS Memory Sizes
-        AccelerationStructureBuildSizesInfoKHR sizeInfo = new()
-        {
-            SType = StructureType.AccelerationStructureBuildSizesInfoKhr
-        };
-
-        _khrAccel.GetAccelerationStructureBuildSizes(
-            _device,
-            AccelerationStructureBuildTypeKHR.DeviceKhr,
-            &buildInfo,
-            &primitiveCount,
-            &sizeInfo
-        );
-
-        // 5. Allocate Storage Buffer for BLAS
+    /// <summary>Makes its buffer, which has no memory yet.</summary>
+    public unsafe void CreateBuffer(ulong size)
+    {
         BufferCreateInfo bufferCreateInfo = new()
         {
             SType = StructureType.BufferCreateInfo,
-            Size = sizeInfo.AccelerationStructureSize,
+            Size = size,
             Usage = BufferUsageFlags.AccelerationStructureStorageBitKhr | BufferUsageFlags.ShaderDeviceAddressBit
         };
-
-        if (_vk.CreateBuffer(_device, &bufferCreateInfo, null, out Buffer blasBuffer) != Result.Success)
+        if (_vk.CreateBuffer(_device, &bufferCreateInfo, null, out Buffer buffer) != Result.Success)
             throw new Exception("[VulkanBLAS] Failed to create BLAS buffer.");
+        Buffer = buffer;
+    }
 
-        Buffer = blasBuffer;
-
-        // Allocate Device Memory
-        Memory = bufferManager.AllocateBufferMemory(Buffer, MemoryPropertyFlags.DeviceLocalBit);
-
-        // 6. Create Acceleration Structure Handle
+    /// <summary>Makes the structure in its buffer, once that has memory. It can be built, and built anew, from then on.</summary>
+    public unsafe void CreateHandle(ulong size)
+    {
         AccelerationStructureCreateInfoKHR createInfo = new()
         {
             SType = StructureType.AccelerationStructureCreateInfoKhr,
             Buffer = Buffer,
-            Size = sizeInfo.AccelerationStructureSize,
+            Size = size,
             Type = AccelerationStructureTypeKHR.BottomLevelKhr
         };
-
         if (_khrAccel.CreateAccelerationStructure(_device, &createInfo, null, out AccelerationStructureKHR handle) != Result.Success)
             throw new Exception("[VulkanBLAS] Failed to create Acceleration Structure.");
-
         Handle = handle;
 
-        // 7. Allocate Scratch Buffer & Record Build Command
-        var scratch = bufferManager.CreateBuffer(sizeInfo.BuildScratchSize, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit, MemoryPropertyFlags.DeviceLocalBit);
+        // For the instances of the TLAS.
+        AccelerationStructureDeviceAddressInfoKHR addressInfo = new() { SType = StructureType.AccelerationStructureDeviceAddressInfoKhr, AccelerationStructure = Handle };
+        DeviceAddress = _khrAccel.GetAccelerationStructureDeviceAddress(_device, &addressInfo);
+    }
 
+    /// <summary>Records only the build. The next one may use the same scratch memory.</summary>
+    public unsafe void Record(CommandBuffer cmd, Buffer vertexBuffer, uint vertexCount, ulong vertexStride, Buffer indexBuffer, uint indexCount, VulkanBuffer scratch)
+    {
+        var geometry = Triangles(vertexBuffer, vertexCount, vertexStride, indexBuffer);
+        var buildInfo = BuildOf(&geometry);
         buildInfo.DstAccelerationStructure = Handle;
         buildInfo.ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = GetBufferDeviceAddress(scratch.Handle) };
-
-        AccelerationStructureBuildRangeInfoKHR rangeInfo = new()
-        {
-            PrimitiveCount = primitiveCount,
-            PrimitiveOffset = 0,
-            FirstVertex = 0,
-            TransformOffset = 0
-        };
-
+        AccelerationStructureBuildRangeInfoKHR rangeInfo = new() { PrimitiveCount = indexCount / 3 };
         AccelerationStructureBuildRangeInfoKHR* pRangeInfo = &rangeInfo;
-
         _khrAccel.CmdBuildAccelerationStructures(cmd, 1, &buildInfo, &pRangeInfo);
-        MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.AccelerationStructureWriteBitKhr, DstAccessMask = AccessFlags.AccelerationStructureReadBitKhr };
-        _vk.CmdPipelineBarrier(cmd, PipelineStageFlags.AccelerationStructureBuildBitKhr,
-            PipelineStageFlags.AccelerationStructureBuildBitKhr | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, 0, 1, &barrier, 0, null, 0, null);
 
-        // 8. Fetch Device Address for TLAS Instances
-        AccelerationStructureDeviceAddressInfoKHR addressInfo = new()
+        const AccessFlags read = AccessFlags.AccelerationStructureReadBitKhr, write = AccessFlags.AccelerationStructureWriteBitKhr;
+        const PipelineStageFlags build = PipelineStageFlags.AccelerationStructureBuildBitKhr;
+        // Shaders only read it. Another build may also write over the scratch memory.
+        MemoryBarrier* barriers = stackalloc MemoryBarrier[]
         {
-            SType = StructureType.AccelerationStructureDeviceAddressInfoKhr,
-            AccelerationStructure = Handle
+            new() { SType = StructureType.MemoryBarrier, SrcAccessMask = read | write, DstAccessMask = read | write },
+            new() { SType = StructureType.MemoryBarrier, SrcAccessMask = write, DstAccessMask = read }
         };
-
-        DeviceAddress = _khrAccel.GetAccelerationStructureDeviceAddress(_device, &addressInfo);
-        return scratch;
+        _vk.CmdPipelineBarrier(cmd, build, build, 0, 1, barriers, 0, null, 0, null);
+        _vk.CmdPipelineBarrier(cmd, build, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, 0, 1, barriers + 1, 0, null, 0, null);
     }
+
+    private AccelerationStructureGeometryKHR Triangles(Buffer vertexBuffer, uint vertexCount, ulong vertexStride, Buffer indexBuffer) => new()
+    {
+        SType = StructureType.AccelerationStructureGeometryKhr,
+        GeometryType = GeometryTypeKHR.TrianglesKhr,
+        Flags = GeometryFlagsKHR.OpaqueBitKhr, // Flag as Opaque for shadow ray query optimization
+        Geometry = new AccelerationStructureGeometryDataKHR
+        {
+            Triangles = new AccelerationStructureGeometryTrianglesDataKHR
+            {
+                SType = StructureType.AccelerationStructureGeometryTrianglesDataKhr,
+                VertexFormat = Format.R32G32B32Sfloat, // Vec3 Position
+                VertexData = new DeviceOrHostAddressConstKHR { DeviceAddress = GetBufferDeviceAddress(vertexBuffer) },
+                VertexStride = vertexStride,
+                MaxVertex = vertexCount,
+                IndexType = IndexType.Uint32,
+                IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = GetBufferDeviceAddress(indexBuffer) }
+            }
+        }
+    };
+
+    private static unsafe AccelerationStructureBuildGeometryInfoKHR BuildOf(AccelerationStructureGeometryKHR* geometry) => new()
+    {
+        SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
+        Type = AccelerationStructureTypeKHR.BottomLevelKhr,
+        Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
+        Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+        GeometryCount = 1,
+        PGeometries = geometry
+    };
 
     private unsafe ulong GetBufferDeviceAddress(Buffer buffer)
     {

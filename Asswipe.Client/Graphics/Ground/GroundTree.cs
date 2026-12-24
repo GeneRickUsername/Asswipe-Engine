@@ -29,10 +29,21 @@ public readonly struct GroundHorizon
     }
 
     /// <param name="middle">Of the patch, from the middle of the planet at the height of its radius (<see cref="GroundMesher.Middle"/>).</param>
-    public bool Hides(in Vector3D<double> middle, double width)
+    public bool Hides(in Vector3D<double> middle, double width) => Hides(middle, new Limit(this, width));
+
+    /// <summary>The same with what is the same for every patch of that width.</summary>
+    public bool Hides(in Vector3D<double> middle, in Limit limit) => middle.X * _x + middle.Y * _y + middle.Z * _z < limit.Along;
+
+    /// <summary>How far towards the eye the middle of a patch of some width has to be to be seen.</summary>
+    public readonly struct Limit
     {
-        double angle = _reach + width * 0.75 / _radius;
-        return angle < Math.PI && middle.X * _x + middle.Y * _y + middle.Z * _z < Math.Cos(angle) * _radius;
+        public readonly double Along;
+
+        public Limit(in GroundHorizon horizon, double width)
+        {
+            double angle = horizon._reach + width * 0.75 / horizon._radius;
+            Along = angle < Math.PI ? Math.Cos(angle) * horizon._radius : double.NegativeInfinity;
+        }
     }
 }
 
@@ -44,20 +55,35 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
 {
     /// <summary>A patch is cut when the camera is nearer than this many times its width.</summary>
     private const double Near = 2.0;
-    private const int MostAtOnce = 3, UploadsPerFrame = 6, KeptFrames = 240;
+    /// <summary>An eye that moved less than this (m) sees the same patches.</summary>
+    private const double Still = 0.05;
+    private const int MostAtOnce = 3, UploadsPerFrame = 6;
+    /// <summary>Patches that nobody looked at for so many frames go once there are more than <see cref="Kept"/>. Until then they stay, since one often
+    /// looks back, as at a wormhole.</summary>
+    private const int KeptFrames = 240, Kept = 800;
+    private const int SweepEvery = 32;
 
-    private sealed class Made
+    private sealed class Node(GroundPatch patch, Vector3D<double> middle, double width)
     {
+        public readonly GroundPatch Patch = patch;
+        public readonly Vector3D<double> Middle = middle;
+        public readonly double Width = width;
+        public Node[]? Quarters;
+        public bool Making;
+        /// <summary>0 until it is made.</summary>
         public uint Mesh;
         public (Vector3 Middle, float Radius) Ball;
         public int Used;
     }
 
-    private readonly Dictionary<GroundPatch, Made> _patches = new();
-    private readonly ConcurrentQueue<(GroundPatch Patch, GroundVertex[] Vertices, (Vector3 Middle, float Radius) Ball)> _done = new();
-    private readonly List<GroundPatch> _old = [];
-    private readonly List<GroundHorizon> _horizons = [];
-    private int _making, _frame;
+    /// <summary>An eye, and what is worked out once for all patches: where it would be at the height of the radius, how far it is over the highest
+    /// ground, squared, and for each level what the horizon hides.</summary>
+    private readonly record struct Eye(Vector3D<double> Place, Vector3D<double> Level, double Over, GroundHorizon Horizon, GroundHorizon.Limit[] Limits);
+
+    private readonly Node[] _sides = [.. Enumerable.Range(0, CubeSphere.Sides).Select(side => NodeOf(ground, new GroundPatch(side, 0, 0, 0)))];
+    private readonly ConcurrentQueue<(Node Node, GroundVertex[] Vertices, (Vector3 Middle, float Radius) Ball)> _done = new();
+    private readonly List<Eye> _eyes = [];
+    private int _making, _frame, _made;
 
     /// <summary>What to draw this frame.</summary>
     public List<GroundPiece> Visible { get; } = [];
@@ -72,94 +98,137 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     /// <param name="cmd">Where new patches are made ready for the rays, outside any rendering pass.</param>
     public void Look(IReadOnlyList<Vector3D<double>> eyes, CommandBuffer cmd)
     {
+        if (Settled && _done.IsEmpty && Same(eyes)) return;
         _frame++;
         for (int i = 0; i < UploadsPerFrame && _done.TryDequeue(out var done); i++)
         {
             _making--;
-            if (_patches.TryGetValue(done.Patch, out var made)) (made.Mesh, made.Ball) = (meshes.UploadPatch(done.Vertices, GroundMesher.Indices, cmd), done.Ball);
+            _made++;
+            (done.Node.Mesh, done.Node.Ball, done.Node.Making) = (meshes.UploadPatch(done.Vertices, GroundMesher.Indices, cmd), done.Ball, false);
         }
         Visible.Clear();
         Settled = true;
-        _horizons.Clear();
-        foreach (var eye in eyes) _horizons.Add(HorizonFrom(eye));
-        for (int side = 0; side < CubeSphere.Sides; side++) Look(new GroundPatch(side, 0, 0, 0), eyes);
+        _eyes.Clear();
+        foreach (var eye in eyes) _eyes.Add(EyeAt(eye));
+        foreach (var side in _sides) if (!Hidden(side)) Look(side);
 
-        _old.Clear();
-        foreach (var (patch, made) in _patches) if (_frame - made.Used > KeptFrames && made.Mesh != 0) _old.Add(patch);
-        foreach (var patch in _old)
-        {
-            meshes.UnloadMesh(_patches[patch].Mesh);
-            _patches.Remove(patch);
-        }
+        if (_made > Kept && _frame % SweepEvery == 0) foreach (var side in _sides) Sweep(side);
     }
 
-    private bool Ready(GroundPatch patch)
+    private bool Same(IReadOnlyList<Vector3D<double>> eyes)
     {
-        if (!_patches.TryGetValue(patch, out var made))
+        if (eyes.Count != _eyes.Count) return false;
+        for (int i = 0; i < eyes.Count; i++) if (Apart(eyes[i], _eyes[i].Place) > Still * Still) return false;
+        return true;
+    }
+
+    private Eye EyeAt(in Vector3D<double> eye)
+    {
+        var horizon = HorizonFrom(eye);
+        var limits = new GroundHorizon.Limit[ground.Levels + 1];
+        for (int level = 0; level < limits.Length; level++) limits[level] = new GroundHorizon.Limit(horizon, WidthAt(ground, level));
+        double far = eye.Length, over = Math.Max(0, far - ground.Radius - ground.Highest);
+        return new Eye(eye, eye * (ground.Radius / Math.Max(far, 1)), over * over, horizon, limits);
+    }
+
+    private static double WidthAt(PlanetGround ground, int level) => ground.Radius * Math.PI / 2 / (1 << level);
+
+    private static Node NodeOf(PlanetGround ground, GroundPatch patch) => new(patch, GroundMesher.Middle(ground, patch), WidthAt(ground, patch.Level));
+
+    private static double Apart(in Vector3D<double> a, in Vector3D<double> b)
+    {
+        double x = a.X - b.X, y = a.Y - b.Y, z = a.Z - b.Z;
+        return x * x + y * y + z * z;
+    }
+
+    private bool Ready(Node node)
+    {
+        if (node.Mesh == 0)
         {
             Settled = false;
-            if (_making >= MostAtOnce) return false;
-            _making++;
-            made = _patches[patch] = new Made();
-            Task.Run(() =>
+            if (!node.Making)
             {
-                var vertices = GroundMesher.Build(ground, patch, relief);
-                _done.Enqueue((patch, vertices, GroundMesher.Ball(vertices)));
-            });
-        }
-        made.Used = _frame;
-        if (made.Mesh == 0) Settled = false;
-        return made.Mesh != 0;
-    }
-
-    private void Look(GroundPatch patch, IReadOnlyList<Vector3D<double>> eyes)
-    {
-        var middle = GroundMesher.Middle(ground, patch);
-        double width = ground.Radius * Math.PI / 2 / (1 << patch.Level);
-        if (Hidden(middle, width) || !Ready(patch)) return;
-        if (patch.Level < ground.Levels)
-        {
-            if (Close(middle, width, eyes))
-            {
-                bool all = true;
-                for (int i = 0; i < 4; i++)
+                if (_making >= MostAtOnce) return false;
+                _making++;
+                node.Making = true;
+                Task.Run(() =>
                 {
-                    var quarter = patch.Quarter(i);
-                    double size = width / 2;
-                    if (!Hidden(GroundMesher.Middle(ground, quarter), size)) all &= Ready(quarter);
-                }
-                if (all)
-                {
-                    for (int i = 0; i < 4; i++) Look(patch.Quarter(i), eyes);
-                    return;
-                }
+                    var vertices = GroundMesher.Build(ground, node.Patch, relief);
+                    _done.Enqueue((node, vertices, GroundMesher.Ball(vertices)));
+                });
             }
         }
-        Visible.Add(new GroundPiece(_patches[patch].Mesh, middle, width, _patches[patch].Ball));
+        node.Used = _frame;
+        return node.Mesh != 0;
     }
 
-    private bool Close(in Vector3D<double> middle, double width, IReadOnlyList<Vector3D<double>> eyes)
+    /// <summary>Takes a patch that isn't hidden, or those that replace it.</summary>
+    private void Look(Node node)
     {
-        for (int i = 0; i < eyes.Count; i++)
+        if (!Ready(node)) return;
+        if (node.Patch.Level < ground.Levels && Close(node))
         {
-            var eye = eyes[i];
-            // As if the camera stood at that height: hills are high next to the finest patches.
-            double off = Vector3D.Distance(eye * (middle.Length / Math.Max(eye.Length, 1)), middle), over = Math.Max(0, eye.Length - ground.Radius - ground.Highest);
-            if (off * off + over * over < width * Near * width * Near) return true;
+            var quarters = node.Quarters ??= [.. Enumerable.Range(0, 4).Select(i => NodeOf(ground, node.Patch.Quarter(i)))];
+            bool all = true;
+            int seen = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                if (Hidden(quarters[i])) continue;
+                seen |= 1 << i;
+                all &= Ready(quarters[i]);
+            }
+            if (all)
+            {
+                for (int i = 0; i < 4; i++) if ((seen >> i & 1) != 0) Look(quarters[i]);
+                return;
+            }
         }
+        Visible.Add(new GroundPiece(node.Mesh, node.Middle, node.Width, node.Ball));
+    }
+
+    private bool Close(Node node)
+    {
+        double near = node.Width * Near;
+        // As if the camera stood at that height: hills are high next to the finest patches.
+        foreach (var eye in _eyes) if (Apart(eye.Level, node.Middle) + eye.Over < near * near) return true;
         return false;
     }
 
-    private bool Hidden(in Vector3D<double> middle, double width)
+    private bool Hidden(Node node)
     {
-        foreach (var horizon in _horizons) if (!horizon.Hides(middle, width)) return false;
+        foreach (var eye in _eyes) if (!eye.Horizon.Hides(node.Middle, eye.Limits[node.Patch.Level])) return false;
         return true;
+    }
+
+    /// <summary>Lets go of old patches. Tells whether anything is left of this one and what it was cut into.</summary>
+    private bool Sweep(Node node)
+    {
+        if (node.Quarters is { } quarters)
+        {
+            bool any = false;
+            foreach (var quarter in quarters) any |= Sweep(quarter);
+            if (!any) node.Quarters = null;
+        }
+        if (node.Mesh != 0 && _frame - node.Used > KeptFrames) Unload(node);
+        return node.Mesh != 0 || node.Making || node.Quarters != null;
+    }
+
+    private void Unload(Node node)
+    {
+        meshes.UnloadMesh(node.Mesh);
+        node.Mesh = 0;
+        _made--;
     }
 
     public void Dispose()
     {
-        foreach (var made in _patches.Values) if (made.Mesh != 0) meshes.UnloadMesh(made.Mesh);
-        _patches.Clear();
+        void All(Node node)
+        {
+            if (node.Mesh != 0) Unload(node);
+            foreach (var quarter in node.Quarters ?? []) All(quarter);
+        }
+        foreach (var side in _sides) All(side);
         Visible.Clear();
+        Settled = false;
     }
 }

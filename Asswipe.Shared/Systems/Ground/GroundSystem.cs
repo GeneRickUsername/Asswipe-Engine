@@ -21,7 +21,7 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
-    private readonly Dictionary<Shape, PlanetGround> _grounds = new();
+    private readonly Dictionary<Shape, Task<PlanetGround>> _grounds = new();
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
 
@@ -30,12 +30,17 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
     public override void Update(float deltaTime) { }
 
     /// <summary>The ground of a planet. It takes a moment the first time.</summary>
-    public PlanetGround Of(in PlanetComponent planet)
+    public PlanetGround Of(in PlanetComponent planet) => Make(planet).GetAwaiter().GetResult();
+
+    /// <summary>The same for who can wait: null while another thread still works it out.</summary>
+    public PlanetGround? Soon(in PlanetComponent planet) => Make(planet) is { IsCompleted: true } made ? made.GetAwaiter().GetResult() : null;
+
+    private Task<PlanetGround> Make(in PlanetComponent planet)
     {
         var shape = new Shape(planet.Radius, planet.MaxElevationInMeters, planet.WaterLevelRatio, planet.TectonicPointCount, planet.PlateCellCount, planet.Seed);
         if (_grounds.TryGetValue(shape, out var known)) return known;
         var rules = Proto.TryIndex<GroundRulesPrototype>(GroundRulesPrototype.DefaultId) ?? new GroundRulesPrototype();
-        return _grounds[shape] = new PlanetGround(shape.Radius, shape.Relief, shape.Sea, shape.Plates, shape.Cells, shape.Seed, rules);
+        return _grounds[shape] = Task.Run(() => new PlanetGround(shape.Radius, shape.Relief, shape.Sea, shape.Plates, shape.Cells, shape.Seed, rules));
     }
 
     public static PlanetFrame FrameOf(in TransformComponent planet) => new(planet.Position, planet.Rotation);
