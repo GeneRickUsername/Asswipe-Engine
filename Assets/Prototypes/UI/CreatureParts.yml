@@ -11,6 +11,7 @@
 #   paint:what / paint:color r g b                        colors for the skin or the pattern, of the picked part or the body
 #   paint:pattern / paint:smaller / paint:bigger          the pattern
 #   paint:same                                            a part as the body, or every part as the body
+#   try:start / try:bend / try:drop                       the creature on a floor, as it is now (CreatureTrySystem)
 #   part:save                                             write the parts into the creature, or make a new one
 - type: widget
   id: CreatureParts
@@ -554,6 +555,41 @@
           text: "Paint it as the body"
         - type: WidgetClickAction
           action: paint:same
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Try it out"
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: TryButton
+        components:
+        - type: WidgetRect
+          size: [226, 26]
+        - type: WidgetText
+          text: "Try it"
+        - type: WidgetClickAction
+          action: try:start
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: BendButton
+        components:
+        - type: WidgetRect
+          size: [111, 26]
+        - type: WidgetText
+          text: "Bend joints"
+        - type: WidgetClickAction
+          action: try:bend
+      - widget: SmallButton
+        name: DropButton
+        components:
+        - type: WidgetRect
+          size: [111, 26]
+        - type: WidgetText
+          text: "Drop it"
+        - type: WidgetClickAction
+          action: try:drop
   - widget: DimMonoLabel
     name: HelpLabel
     components:

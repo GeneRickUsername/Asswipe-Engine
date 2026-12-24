@@ -10,8 +10,9 @@ namespace Asswipe.Client.Graphics.Creatures;
 
 /// <summary>How a joined creature moves, worked out from its parts: how high it stands, how its legs take turns, and what it strikes with.</summary>
 /// <param name="Lift">How far up (m) the mesh goes so that it stands on the ground.</param>
+/// <param name="Spine">The bones of the body.</param>
 /// <param name="AttackRange">From how far (m, middle to middle) its shortest blow gets there. 0: it has none.</param>
-public sealed record CreatureMotion(float Lift, List<ProceduralGaitLimbData> Legs, List<FabrikChainSpec> Chains, List<CreatureBlow> Blows, float AttackRange)
+public sealed record CreatureMotion(float Lift, List<ProceduralGaitLimbData> Legs, List<FabrikChainSpec> Chains, List<CreatureBlow> Blows, float AttackRange, string[] Spine)
 {
     private readonly record struct Leg(string Foot, Vector3 At, float Sole, float Length, int Bones, PartStep Step);
 
@@ -19,7 +20,7 @@ public sealed record CreatureMotion(float Lift, List<ProceduralGaitLimbData> Leg
     {
         var names = mesh.Skeleton!.BoneNames;
         var at = names.Select(n => Matrix4x4.Invert(mesh.Skeleton.BoneInfo[n].InvBindPose, out var m) ? m.Translation : default).ToArray();
-        var made = new CreatureMotion(0f, new(), new(), new(), 0f);
+        var made = new CreatureMotion(0f, new(), new(), new(), 0f, names.Where((_, i) => sources[i].Joint < 0).ToArray());
 
         var legs = new List<Leg>();
         for (int first = 0; first < sources.Length;)

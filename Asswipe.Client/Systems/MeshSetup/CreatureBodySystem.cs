@@ -24,13 +24,24 @@ public sealed class CreatureBodySystem : EntitySystem
 
     private readonly Dictionary<string, (CreatureBody Body, CreatureMotion Motion)> _bodies = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, CreaturePrototype> _drafts = new(StringComparer.Ordinal);
+
+    /// <summary>A creature that isn't saved can be made under this name, until it is withdrawn.</summary>
+    public void Offer(string id, CreaturePrototype creature) => _drafts[id] = creature;
+
+    public void Withdraw(string id)
+    {
+        _drafts.Remove(id);
+        _bodies.Remove(id);
+    }
+
     public override void RegisterSystem() { }
     public override void Update(float deltaTime) { }
 
     /// <summary>Joins a creature. Its hit shapes get the name of its mesh path.</summary>
     public MeshData Make(string id)
     {
-        var creature = Proto.TryIndex<CreaturePrototype>(id) ?? throw new InvalidOperationException($"There is no creature '{id}'.");
+        var creature = _drafts.GetValueOrDefault(id) ?? Proto.TryIndex<CreaturePrototype>(id) ?? throw new InvalidOperationException($"There is no creature '{id}'.");
         var mesh = CreatureMesh.Build(creature, Proto, path => _meshes.ReadFile(path), out var sources);
         var motion = CreatureMotion.Of(mesh, sources, part => Proto.TryIndex<CreaturePartPrototype>(part));
         mesh = CreatureMotion.Lifted(mesh, motion.Lift);
@@ -46,6 +57,7 @@ public sealed class CreatureBodySystem : EntitySystem
         if (!_bodies.TryGetValue(id, out var known)) return;
         var (made, motion) = known;
         if (!entity.Has<CreatureRigComponent>()) AddComponent(entity, new CreatureRigComponent());
+        entity.Get<CreatureRigComponent>().Spine = motion.Spine;
         if (entity.Has<CombatMovementComponent>()) FitMotion(entity, motion);
         if (!entity.Has<RagdollComponent>()) AddComponent(entity, new RagdollComponent { Profile = made.Profile.ID });
         else if (!entity.Get<RagdollComponent>().Profile.IsValid) entity.Get<RagdollComponent>().Profile = made.Profile.ID;

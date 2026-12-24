@@ -10,6 +10,9 @@ namespace Asswipe.Client.Systems.Editor;
 /// <param name="Problems">Why a joint is not in it.</param>
 public sealed record CreatureBuild(MeshData Mesh, CreatureJoint?[] Owners, IReadOnlyDictionary<CreatureJoint, string> Problems)
 {
+    /// <summary>The bones of the body, from the first to the last.</summary>
+    public string[] Spine { get; } = Mesh.Skeleton!.BoneNames.Where((_, i) => i < Owners.Length && Owners[i] == null).ToArray();
+
     /// <summary>Where a bone is, or null when there is no such bone.</summary>
     public Matrix4x4? BoneAt(string bone) =>
         Mesh.Skeleton!.BoneInfo.TryGetValue(bone, out var info) && Matrix4x4.Invert(info.InvBindPose, out var at) ? at : null;

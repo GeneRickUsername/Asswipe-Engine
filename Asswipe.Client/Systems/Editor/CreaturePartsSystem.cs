@@ -7,6 +7,7 @@ using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.UI;
@@ -76,6 +77,8 @@ public sealed class CreaturePartsSystem : EntitySystem
     public EditorViewport View => _view;
     public bool Placing => _placing != null;
     public bool Changed => _changed;
+    /// <summary>The creature is being tried out (<see cref="CreatureTrySystem"/>). Working on it sets this back.</summary>
+    public bool Trying { get; set; }
     public string StatusText => _status;
     /// <summary>The creature on the stage has every change.</summary>
     public bool Settled => _assembly.Settled && _assembly.Last != null && _shown && _held == null;
@@ -107,8 +110,9 @@ public sealed class CreaturePartsSystem : EntitySystem
 
         Build();
         _view.UpdateCamera(blockMouse: Gizmo.Dragging || _handles.HasMouse || OverList());
-        UseMouse();
+        if (!Trying) UseMouse();
         Draw();
+        Animate();
         _drops.Sync();
         if (_uiStale) RefreshUi();
     }
@@ -236,6 +240,7 @@ public sealed class CreaturePartsSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiStale = true;
+        Trying = false;
         switch (action)
         {
             case "part:creature-dropdown": _drops.Toggle(_creatureDrop); break;
@@ -285,6 +290,7 @@ public sealed class CreaturePartsSystem : EntitySystem
     {
         _assembly.Touch();
         _changed = _uiStale = true;
+        Trying = false;
     }
 
     /// <summary>Which part goes on next.</summary>
@@ -504,6 +510,7 @@ public sealed class CreaturePartsSystem : EntitySystem
     {
         if (!_overlay.IsAlive()) return;
         _view.BeginDots(_overlay);
+        if (Trying) { _view.EndDots(); return; }
         foreach (var joint in _assembly.Joints)
         {
             if (!_assembly.TryPose(joint, out var at, out var turn)) continue;
@@ -523,6 +530,17 @@ public sealed class CreaturePartsSystem : EntitySystem
             if (_selected is { } joint && _assembly.TryPose(joint, out var at, out var turn)) Gizmo.Draw(_view.Pen, World(at), turn, Eye);
         }
         _view.EndDots();
+    }
+
+    /// <summary>It breathes and looks around, but not while something on it is in hand.</summary>
+    private void Animate()
+    {
+        var preview = _view.Preview;
+        if (!SkeletonHierarchy.IsAlive(preview) || _assembly.Last is not { } last) return;
+        if (!preview.Has<CreatureRigComponent>()) AddComponent(preview, new CreatureRigComponent());
+        ref var rig = ref preview.Get<CreatureRigComponent>();
+        if (_shown) rig.Spine = last.Spine;
+        rig.Still = Gizmo.Dragging || _handles.HasMouse || _placing != null || !Settled;
     }
 
     /// <summary>The ring at the root of a part, and its bones.</summary>
@@ -568,7 +586,7 @@ public sealed class CreaturePartsSystem : EntitySystem
             : _assembly.Last?.Problems.TryGetValue(joint, out string? problem) == true ? $"Not joined: {problem}" : $"{joint.Scale * 100f:0}%, blended over {joint.Blend * 100f:0.#} cm");
     }
 
-    private void SetStatus(string text)
+    public void SetStatus(string text)
     {
         _status = text;
         _uiStale = true;
