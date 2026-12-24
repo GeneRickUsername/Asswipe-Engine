@@ -44,6 +44,17 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
     private PropertyTable.Row Prop(string name, Func<string> show, Action<int> step, Action<float>? number = null, Func<string, bool>? text = null) =>
         new(name, show, s => step(s * (editor.Coarse ? 10 : 1)), number, text);
 
+    public void BuildOrbit(MapEntity settings, string id)
+    {
+        var solar = editor.Core.SystemRegistry.GetSystem<SolarSystemSystem>();
+        var sky = Proto.Get<SkyPlaceComponent>(settings);
+        if (solar.Find(sky) is not { } system) return;
+        int index = system.IndexOf(id);
+        if (index < 0) return;
+        var orbit = new MapOrbitProperties(system, sky, settings, index);
+        _props.AddRange(orbit.Rows(() => editor.Coarse ? 10 : 1));
+    }
+
     private static LaneEndMode NextEnd(LaneEndMode m, float step) => (LaneEndMode)(((int)m + (step >= 0 ? 1 : 2)) % 3);
 
     /// <summary>Lists the rows of an object. They read and write its entry of the map.</summary>

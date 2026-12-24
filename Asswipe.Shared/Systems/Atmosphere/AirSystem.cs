@@ -35,12 +35,12 @@ public sealed class AirSystem : EntitySystem
     public override void Update(float deltaTime) { }
 
     /// <summary>The planet nearest to a point in the same space, by distance to its sea level; <see cref="Entity.Null"/> without one.</summary>
-    public Entity NearestPlanet(Vector3D<double> point, out Vector3D<double> centre)
+    public Entity NearestPlanet(Vector3D<double> point, out Vector3D<double> centre, int? inSlot = null)
     {
         Entity nearest = Entity.Null;
         Vector3D<double> nearestCentre = default;
         double best = double.MaxValue;
-        int slot = _spaces.SlotAt(point);
+        int slot = inSlot ?? _spaces.SlotAt(point);
         Core.World.Query(in Planets, (Entity e, ref PlanetComponent planet, ref TransformComponent transform) =>
         {
             if (_spaces.SlotOf(e) != slot) return;

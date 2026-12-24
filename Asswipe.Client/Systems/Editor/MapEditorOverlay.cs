@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Spawning;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Maps;
@@ -15,7 +16,7 @@ namespace Asswipe.Client.Systems.Editor;
 public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Proto, EditorViewport view, EditorStampSystem stamps)
 {
     /// <summary>Zoomed out further than this (m), the ways of planets and moons are drawn.</summary>
-    private const float SkyFrom = 2000f;
+    internal const float SkyFrom = 2000f;
     private const int OrbitPoints = 96;
 
     private static readonly Vector4 LaneColor = new(1.0f, 0.78f, 0.25f, 0.9f);
@@ -41,7 +42,7 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
         view.BeginDots(canvas);
 
         DrawGrid(canvas);
-        if (view.Distance > SkyFrom) DrawSky();
+        if (editor.ShowOrbits) DrawSky();
         if (ruler.From is { } from)
         {
             view.Dot(canvas, from, RulerColor, 8f);
@@ -96,9 +97,12 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
                 case MapObjectKind.Prop:
                 {
                     var color = sel ? SelectColor : PropColor;
-                    view.Line(canvas, (position - Vector3.UnitX * 0.5f).ToDouble(), (position + Vector3.UnitX * 0.5f).ToDouble(), color, 4, 3f);
-                    view.Line(canvas, (position - Vector3.UnitZ * 0.5f).ToDouble(), (position + Vector3.UnitZ * 0.5f).ToDouble(), color, 4, 3f);
-                    view.Dot(canvas, position.ToDouble(), color, 8f);
+                    var transform = Proto.Get<TransformComponent>(e);
+                    var x = Vector3.Transform(Vector3.UnitX * (transform.Scale.X * 0.5f), rot).ToDouble();
+                    var z = Vector3.Transform(Vector3.UnitZ * (transform.Scale.Z * 0.5f), rot).ToDouble();
+                    view.Line(canvas, transform.Position - x, transform.Position + x, color, 4, 3f);
+                    view.Line(canvas, transform.Position - z, transform.Position + z, color, 4, 3f);
+                    view.Dot(canvas, transform.Position, color, 8f);
                     break;
                 }
                 case MapObjectKind.Stamp:
@@ -149,9 +153,20 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
     {
         foreach (var (body, at, path) in _rails.Chart(0, OrbitPoints))
         {
-            view.Pen.Point(at, body.Star ? RulerColor : OrbitColor, 9f);
-            float radius = (float)(body.Radius * 1000.0);
-            view.Pen.Circle(at, Vector3.UnitX, Vector3.UnitZ, radius, OrbitColor, 48);
+            bool selected = editor.SelectedBody == body.Id;
+            var color = selected ? SelectColor : body.Star ? RulerColor : OrbitColor;
+            view.Pen.Point(at, color, selected ? 14f : 9f);
+            // The apparent rim lies on the circle where the eye's rays graze the sphere.
+            var delta = at - editor.EyePosition;
+            double radius = body.Radius * 1000, distance = delta.Length;
+            if (distance > radius)
+            {
+                var axis = (delta / distance).ToFloat();
+                var right = Vector3.Normalize(Vector3.Cross(axis, MathF.Abs(axis.Y) < 0.95f ? Vector3.UnitY : Vector3.UnitX));
+                double ratio = radius / distance;
+                var centre = at - delta * (ratio * ratio);
+                view.Pen.Circle(centre, right, Vector3.Cross(axis, right), (float)(radius * Math.Sqrt(1 - ratio * ratio)), color, 64);
+            }
             for (int i = 1; i < path.Count; i++) view.Pen.Line(path[i - 1], path[i], OrbitColor, 1.5f);
         }
     }

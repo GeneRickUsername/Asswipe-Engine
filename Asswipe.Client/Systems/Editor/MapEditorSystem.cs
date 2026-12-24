@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Asswipe.Client.Context;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -86,6 +87,9 @@ public sealed class MapEditorSystem : EntitySystem
     private List<MapFiles.Entry> _files = new();
     private int _fileIndex;
     private MapObjectKind? _selKind;
+    public string? SelectedBody { get; private set; }
+    internal bool ShowOrbits => _view.Distance > MapEditorOverlay.SkyFrom || SelectedBody != null;
+    private Vector3D<double>? _followBody;
     private int _selUid;
     private IReadOnlyList<PropertyTable.Row> _props => _rows.Rows;
     private int _propIndex;
@@ -148,6 +152,11 @@ public sealed class MapEditorSystem : EntitySystem
         }
         if (_handedOff) return;
 
+        if (_followBody is { } previous && SelectedBody is { } id && _sky.Frame(id) is { } now)
+        {
+            _view.PreciseFocus += now.Focus - previous;
+            _followBody = now.Focus;
+        }
         Fly(deltaTime);
         _view.UpdateCamera(blockMouse: Gizmo.Dragging || _looking);
         HandleViewportInput();
@@ -192,6 +201,7 @@ public sealed class MapEditorSystem : EntitySystem
         _singlePlayer.Leave();
 
         _view.EnsureCamera();
+        RenderFrameContext.MapEditorView = true;
         _ghost.Enter();
         _spawn.Enter(ScreenId, _target);
         (_looking, _bagWarned) = (false, false);
@@ -217,6 +227,7 @@ public sealed class MapEditorSystem : EntitySystem
         _spawn.Leave();
         _ghost.Leave();
         if (_singlePlayer.ActiveMap.Length == 0) _maps.Unload();
+        RenderFrameContext.MapEditorView = false;
         _view.Close();
         Free(false);
         _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _propLabel = _valueLabel = _gridLabel = _countLabel = _stepButton = _timeButton = _handsButton = _flyButton = _whereLabel = Entity.Null;
@@ -443,7 +454,7 @@ public sealed class MapEditorSystem : EntitySystem
                 break;
             case "map:view-system": Look(_sky.System(), "The solar system."); break;
             case "map:view-planet": Look(_sky.Planet(), "The planet the map is on."); break;
-            case "map:view-level": Look((Vector3.Zero, 28f), "The map."); break;
+            case "map:view-level": if (SelectedBody != null) Select(0); Look((Vector3D<double>.Zero, 28f), "The map."); break;
             case "map:into": Into(); break;
             case "map:out": Out(); break;
             case "map:close":
@@ -536,7 +547,9 @@ public sealed class MapEditorSystem : EntitySystem
     {
         var e = uid == 0 ? null : _doc.Find(uid);
         if (e == null || KindOf(e) == null) { e = null; uid = 0; }
-        bool changed = uid != _selUid;
+        bool changed = uid != _selUid || SelectedBody != null;
+        SelectedBody = null;
+        _followBody = null;
         _selUid = uid;
         _selKind = e == null ? null : KindOf(e);
         if (changed) _propIndex = 0;
@@ -544,8 +557,23 @@ public sealed class MapEditorSystem : EntitySystem
         _uiDirty = true;
     }
 
+    public void SelectBody(string id)
+    {
+        Select(0);
+        SelectedBody = id;
+        _propIndex = 0;
+        _dragging = false;
+        BuildProps();
+        SetStatus($"{id}   F to follow   Tab cycles bodies   initial state at map start");
+    }
+
     private void CycleSelection(int dir)
     {
+        if (ShowOrbits && _sky.Cycle(SelectedBody, dir) is { } id)
+        {
+            SelectBody(id);
+            return;
+        }
         var all = Objects().ToList();
         if (all.Count == 0) { Select(0); return; }
         int at = all.FindIndex(e => e.Uid == _selUid);
@@ -578,9 +606,29 @@ public sealed class MapEditorSystem : EntitySystem
 
     private void FocusSelection()
     {
-        _view.FocusOffset = Selected is { } e ? PositionOf(e) : Vector3.Zero;
-        // Far enough out to see all of a level.
-        if (Selected is { } stamp && _selKind == MapObjectKind.Stamp && _stamps.TryWhere(stamp, out _, out _, out var hull)) _view.Distance = MathF.Max(4f, hull.Half.Length() * 2.5f);
+        if (SelectedBody is { } id && _sky.Frame(id) is { } body)
+        {
+            Look(body, $"Following {id}.");
+            _followBody = body.Focus;
+            return;
+        }
+        if (Selected is not { } e) { _view.FocusOffset = Vector3.Zero; return; }
+        if (_selKind == MapObjectKind.Stamp && _stamps.TryWhere(e, out var at, out _, out var hull))
+        {
+            _view.PreciseFocus = at;
+            _view.Distance = MathF.Max(4f, hull.Half.Length() * 2.8f);
+            return;
+        }
+        var transform = Proto.Get<TransformComponent>(e);
+        _view.PreciseFocus = transform.Position;
+        float radius = _selKind switch
+        {
+            MapObjectKind.Brush => Proto.Get<MapBrushComponent>(e).Size.Length() * 0.5f,
+            MapObjectKind.Zone => Proto.Get<FreeRoamZoneComponent>(e).HalfExtents.Length(),
+            MapObjectKind.Lane => Proto.Get<LaneTrackComponent>(e).HalfLength,
+            _ => transform.Scale.Length() * 0.5f
+        };
+        _view.Distance = Math.Clamp(radius * 2.8f, 4f, _view.MaxDistance);
     }
 
     /// <summary>Goes into the selected stamp: its level is edited, and every stamp of it changes.</summary>
@@ -589,7 +637,7 @@ public sealed class MapEditorSystem : EntitySystem
         if (Selected is not { } e || _selKind != MapObjectKind.Stamp) { SetStatus("Select a stamped level first."); return; }
         string level = Proto.Get<LevelStampComponent>(e).Level;
         int uses = _stamps.Uses(_doc, level);
-        var from = new MapEditorLevels.Place(_doc, _mapId, _unsaved, _selUid, _view.FocusOffset, _view.Distance);
+        var from = new MapEditorLevels.Place(_doc, _mapId, _unsaved, _selUid, _view.PreciseFocus, _view.Distance);
         if (_levels.Holds(level) || level.Equals(_mapId, StringComparison.OrdinalIgnoreCase)) { SetStatus("That level is open already."); return; }
         if (!Read(level)) return;
         _levels.Push(from);
@@ -609,7 +657,7 @@ public sealed class MapEditorSystem : EntitySystem
         }
         var to = _levels.Pop();
         Open(to.Doc, to.MapId);
-        (_unsaved, _view.FocusOffset, _view.Distance) = (to.Unsaved, to.Focus, to.Distance);
+        (_unsaved, _view.PreciseFocus, _view.Distance) = (to.Unsaved, to.Focus, to.Distance);
         Select(to.Selected);
         _worldDirty = _uiDirty = true;
         SetText(_idInput, _mapId);
@@ -618,10 +666,12 @@ public sealed class MapEditorSystem : EntitySystem
         return true;
     }
 
-    private void Look((Vector3 Focus, float Distance)? at, string said)
+    private void Look((Vector3D<double> Focus, float Distance)? at, string said)
     {
         if (at is not { } view) { SetStatus("This map isn't on a planet of a solar system."); return; }
-        (_view.FocusOffset, _view.Distance) = (view.Focus, Math.Clamp(view.Distance, 0.3f, _view.MaxDistance));
+        _followBody = null;
+        _view.MaxDistance = MathF.Max(_view.MaxDistance, view.Distance * 2f);
+        (_view.PreciseFocus, _view.Distance) = (view.Focus, Math.Clamp(view.Distance, 0.3f, _view.MaxDistance));
         SetStatus(said);
     }
 
@@ -682,14 +732,12 @@ public sealed class MapEditorSystem : EntitySystem
     {
         uid = 0;
         float best = float.MaxValue;
-        Vector3 o = rayOrigin.ToFloat();
-
         // Markers first: they sit on top of the floor boxes and are small, so they win within 16 px.
         float bestPx = 16f;
         foreach (var e in Objects())
         {
             if (KindOf(e) is MapObjectKind.Brush or MapObjectKind.Stamp) continue;
-            if (!EditorViewport.TryProject(PositionOf(e).ToDouble(), out Vector2 screen)) continue;
+            if (!EditorViewport.TryProject(Proto.Get<TransformComponent>(e).Position, out Vector2 screen)) continue;
             float px = Vector2.Distance(screen, mouse);
             if (px < bestPx) { bestPx = px; uid = e.Uid; }
         }
@@ -699,14 +747,14 @@ public sealed class MapEditorSystem : EntitySystem
         {
             if (KindOf(e) != MapObjectKind.Brush) continue;
             var size = Proto.Get<MapBrushComponent>(e).Size;
-            if (MapMath.RayBox(o, rayDir, PositionOf(e), MapMath.Euler(Proto.GetEuler(e)), size * 0.5f, 1000f, out float d, out _) && d < best)
+            if (MapMath.RayBox((rayOrigin - Proto.Get<TransformComponent>(e).Position).ToFloat(), rayDir, Vector3.Zero, MapMath.Euler(Proto.GetEuler(e)), size * 0.5f, MathF.Max(Rules.Reach, _view.Distance * 8f), out float d, out _) && d < best)
             {
                 best = d;
                 uid = e.Uid;
             }
         }
         // A stamped level is one thing, whatever of it is clicked. A box of the map in front of it comes first.
-        if (_stamps.Pick(Objects().Where(e => KindOf(e) == MapObjectKind.Stamp), rayOrigin, rayDir, Rules.Reach, out float far) is { } stamp && far < best) uid = stamp.Uid;
+        if (_stamps.Pick(Objects().Where(e => KindOf(e) == MapObjectKind.Stamp), rayOrigin, rayDir, MathF.Max(Rules.Reach, _view.Distance * 8f), out float far) is { } stamp && far < best) uid = stamp.Uid;
         return uid != 0;
     }
 
@@ -827,6 +875,14 @@ public sealed class MapEditorSystem : EntitySystem
             if (!alt && _ghost.Click(origin, dir) || alt && _ghost.Grabbing) return;
             bool twice = _sinceClick.Elapsed.TotalSeconds < Rules.DoubleClick;
             _sinceClick.Restart();
+            if (!alt && ShowOrbits &&
+                _sky.Pick(origin, dir, Input.MousePosition) is { } body)
+            {
+                bool frame = twice && SelectedBody == body;
+                SelectBody(body);
+                if (frame) FocusSelection();
+                return;
+            }
             if (Pick(origin, dir, Input.MousePosition, out int uid))
             {
                 if (twice && uid == _selUid && _selKind == MapObjectKind.Stamp) { Into(); return; }
@@ -961,7 +1017,11 @@ public sealed class MapEditorSystem : EntitySystem
         bool drags = _dragging || Gizmo.Dragging;
         bool Waits(MapEntity e) => drags && e.Uid == _selUid && Proto.Has<LevelStampComponent>(e);
         _worldDirty = Selected is { } held && Waits(held);
-        if (_patch.Show(_doc, _mapId, Waits)) _sky.Speed(Rules.TimeSpeeds[_timeIndex]);
+        if (_patch.Show(_doc, _mapId, Waits))
+        {
+            _sky.Speed(Rules.TimeSpeeds[_timeIndex]);
+            _view.MaxDistance = MathF.Max(Rules.MaxDistance, (_sky.System()?.Distance ?? 0f) * 2f);
+        }
     }
 
     // =====================================================================================================
@@ -971,6 +1031,8 @@ public sealed class MapEditorSystem : EntitySystem
     private void BuildProps()
     {
         _rows.Build(Selected, _selKind);
+        if (SelectedBody is { } id && _doc.Settings is { } settings)
+            _rows.BuildOrbit(settings, id);
         _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
     }
 
@@ -1000,7 +1062,7 @@ public sealed class MapEditorSystem : EntitySystem
         SetText(_status, _statusText);
         string file = _files.Count > 0 && _fileIndex < _files.Count ? _files[_fileIndex].FileName : "(no maps)";
         SetText(_mapLabel, file);
-        SetText(_selLabel, _selKind == null ? "Nothing selected (click an object)" : Describe(_selUid));
+        SetText(_selLabel, SelectedBody is { } id ? $"{id} (initial orbit)" : _selKind == null ? "Nothing selected (click an object)" : Describe(_selUid));
         if (_props.Count > 0 && _propIndex < _props.Count)
         {
             SetText(_propLabel, _props[_propIndex].Name);

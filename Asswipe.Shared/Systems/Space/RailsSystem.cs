@@ -81,14 +81,12 @@ public sealed class RailsSystem : EntitySystem
     public List<(SkyBody Body, Vector3D<double> At, List<Vector3D<double>> Path)> Chart(int around, int points)
     {
         var chart = new List<(SkyBody, Vector3D<double>, List<Vector3D<double>>)>();
-        if (!_bodies.TrySky(out var system, out double time, out _) || !_bodies.TryPlanet(around, out string home, out var frame)) return chart;
-        int from = system.IndexOf(home);
-        if (from < 0) return chart;
+        if (!_bodies.TrySky(out var system, out double time, out _) || !_bodies.TryChartFrame(around, system, out int from, out var frame)) return chart;
         var toPlanet = Quaternion<double>.Conjugate(system.Turned(from, time));
         for (int i = 0; i < system.Bodies.Count; i++)
         {
             var path = new List<Vector3D<double>>();
-            if (system.Around(i) is >= 0 and var middle && double.IsFinite(system.OrbitOf(i).Period))
+            if (points > 0 && system.Around(i) is >= 0 and var middle && double.IsFinite(system.OrbitOf(i).Period))
                 for (int k = 0; k <= points; k++)
                     path.Add(frame.Out(Vector3D.Transform(system.Between(from, middle, time) + system.OrbitOf(i).At(time + system.OrbitOf(i).Period * k / points).Position, toPlanet)));
             chart.Add((system.Bodies[i], frame.Out(Vector3D.Transform(system.Between(from, i, time), toPlanet)), path));

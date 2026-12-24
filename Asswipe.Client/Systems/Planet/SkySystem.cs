@@ -30,6 +30,7 @@ public sealed partial class SkySystem : EntitySystem
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private SpinSystem _spins = default!;
+    [Dependency] private SolarBodySystem _bodies = default!;
     [Dependency] private SolarSystemSystem _solar = default!;
     [Dependency] private StarSkySystem _stars = default!;
     [Dependency] private ClientNetworkManager _network = default!;
@@ -109,8 +110,8 @@ public sealed partial class SkySystem : EntitySystem
     {
         _atmosphere.View = null;
         LookUp();
-        Vector3 camera = RenderFrameContext.CameraPosition;
-        Entity planet = _air.NearestPlanet(camera.ToDouble(), out var centre);
+        var camera = RenderFrameContext.Eye;
+        Entity planet = _air.NearestPlanet(camera, out var centre, RenderFrameContext.MapEditorView ? 0 : null);
         if (planet == Entity.Null || !planet.Has<AtmosphereComponent>()) return;
         Entity sun = Sun();
         if (sun == Entity.Null) return;
@@ -121,7 +122,7 @@ public sealed partial class SkySystem : EntitySystem
         var optics = AtmosphereOptics.Of(Core.World.Get<PlanetComponent>(planet), Core.World.Get<AtmosphereComponent>(planet));
         // The lighting pass shades a diffuse surface as albedo * light, so the light's irradiance is pi times that.
         Vector3 sunLight = light.Color * light.Intensity * MathF.PI;
-        _atmosphere.View = new SkyView(optics, centre.ToFloat(), (camera.ToDouble() - centre).ToFloat(), toSun, sunLight);
+        _atmosphere.View = new SkyView(optics, centre.ToFloat(), (camera - centre).ToFloat(), toSun, sunLight);
     }
 
     /// <summary>The stars, which are there on every map. Also the planets and the sun, and the sunlight turned to where that is, when the map
@@ -131,7 +132,7 @@ public sealed partial class SkySystem : EntitySystem
         Seen = [];
         _atmosphere.Space = null;
         // A ship is under the sky of the space it flies in, and turns beneath it.
-        int slot = _spaces.SlotAt(Camera), under = slot;
+        int slot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(Camera), under = slot;
         int outer = slot;
         while (_ships.Around(outer) is >= 0 and var further) outer = further;
         while (_solar.PlaceOf(under) == Entity.Null && _ships.Around(under) is >= 0 and var around) under = around;
@@ -148,7 +149,14 @@ public sealed partial class SkySystem : EntitySystem
         }
         var at = place.Get<SkyPlaceComponent>();
         double time = _solar.TimeOf(at);
-        Seen = _solar.Seen(at, time);
+        if (RenderFrameContext.MapEditorView && _solar.Find(at) is { } system &&
+            _bodies.TryChartFrame(0, system, out int home, out var frame))
+        {
+            var toMap = frame.Turn * Silk.NET.Maths.Quaternion<double>.Conjugate(system.Turned(home, time));
+            var middle = frame.Middle - RenderFrameContext.Eye;
+            Seen = _solar.SeenFrom(system, home, time, toMap, middle, middle.Length <= system.Bodies[home].Radius * 1000.0);
+        }
+        else Seen = _solar.Seen(at, time);
         if (Seen.Count == 0) return;
         Entity light = Sun();
         bool own = light != Entity.Null && _spaces.SlotOf(light) == slot;
@@ -185,13 +193,13 @@ public sealed partial class SkySystem : EntitySystem
 
     private static int ListedAt(Entity e) => e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Uid : int.MaxValue;
 
-    private static Silk.NET.Maths.Vector3D<double> Camera => RenderFrameContext.CameraPosition.ToDouble();
+    private static Silk.NET.Maths.Vector3D<double> Camera => RenderFrameContext.Eye;
 
     private Entity Sun()
     {
         Entity sun = Entity.Null;
         // A ship without a sun of its own has the one outside.
-        for (int slot = _spaces.SlotAt(Camera); sun == Entity.Null && slot >= 0; slot = _ships.Around(slot))
+        for (int slot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(Camera); sun == Entity.Null && slot >= 0; slot = _ships.Around(slot))
             Core.World.Query(in Lights, (Entity e, ref LightComponent light, ref TransformComponent _) =>
             {
                 if (light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot && (sun == Entity.Null || ListedAt(e) < ListedAt(sun))) sun = e;

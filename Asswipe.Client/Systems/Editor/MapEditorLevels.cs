@@ -8,7 +8,7 @@ namespace Asswipe.Client.Systems.Editor;
 public sealed class MapEditorLevels
 {
     /// <summary>A map as it was left, with what was looked at.</summary>
-    public sealed record Place(MapDocument Doc, string MapId, bool Unsaved, int Selected, Vector3 Focus, float Distance);
+    public sealed record Place(MapDocument Doc, string MapId, bool Unsaved, int Selected, Vector3D<double> Focus, float Distance);
 
     private readonly List<Place> _outer = new();
 

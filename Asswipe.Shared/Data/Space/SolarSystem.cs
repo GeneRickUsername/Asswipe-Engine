@@ -14,12 +14,14 @@ public sealed class SolarSystem
     private readonly SkyBody[] _bodies;
     private readonly int[] _around;
     private readonly Orbit[] _orbits;
+    private readonly double[] _sizes;
 
-    public SolarSystem(SolarSystemPrototype from)
+    public SolarSystem(SolarSystemPrototype from, IReadOnlyList<Asswipe.Shared.Components.Space.SkyOrbit>? states = null)
     {
         _bodies = from.Bodies.ToArray();
         _around = new int[_bodies.Length];
         _orbits = new Orbit[_bodies.Length];
+        _sizes = new double[_bodies.Length];
         for (int i = 0; i < _bodies.Length; i++)
         {
             var body = _bodies[i];
@@ -27,6 +29,16 @@ public sealed class SolarSystem
             if (body.Around.Length > 0 && _around[i] < 0) throw new InvalidOperationException($"{from.ID}: '{body.Id}' goes round '{body.Around}', which isn't listed before it.");
             if (_around[i] >= 0)
                 _orbits[i] = Orbit.Of((_bodies[_around[i]].Mu + body.Mu) * Km * Km * Km, body.Distance * Km, body.Eccentricity, body.Inclination, body.Node, body.Periapsis, body.MeanAnomaly);
+            _sizes[i] = body.Distance * Km;
+            if (states?.FirstOrDefault(s => s.Body == body.Id) is { } state)
+            {
+                _orbits[i] = new Orbit(state.Position, state.Velocity, _orbits[i].Mu, state.Epoch);
+                if (_around[i] >= 0)
+                {
+                    var (low, high) = _orbits[i].Range;
+                    _sizes[i] = double.IsFinite(high) ? (low + high) * 0.5 : state.Position.Length;
+                }
+            }
         }
     }
 
@@ -42,7 +54,7 @@ public sealed class SolarSystem
     public (Vector3D<double> Position, Vector3D<double> Velocity) At(int body, double time)
     {
         var (position, velocity) = (Vector3D<double>.Zero, Vector3D<double>.Zero);
-        for (; body >= 0 && _around[body] >= 0; body = _around[body])
+        for (; body >= 0; body = _around[body])
         {
             var (p, v) = _orbits[body].At(time);
             (position, velocity) = (position + p, velocity + v);
@@ -52,7 +64,7 @@ public sealed class SolarSystem
 
     /// <summary>How far from a body it, and not what it goes round, does the pulling (m).</summary>
     public double Reach(int body) => _around[body] < 0 ? double.PositiveInfinity
-        : _bodies[body].Distance * Km * Math.Pow(_bodies[body].Mu / _bodies[_around[body]].Mu, 0.4);
+        : _sizes[body] * Math.Pow(_bodies[body].Mu / _bodies[_around[body]].Mu, 0.4);
 
     /// <summary>The one body that pulls at a place.</summary>
     public int Pulls(in Vector3D<double> at, double time)

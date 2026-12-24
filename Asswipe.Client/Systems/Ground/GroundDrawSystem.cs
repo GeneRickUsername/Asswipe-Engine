@@ -50,7 +50,7 @@ public sealed class GroundDrawSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         var camera = RenderFrameContext.Eye;
-        int slot = _spaces.SlotAt(camera);
+        int slot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(RenderFrameContext.Eye);
         // The camera's own space first, then what is seen through a wormhole.
         _from.Clear();
         _from.Add((slot, camera));

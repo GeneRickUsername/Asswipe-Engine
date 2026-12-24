@@ -58,7 +58,7 @@ public sealed class SolarBodySystem : EntitySystem
         {
             if (slot == 0 || _solar.PlaceOf(slot) is var place && (place == Entity.Null || !place.Has<RailsComponent>())) continue;
             ref var sky = ref place.Get<SkyPlaceComponent>();
-            (sky.Hours, sky.Speed) = (from.Hours, from.Speed);
+            (sky.Hours, sky.Speed, sky.Orbits) = (from.Hours, from.Speed, from.Orbits);
         }
     }
 
@@ -69,8 +69,24 @@ public sealed class SolarBodySystem : EntitySystem
         var place = _solar.PlaceOf(0);
         if (place == Entity.Null) return false;
         var sky = place.Get<SkyPlaceComponent>();
-        if (_solar.Find(sky.System) is not { } found) return false;
+        if (_solar.Find(sky) is not { } found) return false;
         (system, time, speed) = (found, _solar.TimeOf(sky), sky.Speed);
+        return true;
+    }
+
+    /// <summary>Frame shared by orbit lines, picking and the editor sky, even on maps without terrain.</summary>
+    public bool TryChartFrame(int slot, SolarSystem system, out int home, out PlanetFrame frame)
+    {
+        if (TryPlanet(slot, out string name, out frame)) return (home = system.IndexOf(name)) >= 0;
+        home = -1;
+        var entity = _solar.PlaceOf(slot);
+        if (entity == Entity.Null) return false;
+        var sky = entity.Get<SkyPlaceComponent>();
+        home = system.IndexOf(sky.Body);
+        if (home < 0) return false;
+        var q = Quaternion<double>.Conjugate(SolarSystem.Level(sky.Latitude, sky.Longitude));
+        frame = new PlanetFrame(_spaces.Map.Middle(slot) - Vector3D<double>.UnitY * (system.Bodies[home].Radius * 1000 + sky.Height),
+            new Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W));
         return true;
     }
 

@@ -41,7 +41,7 @@ public sealed partial class LightGatherSystem : EntitySystem
             // =========================================================================
             // 1. GATHER GPU LIGHTS
             // =========================================================================
-            int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble());
+            int slot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(RenderFrameContext.Eye);
             Core.World.Query(in _lightQueryDesc, (Entity entity, ref TransformComponent transform, ref LightComponent lightComp) =>
             {
                 ref var lightCtx = ref RenderFrameContext.LightBufferContext;

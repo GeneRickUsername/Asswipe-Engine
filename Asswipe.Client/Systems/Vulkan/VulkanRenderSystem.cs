@@ -81,7 +81,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // 1. UPLOAD WHAT IS TO BE DRAWN
             // =========================================================================
             uint frameIndex = _vulkan.PrimaryTarget.Swapchain.CurrentFrame;
-            int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble()); // only the space the camera is in is drawn
+            int slot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(RenderFrameContext.Eye); // only the space the camera is in is drawn
             _geometry.Begin(frameIndex);
             _geometry.Gather(slot, RenderFrameContext.Eye);
             if (_wormhole.Sight is { } sight) foreach (var views in sight.Views) _geometry.Gather(_spaces.SlotAt(views.From), views.From);

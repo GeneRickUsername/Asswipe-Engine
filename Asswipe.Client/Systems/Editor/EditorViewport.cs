@@ -46,7 +46,8 @@ public sealed class EditorViewport
     private readonly List<Entity> _suspendedCameras = new();
 
     public float Yaw, Pitch = 0.15f, Distance = 3.2f;
-    public Vector3 FocusOffset = new(0f, 1.0f, 0f);
+    public Vector3D<double> PreciseFocus = new(0, 1, 0);
+    public Vector3 FocusOffset { get => PreciseFocus.ToFloat(); set => PreciseFocus = value.ToDouble(); }
     /// <summary>Furthest zoom (m). The Map Editor raises it to frame whole levels.</summary>
     public float MaxDistance = 40f;
 
@@ -126,7 +127,7 @@ public sealed class EditorViewport
     }
 
     public Vector3D<double> Focus =>
-        (SkeletonHierarchy.IsAlive(Preview) ? PoseAuthoring.GetRigFrame(Preview).Origin : Origin) + FocusOffset.ToDouble();
+        (SkeletonHierarchy.IsAlive(Preview) ? PoseAuthoring.GetRigFrame(Preview).Origin : Origin) + PreciseFocus;
 
     public void UpdateCamera(bool blockMouse = false)
     {
@@ -144,7 +145,7 @@ public sealed class EditorViewport
         if (!captured && Input.IsMouseButtonDown(MouseButton.Middle))
         {
             Basis(out _, out Vector3 right, out Vector3 up);
-            FocusOffset += (-right * delta.X + up * delta.Y) * (PanSensitivity * Distance);
+            PreciseFocus += ((-right * delta.X + up * delta.Y) * (PanSensitivity * Distance)).ToDouble();
         }
 
         if (!captured && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f)
@@ -154,7 +155,7 @@ public sealed class EditorViewport
         var look = new Matrix4x4(r.X, r.Y, r.Z, 0, u.X, u.Y, u.Z, 0, -forward.X, -forward.Y, -forward.Z, 0, 0, 0, 0, 1);
 
         ref var transform = ref Camera.Get<TransformComponent>();
-        transform.Position = Focus - (forward * Distance).ToDouble();
+        transform.Position = Focus - forward.ToDouble() * Distance;
         transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
         transform.Scale = Vector3.One;
         transform.WorldMatrix = transform.LocalMatrix;
@@ -176,7 +177,7 @@ public sealed class EditorViewport
     }
 
     /// <summary>Moves the view and what it looks at.</summary>
-    public void Fly(Vector3 way) => FocusOffset += way;
+    public void Fly(Vector3 way) => PreciseFocus += way.ToDouble();
 
     /// <summary>Turns the view where it is, instead of around what it looks at.</summary>
     public void Look(Vector2 delta)
@@ -185,7 +186,7 @@ public sealed class EditorViewport
         Yaw -= delta.X * OrbitSensitivity * 0.5f;
         Pitch = Math.Clamp(Pitch + delta.Y * OrbitSensitivity * 0.5f, -1.45f, 1.45f);
         Basis(out Vector3 after, out _, out _);
-        FocusOffset += (after - before) * Distance;
+        PreciseFocus += (after - before).ToDouble() * Distance;
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -297,7 +298,7 @@ public sealed class EditorViewport
         Vector2 viewport = new(Input.FramebufferSize.X, Input.FramebufferSize.Y);
         if (viewport.X <= 0 || viewport.Y <= 0) return false;
 
-        Vector4 clip = Vector4.Transform(new Vector4(world.ToFloat(), 1f), RenderFrameContext.ViewProjectionMatrix);
+        Vector4 clip = Vector4.Transform(new Vector4((world - RenderFrameContext.Eye).ToFloat(), 1f), RenderFrameContext.ViewProjectionFrom(RenderFrameContext.Eye));
         if (clip.W <= 1e-4f || !float.IsFinite(clip.W)) return false;
 
         float x = clip.X / clip.W, y = clip.Y / clip.W;
@@ -315,22 +316,22 @@ public sealed class EditorViewport
         origin = default;
         direction = default;
         var size = Input.FramebufferSize;
-        if (size.X <= 0 || size.Y <= 0 || !Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out var inverse))
+        if (size.X <= 0 || size.Y <= 0 || !Matrix4x4.Invert(RenderFrameContext.ViewProjectionFrom(RenderFrameContext.Eye), out var inverse))
             return false;
 
         float x = 2f * pixel.X / size.X - 1f;
         float y = 2f * pixel.Y / size.Y - 1f;
-        // Reversed Z (CameraSystem): depth 1 is the near plane, 0 the far plane.
+        // Reversed Z. Two finite depths avoid losing the far point at astronomical scales.
         Vector4 near = Vector4.Transform(new Vector4(x, y, 1f, 1f), inverse);
-        Vector4 far = Vector4.Transform(new Vector4(x, y, 0f, 1f), inverse);
-        if (MathF.Abs(near.W) < 1e-9f || MathF.Abs(far.W) < 1e-9f) return false;
+        Vector4 far = Vector4.Transform(new Vector4(x, y, 0.5f, 1f), inverse);
+        if (near.W == 0f || far.W == 0f) return false;
 
         Vector3 n = new Vector3(near.X, near.Y, near.Z) / near.W;
         Vector3 f = new Vector3(far.X, far.Y, far.Z) / far.W;
         Vector3 d = f - n;
         if (d.LengthSquared() < 1e-12f || !float.IsFinite(d.X)) return false;
 
-        origin = n.ToDouble();
+        origin = RenderFrameContext.Eye + n.ToDouble();
         direction = Vector3.Normalize(d);
         return true;
     }

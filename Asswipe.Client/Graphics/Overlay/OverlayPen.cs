@@ -43,7 +43,7 @@ public sealed class OverlayPen
         c.Items.Clear();
         _items = c.Items;
 
-        _viewProj = RenderFrameContext.ViewProjectionMatrix;
+        _viewProj = RenderFrameContext.ViewProjectionFrom(RenderFrameContext.Eye);
         _viewport = new Vector2(Input.FramebufferSize.X, Input.FramebufferSize.Y);
         return true;
     }
@@ -68,7 +68,7 @@ public sealed class OverlayPen
     {
         screen = default;
         if (_viewport.X <= 0 || _viewport.Y <= 0) return false;
-        Vector4 c = Clip(world.ToFloat());
+        Vector4 c = Clip((world - RenderFrameContext.Eye).ToFloat());
         if (c.W <= 1e-4f || !float.IsFinite(c.W)) return false;
         screen = ToScreen(c);
         return true;
@@ -105,7 +105,7 @@ public sealed class OverlayPen
     public void Line(Vector3D<double> a, Vector3D<double> b, Vector4 color, float thickness = 2f)
     {
         if (_items == null || _viewport.X <= 0 || _viewport.Y <= 0) return;
-        Vector3 wa = a.ToFloat(), wb = b.ToFloat();
+        Vector3 wa = (a - RenderFrameContext.Eye).ToFloat(), wb = (b - RenderFrameContext.Eye).ToFloat();
         Vector4 ca = Clip(wa), cb = Clip(wb);
         const float nearW = 1e-3f;
         if (ca.W <= nearW && cb.W <= nearW) return;

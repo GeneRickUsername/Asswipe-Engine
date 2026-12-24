@@ -25,6 +25,8 @@ public static class RenderFrameContext
     public static Vector3 CameraUp = Vector3.UnitY;
     /// <summary>Where the camera is, exactly, and what it sees from there: world axes, with the camera at 0.</summary>
     public static Vector3D<double> Eye;
+    /// <summary>The map editor flies in the main map's coordinates even across other space slots.</summary>
+    public static bool MapEditorView;
     public static Matrix4X4<double> ViewFromEye = Matrix4X4<double>.Identity;
     public static float CameraNear = 0.05f;
     public static float CameraFar = 5000f;
