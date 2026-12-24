@@ -53,7 +53,7 @@ public sealed class HitReactionSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -55;
 
-    /// <summary>Hard cap on dynamic ragdoll bodies in the world.</summary>
+    /// <summary>Cap on dynamic ragdoll bodies in the world. Bodies that lie asleep don't count.</summary>
     public int MaxDynamicBodies { get; set; } = 90;
     /// <summary>Whole-body knockdowns at once (limp corpses not counted).</summary>
     public int MaxKnockdowns { get; set; } = 4;

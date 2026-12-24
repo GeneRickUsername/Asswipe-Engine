@@ -56,6 +56,12 @@ public struct RagdollComponent : IComponent
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> RootBodyPosition;
     [YamlIgnore] public bool HasRootBody;
 
+    /// <summary>A limp body that came to rest: physics has put it to sleep, and its bones stay as they are until something wakes it.</summary>
+    [YamlIgnore] public bool Asleep;
+
+    /// <summary>Nothing needs to pose this rig: it lies asleep.</summary>
+    public readonly bool AtRest => Asleep && Mode == RagdollMode.Limp;
+
     /// <summary>Seconds left before a partial reaction ends (Partial only).</summary>
     [YamlIgnore] public float PartialTimeLeft;
 
@@ -83,6 +89,7 @@ public struct RagdollComponent : IComponent
         Consciousness = 1f;
         Mode = RagdollMode.Animated;
         PhysicsWeight = 0f;
+        Asleep = false;
         PartialTimeLeft = 0f;
         ModeTime = 0f;
     }

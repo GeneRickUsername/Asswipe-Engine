@@ -121,6 +121,8 @@ public sealed partial class BepuPhysicsSystem
     public Vector3D<double> Out(Vector3 local) => _physics.Places.Out(local);
     public Vector3D<double> Origin => _physics.Places.Origin;
 
+    public void Wake(BodyHandle handle) => _physics.Simulation.Awakener.AwakenBody(handle);
+
     public BodyVelocity GetVelocity(BodyHandle handle) => _physics.Simulation.Bodies[handle].Velocity;
 
     public void SetVelocity(BodyHandle handle, in BodyVelocity velocity)
@@ -176,6 +178,13 @@ public sealed partial class BepuPhysicsSystem
         }
         return false;
     }
+
+    /// <summary>False once physics has put the body to sleep (with everything jointed to it).</summary>
+    public bool IsAwake(BodyHandle handle) => _physics.Simulation.Bodies[handle].Awake;
+
+    /// <summary>Everything that pushes a body at rest there (m/s²): gravity, wind and a place that moves.</summary>
+    public Vector3 PushAt(in Vector3D<double> position) =>
+        _physics.GravityCallbacks.GravityAt(position) + _physics.GravityCallbacks.Field.DriftAt(position, Vector3.Zero);
 
     /// <summary>Gravity acceleration at a point (planets, or the flat fallback).</summary>
     public Vector3 GravityAt(in Vector3D<double> position) => _physics.GravityCallbacks.GravityAt(position);

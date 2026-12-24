@@ -56,8 +56,14 @@ public sealed class GroundColliderSystem : EntitySystem
         foreach (var tile in _tiles.Values) tile.Unused += deltaTime;
 
         Core.World.Query(in Characters, (ref TransformComponent t) => Under(t.Position, AroundCharacter));
-        var bodies = _physics.Simulation.Bodies.ActiveSet;
-        for (int i = 0; i < bodies.Count; i++) Under(_physics.Places.Out(_physics.Simulation.Bodies[bodies.IndexToHandle[i]].Pose.Position), AroundBody);
+        // Bodies that sleep too: they would wake and fall when the ground under them went.
+        var sets = _physics.Simulation.Bodies.Sets;
+        for (int s = 0; s < sets.Length; s++)
+        {
+            ref var set = ref sets[s];
+            if (!set.Allocated) continue;
+            for (int i = 0; i < set.Count; i++) Under(_physics.Places.Out(set.SolverStates[i].Motion.Pose.Position), AroundBody);
+        }
 
         _old.Clear();
         foreach (var (key, tile) in _tiles) if (tile.Solid && (tile.Unused > Kept || !Core.World.IsAlive(key.Planet))) _old.Add(key);

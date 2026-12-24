@@ -25,42 +25,57 @@ public sealed class RagdollPoseWritebackSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 10;
 
+    private RagdollSystem.RagdollInstance _posing = null!;
+    private float _weight;
+    private SkeletonHierarchy.LocalPoser? _pose;
+
     public override void Update(float deltaTime)
     {
+        _pose ??= PoseBone;
         foreach (var (rig, instance) in _ragdolls.Instances)
         {
             if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<RagdollComponent>()) continue;
-            float weight = Math.Clamp(rig.Get<RagdollComponent>().PhysicsWeight, 0f, 1f);
-            if (weight <= 0f) continue;
+            var ragdoll = rig.Get<RagdollComponent>();
+            _weight = Math.Clamp(ragdoll.PhysicsWeight, 0f, 1f);
+            if (_weight <= 0f) continue;
 
-            bool wrote = false;
-            foreach (var slot in instance.Slots) // parents first
-            {
-                if (!slot.Exists || slot.Body.Kinematic || !SkeletonHierarchy.IsAlive(slot.Bone)) continue;
+            // A sleeping body is where it was, so its bones are too, unless something else moved them.
+            if (!ragdoll.AtRest) instance.Written.Forget();
+            else if (instance.Written.Holds(SkeletonHierarchy.ComputeWorldMatrix(rig))) continue;
 
-                var pose = _bepu.GetPose(slot.Body.Handle);
-                if (!double.IsFinite(pose.Position.X) || !float.IsFinite(pose.Orientation.W)) continue;
-
-                BoneColliderMath.BoneFromColliderPose(new ColliderPose(pose.Position, pose.Orientation), slot.Def,
-                    out Vector3D<double> head, out Quaternion rotation);
-
-                if (weight < 1f)
-                {
-                    BoneColliderMath.BoneFromColliderPose(slot.Animated, slot.Def, out var animHead, out var animRot);
-                    head = animHead + (head - animHead) * weight;
-                    rotation = Quaternion.Slerp(animRot, rotation, weight);
-                }
-
-                WriteBoneWorld(slot.Bone, head, rotation);
-                wrote = true;
-            }
-
-            if (!wrote) continue;
+            if (!instance.Slots.Exists(Simulated)) continue;
             Matrix4X4<double> parentWorld = SkeletonHierarchy.TryGetParent(rig, out Entity parent)
                 ? SkeletonHierarchy.ComputeWorldMatrix(parent)
                 : Matrix4X4<double>.Identity;
-            SkeletonHierarchy.PropagateWorldMatrices(rig, parentWorld);
+            // One walk down the skeleton: every bone finds its parent already posed.
+            _posing = instance;
+            SkeletonHierarchy.PropagateWorldMatrices(rig, parentWorld, _pose);
+            if (ragdoll.AtRest) instance.Written.Remember(SkeletonHierarchy.ComputeWorldMatrix(rig), instance.Slots);
         }
+    }
+
+    private static bool Simulated(RagdollSystem.BodySlot slot) => slot.Exists && !slot.Body.Kinematic;
+
+    private void PoseBone(Entity bone, in Matrix4X4<double> parentWorld, ref TransformComponent transform)
+    {
+        if (!_posing.SlotByEntity.TryGetValue(bone, out int index)) return;
+        var slot = _posing.Slots[index];
+        if (!Simulated(slot)) return;
+
+        var pose = _bepu.GetPose(slot.Body.Handle);
+        if (!double.IsFinite(pose.Position.X) || !float.IsFinite(pose.Orientation.W)) return;
+
+        BoneColliderMath.BoneFromColliderPose(new ColliderPose(pose.Position, pose.Orientation), slot.Def,
+            out Vector3D<double> head, out Quaternion rotation);
+
+        if (_weight < 1f)
+        {
+            BoneColliderMath.BoneFromColliderPose(slot.Animated, slot.Def, out var animHead, out var animRot);
+            head = animHead + (head - animHead) * _weight;
+            rotation = Quaternion.Slerp(animRot, rotation, _weight);
+        }
+
+        PlaceBone(ref transform, parentWorld, head, rotation);
     }
 
     /// <summary>Sets a bone's local transform so its world head/rotation become the given ones (its local scale is kept).</summary>
@@ -71,8 +86,13 @@ public sealed class RagdollPoseWritebackSystem : EntitySystem
             ? SkeletonHierarchy.ComputeWorldMatrix(parent)
             : Matrix4X4<double>.Identity;
 
+        PlaceBone(ref transform, parentWorld, worldHead, worldRotation);
+    }
+
+    private static void PlaceBone(ref TransformComponent transform, in Matrix4X4<double> parentWorld, Vector3D<double> worldHead, Quaternion worldRotation)
+    {
         // World scale of the bone as it is now (unit conversion nodes above it), re-applied to the new rotation.
-        var current = SkeletonHierarchy.ComputeWorldMatrix(bone);
+        var current = transform.LocalMatrix * parentWorld;
         var scale = new Vector3D<double>(
             new Vector3D<double>(current.M11, current.M12, current.M13).Length,
             new Vector3D<double>(current.M21, current.M22, current.M23).Length,
