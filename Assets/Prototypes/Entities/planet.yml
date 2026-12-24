@@ -29,7 +29,7 @@
     scaleHeight: 100
 
 
-# The ground of the bodies of the Twin system (Assets/Prototypes/Space/Twin.yml), which has to say the same radius.
+# The ground of the bodies of the small systems (Assets/Prototypes/Space/Twin.yml and Simple.yml), which have to say the same radius.
 - type: entity
   id: HomePlanet
   parent: Planet
