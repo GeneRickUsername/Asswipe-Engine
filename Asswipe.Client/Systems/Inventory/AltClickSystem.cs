@@ -276,6 +276,9 @@ public sealed class AltClickSystem : EntitySystem
         return true;
     }
 
+    /// <summary>How far (m) a ghost finds the ground.</summary>
+    private const float GhostRay = 2000f;
+
     /// <summary>How far (m) the cursor's line is followed to find a door.</summary>
     private const float DoorRay = 30f;
 
@@ -332,10 +335,16 @@ public sealed class AltClickSystem : EntitySystem
 
 
     /// <summary>Where the cursor's line meets the ground (the plane at the feet), within arm's reach of the player.</summary>
-    private static bool GroundUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Vector3D<double> point)
+    private bool GroundUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Vector3D<double> point)
     {
         point = default;
         if (!player.Has<TransformComponent>()) return false;
+        // A ghost has no feet: whatever the cursor is on is where it puts things.
+        if (player.Has<AdminGhostComponent>() && Core.WorldQuery.RaycastWorld(origin, dir, GhostRay, out var hit))
+        {
+            point = origin + dir.ToDouble() * hit.Distance;
+            return true;
+        }
         Vector3 up = CombatMovementSystem.UpOf(player);
         float down = -Vector3.Dot(dir, up);
         if (down < 1e-3f) return false;

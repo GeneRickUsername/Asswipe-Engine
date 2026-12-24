@@ -92,9 +92,13 @@ public sealed class SolarSystem
         Quaternion<double>.Normalize(Turned(body, time) * Level(latitude, longitude));
 
     /// <summary>The same, to the axes of the body, which turn with it.</summary>
-    private static Quaternion<double> Level(double latitude, double longitude) =>
+    public static Quaternion<double> Level(double latitude, double longitude) =>
         Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitY, (longitude + 90.0) * Degree)
         * Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitX, (90.0 - latitude) * Degree);
+
+    /// <summary>The other way: where on a body a direction from its middle points (degrees).</summary>
+    public static (double Latitude, double Longitude) Coordinates(in Vector3D<double> way) =>
+        (Math.Asin(Math.Clamp(way.Y, -1.0, 1.0)) / Degree, Math.IEEERemainder(Math.Atan2(way.X, way.Z) / Degree - 90.0, 360.0));
 
     // ------------------------------------------------------------------ levels: a map, its planet, the sun
 

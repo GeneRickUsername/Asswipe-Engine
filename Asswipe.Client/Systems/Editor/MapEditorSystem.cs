@@ -1,16 +1,21 @@
-﻿using System.Globalization;
+﻿using System.Diagnostics;
+using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Systems.Spawning;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Maps;
 using Asswipe.Shared.Systems.Maps;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Movement;
 using Silk.NET.Input;
@@ -20,7 +25,7 @@ using Asswipe.Client.Graphics.Overlay;
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>What the Map Editor treats a map entity as, from its components.</summary>
-public enum MapObjectKind : byte { Brush = 0, Lane, Zone, Spawn, Prop }
+public enum MapObjectKind : byte { Brush = 0, Lane, Zone, Spawn, Prop, Stamp }
 
 /// <summary>
 /// Drives the "MapEditor" screen (Editor Selector > Map Editor): builds and edits a <see cref="MapDocument"/> live in the
@@ -29,8 +34,8 @@ public enum MapObjectKind : byte { Brush = 0, Lane, Zone, Spawn, Prop }
 /// <list type="bullet">
 /// <item><b>Files</b>: cycle the maps in the folder, load, new, save (Ctrl+S), and Play to test the saved map in
 /// Single Player.</item>
-/// <item><b>Placement</b>: add boxes (floor, wall, platform, ramp, cover), lanes, free-roam zones, player and enemy spawns
-/// and props in front of the camera, snapped to the grid. Click an object in the viewport to select it (boxes by ray,
+/// <item><b>Placement</b>: the spawn menu (F7) puts things, parts of maps and stamped levels on the surface under the mouse, on the
+/// grid. Click an object in the viewport to select it (boxes by ray,
 /// markers by distance on screen), drag it with the left mouse on its own height plane, nudge it with the arrow keys
 /// (camera-relative, PageUp/PageDown for height), turn it with [ and ], duplicate (Ctrl+D) or delete it (Delete).</item>
 /// <item><b>Properties</b>: every field of the selected object (position, rotation or yaw, size, colour, tag, lane count and
@@ -39,7 +44,9 @@ public enum MapObjectKind : byte { Brush = 0, Lane, Zone, Spawn, Prop }
 /// as themselves, and the selection is outlined.</item>
 /// </list>
 ///
-/// Camera: RMB orbit, MMB pan, wheel zoom, F frames the selection.
+/// Whoever edits is an admin ghost (<see cref="EditorGhostSystem"/>): movement keys, Space and Ctrl fly it, faster the further the view is
+/// zoomed out. V looks around with the mouse until Alt is held. RMB orbit, MMB pan, wheel zoom, F frames the selection. A double click on
+/// a stamped level goes into it (<see cref="MapEditorLevels"/>), Escape goes back.
 /// </summary>
 public sealed class MapEditorSystem : EntitySystem
 {
@@ -47,44 +54,31 @@ public sealed class MapEditorSystem : EntitySystem
     [Dependency] private MapSystem _maps = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
     [Dependency] private WidgetInteractionSystem _interaction = default!;
+    [Dependency] private MapPatchSystem _patch = default!;
+    [Dependency] private EditorGhostSystem _ghost = default!;
+    [Dependency] private EditorStampSystem _stamps = default!;
+    [Dependency] private LevelStampSystem _levelStamps = default!;
+    [Dependency] private SpawnMenuSystem _spawn = default!;
+    [Dependency] private SpawnSurfaceSystem _surface = default!;
+    [Dependency] private MapSkyViewSystem _sky = default!;
 
     public const string ScreenId = "MapEditor";
     public const string NewMapId = "NewMap";
 
-    private static readonly Vector4 LaneColor = new(1.0f, 0.78f, 0.25f, 0.9f);
-    private static readonly Vector4 ZoneColor = new(0.3f, 0.9f, 0.5f, 0.85f);
-    private static readonly Vector4 BlockEndColor = new(1f, 0.35f, 0.3f, 0.95f);
-    private static readonly Vector4 ArenaEndColor = new(0.4f, 1f, 0.45f, 0.95f);
-    private static readonly Vector4 PlayerSpawnColor = new(0.35f, 0.75f, 1.0f, 1f);
-    private static readonly Vector4 EnemySpawnColor = new(1.0f, 0.3f, 0.25f, 1f);
-    private static readonly Vector4 ItemSpawnColor = new(0.9f, 0.9f, 0.3f, 1f);
-    private static readonly Vector4 PropColor = new(0.85f, 0.55f, 1.0f, 1f);
-    private static readonly Vector4 SelectColor = new(1f, 1f, 1f, 1f);
-    private static readonly Vector4 GridColor = new(1f, 1f, 1f, 0.16f);
-
-    private static readonly (string Name, Vector4 Color)[] Palette =
-    {
-        ("Concrete", new(0.42f, 0.43f, 0.46f, 1f)), ("Stone", new(0.55f, 0.50f, 0.45f, 1f)), ("Steel", new(0.30f, 0.45f, 0.60f, 1f)),
-        ("Wood", new(0.55f, 0.38f, 0.22f, 1f)), ("Rust", new(0.50f, 0.30f, 0.30f, 1f)), ("Dirt", new(0.36f, 0.33f, 0.30f, 1f)),
-        ("Moss", new(0.30f, 0.45f, 0.28f, 1f)), ("White", new(0.85f, 0.85f, 0.85f, 1f)), ("Hazard", new(0.85f, 0.65f, 0.10f, 1f)),
-    };
-
-    private static readonly HashSet<string> MapOnlyComponents = new(StringComparer.OrdinalIgnoreCase) { "MapInfo", "MapBrush", "LaneTrack", "FreeRoamZone", "SpawnPoint" };
-
-    private static readonly float[] Grids = { 0.25f, 0.5f, 1f, 2f };
-
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
 
-    /// <summary>A row of the property table: the arrows step it (x10 with the coarse step), typing sets it.</summary>
-    private PropertyTable.Row Prop(string name, Func<string> show, Action<int> step, Action<float>? number = null, Func<string, bool>? text = null) =>
-        new(name, show, s => step(s * (_coarse ? 10 : 1)), number, text);
+    private MapEditorProperties _rows = null!;
+    private MapEditorOverlay _painter = null!;
+    private MapSpawnTarget _target = null!;
+    private readonly MapEditorLevels _levels = new();
+    private MapEditorRulesPrototype Rules => _surface.Rules;
     private PropertyTable? _table;
     private Entity _propTable = Entity.Null;
 
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
-    private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _propLabel, _valueLabel, _gridLabel, _countLabel, _stepButton;
+    private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _propLabel, _valueLabel, _gridLabel, _countLabel, _stepButton, _timeButton, _handsButton, _flyButton, _whereLabel;
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
     private MapDocument _doc = new();
@@ -93,7 +87,7 @@ public sealed class MapEditorSystem : EntitySystem
     private int _fileIndex;
     private MapObjectKind? _selKind;
     private int _selUid;
-    private readonly List<PropertyTable.Row> _props = new();
+    private IReadOnlyList<PropertyTable.Row> _props => _rows.Rows;
     private int _propIndex;
     private int _gridIndex = 2;
     private bool _coarse;
@@ -105,8 +99,10 @@ public sealed class MapEditorSystem : EntitySystem
     private bool _handedOff;
     private Vector3 _dragOffset;
     private float _dragPlane;
-    private readonly List<string> _characterProtos = new();
-    private readonly List<string> _allProtos = new();
+    private bool _looking, _bagWarned;
+    private int _timeIndex;
+    private readonly MapRuler _ruler = new();
+    private readonly Stopwatch _sinceClick = Stopwatch.StartNew();
 
     public MapDocument Document => _doc;
     public string MapId => _mapId;
@@ -114,7 +110,9 @@ public sealed class MapEditorSystem : EntitySystem
     public int SelectedUid => _selUid;
     public bool Unsaved => _unsaved;
     public string StatusText => _statusText;
-    public float Grid => Grids[_gridIndex];
+    public float Grid => Rules.Grids[Math.Clamp(_gridIndex, 0, Rules.Grids.Length - 1)];
+    public bool Coarse => _coarse;
+    public MapEditorLevels Levels => _levels;
     public EditorViewport View => _view;
 
     /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
@@ -122,7 +120,10 @@ public sealed class MapEditorSystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        _view = new EditorViewport(this, Proto, Vector3D<double>.Zero, "EditorOverlayDot") { MaxDistance = 160f };
+        _view = new EditorViewport(this, Proto, Vector3D<double>.Zero, "EditorOverlayDot") { MaxDistance = Rules.MaxDistance };
+        _rows = new MapEditorProperties(this, Proto, Core.SystemRegistry.GetSystem<SolarBodySystem>());
+        _painter = new MapEditorOverlay(this, Proto, _view, _stamps);
+        _target = new MapSpawnTarget(this, Proto, _levelStamps);
     }
 
     public override void Update(float deltaTime)
@@ -147,10 +148,14 @@ public sealed class MapEditorSystem : EntitySystem
         }
         if (_handedOff) return;
 
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging);
+        Fly(deltaTime);
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _looking);
         HandleViewportInput();
+        if (_handedOff || _root == Entity.Null) return;
+        if (_ghost.Track(_doc, Rules.SettleSeconds, deltaTime)) TakenOrPut();
         if (_worldDirty) Rebuild();
-        DrawOverlay();
+        FollowGhost();
+        _painter.Draw(_overlay, Objects(), _selUid, _ruler);
         if (_uiDirty) RefreshUi();
         _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
     }
@@ -174,23 +179,22 @@ public sealed class MapEditorSystem : EntitySystem
         _countLabel = Proto.FindWidget(root, "CountLabel");
         _stepButton = Proto.FindWidget(root, "StepButton");
         _propTable = Proto.FindWidget(root, "PropTable");
+        _timeButton = Proto.FindWidget(root, "TimeButton");
+        _handsButton = Proto.FindWidget(root, "HandsButton");
+        _flyButton = Proto.FindWidget(root, "FlyButton");
+        _whereLabel = Proto.FindWidget(root, "WhereLabel");
         (_table ??= new PropertyTable(Proto, "map", visibleRows: 18)).Detach();
 
-        _characterProtos.Clear();
-        _allProtos.Clear();
-        foreach (var id in Proto.EntityPrototypeIds.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
-        {
-            var p = Proto.TryGetEntityPrototype(id);
-            // Boxes, lanes, spawn points and the like are placed with their own buttons, not picked as props.
-            if (p == null || !p.Components.Keys.Any(MapOnlyComponents.Contains)) _allProtos.Add(id);
-            if (p != null && p.Components.Keys.Any(k => string.Equals(k, "CombatMovement", StringComparison.OrdinalIgnoreCase)))
-                _characterProtos.Add(id);
-        }
+        // Boxes, lanes, spawn points and the like come from the spawn menu's own tab, and aren't picked as props.
+        _rows.List(_spawn.MapOnly);
 
         // The editor owns the world while open: no single-player session.
         _singlePlayer.Leave();
 
         _view.EnsureCamera();
+        _ghost.Enter();
+        _spawn.Enter(ScreenId, _target);
+        (_looking, _bagWarned) = (false, false);
         _view.Distance = 28f;
         _view.Pitch = 0.65f;
         _view.Yaw = 0.35f;
@@ -210,9 +214,12 @@ public sealed class MapEditorSystem : EntitySystem
     private void Detach()
     {
         if (_root == Entity.Null) return;
+        _spawn.Leave();
+        _ghost.Leave();
         if (_singlePlayer.ActiveMap.Length == 0) _maps.Unload();
         _view.Close();
-        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _propLabel = _valueLabel = _gridLabel = _countLabel = _stepButton = Entity.Null;
+        Free(false);
+        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _propLabel = _valueLabel = _gridLabel = _countLabel = _stepButton = _timeButton = _handsButton = _flyButton = _whereLabel = Entity.Null;
         _dragging = false;
     }
 
@@ -224,11 +231,16 @@ public sealed class MapEditorSystem : EntitySystem
 
     public bool LoadFile(string id)
     {
+        _levels.Clear();
+        return Read(id);
+    }
+
+    private bool Read(string id)
+    {
         string? path = MapFiles.Resolve(id);
         if (path == null) { SetStatus($"No map '{id}'."); return false; }
         if (!MapSerializer.TryLoad(path, out var doc, out string error)) { SetStatus(error); return false; }
-        _doc = doc;
-        _mapId = Path.GetFileNameWithoutExtension(path);
+        Open(doc, Path.GetFileNameWithoutExtension(path));
         Select(0);
         _unsaved = false;
         _worldDirty = _uiDirty = true;
@@ -238,12 +250,21 @@ public sealed class MapEditorSystem : EntitySystem
         return true;
     }
 
+    /// <summary>Edits another map from now on.</summary>
+    private void Open(MapDocument doc, string id)
+    {
+        (_doc, _mapId) = (doc, id);
+        _ghost.Forget();
+        _ruler.Clear();
+    }
+
     public void NewMap()
     {
-        _doc = new MapDocument();
+        _levels.Clear();
+        Open(new MapDocument(), NewMapId);
         SetMapName("New Map");
         var floor = AddEntity("MapBrush", new Vector3(0, -0.25f, 0), "floor");
-        Proto.Edit(floor, (ref MapBrushComponent b) => { b.Size = new Vector3(30, 0.5f, 14); b.Color = Palette[0].Color; });
+        Proto.Edit(floor, (ref MapBrushComponent b) => { b.Size = new Vector3(30, 0.5f, 14); b.Color = MapEditorProperties.Palette[0].Color; });
         Proto.Edit(AddEntity("MapLane", Vector3.Zero, "main"), (ref LaneTrackComponent l) => l.HalfLength = 13f);
         Proto.SetEuler(AddEntity("PlayerSpawn", new Vector3(-8, 0, 0), "p1"), new Vector3(0, 90, 0));
         Proto.SetEuler(AddEntity("LightSun", new Vector3(0, 20, 0), "sun"), new Vector3(-50, 30, 0));
@@ -271,13 +292,25 @@ public sealed class MapEditorSystem : EntitySystem
         Proto.Edit(settings, (ref MapInfoComponent m) => m.Name = name);
     }
 
-    private void SetName(MapEntity e, string name)
+    /// <summary>A new entity standing somewhere, on the grid unless the ground is askew there.</summary>
+    public MapEntity AddAt(string proto, string name, in SpawnSpot spot, float lift = 0f, Vector3 turn = default)
+    {
+        bool level = spot.Turn.IsIdentity || spot.Up.Y > 0.99999f;
+        var at = spot.At.ToFloat();
+        if (level) at = Snap(at) with { Y = at.Y };
+        var e = AddEntity(proto, at + spot.Up * lift, UniqueName(name));
+        if (!level) Proto.SetEuler(e, QuaternionExtensions.ToEulerZYX(Quaternion.Normalize(spot.Turn * MapMath.Euler(turn))) * (180f / MathF.PI));
+        else if (turn != default) Proto.SetEuler(e, turn);
+        return e;
+    }
+
+    internal void SetName(MapEntity e, string name)
     {
         if (name.Length > 0) e.SetOverride("MapName", "name", name);
         else e.RemoveOverride("MapName", "name", dropEmpty: true);
     }
 
-    private static string NameOf(MapEntity e) => e.GetOverride("MapName", "name") as string ?? string.Empty;
+    internal static string NameOf(MapEntity e) => e.GetOverride("MapName", "name") as string ?? string.Empty;
 
     private string UniqueFileId(string baseId)
     {
@@ -299,7 +332,8 @@ public sealed class MapEditorSystem : EntitySystem
             _mapId = id;
             _unsaved = false;
             RefreshFiles();
-            SetStatus($"Saved {path}");
+            int left = _ghost.Carried;
+            SetStatus($"Saved {path}" + (left > 0 ? $" {left} {(left == 1 ? "thing" : "things")} in your hands or bag {(left == 1 ? "was" : "were")} left out." : string.Empty));
             _uiDirty = true;
             return true;
         }
@@ -366,31 +400,12 @@ public sealed class MapEditorSystem : EntitySystem
                 if (!_singlePlayer.Play(_mapId)) { _handedOff = false; SetStatus(_singlePlayer.LastError); _worldDirty = true; }
                 break;
 
-            case "map:add-floor": AddBrush(BrushTag.Floor, new Vector3(8, 0.5f, 8), Palette[0].Color, 0f); break;
-            case "map:add-wall": AddBrush(BrushTag.Wall, new Vector3(8, 4, 0.5f), Palette[1].Color, 2f); break;
-            case "map:add-platform": AddBrush(BrushTag.Platform, new Vector3(4, 0.3f, 2.2f), Palette[2].Color, 1.25f); break;
-            case "map:add-ramp": AddBrush(BrushTag.Ramp, new Vector3(4, 0.3f, 2.2f), Palette[2].Color, 0.6f, new Vector3(0, 0, 17)); break;
-            case "map:add-cover": AddBrush(BrushTag.Cover, new Vector3(1, 1, 1), Palette[3].Color, 0.5f); break;
-            case "map:add-lane":
-            {
-                var lane = AddEntity("MapLane", Snap(PlacementPoint() with { Y = 0 }), UniqueName("lane"));
-                Proto.Edit(lane, (ref LaneTrackComponent l) => l.HalfLength = 12f);
-                Added(lane);
+            case "map:add-prop": _target.Put("Light", new SpawnSpot(Snap(PlacementPoint() with { Y = 3 }).ToDouble(), Quaternion.Identity), out _); break;
+            case var add when add.StartsWith("map:add-", StringComparison.Ordinal):
+                if (Proto.EnumeratePrototypes<SpawnPartPrototype>().FirstOrDefault(p => p.ID.Equals(add["map:add-".Length..], StringComparison.OrdinalIgnoreCase)) is { } part)
+                    _target.Put(part, new SpawnSpot(Snap(PlacementPoint()).ToDouble(), Quaternion.Identity), out _);
                 break;
-            }
-            case "map:add-zone": Added(AddEntity("MapZone", Snap(PlacementPoint() with { Y = 2 }), UniqueName("zone"))); break;
-            case "map:add-player": Added(AddEntity("PlayerSpawn", Snap(PlacementPoint()), UniqueName("player"))); break;
-            case "map:add-enemy":
-            {
-                var spawn = AddEntity("EnemySpawn", Snap(PlacementPoint()), UniqueName("enemy"));
-                string foe = _characterProtos.FirstOrDefault(p => p == "ArmoredFoe") ?? _characterProtos.FirstOrDefault() ?? string.Empty;
-                Proto.Edit(spawn, (ref SpawnPointComponent s) => s.Prototype = foe);
-                Added(spawn);
-                break;
-            }
-            case "map:add-prop":
-                Added(AddEntity(_allProtos.Contains("Light") ? "Light" : _allProtos.FirstOrDefault() ?? string.Empty, Snap(PlacementPoint() with { Y = 3 }), UniqueName("prop")));
-                break;
+            case "map:spawn": _spawn.Toggle(); break;
 
             case "map:sel-prev":
             case "map:sel-next":
@@ -409,21 +424,49 @@ public sealed class MapEditorSystem : EntitySystem
                 if (_propIndex < _props.Count) { _props[_propIndex].Step(dir); Edited(); }
                 break;
             case "map:step": _coarse = !_coarse; break;
-            case "map:grid": _gridIndex = (_gridIndex + 1) % Grids.Length; break;
+            case "map:grid": _gridIndex = (_gridIndex + 1) % Rules.Grids.Length; break;
+            case "map:grid-back": _gridIndex = (_gridIndex + Rules.Grids.Length - 1) % Rules.Grids.Length; break;
+
+            case "map:hands":
+                _ghost.Grabbing = !_ghost.Grabbing;
+                if (_root.IsAlive()) _root.Get<UiScreenComponent>().Modal = !_ghost.Grabbing; // with hands the game's own keys work too
+                SetStatus(_ghost.Grabbing ? "The hands grab: click a loose thing to take it, click a place to put it down, B for the bag." : "The hands only show. A click selects.");
+                break;
+            case "map:fly": Free(!_looking); break;
+            case "map:ruler":
+                _ruler.Toggle();
+                SetStatus(_ruler.On ? "Ruler: click two places." : "Ruler put away.");
+                break;
+            case "map:time":
+                _timeIndex = (_timeIndex + 1) % Rules.TimeSpeeds.Length;
+                _sky.Speed(Rules.TimeSpeeds[_timeIndex]);
+                break;
+            case "map:view-system": Look(_sky.System(), "The solar system."); break;
+            case "map:view-planet": Look(_sky.Planet(), "The planet the map is on."); break;
+            case "map:view-level": Look((Vector3.Zero, 28f), "The map."); break;
+            case "map:into": Into(); break;
+            case "map:out": Out(); break;
+            case "map:close":
+                if (_ghost.Carried is > 0 and var carried && !_bagWarned)
+                {
+                    _bagWarned = true;
+                    SetStatus($"{carried} {(carried == 1 ? "thing is" : "things are")} in your hands or bag and will be gone. Put them down, or press again to leave.");
+                    break;
+                }
+                UiRequests.ShowScreen(Core.World, "EditorSelector");
+                break;
         }
     }
 
-    private static LaneEndMode NextEnd(LaneEndMode m, float step) => (LaneEndMode)(((int)m + (step >= 0 ? 1 : 2)) % 3);
-
     /// <summary>A lane end with Auto resolved against the document's zones (what the game will do there).</summary>
-    private LaneEndMode ResolvedEnd(MapEntity lane, int side)
+    internal LaneEndMode ResolvedEnd(MapEntity lane, int side)
     {
         var zones = Objects().Where(o => KindOf(o) == MapObjectKind.Zone)
             .Select(z => (PositionOf(z), MapMath.Euler(Proto.GetEuler(z)), Proto.Get<FreeRoamZoneComponent>(z).HalfExtents)).ToList();
         return LaneMath.ResolveEnd(Proto.Get<LaneTrackComponent>(lane), PositionOf(lane), MapMath.Euler(Proto.GetEuler(lane)), side, zones);
     }
 
-    private string EndLabel(MapEntity lane, int side)
+    internal string EndLabel(MapEntity lane, int side)
     {
         var m = Proto.Get<LaneTrackComponent>(lane).End(side);
         return m == LaneEndMode.Auto ? $"Auto ({ResolvedEnd(lane, side)})" : m.ToString();
@@ -435,16 +478,7 @@ public sealed class MapEditorSystem : EntitySystem
         for (int i = 1; ; i++) if (!set.Contains(prefix + i)) return prefix + i;
     }
 
-    private void AddBrush(BrushTag tag, Vector3 size, Vector4 color, float centerY, Vector3 rotation = default)
-    {
-        var p = Snap(PlacementPoint());
-        var e = AddEntity("MapBrush", new Vector3(p.X, p.Y + centerY, p.Z), UniqueName(tag.ToString().ToLowerInvariant()));
-        if (rotation != default) Proto.SetEuler(e, rotation);
-        Proto.Edit(e, (ref MapBrushComponent b) => { b.Tag = tag; b.Size = size; b.Color = color; });
-        Added(e);
-    }
-
-    private void Added(MapEntity e)
+    internal void Added(MapEntity e)
     {
         Select(e.Uid);
         Edited();
@@ -489,13 +523,14 @@ public sealed class MapEditorSystem : EntitySystem
         if (Proto.Has<LaneTrackComponent>(e)) return MapObjectKind.Lane;
         if (Proto.Has<FreeRoamZoneComponent>(e)) return MapObjectKind.Zone;
         if (Proto.Has<SpawnPointComponent>(e)) return MapObjectKind.Spawn;
+        if (Proto.Has<LevelStampComponent>(e)) return MapObjectKind.Stamp;
         return MapObjectKind.Prop;
     }
 
     /// <summary>The selectable entities, by kind then uid (the Tab order).</summary>
     private IEnumerable<MapEntity> Objects() => _doc.Entities.Where(e => KindOf(e) != null).OrderBy(e => KindOf(e)).ThenBy(e => e.Uid);
 
-    private MapEntity? Selected => _selUid == 0 ? null : _doc.Find(_selUid);
+    internal MapEntity? Selected => _selUid == 0 ? null : _doc.Find(_selUid);
 
     public void Select(int uid)
     {
@@ -541,11 +576,65 @@ public sealed class MapEditorSystem : EntitySystem
         SetStatus($"Deleted {what}.");
     }
 
-    private void FocusSelection() => _view.FocusOffset = Selected is { } e ? PositionOf(e) : Vector3.Zero;
+    private void FocusSelection()
+    {
+        _view.FocusOffset = Selected is { } e ? PositionOf(e) : Vector3.Zero;
+        // Far enough out to see all of a level.
+        if (Selected is { } stamp && _selKind == MapObjectKind.Stamp && _stamps.TryWhere(stamp, out _, out _, out var hull)) _view.Distance = MathF.Max(4f, hull.Half.Length() * 2.5f);
+    }
 
-    private Vector3 PositionOf(MapEntity e) => Proto.Get<TransformComponent>(e).Position.ToFloat();
+    /// <summary>Goes into the selected stamp: its level is edited, and every stamp of it changes.</summary>
+    private void Into()
+    {
+        if (Selected is not { } e || _selKind != MapObjectKind.Stamp) { SetStatus("Select a stamped level first."); return; }
+        string level = Proto.Get<LevelStampComponent>(e).Level;
+        int uses = _stamps.Uses(_doc, level);
+        var from = new MapEditorLevels.Place(_doc, _mapId, _unsaved, _selUid, _view.FocusOffset, _view.Distance);
+        if (_levels.Holds(level) || level.Equals(_mapId, StringComparison.OrdinalIgnoreCase)) { SetStatus("That level is open already."); return; }
+        if (!Read(level)) return;
+        _levels.Push(from);
+        (_view.FocusOffset, _view.Distance) = (Vector3.Zero, 28f);
+        SetStatus($"Editing {level} itself. It is stamped {uses} {(uses == 1 ? "time" : "times")} in {from.MapId}. Escape goes back.");
+    }
 
-    private void SetPosition(MapEntity e, Vector3 p) => Proto.Edit(e, (ref TransformComponent t) => t.Position = p.ToDouble());
+    /// <summary>Back to the map the level is stamped into. False when this is the outermost.</summary>
+    private bool Out()
+    {
+        if (!_levels.Any) return false;
+        if (_unsaved && !_levels.Warned)
+        {
+            _levels.Warned = true;
+            SetStatus($"{_mapId} has changes. Save it (Ctrl+S), or go back again to drop them.");
+            return true;
+        }
+        var to = _levels.Pop();
+        Open(to.Doc, to.MapId);
+        (_unsaved, _view.FocusOffset, _view.Distance) = (to.Unsaved, to.Focus, to.Distance);
+        Select(to.Selected);
+        _worldDirty = _uiDirty = true;
+        SetText(_idInput, _mapId);
+        SetText(_nameInput, _doc.Name);
+        SetStatus($"Back in {_mapId}.");
+        return true;
+    }
+
+    private void Look((Vector3 Focus, float Distance)? at, string said)
+    {
+        if (at is not { } view) { SetStatus("This map isn't on a planet of a solar system."); return; }
+        (_view.FocusOffset, _view.Distance) = (view.Focus, Math.Clamp(view.Distance, 0.3f, _view.MaxDistance));
+        SetStatus(said);
+    }
+
+    internal Vector3 PositionOf(MapEntity e) => Proto.Has<LevelStampComponent>(e) && _stamps.TryWhere(e, out var at, out _, out _)
+        ? at.ToFloat() : Proto.Get<TransformComponent>(e).Position.ToFloat();
+
+    internal void SetPosition(MapEntity e, Vector3 p)
+    {
+        if (Proto.Has<LevelStampComponent>(e)) _stamps.Move(e, p.ToDouble());
+        else PutAt(e, p);
+    }
+
+    private void PutAt(MapEntity e, Vector3 p) => Proto.Edit(e, (ref TransformComponent t) => t.Position = p.ToDouble());
 
     public Vector3 PositionOf(int uid) => _doc.Find(uid) is { } e ? PositionOf(e) : Vector3.Zero;
 
@@ -559,12 +648,13 @@ public sealed class MapEditorSystem : EntitySystem
     private void Rotate(float degrees)
     {
         if (Selected is not { } e) return;
+        if (_selKind == MapObjectKind.Stamp) { _stamps.Turn(e, degrees); Edited(); return; }
         var r = Proto.GetEuler(e);
         Proto.SetEuler(e, r with { Y = Wrap(r.Y + degrees) });
         Edited();
     }
 
-    private static float Wrap(float deg)
+    internal static float Wrap(float deg)
     {
         deg %= 360f;
         if (deg > 180f) deg -= 360f;
@@ -582,6 +672,7 @@ public sealed class MapEditorSystem : EntitySystem
             MapObjectKind.Lane => $"lane track {name}",
             MapObjectKind.Zone => $"free-roam zone {name}",
             MapObjectKind.Spawn => $"{Proto.Get<SpawnPointComponent>(e).Kind} spawn {name}",
+            MapObjectKind.Stamp => EditorStampSystem.Describe(Proto.Get<LevelStampComponent>(e)) + (_stamps.Refused(e) ? " (can't be placed)" : string.Empty),
             _ => $"prop {name} ({e.Proto})"
         };
     }
@@ -597,7 +688,7 @@ public sealed class MapEditorSystem : EntitySystem
         float bestPx = 16f;
         foreach (var e in Objects())
         {
-            if (KindOf(e) == MapObjectKind.Brush) continue;
+            if (KindOf(e) is MapObjectKind.Brush or MapObjectKind.Stamp) continue;
             if (!EditorViewport.TryProject(PositionOf(e).ToDouble(), out Vector2 screen)) continue;
             float px = Vector2.Distance(screen, mouse);
             if (px < bestPx) { bestPx = px; uid = e.Uid; }
@@ -614,6 +705,8 @@ public sealed class MapEditorSystem : EntitySystem
                 uid = e.Uid;
             }
         }
+        // A stamped level is one thing, whatever of it is clicked. A box of the map in front of it comes first.
+        if (_stamps.Pick(Objects().Where(e => KindOf(e) == MapObjectKind.Stamp), rayOrigin, rayDir, Rules.Reach, out float far) is { } stamp && far < best) uid = stamp.Uid;
         return uid != 0;
     }
 
@@ -621,8 +714,68 @@ public sealed class MapEditorSystem : EntitySystem
     // Viewport input
     // =====================================================================================================
 
+    /// <summary>The ghost flies with the movement keys, faster the further out the view is.</summary>
+    private void Fly(float deltaTime)
+    {
+        bool typing = Input.IsKeyboardCapturedByUi;
+        if (!typing && Input.IsKeyPressedRaw(Key.V)) Handle("map:fly");
+        // Alt lends the mouse back while it is held.
+        bool alt = Input.IsKeyDownRaw(Key.AltLeft) || Input.IsKeyDownRaw(Key.AltRight);
+        var mode = _looking && !alt && !_spawn.IsOpen ? EngineCursorMode.Raw : EngineCursorMode.Normal;
+        if (Input.CursorMode != mode) Input.SetCursorMode(mode);
+        else if (mode == EngineCursorMode.Raw) _view.Look(Input.MouseDelta);
+
+        _view.Upright = _surface.Upright(_view.Focus);
+        bool ctrl = Input.IsKeyDownRaw(Key.ControlLeft) || Input.IsKeyDownRaw(Key.ControlRight);
+        if (typing) return;
+        _view.Basis(out Vector3 forward, out Vector3 right, out _);
+        Vector3 up = Vector3.Transform(Vector3.UnitY, _view.Upright), way = Vector3.Zero;
+        bool letters = false;
+        void Key_(Key key, Vector3 to) { if (!Input.IsKeyDownRaw(key)) return; letters = true; if (!ctrl) way += to; }
+        Key_(Key.W, forward); Key_(Key.S, -forward); Key_(Key.D, right); Key_(Key.A, -right);
+        if (Input.IsKeyDownRaw(Key.Space)) way += up;
+        if (ctrl && !letters) way -= up; // Ctrl with a letter is a shortcut
+        if (way.LengthSquared() < 1e-6f) return;
+        bool fast = Input.IsKeyDownRaw(Key.ShiftLeft) || Input.IsKeyDownRaw(Key.ShiftRight);
+        _view.Fly(Vector3.Normalize(way) * MathF.Max(Rules.SlowestFlight, _view.Distance * Rules.FlySpeed) * (fast ? Rules.FastFlight : 1f) * deltaTime);
+    }
+
+    /// <summary>Looks around with the mouse, or gives it back.</summary>
+    private void Free(bool looking)
+    {
+        _looking = looking;
+        if (!looking && Input.CursorMode == EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Normal);
+    }
+
+    private void FollowGhost()
+    {
+        if (!SkeletonHierarchy.IsAlive(_view.Camera)) return;
+        var view = _view.Camera.Get<TransformComponent>();
+        (Vector3D<double>, Quaternion)? tool = null;
+        if (_spawn.Placing && _spawn.Spot is { } spot) tool = (spot.At, spot.Turn);
+        else if (Gizmo.Dragging && TryGizmoTarget(out var at, out var turn, out _)) tool = (at.ToDouble(), turn);
+        else if (_dragging) tool = (PositionOf(_selUid).ToDouble(), view.Rotation);
+        _ghost.Follow(view, tool);
+    }
+
+    /// <summary>The hands took something out of the map, or put something into it.</summary>
+    private void TakenOrPut()
+    {
+        if (_doc.Find(_selUid) == null) Select(0);
+        (_unsaved, _uiDirty, _bagWarned) = (true, true, false);
+    }
+
     private void HandleViewportInput()
     {
+        // The spawn menu has the mouse while it is open or something is being put down.
+        if (_spawn.IsOpen || _spawn.Placing || _spawn.Took) return;
+        if (!Input.IsKeyboardCapturedByUi && Input.IsKeyPressedRaw(Key.Escape))
+        {
+            if (_ruler.On) Handle("map:ruler");
+            else if (_looking) Free(false);
+            else if (!Out()) Handle("map:close");
+            return;
+        }
         bool keys = !Input.IsKeyboardCapturedByUi;
         bool ctrl = Input.IsKeyDownRaw(Key.ControlLeft) || Input.IsKeyDownRaw(Key.ControlRight);
         bool shift = Input.IsKeyDownRaw(Key.ShiftLeft) || Input.IsKeyDownRaw(Key.ShiftRight);
@@ -633,7 +786,7 @@ public sealed class MapEditorSystem : EntitySystem
             else if (ctrl && Input.IsKeyPressedRaw(Key.D)) Handle("map:duplicate");
             else if (Input.IsKeyPressedRaw(Key.Delete)) Handle("map:delete");
             else if (Input.IsKeyPressedRaw(Key.F)) Handle("map:focus");
-            else if (Input.IsKeyPressedRaw(Key.G)) Handle("map:grid");
+            else if (Input.IsKeyPressedRaw(Key.G)) Handle(shift ? "map:grid-back" : "map:grid");
             else if (Input.IsKeyPressedRaw(Key.Tab)) Handle(shift ? "map:sel-prev" : "map:sel-next");
             else if (Input.IsKeyPressedRaw(Key.LeftBracket)) Rotate(shift ? -90f : -15f);
             else if (Input.IsKeyPressedRaw(Key.RightBracket)) Rotate(shift ? 90f : 15f);
@@ -655,15 +808,28 @@ public sealed class MapEditorSystem : EntitySystem
             }
         }
 
-        if (Input.IsMouseCapturedByUi && !_dragging && !Gizmo.Dragging) return;
+        if (Input.IsMouseCapturedByUi && !_dragging && !Gizmo.Dragging || Input.CursorMode == EngineCursorMode.Raw) return;
+
+        if (_ruler.On)
+        {
+            if (!Input.IsMouseButtonPressed(MouseButton.Left) || !_surface.TryMouse(0.0, out var spot)) return;
+            _ruler.Click(spot.At);
+            if (_ruler.Length is { } length) SetStatus($"{StampForm.Metres(length)} ({length.ToString("0.###", CultureInfo.InvariantCulture)} m)");
+            return;
+        }
 
         // The selected brush or prop gets a move / rotate / scale gizmo; its handles win over picking and plane drags.
         if (!_dragging && UpdateGizmo()) return;
 
         if (Input.IsMouseButtonPressed(MouseButton.Left) && EditorViewport.TryMouseRay(out var origin, out var dir))
         {
+            bool alt = Input.IsKeyDownRaw(Key.AltLeft) || Input.IsKeyDownRaw(Key.AltRight); // then the game itself lets the hands click
+            if (!alt && _ghost.Click(origin, dir) || alt && _ghost.Grabbing) return;
+            bool twice = _sinceClick.Elapsed.TotalSeconds < Rules.DoubleClick;
+            _sinceClick.Restart();
             if (Pick(origin, dir, Input.MousePosition, out int uid))
             {
+                if (twice && uid == _selUid && _selKind == MapObjectKind.Stamp) { Into(); return; }
                 Select(uid);
                 // Drag on the object's own height plane.
                 _dragPlane = PositionOf(uid).Y;
@@ -697,13 +863,19 @@ public sealed class MapEditorSystem : EntitySystem
     /// <summary>Move (grid snapped), rotate (15 deg snaps) and scale for the selected brush (its size in metres) or prop (its scale).</summary>
     public TransformGizmo Gizmo { get; } = new() { ShowScale = true, Local = true, RotateSnapDegrees = 15f };
 
-    private Vector3D<double> EyePosition => SkeletonHierarchy.IsAlive(_view.Camera)
+    internal Vector3D<double> EyePosition => SkeletonHierarchy.IsAlive(_view.Camera)
         ? _view.Camera.Get<TransformComponent>().Position : _view.Focus;
 
-    /// <summary>The selected object's transform for the gizmo (brushes and props only).</summary>
+    /// <summary>The selected object's transform for the gizmo (brushes, props and stamped levels).</summary>
     public bool TryGizmoTarget(out Vector3 position, out Quaternion rotation, out Vector3 scale)
     {
         position = default; rotation = Quaternion.Identity; scale = Vector3.One;
+        if (Selected is { } stamp && _selKind == MapObjectKind.Stamp)
+        {
+            if (!_stamps.TryWhere(stamp, out var at, out rotation, out _)) return false;
+            position = at.ToFloat();
+            return true;
+        }
         if (Selected is not { } e || _selKind is not (MapObjectKind.Brush or MapObjectKind.Prop)) return false;
         Vector3 euler = Proto.GetEuler(e);
         position = PositionOf(e);
@@ -723,6 +895,19 @@ public sealed class MapEditorSystem : EntitySystem
     /// <summary>Writes a gizmo result back into the selected brush or prop.</summary>
     public void ApplyGizmo(Vector3 position, Quaternion rotation, Vector3 scale)
     {
+        if (Selected is { } stamp && _selKind == MapObjectKind.Stamp)
+        {
+            _stamps.Move(stamp, position.ToDouble());
+            if (_stamps.TryWhere(stamp, out _, out var was, out _))
+            {
+                // Only what it turned round its own up: how it leans is typed.
+                var turned = Quaternion.Normalize(Quaternion.Conjugate(was) * rotation);
+                float yaw = 2f * MathF.Atan2(turned.Y, turned.W) * 180f / MathF.PI;
+                if (MathF.Abs(yaw) > 0.01f) _stamps.Turn(stamp, yaw);
+            }
+            Edited();
+            return;
+        }
         Vector3 euler = QuaternionExtensions.ToEulerZYX(rotation) * (180f / MathF.PI);
         euler = new Vector3(MathF.Round(euler.X, 3), MathF.Round(euler.Y, 3), MathF.Round(euler.Z, 3));
         _keptRotation = Quaternion.Normalize(rotation); _keptEuler = euler; _hasKept = true;
@@ -739,6 +924,7 @@ public sealed class MapEditorSystem : EntitySystem
     {
         if (!TryGizmoTarget(out var position, out var rotation, out var scale)) return false;
         Gizmo.MoveSnap = Grid;
+        Gizmo.ShowScale = _selKind != MapObjectKind.Stamp;
         // Brush sizes are metres (snap to half the grid); prop scales are multipliers.
         bool brush = _selKind == MapObjectKind.Brush;
         Gizmo.ScaleSnap = brush ? Grid * 0.5f : 0.05f;
@@ -771,99 +957,11 @@ public sealed class MapEditorSystem : EntitySystem
     private void Rebuild()
     {
         _worldDirty = false;
-        _maps.Load(_doc, _mapId, mapInit: false);
-    }
-
-    private void DrawOverlay()
-    {
-        if (!_overlay.IsAlive()) return;
-        _view.BeginDots(_overlay);
-
-        // Ground grid around the focus (a line every 4 grid steps; dotted where geometry stands on it).
-        var focus = _view.Focus.ToFloat();
-        float step = MathF.Max(1f, Grid * 4f);
-        float cx = MathF.Round(focus.X / step) * step, cz = MathF.Round(focus.Z / step) * step;
-        for (int k = -6; k <= 6; k++)
-        {
-            _view.Line(_overlay, new Vector3D<double>(cx + k * step, 0.02, cz - 6 * step), new Vector3D<double>(cx + k * step, 0.02, cz + 6 * step), GridColor, 1, 2f);
-            _view.Line(_overlay, new Vector3D<double>(cx - 6 * step, 0.02, cz + k * step), new Vector3D<double>(cx + 6 * step, 0.02, cz + k * step), GridColor, 1, 2f);
-        }
-
-        foreach (var e in Objects())
-        {
-            bool sel = e.Uid == _selUid;
-            var kind = KindOf(e);
-            Vector3 position = PositionOf(e);
-            var rot = MapMath.Euler(Proto.GetEuler(e));
-            switch (kind)
-            {
-                case MapObjectKind.Lane:
-                {
-                    var l = Proto.Get<LaneTrackComponent>(e);
-                    Vector3 along = Vector3.Transform(Vector3.UnitX, rot), across = Vector3.Transform(Vector3.UnitZ, rot);
-                    float half = l.HalfLength > 0 ? l.HalfLength : 20f;
-                    for (int lane = 0; lane < l.LaneCount; lane++)
-                    {
-                        float off = (lane - (l.LaneCount - 1) * 0.5f) * l.LaneWidth;
-                        Vector3 c = position + across * off + Vector3.UnitY * 0.05f;
-                        _view.Line(_overlay, (c - along * half).ToDouble(), (c + along * half).ToDouble(), sel ? SelectColor : LaneColor, (int)Math.Clamp(half * 2, 8, 60), sel ? 3f : 2f);
-                    }
-                    _view.Dot(_overlay, position.ToDouble(), sel ? SelectColor : LaneColor, 9f);
-                    if (l.HalfLength <= 0) break;
-                    float width = l.LaneCount * l.LaneWidth * 0.5f;
-                    foreach (int side in new[] { -1, 1 })
-                    {
-                        Vector3 c = position + along * (half * side) + Vector3.UnitY * 0.05f;
-                        bool arena = ResolvedEnd(e, side) == LaneEndMode.Arena;
-                        var end = arena ? ArenaEndColor : BlockEndColor;
-                        _view.Line(_overlay, (c - across * width).ToDouble(), (c + across * width).ToDouble(), end, 12, 3f);
-                        if (arena) _view.Line(_overlay, c.ToDouble(), (c + along * (side * 1.5f)).ToDouble(), end, 6, 2f);
-                    }
-                    break;
-                }
-                case MapObjectKind.Zone:
-                    Box(position, rot, Proto.Get<FreeRoamZoneComponent>(e).HalfExtents, sel ? SelectColor : ZoneColor, sel ? 3f : 2f);
-                    _view.Dot(_overlay, position.ToDouble(), sel ? SelectColor : ZoneColor, 9f);
-                    break;
-                case MapObjectKind.Spawn:
-                {
-                    var color = sel ? SelectColor : Proto.Get<SpawnPointComponent>(e).Kind switch { SpawnKind.Enemy => EnemySpawnColor, SpawnKind.Item => ItemSpawnColor, _ => PlayerSpawnColor };
-                    Vector3 f = Vector3.Transform(Vector3.UnitZ, rot);
-                    _view.Line(_overlay, position.ToDouble(), (position + Vector3.UnitY * 1.8f).ToDouble(), color, 8, 4f);
-                    _view.Line(_overlay, (position + Vector3.UnitY * 0.1f).ToDouble(), (position + Vector3.UnitY * 0.1f + f * 1.2f).ToDouble(), color, 6, 3f);
-                    _view.Dot(_overlay, position.ToDouble(), color, 10f);
-                    break;
-                }
-                case MapObjectKind.Prop:
-                {
-                    var color = sel ? SelectColor : PropColor;
-                    _view.Line(_overlay, (position - Vector3.UnitX * 0.5f).ToDouble(), (position + Vector3.UnitX * 0.5f).ToDouble(), color, 4, 3f);
-                    _view.Line(_overlay, (position - Vector3.UnitZ * 0.5f).ToDouble(), (position + Vector3.UnitZ * 0.5f).ToDouble(), color, 4, 3f);
-                    _view.Dot(_overlay, position.ToDouble(), color, 8f);
-                    break;
-                }
-                case MapObjectKind.Brush when sel:
-                    Box(position, rot, Proto.Get<MapBrushComponent>(e).Size * 0.5f + new Vector3(0.02f), SelectColor, 3f);
-                    break;
-            }
-        }
-
-        if (TryGizmoTarget(out var gp, out var gr, out _)) Gizmo.Draw(_view.Pen, gp.ToDouble(), gr, EyePosition);
-
-        _view.EndDots();
-    }
-
-    private void Box(Vector3 center, Quaternion rotation, Vector3 half, Vector4 color, float size)
-    {
-        Vector3 Corner(int i) => center + Vector3.Transform(new Vector3((i & 1) != 0 ? half.X : -half.X, (i & 2) != 0 ? half.Y : -half.Y, (i & 4) != 0 ? half.Z : -half.Z), rotation);
-        for (int i = 0; i < 8; i++)
-            for (int bit = 1; bit <= 4; bit <<= 1)
-            {
-                int j = i | bit;
-                if (j == i) continue;
-                float len = Vector3.Distance(Corner(i), Corner(j));
-                _view.Line(_overlay, Corner(i).ToDouble(), Corner(j).ToDouble(), color, (int)Math.Clamp(len * 2f, 2, 40), size);
-            }
+        // A level that is being dragged is put down once: until then its outline goes along.
+        bool drags = _dragging || Gizmo.Dragging;
+        bool Waits(MapEntity e) => drags && e.Uid == _selUid && Proto.Has<LevelStampComponent>(e);
+        _worldDirty = Selected is { } held && Waits(held);
+        if (_patch.Show(_doc, _mapId, Waits)) _sky.Speed(Rules.TimeSpeeds[_timeIndex]);
     }
 
     // =====================================================================================================
@@ -872,122 +970,14 @@ public sealed class MapEditorSystem : EntitySystem
 
     private void BuildProps()
     {
-        _props.Clear();
-        if (Selected is not { } e) return;
-        float g() => Grid;
-        string F(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);
-
-        void Vec(string name, Func<Vector3> get, Action<Vector3> set, Func<float> unit, float min = float.MinValue)
-        {
-            _props.Add(Prop(name + " X", () => F(get().X), s => set(get() with { X = MathF.Max(min, get().X + s * unit()) }), v => set(get() with { X = MathF.Max(min, v) })));
-            _props.Add(Prop(name + " Y", () => F(get().Y), s => set(get() with { Y = MathF.Max(min, get().Y + s * unit()) }), v => set(get() with { Y = MathF.Max(min, v) })));
-            _props.Add(Prop(name + " Z", () => F(get().Z), s => set(get() with { Z = MathF.Max(min, get().Z + s * unit()) }), v => set(get() with { Z = MathF.Max(min, v) })));
-        }
-        float Num(float v, float lo, float hi) => Math.Clamp(v, lo, hi);
-        Vector3 Euler() => Proto.GetEuler(e);
-        void SetEuler(Vector3 v) => Proto.SetEuler(e, new Vector3(Wrap(v.X), Wrap(v.Y), Wrap(v.Z)));
-        void Yaw(float unit) => _props.Add(Prop("Yaw", () => F(Euler().Y), s => SetEuler(Euler() with { Y = Euler().Y + s * unit }), v => SetEuler(Euler() with { Y = v })));
-        bool Known(string typed, Action<string> set)
-        {
-            var hit = _allProtos.FirstOrDefault(x => string.Equals(x, typed, StringComparison.OrdinalIgnoreCase));
-            if (hit == null) return false;
-            set(hit);
-            return true;
-        }
-
-        // An optional readable name; the uid is what identifies the entity.
-        _props.Add(Prop("Name", () => NameOf(e).Length == 0 ? "(none)" : NameOf(e), _ => { }, null, t => { SetName(e, t.Trim()); return true; }));
-        Vec("Position", () => PositionOf(e), v => SetPosition(e, v), g);
-
-        switch (_selKind)
-        {
-            case MapObjectKind.Brush:
-            {
-                MapBrushComponent B() => Proto.Get<MapBrushComponent>(e);
-                void Set(ComponentEdit<MapBrushComponent> edit) => Proto.Edit(e, edit);
-                Vec("Size", () => B().Size, v => Set((ref MapBrushComponent b) => b.Size = v), g, 0.05f);
-                Vec("Rotation", Euler, SetEuler, () => 5f);
-                _props.Add(Prop("Colour", () => Palette.FirstOrDefault(p => p.Color == B().Color).Name ?? "custom", s =>
-                {
-                    int at = Array.FindIndex(Palette, p => p.Color == B().Color);
-                    var next = Palette[((at < 0 ? 0 : at) + Math.Sign(s) + Palette.Length) % Palette.Length].Color;
-                    Set((ref MapBrushComponent b) => b.Color = next);
-                }));
-                void Channel(string name, Func<Vector4, float> get, Func<Vector4, float, Vector4> with)
-                {
-                    void Put(float v) { var color = with(B().Color, Num(v, 0f, 1f)); Set((ref MapBrushComponent b) => b.Color = color); }
-                    _props.Add(Prop(name, () => F(get(B().Color)), s => Put(get(B().Color) + s * 0.05f), Put));
-                }
-                Channel("Colour R", c => c.X, (c, v) => c with { X = v });
-                Channel("Colour G", c => c.Y, (c, v) => c with { Y = v });
-                Channel("Colour B", c => c.Z, (c, v) => c with { Z = v });
-                Channel("Opacity", c => c.W, (c, v) => c with { W = v });
-                _props.Add(Prop("Tag", () => B().Tag.ToString(), s => Set((ref MapBrushComponent b) => b.Tag = (BrushTag)(((int)b.Tag + Math.Sign(s) + 6) % 6))));
-                _props.Add(Prop("Collide", () => B().Collide ? "yes" : "no", _ => Set((ref MapBrushComponent b) => b.Collide = !b.Collide)));
-                _props.Add(Prop("Visible", () => B().Visible ? "yes" : "no", _ => Set((ref MapBrushComponent b) => b.Visible = !b.Visible)));
-                break;
-            }
-            case MapObjectKind.Lane:
-            {
-                LaneTrackComponent L() => Proto.Get<LaneTrackComponent>(e);
-                void Set(ComponentEdit<LaneTrackComponent> edit) => Proto.Edit(e, edit);
-                void Count(int v) => Set((ref LaneTrackComponent l) => l.LaneCount = Math.Clamp(v, 1, 9));
-                void Width(float v) => Set((ref LaneTrackComponent l) => l.LaneWidth = MathF.Max(0.4f, v));
-                void Half(float v) => Set((ref LaneTrackComponent l) => l.HalfLength = MathF.Max(0f, v));
-                Yaw(5f);
-                _props.Add(Prop("Lanes", () => L().LaneCount.ToString(), s => Count(L().LaneCount + Math.Sign(s)), v => Count((int)MathF.Round(v))));
-                _props.Add(Prop("Lane width", () => F(L().LaneWidth), s => Width(L().LaneWidth + s * 0.1f), Width));
-                _props.Add(Prop("Half length", () => L().HalfLength <= 0 ? "endless" : F(L().HalfLength), s => Half(L().HalfLength + s * g()), Half));
-                _props.Add(Prop("-X end", () => EndLabel(e, -1), s => Set((ref LaneTrackComponent l) => l.EndMin = NextEnd(l.EndMin, s))));
-                _props.Add(Prop("+X end", () => EndLabel(e, +1), s => Set((ref LaneTrackComponent l) => l.EndMax = NextEnd(l.EndMax, s))));
-                break;
-            }
-            case MapObjectKind.Zone:
-                Vec("Half extents", () => Proto.Get<FreeRoamZoneComponent>(e).HalfExtents, v => Proto.Edit(e, (ref FreeRoamZoneComponent z) => z.HalfExtents = v), g, 0.5f);
-                Yaw(5f);
-                break;
-            case MapObjectKind.Spawn:
-            {
-                SpawnPointComponent S() => Proto.Get<SpawnPointComponent>(e);
-                void Set(ComponentEdit<SpawnPointComponent> edit) => Proto.Edit(e, edit);
-                void Team(int v) => Set((ref SpawnPointComponent s) => s.Team = Math.Clamp(v, 0, 8));
-                Yaw(15f);
-                _props.Add(Prop("Kind", () => S().Kind.ToString(), d => Set((ref SpawnPointComponent s) => s.Kind = (SpawnKind)(((int)s.Kind + Math.Sign(d) + 3) % 3))));
-                _props.Add(Prop("Team", () => S().Team.ToString(), d => Team(S().Team + Math.Sign(d)), v => Team((int)MathF.Round(v))));
-                _props.Add(Prop("Prototype", () => S().Prototype.Length == 0 ? "(default)" : S().Prototype, d =>
-                {
-                    var next = Cycle(S().Kind == SpawnKind.Item ? _allProtos : _characterProtos, S().Prototype, Math.Sign(d), allowEmpty: true);
-                    Set((ref SpawnPointComponent s) => s.Prototype = next);
-                }, null, t => Known(t, hit => Set((ref SpawnPointComponent s) => s.Prototype = hit))));
-                break;
-            }
-            case MapObjectKind.Prop:
-            {
-                Vector3 Scale() => Proto.Get<TransformComponent>(e).Scale;
-                void SetScale(Vector3 v) => Proto.Edit(e, (ref TransformComponent t) => t.Scale = v);
-                Vec("Rotation", Euler, SetEuler, () => 5f);
-                _props.Add(Prop("Scale", () => F(Scale().X), s => SetScale(new Vector3(MathF.Max(0.05f, Scale().X + s * 0.1f))), v => SetScale(new Vector3(MathF.Max(0.05f, v)))));
-                Vec("Scale", Scale, SetScale, () => 0.1f, 0.05f);
-                _props.Add(Prop("Prototype", () => e.Proto, d => e.Proto = Cycle(_allProtos, e.Proto, Math.Sign(d), allowEmpty: false),
-                    null, t => Known(t, hit => e.Proto = hit)));
-                break;
-            }
-        }
+        _rows.Build(Selected, _selKind);
         _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
-    }
-
-    private static string Cycle(List<string> list, string current, int dir, bool allowEmpty)
-    {
-        var options = allowEmpty ? new List<string> { string.Empty }.Concat(list).ToList() : list;
-        if (options.Count == 0) return current;
-        int at = options.FindIndex(o => string.Equals(o, current, StringComparison.OrdinalIgnoreCase));
-        return options[((at < 0 ? 0 : at) + dir + options.Count) % options.Count];
     }
 
     /// <summary>Steps a property of the selection by name (tests, console).</summary>
     public bool StepProperty(string name, int steps)
     {
-        int at = _props.FindIndex(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        int at = _props.ToList().FindIndex(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         if (at < 0) return false;
         _props[at].Step(steps);
         Edited();
@@ -1021,11 +1011,15 @@ public sealed class MapEditorSystem : EntitySystem
             SetText(_propLabel, "-");
             SetText(_valueLabel, string.Empty);
         }
-        SetText(_gridLabel, $"Grid {Grid:0.##} m (G)");
+        SetText(_gridLabel, Grid >= 1000f ? $"Grid {Grid / 1000f:0} km (G)" : $"Grid {Grid:0.##} m (G)");
         SetText(_stepButton, _coarse ? "Step x10" : "Step x1");
+        SetText(_timeButton, Rules.TimeSpeeds[_timeIndex] switch { 0 => "Time stands", 1 => "Time x1", var fast => $"Time x{fast:0}" });
+        SetText(_handsButton, _ghost.Grabbing ? "Hands grab: on" : "Hands grab: off");
+        SetText(_flyButton, _looking ? "Look: Alt for mouse" : "Look around (V)");
+        SetText(_whereLabel, string.Join(" > ", _sky.Names().Concat(_levels.Names).Append(_mapId)));
         var counts = Objects().GroupBy(e => KindOf(e)!.Value).ToDictionary(k => k.Key, k => k.Count());
         int Count(MapObjectKind kind) => counts.GetValueOrDefault(kind);
-        SetText(_countLabel, $"{_mapId}{(_unsaved ? " *" : string.Empty)}: {Count(MapObjectKind.Brush)} boxes, {Count(MapObjectKind.Lane)} lanes, {Count(MapObjectKind.Zone)} zones, {Count(MapObjectKind.Spawn)} spawns, {Count(MapObjectKind.Prop)} props");
+        SetText(_countLabel, $"{_mapId}{(_unsaved ? " *" : string.Empty)}: {Count(MapObjectKind.Brush)} boxes, {Count(MapObjectKind.Lane)} lanes, {Count(MapObjectKind.Zone)} zones, {Count(MapObjectKind.Spawn)} spawns, {Count(MapObjectKind.Prop)} props, {Count(MapObjectKind.Stamp)} levels");
     }
 
     private void SetStatus(string text)

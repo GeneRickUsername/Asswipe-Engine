@@ -9,6 +9,7 @@ using Asswipe.Shared.Data.Atmosphere;
 using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Space;
@@ -156,11 +157,33 @@ public sealed partial class SkySystem : EntitySystem
         _atmosphere.Space = new SpaceView(turn.IsIdentity ? Seen : Seen.Select(s => s with { Direction = Vector3.Transform(s.Direction, turn), Turned = Quaternion.Normalize(turn * s.Turned) }).ToList(),
             Quaternion.Normalize(_solar.Stars(at, time) * Quaternion.Conjugate(turn)), sunLight, at.Stars, at.Glint);
         if (light == Entity.Null || star < 0) return;
-        ref var t = ref light.Get<TransformComponent>();
-        t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, own ? -Vector3.Transform(Seen[star].Direction, turn) : -Vector3.Transform(Seen[star].Direction, spun));
-        t.WorldMatrix = t.LocalMatrix;
-        if (!light.Has<TransformDirtyComponent>()) AddComponent(light, new TransformDirtyComponent());
+        // The first light is the first star's, the second the second's, and so on.
+        var burning = Seen.Where(s => s.Body.Star).ToList();
+        var lights = SunsBeside(light);
+        for (int i = 0; i < Math.Min(burning.Count, lights.Count); i++)
+        {
+            ref var t = ref lights[i].Get<TransformComponent>();
+            t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, -Vector3.Transform(burning[i].Direction, own ? turn : spun));
+            t.WorldMatrix = t.LocalMatrix;
+            if (!lights[i].Has<TransformDirtyComponent>()) AddComponent(lights[i], new TransformDirtyComponent());
+        }
     }
+
+    /// <summary>All suns of the space a sun is in, that one first and the others as the map lists them.</summary>
+    private List<Entity> SunsBeside(Entity first)
+    {
+        int slot = _spaces.SlotOf(first);
+        var suns = new List<Entity>();
+        Core.World.Query(in Lights, (Entity e, ref LightComponent light, ref TransformComponent _) =>
+        {
+            if (e != first && light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot) suns.Add(e);
+        });
+        suns.Sort((a, b) => ListedAt(a).CompareTo(ListedAt(b)));
+        suns.Insert(0, first);
+        return suns;
+    }
+
+    private static int ListedAt(Entity e) => e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Uid : int.MaxValue;
 
     private static Silk.NET.Maths.Vector3D<double> Camera => RenderFrameContext.CameraPosition.ToDouble();
 
@@ -171,7 +194,7 @@ public sealed partial class SkySystem : EntitySystem
         for (int slot = _spaces.SlotAt(Camera); sun == Entity.Null && slot >= 0; slot = _ships.Around(slot))
             Core.World.Query(in Lights, (Entity e, ref LightComponent light, ref TransformComponent _) =>
             {
-                if (sun == Entity.Null && light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot) sun = e;
+                if (light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot && (sun == Entity.Null || ListedAt(e) < ListedAt(sun))) sun = e;
             });
         return sun;
     }

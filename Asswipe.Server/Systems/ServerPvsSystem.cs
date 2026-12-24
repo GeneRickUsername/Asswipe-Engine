@@ -206,7 +206,7 @@ public sealed class ServerPvsSystem : EntitySystem
             var holder = e;
             for (int i = 0; i < MostHolders && holder.Has<ItemPlacementComponent>() && holder.Get<ItemPlacementComponent>() is { Kind: not PlacementKind.Floor } place
                             && place.Holder != Entity.Null && place.Holder.IsAlive() && place.Holder.Has<TransformComponent>(); i++) holder = place.Holder;
-            var level = holder.Has<PlanetComponent>() || holder.Has<SpaceComponent>() ? SightLevel.Everywhere : holder.Has<ItemComponent>() ? SightLevel.Small : SightLevel.Large;
+            var level = holder.Has<PlanetComponent>() || holder.Has<SpaceComponent>() || holder.Has<LevelStampComponent>() || holder.Has<SolarBodyComponent>() ? SightLevel.Everywhere : holder.Has<ItemComponent>() ? SightLevel.Small : SightLevel.Large;
             _grid.Add(level, holder == e ? transform.Position : holder.Get<TransformComponent>().Position, (e, netId.NetId.Id));
         });
     }
