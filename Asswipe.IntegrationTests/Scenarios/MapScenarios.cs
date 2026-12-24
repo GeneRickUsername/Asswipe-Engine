@@ -4,6 +4,8 @@ using Asswipe.Engine;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Editor;
+using Asswipe.Client.Systems.UI;
+using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
@@ -13,6 +15,7 @@ using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.YAML;
+using Silk.NET.Maths;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -65,15 +68,37 @@ public static class MapScenarios
         int characters = MapEntities().Count(m => m.Uid == 0);
         Report.Check("init.foes", characters == foes + 1, $"{characters} characters for {foes} enemy spawns and the player");
         // Playing it again starts over: what was dropped there is gone, and there is as much as the first time.
-        var dropped = ScenarioApp.C.PrototypeManager.SpawnFromPrototype("Battery");
         int mapped = MapEntities().Count;
+        // The spawn menu and the console, with things that have parts of their own.
+        List<Entity> Placed()
+        {
+            var all = new List<Entity>();
+            ScenarioApp.C.World.Query(new QueryDescription().WithAll<TransformComponent>(), (Entity e) => all.Add(e));
+            return all;
+        }
+        void Put()
+        {
+            foreach (var id in (string[])["Light", "GravityConsole", "Battery"]) Sys<SpawnMenuSystem>().Put(id, new Vector3D<double>(5, 1, 0));
+            Sys<DevConsoleSystem>().Execute("spawn Light 0 3 0");
+        }
+        var known = Placed();
+        Put();
+        ScenarioApp.C.PrototypeManager.SpawnFromPrototype("Battery");
+        for (int i = 0; i < 5; i++) yield return null;
+        var dropped = Placed().Except(known).ToList();
         sp.Play("Arena");
         for (int i = 0; i < 30; i++) yield return null;
-        Report.Check("reload", !dropped.IsAlive() && MapEntities().Count == mapped && StarSkies().Count == 1, $"{MapEntities().Count} things, {mapped} before; the dropped one is {(dropped.IsAlive() ? "still there" : "gone")}");
+        Report.Check("reload", dropped.Count >= 5 && dropped.All(e => !e.IsAlive()) && MapEntities().Count == mapped && StarSkies().Count == 1, $"{MapEntities().Count} things, {mapped} before; {dropped.Count(e => e.IsAlive())} of {dropped.Count} things put there are left");
+        known = Placed();
+        Put();
+        for (int i = 0; i < 5; i++) yield return null;
+        dropped = Placed().Except(known).ToList();
         var old = StarSkies();
         sp.Leave();
         var after = StarSkies();
         for (int i = 0; i < 3; i++) yield return null;
+        // Parts go a frame after what they belong to.
+        Report.Check("leave", dropped.Count >= 4 && dropped.All(e => !e.IsAlive()), $"{dropped.Count(e => e.IsAlive())} of {dropped.Count} things put there are left");
         Report.Check("stars", menu && during && MapEntities().Count == 0 && after.Count == 1 && !old.Contains(after[0]) && space.Space is { OnlyStars: true },
             $"at the menu {menu}, on the map {during}, {after.Count} after it with {MapEntities().Count} things of the map left");
 

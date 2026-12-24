@@ -14,7 +14,7 @@ public sealed class MapTests : IClassFixture<MapRun>
 
     [Fact] public void AMapHasNoGravityOfItsOwn() => _run.Assert("gravity.none");
 
-    [Fact] public void ReloadingStartsOver() => _run.Assert("reload");
+    [Fact] public void ReloadingStartsOver() { _run.Assert("reload"); _run.Assert("leave"); }
 
     [Fact] public void MapInitFillsTheSpawnPoints() { _run.Assert("init.foes"); _run.Assert("init.editor-none"); }
 
