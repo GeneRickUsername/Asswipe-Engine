@@ -11,6 +11,8 @@ using Asswipe.Client.Systems.Planet;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
@@ -59,16 +61,25 @@ public static class SkyScenarios
         return at.W > 0f ? new Vector2(at.X, at.Y) / at.W : null;
     }
 
+    /// <summary>Turns the player round from the wormhole, to the side the sun and the moon pass on, and looks up at them.</summary>
+    internal static IEnumerable LookSouth(Entity player)
+    {
+        player.Get<CombatMovementComponent>().Yaw = player.Get<AimComponent>().Yaw += MathF.PI;
+        player.Get<AimComponent>().Pitch = 0.7f;
+        for (int i = 0; i < 20; i++) yield return null;
+    }
+
     public static IEnumerator Run()
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
         bool playing = sp.Play("Sky");
         for (int i = 0; i < 20; i++) yield return null;
+        foreach (var _ in LookSouth(sp.PlayerEntity)) yield return null;
         var solar = Sys<SolarSystemSystem>();
         var sky = Sys<SkySystem>();
         var place = solar.Place(default);
-        Report.Check("load", playing && place != Entity.Null && sky.Seen.Count == 10, $"{sp.LastError} {sky.Seen.Count} bodies");
+        Report.Check("load", playing && place != Entity.Null && sky.Seen.Count == 3, $"{sp.LastError} {sky.Seen.Count} bodies");
         if (place == Entity.Null) yield break;
 
         // Look through a year for a time when the moon is in view, by night or by day.
@@ -97,7 +108,7 @@ public static class SkyScenarios
 
             var moon = sky.Seen.First(s => s.Body.Id == "Moon");
             Entity light = Entity.Null;
-            ScenarioApp.C.World.Query(new QueryDescription().WithAll<Asswipe.Shared.Components.Graphics.LightComponent, TransformComponent>(), (Entity e) => light = e);
+            ScenarioApp.C.World.Query(new QueryDescription().WithAll<Asswipe.Shared.Components.Graphics.LightComponent, TransformComponent>(), (Entity e, ref Asswipe.Shared.Components.Graphics.LightComponent l) => { if (l.LightType == Asswipe.Shared.Components.Graphics.LightType.Directional) light = e; });
             Vector3 shines = Vector3.Transform(Vector3.UnitZ, light.Get<TransformComponent>().Rotation), sun = sky.Seen.First(s => s.Body.Star).Direction;
             Report.Check(name + ".light", Vector3.Dot(shines, sun) > 0.9999f, $"light from {shines}, sun at {sun}");
 

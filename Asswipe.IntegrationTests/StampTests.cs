@@ -1,4 +1,7 @@
 using Asswipe.Shared.Data.Space;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Space;
+using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
 using Xunit;
 
@@ -60,6 +63,28 @@ public sealed class StampTests(StampRun fixture) : IClassFixture<StampRun>
     [Fact] public void LeavingCleansEverything() => _run.Assert("reload");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}
+
+/// <summary>The one sun, planet and moon that Sky Test lies among.</summary>
+public sealed class SimpleSystemTests
+{
+    [Fact]
+    public void TheSunIsUpAtBothMouthsAtFirst()
+    {
+        var protos = new PrototypeManager(Arch.Core.World.Create(), new ComponentRegistry());
+        protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Space"));
+        var system = new SolarSystem(protos.Index<SolarSystemPrototype>("Simple"));
+        Assert.Equal(3, system.Bodies.Count);
+        int planet = system.IndexOf("Planet");
+        // Up at the far mouth, from the middle of the planet (Assets/Maps/Sky.yml).
+        var far = Vector3D.Normalize(new Vector3D<double>(2964.632, -2323.647 + 3055, -160.234));
+        for (double time = 0; time <= 600; time += 60)
+        {
+            var toMap = Quaternion<double>.Conjugate(system.Standing(planet, 140, -90, time));
+            var sun = Vector3D.Normalize(Vector3D.Transform(-system.At(planet, time).Position, toMap));
+            Assert.True(sun.Y > 0.05 && Vector3D.Dot(sun, far) > 0.3, $"{time} s: {sun.Y:0.00} here, {Vector3D.Dot(sun, far):0.00} there");
+        }
+    }
 }
 
 /// <summary>Where on a body something is, there and back.</summary>

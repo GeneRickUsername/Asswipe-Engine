@@ -20,6 +20,7 @@ public static class SunScenarios
         for (int i = 0; i < 5; i++) yield return null;
         bool playing = ScenarioApp.Sys<SinglePlayerSystem>().Play("Sky");
         for (int i = 0; i < 6; i++) yield return null;
+        foreach (var _ in SkyScenarios.LookSouth(ScenarioApp.Sys<SinglePlayerSystem>().PlayerEntity)) yield return null;
         var (solar, sky) = (ScenarioApp.Sys<SolarSystemSystem>(), ScenarioApp.Sys<SkySystem>());
         var place = solar.Place(default);
 
