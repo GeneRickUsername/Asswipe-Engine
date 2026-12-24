@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Numerics;
+using Asswipe.Client.Audio.Acoustics;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Prototypes.Audio;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Prototypes.Ground;
 using Silk.NET.Maths;
@@ -94,6 +96,35 @@ public sealed class GroundTests(ITestOutputHelper output)
         }
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public void ARayAlongTheGroundStopsWhereItFirstMeetsIt(bool large)
+    {
+        var ground = (large ? Large : Small).Value;
+        var random = new Random(8);
+        int same = 0, met = 0, count = 0;
+        foreach (var up in Around(200, 6))
+        {
+            var from = up * (ground.Radius + ground.Underfoot(up) + 1.7);
+            var aside = Vector3D.Normalize(Vector3D.Cross(up, Math.Abs(up.Y) < 0.9 ? Vector3D<double>.UnitY : Vector3D<double>.UnitX));
+            var way = Vector3D.Normalize(aside + up * (random.NextDouble() * 0.3 - 0.2));
+            double expected = 150;
+            for (double at = 0; at < 150; at += 0.1)
+            {
+                var p = from + way * at;
+                if (p.Length - ground.Radius >= ground.Underfoot(Vector3D.Normalize(p))) continue;
+                expected = at;
+                break;
+            }
+            bool hit = ground.Ray(from, way, 150, out double distance, out _);
+            count++;
+            if (hit) met++;
+            if (Math.Abs((hit ? distance : 150) - expected) < 0.15) same++;
+        }
+        output.WriteLine($"{same} of {count} as expected, {met} met the ground");
+        Assert.InRange(met, count / 4, count);
+        Assert.True(same >= count * 0.98, $"{same} of {count}"); // it may miss a crest thinner than its step
+    }
+
     [Fact]
     public void ItIsFastEnough()
     {
@@ -107,6 +138,59 @@ public sealed class GroundTests(ITestOutputHelper output)
         output.WriteLine($"made in {made:0.0} s, {each:0.0} us a point");
         Assert.True(made < 30);
         Assert.True(each < 50);
+    }
+}
+
+/// <summary>The sound rays of a listener on a planet.</summary>
+public sealed class PlanetSoundTests(ITestOutputHelper output)
+{
+    /// <summary>Bare ground, measured from a point on it with +Y up there.</summary>
+    private sealed class GroundScene(PlanetGround ground, Vector3D<double> up) : IAcousticScene
+    {
+        private static readonly AcousticMaterialPrototype Soil = new() { Absorption = new Vector3(0.15f, 0.4f, 0.65f), Scattering = 0.7f };
+        private readonly PlanetFrame _frame = new(new Vector3D<double>(0, -ground.Radius - ground.Underfoot(up), 0), QuaternionExtensions.CreateFromTwoVectors(up.ToFloat(), Vector3.UnitY));
+        public int Rays;
+
+        public float HeightOf(Vector3 at) => (float)(_frame.In(at.ToDouble()) is var p ? p.Length - ground.Radius - ground.Underfoot(Vector3D.Normalize(p)) : 0);
+
+        public bool Trace(Vector3 origin, Vector3 direction, float maxDistance, out AcousticHit hit)
+        {
+            Rays++;
+            bool met = ground.Ray(_frame.In(origin.ToDouble()), Vector3D.Normalize(_frame.InWay(direction.ToDouble())), maxDistance, out double distance, out var facing);
+            hit = new AcousticHit { Distance = (float)distance, Normal = _frame.OutWay(facing.ToDouble()).ToFloat(), Material = Soil, Surface = -1 };
+            return met;
+        }
+    }
+
+    [Fact]
+    public void ManySoundsOnAPlanetAreCheap()
+    {
+        var ground = new PlanetGround(3000, 100, 0.3f, 12, 500, 25, new GroundRulesPrototype());
+        var scene = new GroundScene(ground, Vector3D.Normalize(new Vector3D<double>(0.3, 0.7, 0.6)));
+        var settings = new AcousticsPrototype();
+        var (fan, solver) = (new ListenerFan(settings), new AcousticSolver(settings));
+        var sounds = Enumerable.Range(0, 6).Select(i => (At: new Vector3(MathF.Cos(i) * (5 + i * 8), 0, MathF.Sin(i) * (5 + i * 8)), Heard: new SourceAcoustics())).ToList();
+        for (int i = 0; i < sounds.Count; i++) sounds[i] = sounds[i] with { At = sounds[i].At with { Y = 1f - scene.HeightOf(sounds[i].At) } };
+
+        // Someone runs, and the sounds are traced as often as in the game.
+        double Run(int frames, float from)
+        {
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < frames; i++)
+            {
+                var ear = new Vector3(from + i * 0.08f, 0, 0);
+                ear.Y = 1.7f - scene.HeightOf(ear);
+                fan.Update(scene, ear);
+                var sound = sounds[i % sounds.Count];
+                solver.Solve(scene, fan, ear, sound.At, 1f, 0.1f, sound.Heard);
+            }
+            return watch.Elapsed.TotalMilliseconds / frames;
+        }
+        double first = Run(60, 0);
+        scene.Rays = 0;
+        double later = Run(240, 5);
+        output.WriteLine($"{first:0.00} ms a frame at first, {later:0.00} later, {scene.Rays / 240} rays a frame, {later * 240000 / scene.Rays:0.0} us a ray");
+        Assert.True(later < 5, $"{later:0.0} ms a frame");
     }
 }
 
