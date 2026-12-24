@@ -6,12 +6,17 @@ public struct CombatActionIntent
 {
     public bool Attack;
     public bool Heavy;
-    /// <summary>Held: draw a bow / hold the trigger.</summary>
+    /// <summary>With <see cref="Attack"/>: the press comes from a button that has to stay down (<see cref="AttackHeld"/>) for the strike
+    /// to go through; let go early, it is a feint (FeintSystem).</summary>
+    public bool HoldToStrike;
+    /// <summary>Held: keep striking / draw a bow / hold the trigger.</summary>
     public bool AttackHeld;
     public bool Throw;
     public bool Block;
     public bool Duck;
     public bool Reload;
+    /// <summary>Take hold of the opponent with a free hand, or let go; with <see cref="Direction"/> back, break free (ClinchSystem).</summary>
+    public bool Grab;
     /// <summary>Slot to swap to (-1 = unarmed); null = no swap.</summary>
     public int? SwapTo;
     /// <summary>+1 / -1: cycle slots.</summary>

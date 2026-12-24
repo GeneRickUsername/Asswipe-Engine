@@ -19,7 +19,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// <summary>
 /// The parry: what happens when a blow meets a guard that is up. It is automatic: the procedural block
 /// (DefenseSystem) has already put the guarding limb or weapon into the blow's line, so contact only has to
-/// say how well it went. There is no bind and no frozen pair of fighters.
+/// say how well it went. Two that meet too slowly to bounce apart may bind instead (<see cref="SurfacesMetEvent"/>, BindSystem).
 ///
 /// <list type="number">
 /// <item><b>Quality</b> (0..1): the guard's timing (<see cref="ParryMath.Timing"/>: meeting the blow on its way in is a parry,
@@ -196,7 +196,9 @@ public sealed class ParrySystem : EntitySystem
         var ex = ParryMath.Exchange(input.MassKg, defenderMass, closing, quality, kickDir, atkSpring, defSpring, cfg.ParryRestitution,
             cfg.ParryKickScale, cfg.ParryMaxPeak, cfg.ParryDefenderShare);
 
-        // A parry meets in a bounce (there is no bind and no contest): the masses and closing speed decide the kicks.
+        // Too slow to bounce apart, the two may bind and stay in contact. Otherwise the masses and closing speed decide the kicks.
+        var met = new SurfacesMetEvent(target, atkLeft, w.Kind != WeaponKind.Unarmed, defLeft, onWeapon, cfg.ParryRestitution * closing * quality);
+        if (!checkedLeg && CombatRules.PhysicalLimb(e, atk.Limb) is AttackLimb.HandL or AttackLimb.HandR) EventBus.Raise(e, ref met);
         // Blocked (on a weapon or an arm): the blow is cut short at once and the attacker goes to recovery (until its blade is back).
         if (a.State == CombatActionState.Active)
         {
@@ -217,8 +219,11 @@ public sealed class ParrySystem : EntitySystem
             }
             CombatRules.Enter(ref a, CombatActionState.Recovery, recoverFor);
         }
-        _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
-        _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
+        if (!met.Bound)
+        {
+            _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
+            _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
+        }
         float recovery = _dynamics.TimeToLine(e, atkLeft);
 
         // ---- the clash: what each zone does to the other
@@ -247,7 +252,7 @@ public sealed class ParrySystem : EntitySystem
             _damage.Strike(e, CombatRules.EffectorBone(CombatRules.PhysicalLimb(e, atk.Limb)), back, -dir, out _, target);
         }
         // A soft block lets some of the blow through to where it was going.
-        if (ex.Through > 0.01f)
+        if (ex.Through > 0.01f && !met.Bound)
         {
             var through = input;
             through.BaseDamage *= ex.Through;
@@ -260,9 +265,10 @@ public sealed class ParrySystem : EntitySystem
         _balance.Push(target, dir * (input.Momentum * cfg.BalancePushShare * ex.Quality / MathF.Max(cfg.MinBalanceMass, CombatRules.MassOf(target))));
 
         // The riposte, and AI and the rest of the game hearing about it.
-        _riposte.BlockedBy(e, target, guardBone, recovery);
+        if (!met.Bound) _riposte.BlockedBy(e, target, guardBone, recovery);
         _sendingParryEvent = true;
-        var ev = new HitDefendedEvent(target, e, hit.Bone, ex.Parried ? DefenseOutcome.Parried : DefenseOutcome.Blocked, input.Type, ex.Impulse);
+        var ev = new HitDefendedEvent(target, e, hit.Bone, ex.Parried ? DefenseOutcome.Parried : DefenseOutcome.Blocked, input.Type, ex.Impulse,
+            ex.DefenderKick.Length() * defSpring.PeakPerSpeed, met.Bound);
         EventBus.Send(ref ev);
         _sendingParryEvent = false;
 

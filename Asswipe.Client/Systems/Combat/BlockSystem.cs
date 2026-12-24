@@ -31,15 +31,20 @@ public sealed class BlockSystem : EntitySystem
 
     /// <summary>
     /// The limbs a fighter can't block with right now: the arm throwing a punch (or holding a weapon through its swing, both
-    /// for a two-handed one), both legs through a kick or knee (one kicks, the other is stood on), a hand holding a grip,
-    /// and the arm held in a bind on its guard. The rest are free: a free foot still checks a low blow while the hands are
+    /// for a two-handed one), both legs through a kick or knee (one kicks, the other is stood on), and any limb
+    /// that is bound, held by an opponent or holding one. The rest are free: a free foot still checks a low blow while the hands are
     /// busy, a free hand still takes a high one while a leg is.
     /// </summary>
     public int BusyLimbs(in CombatActionComponent a, CombatWeaponPrototype? w, Entity? rig = null)
     {
         int busy = 0;
-        if ((a.GripHands & 1) != 0) busy |= BusyArmL;
-        if ((a.GripHands & 2) != 0) busy |= BusyArmR;
+        if (rig is { } taken)
+        {
+            if (!CombatRules.LimbFree(taken, AttackLimb.HandL)) busy |= BusyArmL;
+            if (!CombatRules.LimbFree(taken, AttackLimb.HandR)) busy |= BusyArmR;
+            if (!CombatRules.LimbFree(taken, AttackLimb.KneeL)) busy |= BusyLegL;
+            if (!CombatRules.LimbFree(taken, AttackLimb.KneeR)) busy |= BusyLegR;
+        }
         bool moving = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
         if (moving && CombatActionSystem.CurrentAttack(w, a) is { } atk)
         {

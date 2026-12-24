@@ -7,6 +7,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
 
@@ -125,6 +126,8 @@ public sealed class MeleeSweepSystem : EntitySystem
     public void BeginSwing(Entity e, CombatWeaponPrototype? weapon, in CombatActionComponent action)
     {
         ForgetTips(e);
+        var started = new StrikeStartedEvent();
+        EventBus.Raise(e, ref started);
         if (weapon == null || weapon.Kind == WeaponKind.Unarmed ||
             CombatRules.CurrentAttack(weapon, action) is not { } attack ||
             attack.Limb is not (AttackLimb.HandL or AttackLimb.HandR) ||
@@ -262,6 +265,8 @@ public sealed class MeleeSweepSystem : EntitySystem
         a.HitThisSwing ??= new List<Entity>();
         if (a.HitThisSwing.Contains(hit.Target)) return true;
         a.HitThisSwing.Add(hit.Target);
+        var connected = new StrikeConnectedEvent(hit.Target);
+        EventBus.Raise(e, ref connected);
         // A blade crossing is handled by the parry response, never a hand planted on a body.
         if (!onBlade) _contact.Record(e, hit, to, facing);
 

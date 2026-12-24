@@ -323,10 +323,11 @@ public static class InputActions
             new(GameAction.PressWound, "Press on a wound (hold)", Mn, G, new[] { K(Key.E) }),
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.StanceDown, "Go prone through crouch and duck (Jump: get up)", Mv, G, new[] { K(Key.Tab) }),
 
-            new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
+            new(GameAction.Attack, "Attack / fire (hold to strike, let go early to feint; hold to draw a bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
             new(GameAction.HeavyAttack, "Grip (hold at a wall: grab it and climb; unbound)", Cb, G, System.Array.Empty<InputBinding>()),
             new(GameAction.Throw, "Throw (during a swing: cut to throw)", Cb, G, new[] { K(Key.T) }),
             new(GameAction.Block, "Block / climb (at a wall: grab it and climb)", Cb, G, new[] { K(Key.F), K(Key.L) }),
+            new(GameAction.Grab, "Grab the opponent / let go (hold back: break free)", Cb, G, new[] { K(Key.G) }),
             new(GameAction.Reload, "Reload", Cb, G, new[] { K(Key.R) }),
             new(GameAction.Interact, "Interact (hold Alt, then click: grab what is in reach, or stow what is in hand)", Cb, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
             new(GameAction.SwitchHand, "Switch the active hand", Cb, G, new[] { K(Key.X) }),

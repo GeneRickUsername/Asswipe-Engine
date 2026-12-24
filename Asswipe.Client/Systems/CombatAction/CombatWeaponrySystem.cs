@@ -27,10 +27,14 @@ public sealed class CombatWeaponrySystem : EntitySystem
     public CombatWeaponPrototype? CurrentWeapon(Entity e)
     {
         var held = new WeaponView(e).Held;
-        if (held != Entity.Null) return Proto.TryIndex<CombatWeaponPrototype>(held.Get<WeaponItemComponent>().Weapon);
+        if (held != Entity.Null && !FreeLimbStrikeSystem.Striking(e)) return Proto.TryIndex<CombatWeaponPrototype>(held.Get<WeaponItemComponent>().Weapon);
         var un = NaturalWeaponsComponent.UnarmedOf(e);
         return un.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(un.Id!) : null;
     }
+
+    /// <summary>The weapon in the active hand, whatever the fighter strikes with, or null.</summary>
+    public CombatWeaponPrototype? HeldWeapon(Entity e) =>
+        new WeaponView(e).Held is var held && held != Entity.Null ? Proto.TryIndex<CombatWeaponPrototype>(held.Get<WeaponItemComponent>().Weapon) : null;
 
     /// <summary>The fighter's flat attack roll, defense roll and speed modifiers: what the subscribers of <see cref="CombatModifierEvent"/> make of them.</summary>
     public CombatModifierEvent ModifiersOf(Entity e)

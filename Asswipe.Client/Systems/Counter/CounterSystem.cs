@@ -34,7 +34,7 @@ public sealed class CounterSystem : EntitySystem
         if (!open) return false;
         w.ResolveGraph();
         int guard = _graphs.GuardOf(e, ref a, w);
-        int pick = CounterMove(w, guard, CombatRules.PhysicalLimb(e, a.CounterHand));
+        int pick = CounterMove(e, w, guard, CombatRules.PhysicalLimb(e, a.CounterHand));
         if (pick < 0) return false;
 
         // Throw from the guard.
@@ -58,10 +58,11 @@ public sealed class CounterSystem : EntitySystem
 
     /// <summary>The strike a counter throws with <paramref name="hand"/>: one of the guard's straight strikes with that hand
     /// first, then any strike with it, then any strike in the guard's pool.</summary>
-    private static int CounterMove(CombatWeaponPrototype w, int guard, AttackLimb hand)
+    private static int CounterMove(Entity e, CombatWeaponPrototype w, int guard, AttackLimb hand)
     {
         var pool = CombatRules.PressPool(w, guard).ToList();
-        bool IsStrike(int i) => w.PoseGraph[i] is { Stage: PoseStage.Strike, Kind: MoveKind.Strike, Clinch: false };
+        bool IsStrike(int i) => w.PoseGraph[i] is { Stage: PoseStage.Strike, Kind: MoveKind.Strike, Clinch: false }
+            && FreeLimbStrikeSystem.CanUse(e, w, w.PoseGraph[i]);
         foreach (int i in pool) if (IsStrike(i) && w.PoseGraph[i].Limb == hand) return i;
         for (int i = 0; i < w.PoseGraph.Count; i++) if (IsStrike(i) && w.PoseGraph[i].Limb == hand) return i;
         foreach (int i in pool) if (IsStrike(i)) return i;

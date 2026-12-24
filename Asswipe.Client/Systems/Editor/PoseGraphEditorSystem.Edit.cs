@@ -209,7 +209,7 @@ public sealed partial class PoseGraphEditorSystem
         string fromName = _from >= 0 ? _graph.Nodes[_from].Name : string.Empty;
         string toName = _to >= 0 ? _graph.Nodes[_to].Name : string.Empty;
         var oldNames = _graph.Nodes.Select(n => n.Name).ToList();
-        _graph = PoseGraph.Build(w, EngageTime());
+        _graph = PoseGraph.Build(w, GrabTime());
         _from = _graph.Node(fromName)?.Index ?? -1;
         _to = _graph.Node(toName)?.Index ?? -1;
 

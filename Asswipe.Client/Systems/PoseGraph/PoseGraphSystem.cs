@@ -128,10 +128,11 @@ public sealed class PoseGraphSystem : EntitySystem
 
             case CombatActionState.Recovery:
             {
-                var at = CombatRules.Node(w, a.PoseTo);
+                // A feint has nothing to link on from: back to the guard it came from, then a press starts afresh.
+                var at = a.Feinting ? null : CombatRules.Node(w, a.PoseTo);
                 float hold = at?.Hold ?? 0f;
                 // Held out for the strike's hold, then a queued press moves on to a pose from this pose's own pool.
-                if (a.ChainQueued && a.StateTime >= hold)
+                if (a.ChainQueued && !a.Feinting && a.StateTime >= hold)
                 {
                     int next = _moves.PickMove(e, w, CombatRules.PressPool(w, a.PoseTo).ToList(), a.QueuedInput, a.QueuedDirection, a.QueuedHeight);
                     if (next >= 0) { GoTo(e, ref a, w, next, chained: true); return true; }

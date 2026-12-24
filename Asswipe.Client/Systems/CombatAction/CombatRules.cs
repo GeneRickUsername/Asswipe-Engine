@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
 
@@ -34,8 +35,19 @@ public static class CombatRules
     public static bool LeftLimb(AttackLimb l) => l is AttackLimb.HandL or AttackLimb.FootL or AttackLimb.KneeL or AttackLimb.ElbowL;
     public static bool LegLimb(AttackLimb l) => l is AttackLimb.FootL or AttackLimb.FootR or AttackLimb.KneeL or AttackLimb.KneeR;
 
+    /// <summary>The limb is the arm on that side: its hand or its elbow.</summary>
+    public static bool ArmLimb(AttackLimb l, bool left) => l == (left ? AttackLimb.HandL : AttackLimb.HandR) || l == (left ? AttackLimb.ElbowL : AttackLimb.ElbowR);
+
     /// <summary>The limb of the body a move strikes with.</summary>
     public static Limb LimbOf(AttackLimb l) => LegLimb(l) ? (LeftLimb(l) ? Limb.LegL : Limb.LegR) : (LeftLimb(l) ? Limb.ArmL : Limb.ArmR);
+
+    /// <summary>Nothing has hold of the limb (the body's own, not the mirrored one): not bound, not held, not holding or reaching.</summary>
+    public static bool LimbFree(Entity e, AttackLimb limb)
+    {
+        var ev = new LimbCheckEvent(limb);
+        EventBus.Raise(e, ref ev);
+        return !ev.Cancelled;
+    }
 
     public static bool IsLeftBone(string bone) => bone.EndsWith(".L", StringComparison.Ordinal);
 
@@ -58,6 +70,7 @@ public static class CombatRules
         a.State = state;
         a.StateTime = 0f;
         a.StateLength = length;
+        a.Feinting = false;
     }
 
     public static void EndChain(ref CombatActionComponent a)
@@ -66,6 +79,7 @@ public static class CombatRules
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
         a.HeavyAttack = false;
+        a.Feinting = false;
         a.ChainQueued = a.ThrowQueued = false;
     }
 
@@ -77,6 +91,7 @@ public static class CombatRules
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
         a.HeavyAttack = false;
+        a.Feinting = false;
         a.ChainQueued = a.ThrowQueued = false;
     }
 

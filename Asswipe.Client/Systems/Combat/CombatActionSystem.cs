@@ -50,6 +50,8 @@ public sealed class CombatActionSystem : EntitySystem
     [Dependency] private MoveMapSystem _moves = default!;
     [Dependency] private CounterSystem _counter = default!;
     [Dependency] private CombatReactionSystem _reaction = default!;
+    [Dependency] private FreeLimbStrikeSystem _freeLimb = default!;
+    [Dependency] private FeintSystem _feints = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -65;
@@ -103,7 +105,7 @@ public sealed class CombatActionSystem : EntitySystem
         _grips.Start(e);
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
-        a.Intent.Attack = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = false;
+        a.Intent.Attack = a.Intent.HoldToStrike = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = a.Intent.Grab = false;
         a.Intent.SwapTo = null;
         a.Intent.SwapStep = 0;
         var cfg = Config(e);
@@ -135,6 +137,15 @@ public sealed class CombatActionSystem : EntitySystem
                 _sweep.ForgetTips(e);
             }
         }
+        FeintSystem.Repeat(e, a, _weaponry.CurrentWeapon(e), ref intent);
+        // A limb that is bound or held can't go on with its move, or start one: another limb strikes instead.
+        if (_freeLimb.CutOff(e, a))
+        {
+            CombatRules.EndChain(ref a);
+            _contact.Clear(e);
+            _sweep.ForgetTips(e);
+        }
+        _freeLimb.Restrict(e, a, ref intent);
         a.FireCooldown = MathF.Max(0f, a.FireCooldown - dt);
         // A fighter whose weapon was knocked off its line by a parry can't press another blow in (or have one queued) until
         // the weapon is back on it: its second-order spring (WeaponDynamicsSystem) decides how long, not a timer. BlockedLockout is that flag.
@@ -148,9 +159,10 @@ public sealed class CombatActionSystem : EntitySystem
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
         if (e.Has<CombatMovementComponent>())
-            e.Get<CombatMovementComponent>().InCombat = a.State != CombatActionState.Idle || a.Defense != AutoDefense.None || a.Blocking;
+            e.Get<CombatMovementComponent>().InCombat = a.ClinchWith != Entity.Null || BindSystem.IsBound(e) || a.State != CombatActionState.Idle || a.Defense != AutoDefense.None || a.Blocking;
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery ? dt * speed * rate : dt;
         var weapon = _weaponry.CurrentWeapon(e);
+        _feints.Step(e, ref a, weapon, intent);
         _aim.StepAim(e, ref a, weapon, dt);
 
         // Guard and duck: only from neutral (or while recovering, which the guard cancels).
@@ -231,7 +243,12 @@ public sealed class CombatActionSystem : EntitySystem
                     a = ref e.Get<CombatActionComponent>(); // ApplyHit may add components to the target only, but stay safe
                 }
                 if (a.State == CombatActionState.Active && a.StateTime >= a.StateLength)
+                {
                     CombatRules.Enter(ref a, CombatActionState.Recovery, atk != null ? AttackChain.Timing(atk).Recovery : cfg.DefaultRecoveryTime);
+                    if (atk is not { Kind: MoveKind.Strike }) return;
+                    var finished = new StrikeFinishedEvent(a.StrikeTarget);
+                    EventBus.Raise(e, ref finished);
+                }
                 return;
             }
             case CombatActionState.Recovery:

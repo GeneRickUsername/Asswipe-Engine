@@ -95,15 +95,18 @@ public sealed class StrikePoseSystem : EntitySystem
         bool down = nearest != Entity.Null && CombatRules.IsDown(nearest) && dist <= CombatTargetSystem.Config(e).DownKickRange;
         if (nearest == Entity.Null) dist = -1f;
 
+        // Only with a limb that is free, and the clinch's own moves only in one.
+        bool clinched = e.Get<CombatActionComponent>().ClinchWith != Entity.Null;
+        bool Offered(int i) => (clinched || !w.Moves[i].Clinch) && FreeLimbStrikeSystem.CanUse(e, w, StrikeOf(w, w.Moves[i]) ?? w.Moves[i]);
         _pickPool.Clear();
         // Someone lying on the floor in front: any press is a kick at them, whichever button (fists don't reach the floor),
         // from this pose's pool or else the guard's (a punch's recovery or the alternate guard only lead on to punches).
         if (down)
             foreach (int i in candidates.Concat(CombatRules.PressPool(w, CombatRules.GuardIndex(w))))
-                if (i >= 0 && i < w.Moves.Count && StrikeOf(w, w.Moves[i]) is { Limb: AttackLimb.FootL or AttackLimb.FootR } && !_pickPool.Contains(i)) _pickPool.Add(i);
+                if (i >= 0 && i < w.Moves.Count && StrikeOf(w, w.Moves[i]) is { Limb: AttackLimb.FootL or AttackLimb.FootR } && Offered(i) && !_pickPool.Contains(i)) _pickPool.Add(i);
         if (_pickPool.Count == 0)
             foreach (int i in candidates)
-                if (i >= 0 && i < w.Moves.Count) _pickPool.Add(i);
+                if (i >= 0 && i < w.Moves.Count && Offered(i)) _pickPool.Add(i);
         if (_pickPool.Count == 0) return -1;
         // An explicit heavy press loads a windup if the current graph offers one.
         if (!down && input == MoveInput.Heavy && _pickPool.Any(i => w.Moves[i].Stage == PoseStage.Windup))

@@ -44,7 +44,7 @@ public sealed class PoseGraph
     // Building
     // =========================================================================================================
 
-    public static PoseGraph Build(CombatWeaponPrototype weapon, float engageTime = 0.3f)
+    public static PoseGraph Build(CombatWeaponPrototype weapon, float grabTime = 0.25f)
     {
         var g = new PoseGraph { Weapon = weapon };
         if (weapon.IsPoseGraph)
@@ -53,7 +53,7 @@ public sealed class PoseGraph
             return g;
         }
         g.Stance = g.AddNode("Stance", PoseGraphNodeKind.Stance, null, 0);
-        if (weapon.HasMoves) g.BuildMoveMap(weapon, engageTime);
+        if (weapon.HasMoves) g.BuildMoveMap(weapon, grabTime);
         g.Layout();
         return g;
     }
@@ -110,7 +110,7 @@ public sealed class PoseGraph
         _ => m.Start ? 1 : 3,
     };
 
-    private void BuildMoveMap(CombatWeaponPrototype w, float engageTime)
+    private void BuildMoveMap(CombatWeaponPrototype w, float grabTime)
     {
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         bool anyClinch = w.Moves.Any(m => m.Clinch);
@@ -125,8 +125,8 @@ public sealed class PoseGraph
         if (Clinch >= 0)
         {
             AddEdge(Stance, Clinch, PoseGraphEdgeKind.Engage);
-            Edges[^1].Time = MathF.Max(0f, engageTime);
-            Edges[^1].Breakdown = $"lock-up {engageTime:0.00} inside engage distance";
+            Edges[^1].Time = MathF.Max(0f, grabTime);
+            Edges[^1].Breakdown = $"a grab {grabTime:0.00}";
         }
 
         foreach (var m in w.Moves)

@@ -43,6 +43,17 @@ public sealed class RiposteSystem : EntitySystem
         d.CounterLimbBone = atk != null ? ThrowingBone(cfg, CombatRules.PhysicalLimb(attacker, atk.Limb)) : cfg.FallbackBone;
     }
 
+    /// <summary><paramref name="winner"/> got past <paramref name="loser"/>'s arm (a won bind): an opening of <paramref name="seconds"/>.</summary>
+    public void Open(Entity winner, bool winnerLeft, bool armed, Entity loser, bool loserLeft, float seconds)
+    {
+        if (!winner.Has<CombatActionComponent>()) return;
+        ref var a = ref winner.Get<CombatActionComponent>();
+        a.CounterFrom = loser;
+        a.CounterWindow = MathF.Max(a.CounterWindow, seconds);
+        a.CounterHand = RiposteHand(winnerLeft, !winnerLeft, armed);
+        a.CounterLimbBone = ThrowingBone(Config(winner), loserLeft ? AttackLimb.HandL : AttackLimb.HandR);
+    }
+
     /// <summary>The hand a riposte is thrown with: the hand that parried when it holds a weapon (it is the weapon's own
     /// riposte), else the other one (the parrying forearm stays up).</summary>
     public static AttackLimb RiposteHand(bool guardLeft, bool guardRight, bool armed)

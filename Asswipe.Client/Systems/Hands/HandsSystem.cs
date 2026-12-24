@@ -28,7 +28,35 @@ public sealed class HandsSystem : EntitySystem
         return grip.Held;
     }
 
-    public int FreeHands(Entity owner) => All(owner).Count(h => Valid(h) && Held(h) == Entity.Null);
+    /// <summary>The hand has hold of part of a body.</summary>
+    public static bool Holding(Entity hand) => SkeletonHierarchy.IsAlive(hand) && hand.Has<HandHoldComponent>();
+
+    /// <summary>The hand works and has neither an item nor a body in it.</summary>
+    public static bool Free(Entity hand) => Valid(hand) && Held(hand) == Entity.Null && !Holding(hand);
+
+    public int FreeHands(Entity owner) => All(owner).Count(Free);
+
+    /// <summary>Closes a free hand on part of a body (a grapple). It takes no item until <see cref="ReleaseHold"/>.</summary>
+    public bool TakeHold(Entity owner, Entity hand, Entity body, Entity part)
+    {
+        if (body == owner || !SkeletonHierarchy.IsAlive(body) || !SkeletonHierarchy.IsAlive(part) || !Free(hand) || !All(owner).Contains(hand)) return false;
+        AddComponent(hand, new HandHoldComponent { Body = body, Part = part });
+        var ev = new HoldTakenEvent(owner, hand, body, part);
+        EventBus.Raise(body, ref ev);
+        EventBus.Raise(owner, ref ev);
+        return true;
+    }
+
+    public bool ReleaseHold(Entity owner, Entity hand)
+    {
+        if (!Holding(hand)) return false;
+        var hold = hand.Get<HandHoldComponent>();
+        RemoveComponent<HandHoldComponent>(hand);
+        var ev = new HoldReleasedEvent(owner, hand, hold.Body, hold.Part);
+        EventBus.Raise(hold.Body, ref ev);
+        EventBus.Raise(owner, ref ev);
+        return true;
+    }
 
     public Entity HeldIn(Entity owner, bool left) =>
         Held(All(owner).FirstOrDefault(h => Valid(h) && h.Get<HandComponent>().Left == left, Entity.Null));
@@ -71,7 +99,7 @@ public sealed class HandsSystem : EntitySystem
     {
         var active = Active(owner);
         int need = Required(item);
-        var hands = All(owner).Where(h => Valid(h) && Held(h) == Entity.Null)
+        var hands = All(owner).Where(Free)
             .OrderByDescending(h => h == active).Take(need).ToArray();
         return hands.Length == need ? hands : [];
     }
@@ -83,7 +111,7 @@ public sealed class HandsSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(item) || item == owner || (previous == null && item.Has<ParentComponent>()) ||
             hands.Length == 0 || hands.Length != Required(item)) return false;
         foreach (var hand in hands)
-            if (!Valid(hand) || !All(owner).Contains(hand) || Held(hand) != Entity.Null || hand == item) return false;
+            if (!Free(hand) || !All(owner).Contains(hand) || hand == item) return false;
         if (previous is { } from && !Unparent(from, item)) return false;
         if (!item.Has<TransformComponent>()) AddComponent(item, new TransformComponent());
         if (item.Has<FloorItemComponent>()) RemoveComponent<FloorItemComponent>(item);
