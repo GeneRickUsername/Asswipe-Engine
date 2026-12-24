@@ -13,11 +13,9 @@ namespace Asswipe.Shared.Animation;
 ///
 /// <see cref="Register"/> is the hot-reload path used by the Animation Editor: it replaces the prototype in the
 /// registry, recompiles it and bumps <see cref="Revision"/>, so every rig picks the new pose up on its next evaluation.
-/// Created by <see cref="Engine.Core"/>, which registers it for <c>[Dependency]</c>. Deliberately not an
-/// <see cref="EngineClass"/>: that registers every instance it constructs, so a second cache (one without poses) would
-/// replace the shared one in every system injected afterwards.
+/// Created by <see cref="Engine.Core"/> and injectable with <c>[Dependency]</c>.
 /// </summary>
-public sealed class PoseCache
+public sealed class PoseCache : EngineClass
 {
     private readonly PrototypeManager? _prototypes;
     private readonly Dictionary<string, CompiledPose> _compiled = new(StringComparer.Ordinal);
@@ -51,7 +49,7 @@ public sealed class PoseCache
         if (proto == null)
         {
             if (_reportedMissing.Add(key))
-                _prototypes.LogWarning($"Pose '{key}' is not a loaded PosePrototype; it is skipped wherever it is referenced.");
+                LogWarning($"Pose '{key}' is not a loaded PosePrototype; it is skipped wherever it is referenced.");
             pose = null!;
             return false;
         }
@@ -79,7 +77,7 @@ public sealed class PoseCache
     private PosePrototype? TryMirror(string key)
     {
         if (!key.EndsWith(MirrorSuffix, StringComparison.Ordinal)) return null;
-        var source = _prototypes!.TryIndex<PosePrototype>(key[..^MirrorSuffix.Length]);
+        var source = _prototypes.TryIndex<PosePrototype>(key[..^MirrorSuffix.Length]);
         if (source == null) return null;
         var mirrored = Mirror(source, key);
         _prototypes.RegisterDataPrototype(mirrored);
@@ -141,8 +139,7 @@ public sealed class PoseCache
     public CompiledPose? Get(ProtoId<PosePrototype> id) => TryGet(id, out var pose) ? pose : null;
 
     /// <summary>All pose ids currently known to the registry (for editor pickers).</summary>
-    public IEnumerable<string> EnumerateIds() =>
-        _prototypes?.EnumeratePrototypes<PosePrototype>().Select(p => p.ID) ?? Enumerable.Empty<string>();
+    public IEnumerable<string> EnumerateIds() => _prototypes.EnumeratePrototypes<PosePrototype>().Select(p => p.ID);
 
     /// <summary>Adds or replaces a pose at runtime (editor save / hot reload) and recompiles it immediately.</summary>
     public CompiledPose Register(PosePrototype proto)
@@ -150,8 +147,6 @@ public sealed class PoseCache
         ArgumentNullException.ThrowIfNull(proto);
         if (string.IsNullOrWhiteSpace(proto.ID))
             throw new ArgumentException("Pose prototype needs an id.", nameof(proto));
-        if (_prototypes == null)
-            throw new InvalidOperationException("This pose cache has no prototype registry to add poses to.");
 
         _prototypes.RegisterDataPrototype(proto);
         _generatedMirrors.Remove(proto.ID);
