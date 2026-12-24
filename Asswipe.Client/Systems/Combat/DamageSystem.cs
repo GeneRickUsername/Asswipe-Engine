@@ -163,7 +163,7 @@ public sealed class DamageSystem : EntitySystem
     {
         // An empty map is not cached: a rig queried before its skeleton spawned (aim traces run from the first frame)
         // would otherwise never get its bones.
-        if (!_boneMaps.TryGetValue(rig, out var map) || map.Count == 0 || map.Values.Any(b => !SkeletonHierarchy.IsAlive(b)))
+        if (!_boneMaps.TryGetValue(rig, out var map) || map.Count == 0 || !SkeletonHierarchy.AllAlive(map))
         {
             map = new Dictionary<string, Entity>(StringComparer.Ordinal);
             SkeletonHierarchy.BuildBoneNameMap(rig, map);
@@ -205,11 +205,13 @@ public sealed class DamageSystem : EntitySystem
             if (profile == null || profile.Bodies.Count == 0) continue;
 
             // Cheap reject: the rig's bounding sphere (2.5 m around the root bone collider).
-            var bones = BoneMap(rig);
+            // The bones are only looked over for a rig that is near enough.
+            var bones = _boneMaps.TryGetValue(rig, out var last) && last.TryGetValue(profile.Bodies[0].Bone, out var seen) && SkeletonHierarchy.IsAlive(seen) ? last : BoneMap(rig);
             if (!bones.TryGetValue(profile.Bodies[0].Bone, out var rootBone)) continue;
             Vector3 toRoot = (rootBone.Get<TransformComponent>().WorldMatrix.GetTranslation() - origin).ToFloat();
             float along = Vector3.Dot(toRoot, dir);
             if (along < -2.5f || along > best + 2.5f || (toRoot - dir * along).LengthSquared() > (2.5f + sweepRadius) * (2.5f + sweepRadius)) continue;
+            bones = BoneMap(rig);
 
             foreach (var def in profile.Bodies)
             {

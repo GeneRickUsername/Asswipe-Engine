@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Engine;
@@ -18,6 +19,12 @@ public static class SkeletonHierarchy
     /// <summary>Guard against cycles or runaway hierarchies.</summary>
     public const int MaxDepth = 256;
 
+    // Reused by every walk, which happen many times a frame.
+    [ThreadStatic] private static HashSet<Entity>? _visited;
+    [ThreadStatic] private static Stack<(Entity Entity, int Depth)>? _walk;
+    [ThreadStatic] private static List<Entity>? _mapped;
+    [ThreadStatic] private static Stack<(Entity Entity, Matrix4X4<double> ParentWorld, int Depth)>? _spread;
+
     /// <summary>
     /// Depth-first, pre-order walk of <paramref name="root"/>'s subtree (parents always before their children, siblings in
     /// <see cref="ChildrenComponent"/> order). <paramref name="root"/> itself is included when <paramref name="includeRoot"/>.
@@ -27,8 +34,10 @@ public static class SkeletonHierarchy
     {
         if (!IsAlive(root)) return;
 
-        var visited = new HashSet<Entity>();
-        var stack = new Stack<(Entity Entity, int Depth)>();
+        var visited = _visited ??= new HashSet<Entity>();
+        var stack = _walk ??= new Stack<(Entity Entity, int Depth)>();
+        visited.Clear();
+        stack.Clear();
         stack.Push((root, 0));
 
         while (stack.Count > 0)
@@ -57,7 +66,8 @@ public static class SkeletonHierarchy
     public static int BuildBoneNameMap(Entity root, Dictionary<string, Entity> map)
     {
         map.Clear();
-        var bones = new List<Entity>();
+        var bones = _mapped ??= new List<Entity>();
+        bones.Clear();
         CollectSubtree(root, bones, includeRoot: true, bonesOnly: true);
 
         int duplicates = 0;
@@ -104,7 +114,8 @@ public static class SkeletonHierarchy
         return cached.Bones;
     }
 
-    private static bool AllAlive(Dictionary<string, Entity> bones)
+    /// <summary>Whether every bone of a map still exists.</summary>
+    public static bool AllAlive(Dictionary<string, Entity> bones)
     {
         foreach (var bone in bones.Values)
             if (!IsAlive(bone)) return false;
@@ -183,11 +194,11 @@ public static class SkeletonHierarchy
         for (int depth = 0; depth <= MaxDepth && IsAlive(current) && current != ancestor; depth++)
         {
             if (current.Has<TransformComponent>())
-                result *= current.Get<TransformComponent>().LocalMatrix;
+                result = FastMatrix.Multiply(result, current.Get<TransformComponent>().LocalMatrix);
 
             if (!TryGetParent(current, out Entity parent)) break;
             if (IsHeldBy(current, parent))
-                return result * WithoutScale(ComputeMatrixRelativeTo(parent, ancestor));
+                return FastMatrix.Multiply(result, WithoutScale(ComputeMatrixRelativeTo(parent, ancestor)));
             current = parent;
         }
 
@@ -208,7 +219,10 @@ public static class SkeletonHierarchy
     {
         if (!IsAlive(root)) return;
 
-        var stack = new Stack<(Entity Entity, Matrix4X4<double> ParentWorld, int Depth)>();
+        // Taken while in use: a poser may move another rig.
+        var stack = _spread ?? new Stack<(Entity Entity, Matrix4X4<double> ParentWorld, int Depth)>();
+        _spread = null;
+        stack.Clear();
         stack.Push((root, parentWorld, 0));
 
         while (stack.Count > 0)
@@ -222,7 +236,7 @@ public static class SkeletonHierarchy
                 ref var transform = ref entity.Get<TransformComponent>();
                 if (TryGetParent(entity, out Entity holder) && IsHeldBy(entity, holder)) parent = WithoutScale(parent);
                 pose?.Invoke(entity, parent, ref transform);
-                world = transform.LocalMatrix * parent;
+                world = FastMatrix.Multiply(transform.LocalMatrix, parent);
                 transform.WorldMatrix = world;
             }
 
@@ -233,6 +247,7 @@ public static class SkeletonHierarchy
             for (int i = children.Count - 1; i >= 0; i--)
                 stack.Push((children[i], world, depth + 1));
         }
+        _spread = stack;
     }
 
     private static bool IsHeldBy(Entity item, Entity hand) =>

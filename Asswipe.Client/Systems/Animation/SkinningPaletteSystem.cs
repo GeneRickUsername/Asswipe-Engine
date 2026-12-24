@@ -6,6 +6,7 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Data.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Systems.Body;
 using Silk.NET.Maths;
 
@@ -37,6 +38,8 @@ public sealed class SkinningPaletteSystem : EntitySystem
     private Matrix4X4<double>[] _boneModel = new Matrix4X4<double>[64];
     private bool[] _filled = new bool[64];
     private readonly HashSet<Entity> _warned = new();
+
+    private static readonly Limb[] Limbs = Enum.GetValues<Limb>();
 
     public override void Update(float deltaTime)
     {
@@ -72,7 +75,7 @@ public sealed class SkinningPaletteSystem : EntitySystem
                 continue;
 
             Matrix4X4<double> model = node.Has<TransformComponent>()
-                ? node.Get<TransformComponent>().LocalMatrix * parentModel
+                ? FastMatrix.Multiply(node.Get<TransformComponent>().LocalMatrix, parentModel)
                 : parentModel;
 
             if (node.Has<BoneComponent>())
@@ -98,7 +101,7 @@ public sealed class SkinningPaletteSystem : EntitySystem
             ? skeleton.GlobalInverseTransform
             : Matrix4x4.Identity;
 
-        foreach (var limb in Enum.GetValues<Limb>()) HideLost(entity, limb);
+        foreach (var limb in Limbs) HideLost(entity, limb);
         for (int i = 0; i < count; i++)
         {
             if (!_filled[i])

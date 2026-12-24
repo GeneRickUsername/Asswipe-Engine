@@ -68,7 +68,6 @@ public sealed class ParrySystem : EntitySystem
     public event Action<ParryContactMessage>? ParryReported;
     private uint _parrySequence;
     private bool _sendingParryEvent;
-    private readonly Dictionary<string, Entity> _clashBones = new(StringComparer.Ordinal);
     private readonly List<int> _recoveryPool = new();
 
     /// <summary>The blow being resolved met the defender's wielded blade (not just the body or arm).</summary>
@@ -118,13 +117,13 @@ public sealed class ParrySystem : EntitySystem
         var tt = target.Get<TransformComponent>();
         Vector3 up = CombatRules.Up(tt), left = Vector3.Cross(up, CombatRules.Facing(tt));
 
-        SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
+        var bones = SkeletonHierarchy.BoneMap(target);
         // The guarding arm nearest the blow.
         string armName = string.Empty;
         double nearest = double.MaxValue;
         foreach (var name in cfg.GuardArmBones)
         {
-            if (!_clashBones.TryGetValue(name, out var b) || !SkeletonHierarchy.IsAlive(b)) continue;
+            if (!bones.TryGetValue(name, out var b) || !SkeletonHierarchy.IsAlive(b)) continue;
             double d = (SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation() - hit.Point).Length;
             if (d < nearest) { nearest = d; armName = name; }
         }
