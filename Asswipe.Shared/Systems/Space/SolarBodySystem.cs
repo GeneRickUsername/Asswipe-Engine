@@ -111,6 +111,15 @@ public sealed class SolarBodySystem : EntitySystem
         return found;
     }
 
+    /// <summary>Whether an orbit never gets as low as the highest ground of what it goes round.</summary>
+    public bool Clears(in RailsComponent row)
+    {
+        if (!TrySky(out var system, out _, out _) || system.IndexOf(row.Body) is var i && i < 0) return false;
+        double top = system.Bodies[i].Radius * 1000.0;
+        if (PlanetOf(row.Body) is var planet && planet != Entity.Null) top = planet.Get<PlanetComponent>().Radius + planet.Get<PlanetComponent>().MaxElevationInMeters;
+        return row.Orbit.Range.Low > top;
+    }
+
     /// <summary>The body whose ground a point is over, and where over it: degrees, and metres over its radius.</summary>
     public bool TryCoordinates(in Vector3D<double> point, out string body, out double latitude, out double longitude, out double height)
     {

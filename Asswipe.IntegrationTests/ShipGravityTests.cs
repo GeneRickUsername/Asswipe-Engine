@@ -199,6 +199,109 @@ public sealed class ShipGravityTests
         Assert.True(ship.Get<RailsComponent>().Orbit.Range.High > low + 500, $"{low} to {ship.Get<RailsComponent>().Orbit.Range.High}");
     }
 
+    /// <summary>A motion in the map's space that stands still over the moon, this far (m) from its middle on the side of the planet, but for a speed away from it.</summary>
+    private ShipMotion ByTheMoon(double far, double away = 0)
+    {
+        Assert.True(Get<SolarBodySystem>().TryMiddle("Moon", out var moon));
+        var moves = Get<RailsSystem>().MotionOf(new RailsComponent { Body = "Moon" }, 0, Vector3.Zero, real: true)!.Value.Velocity;
+        var out_ = Vector3D.Normalize(new Vector3D<double>(0, -3055, 0) - moon);
+        return new ShipMotion(moon + out_ * far, Quaternion<double>.Identity, moves + out_ * away, default, default);
+    }
+
+    [Fact]
+    public void AShipPassesToTheMoonAndBack()
+    {
+        var (spaces, ships, rails) = (Get<SpaceSystem>(), Get<ShipSystem>(), Get<RailsSystem>());
+        int slot = Shuttle(500);
+        ships.Set(slot, ByTheMoon(8000));
+        Run(0.1f);
+        int moon = spaces.SlotOf(Get<SolarBodySystem>().PlanetOf("Moon"));
+        Assert.True(moon > 0);
+        Assert.Equal(moon, ships.Around(slot));
+        var there = ships.MotionOf(slot)!.Value;
+        Assert.Equal(8000, there.Position.Length, 25.0);
+        Assert.True(there.Velocity.Length < 15, $"{there.Velocity}"); // the moon turns under it
+        Assert.True(PullAboard(slot).Length() < 0.001f, "nobody aboard feels it");
+
+        // Counted from either space it is the same.
+        var back = rails.Carry(rails.Carry(there, moon, 0)!.Value, 0, moon)!.Value;
+        Assert.True((back.Position - there.Position).Length < 0.1, $"{back.Position} {there.Position}");
+        Assert.True((back.Velocity - there.Velocity).Length < 1e-3, $"{back.Velocity} {there.Velocity}");
+
+        // More than one body pulls it a good deal there, so no single orbit is written down.
+        Run(1.5f);
+        Assert.False(spaces.EntityOf(slot).Has<RailsComponent>() && !spaces.EntityOf(slot).Get<RailsComponent>().Left);
+
+        // It leaves again, a little farther out than where it came in.
+        ships.Set(slot, there with { Position = there.Position * (9000 / there.Position.Length) });
+        Run(0.1f);
+        Assert.Equal(moon, ships.Around(slot));
+        ships.Set(slot, there with { Position = there.Position * (9400 / there.Position.Length) });
+        Run(0.1f);
+        Assert.Equal(0, ships.Around(slot));
+        Assert.True(Get<SolarBodySystem>().TryMiddle("Moon", out var middle));
+        Assert.Equal(9400, (ships.MotionOf(slot)!.Value.Position - middle).Length, 25.0);
+    }
+
+    [Fact]
+    public void ASatelliteGoesOnRoundTheMoon()
+    {
+        var (spaces, ships, rails) = (Get<SpaceSystem>(), Get<ShipSystem>(), Get<RailsSystem>());
+        int slot = Shuttle(500);
+        Assert.True(rails.TryRow(0, ByTheMoon(8000), out var row));
+        Assert.Equal("Moon", row.Body);
+        row.Velocity = Vector3D.Normalize(Vector3D.Cross(Vector3D<double>.UnitY, row.Position)) * Math.Sqrt(row.Mu / row.Position.Length);
+        // The same, written down round the planet.
+        Assert.True(Get<SolarBodySystem>().TrySky(out var system, out _, out _));
+        int planet = system.IndexOf("Planet"), moon = system.IndexOf("Moon");
+        var round = row with
+        {
+            Body = "Planet", Mu = system.Bodies[planet].Mu * 1e9, Position = row.Position + system.Between(planet, moon, row.Since),
+            Velocity = row.Velocity + system.At(moon, row.Since).Velocity - system.At(planet, row.Since).Velocity
+        };
+        var satellite = spaces.EntityOf(slot);
+        satellite.Add(round);
+        Run(0.1f);
+        var now = satellite.Get<RailsComponent>();
+        Assert.Equal("Moon", now.Body);
+        Assert.False(now.Left);
+        Assert.Equal(spaces.SlotOf(Get<SolarBodySystem>().PlanetOf("Moon")), ships.Around(slot));
+        Assert.Equal(row.Orbit.Range.Low, now.Orbit.Range.Low, 30.0);
+        Assert.Equal(row.Orbit.Range.High, now.Orbit.Range.High, 30.0);
+        Run(0.5f);
+        Assert.Equal(now, satellite.Get<RailsComponent>());
+    }
+
+    [Fact]
+    public void EveryBodyPullsWhicheverOneCountsAsTheMiddle()
+    {
+        Assert.True(Get<SolarBodySystem>().TrySky(out var system, out double time, out _));
+        int planet = system.IndexOf("Planet"), moon = system.IndexOf("Moon");
+        var between = system.Between(planet, moon, time);
+        var from = between * 0.86;
+        Vector3D<double> Pull(int body, Vector3D<double> at) => system.Pull(body, at) + system.Others(body, time).At(at);
+        var path = system.OrbitOf(moon);
+        var falls = between * (-path.Mu / Math.Pow(between.Length, 3));
+        Assert.True((Pull(planet, from) - Pull(moon, from - between) - falls).Length < 1e-9);
+    }
+
+    [Fact]
+    public void WhatIsLetGoInSpaceStaysBesideItsShip()
+    {
+        var (field, rails) = (Get<GravitySystem>().Field, Get<RailsSystem>());
+        var ship = new ShipMotion(new(0, 1500, 0), Quaternion<double>.Identity, new(100, 0, 60), default, default);
+        var (at, velocity) = (ship.Position, ship.Velocity);
+        for (int i = 0; i < 1200; i++)
+        {
+            ship = rails.Fly(0, ship, Step);
+            velocity += (field.At(at) * TurningFrame.Gravity + field.DriftAt(at, velocity.ToFloat())).ToDouble() * Step;
+            at += velocity * Step;
+        }
+        // The steps of loose things are coarser: half a step of the pull, over 20 s.
+        Assert.True((ship.Position - at).Length < 2, $"{(ship.Position - at).Length} m apart");
+        Assert.Equal(1f, field.At(new Vector3D<double>(0, -55, 0)).Length(), 1e-6f);
+    }
+
     [Fact]
     public void WhatIsOpenAboardHasTheAirOutside()
     {

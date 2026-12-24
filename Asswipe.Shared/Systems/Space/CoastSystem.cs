@@ -1,6 +1,5 @@
 using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Engine;
 
@@ -8,7 +7,8 @@ namespace Asswipe.Shared.Systems.Space;
 
 /// <summary>
 /// Writes down the orbit of a ship once nothing has pushed it for a while. From then on that says where it is at any time
-/// (<see cref="RailsSystem"/>), until its engines run or it touches something. One that would come down flies on step by step.
+/// (<see cref="RailsSystem"/>), until its engines run or it touches something. One that would come down, or that more than one body
+/// pulls a good deal, flies on step by step.
 /// </summary>
 public sealed class CoastSystem : EntitySystem
 {
@@ -37,7 +37,7 @@ public sealed class CoastSystem : EntitySystem
             float waited = _waited[slot] = free ? _waited.GetValueOrDefault(slot) + deltaTime : 0f;
             if (waited < _ships.Rules.Coast) continue;
             _waited[slot] = 0f;
-            if (!_rails.TryRow(ship.Around, ship.Motion, out var row) || !Clears(row)) continue;
+            if (!_rails.TryRow(ship.Around, ship.Motion, out var row) || !_bodies.Clears(row) || _rails.OthersShare(row) > _ships.Rules.Others) continue;
             row.Coasts = true;
             if (e.Has<RailsComponent>())
             {
@@ -46,12 +46,5 @@ public sealed class CoastSystem : EntitySystem
             }
             else AddComponent(e, row);
         }
-    }
-
-    /// <summary>It never gets as low as the highest ground.</summary>
-    private bool Clears(in RailsComponent row)
-    {
-        var body = _bodies.PlanetOf(row.Body);
-        return body != Entity.Null && body.Get<PlanetComponent>() is var planet && row.Orbit.Range.Low > planet.Radius + planet.MaxElevationInMeters;
     }
 }

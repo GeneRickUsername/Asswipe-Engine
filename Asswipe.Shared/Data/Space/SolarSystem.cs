@@ -66,18 +66,36 @@ public sealed class SolarSystem
     public double Reach(int body) => _around[body] < 0 ? double.PositiveInfinity
         : _sizes[body] * Math.Pow(_bodies[body].Mu / _bodies[_around[body]].Mu, 0.4);
 
-    /// <summary>The one body that pulls at a place.</summary>
-    public int Pulls(in Vector3D<double> at, double time)
+    /// <summary>How much farther than its <see cref="Reach"/> a body keeps what it already has, so that nothing goes to and fro at the edge.</summary>
+    private const double Keeps = 1.05;
+
+    /// <summary>The one body that pulls the most at a place.</summary>
+    /// <param name="held">The one that did until now, or -1.</param>
+    public int Pulls(in Vector3D<double> at, double time, int held = -1)
     {
         int found = -1;
         double reach = double.PositiveInfinity;
         for (int i = 0; i < _bodies.Length; i++)
         {
             double own = Reach(i);
-            if (found >= 0 && own >= reach || (at - At(i, time).Position).Length > own) continue;
+            if (found >= 0 && own >= reach || (at - At(i, time).Position).Length > (i == held ? own * Keeps : own)) continue;
             (found, reach) = (i, own);
         }
         return found;
+    }
+
+    /// <summary>The pull of a body on something this far from its middle, in the system's axes (m/s^2).</summary>
+    public Vector3D<double> Pull(int body, in Vector3D<double> from) => OtherPulls.Of(_bodies[body].Mu * Km * Km * Km, _bodies[body].Radius * Km, from);
+
+    /// <summary>What all the others do near a body.</summary>
+    public OtherPulls Others(int body, double time)
+    {
+        var falls = Vector3D<double>.Zero;
+        for (int i = body; _around[i] >= 0; i = _around[i]) falls += OtherPulls.Of(_orbits[i].Mu, 0.0, _orbits[i].At(time).Position);
+        var others = new (Vector3D<double>, double, double)[_bodies.Length - 1];
+        for (int i = 0, at = 0; i < _bodies.Length; i++)
+            if (i != body) others[at++] = (Between(body, i, time), _bodies[i].Mu * Km * Km * Km, _bodies[i].Radius * Km);
+        return new OtherPulls(falls, others);
     }
 
     /// <summary>The turn from a body's own axes (+Y its north pole, +X longitude 0) to the system's.</summary>

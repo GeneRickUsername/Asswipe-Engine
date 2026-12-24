@@ -5,6 +5,7 @@
 #   leave                   how far out of the hull's box someone is before they are off the ship (m)
 #   clearance, lookPoints   how far from something solid it stops (m), and how many points along each edge of the hull look for it
 #   coast                   how long (s) nothing has to push a ship before one orbit says where it is from then on
+#   others                  the share of the pull that may come from other bodies while one orbit says where a ship is. With more, all of them pull it step by step
 #   grip                    the share of its weight that keeps a ship from sliding on what it lies on
 - type: shipRules
   id: Default
@@ -17,6 +18,7 @@
   lookPoints: 4
   grip: 0.6
   coast: 1
+  others: 0.05
   report: 0.1
   remind: 5
   mostFall: 15

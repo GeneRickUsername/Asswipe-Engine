@@ -28,6 +28,8 @@ public sealed class ShipSystem : EntitySystem
     private const int Deepest = 4;
     /// <summary>How far (m) over a hull someone who stands on it can be.</summary>
     private const double Sole = 0.05;
+    /// <summary>How much more than <see cref="ShipRulesPrototype.Others"/> ends an orbit, so that it isn't written down again at once.</summary>
+    private const double LetsGo = 1.5;
     private const float Degrees = MathF.PI / 180f;
 
     private readonly record struct Ship(Entity Entity, int Around, ShipMotion Now, ShipHull Hull, SpacePose Pose);
@@ -69,7 +71,7 @@ public sealed class ShipSystem : EntitySystem
         var rails = e.Get<RailsComponent>();
         int slot = e.Get<SpaceComponent>().Slot;
         ref var ship = ref e.Get<ShipComponent>();
-        if (Asked.GetValueOrDefault(slot) == default && !(rails.Coasts && Stopped(slot, ship, ship.Motion with { Fall = FallOf(ship, ship.Motion) }, dt).Held != Vector3.Zero)) return true;
+        if (Asked.GetValueOrDefault(slot) == default && !(rails.Coasts && _rails.OthersShare(rails) > Rules.Others * LetsGo) && !(rails.Coasts && Stopped(slot, ship, ship.Motion with { Fall = FallOf(ship, ship.Motion) }, dt).Held != Vector3.Zero)) return true;
         // It goes on from there as fast as it really flies, even while the sky goes faster.
         if (rails.Orbits && _rails.MotionOf(rails, ship.Around, RailsSystem.SpinOf(e), real: true) is { } motion) ship.Motion = motion;
         e.Get<RailsComponent>().Left = true;
@@ -184,6 +186,13 @@ public sealed class ShipSystem : EntitySystem
         Look();
     }
 
+    /// <summary>Lets a ship fly on in another space, or from another motion. Look afterwards.</summary>
+    public void Carry(Entity e, int around, in ShipMotion motion)
+    {
+        e.Get<ShipComponent>().Around = around;
+        Write(e, motion, reliable: true);
+    }
+
     private void Write(Entity e, in ShipMotion motion, bool reliable)
     {
         ref var ship = ref e.Get<ShipComponent>();
@@ -201,10 +210,12 @@ public sealed class ShipSystem : EntitySystem
 
         Vector3 turning = turn != Vector3.Zero ? Limit(now.Turning + turn * dt, Rules.MostTurning * Degrees) : Slowed(now.Turning, Rules.Steady * Degrees * dt);
         var velocity = now.Velocity;
-        double speed = velocity.Length;
+        // Far out the ground turning along would be most of it, so that doesn't count.
+        var along = _rails.TurnsAlong(ship.Around, now.Position);
+        double speed = (velocity + along).Length;
         // At full speed the engines only bring it round.
-        if (speed > Rules.MostSpeed) velocity *= Rules.MostSpeed / speed;
-        if (speed >= Rules.MostSpeed && Vector3D.Dot(Vector3D.Transform(push.ToDouble(), now.Rotation), velocity) > 0) push = Vector3.Zero;
+        if (speed > Rules.MostSpeed) velocity = (velocity + along) * (Rules.MostSpeed / speed) - along;
+        if (speed >= Rules.MostSpeed && Vector3D.Dot(Vector3D.Transform(push.ToDouble(), now.Rotation), velocity + along) > 0) push = Vector3.Zero;
         var next = now with { Turning = turning, Push = push, Velocity = velocity, Fall = e.Has<MooredComponent>() ? Vector3.Zero : FallOf(ship, now), Held = default };
         // A station that spins keeps spinning, whatever is near it. One that isn't in orbit is held up where it is.
         if (e.Has<SpinComponent>()) next = next with
@@ -234,11 +245,12 @@ public sealed class ShipSystem : EntitySystem
         }
     }
 
-    /// <summary>What gravity does to a ship (m/s^2), in the space around it: the same as to anyone there.</summary>
+    /// <summary>What gravity does to a ship (m/s^2), in the space around it: that of the world there, and of every other body.</summary>
     private Vector3 FallOf(in ShipComponent ship, in ShipMotion now)
     {
         var middle = _spaces.Map.Middle(ship.Around) + new SpacePose(now.Position, now.Rotation).Of(ship.HullCenter.ToDouble());
-        return _gravity.Field.On(ship.Around, middle) * TurningFrame.Gravity + _rails.TurnedAside(ship.Around, middle, now.Velocity).ToFloat();
+        return _gravity.Field.On(ship.Around, middle) * TurningFrame.Gravity
+            + (_rails.SkyOver(ship.Around) is { } sky ? (sky.PullAt(middle) + sky.AsideAt(middle, now.Velocity)).ToFloat() : Vector3.Zero);
     }
 
     private static Vector3 Limit(Vector3 v, float most) => v.Length() is var length && length > most ? v * (most / length) : v;

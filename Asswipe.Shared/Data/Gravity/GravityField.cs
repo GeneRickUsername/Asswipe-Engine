@@ -18,6 +18,9 @@ public sealed class GravityField
     /// <summary>The spaces there are, each with its own worlds. Without it there is one.</summary>
     public SpaceMap? Spaces;
 
+    /// <summary>What the rest of the sky does to loose things high over the worlds.</summary>
+    public IReadOnlyList<GravitySky> Skies = [];
+
     /// <summary>Replaces everything that pulls.</summary>
     public void Set(IEnumerable<GravityPlanet> planets, IEnumerable<GravityRoom> rooms)
     {
@@ -28,10 +31,22 @@ public sealed class GravityField
     }
 
     /// <summary>The pull, in g.</summary>
-    public Vector3 At(in Vector3D<double> at) => OfRooms(at, OfWorlds(at, Spaces?.SlotAt(at) ?? 0));
+    public Vector3 At(in Vector3D<double> at)
+    {
+        int slot = Spaces?.SlotAt(at) ?? 0;
+        var pull = OfWorlds(at, slot);
+        if (SkyOver(slot, at) is { } sky) pull += (sky.PullAt(at) / TurningFrame.Gravity).ToFloat();
+        return OfRooms(at, pull);
+    }
 
-    /// <summary>The pull (g) on a ship that flies in a space. It can be so far out that others lie there.</summary>
-    public Vector3 On(int slot, in Vector3D<double> at) => (Spaces?.SlotAt(at) ?? 0) == slot ? At(at) : OfWorlds(at, slot);
+    /// <summary>The pull (g) of the world and the machines of a space on a ship that flies in it. It can be so far out that others lie there.</summary>
+    public Vector3 On(int slot, in Vector3D<double> at) => OfWorlds(at, slot) is var pull && (Spaces?.SlotAt(at) ?? 0) == slot ? OfRooms(at, pull) : pull;
+
+    private GravitySky? SkyOver(int slot, in Vector3D<double> at)
+    {
+        foreach (var sky in Skies) if (sky.Slot == slot && sky.Over(at)) return sky;
+        return null;
+    }
 
     private Vector3 OfRooms(in Vector3D<double> at, Vector3 pull)
     {
@@ -66,10 +81,12 @@ public sealed class GravityField
     /// <summary>What else moves something (m/s^2): the wind, and in a place that turns the push to the side.</summary>
     public Vector3 DriftAt(in Vector3D<double> at, Vector3 velocity) => TurnAt(at, velocity) + Wind.PushAt(at, velocity);
 
-    /// <summary>The push to the side in a place that turns. A gravity machine holds against it.</summary>
+    /// <summary>The push to the side in a place that turns, or high over a world that does. A gravity machine holds against it.</summary>
     private Vector3 TurnAt(in Vector3D<double> at, Vector3 velocity)
     {
-        if (Spaces is null || Spaces.Drift(Spaces.SlotAt(at), velocity) is var push && push == Vector3.Zero) return Vector3.Zero;
+        int slot = Spaces?.SlotAt(at) ?? 0;
+        Vector3 push = (Spaces?.Drift(slot, velocity) ?? Vector3.Zero) + (SkyOver(slot, at)?.AsideAt(at, velocity.ToDouble()).ToFloat() ?? Vector3.Zero);
+        if (push == Vector3.Zero) return Vector3.Zero;
         foreach (var room in _rooms) push *= 1f - room.ShareAt(at);
         return push;
     }

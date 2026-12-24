@@ -23,6 +23,7 @@ namespace Asswipe.Shared.Systems.Gravity;
 public sealed class GravitySystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private RailsSystem _rails = default!;
     [Dependency] private MagneticBootSystem _boots = default!;
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
@@ -70,6 +71,9 @@ public sealed class GravitySystem : EntitySystem
         });
         Core.World.Query(in Boxes, (ref GravityBoxComponent box, ref TransformComponent t) => _rooms.Add(new GravityRoom(t.Position + Vector3.Transform(box.Offset, t.Rotation).ToDouble(), t.Rotation, box.Size * 0.5f, box.Strength, Rules.Border)));
         Field.Spaces = _spaces.Map;
+        var skies = new List<GravitySky>();
+        foreach (int slot in _planets.Select(p => p.Slot).Distinct()) if (_rails.SkyOver(slot) is { } sky) skies.Add(sky);
+        Field.Skies = skies;
         Field.Set(_planets, _rooms);
     }
 

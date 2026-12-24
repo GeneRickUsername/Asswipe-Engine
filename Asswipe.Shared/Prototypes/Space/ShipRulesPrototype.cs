@@ -27,6 +27,8 @@ public sealed class ShipRulesPrototype : IPrototype
     public float Grip = 0.6f;
     /// <summary>How long (s) nothing has to push a ship before one orbit says where it is from then on.</summary>
     public float Coast = 1f;
+    /// <summary>How much of the pull on a ship may come from other bodies for one orbit to be good enough. With more it flies step by step, and all of them pull.</summary>
+    public float Others = 0.05f;
     /// <summary>Seconds between two reports of a ship whose turning or push changes all the time.</summary>
     public float Report = 0.1f;
     /// <summary>The same for one that only drifts or spins.</summary>
