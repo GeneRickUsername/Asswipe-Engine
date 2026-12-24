@@ -37,6 +37,10 @@ public sealed class BounceLightPrototype : IPrototype
     /// something that moves.</summary>
     public float WallReach = 10f, LampReach = 4f, MoverReach = 3f;
 
+    /// <summary>Remembered chunks looked through in a frame for ground that is drawn anew, about. A lot of it at once, as when a wormhole
+    /// comes into view, takes several frames, the nearest first. Until its turn the light there stays as it was.</summary>
+    public int GroundChecks = 10000;
+
     /// <summary>A wormhole that turns a ray by less than this (radians) leaves it straight, which saves a second ray.</summary>
     public float LeastBend = 0.1f;
     /// <summary>How far (m) from a mouth light is traced again when a wormhole opens or closes, or when something changes this near its other

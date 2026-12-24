@@ -16,6 +16,16 @@ public readonly record struct ProbeKey(int Space, int Level, int X, int Y, int Z
 
     public Vector3 Middle => (new Vector3(X, Y, Z) + new Vector3(0.5f)) * Size(Level);
 
+    /// <summary>The chunk of the widest level that holds this one.</summary>
+    public ProbeKey Widest
+    {
+        get
+        {
+            int up = ProbeTable.Levels - 1 - Level;
+            return new ProbeKey(Space, ProbeTable.Levels - 1, X >> up, Y >> up, Z >> up);
+        }
+    }
+
     public static ProbeKey At(int space, int level, Vector3 place)
     {
         Vector3 chunk = place / Size(level);
