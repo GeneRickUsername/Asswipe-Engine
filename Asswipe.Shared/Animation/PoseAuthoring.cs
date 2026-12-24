@@ -193,6 +193,8 @@ public static class PoseAuthoring
             sb.Append("  strike:\n");
             sb.Append("    band: ").Append(strike.Band.ToString()).Append('\n');
             sb.Append("    distance: ").Append(F(strike.Distance)).Append('\n');
+            if (strike.ActiveTarget() is { Length: > 0 } target)
+                sb.Append("    targetBone: ").Append(target).Append('\n');
             if (strike.Effectors.Count == 0) sb.Append("    effectors: []\n");
             else
             {

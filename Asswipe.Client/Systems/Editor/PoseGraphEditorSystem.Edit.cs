@@ -1,4 +1,5 @@
 using System.Globalization;
+using Asswipe.Client.Systems.Combat;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
@@ -27,7 +28,7 @@ public sealed partial class PoseGraphEditorSystem
 
     private bool _dirty;
     private string _snapshotWeapon = string.Empty;
-    private readonly Dictionary<string, (List<string> Next, Dictionary<string, float>? Times, string ReturnTo)> _snapshot = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (List<string> Next, Dictionary<string, float>? Times, string ReturnTo, AttackLimb Limb)> _snapshot = new(StringComparer.Ordinal);
     private Entity _edgeLabel, _timeInput, _saveButton, _penaltyLabel;
     private int _snapshotPenalty;
 
@@ -59,7 +60,7 @@ public sealed partial class PoseGraphEditorSystem
         _snapshotWeapon = w.ID;
         _snapshotPenalty = w.MovesetPenalty;
         foreach (var n in w.PoseGraph)
-            _snapshot[n.Name] = (new List<string>(n.Next), n.Times != null ? new Dictionary<string, float>(n.Times) : null, n.ReturnTo);
+            _snapshot[n.Name] = (new List<string>(n.Next), n.Times != null ? new Dictionary<string, float>(n.Times) : null, n.ReturnTo, n.Limb);
         _dirty = false;
     }
 
@@ -191,7 +192,11 @@ public sealed partial class PoseGraphEditorSystem
     private void Edited(string status)
     {
         _dirty = true;
-        _graph.Weapon?.InvalidateGraph();
+        if (_graph.Weapon is { } w)
+        {
+            PoseGraphLimbs.Sync(w, _strikePoses);
+            w.InvalidateGraph();
+        }
         RebuildInPlace();
         SetStatus(status + " Unsaved.");
     }
@@ -239,6 +244,7 @@ public sealed partial class PoseGraphEditorSystem
         if (w == null) { SetStatus(why); return false; }
         try
         {
+            if (PoseGraphLimbs.Sync(w, _strikePoses)) _dirty = true;
             LastSavePath = PoseGraphAuthoring.Save(w, out int nodes);
             TakeSnapshot(w);
             SetStatus($"Saved {nodes} poses to {System.IO.Path.GetFileName(LastSavePath)}.");
@@ -265,6 +271,7 @@ public sealed partial class PoseGraphEditorSystem
             n.Next = new List<string>(s.Next);
             n.Times = s.Times != null ? new Dictionary<string, float>(s.Times) : null;
             n.ReturnTo = s.ReturnTo;
+            n.Limb = s.Limb;
         }
         w.MovesetPenalty = _snapshotPenalty;
         _dirty = false;

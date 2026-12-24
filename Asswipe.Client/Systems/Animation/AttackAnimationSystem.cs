@@ -331,7 +331,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             var lowered = foot;
             if (LowerOntoDown(rig, attack, hip, ref lowered)) { var drop = lowered - foot; tip += drop; root += drop; }
         }
-        if (action.PoseAim && StrikePoseSystem.Steerable(rig, limb.Bone))
+        if (action.PoseAim && StrikePoseSystem.Steerable(rig, limb.Bone)
+            && _strikePoses.PoseStrikeOf(attack, rig)?.Aims(limb.Bone) != false)
         {
             float k = Math.Clamp(action.AimWeight * Math.Clamp(strike, 0f, 1f), 0f, 1f);
             tip += limb.Tip.LengthSquared() > 1e-6f
@@ -462,7 +463,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
         _bones = SkeletonHierarchy.BoneMap(rig);
         string striker = EffectorBone(LimbOf(rig, attack));
-        // A strike pose aims every fist or foot it stores (a clap: both hands) at the vital spot plus its offset.
+        // Auto aims every contact. A manual target leaves secondary contacts in their authored pose.
         var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _strikePoses.PoseStrikeOf(attack, rig) : null;
         for (int i = 0; i < chains.Count; i++)
         {
@@ -496,7 +497,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             spec.HasTargetRotation = false;
             spec.TargetIsSocket = false;
             // Strike targeting: the striking fist or foot is solved toward the vital spot it is after, in step with the strike.
-            if (aimed != null)
+            if (aimed != null && poseStrike!.Aims(name))
             {
                 ref readonly var actP = ref rig.Get<CombatActionComponent>();
                 Weights(actP, out _, out float strikeP, out _);
@@ -509,7 +510,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                     spec.TargetPosition += (CombatActionSystem.PoseAimHand(rig, actP, aimed) - spec.TargetPosition) * k;
                 }
             }
-            else if (name == striker && !attack.HasChain && rig.Has<CombatActionComponent>())
+            else if (name == striker && poseStrike == null && !attack.HasChain && rig.Has<CombatActionComponent>())
             {
                 ref readonly var act0 = ref rig.Get<CombatActionComponent>();
                 Weights(act0, out _, out float strikeW, out _);

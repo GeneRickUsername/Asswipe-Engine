@@ -9,6 +9,14 @@ public sealed class PoseStrike
     /// <summary>Distance (m, centre to centre) to the opponent the blow is made for: a press prefers the strikes made for
     /// the distance it is at. 0: any distance.</summary>
     public float Distance;
+
+    /// <summary>Empty keeps automatic multi-limb aiming. All contacts still participate in sweeps.</summary>
+    public string TargetBone = string.Empty;
+
+    public string ActiveTarget() =>
+        !string.IsNullOrEmpty(TargetBone) && Effectors.Exists(e => e.Bone == TargetBone) ? TargetBone : string.Empty;
+
+    public bool Aims(string bone) => ActiveTarget() is not { Length: > 0 } target || target == bone;
     /// <summary>The limbs inside the band's sphere: each lands the blow (a fist, both hands in a clap, the head in a
     /// headbutt).</summary>
     public List<PoseStrikeEffector> Effectors = new();

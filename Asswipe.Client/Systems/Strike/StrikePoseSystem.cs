@@ -43,6 +43,7 @@ public sealed class StrikePoseSystem : EntitySystem
     /// distance, and how many of those were drawn from.</summary>
     public (string Name, AttackHeight Want, AttackHeight Band, int ByDistance, int Drawn) LastStrikePick { get; private set; }
 
+    private readonly Dictionary<CombatWeaponPrototype, int> _limbRevisions = new();
     private readonly List<int> _pickPool = new();
     private readonly List<int> _pickNear = new();
 
@@ -84,6 +85,12 @@ public sealed class StrikePoseSystem : EntitySystem
     /// </summary>
     public int PickPose(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, AttackHeight? wanted)
     {
+        // Apply the currently registered pose data before deciding whether a candidate is a kick.
+        if (!_limbRevisions.TryGetValue(w, out int revision) || revision != _cache.Revision)
+        {
+            PoseGraphLimbs.Sync(w, this);
+            _limbRevisions[w] = _cache.Revision;
+        }
         float dist = _targets.NearestOpponent(e, out Entity nearest);
         // No band asked for: the one whose strike point the opponent's nearest vital spot is closest to (only for a
         // strike; the spot is what the blow then goes for).
@@ -182,7 +189,9 @@ public sealed class StrikePoseSystem : EntitySystem
     {
         if (!string.IsNullOrEmpty(atk.Aim) && TargetBands.SpotBand(atk.Aim) == strike.Band && TargetBands.VitalSpots.Contains(atk.Aim)) return atk.Aim!;
         var prefixes = (cfg ?? new StrikePoseConfigComponent()).LegBonePrefixes;
-        bool leg = strike.Effectors.Count > 0 && strike.Effectors.All(x => prefixes.Any(p => x.Bone.StartsWith(p, StringComparison.Ordinal)));
+        bool leg = strike.ActiveTarget() is { Length: > 0 } target
+            ? prefixes.Any(p => target.StartsWith(p, StringComparison.Ordinal))
+            : strike.Effectors.Count > 0 && strike.Effectors.All(x => prefixes.Any(p => x.Bone.StartsWith(p, StringComparison.Ordinal)));
         return TargetBands.BandSpot(strike.Band, leg);
     }
 

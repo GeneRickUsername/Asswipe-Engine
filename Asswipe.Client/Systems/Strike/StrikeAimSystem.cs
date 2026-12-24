@@ -134,7 +134,7 @@ public sealed class StrikeAimSystem : EntitySystem
         var t = e.Get<TransformComponent>();
         var end = t.Position;
         string hand = AttackAnimationSystem.EffectorBone(AttackAnimationSystem.LimbOf(e, atk));
-        var weapon = strike.Effectors.FirstOrDefault(x => x.Bone == hand && x.Tip.LengthSquared() > 1e-6f);
+        var weapon = strike.Effectors.FirstOrDefault(x => x.Bone == hand && strike.Aims(hand) && x.Tip.LengthSquared() > 1e-6f);
         if (weapon != null && _attackAnim.TryStrikeLimb(e, atk, 1f, out _, out var wrist))
         {
             // Correct the authored endpoint once. At close range let the edge meet the target
@@ -162,7 +162,7 @@ public sealed class StrikeAimSystem : EntitySystem
             ref readonly var a = ref attacker.Get<CombatActionComponent>();
             var rot = attacker.Get<TransformComponent>().Rotation;
             // Use the full aim: the defender reads where the blow is going, not how far the attacker has bent it yet.
-            if (a.AimBone != null && a.PoseAim && _poses.PoseStrikeOf(atk, attacker) is { } ps && ps.Effectors.FirstOrDefault(x => x.Bone == AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb))) is { } fx)
+            if (a.AimBone != null && a.PoseAim && _poses.PoseStrikeOf(atk, attacker) is { } ps && ps.Effectors.FirstOrDefault(x => ps.Aims(x.Bone) && x.Bone == AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb))) is { } fx)
                 // DefensePointSystem adds weapon reach to this wrist position.
                 tip = fx.Tip.LengthSquared() > 1e-6f
                     ? tip + Vector3.Transform(a.AimOffset, rot).ToDouble()

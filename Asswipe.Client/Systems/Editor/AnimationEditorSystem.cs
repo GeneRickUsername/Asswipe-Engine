@@ -938,6 +938,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         if (id != null && pose == null) { SetStatus($"Unknown pose '{id}'."); return; }
         _handL = pose?.HandL ?? string.Empty;
         _handR = pose?.HandR ?? string.Empty;
+        _strikeTarget = pose?.Strike?.ActiveTarget() ?? string.Empty;
         _strikeDistance = pose?.Strike?.Distance ?? 0f;
         if (pose != null) LoadOverridesFrom(pose);
         else { _overrides.Clear(); _selectedOverride = -1; }
@@ -1027,6 +1028,11 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         var pose = BuildEditorPose(id, true);
         // A strike pose: the band its striking limbs are in, those limbs and their offsets, and the strike distance.
         pose.Strike = CaptureStrike();
+        if (_strikeTarget.Length > 0 && pose.Strike?.ActiveTarget() != _strikeTarget)
+        {
+            SetStatus($"Target {_strikeTarget} is outside the active strike zone. Choose Auto or move it back before saving.");
+            return;
+        }
 
         try
         {

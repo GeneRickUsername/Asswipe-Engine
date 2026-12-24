@@ -43,7 +43,7 @@
   # "bodyShare" (body mass behind the blow), "lunge".
   # Clinch moves are left out while grappling is off.
   poseGraph:
-  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, times: { KickChamber: 0.5 }, next: [Jab, CrossWindup, HookWindup, KickChamber] }
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, times: { KickChamber: 0.5 }, next: [Jab, CrossWindup, HookWindup, KickChamber, CurbChamber] }
   # Jab: straight out from the guard. (A second, different jab pose, e.g. Atk_JabAlt, would go in its pool.)
   - { name: Jab, stage: Strike, pose: Atk_Jab, time: 0.2, hold: 0.05, aim: Jaw, limb: HandL, speedScale: 0.9, damageScale: 0.8, power: 0.7, bodyShare: 0.02, returnTo: GuardAlt, times: { Guard: 0.16, Cross: 0.25 }, next: [CrossWindup, HookWindup, Hook, Cross] }
   - { name: CrossWindup, stage: Windup, pose: Atk_CrossWindup, time: 0.2, next: [Cross] }
@@ -66,8 +66,8 @@
   - { name: BlockMidR, stage: Block, height: Mid, limb: HandR, deflect: Aside, next: [] }
   - { name: BlockLowL, stage: Block, height: Low, limb: FootL, deflect: Down, next: [] }
   - { name: BlockLowR, stage: Block, height: Low, limb: FootR, deflect: Down, next: [] }
-  - { name: CurbChamber, stage: Windup, pose: Atk_CurbChamber, time: 0.2, limb: HandL, next: [Curb] }
-  - { name: Curb, stage: Strike, pose: Atk_Curb, time: 0.2, hold: 0.05, limb: HandL, aim: Jaw, speedScale: 0.9, damageScale: 0.8, power: 0.7, bodyShare: 0.02, next: [] }
+  - { name: CurbChamber, stage: Windup, pose: Atk_CurbChamber, time: 0.2, limb: FootR, next: [Curb] }
+  - { name: Curb, stage: Strike, pose: Atk_Curb, time: 0.2, hold: 0.05, limb: FootR, aim: Jaw, speedScale: 0.9, damageScale: 0.8, power: 0.7, bodyShare: 0.02, next: [] }
   # Procedural block: it takes guardRaiseTime (at agility 1001) for the forearm (high blows) or shin (low blows) to go
   # out into the blow's line, and only parries once there. The parry is automatic: the blow's weapon gets one velocity kick
   # (a partly elastic exchange of the two masses, scaled by how well the guard met it), strength against guardPower, and

@@ -19,6 +19,7 @@ public sealed class PoseCache : EngineClass
 {
     private readonly PrototypeManager _prototypes;
     private readonly Dictionary<string, CompiledPose> _compiled = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _generatedMirrors = new(StringComparer.Ordinal);
     private readonly HashSet<string> _reportedMissing = new(StringComparer.Ordinal);
 
     /// <summary>Bumped whenever a pose is registered, replaced or invalidated.</summary>
@@ -79,6 +80,7 @@ public sealed class PoseCache : EngineClass
         if (source == null) return null;
         var mirrored = Mirror(source, key);
         _prototypes.RegisterDataPrototype(mirrored);
+        _generatedMirrors.Add(key);
         return mirrored;
     }
 
@@ -118,7 +120,8 @@ public sealed class PoseCache : EngineClass
         }
         if (source.Strike is { } strike)
         {
-            pose.Strike = new PoseStrike { Band = strike.Band, Distance = strike.Distance };
+            pose.Strike = new PoseStrike { Band = strike.Band, Distance = strike.Distance,
+                TargetBone = strike.ActiveTarget() is { Length: > 0 } target ? MirrorBoneName(target) : string.Empty };
             foreach (var e in strike.Effectors)
                 if (e != null) pose.Strike.Effectors.Add(new PoseStrikeEffector { Bone = MirrorBoneName(e.Bone), Offset = new Vector3(-e.Offset.X, e.Offset.Y, e.Offset.Z), Tip = new Vector3(-e.Tip.X, e.Tip.Y, e.Tip.Z) });
         }
@@ -145,6 +148,13 @@ public sealed class PoseCache : EngineClass
             throw new ArgumentException("Pose prototype needs an id.", nameof(proto));
 
         _prototypes.RegisterDataPrototype(proto);
+        _generatedMirrors.Remove(proto.ID);
+        string mirrorId = proto.ID + MirrorSuffix;
+        if (_generatedMirrors.Contains(mirrorId))
+        {
+            _prototypes.RegisterDataPrototype(Mirror(proto, mirrorId));
+            _compiled.Remove(mirrorId);
+        }
         Revision++;
         var compiled = Compile(proto, Revision);
         _compiled[proto.ID] = compiled;

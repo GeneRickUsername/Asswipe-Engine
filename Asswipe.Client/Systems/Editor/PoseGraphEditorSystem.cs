@@ -88,6 +88,9 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
 
     private readonly List<string> _weapons = new();
     private int _weaponIndex;
+    [Dependency] private StrikePoseSystem _strikePoses = default!;
+    private EditorDropdowns _menus = default!;
+    private EditorDropdown _styles = default!;
     private PoseGraph _graph = new();
     /// <summary>One character per node (same index), and the stage character that plays sequences.</summary>
     private readonly List<Entity> _actors = new();
@@ -148,6 +151,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
             Handle(action, widget, text);
         }
 
+        _menus.Sync();
         _view.UpdateCamera();
         PickWithMouse();
         Advance(deltaTime);
@@ -176,6 +180,10 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         _labelsButton = Proto.FindWidget(root, "LabelsButton");
         _returnsButton = Proto.FindWidget(root, "ReturnsButton");
         _help = Proto.FindWidget(root, "HelpLabel");
+        _menus = new EditorDropdowns(Proto, "PoseGraphStyleRow", SetText);
+        _styles = _menus.Add("pg:styles", "StyleDropdown", () => _weapons, () => _weaponIndex,
+            index => LoadWeapon(_weapons[index]));
+        _menus.Attach(root);
         AttachEditing(root);
         _nodeLabels.Clear();
         _edgeLabels.Clear();
@@ -193,6 +201,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     private void Detach()
     {
         DespawnActors();
+        _menus?.Detach();
         DetachEditing();
         _view.Close();
         _root = _overlay = _labels = _status = _weaponLabel = _info = _fromLabel = _toLabel = _speedLabel = _pathLabel = _loopButton = _labelsButton = _returnsButton = _help = Entity.Null;
@@ -231,6 +240,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         _graph = PoseGraph.Build(weapon, EngageTime());
         if (_graph.PoseMode && (!same || !_dirty)) TakeSnapshot(weapon);
         _weaponIndex = Math.Max(0, _weapons.IndexOf(id));
+        if (PoseGraphLimbs.Sync(weapon, _strikePoses)) _dirty = true;
         SpawnActors();
 
         _from = same ? (_graph.Node(keepFrom)?.Index ?? -1) : -1;
@@ -475,6 +485,8 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         int n = _graph.Nodes.Count;
         switch (action)
         {
+            case "pg:styles": _menus.Toggle(_styles); break;
+            case "pg:style-pick": _menus.PickFromRow(widget); break;
             case "pg:weapon-prev":
             case "pg:weapon-next":
                 RefreshWeapons();
@@ -574,6 +586,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
             sb.Append($"{p.Name}  ({p.Stage})\n");
             sb.Append($"pose {p.Pose.Id}\n");
             if (p.Stage != PoseStage.Guard) sb.Append($"time into it {p.Time:0.00} s{(p.Stage is PoseStage.Strike or PoseStage.Recovery ? $"  hold {p.Hold:0.00} s" : "")}\n");
+            if (p.Stage == PoseStage.Windup) sb.Append($"limb {p.Limb}\n");
             if (p.Stage == PoseStage.Strike) sb.Append($"limb {p.Limb}  aim {(string.IsNullOrEmpty(p.Aim) ? "-" : p.Aim)}  power {p.Power:0.##}\n");
             if (p.Stage is PoseStage.Strike or PoseStage.Recovery) sb.Append($"nothing pressed: back to {p.ReturnTo}\n");
             var pool = _graph.OutEdges(node.Index).Where(e => e.Kind != PoseGraphEdgeKind.Return).Select(e => $"{_graph.Nodes[e.To].Name} {e.Time:0.00}").ToList();

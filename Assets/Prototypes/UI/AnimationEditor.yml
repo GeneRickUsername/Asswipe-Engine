@@ -582,6 +582,15 @@
           text: Rest pose
         - type: WidgetClickAction
           action: anim:pose-rest
+    - widget: AnimEditorDropButton
+      name: StrikeTargetButton
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: anim:strike-target
+    - widget: AnimEditorDropList
+      name: StrikeTargetDropdown
     - widget: DimMonoLabel
       name: StrikeLabel
       components:

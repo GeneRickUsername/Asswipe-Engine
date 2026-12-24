@@ -8,7 +8,7 @@ namespace Asswipe.Client.Systems.Editor;
 /// <summary>
 /// Writes the Pose Graph editor's connection edits back into the weapon's <c>poseGraph:</c> in its prototype file
 /// (a <c>combatWeapon</c> document, or the <c>combatGraph</c> document in Assets/Prototypes/Combat/Graphs when the weapon names one). Each existing node's <c>next:</c> pool, <c>times:</c> map and
-/// <c>returnTo:</c> are rewritten in place on the node's own line, so comments, ordering and every other field stay as
+/// <c>returnTo:</c> and attacking limbs are rewritten in place on the node's own line, so comments, ordering and every other field stay as
 /// written; poses added in the editor are written as new lines after the last one, and removed poses' lines are dropped. Nodes must be one-line
 /// flow maps (<c>- { name: Jab, ..., next: [..] }</c>), the way the file authors them. The source tree is patched, and the
 /// copy next to the executable too, so a restart without a rebuild keeps the edit.
@@ -200,6 +200,15 @@ public static class PoseGraphAuthoring
     /// <summary>One node line with its <c>next:</c> and <c>times:</c> replaced (times added before next, or dropped when empty).</summary>
     public static string PatchNodeLine(string line, AttackDefinition node)
     {
+        if (node.Stage is PoseStage.Strike or PoseStage.Windup)
+        {
+            const string limb = """(?<=[,{])\s*limb:\s*["']?\w+["']?(?=\s*[,}])""";
+            int comma = line.IndexOf(',');
+            if (Regex.IsMatch(line, limb))
+                line = Regex.Replace(line, limb, $" limb: {node.Limb}");
+            else if (comma >= 0 && node.Limb != AttackLimb.HandR)
+                line = line.Insert(comma, $", limb: {node.Limb}");
+        }
         string next = "next: [" + string.Join(", ", node.Next) + "]";
         string? times = node.Times is { Count: > 0 }
             ? "times: { " + string.Join(", ", node.Times.Select(kv => $"{kv.Key}: {PrototypeFileWriter.F(kv.Value)}")) + " }"

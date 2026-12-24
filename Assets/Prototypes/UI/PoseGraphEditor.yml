@@ -124,7 +124,7 @@
     - widget: AnimEditorSection
       components:
       - type: WidgetText
-        text: "Weapon"
+        text: "Fighting style"
     - widget: HRow
       children:
       - widget: AnimEditorArrow
@@ -133,17 +133,21 @@
           text: "<"
         - type: WidgetClickAction
           action: pg:weapon-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: WeaponLabel
         components:
         - type: WidgetRect
           size: [232, 26]
+        - type: WidgetClickAction
+          action: pg:styles
       - widget: AnimEditorArrow
         components:
         - type: WidgetText
           text: ">"
         - type: WidgetClickAction
           action: pg:weapon-next
+    - widget: AnimEditorDropList
+      name: StyleDropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -576,3 +580,10 @@
     - type: WidgetText
       text: ""
       horizontalAlignment: Center
+
+- type: widget
+  id: PoseGraphStyleRow
+  parent: AnimEditorDropRow
+  components:
+  - type: WidgetClickAction
+    action: pg:style-pick

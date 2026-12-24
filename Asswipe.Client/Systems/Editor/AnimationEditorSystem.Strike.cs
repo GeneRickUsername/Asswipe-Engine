@@ -28,6 +28,9 @@ public sealed partial class AnimationEditorSystem
     private static readonly Vector4 StrikeZoneHotColor = new(1f, 0.45f, 0.3f, 0.95f);
     private static readonly Vector4 StrikeLimbColor = new(1f, 0.85f, 0.3f, 1f);
 
+    private readonly List<string> _targetOptions = new() { "Auto" };
+    private string _strikeTarget = string.Empty;
+    private Entity _targetButton;
     private float _strikeDistance;
     private Entity _strikeLabel, _strikeDistanceInput;
     private string _strikeText = string.Empty;
@@ -42,6 +45,7 @@ public sealed partial class AnimationEditorSystem
 
     private void AttachStrike(Entity root)
     {
+        _targetButton = Proto.FindWidget(root, "StrikeTargetButton");
         _strikeLabel = Proto.FindWidget(root, "StrikeLabel");
         _strikeDistanceInput = Proto.FindWidget(root, "StrikeDistanceInput");
         _strikeText = string.Empty;
@@ -60,7 +64,9 @@ public sealed partial class AnimationEditorSystem
             if (!double.IsFinite(at.X + at.Y + at.Z) || (at.X == 0 && at.Y == 0 && at.Z == 0)) continue;
             bones.Add((bone, frame.ToLocal(at)));
         }
-        return StrikeZones.Capture(bones, _strikeDistance, WeaponTips(frame));
+        var strike = StrikeZones.Capture(bones, _strikeDistance, WeaponTips(frame));
+        if (strike != null) strike.TargetBone = _strikeTarget;
+        return strike;
     }
 
     /// <summary>The tip of the melee weapon in the preview's hand, by the hand bone holding it, in the body's frame: the
@@ -82,6 +88,7 @@ public sealed partial class AnimationEditorSystem
     {
         switch (action)
         {
+            case "anim:strike-target": ToggleDropdown(_targetDrop); return true;
             case "anim:strike-distance-dec": StrikeDistance -= StrikeDistanceStep; break;
             case "anim:strike-distance-inc": StrikeDistance += StrikeDistanceStep; break;
             case "anim:strike-distance-clear": StrikeDistance = 0f; break;
@@ -102,6 +109,17 @@ public sealed partial class AnimationEditorSystem
     private void DrawStrikeZones(PoseAuthoring.RigFrame frame)
     {
         var strike = CaptureStrike();
+        _targetOptions.Clear();
+        _targetOptions.Add("Auto");
+        if (strike != null)
+            foreach (var contact in strike.Effectors)
+                if (StrikePoseSystem.Steerable(_preview, contact.Bone)) _targetOptions.Add(contact.Bone);
+        if (_targetButton.IsAlive())
+        {
+            string selected = _strikeTarget.Length == 0 ? "Auto" :
+                _targetOptions.Contains(_strikeTarget) ? _strikeTarget : $"{_strikeTarget} (outside)";
+            SetText(_targetButton, $"Aim: {selected} {DropdownArrow(_targetDrop)}");
+        }
         Vector3 right = Vector3.Transform(Vector3.UnitX, frame.Rotation), up = Vector3.Transform(Vector3.UnitY, frame.Rotation), fwd = Vector3.Transform(Vector3.UnitZ, frame.Rotation);
         foreach (var band in StrikeZones.Bands)
         {
@@ -118,7 +136,8 @@ public sealed partial class AnimationEditorSystem
                 var hand = BoneWorldPosition(e.Bone);
                 var tipAt = e.Tip == Vector3.Zero ? hand : frame.ToWorld(frame.ToLocal(hand) + e.Tip);
                 if (e.Tip != Vector3.Zero) Pen.Line(hand, tipAt, StrikeLimbColor, 2f);
-                Pen.Line(tipAt, at, StrikeLimbColor, 2f);
+                bool primary = e.Bone == _strikeTarget;
+                Pen.Line(tipAt, at, primary ? new Vector4(0.2f, 1f, 0.9f, 1f) : StrikeLimbColor, primary ? 4f : 2f);
             }
         }
 

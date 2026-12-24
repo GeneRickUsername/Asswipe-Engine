@@ -8,7 +8,7 @@ namespace Asswipe.Client.Systems.Editor;
 public sealed partial class AnimationEditorSystem
 {
     private EditorDropdowns _drops = null!;
-    private EditorDropdown _poseDrop = null!, _protoDrop = null!, _boneDrop = null!, _weaponDrop = null!;
+    private EditorDropdown _targetDrop = null!, _poseDrop = null!, _protoDrop = null!, _boneDrop = null!, _weaponDrop = null!;
 
     /// <summary>True while the pose drop-down is open (tests, debug).</summary>
     public bool PoseDropdownOpen => _poseDrop?.Open ?? false;
@@ -28,6 +28,9 @@ public sealed partial class AnimationEditorSystem
         _poseDrop = _drops.Add("pose", "PoseDropdown", () => _poseIds, () => _poseIndex, i => { _poseIndex = i; LoadPose(_poseIds[i]); });
         _protoDrop = _drops.Add("proto", "ProtoDropdown", () => _protoIds, () => _protoIndex, i => LoadPrototype(_protoIds[i]));
         _boneDrop = _drops.Add("bone", "BoneDropdown", () => _boneNames, () => _boneIndex, i => _boneIndex = i);
+        _targetDrop = _drops.Add("strike-target", "StrikeTargetDropdown", () => _targetOptions,
+            () => Math.Max(0, _targetOptions.IndexOf(_strikeTarget)),
+            i => _strikeTarget = i == 0 ? string.Empty : _targetOptions[i]);
         _weaponDrop = _drops.Add("weapon", "WeaponDropdown", () => _weaponIds, () => _weaponIndex, i => SetWeapon(_weaponIds[i]));
     }
 
