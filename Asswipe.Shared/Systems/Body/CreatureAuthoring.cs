@@ -1,0 +1,90 @@
+using System.Numerics;
+using Asswipe.Shared.Animation;
+using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.YAML;
+using static Asswipe.Shared.YAML.PrototypeFileWriter;
+
+namespace Asswipe.Shared.Systems.Body;
+
+/// <summary>Writes a creature's body parts (<c>- type: creature</c>) into the file that has them, or into a new one.</summary>
+public static class CreatureAuthoring
+{
+    /// <summary>Where new creatures are saved.</summary>
+    public const string Folder = "Creatures";
+
+    public static CreatureJoint Clone(CreatureJoint j) => new()
+    {
+        Part = j.Part, Bone = j.Bone, Offset = j.Offset, Rotation = OrganShape.Turn(j.Rotation), Scale = j.Scale, Blend = j.Blend, Mirror = j.Mirror,
+    };
+
+    public static CreaturePrototype Clone(CreaturePrototype c, string id) => new() { ID = id, Body = c.Body, Parts = c.Parts.Select(Clone).ToList() };
+
+    public static List<string> Lines(CreaturePrototype creature)
+    {
+        var lines = new List<string> { "- type: creature", $"  id: {creature.ID}", $"  body: {creature.Body.Id}" };
+        if (creature.Parts.Count == 0) { lines.Add("  parts: []"); return lines; }
+        lines.Add("  parts:");
+        foreach (var j in creature.Parts)
+        {
+            var fields = new List<string> { $"part: {j.Part.Id}", $"bone: {j.Bone}", $"offset: {V(j.Offset)}" };
+            var turn = OrganShape.Turn(j.Rotation);
+            if (MathF.Abs(Quaternion.Dot(turn, Quaternion.Identity)) < 0.999999f) fields.Add($"rotation: {Q(turn)}");
+            if (j.Scale != 1f) fields.Add($"scale: {F(j.Scale)}");
+            fields.Add($"blend: {F(j.Blend)}");
+            if (j.Mirror) fields.Add("mirror: true");
+            lines.Add("  - { " + string.Join(", ", fields) + " }");
+        }
+        return lines;
+    }
+
+    /// <summary>The text with the creature's lines replaced, or null when it isn't in there. Everything else stays.</summary>
+    public static string? Patch(string text, CreaturePrototype creature)
+    {
+        string newline = text.Contains("\r\n") ? "\r\n" : "\n";
+        var all = text.Replace("\r\n", "\n").Split('\n').ToList();
+        for (int start = 0; start < all.Count; start++)
+        {
+            if (!all[start].StartsWith("- ", StringComparison.Ordinal)) continue;
+            int end = start + 1;
+            while (end < all.Count && !all[end].StartsWith("- ", StringComparison.Ordinal)) end++;
+            if (Scalar("type") != "creature" || !string.Equals(Scalar("id"), creature.ID, StringComparison.OrdinalIgnoreCase)) { start = end - 1; continue; }
+            // Blank lines and comments at the end are about what comes next.
+            while (end > start + 1 && (all[end - 1].Trim().Length == 0 || all[end - 1].StartsWith('#'))) end--;
+            all.RemoveRange(start, end - start);
+            all.InsertRange(start, Lines(creature));
+            return string.Join(newline, all);
+
+            string? Scalar(string key)
+            {
+                for (int i = start; i < end; i++)
+                    if (all[i].Length > 2 && all[i][2..].StartsWith(key + ":", StringComparison.Ordinal)) return all[i][(key.Length + 3)..].Split(" #")[0].Trim().Trim('"', '\'');
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The entity of a new creature: like <paramref name="parent"/>, with a body of its own.</summary>
+    public static string EntityText(string id, string parent, string meshPath) =>
+        $"- type: entity\n  id: {id}\n  parent: {parent}\n  components:\n  - type: LoadMesh\n    meshPath: {Quote(meshPath)}\n";
+
+    /// <summary>Saves a creature that a file has. Returns the file.</summary>
+    public static string Save(CreaturePrototype creature)
+    {
+        string root = PoseAuthoring.ResolveSourcePrototypesDirectory();
+        foreach (string path in Directory.EnumerateFiles(root, "*.yml", SearchOption.AllDirectories))
+        {
+            if (Patch(File.ReadAllText(path), creature) is not { } text) continue;
+            File.WriteAllText(path, text);
+            // The copy next to the program stays in step.
+            string runtime = Path.Combine(Path.GetFullPath(Path.Combine("Assets", "Prototypes")), Path.GetRelativePath(root, path));
+            if (Path.GetFullPath(path) != runtime && File.Exists(runtime) && Patch(File.ReadAllText(runtime), creature) is { } copy) File.WriteAllText(runtime, copy);
+            return path;
+        }
+        throw new InvalidOperationException($"No file has the creature '{creature.ID}'.");
+    }
+
+    /// <summary>Saves a creature that is new, with its entity. Returns the file.</summary>
+    public static string SaveNew(CreaturePrototype creature, string entityText) =>
+        PrototypeFileWriter.Save(Folder, creature.ID, $"# Made with the Creature Editor.\n{string.Join('\n', Lines(creature))}\n\n{entityText}");
+}

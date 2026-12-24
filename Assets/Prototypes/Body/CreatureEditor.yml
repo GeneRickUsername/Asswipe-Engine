@@ -6,6 +6,13 @@
   turnSnap: 5
   sizeSnap: 0.0025
   clipAllowed: 0.001
+  # Body parts.
+  partMoveSnap: 0.005
+  partSizeSnap: 0.05
+  leastPartSize: 0.2
+  partBlend: 0.06
+  mostBlend: 0.3
+  rootDepth: 1.2
   organs:
   - { id: Brain, kind: Brain, bone: head, offset: [0, 0.12, 0], halfExtents: [0.07, 0.065, 0.085], maxHealth: 30, pain: 1.0, bleed: 0.002 }
   - { id: Heart, kind: Heart, bone: chest, offset: [0.03, 0.11, 0.04], halfExtents: [0.05, 0.06, 0.045], maxHealth: 35, pain: 0.8, bleed: 0.012 }

@@ -21,4 +21,14 @@ public sealed class CreatureEditorRulesPrototype : IPrototype
     public float SizeSnap { get; set; } = 0.0025f;
     /// <summary>How deep (m) organs may be in each other, or in the skin, before it counts as clipping.</summary>
     public float ClipAllowed { get; set; } = 0.001f;
+
+    /// <summary>Steps of a body part: place (m) and size (a share of how it was made).</summary>
+    public float PartMoveSnap { get; set; } = 0.005f;
+    public float PartSizeSnap { get; set; } = 0.05f;
+    public float LeastPartSize { get; set; } = 0.2f;
+    /// <summary>The blend (m) of a new part, and the widest there can be.</summary>
+    public float PartBlend { get; set; } = 0.06f;
+    public float MostBlend { get; set; } = 0.3f;
+    /// <summary>How deep the root of a part goes into the skin it is put on, as a share of the root's radius.</summary>
+    public float RootDepth { get; set; } = 1.2f;
 }

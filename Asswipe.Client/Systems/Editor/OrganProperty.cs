@@ -5,14 +5,14 @@ using Asswipe.Shared.Systems.Body;
 
 namespace Asswipe.Client.Systems.Editor;
 
-/// <summary>A number of an organ that the Creature Editor's panel shows and changes.</summary>
-public sealed record OrganProperty(string Name, float Step, Func<float> Get, Action<float> Set)
+/// <summary>The numbers of an organ that the Creature Editor's panel shows and changes.</summary>
+public static class OrganProperty
 {
     private const float CmPerM = 100f, MlPerLitre = 1000f;
     private static readonly string[] Axes = ["X", "Y", "Z"];
 
     /// <summary>Lengths are in centimetres, and a size is all the way across.</summary>
-    public static IEnumerable<OrganProperty> Of(OrganDefinition organ, CreatureEditorRulesPrototype rules)
+    public static IEnumerable<CreatureProperty> Of(OrganDefinition organ, CreatureEditorRulesPrototype rules)
     {
         yield return new("Size, all (% of now)", 5f, () => 100f, v => organ.HalfExtents = Vector3.Max(organ.HalfExtents * MathF.Max(0f, v / 100f), new Vector3(OrganShape.Least)));
         for (int i = 0; i < 3; i++)

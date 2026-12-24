@@ -95,14 +95,20 @@ public sealed class CreatureSkin
             if (Crosses(start, direction, _points[_corners[i]], _points[_corners[i + 1]], _points[_corners[i + 2]], out float at) && at < nearest) (nearest, triangle) = (at, i);
         if (triangle < 0) return null;
 
+        uint most = MainBone(_source, _corners, triangle);
+        return most < _bones.Length ? _bones[most] : null;
+    }
+
+    /// <summary>The bone that a triangle follows most.</summary>
+    public static uint MainBone(Vertex[] vertices, uint[] corners, int triangle)
+    {
         var shares = new Dictionary<uint, float>();
         for (int k = 0; k < 3; k++)
         {
-            var v = _source[_corners[triangle + k]];
+            var v = vertices[corners[triangle + k]];
             for (int b = 0; b < 4; b++) shares[v.BoneIndices[b]] = shares.GetValueOrDefault(v.BoneIndices[b]) + v.BoneWeights[b];
         }
-        uint most = shares.MaxBy(s => s.Value).Key;
-        return most < _bones.Length ? _bones[most] : null;
+        return shares.MaxBy(s => s.Value).Key;
     }
 
     public bool Holds(Vector3D<double> point)

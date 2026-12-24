@@ -1,0 +1,318 @@
+# Body parts of a creature (Creature Editor > Body parts). CreaturePartsSystem drives every named widget.
+# Puts parts on a creature and moves, turns and sizes them. The skin joins again after every change.
+# Actions:
+#   part:creature-prev / -next / -dropdown, part:revert   the creature
+#   part:kind-dropdown, part:add                          put a new part on with the mouse
+#   part:joint-prev / -next / -dropdown, part:remove      the picked part
+#   part:place / part:bone-dropdown / part:copy           move it with the mouse, hang it on a bone, put on another like it
+#   part:space / part:mirror / part:step                  how the gizmo and the arrows work, and whether the other side has one too
+#   part:property-prev / -next, part:value-prev / -next, part:value   exact numbers
+#   part:save                                             write the parts into the creature, or make a new one
+- type: widget
+  id: CreatureParts
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: CreatureParts
+    back: CreatureEditor
+  children:
+  - name: Overlay                  # the outlines are drawn in here, under the panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: BODY PARTS
+        font: stencil
+        fontSize: 24
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: part:creature-prev
+      - widget: AnimEditorDropButton
+        name: CreatureLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+        - type: WidgetClickAction
+          action: part:creature-dropdown
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: part:creature-next
+    - widget: AnimEditorDropList
+      name: CreatureDropdown
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Put a part on"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: KindLabel
+        components:
+        - type: WidgetRect
+          size: [196, 26]
+        - type: WidgetClickAction
+          action: part:kind-dropdown
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: "Add"
+        - type: WidgetClickAction
+          action: part:add
+    - widget: AnimEditorDropList
+      name: KindDropdown
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Picked part"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: part:joint-prev
+      - widget: AnimEditorDropButton
+        name: JointLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+        - type: WidgetClickAction
+          action: part:joint-dropdown
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: part:joint-next
+    - widget: AnimEditorDropList
+      name: JointDropdown
+    - widget: DimMonoLabel
+      name: SelectedLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PlaceButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Move with mouse"
+        - type: WidgetClickAction
+          action: part:place
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Copy"
+        - type: WidgetClickAction
+          action: part:copy
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: SpaceButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Axes: part"
+        - type: WidgetClickAction
+          action: part:space
+      - widget: SmallButton
+        name: MirrorButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Mirror: on"
+        - type: WidgetClickAction
+          action: part:mirror
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: part:property-prev
+      - widget: AnimEditorValue
+        name: PropertyLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: part:property-next
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "-"
+        - type: WidgetClickAction
+          action: part:value-prev
+      - widget: TextField
+        name: ValueInput
+        components:
+        - type: WidgetRect
+          size: [168, 28]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: number (Enter)
+          action: part:value
+          maxLength: 64
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "+"
+        - type: WidgetClickAction
+          action: part:value-next
+      - widget: SmallButton
+        name: StepButton
+        components:
+        - type: WidgetRect
+          size: [56, 26]
+        - type: WidgetText
+          text: "fine"
+        - type: WidgetClickAction
+          action: part:step
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Bone it hangs from"
+    - widget: AnimEditorDropButton
+      name: BoneLabel
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: part:bone-dropdown
+    - widget: AnimEditorDropList
+      name: BoneDropdown
+    - widget: HRow
+      children:
+      - widget: DangerButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: "Remove"
+          fontSize: 14
+          padding: [10, 4, 10, 4]
+        - type: WidgetClickAction
+          action: part:remove
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Save (another name makes a new creature)"
+    - widget: TextField
+      name: CreatureInput
+      components:
+      - type: WidgetRect
+        size: [300, 28]
+      - type: WidgetText
+        fontSize: 13
+        padding: [8, 4, 8, 4]
+      - type: WidgetTextInput
+        placeholder: creature name
+        action: part:save
+        maxLength: 64
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Revert"
+        - type: WidgetClickAction
+          action: part:revert
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Save"
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: part:save
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+      - type: WidgetClickAction
+        action: screen:CreatureEditor
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick a part, drag arrows / rings / the big ring for size   red = not joined"
+
+- type: widget
+  id: CreaturePartsDropRow
+  parent: AnimEditorDropRow
+  components:
+  - type: WidgetClickAction
+    action: part:drop-pick
