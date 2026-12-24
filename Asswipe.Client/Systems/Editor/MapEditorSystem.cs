@@ -84,6 +84,8 @@ public sealed class MapEditorSystem : EntitySystem
 
     private MapDocument _doc = new();
     private string _mapId = NewMapId;
+    private EditorDropdowns _drops = null!;
+    private EditorDropdown _fileDrop = null!;
     private List<MapFiles.Entry> _files = new();
     private int _fileIndex;
     private MapObjectKind? _selKind;
@@ -100,6 +102,8 @@ public sealed class MapEditorSystem : EntitySystem
     private bool _unsaved;
     private string _statusText = string.Empty;
     private bool _dragging;
+    private bool _surfaceDrag;
+    private Vector2 _stampDown;
     private bool _handedOff;
     private Vector3 _dragOffset;
     private float _dragPlane;
@@ -158,7 +162,7 @@ public sealed class MapEditorSystem : EntitySystem
             _followBody = now.Focus;
         }
         Fly(deltaTime);
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _looking);
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _looking || _fileDrop.Open);
         HandleViewportInput();
         if (_handedOff || _root == Entity.Null) return;
         if (_ghost.Track(_doc, Rules.SettleSeconds, deltaTime)) TakenOrPut();
@@ -166,6 +170,7 @@ public sealed class MapEditorSystem : EntitySystem
         FollowGhost();
         _painter.Draw(_overlay, Objects(), _selUid, _ruler);
         if (_uiDirty) RefreshUi();
+        _drops.Sync();
         _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
     }
 
@@ -179,6 +184,10 @@ public sealed class MapEditorSystem : EntitySystem
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _mapLabel = Proto.FindWidget(root, "MapLabel");
+        _drops = new EditorDropdowns(Proto, "MapEditorDropRow", SetText);
+        _fileDrop = _drops.Add("map-files", "MapDropdown", () => _files.Select(f => f.FileName).ToList(),
+            () => _fileIndex, i => { _fileIndex = i; _uiDirty = true; });
+        _drops.Attach(root);
         _idInput = Proto.FindWidget(root, "MapIdInput");
         _nameInput = Proto.FindWidget(root, "MapNameInput");
         _selLabel = Proto.FindWidget(root, "SelectionLabel");
@@ -228,6 +237,7 @@ public sealed class MapEditorSystem : EntitySystem
         _ghost.Leave();
         if (_singlePlayer.ActiveMap.Length == 0) _maps.Unload();
         RenderFrameContext.MapEditorView = false;
+        _drops.Detach();
         _view.Close();
         Free(false);
         _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _propLabel = _valueLabel = _gridLabel = _countLabel = _stepButton = _timeButton = _handsButton = _flyButton = _whereLabel = Entity.Null;
@@ -388,11 +398,16 @@ public sealed class MapEditorSystem : EntitySystem
         int dir = action.EndsWith("next") || action.EndsWith("inc") ? 1 : -1;
         switch (action)
         {
-            case "map:file-prev":
-            case "map:file-next":
-                RefreshFiles();
-                if (_files.Count > 0) _fileIndex = (_fileIndex + dir + _files.Count) % _files.Count;
+            case "map:files":
+                if (!_fileDrop.Open)
+                {
+                    string current = _files.ElementAtOrDefault(_fileIndex)?.Id ?? _mapId;
+                    RefreshFiles();
+                    if (_files.FindIndex(f => f.Id == current) is >= 0 and var selected) _fileIndex = selected;
+                }
+                _drops.Toggle(_fileDrop);
                 break;
+            case "map:file-pick": _drops.PickFromRow(widget); break;
             case "map:load":
                 if (_files.Count > 0 && _fileIndex < _files.Count) LoadFile(_files[_fileIndex].Id);
                 break;
@@ -815,6 +830,11 @@ public sealed class MapEditorSystem : EntitySystem
 
     private void HandleViewportInput()
     {
+        if (_fileDrop.Open)
+        {
+            if (Input.IsKeyPressedRaw(Key.Escape)) _fileDrop.Open = false;
+            return;
+        }
         // The spawn menu has the mouse while it is open or something is being put down.
         if (_spawn.IsOpen || _spawn.Placing || _spawn.Took) return;
         if (!Input.IsKeyboardCapturedByUi && Input.IsKeyPressedRaw(Key.Escape))
@@ -875,7 +895,17 @@ public sealed class MapEditorSystem : EntitySystem
             if (!alt && _ghost.Click(origin, dir) || alt && _ghost.Grabbing) return;
             bool twice = _sinceClick.Elapsed.TotalSeconds < Rules.DoubleClick;
             _sinceClick.Restart();
-            if (!alt && ShowOrbits &&
+            // Stamp handles and geometry take priority over the planet behind them.
+            MapEntity? stamp = null;
+            if (!alt && ShowOrbits)
+            {
+                var stamps = Objects().Where(e => KindOf(e) == MapObjectKind.Stamp);
+                stamp = _stamps.PickMarker(stamps, EyePosition, Input.MousePosition)
+                    ?? _stamps.Pick(stamps, origin, dir, _view.Distance * 8f, out _);
+                if (stamp != null && _stamps.TryWhere(stamp, out var at, out _, out _) &&
+                    !_stamps.Visible(stamp, EyePosition, at)) stamp = null;
+            }
+            if (stamp == null && !alt && ShowOrbits &&
                 _sky.Pick(origin, dir, Input.MousePosition) is { } body)
             {
                 bool frame = twice && SelectedBody == body;
@@ -883,10 +913,19 @@ public sealed class MapEditorSystem : EntitySystem
                 if (frame) FocusSelection();
                 return;
             }
-            if (Pick(origin, dir, Input.MousePosition, out int uid))
+            int uid = stamp?.Uid ?? 0;
+            if (stamp != null || Pick(origin, dir, Input.MousePosition, out uid))
             {
                 if (twice && uid == _selUid && _selKind == MapObjectKind.Stamp) { Into(); return; }
                 Select(uid);
+                _surfaceDrag = stamp != null && Proto.Get<LevelStampComponent>(stamp).On.Length > 0;
+                if (_surfaceDrag)
+                {
+                    _stampDown = Input.MousePosition;
+                    _dragging = true;
+                    SetStatus($"Drag {Describe(uid)} over its planet. Height stays fixed.");
+                    return;
+                }
                 // Drag on the object's own height plane.
                 _dragPlane = PositionOf(uid).Y;
                 if (RayPlane(origin.ToFloat(), dir, _dragPlane, out Vector3 hit))
@@ -902,6 +941,16 @@ public sealed class MapEditorSystem : EntitySystem
         if (_dragging)
         {
             if (!Input.IsMouseButtonDown(MouseButton.Left) || _selKind == null) { _dragging = false; return; }
+            if (_surfaceDrag && Selected is { } level)
+            {
+                if (Vector2.DistanceSquared(Input.MousePosition, _stampDown) > 4f &&
+                    EditorViewport.TryMouseRay(out var eye, out var ray) && _stamps.DragSurface(level, eye, ray))
+                {
+                    _stampDown = Input.MousePosition;
+                    Edited();
+                }
+                return;
+            }
             if (EditorViewport.TryMouseRay(out var o2, out var d2) && RayPlane(o2.ToFloat(), d2, _dragPlane, out Vector3 hit))
             {
                 Vector3 target = hit + _dragOffset;
@@ -1061,7 +1110,7 @@ public sealed class MapEditorSystem : EntitySystem
         _uiDirty = false;
         SetText(_status, _statusText);
         string file = _files.Count > 0 && _fileIndex < _files.Count ? _files[_fileIndex].FileName : "(no maps)";
-        SetText(_mapLabel, file);
+        SetText(_mapLabel, file + "   v");
         SetText(_selLabel, SelectedBody is { } id ? $"{id} (initial orbit)" : _selKind == null ? "Nothing selected (click an object)" : Describe(_selUid));
         if (_props.Count > 0 && _propIndex < _props.Count)
         {

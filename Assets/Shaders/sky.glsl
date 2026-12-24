@@ -6,7 +6,7 @@ struct SkyBody {
     vec4 turned;    // from its own axes to the world's
 };
 layout(std430, set = 0, binding = SKY_PARAMS) readonly buffer AtmosphereParams {
-    vec4 camera;    // xyz camera from the planet centre, w ground radius
+    vec4 camera;    // xyz camera from the planet centre, w sea level radius
     vec4 rayleigh;
     vec4 mie;
     vec4 sun;       // xyz direction to the sun, w top of the air (radius)
@@ -29,7 +29,7 @@ const float SUN_RADIUS = 0.00465; // the sun's angular radius (radians)
 
 // Sunlight left after the air, seen from radius r toward a direction mu (cosine from straight up); 0 behind the planet.
 vec3 SunThroughAir(float r, float mu) {
-    float ground = u_Air.camera.w, top = u_Air.sun.w;
+    float ground = u_Air.centre.w, top = u_Air.sun.w;
     r = max(r, ground + 1.0);
     // The planet's edge, softened by the width of the sun.
     float horizon = -sqrt(max(0.0, (r - ground) * (r + ground))) / r;
@@ -166,7 +166,7 @@ vec4 SpaceBodies(vec3 dir, float pixel, float night) {
     return found;
 }
 
-// The sky along a view ray, with the sun's disc. From above the air only the disc shows (the view from space is later).
+// Sky along a view ray, including the atmospheric limb seen from space.
 // Everything beyond the air is behind what the air itself adds.
 vec3 SkyRadiance(vec3 viewDir, float pixel) {
     bool air = u_Air.sunLight.a > 0.5, space = u_Air.space.w > 0.5;
@@ -175,15 +175,19 @@ vec3 SkyRadiance(vec3 viewDir, float pixel) {
         return body.rgb * (body.a > 0.0 ? body.a : 1.0) + Stars(viewDir, pixel) * (1.0 - body.a);
     }
 
-    float ground = u_Air.camera.w, top = u_Air.sun.w;
+    float ground = u_Air.centre.w, top = u_Air.sun.w;
     float r = max(length(u_Air.camera.xyz), ground + 0.5);
     vec3 up = normalize(u_Air.camera.xyz);
     float mu = clamp(dot(viewDir, up), -1.0, 1.0);
     vec3 sky = vec3(0.0);
-    if (r < top) {
-        float beta = acos(clamp(sqrt(max(0.0, (r - ground) * (r + ground))) / r, 0.0, 1.0));
+    // The cross product retains precision for a small distant disc.
+    float impact = r * length(cross(viewDir, up));
+    if (r <= top || (mu < 0.0 && impact < top)) {
+        float sampleR = min(r, top);
+        float sampleMu = r <= top ? mu : -sqrt(max(0.0, (top - impact) * (top + impact))) / top;
+        float beta = acos(clamp(sqrt(max(0.0, (sampleR - ground) * (sampleR + ground))) / sampleR, 0.0, 1.0));
         float horizon = PI - beta;
-        float zenith = acos(mu);
+        float zenith = acos(clamp(sampleMu, -1.0, 1.0));
         float v = zenith < horizon
             ? (1.0 - sqrt(max(0.0, 1.0 - zenith / horizon))) * 0.5
             : sqrt(clamp((zenith - horizon) / max(beta, 1e-4), 0.0, 1.0)) * 0.5 + 0.5;

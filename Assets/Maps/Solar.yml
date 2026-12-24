@@ -49,7 +49,7 @@ entities:
   - uid: 10
     components:
     - { type: MapName, name: station }
-    - { type: LevelStamp, level: Station, on: Home, latitude: -29.9977, longitude: -109.99763, height: 324.968, velocity: [158.8, 0, 0] }
+    - { type: LevelStamp, level: Station, on: Home, latitude: -29.9977, longitude: -109.99763, height: 324.968, velocity: [165.8, 0, 0] }
   - uid: 11
     components:
     - { type: MapName, name: ring }

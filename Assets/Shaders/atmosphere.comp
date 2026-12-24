@@ -16,7 +16,7 @@ layout(std430, set = 0, binding = 0) readonly buffer Params {
     vec4 sun;       // xyz direction to the sun, w top of the air (radius)
     vec4 sunLight;  // rgb sunlight above the air, a = 1 when there is air to draw
     vec4 quality;   // x sky view width, y height, z ray steps
-    vec4 centre;    // xyz planet centre in the world
+    vec4 centre;    // xyz planet centre in the world, w terrain base radius
 } u;
 layout(std430, set = 0, binding = 1) buffer Transmittance { vec4 u_Transmittance[]; };
 layout(std430, set = 0, binding = 2) buffer MultiScatter { vec4 u_Multi[]; };
@@ -29,7 +29,7 @@ const ivec2 TRANSMITTANCE_SIZE = ivec2(256, 64);
 const ivec2 MULTI_SIZE = ivec2(32, 32);
 const float GROUND_ALBEDO = 0.3;
 
-float Ground() { return u.camera.w; }
+float Ground() { return u.centre.w; }
 float Top() { return u.sun.w; }
 
 // Distance along a ray from radius r, at mu = cosine from straight up, to a sphere; negative when it misses.
@@ -44,7 +44,7 @@ float DistanceToGround(float r, float mu) {
 }
 
 void Medium(float r, out vec3 rayleigh, out float mie, out vec3 extinction) {
-    float h = max(r - Ground(), 0.0);
+    float h = max(r - u.camera.w, 0.0);
     float mieDensity = exp(-h / u.mie.z);
     rayleigh = u.rayleigh.xyz * exp(-h / u.rayleigh.w);
     mie = u.mie.x * mieDensity;
@@ -166,6 +166,17 @@ void Sky(ivec2 p) {
     // Local frame: y up, x toward the sun.
     vec3 sunDir = vec3(sinSun, sunMu, 0.0);
     vec3 dir = vec3(sinZ * cos(azimuth), mu, sinZ * sin(azimuth));
+
+    // Outside, the lookup uses the ray angle at shell entry. Rotate the sun into
+    // that local frame, preserving the incoming ray's azimuth about the camera.
+    float eyeRadius = length(u.camera.xyz);
+    if (eyeRadius > Top()) {
+        float turn = asin(clamp(sinZ, 0.0, 1.0)) - asin(clamp(sinZ * Top() / eyeRadius, 0.0, 1.0));
+        vec3 radial = vec3(cos(azimuth), 0.0, sin(azimuth));
+        float along = dot(sunDir, radial);
+        sunDir += radial * (along * (cos(turn) - 1.0) - sunMu * sin(turn));
+        sunDir.y = sunMu * cos(turn) + along * sin(turn);
+    }
 
     float ground = uv.y > 0.5 ? DistanceToGround(r, mu) : -1.0;
     float length_ = ground >= 0.0 ? ground : DistanceToTop(r, mu);

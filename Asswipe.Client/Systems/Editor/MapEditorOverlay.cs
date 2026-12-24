@@ -106,6 +106,8 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
                     break;
                 }
                 case MapObjectKind.Stamp:
+                    if (editor.ShowOrbits && stamps.TryWhere(e, out var marker, out _, out _) && stamps.Visible(e, editor.EyePosition, marker))
+                        view.Pen.Point(marker, sel ? SelectColor : StampColor, sel ? 14f : 10f);
                     if (stamps.TryWhere(e, out var at, out var turn, out var hull)) StampOutlineSystem.DrawBox(view.Pen, at, turn, hull, sel ? SelectColor : stamps.Refused(e) ? BlockEndColor : StampColor, sel ? 2.5f : 1.5f);
                     else view.Dot(canvas, position.ToDouble(), BlockEndColor, 10f);
                     if (stamps.TryNow(e, out var now, out var nowTurned, out var nowHull)) StampOutlineSystem.DrawBox(view.Pen, now, nowTurned, nowHull, StampColor);

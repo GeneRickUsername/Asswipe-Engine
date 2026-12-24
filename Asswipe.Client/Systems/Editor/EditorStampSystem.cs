@@ -106,6 +106,52 @@ public sealed class EditorStampSystem : EntitySystem
         });
     }
 
+    /// <summary>Drag over the stamp's altitude sphere, in its planet's rotating frame.</summary>
+    public bool DragSurface(MapEntity entry, Vector3D<double> origin, Vector3 ray)
+    {
+        var known = Look(entry);
+        if (!known.Fine || !_ships.Between(0, known.Slot, out var into) ||
+            !_bodies.TryPlanet(known.Slot, out string body, out var frame) ||
+            body != Proto.Get<LevelStampComponent>(entry).On) return false;
+        var eye = frame.In(into.Of(origin));
+        var dir = Vector3D.Normalize(frame.InWay(Vector3.Transform(ray, into.TurnFloat).ToDouble()));
+        double radius = frame.In(known.Place).Length;
+        double along = -Vector3D.Dot(eye, dir);
+        var closest = eye + dir * along;
+        double square = radius * radius - closest.LengthSquared;
+        if (along <= 0 || square < 0 || radius < 1) return false;
+        var hit = closest - dir * Math.Sqrt(square);
+        var (lat, lon) = SolarSystem.Coordinates(hit / radius);
+        Proto.Edit(entry, (ref LevelStampComponent s) =>
+            (s.Latitude, s.Longitude) = (Math.Round(lat, 7), Math.Round(lon, 7)));
+        return true;
+    }
+
+    public bool Visible(MapEntity entry, Vector3D<double> eye, Vector3D<double> at)
+    {
+        var known = Look(entry);
+        if (!_bodies.TryPlanet(known.Slot, out string body, out var frame) ||
+            !_ships.Between(known.Slot, 0, out var pose)) return true;
+        var centre = pose.Of(frame.Middle);
+        var path = at - eye;
+        double t = Math.Clamp(Vector3D.Dot(centre - eye, path) / Math.Max(1e-9, path.LengthSquared), 0, 1);
+        return (eye + path * t - centre).Length >= _bodies.PlanetOf(body).Get<PlanetComponent>().Radius - 0.1;
+    }
+
+    public MapEntity? PickMarker(IEnumerable<MapEntity> stamps, Vector3D<double> eye, Vector2 mouse)
+    {
+        MapEntity? result = null;
+        float best = 12f;
+        foreach (var entry in stamps)
+        {
+            if (!TryWhere(entry, out var at, out _, out _) || !Visible(entry, eye, at) ||
+                !EditorViewport.TryProject(at, out var screen)) continue;
+            float d = Vector2.Distance(screen, mouse);
+            if (d < best) (best, result) = (d, entry);
+        }
+        return result;
+    }
+
     /// <summary>Turns a stamp round its own up by some degrees.</summary>
     public void Turn(MapEntity entry, float degrees) =>
         Proto.Edit(entry, (ref LevelStampComponent s) => s.Heading = (float)Math.IEEERemainder(s.Heading - degrees, 360.0));
