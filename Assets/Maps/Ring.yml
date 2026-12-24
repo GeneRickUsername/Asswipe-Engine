@@ -1,8 +1,7 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 155 }
+meta: { format: 3, nextUid: 156 }
 entities:
-# A ring of 100 m that spins about +Y, 3 times a minute. That gives 1 g on its floor, which is the inside of the ring.
 - proto: MapSettings
   entities:
   - uid: 1
@@ -15,7 +14,6 @@ entities:
     components:
     - { type: Transform, position: [0, 10, 0], rotation: [-40, 20, 0] }
     - { type: Light, intensity: 2.5 }
-# Someone who comes in stands up the way it pulls here, toward the middle of the ring.
 - proto: PlayerSpawn
   entities:
   - uid: 3
@@ -33,13 +31,12 @@ entities:
     - { type: Light, intensity: 6, range: 30 }
   - uid: 6
     components:
-    - { type: Transform, position: [0.000, 0, -95.000] }
+    - { type: Transform, position: [0, 0, -95] }
     - { type: Light, intensity: 6, range: 30 }
   - uid: 7
     components:
     - { type: Transform, position: [-95.000, 0, -0.000] }
     - { type: Light, intensity: 6, range: 30 }
-# It stands on the floor of the ring, a little way along from where one comes in.
 - proto: GravityConsole
   entities:
   - uid: 8
@@ -767,3 +764,9 @@ entities:
     - { type: MapName, name: right35 }
     - { type: Transform, position: [-17.235, 6.15, 97.742], rotation: [0, 350, 0] }
     - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+- proto: ArmoredFoe
+  entities:
+  - uid: 155
+    components:
+    - { type: Transform, position: [-19, -0.9831, 96] }
+    - { type: MapName, name: prop1 }
