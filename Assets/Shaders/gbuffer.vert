@@ -7,7 +7,7 @@ layout(location = 2) in vec2 inUV;      // UV0: full mesh UVs (effects: dirt / d
 layout(location = 3) in vec4 inColor;
 layout(location = 4) in uvec4 inBoneIndices;
 layout(location = 5) in vec4 inBoneWeights;
-layout(location = 6) in vec2 inUV1;     // x = material slot, y = extra per-triangle data
+layout(location = 6) in vec2 inUV1;     // x = material slot (0 to 1 over them all), y = extra per-triangle data
 layout(location = 7) in vec2 inUV2;     // detail / overlay UVs
 
 struct InstanceData {
@@ -46,11 +46,10 @@ layout(location = 6) flat out uint outMaterialSlot; // 1 + absolute index of the
 layout(location = 7) flat out uint outDamageLayer;
 layout(location = 8) flat out float outGlow;
 
-// Which slot of the material a triangle has. UV1.x is a whole number kept as a float: divided by how many slots there are it says how far
-// along them it lies (0..1), and that picks the slot. Past the last one is the last one.
-uint MaterialSlotOf(float number, uint offset, uint count) {
+// Which slot of the material a triangle has. UV1.x goes from 0 to 1 over all of them, so with two the first has 0 to 0.5 and the second the rest.
+uint MaterialSlotOf(float along, uint offset, uint count) {
     if (count == 0u) return 0u;
-    float along = clamp((number + 0.5) / float(count), 0.0, 1.0);
+    along = clamp(along, 0.0, 1.0);
     return offset + min(uint(along * float(count)), count - 1u) + 1u;
 }
 

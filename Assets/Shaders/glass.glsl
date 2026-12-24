@@ -58,8 +58,8 @@ bool GlassFollow(inout GlassRay ray, float near, float far, out Hit hit) {
         ray.left--;
         ray.inside = ray.front;
         ray.kept *= hit.color;
-        ray.larger *= hit.bend;
-        ray.dir = GlassBend(ray.dir, hit.normal, hit.bend);
+        ray.larger *= hit.ior;
+        ray.dir = GlassBend(ray.dir, hit.normal, hit.ior);
     }
     return true;
 }

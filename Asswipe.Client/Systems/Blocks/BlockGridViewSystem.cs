@@ -86,8 +86,9 @@ public sealed class BlockGridViewSystem : EntitySystem
     {
         var view = new ChunkView { Grid = grid, Revision = chunk.Revision, Place = place, Seen = true };
         var (solid, panes) = (new Model(), new Model());
-        var colors = new List<Vector4>(); // of the glass, one material slot each
-        foreach (var box in BlockBoxes.Build(blocks, chunk, Core.Blocks))
+        var boxes = BlockBoxes.Build(blocks, chunk, Core.Blocks);
+        var colors = boxes.Where(b => b.Visible && b.Glass).Select(b => b.Color).Distinct().ToList(); // of the glass, one material slot each
+        foreach (var box in boxes)
         {
             Vector3 center = (box.Min + box.Max) * 0.5f, size = box.Max - box.Min;
             if (box.Collide)
@@ -98,11 +99,11 @@ public sealed class BlockGridViewSystem : EntitySystem
             }
             if (!box.Visible) continue;
             var (cube, faces) = MapBrushSystem.BuildCube(box.Color);
-            if (box.Glass && !colors.Contains(box.Color)) colors.Add(box.Color);
+            var slot = box.Glass ? Vertex.SlotUv(colors.IndexOf(box.Color), colors.Count) : Vector2.Zero;
             var model = box.Glass ? panes : solid;
             uint first = (uint)model.Vertices.Count;
             foreach (var v in cube)
-                model.Vertices.Add(v with { Position = center + v.Position * size, MaterialSlot = box.Glass ? colors.IndexOf(box.Color) : 0, Color = box.Glass ? Vector4.One : v.Color });
+                model.Vertices.Add(v with { Position = center + v.Position * size, UV1 = slot, Color = box.Glass ? Vector4.One : v.Color });
             foreach (uint i in faces) model.Indices.Add(first + i);
         }
 

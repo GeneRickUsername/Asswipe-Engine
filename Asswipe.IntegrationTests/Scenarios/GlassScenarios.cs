@@ -5,6 +5,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Effects;
 using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Managers;
 using Asswipe.Client.Systems;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Client.Systems.UI.Screens;
@@ -43,7 +44,7 @@ public static class GlassScenarios
             WorldMatrix = (Matrix4x4.CreateScale(size) * Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(At(place))).ToGeneric().As<double>()
         };
         Entity Box(Vector3 place, Vector3 size, MaterialSlot slot) => ScenarioApp.C.World.Create(Place(place, size), new RenderMeshComponent { MeshId = cube }, new MaterialComponent { Slots = [slot] });
-        static MaterialSlot Pane(Vector3 color, float bend = 1f) => new(SurfaceMaterial.Glass, color, color, color) { Bend = bend };
+        static MaterialSlot Pane(Vector3 color, float ior = 1f) => new(SurfaceMaterial.Glass, color, color, color) { Ior = ior };
         var sheet = new Vector3(0.4f, 0.4f, 0.004f);
 
         var white = new MaterialSlot(SurfaceMaterial.Leather, Vector3.One, Vector3.One, Vector3.One);
@@ -57,6 +58,24 @@ public static class GlassScenarios
         int spot = bare.All.Count(Bright);
         Vector4 Beside(EffectScenarios.Picture p) => p.At(p.Width / 2 + p.Height / 8, p.Height / 2); // on the board, next to the spot
         Report.Check("scene", playing && spot > 20, $"{spot} pixels of the spot, the board {Beside(bare)}, eye {eye}");
+
+        // UV1.x goes from 0 to 1 over the slots.
+        var green = white with { ColorA = Vector3.UnitY, ColorB = Vector3.UnitY, ColorC = Vector3.UnitY, Glow = 30f };
+        var meshes = IoCManager.Resolve<VulkanMeshManager>();
+        string wrong = string.Empty;
+        foreach (var (along, slots, slot) in new[] { (0f, 2, 0), (0.49f, 2, 0), (0.5f, 2, 1), (0.5f, 4, 2), (0.75f, 4, 3), (1f, 4, 3) })
+        {
+            var (corners, faces) = MapBrushSystem.BuildCube(Vector4.One);
+            uint mesh = meshes.UploadDynamicMesh(corners.Select(v => v with { UV1 = new Vector2(along, 0f) }).ToArray(), faces);
+            var box = Box(new Vector3(0, 0, 0.4f), sheet, white);
+            box.Get<RenderMeshComponent>().MeshId = mesh;
+            box.Get<MaterialComponent>().Slots = Enumerable.Range(0, slots).Select(i => i == slot ? green : white).ToList();
+            foreach (var _ in Wait(3)) yield return null;
+            if (Lit().All.Count(Bright) < 500) wrong += $" {along} of {slots} isn't {slot}";
+            ScenarioApp.C.World.Destroy(box);
+        }
+        Report.Check("slots", wrong.Length == 0, wrong);
+        foreach (var _ in Wait(3)) yield return null;
 
         // A plain pane colours what is behind it, and leaves it where it is.
         var pane = Box(new Vector3(0, 0, 0.4f), sheet, Pane(new Vector3(1f, 0.25f, 0.25f)));

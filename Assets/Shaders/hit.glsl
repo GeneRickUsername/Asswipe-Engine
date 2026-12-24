@@ -8,13 +8,13 @@ layout(std430, set = 0, binding = HIT_THINGS) readonly buffer HitThings { uvec4 
 const uint HIT_VERTEX = 24u, HIT_VERTEX_NORMAL = 3u, HIT_VERTEX_COLOR = 8u, HIT_VERTEX_SLOT = 20u;
 const uint HIT_GROUND = 9u, HIT_GROUND_CLIMATE = 6u;
 
-struct Hit { vec3 color; float glow; vec3 normal; bool glass; float bend; };
+struct Hit { vec3 color; float glow; vec3 normal; bool glass; float ior; };
 
 vec3 HitVec(HitFloats from, uint at) { return vec3(from.v[at], from.v[at + 1u], from.v[at + 2u]); }
 
-// The row of a triangle's material slot: rgb its colour, w how much it glows, or for glass, whose colour is what it lets through, minus how it bends light (glass.glsl).
+// The row of a triangle's material slot: rgb its colour, w how much it glows, or for glass, whose colour is what it lets through, minus its index of refraction (glass.glsl).
 vec4 HitSlot(HitFloats points, uvec4 rows, uint corner) {
-    float along = clamp((points.v[corner * HIT_VERTEX + HIT_VERTEX_SLOT] + 0.5) / float(rows.w), 0.0, 1.0); // as gbuffer.vert
+    float along = clamp(points.v[corner * HIT_VERTEX + HIT_VERTEX_SLOT], 0.0, 1.0); // as gbuffer.vert
     return uintBitsToFloat(u_Things[rows.z + min(uint(along * float(rows.w)), rows.w - 1u)]);
 }
 
@@ -72,7 +72,7 @@ Hit HitOf(uint thing, uint triangle, vec2 bary, mat4x3 toObject, vec3 dir) {
         hit.glow = max(row.a, 0.0);
         hit.glass = row.a < 0.0;
         if (hit.glass) {
-            hit.bend = -row.a;
+            hit.ior = -row.a;
             return hit;
         }
     }

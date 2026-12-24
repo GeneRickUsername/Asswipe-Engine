@@ -24,6 +24,6 @@ public struct GpuMaterialSlot
         ColorB = new Vector4(slot.ColorB, surface.Translucency),
         ColorC = new Vector4(slot.ColorC, surface.ViewRoughness),
         Params = new Vector4(Math.Clamp(slot.Dirty, 0f, 1f), Math.Clamp(slot.Damage, 0f, 1f), Math.Clamp(slot.Dirt, 0f, 1f), (float)slot.Type),
-        Extra = new Vector4(MathF.Max(slot.Glow, 0f), slot.BendIndex, 0f, 0f)
+        Extra = new Vector4(MathF.Max(slot.Glow, 0f), slot.GlassIor, 0f, 0f)
     };
 }
