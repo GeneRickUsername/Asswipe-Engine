@@ -353,7 +353,7 @@
     strikeTargeting: true
     maxAimShift: 0.35
     aimReachSlack: 1.05
-    strikeLock: true
+    strikeLock: false
     directAimShare: 0.5
     aimReleaseRate: 6
   # Melee sweeps (MeleeSweepSystem). Every value is the default.

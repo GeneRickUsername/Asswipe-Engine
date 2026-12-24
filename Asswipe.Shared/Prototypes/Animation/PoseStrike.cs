@@ -10,6 +10,10 @@ public sealed class PoseStrike
     /// the distance it is at. 0: any distance.</summary>
     public float Distance;
 
+    /// <summary>Animation editor capture sphere in rig space. Zero radius identifies a legacy pose.</summary>
+    public System.Numerics.Vector3 Center;
+    public float Radius;
+
     /// <summary>Empty keeps automatic multi-limb aiming. All contacts still participate in sweeps.</summary>
     public string TargetBone = string.Empty;
 

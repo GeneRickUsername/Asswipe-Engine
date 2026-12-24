@@ -167,9 +167,13 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             if (_rigReady)
             {
                 UpdateResnap();
-                UpdateDrag();
-                UpdateGizmo();
-                UpdateBonePick();
+                if (_movingStrike) UpdateStrikeGizmo();
+                else
+                {
+                    UpdateDrag();
+                    UpdateGizmo();
+                    UpdateBonePick();
+                }
                 if (_overridesDirty || TargetsChanged()) RebuildWorkingPose();
             }
         }
@@ -358,6 +362,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _selected = -1;
         _boneNames.Clear();
         _boneIndex = 0;
+        LoadStrike(null);
         _resnapStage = 0;
         _dragEffector = -1;
 
@@ -938,8 +943,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         if (id != null && pose == null) { SetStatus($"Unknown pose '{id}'."); return; }
         _handL = pose?.HandL ?? string.Empty;
         _handR = pose?.HandR ?? string.Empty;
-        _strikeTarget = pose?.Strike?.ActiveTarget() ?? string.Empty;
-        _strikeDistance = pose?.Strike?.Distance ?? 0f;
+        LoadStrike(pose?.Strike);
         if (pose != null) LoadOverridesFrom(pose);
         else { _overrides.Clear(); _selectedOverride = -1; }
         _overridesDirty = true;
@@ -1026,13 +1030,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         }
 
         var pose = BuildEditorPose(id, true);
-        // A strike pose: the band its striking limbs are in, those limbs and their offsets, and the strike distance.
         pose.Strike = CaptureStrike();
-        if (_strikeTarget.Length > 0 && pose.Strike?.ActiveTarget() != _strikeTarget)
-        {
-            SetStatus($"Target {_strikeTarget} is outside the active strike zone. Choose Auto or move it back before saving.");
-            return;
-        }
 
         try
         {
@@ -1065,7 +1063,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
     {
         if (!SkeletonHierarchy.IsAlive(_camera)) return;
 
-        bool uiCaptured = Input.IsMouseCapturedByUi || _dragEffector >= 0 || Gizmo.Dragging;
+        bool uiCaptured = Input.IsMouseCapturedByUi || _dragEffector >= 0 || Gizmo.Dragging || _strikeGizmo.Dragging;
         Vector2 mouseDelta = Input.MouseDelta;
 
         if (!uiCaptured && Input.IsMouseButtonDown(MouseButton.Right))
@@ -1131,7 +1129,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             Entity marker = _markers[i];
             if (!marker.IsAlive()) continue;
 
-            bool visible = i < _effectors.Count && _rigReady && TryProject(frame.ToWorld(_effectors[i].Local), viewport, out Vector2 screen)
+            bool visible = !_movingStrike && i < _effectors.Count && _rigReady && TryProject(frame.ToWorld(_effectors[i].Local), viewport, out Vector2 screen)
                 ? SetMarkerPosition(marker, screen)
                 : false;
 
@@ -1179,6 +1177,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
 
         DrawOverrideOverlay(frame);
         DrawStrikeZones(frame);
+        if (_movingStrike) return;
 
         if (HasOverrideSelection())
         {

@@ -1,6 +1,6 @@
 # Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
 - type: pose
-  id: "Atk_Guard_1SwordThrust"
+  id: "Atk_1SwordThrust"
   skeleton: "PlayerEntity"
   blendDuration: 0.15
   handL: "Hand_Fist"

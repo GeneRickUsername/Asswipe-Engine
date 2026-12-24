@@ -15,6 +15,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
@@ -319,9 +320,7 @@ public static class ParryScenarios
             $"fist on fist leaves both on their feet: stumbles {Sys<HitReactionSystem>().HitStumbles - stumblesBefore}");
         Report.Check("play.not-thrown", Vector3.Distance(Pos(p), spotBefore) < 0.6f, $"the defender stayed at their spot ({Vector3.Distance(Pos(p), spotBefore):0.00} m)");
 
-        // ------------------------------------------------------------------ strike lock
-        // A cross thrown, and the player stepped half a metre aside during the windup: the strike keeps going for where the
-        // jaw was when it started.
+        // A shuffle should move the aim. An evade on the next step should freeze that last sample.
         // The parry bruised both fists: wait for the foe to stop flinching and its weapon to be back on line before it strikes.
         Sys<DamageSystem>().Restore(foe);
         Sys<BodySystem>().Restore(foe);
@@ -331,29 +330,38 @@ public static class ParryScenarios
         p.Get<CombatActionComponent>().AutoDefend = false;
         foe.Get<CombatActionComponent>().AimLocked = false;
         foe.Get<CombatActionComponent>().Intent.Heavy = true;
-        Vector3D<double> locked = default;
-        bool gotLock = false, stepped = false, held = true;
+        Vector3D<double> initialAim = default, beforeDodge = default;
+        bool trackingStarted = false, tracked = false, locked = false;
         float drift = 0f;
         int samples = 0;
-        var aside = spot + new Vector3(0f, 0f, 0.5f);
+        var shuffle = spot + new Vector3(0f, 0f, 0.15f);
+        var aside = spot + new Vector3(0f, 0f, 0.65f);
         for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta)
         {
             Hold(foe, foeSpot, yaw + MathF.PI); FoeInGuard();
-            Hold(p, stepped ? aside : spot, yaw);
+            Hold(p, tracked ? aside : trackingStarted ? shuffle : spot, yaw);
+            p.Get<CombatMovementComponent>().EvadeTime = tracked && !locked ? 0.35f : 0f;
             yield return null;
             var fa = foe.Get<CombatActionComponent>();
-            if (!gotLock && fa.AimLocked && combat.LastLock.Attacker == foe) { locked = combat.LastLock.Point; gotLock = true; stepped = true; continue; }
-            if (gotLock && fa.State == CombatActionState.Windup && combat.LastAim.Attacker == foe)
+            if (trackingStarted && fa.State is CombatActionState.Recovery or CombatActionState.Idle) break;
+            if (fa.State is not (CombatActionState.Windup or CombatActionState.Active) || fa.AimBone == null) continue;
+            if (!trackingStarted) { initialAim = fa.AimVital; trackingStarted = true; continue; }
+            if (!tracked)
             {
-                drift = MathF.Max(drift, (float)(combat.LastAim.Point - locked).Length);
-                samples++;
-                held &= fa.AimLockPoint == locked;
+                if (!fa.AimLocked && (fa.AimVital - initialAim).Length > 0.08)
+                {
+                    tracked = true;
+                    beforeDodge = fa.AimVital;
+                }
+                continue;
             }
-            if (gotLock && samples > 0 && fa.State is CombatActionState.Recovery or CombatActionState.Idle) break;
+            if (locked) samples++;
+            locked = fa.AimLocked && fa.AimLockPoint == beforeDodge;
+            drift = MathF.Max(drift, (float)(fa.AimVital - beforeDodge).Length);
         }
-        bool jawMoved = Sys<VitalPointSystem>().TryVitalPoint(p, "Jaw", fists.PoseNode("Cross")!, out var jawNow) && (jawNow - locked).Length > 0.3;
-        Report.Info($"lock: locked {gotLock} at {V(locked.ToFloat())}, aim drifted {drift:0.000} m off it over {samples} windup frames, jaw now {(jawNow - locked).Length:0.00} m away");
-        Report.Check("lock.world", gotLock && held && samples > 0 && drift < 1e-3f && jawMoved, $"locked {gotLock}, held {held}, aim drift {drift:0.000} m over {samples} frames, jaw moved off it {jawMoved}");
+        p.Get<CombatMovementComponent>().EvadeTime = 0f;
+        Report.Check("lock.world", tracked && locked && samples > 0 && drift < 1e-3f,
+            $"tracked shuffle {tracked}, locked on evade {locked}, drift {drift:0.000} m over {samples} frames after evade");
         p.Get<CombatActionComponent>().AutoDefend = true;
 
         // ------------------------------------------------------------------ blades: a slash parried by the guarding sword

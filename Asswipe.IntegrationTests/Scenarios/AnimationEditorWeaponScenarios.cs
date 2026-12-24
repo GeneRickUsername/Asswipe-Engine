@@ -43,7 +43,7 @@ public static class AnimationEditorWeaponScenarios
         Report.Check("sword.entity", ed.WeaponParts.Count > 0 && ed.WeaponParts.All(e => e.IsAlive()));
 
         // Compare the actual preview locals to the saved pose on this same skeleton.
-        const string guard = "Atk_Guard_1SwordN";
+        const string guard = "Atk_1Sword_Guard";
         ed.LoadPoseById(guard);
         yield return Frames(4);
         var set = Sys<AnimationEvaluationSystem>().GetBakedPoses(ed.PreviewEntity)!;

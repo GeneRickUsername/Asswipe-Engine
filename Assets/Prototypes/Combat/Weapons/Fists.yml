@@ -66,7 +66,7 @@
   - { name: BlockMidR, stage: Block, height: Mid, limb: HandR, deflect: Aside, next: [] }
   - { name: BlockLowL, stage: Block, height: Low, limb: FootL, deflect: Down, next: [] }
   - { name: BlockLowR, stage: Block, height: Low, limb: FootR, deflect: Down, next: [] }
-  - { name: CurbChamber, stage: Windup, pose: Atk_CurbChamber, time: 0.2, limb: FootR, next: [Curb] }
+  - { name: CurbChamber, stage: Windup, pose: Atk_CurbChamber, time: 0.2, limb: FootR, times: { Curb: 0.1 }, next: [Curb] }
   - { name: Curb, stage: Strike, pose: Atk_Curb, time: 0.2, hold: 0.05, limb: FootR, aim: Jaw, speedScale: 0.9, damageScale: 0.8, power: 0.7, bodyShare: 0.02, next: [] }
   # Procedural block: it takes guardRaiseTime (at agility 1001) for the forearm (high blows) or shin (low blows) to go
   # out into the blow's line, and only parries once there. The parry is automatic: the blow's weapon gets one velocity kick

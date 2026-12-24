@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
+using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Extensions;
 
 namespace Asswipe.Client.Systems.Animation;
@@ -81,18 +82,22 @@ public sealed class GuardAnimationSystem : EntitySystem
         ref readonly var cfg = ref rig.Get<GuardPoseConfigComponent>();
         ref var st = ref rig.Get<GuardPoseStateComponent>();
 
-        bool unarmed = !_wield.IsArmed(rig);
-        // Armed: the weapon graph's own guard (its pose and legs, set by the combat action) is held while blocking or squared
-        // up, so the body takes the weapon's stance instead of standing slack with only the grip hand moved.
-        bool armedGuard = !unarmed && rig.Has<CombatActionComponent>()
-            && rig.Get<CombatActionComponent>().GuardPoseId is { Length: > 0 };
+        var action = rig.Has<CombatActionComponent>() ? rig.Get<CombatActionComponent>() : default;
+        var held = _wield.WieldedId(rig);
+        bool unarmed = held == null;
+        bool attacking = action.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+        // The cached guard id may still belong to fists on the first frame after a draw.
+        var weapon = held != null ? Proto.TryIndex<CombatWeaponPrototype>(held) : null;
+        var guard = weapon is { IsPoseGraph: true } ? CombatRules.GuardNodeOf(weapon, action) : null;
+        string? pose = unarmed
+            ? (action.GuardWeapon == NaturalWeaponsComponent.UnarmedOf(rig).Id ? action.GuardPoseId : null) ?? cfg.Pose.Id
+            : guard?.Pose.Id;
+        bool armedGuard = !unarmed && !string.IsNullOrEmpty(pose);
         bool notClimbing = move.Mode is not (MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb);
-        bool blocking = rig.Has<CombatActionComponent>()
-            && rig.Get<CombatActionComponent>().Blocking
-            && (unarmed || armedGuard) && notClimbing;
-        // Combat stance: squared up to a nearby character (the target override), the fists come up too.
-        blocking |= move.SquaredUp && (unarmed || armedGuard);
-        blocking &= ActRules.CanAct(rig, ActKind.Guard);
+        // Keep the weapon stance beneath a free swing through recovery. This grants no blocking state.
+        bool blocking = notClimbing && (unarmed || armedGuard)
+            && (action.Blocking || move.SquaredUp || (armedGuard && attacking))
+            && ActRules.CanAct(rig, ActKind.Guard);
         if (!blocking && !st.Active) { st.Applied = 0f; if (record) LastGuardWeight = 0f; return; }
         float w = st.Active ? st.Weight : 0f, v = st.Active ? st.Velocity : 0f;
         SpringDamper.Step(ref w, ref v, blocking ? 1f : 0f, cfg.Frequency, cfg.Damping, MathF.Max(0f, ev.DeltaTime));
@@ -110,9 +115,13 @@ public sealed class GuardAnimationSystem : EntitySystem
         if (rig.Has<CombatActionComponent>())
             k *= 1f - AttackAnimationSystem.UpperCover(rig.Get<CombatActionComponent>());
         if (record) LastGuardWeight = k;
-        var action = rig.Has<CombatActionComponent>() ? rig.Get<CombatActionComponent>() : default;
-        string? pose = action.GuardPoseId is { Length: > 0 } own ? own : unarmed ? cfg.Pose.Id : null;
-        var stance = new GuardStance(pose, armedGuard ? action.GuardLegsId : null, !unarmed, NaturalWeaponsComponent.LeadsLeft(rig));
+        var stance = new GuardStance(pose, guard?.HasLegs == true ? guard.LegsPose.Id : null, !unarmed, NaturalWeaponsComponent.LeadsLeft(rig));
+        // Never crossfade a punch guard into a weapon attack. Same-weapon hand swaps still blend.
+        if (armedGuard && attacking && (!st.Current.Armed || (st.Transition < 1f && !st.Previous.Armed)))
+        {
+            st.Current = st.Previous = stance;
+            st.Transition = 1f;
+        }
         st.Height = 0f;
         st.Applied = k > cfg.MinBlendWeight && BlendStance(ev, ref st, stance, cfg.TransitionSeconds, k) ? k : 0f;
         if (!unarmed && st.Transition >= 1f) return;

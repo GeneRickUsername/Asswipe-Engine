@@ -137,8 +137,8 @@ public struct CombatActionComponent : IComponent
     /// <summary>The current blow is a counter (thrown from a bind or block).</summary>
     [YamlIgnore] public bool Countering;
     /// <summary>
-    /// Strike lock: the world point the current blow is going for, fixed when the move starts (the vital spot where it was
-    /// then). The strike goes there and doesn't track the opponent: one who moves off the spot makes it miss.
+    /// Freeze this blow at the last tracked vital point when the defender evades, or at the initial
+    /// point for attackers explicitly configured to lock on move start.
     /// </summary>
     [YamlIgnore] public bool AimLocked;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> AimLockPoint;

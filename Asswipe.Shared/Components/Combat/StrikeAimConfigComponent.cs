@@ -14,8 +14,8 @@ public struct StrikeAimConfigComponent : IComponent
     public float MaxAimShift = 0.35f;
     /// <summary>How far past the limb's posed length (share) the aim may reach.</summary>
     public float AimReachSlack = 1.05f;
-    /// <summary>Strikes lock the spot they go for in world space when they start.</summary>
-    public bool StrikeLock = true;
+    /// <summary>Opt into locking at move start. Otherwise only an evade locks this strike.</summary>
+    public bool StrikeLock = false;
     /// <summary>Share of a direct strike's travel (no windup before it) over which it still finds its aim.</summary>
     public float DirectAimShare = 0.5f;
     /// <summary>How fast (1/s) the aim eases off when a strike is not aiming.</summary>

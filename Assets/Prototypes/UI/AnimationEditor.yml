@@ -582,58 +582,98 @@
           text: Rest pose
         - type: WidgetClickAction
           action: anim:pose-rest
-    - widget: AnimEditorDropButton
-      name: StrikeTargetButton
-      components:
-      - type: WidgetRect
-        size: [300, 26]
-      - type: WidgetClickAction
-        action: anim:strike-target
-    - widget: AnimEditorDropList
-      name: StrikeTargetDropdown
-    - widget: DimMonoLabel
-      name: StrikeLabel
-      components:
-      - type: WidgetText
-        text: "Strike: -"
     - widget: HRow
       children:
       - widget: SmallButton
+        name: StrikeToggle
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Strike: off"
+        - type: WidgetClickAction
+          action: anim:strike-toggle
+      - widget: SmallButton
+        name: StrikeMove
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Move point"
+        - type: WidgetClickAction
+          action: anim:strike-move
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: StrikeHigh
         components:
         - type: WidgetRect
           size: [96, 26]
         - type: WidgetText
-          text: "Strike dist"
+          text: "High"
         - type: WidgetClickAction
-          action: anim:strike-distance-clear
+          action: anim:strike-high
       - widget: SmallButton
+        name: StrikeMid
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Mid"
+        - type: WidgetClickAction
+          action: anim:strike-mid
+      - widget: SmallButton
+        name: StrikeLow
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Low"
+        - type: WidgetClickAction
+          action: anim:strike-low
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Radius (m)"
+      - widget: SmallButton
+        name: StrikeRadiusDec
         components:
         - type: WidgetRect
           size: [30, 26]
         - type: WidgetText
           text: "-"
         - type: WidgetClickAction
-          action: anim:strike-distance-dec
+          action: anim:strike-radius-dec
       - widget: TextField
-        name: StrikeDistanceInput
+        name: StrikeRadiusInput
         components:
         - type: WidgetRect
-          size: [130, 26]
+          size: [120, 26]
         - type: WidgetText
           fontSize: 13
           padding: [6, 4, 6, 4]
         - type: WidgetTextInput
-          placeholder: "m (0 = any)"
-          action: anim:strike-distance
+          placeholder: "metres"
+          action: anim:strike-radius
           maxLength: 8
       - widget: SmallButton
+        name: StrikeRadiusInc
         components:
         - type: WidgetRect
           size: [30, 26]
         - type: WidgetText
           text: "+"
         - type: WidgetClickAction
-          action: anim:strike-distance-inc
+          action: anim:strike-radius-inc
+    - widget: DimMonoLabel
+      name: StrikeLabel
+      components:
+      - type: WidgetText
+        text: "Strike off"
     - widget: HRow
       children:
       - widget: TextField

@@ -48,7 +48,7 @@ public static class SwordBeltScenarios
 
     private static void CheckLeftGuard(Entity player)
     {
-        const string id = "Atk_Guard_1SwordN";
+        const string id = "Atk_1Sword_Guard";
         var evaluator = Sys<AnimationEvaluationSystem>();
         var rest = evaluator.GetRestPose(player)!;
         var frame = new PoseEvaluationEvent(player, 0f, PoseEvaluationStage.OverlayPose, Sys<PoseCache>(),
