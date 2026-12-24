@@ -7,7 +7,7 @@ layout(location = 2) in vec2 inUV;      // UV0: full mesh UVs (effects: dirt / d
 layout(location = 3) in vec4 inColor;
 layout(location = 4) in uvec4 inBoneIndices;
 layout(location = 5) in vec4 inBoneWeights;
-layout(location = 6) in vec2 inUV1;     // x = material slot, y = extra per-triangle data
+layout(location = 6) in vec2 inUV1;     // x = material slot (0 to 1 over them all), y = extra per-triangle data
 layout(location = 7) in vec2 inUV2;     // detail / overlay UVs
 
 struct InstanceData {
@@ -42,9 +42,16 @@ layout(location = 3) out vec4 outColor;
 layout(location = 4) out vec2 outUV2;
 // Flat: a triangle takes these from its provoking (first) vertex, which makes UV1 per-triangle data.
 layout(location = 5) flat out vec2 outTriangleData;
-layout(location = 6) flat out uvec2 outMaterialSlots; // x = offset, y = count
+layout(location = 6) flat out uint outMaterialSlot; // 1 + absolute index of the triangle's material slot, 0 = none: draw the old way
 layout(location = 7) flat out uint outDamageLayer;
 layout(location = 8) flat out float outGlow;
+
+// Which slot of the material a triangle has. UV1.x goes from 0 to 1 over all of them, so with two the first has 0 to 0.5 and the second the rest.
+uint MaterialSlotOf(float along, uint offset, uint count) {
+    if (count == 0u) return 0u;
+    along = clamp(along, 0.0, 1.0);
+    return offset + min(uint(along * float(count)), count - 1u) + 1u;
+}
 
 void main() {
     InstanceData instance = instances[gl_InstanceIndex];
@@ -82,7 +89,7 @@ void main() {
     outUV2 = inUV2;
     outGlow = instance.glow;
     outTriangleData = inUV1;
-    outMaterialSlots = uvec2(instance.materialSlotOffset, instance.materialSlotCount);
+    outMaterialSlot = MaterialSlotOf(inUV1.x, instance.materialSlotOffset, instance.materialSlotCount);
     outDamageLayer = instance.damageLayer;
 
     gl_Position = pc.viewProjection * worldPosition;

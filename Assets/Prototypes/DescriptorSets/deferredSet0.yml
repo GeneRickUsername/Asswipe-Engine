@@ -66,3 +66,8 @@
       descriptorType: StorageBuffer
       count: 1
       stageFlags: FragmentBit
+    # What a ray has hit (SceneHitTable), to tell glass from what is solid
+    - binding: 15
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit

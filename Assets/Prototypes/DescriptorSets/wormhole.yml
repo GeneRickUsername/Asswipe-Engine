@@ -1,6 +1,6 @@
 # What is on the other side of a wormhole (WormholePass): 0-3 the g-buffer of the six views around the far mouth, 4 and 5 the
 # same views lit (once blended between pixels, once not), with how far off each pixel is in alpha, 6 the depth of the main
-# view, 7 where everything is, 8 the main view as it was before.
+# view, 7 where everything is, 8 the main view as it was before, 9 what a ray has hit.
 - type: descriptorSet
   id: wormhole
   bindings:
@@ -13,3 +13,4 @@
     - { binding: 6, descriptorType: CombinedImageSampler, count: 1, stageFlags: FragmentBit }
     - { binding: 7, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }
     - { binding: 8, descriptorType: CombinedImageSampler, count: 1, stageFlags: FragmentBit }
+    - { binding: 9, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }

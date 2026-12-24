@@ -13,7 +13,7 @@ public sealed class MaterialReplicationTests
     public void SlotColoursSurviveTheWire()
     {
         var world = World.Create();
-        var slot = new MaterialSlot(SurfaceMaterial.Metal, new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1), dirt: 0.5f);
+        var slot = new MaterialSlot(SurfaceMaterial.Metal, new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1), dirt: 0.5f) { Ior = 1.5f };
         var writer = new NetDataWriter();
         EntityComponentHelper.SerializeComponentDynamic(
             world.Create(new MaterialComponent { Slots = new List<MaterialSlot> { slot } }), typeof(MaterialComponent), writer);

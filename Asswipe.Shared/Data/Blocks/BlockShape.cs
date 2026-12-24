@@ -6,7 +6,7 @@ namespace Asswipe.Shared.Data.Blocks;
 /// <summary>A block as it sits in the grid: turned to its side, open or shut.</summary>
 public sealed class BlockShape
 {
-    public readonly record struct Box(Vector3 Min, Vector3 Max, Vector4 Color, bool Collide, bool Visible);
+    public readonly record struct Box(Vector3 Min, Vector3 Max, Vector4 Color, bool Collide, bool Visible, bool Glass = false);
 
     public static readonly BlockShape Nothing = new();
 
@@ -37,7 +37,7 @@ public sealed class BlockShape
         {
             Vector3 half = new(0.5f);
             Vector3 a = BlockSides.Turn(b.Min - half, facing) + half, c = BlockSides.Turn(b.Max - half, facing) + half;
-            return new Box(Vector3.Min(a, c), Vector3.Max(a, c), b.Color, b.Collide, b.Visible);
+            return new Box(Vector3.Min(a, c), Vector3.Max(a, c), b.Color, b.Collide, b.Visible, b.Glass);
         }).ToArray();
         if (block.Solid && boxes.Length == 0) boxes = [new Box(Vector3.Zero, Vector3.One, block.Color, true, true)];
 

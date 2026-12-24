@@ -8,6 +8,15 @@ public enum GraphicsQuality : byte { Low, Medium }
 /// <summary>Something that may be switched off on its own, in Options > Graphics or with the console command <c>graphics</c>.</summary>
 public sealed record GraphicsEffect(string Id, string Label, Func<GraphicsSettings, bool> Get, Action<GraphicsSettings, bool> Set);
 
+/// <summary>A number that may be chosen in Options > Graphics or with the console command <c>graphics</c>, from <paramref name="Least"/> to <paramref name="Most"/>.</summary>
+public sealed record GraphicsLimit(string Id, string Label, int Least, int Most, Func<GraphicsSettings, int> Get, Action<GraphicsSettings, int> Set)
+{
+    public string Shown(GraphicsSettings settings) => NameOf(Get(settings));
+    public string NameOf(int value) => value == GraphicsSettings.Unlimited ? "Unlimited" : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>One more, and from the most back to the least.</summary>
+    public void Next(GraphicsSettings settings) => Set(settings, Get(settings) >= Most ? Least : Get(settings) + 1);
+}
+
 /// <summary>This player's graphics choices, kept in <c>&lt;user config&gt;/AsswipeEngine/graphics.yml</c>.</summary>
 public sealed class GraphicsSettings
 {
@@ -30,6 +39,23 @@ public sealed class GraphicsSettings
     public bool DepthOfField { get; set; } = true;
     public bool HeatHaze { get; set; } = true;
     public bool SmoothEdges { get; set; } = true;
+
+    // ---- how far light is followed
+    public const int Unlimited = -1, UsualGlassPasses = 2;
+    private int _lightBounces = Unlimited, _glassPasses = UsualGlassPasses;
+
+    /// <summary>How often light is thrown on from surface to surface. <see cref="Unlimited"/> goes on from what is remembered, which costs least. A
+    /// number has every path traced, so each more costs more.</summary>
+    public int LightBounces { get => _lightBounces; set => _lightBounces = Math.Clamp(value, Unlimited, 4); }
+    /// <summary>How many pieces of glass a ray of light gets through, bent once by each. The next one is solid to it.</summary>
+    public int GlassPasses { get => _glassPasses; set => _glassPasses = Math.Clamp(value, 1, 8); }
+
+    public static IReadOnlyList<GraphicsLimit> Limits { get; } =
+    [
+        new("bounces", "Light bounces", Unlimited, 4, s => s.LightBounces, (s, n) => s.LightBounces = n),
+        new("bends", "Light bends (glass)", 1, 8, s => s.GlassPasses, (s, n) => s.GlassPasses = n),
+    ];
+
     [YamlIgnore] public bool TracedReflections => Quality != GraphicsQuality.Low;
 
     public static IReadOnlyList<GraphicsEffect> Effects { get; } =

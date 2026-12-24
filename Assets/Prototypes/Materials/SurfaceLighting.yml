@@ -57,6 +57,13 @@
   fresnel: 1.0
   specular: 0.5
 
+# Never in the g-buffer (glass.frag, glass.comp).
+- type: surfaceLighting
+  id: Glass
+  materialId: 6
+  fresnel: 1.0
+  specular: 0.5                   # 4% reflectance
+
 # The sea (terrain.frag): not a surface type either.
 - type: surfaceLighting
   id: Water
