@@ -59,6 +59,7 @@ public sealed class Core : EngineClass, IDisposable
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         PoseCache = new PoseCache(PrototypeManager);
+        IoCManager.Register(PoseCache);
         Blocks = new BlockCatalog(id => PrototypeManager.TryIndex<BlockPrototype>(id));
         Substances = new SubstanceCatalog(PrototypeManager);
         Reactions = new ReactionCatalog(PrototypeManager, Substances);
