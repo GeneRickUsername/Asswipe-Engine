@@ -1,20 +1,22 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 7 }
+meta: { format: 3, nextUid: 8 }
 entities:
 - proto: MapSettings
   entities:
   - uid: 1
     components:
-    - { type: MapInfo, name: "Sky Test", author: Asswipe, description: "On the small test planet, by day. The wormhole ahead leads from this grassland to a desert a quarter of the way round. The sky is Earth's, 60 times faster. Open the console: time <hours> [speed], sun <elevation>, sky <high|low|off>, ghost.", killHeight: -10000, airPressure: 0 }
-    # The morning of 21 March 2000 in Rome. The sun is up at both mouths for the first few minutes.
-    - { type: SkyPlace, system: Sol, body: Earth, latitude: 41.9, longitude: 12.5, hours: 1916, speed: 60 }
+    - { type: MapInfo, name: "Sky Test", author: Asswipe, description: "On the small test planet, by day. The wormhole ahead leads from this grassland to a desert a quarter of the way round. One sun and one moon you can land on, and a day is an hour. Open the console: time <hours> [speed], sun <elevation>, sky <high|low|off>, ghost.", killHeight: -10000, airPressure: 0 }
+    # 40 degrees north, as the planet below is turned. 140 is the same latitude counted over the pole, because north is +Z here
+    # and not -Z. The sun is up at both mouths for the first ten minutes.
+    - { type: SkyPlace, system: Simple, body: Planet, latitude: 140, longitude: -90, hours: 0, speed: 1 }
 - proto: Planet
   entities:
   - uid: 2
     components:
     # Turned so that the origin lies on dry, even ground at 40 degrees north, 15 m above its sea.
     - { type: Transform, position: [0, -3055, 0], rotation: [50, 0, 0] }
+    - { type: SolarBody, body: Planet }
 - proto: LightSun
   entities:
   - uid: 3
@@ -26,6 +28,11 @@ entities:
   - uid: 4
     components:
     - { type: Transform, position: [0, 0, 0] }
+- proto: Moon
+  entities:
+  - uid: 7
+    components:
+    - { type: SolarBody, body: Moon, ground: NearMoonGround }
 # A pair of wormholes 3 m wide. Each stands on the ground, turned so that its up is up there.
 - proto: WormholeMouth
   entities:

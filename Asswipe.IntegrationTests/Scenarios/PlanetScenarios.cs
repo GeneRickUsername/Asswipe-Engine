@@ -49,7 +49,7 @@ public static class PlanetScenarios
         var solar = ScenarioApp.Sys<SolarSystemSystem>();
         ref var sky = ref solar.Place(default).Get<SkyPlaceComponent>();
         sky.Speed = 0;
-        solar.SetTime(ref sky, 1919 * 3600.0);
+        solar.SetTime(ref sky, 0.0);
 
         var tree = draw.Trees[planet];
         int frames = 0;
