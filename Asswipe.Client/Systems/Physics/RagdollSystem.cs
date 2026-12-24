@@ -99,6 +99,12 @@ public sealed partial class RagdollSystem : EntitySystem
         public RagdollMode BuiltMode = RagdollMode.Animated;
         public ConstraintHandle? Balance;
         public int RootSlot = -1;
+        /// <summary>Seconds this limp body has lain still, and what pushed on it when it fell asleep (see RagdollSystem.Rest).</summary>
+        public float StillTime;
+        public Vector3 RestPush;
+        /// <summary>Slot index of each bone entity, and the pose last written to the bones (RagdollPoseWritebackSystem).</summary>
+        public readonly Dictionary<Entity, int> SlotByEntity = new();
+        public readonly WrittenPose Written = new();
         /// <summary>Physics time stepped since the last update (for gravity compensation in impact detection).</summary>
         public float LastStepTime;
         /// <summary>Standing balance controller (SIMBICON stepping, capture point strategies); null until first used.</summary>
@@ -141,7 +147,7 @@ public sealed partial class RagdollSystem : EntitySystem
     private readonly List<BodyContactEvent> _pendingContacts = new();
     private readonly List<BodyContactEvent> _rigContacts = new();
 
-    /// <summary>Dynamic ragdoll bodies alive right now (all rigs).</summary>
+    /// <summary>Dynamic ragdoll bodies physics works on right now (all rigs, without the ones that sleep).</summary>
     public int TotalDynamicBodies { get; private set; }
 
     public override void Update(float deltaTime)
@@ -172,6 +178,7 @@ public sealed partial class RagdollSystem : EntitySystem
             // servos below track the base pose plus FABRIK, not the base pose alone.
             if (ragdoll.Mode == RagdollMode.Active && rig.Has<ActiveRagdollRigComponent>() && rig.Get<ActiveRagdollRigComponent>().Balancing)
                 _fabrik.SolveRig(rig);
+            if (StaysAsleep(rig, instance, ref ragdoll)) return;
             ReadAnimatedPoses(instance);
 
             // Partial reactions time out, then blend back to animation before their bodies go away.
@@ -221,7 +228,7 @@ public sealed partial class RagdollSystem : EntitySystem
             if (dead) ragdoll.Consciousness = 0f;
             DetectImpacts(instance, ragdoll, deltaTime);
             float step = _bepu.PeekStepTime(deltaTime);
-            DriveBodies(instance, ragdoll, step, dead);
+            if (!LiesStill(instance, ragdoll, deltaTime)) DriveBodies(instance, ragdoll, step, dead);
             instance.LastStepTime = step;
             dynamicBodies += instance.DynamicBodyCount;
         });
@@ -700,6 +707,7 @@ public sealed partial class RagdollSystem : EntitySystem
         {
             if (!instance.Bones.TryGetValue(def.Bone, out var bone)) continue;
             instance.SlotByBone[def.Bone] = instance.Slots.Count;
+            instance.SlotByEntity[bone] = instance.Slots.Count;
             instance.Slots.Add(new BodySlot
             {
                 Def = def,

@@ -198,7 +198,13 @@ public static class SkeletonHierarchy
     /// Writes <see cref="TransformComponent.WorldMatrix"/> for <paramref name="root"/> and its whole subtree, given the
     /// parent's world matrix. Used after IK so the rest of the frame (render, debug draws) sees the solved pose immediately.
     /// </summary>
-    public static void PropagateWorldMatrices(Entity root, in Matrix4X4<double> parentWorld)
+    public static void PropagateWorldMatrices(Entity root, in Matrix4X4<double> parentWorld) => PropagateWorldMatrices(root, parentWorld, null);
+
+    /// <summary>Sets an entity's local transform, given its parent's new world matrix.</summary>
+    public delegate void LocalPoser(Entity entity, in Matrix4X4<double> parentWorld, ref TransformComponent transform);
+
+    /// <summary>As above; <paramref name="pose"/> may change each entity's local transform just before its world matrix is written.</summary>
+    public static void PropagateWorldMatrices(Entity root, in Matrix4X4<double> parentWorld, LocalPoser? pose)
     {
         if (!IsAlive(root)) return;
 
@@ -215,6 +221,7 @@ public static class SkeletonHierarchy
             {
                 ref var transform = ref entity.Get<TransformComponent>();
                 if (TryGetParent(entity, out Entity holder) && IsHeldBy(entity, holder)) parent = WithoutScale(parent);
+                pose?.Invoke(entity, parent, ref transform);
                 world = transform.LocalMatrix * parent;
                 transform.WorldMatrix = world;
             }

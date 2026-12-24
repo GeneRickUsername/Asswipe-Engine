@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.IK;
@@ -101,7 +102,11 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         _rigs.Clear();
         Core.World.Query(in _sourceQueryDesc, (Entity rig) => _rigs.Add(rig));
 
-        foreach (var rigEntity in _rigs) SolveRigChains(rigEntity);
+        foreach (var rigEntity in _rigs)
+        {
+            if (SkeletonHierarchy.IsAlive(rigEntity) && rigEntity.Has<RagdollComponent>() && rigEntity.Get<RagdollComponent>().AtRest) continue;
+            SolveRigChains(rigEntity);
+        }
 
         PurgeDeadRigs();
     }
