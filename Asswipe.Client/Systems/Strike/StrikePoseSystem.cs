@@ -92,15 +92,6 @@ public sealed class StrikePoseSystem : EntitySystem
             _limbRevisions[w] = _cache.Revision;
         }
         float dist = _targets.NearestOpponent(e, out Entity nearest);
-        // No band asked for: the one whose strike point the opponent's nearest vital spot is closest to (only for a
-        // strike; the spot is what the blow then goes for).
-        string? matched = null;
-        AttackHeight want = wanted ?? AttackHeight.Mid;
-        if (wanted == null && nearest != Entity.Null && ClosestVital(e, nearest, out var autoBand, out var autoSpot, out _))
-        {
-            want = autoBand;
-            matched = autoSpot;
-        }
         bool down = nearest != Entity.Null && CombatRules.IsDown(nearest) && dist <= CombatTargetSystem.Config(e).DownKickRange;
         if (nearest == Entity.Null) dist = -1f;
 
@@ -140,9 +131,28 @@ public sealed class StrikePoseSystem : EntitySystem
         foreach (int i in _pickPool) bestGap = MathF.Min(bestGap, Gap(i));
         foreach (int i in _pickPool) if (Gap(i) <= bestGap + 1e-4f) _pickNear.Add(i);
 
-        // Then the band, then the shared random.
+        // Match only after the input and range filters. An explicit directional input still wins.
         ref var a = ref e.Get<CombatActionComponent>();
         CombatRules.EnsureSeed(e, ref a);
+        string? matched = null;
+        AttackHeight want = wanted ?? AttackHeight.Mid;
+        if (wanted == null && !down && nearest != Entity.Null)
+        {
+            if (MatchStrikePoint(e, nearest, w))
+            {
+                var choice = _matches[_matches.Count == 1 ? 0 : a.Random.Range(_matches.Count)];
+                a.AutoSpot = choice.Spot;
+                a.AutoBand = StrikeBand(StrikeOf(w, w.Moves[choice.Index])!);
+                LastStrikePick = (w.Moves[choice.Index].Name, a.AutoBand, a.AutoBand, _pickNear.Count, _matches.Count);
+                return choice.Index;
+            }
+            if (ClosestVital(e, nearest, out var autoBand, out var autoSpot, out _))
+            {
+                want = autoBand;
+                matched = autoSpot;
+            }
+        }
+
         int pick = TargetBands.PickRandom(_pickNear, i => StrikeOf(w, w.Moves[i]) is { } s ? StrikeBand(s) : AttackHeight.Mid, null, want, ref a.Random, out var band);
         if (pick < 0) return -1;
         int chosen = _pickNear[pick];
@@ -154,6 +164,43 @@ public sealed class StrikePoseSystem : EntitySystem
         a.AutoSpot = strikes ? matched : null;
         a.AutoBand = want;
         return chosen;
+    }
+
+    private readonly List<(int Index, string Spot)> _matches = new();
+
+    // Choose the strike that needs the least correction to reach a live vital. The chosen spot
+    // stays fixed by name for the swing, so normal tracking and evade locks still apply.
+    private bool MatchStrikePoint(Entity e, Entity target, CombatWeaponPrototype w)
+    {
+        if (!e.Has<TransformComponent>() || !_pickNear.Any(i => StrikeOf(w, w.Moves[i]) is { } s
+            && PoseStrikeOf(s)?.EffectiveHeight != null)) return false;
+
+        var transform = e.Get<TransformComponent>();
+        _matches.Clear();
+        double best = double.PositiveInfinity;
+        foreach (int index in _pickNear)
+        {
+            if (StrikeOf(w, w.Moves[index]) is not { Kind: MoveKind.Strike } attack) continue;
+            var pose = PoseStrikeOf(attack, e);
+            // Mixed graphs can contain both measured and legacy keys.
+            var local = pose?.EffectiveHeight is { } height
+                ? new Vector3(pose.Center.X, height, pose.Distance)
+                : StrikeZones.Point(StrikeBand(attack), pose?.Distance ?? 0f);
+            var point = transform.Position + Vector3.Transform(local, transform.Rotation).ToDouble();
+            string? closest = null;
+            double gap = double.PositiveInfinity;
+            foreach (string name in TargetBands.VitalSpots)
+            {
+                if (!_vitals.TryVitalPoint(target, name, attack, out var vital)) continue;
+                double d = Vector3D.Distance(point, vital);
+                if (d < gap) { gap = d; closest = name; }
+            }
+            if (closest == null || gap > best + 1e-4) continue;
+            if (gap < best - 1e-4) _matches.Clear();
+            best = Math.Min(best, gap);
+            _matches.Add((index, closest));
+        }
+        return _matches.Count > 0;
     }
 
     /// <summary>
