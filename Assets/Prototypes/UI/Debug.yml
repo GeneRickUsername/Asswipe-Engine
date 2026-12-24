@@ -468,6 +468,23 @@
       horizontalAlignment: Start
 
 - type: widget
+  id: InspectorGaitMirror
+  parent: SmallButton
+  components:
+  - type: WidgetRect
+    size: [0, 22]
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 13
+    horizontalAlignment: Start
+    padding: [10, 0, 0, 0]
+  - type: WidgetClickAction
+    action: inspector:mirror-gait
+  - type: ListRow
+    list: gait-mirror
+
+- type: widget
   id: InspectorField
   components:
   - type: WidgetRect

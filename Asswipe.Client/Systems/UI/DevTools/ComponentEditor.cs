@@ -234,7 +234,7 @@ public static class ComponentEditor
         return true;
     }
 
-    private static void NotifySet(Entity entity, Type componentType)
+    internal static void NotifySet(Entity entity, Type componentType)
     {
         var set = new ComponentSetEvent(entity, componentType);
         EventBus.Send(ref set);

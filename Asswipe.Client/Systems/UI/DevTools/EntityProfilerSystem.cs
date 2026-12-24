@@ -5,6 +5,7 @@ using Asswipe.Client.Engine;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Client.Systems.UI.DevTools;
@@ -177,6 +178,9 @@ public sealed class EntityProfilerSystem : EntitySystem
                 break;
             case "entities:addcomp":
                 AddComponent(text.Trim());
+                break;
+            case "inspector:mirror-gait":
+                GaitInspector.Toggle(_selected, widget);
                 break;
             case "inspector:set":
                 SetField(widget, text);
@@ -516,6 +520,9 @@ public sealed class EntityProfilerSystem : EntitySystem
             if (remove.IsAlive()) remove.Get<ListRowComponent>().Key = type.FullName ?? type.Name;
             _inspectorRows.Add(header);
 
+            if (component is ProceduralLocomotionComponent locomotion)
+                GaitInspector.AddRows(Proto, inspector, _inspectorRows, locomotion);
+
             foreach (var field in ComponentEditor.GetFields(type))
             {
                 Entity row = Proto.SpawnWidget("InspectorField", parent: inspector);
@@ -546,6 +553,7 @@ public sealed class EntityProfilerSystem : EntitySystem
 
         foreach (var row in _inspectorRows)
         {
+            if (row.IsAlive() && row.Has<ListRowComponent>() && GaitInspector.Refresh(_selected, row)) continue;
             Entity value = row.IsAlive() ? Proto.FindWidget(row, "Value") : Entity.Null;
             if (!value.IsAlive() || value == focused) continue; // never overwrite what the user is typing
 

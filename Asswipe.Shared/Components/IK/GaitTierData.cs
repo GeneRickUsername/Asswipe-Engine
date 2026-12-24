@@ -24,6 +24,10 @@ public struct GaitTierData
 
     public List<ProtoId<PosePrototype>> Poses;
 
+    /// <summary>Author a half stride. Repeat its keys and durations with left and right swapped.
+    /// Leave off for a complete asymmetric cycle or a held pose.</summary>
+    public bool Mirror;
+
     /// <summary>
     /// Optional per-step travel durations, one per pose: how long the cycle takes to reach each pose from the one before
     /// (relative; the cycle is still one locomotion phase, so only the ratios matter). Empty or mismatched = evenly spaced.
@@ -41,6 +45,7 @@ public struct GaitTierData
         Speed = 0f;
         StrideScale = 1f;
         Poses = new List<ProtoId<PosePrototype>>();
+        Mirror = false;
         Durations = new List<float>();
         OverrideBlend = false;
         Blend = new PoseBlendSettings(PoseBlendCurve.CatmullRom);

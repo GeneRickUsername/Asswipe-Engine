@@ -15,6 +15,8 @@ namespace Asswipe.Shared.Animation;
 /// </summary>
 public sealed class GaitSequenceSampler
 {
+    // Cache only the names. Resolve the actual poses each sample so editor updates stay live.
+    private readonly Dictionary<string, ProtoId<PosePrototype>> _mirrorIds = new(StringComparer.Ordinal);
     private readonly List<CompiledPose> _resolved = new(8);
     private readonly List<float> _spans = new(8);
     private readonly Dictionary<string, BonePoseSample> _tierA = new(StringComparer.Ordinal);
@@ -69,7 +71,8 @@ public sealed class GaitSequenceSampler
         Dictionary<string, BonePoseSample> basePose,
         Dictionary<string, BonePoseSample> output,
         List<float>? durations = null,
-        bool reverse = false)
+        bool reverse = false,
+        bool mirror = false)
     {
         PoseMath.CopyInto(output, basePose);
 
@@ -78,9 +81,17 @@ public sealed class GaitSequenceSampler
         bool timed = durations != null && poses != null && durations.Count == poses.Count;
         if (poses != null)
         {
-            for (int k = 0; k < poses.Count; k++)
+            int count = poses.Count;
+            for (int index = 0; index < (mirror ? count * 2 : count); index++)
             {
-                if (!cache.TryGet(poses[k], out var pose)) continue;
+                int k = index < count ? index : index - count;
+                var id = poses[k];
+                if (index >= count && id.Id is { Length: > 0 } key)
+                {
+                    if (!_mirrorIds.TryGetValue(key, out id))
+                        _mirrorIds[key] = id = PoseCache.MirroredId(key);
+                }
+                if (!cache.TryGet(id, out var pose)) continue;
                 _resolved.Add(pose);
                 _spans.Add(timed && float.IsFinite(durations![k]) ? MathF.Max(0f, durations[k]) : 1f);
             }
@@ -182,13 +193,13 @@ public sealed class GaitSequenceSampler
     {
         if (a < 0 || a >= gaits.Count) return false;
         var tierA = gaits[a];
-        bool hasA = SampleSequence(cache, tierA.Poses, loco.CurrentPhase, tierA.OverrideBlend ? tierA.Blend : loco.PoseBlend, working, outA, tierA.Durations, false);
+        bool hasA = SampleSequence(cache, tierA.Poses, loco.CurrentPhase, tierA.OverrideBlend ? tierA.Blend : loco.PoseBlend, working, outA, tierA.Durations, mirror: tierA.Mirror);
 
         bool useB = b >= 0 && b < gaits.Count && b != a && MathF.Abs(weight) > 0.0001f;
         if (useB)
         {
             var tierB = gaits[b];
-            bool hasB = SampleSequence(cache, tierB.Poses, loco.CurrentPhase, tierB.OverrideBlend ? tierB.Blend : loco.PoseBlend, working, outB, tierB.Durations, false);
+            bool hasB = SampleSequence(cache, tierB.Poses, loco.CurrentPhase, tierB.OverrideBlend ? tierB.Blend : loco.PoseBlend, working, outB, tierB.Durations, mirror: tierB.Mirror);
             if (!hasA && !hasB) return false;
 
             // An empty tier contributes the incoming (rest/base) pose, so crossfading into "IK only" still eases.
