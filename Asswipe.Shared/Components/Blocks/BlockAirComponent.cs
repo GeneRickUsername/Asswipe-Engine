@@ -12,8 +12,11 @@ public struct BlockAirComponent : IComponent
 {
     /// <summary>Pressure (kPa) sealed rooms start with.</summary>
     public float StartPressure = 101.325f;
-    /// <summary>Pressure (kPa) outside. 0 is space.</summary>
+    /// <summary>Pressure (kPa) outside. 0 is space. Near a planet, and aboard anything that moves, it is what is really there (<see cref="Systems.Atmosphere.OutsideAirSystem"/>).</summary>
     public float OutsidePressure = 0f;
+    /// <summary>Degrees Celsius of the air outside, and its gases to their parts. Null: as in the rooms.</summary>
+    public float? OutsideTemperature;
+    public IReadOnlyDictionary<string, float>? OutsideGases;
     /// <summary>
     /// Degrees Celsius the outside of the hull settles at in vacuum. Empty space in shade is -270; sunlight near a planet
     /// like Earth makes it about 10.

@@ -50,8 +50,8 @@ public sealed class RoomAirSystem : EntitySystem
     [Event]
     public void OnBlockChanged(Entity<AirMapComponent> ent, ref BlockChangedEvent ev)
     {
-        float pressure = ent.Owner.Get<BlockAirComponent>().OutsidePressure;
-        ent.Comp.Map.Changed(ev.Cell, ev.Before, volume => Fill(volume, pressure));
+        var air = ent.Owner.Get<BlockAirComponent>();
+        ent.Comp.Map.Changed(ev.Cell, ev.Before, volume => Outside(air, volume));
     }
 
     /// <summary>The air at a world point, or null outside.</summary>
@@ -72,7 +72,9 @@ public sealed class RoomAirSystem : EntitySystem
     }
 
     /// <summary>What 1 m^3 outside a grid holds.</summary>
-    public GasMix Outside(in BlockAirComponent air) => Fill(1.0, air.OutsidePressure);
+    public GasMix Outside(in BlockAirComponent air) => Outside(air, 1.0);
+
+    private GasMix Outside(in BlockAirComponent air, double volume) => Fill(volume, air.OutsidePressure, air.OutsideGases, air.OutsideTemperature);
 
     /// <summary>What is outside a grid.</summary>
     public Surroundings Around(in BlockAirComponent air) => new(Outside(air), air.SpaceTemperature);
@@ -89,5 +91,6 @@ public sealed class RoomAirSystem : EntitySystem
         return found;
     }
 
-    private GasMix Fill(double volume, float pressure) => GasMix.Filling(Core.Substances, volume, Settings.Breathable, pressure, Settings.StandardPressure, Settings.Temperature);
+    private GasMix Fill(double volume, float pressure, IReadOnlyDictionary<string, float>? gases = null, float? temperature = null) =>
+        GasMix.Filling(Core.Substances, volume, gases ?? Settings.Breathable, pressure, Settings.StandardPressure, temperature ?? Settings.Temperature);
 }

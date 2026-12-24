@@ -7,6 +7,7 @@ using Asswipe.Client.Context;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Gravity;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Data.Space;
@@ -69,6 +70,14 @@ public static class ShipScenarios
         Report.Check("aboard", spaces.SlotOf(player) == ship && player.Get<CombatMovementComponent>().Grounded && Math.Abs(Aboard().Y) < 0.03, $"in space {spaces.SlotOf(player)} at {Aboard()}");
         if (spaces.SlotOf(player) != ship) yield break;
 
+        // It lies on the pad, which pulls at it too.
+        Report.Check("lies", Motion().Velocity.Length < 0.01 && Motion().Held.Y > 9f, $"{Motion()}");
+        // Out in space nothing pulls at it.
+        var pad = Entity.Null;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<GravityBoxComponent>(), (Entity e) => { if (spaces.SlotOf(e) == 0) pad = e; });
+        pad.Get<GravityBoxComponent>().Strength = 0f;
+        yield return null;
+
         // Up by the lever, and then the lever back to its middle.
         var levers = new Dictionary<string, Entity>();
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<MachineControlComponent>(), (Entity e, ref MachineControlComponent c) => levers[c.Id] = e);
@@ -104,6 +113,7 @@ public static class ShipScenarios
         now = Motion();
         Report.Check("stopped", now.Velocity.Length < 0.01 && now.Position.Z - 4 is > -58.1 and < -56 && (Aboard() - stood).Length < 0.05, $"at {now.Position}, {now.Velocity.Length:0.00} m/s");
 
+        pad.Get<GravityBoxComponent>().Strength = 1f;
         // Off the back while it goes sideways: the player keeps that speed.
         ships.Set(ship, new ShipMotion(new(0, 0.42, 0), Quaternion<double>.Identity, new(4, 0, 0), default, default));
         spaces.Cross(player, spaces.Map.Middle(ship) + new Vector3D<double>(0, 0, 3), Quaternion.Identity);
