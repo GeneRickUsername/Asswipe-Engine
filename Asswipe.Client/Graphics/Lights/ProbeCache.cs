@@ -89,9 +89,11 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
         return looked;
     }
 
-    public void DisturbAll(int? space = null)
+    /// <param name="space">Null for all of them.</param>
+    /// <param name="gradual">What is known is nearly right, and stays in sight until it is.</param>
+    public void DisturbAll(int? space = null, bool gradual = false)
     {
-        foreach (var chunk in _chunks.Values) if (space == null || chunk.Key.Space == space) Restart(chunk, Sudden);
+        foreach (var chunk in _chunks.Values) if (space == null || chunk.Key.Space == space) Restart(chunk, gradual ? Gradual : Sudden);
     }
 
     /// <summary>Forgets a space, or everything.</summary>

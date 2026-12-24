@@ -1,0 +1,36 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// Tells BounceLightPass.cs which chunks of probes the views through a wormhole use, as probe_mark.comp does for the main picture.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "wormhole.glsl"
+#define PROBE_LIGHT 0
+#define PROBE_TABLE 1
+#define PROBE_PLACES 2
+#define PROBE_TRUST 3
+#include "probes.glsl"
+#include "random.glsl"
+layout(std430, set = 0, binding = 4) writeonly buffer Marks { uint marks[]; };
+layout(set = 0, binding = 5) uniform sampler2D u_Depth;  // reversed: 0 is the sky
+layout(set = 0, binding = 6) uniform sampler2D u_Normal;
+
+const int TILE = 8;
+
+// pc.at: x which of holes, y where the marks start, z how many there is room for, w the frame
+void main() {
+    int size = int(holes[pc.at.x].views[0].capture.w);
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+    if (tile.x * TILE >= size * 3 || tile.y * TILE >= size * 4) return;
+    vec3 random = RandomOf(uvec3(tile, pc.at.w));
+    ivec2 pixel = tile * TILE + ivec2(random.xy * float(TILE)), cell = pixel / size;
+    int at6 = cell.y / 2, side = int(holes[pc.at.x].views[at6].skyDown.w);
+    if (side < 2) return; // the camera's own side is asked for by the main picture
+    float depth = texelFetch(u_Depth, pixel, 0).r;
+    if (depth <= 0.0) return;
+    vec2 uv = (vec2(pixel - cell * size) + 0.5) / float(size);
+    vec4 place = holes[pc.at.x].views[at6].fromFace[(cell.y % 2) * 3 + cell.x] * vec4(uv * 2.0 - 1.0, depth, 1.0);
+    vec3 normal = normalize(texelFetch(u_Normal, pixel, 0).rgb * 2.0 - 1.0);
+    int entry = ProbeNeededIn(PROBE_SIGHTS + side - 2, holes[pc.at.x].views[at6].capture.xyz + place.xyz / place.w, normal, RandomOf(uvec3(tile.yx, pc.at.w + 7)));
+    if (entry >= 0) marks[uint(pc.at.y) + Scramble(uvec3(entry, pc.at.w, 2u)).x % uint(pc.at.z)] = uint(entry) + 1u;
+}

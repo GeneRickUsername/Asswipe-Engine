@@ -226,6 +226,29 @@ public sealed class BounceLightTests
         Assert.Equal(0u, table.Entries[entry]);
     }
 
+    /// <summary>Two mouths of a wormhole can be on one planet: then the same space is seen from two places.</summary>
+    [Fact]
+    public void OneSpaceHasAWindowAtBothEndsOfAWormhole()
+    {
+        var (cache, table) = (new ProbeCache(100, Rules), new ProbeTable());
+        Vector3 there = new(5000, 0, 0);
+        ProbeKey near = ProbeKey.At(0, 0, Vector3.One), far = ProbeKey.At(0, 0, there);
+        table.Place(0, 0, Vector3.Zero, cache);
+        table.Place(ProbeTable.Sights, 0, there, cache);
+        foreach (var key in new[] { near, far }) cache.See(key, pixel: true, 0);
+        foreach (var chunk in Trace(cache, 10, 0)) table.Set(chunk.Key, chunk.Slot);
+        uint At(int frame, ProbeKey key) => table.Entries[ProbeTable.Entry(frame, 0, key.X, key.Y, key.Z)];
+        Assert.True(table.Holds(0, near) && !table.Holds(0, far) && table.Holds(ProbeTable.Sights, far) && !table.Holds(ProbeTable.Sights, near));
+        Assert.Equal((uint)cache.Find(near)!.Slot + 1, At(0, near));
+        Assert.Equal((uint)cache.Find(far)!.Slot + 1, At(ProbeTable.Sights, far));
+        // A window that jumps drops all it had and takes what is known where it lands.
+        table.Changed.Clear();
+        table.Place(0, 0, there, cache);
+        Assert.Equal(1, table.Entries.AsSpan(0, ProbeTable.Size / ProbeTable.Frames).ToArray().Count(e => e != 0));
+        Assert.Equal((uint)cache.Find(far)!.Slot + 1, At(0, far));
+        Assert.InRange(table.Changed.Count, 1, 2);
+    }
+
     [Fact]
     public void TheSkyIsBlueByDayRedderAtDuskAndDarkAtNight()
     {
@@ -256,6 +279,10 @@ public sealed class BounceLightPlayTests(BounceLightRun fixture) : IClassFixture
     [Fact] public void AHoleLetsTheSkyIn() => fixture.Run.Assert("hole");
 
     [Fact] public void AWormholeLetsALampsLightThrough() => fixture.Run.Assert("mouth");
+
+    [Fact] public void TheFarSideOfAWormholeIsLitByWhatBouncesThere() => fixture.Run.Assert("beyond");
+
+    [Fact] public void ALampShinesThroughAWormhole() => fixture.Run.Assert("shine");
 
     [Fact] public void ALampThatGoesOutTakesItsLightAlong() => fixture.Run.Assert("lamp");
 

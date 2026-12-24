@@ -4,18 +4,19 @@ namespace Asswipe.Client.Graphics.Lights;
 
 /// <summary>
 /// Tells the shaders where the chunks near the camera are in the buffer of probes. For each space in sight and each level it has a window of
-/// chunks round the camera. A chunk keeps its entry while the window moves over it. Only this index follows the camera, not the light.
+/// chunks round the camera. What is seen through a wormhole has windows too, round the place it is seen from. A chunk keeps its entry while the
+/// window moves over it. Only this index follows the camera, not the light.
 /// </summary>
 public sealed class ProbeTable
 {
     // As in probes.glsl.
-    public const int Frames = 4, Levels = 5, Window = 32;
+    public const int Sights = 4, Beyond = 2, Frames = Sights + Beyond, Levels = 5, Window = 32;
     /// <summary>Entries that lie next to each other along x: the least that is sent to the graphics card.</summary>
     public const int Row = Window;
     private const int PerLevel = Window * Window * Window;
     public const int Size = Frames * Levels * PerLevel;
 
-    private readonly int[] _spaces = [-1, -1, -1, -1];
+    private readonly int[] _spaces = Enumerable.Repeat(-1, Frames).ToArray();
     private readonly (int X, int Y, int Z)[] _bases = new (int, int, int)[Frames * Levels];
 
     /// <summary>0: nothing there. Else the slot of the chunk, plus one.</summary>
@@ -31,6 +32,7 @@ public sealed class ProbeTable
     {
         bool other = _spaces[frame] != space;
         _spaces[frame] = space;
+        int anew = 0; // levels, as bits
         for (int level = 0; level < Levels; level++)
         {
             var at = ProbeKey.At(space, level, eye);
@@ -39,11 +41,16 @@ public sealed class ProbeTable
             var before = _bases[index];
             if (!other && before == first) continue;
             _bases[index] = first;
-            bool far = other || Math.Abs(first.Item1 - before.X) >= Window || Math.Abs(first.Item2 - before.Y) >= Window || Math.Abs(first.Item3 - before.Z) >= Window;
+            if (other || Math.Abs(first.Item1 - before.X) >= Window || Math.Abs(first.Item2 - before.Y) >= Window || Math.Abs(first.Item3 - before.Z) >= Window)
+            {
+                Clear(index);
+                anew |= 1 << level;
+                continue;
+            }
             for (int z = first.Item3; z < first.Item3 + Window; z++)
                 for (int y = first.Item2; y < first.Item2 + Window; y++)
                 {
-                    bool row = far || z < before.Z || z >= before.Z + Window || y < before.Y || y >= before.Y + Window;
+                    bool row = z < before.Z || z >= before.Z + Window || y < before.Y || y >= before.Y + Window;
                     for (int x = first.Item1; x < first.Item1 + Window; x++)
                     {
                         // What was in the window before has its entry.
@@ -52,6 +59,19 @@ public sealed class ProbeTable
                     }
                 }
         }
+        if (anew == 0) return;
+        // A whole window has far more entries than there are chunks.
+        foreach (var chunk in cache.Chunks)
+            if (chunk.Passes > 0 && chunk.Key.Space == space && (anew >> chunk.Key.Level & 1) != 0 && Holds(frame, chunk.Key))
+                Write(frame * Levels + chunk.Key.Level, chunk.Key.X, chunk.Key.Y, chunk.Key.Z, (uint)chunk.Slot + 1);
+    }
+
+    /// <summary>Whether a frame shows the piece of the world that a chunk stands for.</summary>
+    public bool Holds(int frame, in ProbeKey key)
+    {
+        if (_spaces[frame] != key.Space) return false;
+        var first = _bases[frame * Levels + key.Level];
+        return (uint)(key.X - first.X) < Window && (uint)(key.Y - first.Y) < Window && (uint)(key.Z - first.Z) < Window;
     }
 
     /// <summary>Takes a frame out of use.</summary>
@@ -62,11 +82,7 @@ public sealed class ProbeTable
     {
         for (int frame = 0; frame < Frames; frame++)
         {
-            if (_spaces[frame] != key.Space) continue;
-            int index = frame * Levels + key.Level;
-            var first = _bases[index];
-            if ((uint)(key.X - first.X) < Window && (uint)(key.Y - first.Y) < Window && (uint)(key.Z - first.Z) < Window)
-                Write(index, key.X, key.Y, key.Z, slot is { } at ? (uint)at + 1 : 0);
+            if (Holds(frame, key)) Write(frame * Levels + key.Level, key.X, key.Y, key.Z, slot is { } at ? (uint)at + 1 : 0);
         }
     }
 
@@ -87,6 +103,17 @@ public sealed class ProbeTable
     {
         _spaces.CopyTo(spaces);
         _bases.CopyTo(bases);
+    }
+
+    private void Clear(int index)
+    {
+        for (int row = index * PerLevel / Row; row < (index + 1) * PerLevel / Row; row++)
+        {
+            var entries = Entries.AsSpan(row * Row, Row);
+            if (!entries.ContainsAnyExcept(0u)) continue;
+            entries.Clear();
+            Changed.Add(row);
+        }
     }
 
     private void Write(int index, int x, int y, int z, uint value)

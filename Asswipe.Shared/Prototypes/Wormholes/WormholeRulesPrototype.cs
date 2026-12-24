@@ -37,7 +37,10 @@ public sealed class WormholeRulesPrototype : IPrototype
     /// <summary>What stands this many radii behind the middle of a mouth, or further, is bent in full. Closer than that it is bent less, so
     /// that the ground a mouth stands in stays in one piece.</summary>
     public float LensBehind = 3f;
-    /// <summary>Light from all sides on the other side, and how much of its sky is added to that.</summary>
+    /// <summary>Up to this many radii from a mouth the sun and the lamps on its other side shine straight through it. It lets off from half of
+    /// that. 0 is none.</summary>
+    public float LightRadii = 8f;
+    /// <summary>Light from all sides on the other side until its bounced light is known, and how much of its sky is added to that.</summary>
     public Vector3 Ambient = new(0.05f);
     public float SkyShare = 0.25f;
     /// <summary>The sky over ground with air, straight up, at the horizon and below it, as parts of the sunlight.</summary>

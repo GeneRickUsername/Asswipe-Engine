@@ -23,7 +23,7 @@ public sealed class WormholeTests
     private static void Same(Vector3 expected, Vector3 actual, float within = 1e-3f) => Assert.True(Vector3.Distance(expected, actual) < within, $"{actual} instead of {expected}");
 
     [Theory]
-    [InlineData("wormhole_view.frag"), InlineData("wormhole_light.frag"), InlineData("probe_trace.comp"), InlineData("reflect_trace.comp")]
+    [InlineData("wormhole_view.frag"), InlineData("wormhole_light.frag"), InlineData("wormhole_mark.comp"), InlineData("probe_trace.comp"), InlineData("probe_mark.comp"), InlineData("reflect_trace.comp"), InlineData("deferred_lighting.frag")]
     public void ShadersCompile(string file)
     {
         var kind = file.EndsWith(".comp") ? Silk.NET.Shaderc.ShaderKind.ComputeShader : Silk.NET.Shaderc.ShaderKind.FragmentShader;
@@ -81,6 +81,50 @@ public sealed class WormholeTests
         Assert.Equal(0f, past[0], 1e-6f);
         Assert.Equal(0f, through[0], 1e-6f);
         Assert.InRange(through[^1] / past[^1], 0.8f, 1.25f);
+    }
+
+    /// <summary>How far around the mouth light goes from a place to a lamp when it meets the mouth that far off its middle. As MouthSwept in mouths.glsl.</summary>
+    private static double Swept(float[] through, double at, double near, double far, double throat)
+    {
+        double off = 1.0 - (1.0 - at) * (1.0 - at);
+        return 2.0 * Math.Asin(off) - Math.Asin(off * near) - Math.Asin(off * far) + WormholeBend.Read(through, (float)off) + throat * off / Math.Sqrt(1.0 - off * off);
+    }
+
+    /// <summary>What a lamp gives through a mouth against what it would give one meter away. As MouthShine in mouths.glsl.</summary>
+    private static double Spread(float[] through, double at, double near, double far, double throat)
+    {
+        const double last = 0.99, step = 1.0 / (WormholeBend.Entries - 1);
+        double a = Math.Max(at - step, 0.0), b = Math.Min(at + step, last), off = 1.0 - (1.0 - at) * (1.0 - at);
+        double grows = (Swept(through, b, near, far, throat) - Swept(through, a, near, far, throat)) / ((b - a) * (2.0 - a - b));
+        return off / Math.Sin(Swept(through, at, near, far, throat)) / (grows * Math.Sqrt(1.0 - off * off * near * near) * Math.Sqrt(1.0 - off * off * far * far));
+    }
+
+    /// <summary>All light that a lamp sends into a mouth comes out of the other one, however it is bent on the way.</summary>
+    [Theory]
+    [InlineData(1.5, 2.0, 0.0), InlineData(3.0, 1.2, 0.0), InlineData(4.0, 5.0, 2.0)]
+    public void NoLightIsLostOrMadeInAMouth(double place, double lamp, double throat)
+    {
+        const double radius = 2.0;
+        double near = 1.0 / place, far = 1.0 / lamp, arrives = 0.0;
+        var through = WormholeBend.Table(WormholeBend.Through, 1.4);
+        // Added up over the ball around the near mouth that the place is on, ring by ring, as far as light doesn't go around more than half.
+        const int steps = 20_000;
+        double last = 0.0, sent = 0.0;
+        for (int i = 0; i < steps; i++)
+        {
+            double at = (i + 0.5) / steps * 0.99, angle = Swept(through, at, near, far, throat);
+            if (angle >= Math.PI - 0.05) break;
+            double off = 1.0 - (1.0 - at) * (1.0 - at), next = Swept(through, (i + 1.0) / steps * 0.99, near, far, throat);
+            double strength = Spread(through, at, near, far, throat) * near * near * far * far / (radius * radius);
+            arrives += strength * Math.Sqrt(1.0 - off * off * near * near) * 2.0 * Math.PI * Math.Sin(angle) * (next - last) * place * place * radius * radius;
+            last = next;
+            double edge = 1.0 - Math.Pow(1.0 - (i + 1.0) / steps * 0.99, 2);
+            sent = 2.0 * Math.PI * (1.0 - Math.Sqrt(1.0 - edge * edge * far * far));
+        }
+        Assert.InRange(arrives / sent, 0.97, 1.03);
+        // Straight through the middle of one that bends nothing, it seems as far off as it does to people.
+        double straight = Spread(new float[WormholeBend.Entries], 1e-4, near, far, throat), seems = place * lamp * radius / Math.Sqrt(straight);
+        Assert.Equal(new Wormhole(default, default, radius).Seems((place - 1.0) * radius, throat * radius, (lamp - 1.0) * radius), seems, seems * 0.05);
     }
 
     [Fact]

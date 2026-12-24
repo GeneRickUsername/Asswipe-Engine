@@ -37,6 +37,7 @@ public sealed class BounceLightSystem : EntitySystem
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private WormholeSystem _wormholes = default!;
     [Dependency] private PlaceLightSystem _light = default!;
+    [Dependency] private WormholePass _wormhole = default!;
 
     private static readonly QueryDescription Lamps = new QueryDescription().WithAll<LightComponent, TransformComponent>();
 
@@ -45,7 +46,8 @@ public sealed class BounceLightSystem : EntitySystem
 
     private readonly List<ProbeSight> _sights = [];
     private readonly List<int> _known = [];
-    private readonly List<MouthLight> _mouths = [];
+    private readonly List<MouthLight> _mouths = [], _seen = [];
+    private readonly List<ProbeBeyond> _beyond = [];
     private List<Wormhole> _open = [];
     private LightChanges<Entity> _lights = new(1f, 1f);
     private HashSet<uint> _patches = [], _patchesBefore = [];
@@ -106,6 +108,7 @@ public sealed class BounceLightSystem : EntitySystem
         OpenSky = _atmosphere.View != null || lit != null;
         int camera = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(RenderFrameContext.Eye);
         FindSights(camera);
+        FindBeyond();
         FindMouths(camera);
         LookAtLights();
         LookAtGround();
@@ -131,14 +134,34 @@ public sealed class BounceLightSystem : EntitySystem
         // The one the camera is in counts, however far others are.
         var eye = RenderFrameContext.CameraPosition.ToDouble();
         double Away(ProbeSight s) => s.Space == camera ? -1.0 : (s.Into.Of(eye) - s.Hull!.Value.Center.ToDouble()).Length;
-        if (_sights.Count >= ProbeTable.Frames)
+        if (_sights.Count >= ProbeTable.Sights)
         {
             _sights.Sort((a, b) => Away(a).CompareTo(Away(b)));
-            _sights.RemoveRange(ProbeTable.Frames - 1, _sights.Count - ProbeTable.Frames + 1);
+            _sights.RemoveRange(ProbeTable.Sights - 1, _sights.Count - ProbeTable.Sights + 1);
         }
         _sights.Sort((a, b) => a.Hull!.Value.Volume.CompareTo(b.Hull!.Value.Volume));
         if (_ships.Between(camera, around, out var outside)) _sights.Add(new ProbeSight(around, outside, null));
         _pass.Look(_sights);
+    }
+
+    /// <summary>The sides of the mouth that is seen through this frame, or of the throat the camera is in.</summary>
+    private void FindBeyond()
+    {
+        _beyond.Clear();
+        _seen.Clear();
+        if (_wormhole.Sight is { } sight)
+        {
+            for (int i = 0; i < sight.Views.Count; i++)
+                if (sight.SideOf(i) >= ProbeSide.Beyond)
+                {
+                    var views = sight.Views[i];
+                    // A mouth that is small in the picture doesn't need as many probes.
+                    _beyond.Add(new ProbeBeyond(_spaces.SlotAt(views.From), views.From.ToFloat(), views.Sky, MathF.Min(2f * sight.Size / WormholePass.MostSize, 1f)));
+                }
+            _seen.Add(new MouthLight(sight.Hole, _light.At(sight.Hole.Far.Center), sight.SideOf(0)));
+            _seen.Add(new MouthLight(sight.Hole.Back, _light.At(sight.Hole.Near.Center), sight.SideOf(1)));
+        }
+        _pass.LookThrough(_beyond);
     }
 
     /// <summary>The wormholes that are nearest, and those that opened or closed.</summary>
@@ -151,9 +174,9 @@ public sealed class BounceLightSystem : EntitySystem
         var eye = RenderFrameContext.Eye;
         _mouths.Clear();
         foreach (var hole in _open.Where(h => _spaces.SlotAt(h.Near.Center) == camera).OrderBy(h => (h.Near.Center - eye).LengthSquared).Take(MouthTable.Most))
-            _mouths.Add(new MouthLight(hole, _light.At(hole.Far.Center)));
+            _mouths.Add(new MouthLight(hole, _light.At(hole.Far.Center), _wormhole.Sight is { Inside: false } sight && sight.Hole == hole ? ProbeSide.Beyond : ProbeSide.None));
         var rules = _wormholes.Rules;
-        _pass.Bend(_mouths, new WormholeLens(rules.Bend, rules.LensFall, rules.LensRadii, rules.FadeAfter, rules.LensBehind));
+        _pass.Bend(_mouths, _seen, new WormholeLens(rules.Bend, rules.LensFall, rules.LensRadii, rules.FadeAfter, rules.LensBehind), rules.LightRadii);
     }
 
     private void LookAtLights()
@@ -164,7 +187,7 @@ public sealed class BounceLightSystem : EntitySystem
             int own = _spaces.SlotOf(e);
             var key = Key(light, t.WorldMatrix);
             // Each in the coordinates of its own space, where it stays while a ship flies.
-            if (_sights.Exists(s => s.Space == own) || _mouths.Exists(m => _spaces.SlotAt(m.Hole.Far.Center) == own)) _lights.Look(e, own, key, _time);
+            if (_sights.Exists(s => s.Space == own) || _beyond.Exists(b => b.Space == own) || _mouths.Exists(m => _spaces.SlotAt(m.Hole.Far.Center) == own)) _lights.Look(e, own, key, _time);
             if (light.LightType != LightType.Directional) return;
             // The sun outside also shines on every ship, from where that is turned to.
             foreach (var sight in _sights)
@@ -202,7 +225,7 @@ public sealed class BounceLightSystem : EntitySystem
         }
         _changes.Keep(_patches);
         var eye = RenderFrameContext.CameraPosition.ToDouble();
-        _changes.Work(_pass.Rules.GroundChecks, space => _sights.FindIndex(s => s.Space == space) is >= 0 and var i ? _sights[i].Into.Of(eye).ToFloat() : null,
+        _changes.Work(_pass.Rules.GroundChecks, space => _sights.FindIndex(s => s.Space == space) is >= 0 and var i ? _sights[i].Into.Of(eye).ToFloat() : _beyond.FindIndex(b => b.Space == space) is >= 0 and var j ? _beyond[j].Eye : null,
             change => Disturb(change.Space, change.At, change.Reach, gradual: false));
         (_patches, _patchesBefore) = (_patchesBefore, _patches);
     }
