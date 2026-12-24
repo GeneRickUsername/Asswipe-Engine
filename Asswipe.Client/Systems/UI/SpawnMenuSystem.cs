@@ -16,7 +16,9 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Maps;
 using Silk.NET.Input;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.UI;
 
@@ -31,6 +33,7 @@ public sealed class SpawnMenuSystem : EntitySystem
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private AdminSystem _admin = default!;
+    [Dependency] private MapSystem _maps = default!;
 
     private const string Screen = "SpawnMenu";
     private const int Columns = 8, Rows = 5;
@@ -157,13 +160,19 @@ public sealed class SpawnMenuSystem : EntitySystem
                 }, DeliveryMethod.ReliableOrdered);
             return;
         }
-        var point = new List<object> { origin.X + direction.X * t, floor, origin.Z + direction.Z * t };
+        if (Put(_placing, new Vector3D<double>(origin.X + direction.X * t, floor, origin.Z + direction.Z * t)) == Entity.Null) _placing = string.Empty;
+    }
 
-        var entity = Core.SpawnFromPrototype(_placing, new Dictionary<Type, Dictionary<string, object>>
+    /// <summary>Puts one into the world. It goes when the map does. Null when it can't be made.</summary>
+    public Entity Put(string prototype, Vector3D<double> at)
+    {
+        var entity = Core.SpawnFromPrototype(prototype, new Dictionary<Type, Dictionary<string, object>>
         {
-            [typeof(TransformComponent)] = new() { ["position"] = point }
+            [typeof(TransformComponent)] = new() { ["position"] = new List<object> { at.X, at.Y, at.Z } }
         });
-        if (entity == Entity.Null || !entity.IsAlive()) { _placing = string.Empty; return; }
+        if (entity == Entity.Null || !entity.IsAlive()) return Entity.Null;
         if (entity.Has<TransformComponent>() && !entity.Has<TransformDirtyComponent>()) entity.Add(new TransformDirtyComponent());
+        _maps.Adopt(entity);
+        return entity;
     }
 }
