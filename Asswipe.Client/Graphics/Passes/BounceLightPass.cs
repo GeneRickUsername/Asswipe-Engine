@@ -57,6 +57,8 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     {
         public int JobsAt, Jobs, MarksAt, Marks;
         public Vector4 Look, Sun;
+        public int Bounces, GlassPasses;
+        private readonly long _padding;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -80,6 +82,8 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     public bool Enabled { get; set; } = true;
     /// <summary>Share of the rays the rules allow.</summary>
     public float Effort { get; set; } = 1f;
+    /// <summary>How often light bounces (<see cref="GraphicsSettings.LightBounces"/>), and how many pieces of glass it gets through.</summary>
+    public (int Bounces, int GlassPasses) Limits { get; private set; } = (GraphicsSettings.Unlimited, GraphicsSettings.UsualGlassPasses);
     public ProbeCache Cache { get; private set; } = null!;
     public ProbeTable Table { get; } = new();
     private readonly MouthTable _mouths = new();
@@ -153,6 +157,14 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         Cache.Forget();
         Cache = new ProbeCache(Math.Min(Cache.Most, Math.Max(1, (int)((long)rules.Megabytes * 1024 * 1024 / ChunkBytes))), rules);
         for (int i = 0; i < ProbeTable.Frames; i++) Table.Leave(i);
+    }
+
+    /// <summary>Follows light only so far. All that is remembered gets traced again when that changes.</summary>
+    public void Limit(int bounces, int glassPasses)
+    {
+        if (Limits == (bounces, glassPasses)) return;
+        Limits = (bounces, glassPasses);
+        Cache.DisturbAll();
     }
 
     /// <summary>The picture's depth and normals, whenever they are made anew.</summary>
@@ -372,7 +384,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         _program.Run(cmd, region, TraceShader, new TracePush
         {
             JobsAt = (int)region * MostJobs, Jobs = _taken.Count, MarksAt = (int)region * Marks + PixelMarks, Marks = LightMarks,
-            Look = new Vector4(Rules.Albedo, Rules.Farthest, Rules.Buried, BitConverter.UInt32BitsToSingle(region)), Sun = new Vector4(sky.SunShare, 0f),
+            Look = new Vector4(Rules.Albedo, Rules.Farthest, Rules.Buried, BitConverter.UInt32BitsToSingle(region)), Sun = new Vector4(sky.SunShare, 0f), Bounces = Limits.Bounces, GlassPasses = Limits.GlassPasses,
         }, (uint)_taken.Count);
         Traced += _taken.Count;
     }

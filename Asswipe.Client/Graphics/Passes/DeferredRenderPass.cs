@@ -1,5 +1,6 @@
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -12,6 +13,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private BounceLightPass _bounce = default!;
     [Dependency] private AtmospherePass _atmosphere = default!;
+    [Dependency] private SceneRayTracingManager _ray = default!;
     private Vk _vk => _vulkan.Vk;
     private Device _device => _vulkan.Device;
     private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
@@ -60,10 +62,10 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             DescriptorSet = default;
         }
 
-        // 4 CombinedImageSamplers, 10 StorageBuffers (light probes, their table, places and trust, lights, clusters, sky, wormholes), 2 UniformBuffers
+        // 4 CombinedImageSamplers, 11 StorageBuffers (light probes, their table, places and trust, lights, clusters, sky, what rays hit, wormholes), 2 UniformBuffers
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
-        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 10 };
+        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 11 };
         poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 2 }; // light counts + surface lighting LUT
 
         DescriptorPoolCreateInfo poolInfo = new()
@@ -128,7 +130,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
         DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
 
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[16];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[17];
 
         // Bindings 0-3: G-Buffer & Depth
         for (uint i = 0; i < 4; i++)
@@ -237,9 +239,21 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             PBufferInfo = &placedInfo
         };
 
+        // Binding 15: what a ray has hit
+        DescriptorBufferInfo hitsInfo = new() { Buffer = _ray.Hits.Buffer.Handle, Offset = 0, Range = Vk.WholeSize };
+        writes[15] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = DescriptorSet,
+            DstBinding = 15,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &hitsInfo
+        };
+
         // Binding 16: wormholes near the camera, and the lamps behind them
         DescriptorBufferInfo mouthsInfo = new() { Buffer = _bounce.Mouths.Handle, Offset = 0, Range = Vk.WholeSize };
-        writes[15] = new WriteDescriptorSet
+        writes[16] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
             DstSet = DescriptorSet,
@@ -249,7 +263,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             PBufferInfo = &mouthsInfo
         };
 
-        _vk.UpdateDescriptorSets(_device, 16, writes, 0, null);
+        _vk.UpdateDescriptorSets(_device, 17, writes, 0, null);
         _bounce.Watch(DepthTarget.ImageView, GBufferRT1.ImageView, GBufferSampler);
     }
 

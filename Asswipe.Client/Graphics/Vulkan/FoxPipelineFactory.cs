@@ -86,6 +86,7 @@ public static class FoxPipelineFactory
             Binding(12, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // atmosphere transmittance
             Binding(13, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // sky view
             Binding(14, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // how far each chunk of light probes is shown yet (BounceLightPass)
+            Binding(15, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // what a ray has hit (SceneHitTable)
             Binding(16, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // wormholes near the camera (MouthTable)
 
     // =========================================================================

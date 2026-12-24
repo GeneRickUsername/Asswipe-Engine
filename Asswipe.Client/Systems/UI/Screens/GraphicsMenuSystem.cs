@@ -7,7 +7,7 @@ using Asswipe.Shared.Engine;
 namespace Asswipe.Client.Systems.UI.Screens;
 
 /// <summary>
-/// Drives Options > Graphics ("GraphicsMenu" screen): the quality, and a switch for each of <see cref="GraphicsSettings.Effects"/>.
+/// Drives Options > Graphics ("GraphicsMenu" screen): the quality, the <see cref="GraphicsSettings.Limits"/>, and a switch for each of <see cref="GraphicsSettings.Effects"/>.
 /// Everything applies and is saved as it is changed.
 /// </summary>
 public sealed class GraphicsMenuSystem : EntitySystem
@@ -52,6 +52,7 @@ public sealed class GraphicsMenuSystem : EntitySystem
         _switches.Clear();
         var list = Proto.FindWidget(root, "SwitchList");
         AddRow(list, Quality, "Quality");
+        foreach (var limit in GraphicsSettings.Limits) AddRow(list, limit.Id, limit.Label);
         foreach (var effect in GraphicsSettings.Effects) AddRow(list, effect.Id, effect.Label);
     }
 
@@ -71,12 +72,15 @@ public sealed class GraphicsMenuSystem : EntitySystem
             _settings.Change(s => s.Quality = s.Quality == GraphicsQuality.Low ? GraphicsQuality.Medium : GraphicsQuality.Low);
         else if (GraphicsSettings.Effects.FirstOrDefault(e => e.Id == id) is { } effect)
             _settings.Change(s => effect.Set(s, !effect.Get(s)));
+        else if (GraphicsSettings.Limits.FirstOrDefault(l => l.Id == id) is { } limit)
+            _settings.Change(limit.Next);
     }
 
     private void Refresh()
     {
         var now = _settings.Current;
         if (_switches.TryGetValue(Quality, out var quality)) SetText(quality, now.Quality.ToString());
+        foreach (var limit in GraphicsSettings.Limits) if (_switches.TryGetValue(limit.Id, out var number)) SetText(number, limit.Shown(now));
         foreach (var effect in GraphicsSettings.Effects)
         {
             if (!_switches.TryGetValue(effect.Id, out var button) || !button.IsAlive()) continue;

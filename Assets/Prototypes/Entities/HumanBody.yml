@@ -23,8 +23,8 @@
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/character.fbx"
-  # Skin (see Materials/MaterialSamples.yml for the slot fields). One Flesh slot: every triangle's UV1.x clamps to it, so
-  # the whole body is skin until character.fbx paints other slot indices into its second UV map (then add slots here).
+  # Skin (see Materials/MaterialSamples.yml for the slot fields). One Flesh slot, so the whole body is skin. UV1.x, the
+  # second UV map, goes from 0 to 1 over the slots: the body has 0 to 0.5, so with a second slot here it stays skin.
   # colorA is the base skin tone, colorB shows through the detail texture's red mask (flush, veins), colorC through its
   # green mask (freckles, blemishes). Linear RGB 0..1.
   - type: Material

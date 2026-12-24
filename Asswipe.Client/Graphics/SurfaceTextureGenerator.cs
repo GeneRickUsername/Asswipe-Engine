@@ -24,6 +24,7 @@ public static class SurfaceTextureGenerator
         SurfaceMaterial.Metal => Build(size, Metal),
         SurfaceMaterial.Leather => Build(size, Leather),
         SurfaceMaterial.Wood => Build(size, Wood),
+        SurfaceMaterial.Glass => Build(size, (_, _) => new Vector4(0f, 0f, 0.5f, 0.5f)),
         _ => Build(size, Plastic),
     };
 

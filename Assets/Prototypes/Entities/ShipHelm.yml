@@ -171,7 +171,7 @@
     mountDegrees: [-36.87, 0.0, 0.0]
     threshold: 0.25
   - type: ShipDrive
-    push: [0.0, 3.0, 0.0]
+    push: [0.0, 15.0, 0.0] # it hovers over a planet that pulls 1 g at two thirds of this
 
 - type: entity
   id: ShipDriveTurn

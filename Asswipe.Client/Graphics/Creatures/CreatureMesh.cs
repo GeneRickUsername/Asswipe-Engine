@@ -24,7 +24,6 @@ public sealed class CreatureMesh
     /// <summary>The joint whose skin is in each UV area: -1 the body, null new skin between two parts.</summary>
     private readonly List<int?> _areaOf = [-1];
     private int _areas = 1;
-    private float _slots;
 
     private CreatureMesh(string id, MeshData body)
     {
@@ -33,7 +32,6 @@ public sealed class CreatureMesh
         _names = bones.BoneNames.ToList();
         _inverseBinds = _names.Select(n => bones.BoneInfo[n].InvBindPose).ToList();
         _skeleton = new AssimpSkeletonData { RootNode = Copy(bones.RootNode, m => m, n => n) };
-        _slots = SlotsOf(_skin);
         _sources = _names.Select(n => new BoneSource(-1, id, n, false)).ToList();
     }
 
@@ -136,14 +134,12 @@ public sealed class CreatureMesh
             skin.Points[i] = Vector3.Transform(skin.Points[i], place);
             skin.Bones[i] = skin.Bones[i].From((uint)_names.Count);
         }
-        float slots = SlotsOf(skin);
         for (int i = 0; i < skin.Corners.Count; i++)
         {
             var c = skin.Corners[i];
-            skin.Corners[i] = c with { Normal = Vector3.Normalize(Vector3.TransformNormal(c.Normal, place)), Slot = c.Slot with { X = c.Slot.X + _slots } };
+            skin.Corners[i] = c with { Normal = Vector3.Normalize(Vector3.TransformNormal(c.Normal, place)) };
         }
         _skin = PartJoin.Join(_skin, skin, blend, _areas + 1);
-        _slots += slots;
         _areas += 2;
         _areaOf.AddRange([source(string.Empty).Joint, null]);
 
@@ -173,8 +169,6 @@ public sealed class CreatureMesh
             if (!_names.Contains(next) && !also.Contains(next)) return next;
         }
     }
-
-    private static float SlotsOf(PartSkin skin) => skin.Corners.Count == 0 ? 1f : MathF.Round(skin.Corners.Max(c => c.Slot.X)) + 1f;
 
     private static AssimpNodeData? Find(AssimpNodeData node, string name)
     {

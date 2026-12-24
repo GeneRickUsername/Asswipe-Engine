@@ -18,19 +18,21 @@ public struct ShipComponent : IComponent
     // How it moved at the moment Since (s, on the clock everyone shares).
     public Vector3D<double> Position, Velocity;
     public double TurnX, TurnY, TurnZ, TurnW = 1.0;
-    public Vector3 Turning, Push;
+    public Vector3 Turning, Push, Fall, Held;
     public double Since;
 
     public ShipComponent() { }
 
     public readonly ShipHull Hull => new(HullCenter, HullSize * 0.5f);
 
+    public readonly Vector3 Felt => Push + Held;
+
     public ShipMotion Motion
     {
-        readonly get => new(Position, new Quaternion<double>(TurnX, TurnY, TurnZ, TurnW), Velocity, Turning, Push);
+        readonly get => new(Position, new Quaternion<double>(TurnX, TurnY, TurnZ, TurnW), Velocity, Turning, Push, Fall, Held);
         set
         {
-            (Position, Velocity, Turning, Push) = (value.Position, value.Velocity, value.Turning, value.Push);
+            (Position, Velocity, Turning, Push, Fall, Held) = (value.Position, value.Velocity, value.Turning, value.Push, value.Fall, value.Held);
             (TurnX, TurnY, TurnZ, TurnW) = (value.Rotation.X, value.Rotation.Y, value.Rotation.Z, value.Rotation.W);
         }
     }

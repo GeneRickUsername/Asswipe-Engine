@@ -8,7 +8,8 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Systems.Space;
 
 /// <summary>
-/// Works out what is felt of places that move: stations that spin, and ships without a deck that pulls. Runs right after
+/// Works out what is felt of places that move: stations that spin, and ships whose engines run or that stand on something. Whoever
+/// falls along with their ship floats. Runs right after
 /// <see cref="ShipSystem"/>.
 /// </summary>
 public sealed class SpinSystem : EntitySystem
@@ -34,14 +35,14 @@ public sealed class SpinSystem : EntitySystem
         {
             // A moon only pulls, and how it goes round isn't felt on it.
             if (_spaces.EntityOf(slot) is var space && space != Entity.Null && space.Has<RailsComponent>() && !space.Get<RailsComponent>().Orbits) continue;
-            if (_ships.MotionOf(slot) is { } motion) map.Move(slot, new TurningFrame(motion.Push, motion.Turning, _ships.Rules.MostFelt, _ships.Rules.MostFall));
+            if (_ships.MotionOf(slot) is { } motion) map.Move(slot, new TurningFrame(motion.Felt, motion.Turning, _ships.Rules.MostFelt, _ships.Rules.MostFall));
         }
         Core.World.Query(in Spinning, (Entity e, ref SpinComponent spin) =>
         {
             int slot = _spaces.SlotOf(e);
             Vector3 rate = spin.TurnsPerMinute * TurningFrame.TurnPerMinute;
             _spins[slot] = rate;
-            map.Move(slot, new TurningFrame(Vector3.Zero, rate));
+            map.Move(slot, new TurningFrame(_ships.MotionOf(slot)?.Held ?? Vector3.Zero, rate));
         });
     }
 

@@ -14,7 +14,7 @@ using Arch.Core.Extensions;
 namespace Asswipe.Shared.Systems.Atmosphere;
 
 /// <summary>
-/// "What is the air here?" A room of blocks answers first, then the nearest planet, then the map
+/// "What is the air here?" A room of blocks answers first, then the nearest planet, then, aboard a ship or station, whatever it flies through, and then the map
 /// (<see cref="MapInfoComponent.AirPressure"/>). Rooms are only known to whoever runs the world, so a client that is
 /// connected asks this for the outdoors only; the server tells it what its own character breathes.
 /// </summary>
@@ -27,6 +27,7 @@ public sealed class AirSystem : EntitySystem
     private const float Under = 7f;
 
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
     [Dependency] private RoomAirSystem _rooms = default!;
     [Dependency] private SpillSystem _spills = default!;
 
@@ -66,9 +67,11 @@ public sealed class AirSystem : EntitySystem
         return AirAround(point);
     }
 
-    private Air AirAround(Vector3D<double> point)
+    private Air AirAround(Vector3D<double> point) => _rooms.ZoneAt(point) is { } zone ? _rooms.AirIn(zone) : Outdoors(point);
+
+    /// <summary>The air at a point as if no room of its own space were there.</summary>
+    public Air Outdoors(Vector3D<double> point)
     {
-        if (_rooms.ZoneAt(point) is { } zone) return _rooms.AirIn(zone);
         // The throat of a wormhole has the air of the mouth that is nearer.
         if (_spaces.EntityOf(_spaces.SlotAt(point)) is var space && space != Entity.Null && space.Has<WormholeThroatComponent>())
         {
@@ -81,7 +84,13 @@ public sealed class AirSystem : EntitySystem
             Air outdoors = AirModel.At(Core.World.Get<PlanetComponent>(planet), Core.World.Get<AtmosphereComponent>(planet), centre, point);
             if (!outdoors.IsVacuum) return outdoors;
         }
-        return Breathable(_spaces.InfoAt(point).AirPressure);
+        // Whatever isn't shut in aboard is open to what the ship flies through.
+        int slot = _spaces.SlotAt(point), around = _ships.Around(slot);
+        if (planet != Entity.Null || around < 0 || !_ships.Between(slot, around, out var pose)) return Breathable(_spaces.InfoAt(point).AirPressure);
+        var there = pose.Of(point);
+        if (_spaces.SlotAt(there) == around) return AirAround(there);
+        // So far out no planet has air any more.
+        return Breathable(_spaces.EntityOf(around) is var outer && outer != Entity.Null && outer.Has<MapInfoComponent>() ? outer.Get<MapInfoComponent>().AirPressure : 0f);
     }
 
     /// <summary>The air rooms start with, at a pressure (kPa).</summary>

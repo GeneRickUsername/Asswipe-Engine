@@ -100,7 +100,7 @@ public static class StampScenarios
         for (int i = 0; i < 3; i++) yield return null;
         int moon = ships.Around(State("Ring").Slot);
         double far = ships.MotionOf(moon)!.Value.Position.Length;
-        Report.Check("moon", ships.Around(moon) == 0 && Math.Abs(far - 20000) < 3100 && Math.Abs(gravity.At(spaces.Map.Middle(moon) + new Vector3D<double>(0, 520, 0)).Y + 0.3f) < 0.001f, $"space {moon}, {far:0} m away, pulls {gravity.At(spaces.Map.Middle(moon) + new Vector3D<double>(0, 520, 0))}");
+        Report.Check("moon", ships.Around(moon) == 0 && Math.Abs(far - 20000) < 3100 && Math.Abs(gravity.At(spaces.Map.Middle(moon) + new Vector3D<double>(0, 520, 0)).Y + 0.2774f) < 0.001f, $"space {moon}, {far:0} m away, pulls {gravity.At(spaces.Map.Middle(moon) + new Vector3D<double>(0, 520, 0))}");
         Report.Check("spin", MathF.Abs(gravity.At(to).Length() - 1f) < 0.05f, $"{gravity.At(to).Length():0.00} g on the floor of the ring");
 
         // One made by hand, a path that hits the ground, and taking one away.

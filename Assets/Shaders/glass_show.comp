@@ -1,0 +1,14 @@
+#version 460
+
+// Puts what glass.comp made into the lit picture.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 14, rgba16f) uniform writeonly image2D u_Picture;
+layout(set = 0, binding = 15) uniform sampler2D u_From;
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, imageSize(u_Picture)))) return;
+    vec4 glass = texelFetch(u_From, at, 0);
+    if (glass.a > 0.5) imageStore(u_Picture, at, glass);
+}

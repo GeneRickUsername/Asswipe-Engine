@@ -2,6 +2,8 @@
 
 // Enable Ray Query extension for inline hardware raytracing
 #extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 
 // =============================================================================
 // SET 0: G-BUFFER SAMPLERS & SHADING DATA
@@ -75,11 +77,17 @@ layout(push_constant) uniform PushConstants {
     mat4 invViewProj;     // to places measured from the camera
     vec4 cameraPos;       // w = lamps that throw shadows at one place, the strongest ones (1024: all of them)
     vec4 cameraForward;   // xyz forward, w = this frame's first uint in u_Clusters
-    vec4 clusterParams;   // x slice scale, y near, z = 1 when there is bounced light, w = 1 when the TLAS may be traced
+    vec4 clusterParams;   // x slice scale, y near, z = 1 when there is bounced light, w = 0 when the TLAS may not be traced, else 1 + how many pieces of glass light gets through
     vec4 ambientFallback; // rgb ambient where no bounced light is known, w = exposure (linear scale, applied here: pre-exposed HDR)
 } pc;
 
 layout(location = 0) out vec4 out_Color;
+
+#define HIT_THINGS 15
+#include "hit.glsl"
+#define GLASS_SCENE u_TopLevelAS
+#define GLASS_PASSES (int(pc.clusterParams.w + 0.5) - 1)
+#include "glass.glsl"
 
 // Reconstruct World Position from native hardware depth buffer
 // Distance falloff, windowed to reach 0 at the light's range, so culling a light past its range leaves no hard edge.
@@ -119,9 +127,10 @@ uint FindCluster(uint base, vec3 worldPos) {
 // =============================================================================
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
-float TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
+// How much of the light arrives, by colour.
+vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
     // No scene in the TLAS this frame (it may still reference freed BLASes): unshadowed.
-    if (pc.clusterParams.w < 0.5) return 1.0;
+    if (pc.clusterParams.w < 0.5) return vec3(1.0);
     // Surface normal facing relative to camera view
     float NdotV = max(dot(N, V), 0.0);
     
@@ -134,21 +143,8 @@ float TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistan
 
     vec3 rayOrigin = worldPos + (N * normalCoeff) + (rayDir * dirCoeff);
 
-    rayQueryEXT rayQuery;
-    rayQueryInitializeEXT(
-        rayQuery, 
-        u_TopLevelAS, 
-        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-        0xFF,
-        rayOrigin, 
-        0.001,                             // Keep tMin small since rayOrigin was already moved
-        rayDir, 
-        maxDistance - (dirCoeff * 2.0)     // Adjust maxDistance proportionally
-    );
-
-    while (rayQueryProceedEXT(rayQuery)) {}
-
-    return (rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
+    // The start is small since rayOrigin was already moved, and the end moves with it.
+    return LightThrough(rayOrigin, 0.001, rayDir, maxDistance - (dirCoeff * 2.0));
 }
 
 // =============================================================================
@@ -276,11 +272,11 @@ void main() {
         float NdotLRaw = dot(N, L);
         float NdotL = max(NdotLRaw, 0.0);
         float wrapped = wrap > 0.0 ? max((NdotLRaw + wrap) / (1.0 + wrap), 0.0) : NdotL;
-        float shadowFactor = 0.0;
+        vec3 shadowFactor = vec3(0.0);
 
         if (wrapped > 0.0) {
             bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
-            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam) : 1.0;
+            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam) : vec3(1.0);
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
@@ -294,7 +290,7 @@ void main() {
         vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
         directAccumulation += albedo * radiance * diffuse * shadowFactor * diffuseWeight;
 
-        if (hasSpecular && NdotL > 0.0 && shadowFactor > 0.0) {
+        if (hasSpecular && NdotL > 0.0 && any(greaterThan(shadowFactor, vec3(0.0)))) {
             // Normalised Blinn-Phong highlight with Schlick fresnel; F0 already carries the pixel's specular.
             vec3 H = normalize(L + V);
             float spec = pow(max(dot(N, H), 0.0), shininess) * (shininess + 8.0) / 25.1327;

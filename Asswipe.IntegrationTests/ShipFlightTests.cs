@@ -81,6 +81,8 @@ public sealed class ShipPlayTests(ShipRun fixture) : IClassFixture<ShipRun>
 {
     [Fact] public void ItIsSeenAndBoarded() { fixture.Run.Assert("load"); fixture.Run.Assert("drawn"); fixture.Run.Assert("aboard"); }
 
+    [Fact] public void ItLiesOnWhatPulls() => fixture.Run.Assert("lies");
+
     [Fact] public void ItsLeversFlyIt() { fixture.Run.Assert("up"); fixture.Run.Assert("crew"); fixture.Run.Assert("turn"); }
 
     [Fact] public void SolidThingsStopIt() => fixture.Run.Assert("stopped");

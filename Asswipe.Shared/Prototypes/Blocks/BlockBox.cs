@@ -10,6 +10,8 @@ public sealed class BlockBox
     public Vector4 Color = Vector4.One;
     public bool Collide = true;
     public bool Visible = true;
+    /// <summary>Light goes through it, and gets its colour.</summary>
+    public bool Glass;
     /// <summary>Part of the moving leaf of a door: only there while it is shut.</summary>
     public bool Leaf;
 }
