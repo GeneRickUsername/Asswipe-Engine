@@ -60,8 +60,12 @@ public sealed class HullContactTests
     }
 }
 
+/// <summary>Tests that run a whole world. There is only one place to look systems up, so nothing else runs meanwhile.</summary>
+[CollectionDefinition("World", DisableParallelization = true)]
+public sealed class WorldCollection;
+
 /// <summary>The shared systems in one world, without a window: ships and stations over the planet of the Sky map.</summary>
-[Collection("Game")]
+[Collection("World")]
 public sealed class ShipGravityTests
 {
     private const float Step = 1f / 60f;
