@@ -34,7 +34,8 @@ namespace Asswipe.Client.Systems.Admin;
 /// <summary>
 /// Who the player is: the <c>ghost</c>, <c>aghost</c>, <c>possess</c> and <c>respawn</c> commands. Ghosts fly with the
 /// fly camera's controls; the admin ghost's hands use the ordinary Alt-click pickup and drop (with reach to anywhere)
-/// and B opens its bag. Leaving a body leaves it in the world; becoming something else deletes the ghost. On a server the
+/// and B opens its bag. Leaving a body leaves it in the world; becoming something else deletes the ghost.
+/// Dying is the same as typing <c>ghost</c>. On a server the
 /// commands only ask: the server decides and answers, and <see cref="Haunt"/> or <see cref="Enter"/> follows.
 /// </summary>
 public sealed class AdminGhostSystem : EntitySystem
@@ -72,7 +73,7 @@ public sealed class AdminGhostSystem : EntitySystem
     private Entity _lent = Entity.Null;
     private bool _altFreed;
     private object? _map;
-    private Entity _body = Entity.Null, _orbit = Entity.Null;
+    private Entity _body = Entity.Null, _orbit = Entity.Null, _died = Entity.Null;
     private bool _wasAdmin;
     private float _yaw, _pitch;
     private Vector3D<double> _lastSeen;
@@ -407,7 +408,7 @@ public sealed class AdminGhostSystem : EntitySystem
             DespawnEntity(e);
     }
 
-    /// <summary>While in a body: follow it, and be thrown out as a ghost if it is destroyed. (Death has its own ghost camera.)</summary>
+    /// <summary>While in a body: follow it, and be thrown out as a ghost if it is destroyed.</summary>
     private void Inhabit()
     {
         if (!ReferenceEquals(_map, _maps.Current))
@@ -434,9 +435,30 @@ public sealed class AdminGhostSystem : EntitySystem
         Orbit();
     }
 
+    /// <summary>A player whose body has died leaves it as a ghost, as the <c>ghost</c> command would. The body stays.</summary>
+    private void LeaveTheDead()
+    {
+        bool online = _network.IsConnected;
+        var dead = Entity.Null;
+        Core.World.Query(in Bodies, (Entity e, ref CombatMovementComponent m) =>
+        {
+            if (m.PlayerControlled && e.Has<DeadComponent>() && (!online || e.Has<PredictedLocallyComponent>())) dead = e;
+        });
+        bool asked = dead == _died;
+        _died = dead;
+        if (dead == Entity.Null) return;
+        if (online)
+        {
+            // Ask once; we stay in the body until the server answers.
+            if (!asked) Send(RoleRequest.Ghost);
+        }
+        else if (!Haunt(admin: false, out var error)) LogWarning(error);
+    }
+
     public override void Update(float deltaTime)
     {
         if (_body != Entity.Null) Inhabit();
+        LeaveTheDead();
         var ghost = FindGhost(Core.World);
         if (ghost == Entity.Null) return;
         if (ghost != _lent && !ReferenceEquals(_map, _maps.Current))
