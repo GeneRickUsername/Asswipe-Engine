@@ -1,7 +1,11 @@
 # Rounds and arrows (AmmoPrototype). penetrationFactor tunes BallisticPenetrationCalculatorSystem per round so
 # that, against Assets/Prototypes/Armor/Materials.yml: a 9 mm stops in aramid and makes ~2.5 mm of mild steel,
 # 5.56 goes through aramid but not a hardened plate, and arrows go through leather and gambeson but not plate.
-# baseDamage is damage to unarmored flesh at muzzle velocity, before the hit-zone multiplier.
+# baseDamage is damage to unarmored flesh at muzzle velocity, before the hit-zone multiplier. A body with layers
+# (Body/HumanParts.yml) goes by these instead:
+#   harmPerJoule  damage for each joule the shot loses in it
+#   spread        times the energy it loses in soft layers: rifle bullets tumble, arrows slide through
+#   harm          kinds of damage (Damage.yml) as shares of 1, besides what the material makes it crush
 - type: ammo
   id: Pistol9mm
   damageType: Ballistic
@@ -20,6 +24,7 @@
   projectileDiameterMm: 5.7
   muzzleVelocityMps: 920
   penetrationFactor: 0.04
+  spread: 3
   baseDamage: 45
 
 - type: ammo
@@ -30,6 +35,7 @@
   projectileDiameterMm: 7.9
   muzzleVelocityMps: 715
   penetrationFactor: 0.05
+  spread: 2.5
   baseDamage: 55
 
 - type: ammo
@@ -51,6 +57,9 @@
   muzzleVelocityMps: 65
   penetrationFactor: 0.2
   baseDamage: 45
+  harmPerJoule: 0.6
+  spread: 0.15
+  harm: { Piercing: 0.7, Hacking: 0.3 }
 
 - type: ammo
   id: CrossbowBolt
@@ -61,3 +70,6 @@
   muzzleVelocityMps: 90
   penetrationFactor: 0.2
   baseDamage: 60
+  harmPerJoule: 0.35
+  spread: 0.15
+  harm: { Piercing: 0.8, Hacking: 0.2 }

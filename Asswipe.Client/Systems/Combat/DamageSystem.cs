@@ -14,6 +14,7 @@ using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.Weapons;
@@ -45,13 +46,14 @@ public sealed class DamageSystem : EntitySystem
 
     [Dependency] private BallisticPenetrationCalculatorSystem _ballistics = default!;
     [Dependency] private BodySystem _body = default!;
+    [Dependency] private BodyLayerSystem _layers = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -56;
 
-    /// <summary>Bullets with less residual speed than this stop in the body.</summary>
+    /// <summary>Bullets with less residual speed than this stop in a body without layers.</summary>
     public float OverPenetrationSpeed = 150f;
-    /// <summary>Speed kept after passing through a body.</summary>
+    /// <summary>Speed kept after passing through a body without layers.</summary>
     public float BodyExitSpeedFactor = 0.45f;
     public int MaxTargetsPerShot = 4;
 
@@ -287,8 +289,8 @@ public sealed class DamageSystem : EntitySystem
     public ArmorMaterialPrototype? Material(string id) => Proto.TryIndex<ArmorMaterialPrototype>(id);
 
     /// <summary>Resolves armor only (no body damage, no reaction): editor test shots and AI estimates.</summary>
-    public DamageResult Evaluate(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone) =>
-        DamageModel.Resolve(input, surfaceNormal, stack, zone, Material, _ballistics.ComputePenetrationMmSq);
+    public DamageResult Evaluate(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone, bool layered = false) =>
+        DamageModel.Resolve(input, surfaceNormal, stack, zone, Material, _ballistics.ComputePenetrationMmSq, layered);
 
     // =========================================================================================================
     // Applying hits
@@ -321,6 +323,9 @@ public sealed class DamageSystem : EntitySystem
         if (defense is DefenseOutcome.Evaded or DefenseOutcome.Ducked or DefenseOutcome.Parried)
             return Record(new AppliedHit(hit, new DamageResult { Outcome = PenetrationOutcome.Stopped, PlateWear = Array.Empty<float>() }, false, defense));
 
+        var part = _layers.PartOf(target, hit.Bone);
+        bool layered = part != null;
+        float kept = 1f; // of the hit, past the guard
         DamageResult result;
         IReadOnlyList<ArmorStackEntry> stack = Array.Empty<ArmorStackEntry>();
         HitFlags flags = HitFlags.None;
@@ -335,7 +340,7 @@ public sealed class DamageSystem : EntitySystem
             {
                 // The shield is armor in front of the body: run the hit through its layers first.
                 var shieldPlate = new ArmorPlateDefinition { Name = guard.ID, CoverageDegrees = 180f, Layers = guard.ShieldLayers };
-                var shieldResult = Evaluate(input, -input.Direction, new[] { new ArmorStackEntry(shieldPlate, 1f) }, zone);
+                var shieldResult = Evaluate(input, -input.Direction, new[] { new ArmorStackEntry(shieldPlate, 1f) }, zone, layered);
                 if (shieldResult.Outcome == PenetrationOutcome.Full)
                 {
                     // Punched through the shield: continue into the body with what is left.
@@ -355,8 +360,9 @@ public sealed class DamageSystem : EntitySystem
             if (!resolved)
             {
                 stack = ArmorFor(hit, input.Direction);
-                result = Evaluate(input, hit.Normal, stack, zone);
-                result.BodyDamage *= 1f - absorb;
+                result = Evaluate(input, hit.Normal, stack, zone, layered);
+                kept = 1f - absorb;
+                result.BodyDamage *= kept;
                 if (defense == DefenseOutcome.Blocked) result.Impulse *= 1f - absorb * 0.6f;
                 resolved = true;
             }
@@ -366,10 +372,11 @@ public sealed class DamageSystem : EntitySystem
         if (!resolved)
         {
             stack = ArmorFor(hit, input.Direction);
-            result = Evaluate(input, hit.Normal, stack, zone);
+            result = Evaluate(input, hit.Normal, stack, zone, layered);
         }
 
         result.BodyDamage = LimbSystem.Absorb(target, hit.Bone, result.BodyDamage);
+        ThroughLayers(hit, input, part, kept, ref result);
 
         // 2. Wear the plates and panels that took it.
         if (result.PlateWear is { Length: > 0 } && ReferenceEquals(stack, _stack))
@@ -397,7 +404,7 @@ public sealed class DamageSystem : EntitySystem
         // 4. Reaction and events.
         Vector3 pushDir = result.Outcome == PenetrationOutcome.Ricochet ? -hit.Normal : input.Direction;
         var reactionEvent = new CharacterHitEvent(target, hit.Bone, hit.Point, pushDir, result.Impulse, result.BodyDamage, flags, result.Wound,
-            CutAxisOf(input, hit.Normal));
+            CutAxisOf(input, hit.Normal), result.Harm?.Bleeds ?? 1f);
         if (!wasDead || result.Impulse > 0f) EventBus.Send(ref reactionEvent);
 
         var dealt = new DamageDealtEvent(target, attacker, hit.Bone, zone, input.Type, result);
@@ -414,6 +421,34 @@ public sealed class DamageSystem : EntitySystem
 
         return Record(new AppliedHit(hit, result, lethal, defense));
     }
+
+    /// <summary>What got past the armor goes through the layers of the body part, which decide what it does there.</summary>
+    private void ThroughLayers(in CharacterRayHit hit, in DamageInput input, BodyPartPrototype? part, float kept, ref DamageResult result)
+    {
+        bool through = result.Outcome is PenetrationOutcome.Full or PenetrationOutcome.Unarmored;
+        result.Harm = (through && input.Harm.IsValid ? Proto.TryIndex<DamagePrototype>(input.Harm.Id!) : null) ?? Proto.TryIndex<DamagePrototype>(NameOf(result.Wound));
+        if (result.Harm is not { } harm) return;
+        result.Wound = harm.Wound;
+        if (part == null || result.BodyDamage <= 0f) return;
+
+        if (through && input.HasAmmo && input.Shot.Harm != null && _boneMaps.TryGetValue(hit.Target, out var bones) && bones.TryGetValue(hit.Bone, out var bone))
+        {
+            var pose = BoneColliderMath.GetWorldPose(bone.Get<TransformComponent>().WorldMatrix, hit.Collider);
+            var shot = input.Shot with { Ammo = input.Ammo, Speed = result.ResidualVelocityMps * MathF.Sqrt(MathF.Max(0f, kept)) };
+            result.Layers = _layers.Shot(hit.Target, hit.Bone, part, shot, LayerModel.PathThrough(part, hit.Collider, pose, hit.Point, input.Direction));
+            result.ResidualVelocityMps = result.Layers.ExitSpeed;
+        }
+        else result.Layers = _layers.Blow(hit.Target, hit.Bone, part, harm, result.BodyDamage);
+        result.BodyDamage = result.Layers.Total;
+    }
+
+    /// <summary>The kind of damage that leaves a wound, when a hit names none itself.</summary>
+    private static string NameOf(WoundKind wound) => wound switch
+    {
+        WoundKind.Piercing => nameof(WoundKind.Piercing),
+        WoundKind.Hacking => nameof(WoundKind.Hacking),
+        _ => DamagePrototype.Crushing
+    };
 
     /// <summary>Which way a cut runs along the skin: the edge's travel, flattened onto the surface (else across the blow, level).</summary>
     private static Vector3 CutAxisOf(in DamageInput input, Vector3 normal)
@@ -516,19 +551,36 @@ public sealed class DamageSystem : EntitySystem
             hits.Add(applied);
 
             var r = applied.Result;
+            if (r.Layers != null)
+            {
+                // The layers already took what the body costs it.
+                if (r.ResidualVelocityMps <= 1f) return false;
+                Leave(ref input, r.ResidualVelocityMps / MathF.Max(1f, input.VelocityMps));
+                Past(hit);
+                continue;
+            }
             bool through = r.Outcome is PenetrationOutcome.Full or PenetrationOutcome.Unarmored && input.Type == DamageType.Ballistic
                            && r.ResidualVelocityMps > OverPenetrationSpeed;
             if (!through) return false;
 
             // Exits the body slower and with less punch, ignoring the character it just went through.
-            float scale = BodyExitSpeedFactor * r.ResidualVelocityMps / MathF.Max(1f, input.VelocityMps);
-            input.VelocityMps = r.ResidualVelocityMps * BodyExitSpeedFactor;
-            input.BaseDamage *= MathF.Sqrt(MathF.Max(0f, scale));
+            Leave(ref input, BodyExitSpeedFactor * r.ResidualVelocityMps / MathF.Max(1f, input.VelocityMps));
+            Past(hit);
+        }
+        return false;
+
+        static void Leave(ref DamageInput input, float keeps)
+        {
+            input.VelocityMps *= keeps;
+            input.BaseDamage *= MathF.Sqrt(MathF.Max(0f, keeps));
+        }
+
+        void Past(in CharacterRayHit hit)
+        {
             travelled += hit.Distance + 0.6f;
             origin = hit.Point + (dir * 0.6f).ToDouble();
             ignore = hit.Target;
         }
-        return false;
     }
 
     /// <summary>
@@ -572,11 +624,17 @@ public sealed class DamageSystem : EntitySystem
         if (BodySystem.IsDead(target)) return 0f;
         bool wasDying = _body.IsDeadOrDying(target);
 
-        var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>(), Wound = WoundKind.Crushing };
+        var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>(), Wound = WoundKind.Crushing,
+            Harm = Proto.TryIndex<DamagePrototype>(DamagePrototype.Crushing) };
+        if (result.Harm != null && _layers.PartOf(target, impact.Bone) is { } part)
+        {
+            result.Layers = _layers.Blow(target, impact.Bone, part, result.Harm, impact.Damage);
+            result.BodyDamage = result.Layers.Total;
+        }
         var dealt = new DamageDealtEvent(target, Entity.Null, impact.Bone, impact.Zone, DamageType.Blunt, result);
         EventBus.Send(ref dealt);
-        if (!wasDying && _body.IsDeadOrDying(target)) SendLethal(target, impact.Bone, impact.Point, impact.Direction, impact.Damage);
-        return impact.Damage;
+        if (!wasDying && _body.IsDeadOrDying(target)) SendLethal(target, impact.Bone, impact.Point, impact.Direction, result.BodyDamage);
+        return result.BodyDamage;
     }
 
     /// <summary>

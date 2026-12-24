@@ -272,7 +272,7 @@ public sealed class MeleeSweepSystem : EntitySystem
         float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e)) * MathF.Max(cfg.MinLimbSpeedScale, NerveComponent.LimbSpeedScaleOf(e));
         var input = DamageInput.Melee(damageOverride ?? w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, WeaponZones.DamageOf(WeaponZones.StrikeZone(w, atk)) * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
         input.Height = atk.Height;
-        input.Wound = atk.Wound ?? w.Wound;
+        input.Harm = atk.Wound.IsValid ? atk.Wound : w.Wound;
         if (_tipVelocity.TryGetValue(e, out var motion)) input.Motion = motion;
         input = input.WithDirection(facing);
         if (w.Kind != WeaponKind.Unarmed && !w.IsRanged)

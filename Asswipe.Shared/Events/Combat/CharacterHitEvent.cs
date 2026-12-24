@@ -12,6 +12,7 @@ namespace Asswipe.Shared.Events.Combat;
 /// <param name="Impulse">Momentum delivered to the body in N·s (after armor/guard absorption).</param>
 /// <param name="Wound">What the hit did to the flesh (bruise, hole, cut): the marks on the skin and how it bleeds.</param>
 /// <param name="CutAxis">Which way a cut runs along the skin (world, unit; the edge's travel); zero when unknown.</param>
+/// <param name="Bleeds">How much it bleeds, against others of its <paramref name="Wound"/>.</param>
 public record struct CharacterHitEvent(
     Entity Target,
     string Bone,
@@ -21,4 +22,5 @@ public record struct CharacterHitEvent(
     float Damage,
     HitFlags Flags,
     WoundKind Wound = WoundKind.Crushing,
-    Vector3 CutAxis = default);
+    Vector3 CutAxis = default,
+    float Bleeds = 1f);

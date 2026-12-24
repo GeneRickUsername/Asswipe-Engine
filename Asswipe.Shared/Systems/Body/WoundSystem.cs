@@ -42,7 +42,7 @@ public sealed class WoundSystem : EntitySystem
 
     private WoundHealingPrototype Rules => _rules ??= Proto.TryIndex<WoundHealingPrototype>(WoundHealingPrototype.DefaultId) ?? new();
 
-    private WoundList NewList() => new(Rules, id => Proto.TryIndex<WoundPrototype>(id));
+    private WoundList NewList() => new(Rules, id => Proto.TryIndex<WoundPrototype>(id), id => Proto.TryIndex<LayerMaterialPrototype>(id));
 
     // ------------------------------------------------------------------ blows
 
@@ -68,19 +68,59 @@ public sealed class WoundSystem : EntitySystem
         // A hard blow can do more than bruise.
         _types ??= [.. Proto.EnumeratePrototypes<WoundPrototype>().OrderByDescending(t => t.AtLeast).ThenBy(t => t.ID, StringComparer.Ordinal)];
         Wound? wound = null;
+        var layers = ev.Result.Layers;
+        float[]? harm = layers == null ? null : [.. layers.Harm];
         foreach (var type in _types)
         {
+            if (layers != null && type.Breaks.IsValid)
+            {
+                float broken = type.On(bone) ? Break(layers, type.Breaks, harm!) : 0f;
+                if (broken <= 0f) continue;
+                wound = list.Add(type, bone, limb, broken, layers.Part, Shares(_taken, broken));
+                damage -= broken;
+                if (damage <= Nothing) break;
+                continue;
+            }
             if (!type.Fits(ev.Result.Wound, bone, ev.Result.BodyDamage) || type.Chance < 1f && _dice.NextSingle() >= type.Chance) continue;
-            wound = list.Add(type, bone, limb, damage * Math.Clamp(type.Share, 0f, 1f));
-            damage -= damage * Math.Clamp(type.Share, 0f, 1f);
-            if (damage <= 0f) break;
+            float part = damage * Math.Clamp(type.Share, 0f, 1f);
+            // The rest is the same mix of layers in each wound it is split over.
+            wound = list.Add(type, bone, limb, part, layers?.Part, harm == null ? null : Shares(harm, damage));
+            for (int i = 0; i < harm?.Length; i++) harm[i] *= 1f - part / damage;
+            damage -= part;
+            if (damage <= Nothing) break;
         }
         if (wound == null) return;
-        if (wound.Type.Open && Rules.Missiles.TryGetValue(ev.Type, out var missile) && ev.Result.ResidualVelocityMps <= missile.Through) wound.Stuck.Add(missile.Name);
+        if (wound.Type.Open && Rules.Missiles.TryGetValue(ev.Type, out var missile) && (layers == null ? ev.Result.ResidualVelocityMps <= missile.Through : ev.Result.ResidualVelocityMps <= 0f)) wound.Stuck.Add(missile.Name);
         if (LastBleed(body, bone) is { } bleed && !list.All.Any(w => w.BleedId == bleed.Id)) wound.BleedId = bleed.Id;
         if (_reached is { } reached && reached.Body == body) wound.Organ = reached.Organ;
         (_blow, _reached) = ((body, wound), null);
         WoundWork.Sync(body);
+    }
+
+    /// <summary>Too little damage to be a wound.</summary>
+    private const float Nothing = 1e-3f;
+
+    private float[] _taken = [];
+
+    /// <summary>Takes the harm out of the layers of a material that this blow broke, into <see cref="_taken"/>. Returns how much.</summary>
+    private float Break(LayerResult layers, string? material, float[] harm)
+    {
+        _taken = new float[harm.Length];
+        float sum = 0f;
+        for (int i = 0; i < harm.Length; i++)
+        {
+            if ((layers.Broke >> i & 1) == 0 || layers.Part.Layers[i].Material.Id != material) continue;
+            sum += _taken[i] = harm[i];
+            harm[i] = 0f;
+        }
+        return sum;
+    }
+
+    private static float[] Shares(float[] harm, float damage)
+    {
+        var shares = new float[harm.Length];
+        for (int i = 0; i < shares.Length; i++) shares[i] = harm[i] / damage;
+        return shares;
     }
 
     [Event]

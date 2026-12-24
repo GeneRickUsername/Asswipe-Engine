@@ -1,0 +1,23 @@
+# Kinds of damage. Weapons and attacks name one with `wound`, ammo with `harm`, and layer materials
+# (Body/LayerMaterials.yml) say what each kind does to them. A new kind needs only an entry here.
+#   wound    the marks it leaves: Crushing (bruise), Piercing (hole) or Hacking (cut)
+#   bleeds   how much it bleeds and hurts, against others that leave the same marks
+#   pain
+#   areaMm2  area of a blow where it lands. A layer with bigger gaps can miss it
+- type: damage
+  id: Crushing
+  name: crushing
+  wound: Crushing
+  areaMm2: 2000
+
+- type: damage
+  id: Piercing
+  name: piercing
+  wound: Piercing
+  areaMm2: 60
+
+- type: damage
+  id: Hacking
+  name: hacking
+  wound: Hacking
+  areaMm2: 400

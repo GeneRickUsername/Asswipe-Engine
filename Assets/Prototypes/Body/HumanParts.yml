@@ -1,0 +1,95 @@
+# What a human is built of, from the skin in. An entity's BodyLayers says which bone is which part.
+#   mm         thickness. In a solid part they add up to about its radius (Ragdolls/PlayerRagdoll.yml)
+#   integrity  the harm the layer can take
+#   porosity   share of it that is gaps, each of gapMm2: a hit no bigger than a gap may slip through
+#   holds      organs behind it
+#   inside     what fills the middle of a part that isn't solid; insideHarm: how hard harm is on the organs there
+- type: bodyPart
+  id: HumanHead
+  layers:
+  - { material: Skin,       mm: 2, integrity: 20 }
+  - { material: Connective, mm: 3, integrity: 15 }
+  - { material: Bone,       mm: 7, integrity: 30, holds: [Brain] }
+  inside: Viscera
+  insideHarm: 4
+
+- type: bodyPart
+  id: HumanNeck
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 20 }
+  - { material: Connective, mm: 9,  integrity: 25 }
+  - { material: Muscle,     mm: 35, integrity: 50 }
+  - { material: Bone,       mm: 15, integrity: 25 }
+
+- type: bodyPart
+  id: HumanChest
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 40 }
+  - { material: Connective, mm: 10, integrity: 40 }
+  - { material: Muscle,     mm: 20, integrity: 80 }
+  - { material: Bone,       mm: 10, integrity: 30, porosity: 0.4, gapMm2: 300, holds: [Heart, LungL, LungR] }
+  inside: Viscera
+
+- type: bodyPart
+  id: HumanAbdomen
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 40 }
+  - { material: Connective, mm: 15, integrity: 40 }
+  - { material: Muscle,     mm: 25, integrity: 80, holds: [Liver, Stomach] }
+  inside: Viscera
+
+- type: bodyPart
+  id: HumanPelvis
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 40 }
+  - { material: Connective, mm: 15, integrity: 40 }
+  - { material: Muscle,     mm: 60, integrity: 90 }
+  - { material: Bone,       mm: 46, integrity: 50 }
+
+- type: bodyPart
+  id: HumanUpperArm
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 20 }
+  - { material: Connective, mm: 6,  integrity: 20 }
+  - { material: Muscle,     mm: 35, integrity: 60 }
+  - { material: Bone,       mm: 13, integrity: 25 }
+
+- type: bodyPart
+  id: HumanForearm
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 20 }
+  - { material: Connective, mm: 5,  integrity: 20 }
+  - { material: Muscle,     mm: 28, integrity: 50 }
+  - { material: Bone,       mm: 12, integrity: 22 }
+
+- type: bodyPart
+  id: HumanHand
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 15 }
+  - { material: Connective, mm: 6,  integrity: 15 }
+  - { material: Muscle,     mm: 20, integrity: 30 }
+  - { material: Bone,       mm: 16, integrity: 18 }
+
+- type: bodyPart
+  id: HumanThigh
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 25 }
+  - { material: Connective, mm: 9,  integrity: 25 }
+  - { material: Muscle,     mm: 56, integrity: 80 }
+  - { material: Bone,       mm: 17, integrity: 35 }
+
+- type: bodyPart
+  id: HumanShin
+  layers:
+  - { material: Skin,       mm: 2,  integrity: 20 }
+  - { material: Connective, mm: 6,  integrity: 20 }
+  - { material: Muscle,     mm: 36, integrity: 60 }
+  - { material: Bone,       mm: 17, integrity: 30 }
+
+- type: bodyPart
+  id: HumanFoot
+  layers:
+  - { material: Skin,       mm: 3,  integrity: 20 }
+  - { material: Connective, mm: 6,  integrity: 15 }
+  - { material: Muscle,     mm: 12, integrity: 30 }
+  - { material: Bone,       mm: 18, integrity: 20 }

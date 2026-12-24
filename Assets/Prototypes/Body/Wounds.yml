@@ -44,6 +44,7 @@
 - type: wound
   id: Broken
   name: broken bone
+  breaks: Bone # a body with layers breaks a bone when that layer gives, whatever hit it
   from: Crushing
   atLeast: 25
   share: 0.6

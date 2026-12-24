@@ -15,6 +15,9 @@ public sealed class WoundPrototype : IPrototype
     public WoundKind? From;
     /// <summary>A blow of less damage leaves something else instead.</summary>
     public float AtLeast;
+    /// <summary>On a body with layers, it is a layer of this material breaking, and takes the harm that layer took. The
+    /// damage, chance and kind above don't matter then.</summary>
+    public ProtoId<LayerMaterialPrototype> Breaks;
     /// <summary>How often a blow that could leave it does (0..1), and how much of the damage is its. The rest is an ordinary wound.</summary>
     public float Chance = 1f, Share = 1f;
     /// <summary>Bones (without their side) that can get it. Empty: all.</summary>
@@ -31,6 +34,7 @@ public sealed class WoundPrototype : IPrototype
     /// <summary>How dirty (0..1) it is from the start.</summary>
     public float Dirt;
 
-    public bool Fits(WoundKind kind, string bone, float damage) =>
-        From == kind && damage >= AtLeast && (Bones.Count == 0 || Bones.Contains(LimbConditionComponent.WithoutSide(bone)));
+    public bool Fits(WoundKind kind, string bone, float damage) => From == kind && damage >= AtLeast && On(bone);
+
+    public bool On(string bone) => Bones.Count == 0 || Bones.Contains(LimbConditionComponent.WithoutSide(bone));
 }

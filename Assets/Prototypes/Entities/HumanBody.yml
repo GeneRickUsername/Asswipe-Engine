@@ -86,6 +86,21 @@
     - { id: LungR, kind: Lung, bone: chest, offset: [-0.09, 0.14, 0.0], halfExtents: [0.06, 0.09, 0.07], maxHealth: 45, pain: 0.5, bleed: 0.004 }
     - { id: Liver, kind: Liver, bone: spine, offset: [-0.06, 0.1, 0.02], halfExtents: [0.08, 0.05, 0.06], maxHealth: 50, pain: 0.7, bleed: 0.008 }
     - { id: Stomach, kind: Stomach, bone: spine, offset: [0.06, 0.07, 0.05], halfExtents: [0.07, 0.05, 0.05], maxHealth: 40, pain: 0.9, bleed: 0.004 }
+  # What each bone's part is built of (Assets/Prototypes/Body/HumanParts.yml): a hit goes through skin, connective tissue,
+  # muscle and bone, and what is left reaches the organs. Named without the side.
+  - type: BodyLayers
+    parts:
+      head: HumanHead
+      neck: HumanNeck
+      chest: HumanChest
+      spine: HumanAbdomen
+      hips: HumanPelvis
+      upper_arm: HumanUpperArm
+      forearm: HumanForearm
+      hand: HumanHand
+      thigh: HumanThigh
+      shin: HumanShin
+      foot: HumanFoot
   # Pain and consciousness (NerveSystem): a hit over Constitution x 0.02 damage rolls for pain or a knockout, and low
   # oxygen rolls for a knockout; the hands hold the wound while in pain.
   - type: Nerve
