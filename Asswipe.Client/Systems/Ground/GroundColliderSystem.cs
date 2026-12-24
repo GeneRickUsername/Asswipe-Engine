@@ -98,9 +98,13 @@ public sealed class GroundColliderSystem : EntitySystem
             if (_tiles.TryGetValue((planet, patch), out var tile)) { tile.Unused = 0f; continue; }
             _tiles[(planet, patch)] = new Tile();
             float relief = settings.MaxElevationInMeters;
-            Task.Run(() => _done.Enqueue((planet, patch, GroundMesher.Build(ground, patch, relief))));
+            Make(planet, ground, patch, relief);
         }
     }
+
+    // Apart from Under, which would make room for all this every time it looks.
+    private void Make(Entity planet, PlanetGround ground, GroundPatch patch, float relief) =>
+        Task.Run(() => _done.Enqueue((planet, patch, GroundMesher.Build(ground, patch, relief))));
 
     private void Add(Entity planet, GroundPatch patch, GroundVertex[] vertices)
     {

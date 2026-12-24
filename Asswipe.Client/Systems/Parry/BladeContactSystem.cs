@@ -23,8 +23,6 @@ public sealed class BladeContactSystem : EntitySystem
     [Dependency] private WeaponReachSystem _reach = default!;
     [Dependency] private WeaponDynamicsSystem _dynamics = default!;
 
-    private readonly Dictionary<string, Entity> _clashBones = new(StringComparer.Ordinal);
-
     /// <summary>The weapon's spring profile for this fighter's arm.</summary>
     public WeaponSpringProfile SpringOf(Entity e, CombatWeaponPrototype w, AttackLimb limb) =>
         WeaponSpringProfile.Of(w, LimbConditionComponent.StrengthOf(e, CombatRules.LimbOf(limb)) * MathF.Sqrt(AttributesComponent.StrengthOf(e)));
@@ -76,7 +74,6 @@ public sealed class BladeContactSystem : EntitySystem
             {
                 q0 = (gripAt - from).ToFloat(); q1 = (tipAt - from).ToFloat(); reach = MathF.Max(radius, bladeRadius);
                 handName = bladeLeft ? cfg.LeftHandBone : cfg.RightHandBone;
-                SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
             }
             else
             {
@@ -84,10 +81,10 @@ public sealed class BladeContactSystem : EntitySystem
                 var node = _blocks.BlockNodeOf(target, ta);
                 var held = _weaponry.CurrentWeapon(target);
                 bool left = node != null ? CombatRules.LeftLimb(node.Limb) : held != null && CombatRules.CurrentAttack(held, ta) is { } swing ? CombatRules.LeftLimb(swing.Limb) : false;
-                SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
+                var bones = SkeletonHierarchy.BoneMap(target);
                 handName = left ? cfg.LeftHandBone : cfg.RightHandBone;
                 string armName = left ? cfg.LeftArmBone : cfg.RightArmBone;
-                if (!_clashBones.TryGetValue(handName, out var hand) || !_clashBones.TryGetValue(armName, out var fore)
+                if (!bones.TryGetValue(handName, out var hand) || !bones.TryGetValue(armName, out var fore)
                     || !SkeletonHierarchy.IsAlive(hand) || !SkeletonHierarchy.IsAlive(fore)) continue;
                 Vector3 h = (SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation() - from).ToFloat();
                 Vector3 f = (SkeletonHierarchy.ComputeWorldMatrix(fore).GetTranslation() - from).ToFloat();

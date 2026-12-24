@@ -17,8 +17,6 @@ namespace Asswipe.Client.Systems.Combat;
 /// </summary>
 public sealed class CombatPostureSystem : EntitySystem
 {
-    private readonly Dictionary<string, Entity> _uprightBones = new(StringComparer.Ordinal);
-
     public static CombatPostureConfigComponent Config(Entity e) =>
         SkeletonHierarchy.IsAlive(e) && e.Has<CombatPostureConfigComponent>() ? e.Get<CombatPostureConfigComponent>() : new CombatPostureConfigComponent();
 
@@ -49,16 +47,15 @@ public sealed class CombatPostureSystem : EntitySystem
             && (r.Mode is RagdollMode.Active or RagdollMode.Limp || (r.Mode == RagdollMode.Animated && r.PhysicsWeight > cfg.MaxRagdollPhysicsWeight)))
             return false;
         if (!e.Has<TransformComponent>()) return true;
-        _uprightBones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(e, _uprightBones);
+        var bones = SkeletonHierarchy.BoneMap(e);
         var t = e.Get<TransformComponent>();
         Vector3 up = CombatRules.Up(t);
-        if (_uprightBones.TryGetValue(cfg.HeadBone, out var head) && SkeletonHierarchy.IsAlive(head))
+        if (bones.TryGetValue(cfg.HeadBone, out var head) && SkeletonHierarchy.IsAlive(head))
         {
             float h = Vector3.Dot((SkeletonHierarchy.ComputeWorldMatrix(head).GetTranslation() - t.Position).ToFloat(), up);
             if (float.IsFinite(h) && h < cfg.StrikeMinHeadHeight) return false;
         }
-        if (_uprightBones.TryGetValue(cfg.HipsBone, out var hips) && _uprightBones.TryGetValue(cfg.ChestBone, out var chest)
+        if (bones.TryGetValue(cfg.HipsBone, out var hips) && bones.TryGetValue(cfg.ChestBone, out var chest)
             && SkeletonHierarchy.IsAlive(hips) && SkeletonHierarchy.IsAlive(chest))
         {
             Vector3 trunk = (SkeletonHierarchy.ComputeWorldMatrix(chest).GetTranslation() - SkeletonHierarchy.ComputeWorldMatrix(hips).GetTranslation()).ToFloat();

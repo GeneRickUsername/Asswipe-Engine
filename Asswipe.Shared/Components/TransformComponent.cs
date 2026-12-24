@@ -42,11 +42,15 @@ public struct TransformComponent : IComponent
     {
         get
         {
-            // Convert float Scale to Vector3D<double>
-            Vector3D<double> scaleD = new(Scale.X, Scale.Y, Scale.Z);
-            // Create rotation matrix directly from Quaternion using Silk.NET's Matrix4X4.CreateFromQuaternion
-            Matrix4X4<double> rotationMatrix = Matrix4X4.CreateFromQuaternion(new Quaternion<double>(Rotation.X, Rotation.Y, Rotation.Z, Rotation.W));
-            return Matrix4X4.CreateScale(scaleD) * rotationMatrix * Matrix4X4.CreateTranslation(Position);
+            // Scale, then turn, then move, written out: each row of the turn is scaled and the place is the last row.
+            var turn = Matrix4X4.CreateFromQuaternion(new Quaternion<double>(Rotation.X, Rotation.Y, Rotation.Z, Rotation.W));
+            double x = Scale.X, y = Scale.Y, z = Scale.Z;
+            var at = Position;
+            return new Matrix4X4<double>(
+                x * turn.M11, x * turn.M12, x * turn.M13, 0.0,
+                y * turn.M21, y * turn.M22, y * turn.M23, 0.0,
+                z * turn.M31, z * turn.M32, z * turn.M33, 0.0,
+                at.X, at.Y, at.Z, 1.0);
         }
     }
 }

@@ -201,6 +201,26 @@ public sealed class GroundTests(ITestOutputHelper output)
         Assert.True(made < 30);
         Assert.True(each < 50);
     }
+
+    /// <summary>A ray that starts low asks only the points someone walked over, and finds what it found before anyone did.</summary>
+    [Fact]
+    public void ARayFindsTheSameWhereSomeoneWalked()
+    {
+        var ground = Small.Value;
+        var random = new Random(11);
+        for (int i = 0; i < 400; i++)
+        {
+            var up = Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5));
+            var side = Vector3D.Normalize(Vector3D.Cross(up, new Vector3D<double>(0.3, 0.2, 1)));
+            var way = Vector3D.Normalize(side - up * (random.NextDouble() * 1.4 - 0.2));
+            var from = up * (ground.Radius + ground.Underfoot(up) + 0.1 + random.NextDouble() * 12);
+            var fresh = new PlanetGroundRay(ground.Ray(from, way, 20, out double far, out var facing), far, facing);
+            for (int step = 0; step <= 40; step++) ground.Underfoot(Vector3D.Normalize(from + way * (step * 0.5)));
+            Assert.Equal(fresh, new PlanetGroundRay(ground.Ray(from, way, 20, out far, out facing), far, facing));
+        }
+    }
+
+    private record struct PlanetGroundRay(bool Hit, double Distance, System.Numerics.Vector3 Facing);
 }
 
 /// <summary>The sound rays of a listener on a planet.</summary>

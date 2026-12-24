@@ -86,7 +86,6 @@ public sealed class WoundBleedSystem : EntitySystem
     private readonly List<Wound> _wounds = new();
     private readonly Dictionary<(Entity, int), Wound> _byBleed = new();
     private readonly HashSet<(Entity, int)> _seen = new();
-    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
     private readonly QueryDescription _circulating = new QueryDescription().WithAll<CirculationComponent>();
     private readonly List<Entity> _scratch = new();
 
@@ -118,9 +117,7 @@ public sealed class WoundBleedSystem : EntitySystem
 
     private Wound? Open(Entity target, string boneName, Vector3D<double> point, Vector3 direction, Vector3 cutAxis, float cutLength)
     {
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(target, _bones);
-        if (!_bones.TryGetValue(boneName, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return null;
+        if (!SkeletonHierarchy.BoneMap(target).TryGetValue(boneName, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return null;
         var world = SkeletonHierarchy.ComputeWorldMatrix(bone);
         if (!Matrix4X4.Invert(world, out var inv)) return null;
         var local = Vector3D.Transform(point, inv);

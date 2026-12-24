@@ -1,5 +1,4 @@
 ﻿using System.Reflection;
-using System.Runtime.CompilerServices;
 using Arch.Core;
 using Arch.Core.Extensions;
 
@@ -28,7 +27,9 @@ public delegate void ComponentEventDelegate<TComp, TEvent>(Entity<TComp> ent, re
 /// </summary>
 public static class EventBus
 {
-    private static readonly Dictionary<Type, List<(object? Target, MethodInfo Method)>> Subscribers = new();
+    /// <summary>Event type → its broadcast handlers (an <c>EventDelegate&lt;TEvent&gt;[]</c>), in registration order. Bound once at
+    /// start-up: calling through reflection boxed every event and cost more than most handlers do.</summary>
+    private static readonly Dictionary<Type, Delegate[]> Subscribers = new();
     /// <summary>Event type → its directed handlers (each a <see cref="DirectedEventDelegate{TEvent}"/>), in registration order.</summary>
     private static readonly Dictionary<Type, List<Delegate>> Directed = new();
     private static bool _isInitialized = false;
@@ -66,6 +67,7 @@ public static class EventBus
                         if (parameters.Length == 1 && parameters[0].ParameterType.IsByRef)
                         {
                             var eventType = parameters[0].ParameterType.GetElementType()!;
+                            if (!method.IsStatic && targetInstance == null) continue; // a system that isn't running
                             RegisterSubscriber(eventType, targetInstance, method);
                             subscriberCount++;
                         }
@@ -87,12 +89,12 @@ public static class EventBus
 
     private static void RegisterSubscriber(Type eventType, object? target, MethodInfo method)
     {
-        if (!Subscribers.ContainsKey(eventType))
-        {
-            Subscribers[eventType] = new List<(object?, MethodInfo)>();
-        }
-
-        Subscribers[eventType].Add((target, method));
+        var type = typeof(EventDelegate<>).MakeGenericType(eventType);
+        int count = Subscribers.TryGetValue(eventType, out var old) ? old.Length : 0;
+        var handlers = (Delegate[])Array.CreateInstance(type, count + 1);
+        old?.CopyTo(handlers, 0);
+        handlers[count] = Delegate.CreateDelegate(type, target, method);
+        Subscribers[eventType] = handlers;
     }
 
     private static bool RegisterDirected(Type first, Type eventType, object? target, MethodInfo method)
@@ -145,24 +147,11 @@ public static class EventBus
 
     /// <summary>
     /// Invokes every subscriber in registration order. Handlers take the event by <c>ref</c>: the value a handler leaves
-    /// is what the next handler receives and what the caller sees afterwards (one boxed copy per send, not per handler).
+    /// is what the next handler receives and what the caller sees afterwards.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Send<T>(ref T ev) where T : struct
     {
-        if (!Subscribers.TryGetValue(typeof(T), out var list) || list.Count == 0)
-            return;
-
-        object[] args = { ev };
-
-        foreach (var (target, method) in list)
-        {
-            if (method.IsStatic)
-                method.Invoke(null, args);
-            else if (target != null)
-                method.Invoke(target, args);
-        }
-
-        ev = (T)args[0];
+        if (!Subscribers.TryGetValue(typeof(T), out var handlers)) return;
+        foreach (var handler in (EventDelegate<T>[])handlers) handler(ref ev);
     }
 }

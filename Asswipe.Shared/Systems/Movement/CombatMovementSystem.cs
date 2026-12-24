@@ -995,10 +995,11 @@ public sealed class CombatMovementSystem : EntitySystem
         Vector3 dir = hVel / speed;
         Vector3 side = Vector3.Cross(up, dir);
         float radius = MathF.Max(BodyRadius, clearance);
+        ReadOnlySpan<Vector3> probes = [dir, Vector3.Normalize(dir + side), Vector3.Normalize(dir - side)];
         foreach (float h in WallProbeHeights)
         {
             var origin = pos + (up * h).ToDouble();
-            foreach (var probe in new[] { dir, Vector3.Normalize(dir + side), Vector3.Normalize(dir - side) })
+            foreach (var probe in probes)
             {
                 float reach = radius + speed * dt + 0.05f;
                 if (!Core.WorldQuery.RaycastWorld(origin, probe, reach, out var hit)) continue;

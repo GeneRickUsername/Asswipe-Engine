@@ -171,7 +171,9 @@ public sealed class PlanetGround
         return HeightIn(TileAt(side, tileX, tileY), side, tileX, tileY, x, y);
     }
 
-    private float[] TileAt(int side, int tileX, int tileY) => Tile(((long)side << 50) | (long)tileX << 25 | (uint)tileY);
+    private float[] TileAt(int side, int tileX, int tileY) => Tile(Key(side, tileX, tileY));
+
+    private static long Key(int side, int tileX, int tileY) => ((long)side << 50) | (long)tileX << 25 | (uint)tileY;
 
     private float HeightIn(float[] tile, int side, int tileX, int tileY, int x, int y)
     {
@@ -205,6 +207,17 @@ public sealed class PlanetGround
         return fx + fy <= 1f
             ? HeightIn(tile, side, tileX, tileY, x, y) is var near ? near + (across - near) * fx + (up - near) * fy : 0f
             : HeightIn(tile, side, tileX, tileY, x + 1, y + 1) is var far ? far + (up - far) * (1f - fx) + (across - far) * (1f - fy) : 0f;
+    }
+
+    /// <summary><see cref="Underfoot"/>, if all its points are remembered.</summary>
+    private float? Known(in Vector3D<double> direction)
+    {
+        var (side, x, y) = Square(direction, out _, out _);
+        int tileX = x / TilePoints, tileY = y / TilePoints;
+        if (!_tiles.TryGetValue(Key(side, tileX, tileY), out var tile)) return null;
+        int at = (y - tileY * TilePoints) * (TilePoints + 1) + x - tileX * TilePoints;
+        if (float.IsNaN(tile[at] + tile[at + 1] + tile[at + TilePoints + 1] + tile[at + TilePoints + 2])) return null;
+        return Underfoot(direction);
     }
 
     private (int Side, int X, int Y) Square(in Vector3D<double> direction, out float fx, out float fy)
@@ -244,6 +257,8 @@ public sealed class PlanetGround
             double sky = far - Radius - Highest;
             if (sky > 50) return sky;
             var direction = p / far;
+            // Whoever walks here has had the points under it worked out already.
+            if (before > Near && Known(direction) is { } known && far - Radius - known is var close && close <= Near / 2) return close;
             if (before > Near && far - Radius - HeightOf(direction) is var over && over > Near / 2) return over;
             return far - Radius - Underfoot(direction);
         }
