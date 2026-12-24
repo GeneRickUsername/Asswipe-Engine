@@ -27,7 +27,7 @@ entities:
   entities:
   - uid: 5
     components:
-    - { type: Transform, position: [0, 0.2, 0], rotation: [0, 180, 0] }
+    - { type: Transform, position: [58, -10.8, 551], rotation: [0, 180, 0] }
 - proto: Moon
   entities:
   - uid: 6
@@ -45,7 +45,7 @@ entities:
   - uid: 9
     components:
     - { type: MapName, name: dock }
-    - { type: LevelStamp, level: Dock, on: Home, latitude: -30, longitude: -88.3, height: 40 }
+    - { type: LevelStamp, level: Dock, on: Home, latitude: -40.20669, longitude: -88.36727, height: 4.559, heading: -0.38519 }
   - uid: 10
     components:
     - { type: MapName, name: station }
