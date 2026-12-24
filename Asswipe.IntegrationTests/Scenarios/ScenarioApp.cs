@@ -8,7 +8,8 @@ public sealed class ScenarioApp : GameApp
 {
     public static Core C;
     public static float LastDelta;
-    public ScenarioApp() : base(1280, 720) { }
+    /// <param name="small">A tiny window, for a scenario that looks at no pixel: a machine without a graphics card gets through it far sooner.</param>
+    public ScenarioApp(bool small = false) : base(small ? 320 : 1280, small ? 180 : 720) { }
 
     protected override void OnUpdate(float dt)
     {

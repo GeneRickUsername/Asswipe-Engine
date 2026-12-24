@@ -17,4 +17,11 @@ public sealed class SpaceRulesPrototype : IPrototype
     /// get before the next one takes over (over 0.5, so that walking along an edge doesn't switch all the time).</summary>
     public double Patch = 1024;
     public double PatchLeave = 0.75;
+
+    /// <summary>How near (m) someone comes to a stamped level, or to the ground of a moon, before it is loaded.</summary>
+    public double StampWake = 800, MoonWake = 3000;
+    /// <summary>How many levels deep stamps in stamped levels go.</summary>
+    public int StampDepth = 4;
+    /// <summary>How far (m) the box of a satellite goes past what is in it, so that someone who stands on its roof is aboard.</summary>
+    public float StampMargin = 3f;
 }

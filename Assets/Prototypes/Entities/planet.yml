@@ -27,3 +27,42 @@
   # A small world needs a thin shell of air, or it would reach far past the planet. Its 100 m peaks feel like Everest.
   - type: Atmosphere
     scaleHeight: 100
+
+
+# The ground of the bodies of the Twin system (Assets/Prototypes/Space/Twin.yml), which has to say the same radius.
+- type: entity
+  id: HomePlanet
+  parent: Planet
+  components:
+  - type: SolarBody
+    body: Home
+
+- type: entity
+  id: NearMoonGround
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: Planet
+    radius: 500
+    gravity: 0.3
+    waterLevelRatio: 0
+    tectonicPointCount: 8
+    plateCellCount: 300
+    maxElevationInMeters: 25
+    seed: 7
+    biomeList: [desert]
+
+- type: entity
+  id: FarMoonGround
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: Planet
+    radius: 300
+    gravity: 0.2
+    waterLevelRatio: 0
+    tectonicPointCount: 6
+    plateCellCount: 200
+    maxElevationInMeters: 15
+    seed: 11
+    biomeList: [desert]

@@ -1,0 +1,59 @@
+# Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
+# component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
+meta: { format: 3, nextUid: 13 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Solar, author: Asswipe, description: "A planet with two moons under two suns, with levels stamped onto it: an arena to the north, a dock in the air to the east, a station in orbit and a ring round the near moon. F7 opens the spawn menu.", killHeight: 0, airPressure: 0 }
+    # A little before noon. A day is 3 hours.
+    - { type: SkyPlace, system: Twin, body: Home, latitude: -30, longitude: -90, hours: 2.9, speed: 1 }
+# Turned so that the origin lies on its ground at 30 degrees south and 90 west, as the sky says.
+- proto: HomePlanet
+  entities:
+  - uid: 2
+    components:
+    - { type: Transform, position: [0, -3025.877, 0], rotation: [-120, 0, 0] }
+# The first is the first star's light and the second the second's.
+- proto: LightSun
+  entities:
+  - uid: 3
+    components:
+    - { type: Transform, position: [0, 10, 0], rotation: [-60, 0, 0] }
+    - { type: Light, intensity: 2.5 }
+  - uid: 4
+    components:
+    - { type: Transform, position: [0, 10, 0], rotation: [-60, 10, 0] }
+    - { type: Light, color: [1.0, 0.62, 0.38], intensity: 0.6 }
+- proto: PlayerSpawn
+  entities:
+  - uid: 5
+    components:
+    - { type: Transform, position: [0, 0.2, 0], rotation: [0, 180, 0] }
+- proto: Moon
+  entities:
+  - uid: 6
+    components:
+    - { type: SolarBody, body: NearMoon, ground: NearMoonGround }
+  - uid: 7
+    components:
+    - { type: SolarBody, body: FarMoon, ground: FarMoonGround }
+- proto: LevelStamp
+  entities:
+  - uid: 8
+    components:
+    - { type: MapName, name: arena }
+    - { type: LevelStamp, level: Arena, on: Home, latitude: -28.5, longitude: -90, height: 0.3 }
+  - uid: 9
+    components:
+    - { type: MapName, name: dock }
+    - { type: LevelStamp, level: Dock, on: Home, latitude: -30, longitude: -88.3, height: 40 }
+  - uid: 10
+    components:
+    - { type: MapName, name: station }
+    - { type: LevelStamp, level: Station, on: Home, latitude: -30, longitude: -110, height: 250, velocity: [164.8, 0, 0] }
+  - uid: 11
+    components:
+    - { type: MapName, name: ring }
+    - { type: LevelStamp, level: Ring, on: NearMoon, latitude: 0, longitude: 0, height: 200, velocity: [32.4, 0, 0] }

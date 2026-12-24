@@ -55,8 +55,18 @@ public sealed class ShipSystem : EntitySystem
         _scratch.Clear();
         Core.World.Query(in Ships, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch)
-            if (Decides(e)) Fly(e, deltaTime);
+            if (Decides(e) && !Railed(e)) Fly(e, deltaTime);
         Look();
+    }
+
+    /// <summary>Whether a formula moves it (<see cref="RailsSystem"/>). Its own engines end that.</summary>
+    private bool Railed(Entity e)
+    {
+        if (!e.Has<RailsComponent>() || e.Get<RailsComponent>().Left) return false;
+        if (Asked.GetValueOrDefault(e.Get<SpaceComponent>().Slot) == default) return true;
+        e.Get<RailsComponent>().Left = true;
+        DirtyReliable<RailsComponent>(e);
+        return false;
     }
 
     private bool Decides(Entity e) => Core.IsServer || !e.Has<ReplicatedTag>();

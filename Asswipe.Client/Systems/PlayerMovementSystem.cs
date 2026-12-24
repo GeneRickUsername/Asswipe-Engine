@@ -13,6 +13,8 @@ namespace Asswipe.Client.Systems;
 
 public sealed partial class PlayerMovementSystem : EntitySystem
 {
+    [Dependency] private UI.Screens.UiScreenSystem _screens = default!;
+
     private float _yaw = -90.0f;
     private float _pitch = 0.0f;
     private const float Sensitivity = 0.1f;
@@ -40,8 +42,8 @@ public sealed partial class PlayerMovementSystem : EntitySystem
         // Menus/console may unlock the cursor behind our back; follow the real cursor state.
         _isCursorLocked = Input.CursorMode == EngineCursorMode.Raw;
 
-        // --- TOGGLE CURSOR LOCK ---
-        if (Input.IsKeyPressed(Key.Escape))
+        // --- TOGGLE CURSOR LOCK --- (a menu or editor that lets keys through has its own use for Escape)
+        if (Input.IsKeyPressed(Key.Escape) && _screens.CurrentRoot == Entity.Null)
         {
             _isCursorLocked = !_isCursorLocked;
             Input.SetCursorMode(_isCursorLocked ? EngineCursorMode.Raw : EngineCursorMode.Normal);

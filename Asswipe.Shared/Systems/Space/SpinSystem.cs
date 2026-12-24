@@ -31,7 +31,11 @@ public sealed class SpinSystem : EntitySystem
         map.Still();
         _spins.Clear();
         foreach (int slot in _ships.Slots)
+        {
+            // A moon only pulls, and how it goes round isn't felt on it.
+            if (_spaces.EntityOf(slot) is var space && space != Entity.Null && space.Has<RailsComponent>() && !space.Get<RailsComponent>().Orbits) continue;
             if (_ships.MotionOf(slot) is { } motion) map.Move(slot, new TurningFrame(motion.Push, motion.Turning, _ships.Rules.MostFelt, _ships.Rules.MostFall));
+        }
         Core.World.Query(in Spinning, (Entity e, ref SpinComponent spin) =>
         {
             int slot = _spaces.SlotOf(e);
