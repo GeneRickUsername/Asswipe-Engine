@@ -27,7 +27,7 @@ layout(set = 2, binding = 2) uniform sampler2DArray u_EffectMasks;
 // R = damage (cuts, scratches), G = dirt, B = fluid amount (1 = a full film), A = fluid type (FLUID_*, as a byte).
 // Blood running down the body (BloodFlowPass) is written straight into B and A. Layer 0 is blank and never read.
 layout(set = 2, binding = 3) uniform sampler2DArray u_BodyDamage;
-const uint FLUID_WATER = 1u, FLUID_BLOOD = 2u; // BodyDamageTextures.Fluid*
+const uint FLUID_WATER = 1u, FLUID_BLOOD = 2u, FLUID_OTHER = 3u; // BodyDamageTextures.Fluid*
 
 // Keep in step with SurfaceMaterial.cs
 const uint SURFACE_FLESH   = 0u;
@@ -91,7 +91,7 @@ vec4 bodyDamage() {
     // Gather order: (0,1), (1,1), (1,0), (0,0) of the footprint.
     vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
     vec4 a = amount * w;
-    float water = dot(a, vec4(equal(type, uvec4(FLUID_WATER))));
+    float water = dot(a, vec4(equal(type, uvec4(FLUID_WATER))) + vec4(equal(type, uvec4(FLUID_OTHER)))); // any other one looks wet
     float blood = dot(a, vec4(equal(type, uvec4(FLUID_BLOOD))));
     return vec4(rg, water, blood);
 }

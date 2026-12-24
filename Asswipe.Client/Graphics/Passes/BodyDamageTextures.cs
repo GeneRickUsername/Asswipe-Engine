@@ -55,8 +55,8 @@ public sealed unsafe class BodyDamageTextures : EngineClass, IDisposable
     /// <summary>Channels of a texel: R damage, G dirt, B fluid amount, A fluid type.</summary>
     public const int ChannelDamage = 0, ChannelDirt = 1, ChannelFluid = 2, ChannelFluidType = 3;
 
-    /// <summary>Fluid types (A). Must match gbuffer.frag, blood_flow.comp and body_damage_merge.comp.</summary>
-    public const byte FluidNone = 0, FluidWater = 1, FluidBlood = 2;
+    /// <summary>Fluid types (A). Must match gbuffer.frag, blood_flow.comp and body_damage_merge.comp. Other is any other one, such as gastric acid.</summary>
+    public const byte FluidNone = 0, FluidWater = 1, FluidBlood = 2, FluidOther = 3;
 
     /// <summary>Fluid types counted apart in the overflow (one counter each per layer).</summary>
     public const int FluidTypes = 4;
