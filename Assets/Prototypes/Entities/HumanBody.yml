@@ -68,6 +68,11 @@
   # Binds (BindSystem): weapons or arms that meet too slowly to bounce apart stay in contact. Unset values are the defaults.
   - type: Bind
   - type: FreeLimbStrike
+  # Hold to strike (FeintSystem): let go before the strike meets something or is fully out, and it is pulled back to the guard.
+  - type: Feint
+    feintUntil: 0.75
+    returnTime: 0.2
+    minReturnTime: 0.08
   # Arm and leg damage (LimbConditionSystem): hurt limbs strike, guard and step weaker; pain takes muscle everywhere.
   - type: LimbCondition
     maxDamage: 60

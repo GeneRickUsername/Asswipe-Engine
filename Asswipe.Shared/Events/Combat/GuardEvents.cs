@@ -21,5 +21,8 @@ public record struct StrikeStartedEvent;
 /// <summary>Raised on the attacker when its strike meets a body, a limb or a weapon.</summary>
 public record struct StrikeConnectedEvent(Entity Target);
 
+/// <summary>Raised on a fighter that pulled its strike back to the guard.</summary>
+public record struct FeintedEvent(Entity Target);
+
 /// <summary>Raised on the attacker when its strike has run its whole course without a guard stopping it.</summary>
 public record struct StrikeFinishedEvent(Entity Target);

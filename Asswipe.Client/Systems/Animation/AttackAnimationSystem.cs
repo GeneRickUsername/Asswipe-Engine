@@ -190,8 +190,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 // Follow-through, then out to locomotion: the strike holds (and overshoots along windup -> strike) over the
                 // first FollowHold of the recovery before it eases back. The windup fades with the strike: it sits under it,
                 // so it only shows on bones the strike pose leaves alone.
-                float fade = RecoveryFade(t);
+                float fade = RecoveryFade(a, t);
                 windup = strike = fade;
+                if (a.Feinting) { strike *= a.FeintReach; break; }
                 follow = MathF.Sin(MathF.PI * Math.Clamp(t / (FollowHold + 0.2f), 0f, 1f));
                 break;
         }
@@ -209,7 +210,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         {
             CombatActionState.Windup => a.ChainCount > 1 ? 1f : Smooth(t),
             CombatActionState.Active => 1f,
-            CombatActionState.Recovery => RecoveryFade(t),
+            CombatActionState.Recovery => RecoveryFade(a, t),
             _ => 0f,
         };
     }
@@ -227,6 +228,16 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     /// <summary>Share of the recovery the strike holds for (the follow-through) before it eases back to the stance.</summary>
     public const float FollowHold = 0.3f;
+
+    /// <summary>A feint comes straight back, with nothing held out and no follow-through.</summary>
+    private static float RecoveryFade(in CombatActionComponent a, float t) => a.Feinting ? 1f - Smooth(t) : RecoveryFade(t);
+
+    /// <summary>How far (0..1) the body is into the pose a pose graph's windup or strike goes to.</summary>
+    public static float PoseReach(in CombatActionComponent a)
+    {
+        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        return Smooth(a.State == CombatActionState.Active ? Math.Clamp(t / 0.75f, 0f, 1f) : t);
+    }
 
     private static float RecoveryFade(float t) => 1f - Smooth(Math.Clamp((t - FollowHold) / (1f - FollowHold), 0f, 1f));
 
@@ -588,9 +599,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             case CombatActionState.Recovery:
             {
                 float len = MathF.Max(1e-3f, a.StateLength);
-                float hold = MathF.Min(to.Hold, len * 0.9f);
+                float hold = a.Feinting ? 0f : MathF.Min(to.Hold, len * 0.9f);
                 float back = Smooth(Math.Clamp((a.StateTime - hold) / MathF.Max(1e-3f, len - hold), 0f, 1f));
-                var ret = w.ReturnNode(to, guard);
+                var ret = a.Feinting ? guard : w.ReturnNode(to, guard);
                 if (ret != null && ret.Stage != PoseStage.Guard)
                 {
                     // Into a recovery pose.
@@ -600,8 +611,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 else
                 {
                     // Back to the guard: the strike eases out over the guard stance underneath it.
-                    if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f - back);
-                    BlendNode(ev.WorkingBones, ev.Lookup, to, 1f - back);
+                    if (from != null && (a.Feinting || from.Stage != PoseStage.Guard)) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f - back);
+                    BlendNode(ev.WorkingBones, ev.Lookup, to, a.Feinting ? (1f - back) * a.FeintReach : 1f - back);
                 }
                 LastGraph = (to.Name, ret?.Name ?? string.Empty, back);
                 break;

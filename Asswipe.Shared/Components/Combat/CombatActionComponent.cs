@@ -24,6 +24,11 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public bool HeavyAttack;
     [YamlIgnore] public bool ChainQueued;
     [YamlIgnore] public bool ThrowQueued;
+    /// <summary>The last press has to stay held to go through (<see cref="CombatActionIntent.HoldToStrike"/>).</summary>
+    [YamlIgnore] public bool HoldToStrike;
+    /// <summary>The recovery is a feint going back to the guard, and how far out (0..1) the pose was when it was pulled back.</summary>
+    [YamlIgnore] public bool Feinting;
+    [YamlIgnore] public float FeintReach;
     [YamlIgnore] public bool Blocking;
     [YamlIgnore] public float BlockTime;
     [YamlIgnore] public bool Ducking;
@@ -154,6 +159,7 @@ public struct CombatActionComponent : IComponent
         StateTime = 0f; StateLength = 0f; ComboIndex = 0; HeavyAttack = false; ChainQueued = false; ThrowQueued = false;
         Blocking = false; BlockTime = 0f; Ducking = false; SwapTarget = -1; FireCooldown = 0f; DrawAmount = 0f;
         HitThisSwing = null; ChainCount = 0;
+        HoldToStrike = false; Feinting = false; FeintReach = 0f;
         GuardRaise = 0f; QueuedInput = default; QueuedDirection = default; QueuedHeight = null; AutoSpot = null;
         Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;

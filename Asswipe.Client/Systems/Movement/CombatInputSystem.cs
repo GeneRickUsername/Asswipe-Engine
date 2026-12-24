@@ -149,7 +149,7 @@ public sealed class CombatInputSystem : EntitySystem
         (GameAction.CockHammer, FirearmStep.CockHammer),
     };
 
-    /// <summary>J / left mouse attack (hold to draw a bow), K / right mouse heavy, T throw (during a swing's recovery: cut-to-throw),
+    /// <summary>J / left mouse attack (hold to strike and keep striking, let go early to feint; hold to draw a bow), T throw (during a swing's recovery: cut-to-throw),
     /// F / L block (middle mouse too while the aim camera is off: that button is aim-down-sights otherwise), C duck, R reload,
     /// G grab (with a firearm in hand G drops its magazine instead),
     /// Alt opens the item menu (draw and stow). Default keys; all are actions.</summary>
@@ -158,7 +158,7 @@ public sealed class CombatInputSystem : EntitySystem
         var intent = a.Intent;
         // With the aim camera, aim-down-sights is its own thing (AimCameraSystem); without it, that button blocks.
         bool adsBlocks = !_aimCamera.Active && InputActions.IsDown(GameAction.AimDownSights);
-        if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = true;
+        if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = intent.HoldToStrike = true;
         intent.AttackHeld = InputActions.IsDown(GameAction.Attack);
         // The direction held picks among the move map's moves (forward and back win over the sides).
         intent.Direction = InputActions.IsDown(GameAction.MoveForward) ? MoveDirection.Forward

@@ -6,7 +6,10 @@ public struct CombatActionIntent
 {
     public bool Attack;
     public bool Heavy;
-    /// <summary>Held: draw a bow / hold the trigger.</summary>
+    /// <summary>With <see cref="Attack"/>: the press comes from a button that has to stay down (<see cref="AttackHeld"/>) for the strike
+    /// to go through; let go early, it is a feint (FeintSystem).</summary>
+    public bool HoldToStrike;
+    /// <summary>Held: keep striking / draw a bow / hold the trigger.</summary>
     public bool AttackHeld;
     public bool Throw;
     public bool Block;

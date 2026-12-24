@@ -70,6 +70,7 @@ public static class CombatRules
         a.State = state;
         a.StateTime = 0f;
         a.StateLength = length;
+        a.Feinting = false;
     }
 
     public static void EndChain(ref CombatActionComponent a)
@@ -78,6 +79,7 @@ public static class CombatRules
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
         a.HeavyAttack = false;
+        a.Feinting = false;
         a.ChainQueued = a.ThrowQueued = false;
     }
 
@@ -89,6 +91,7 @@ public static class CombatRules
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
         a.HeavyAttack = false;
+        a.Feinting = false;
         a.ChainQueued = a.ThrowQueued = false;
     }
 

@@ -51,6 +51,7 @@ public sealed class CombatActionSystem : EntitySystem
     [Dependency] private CounterSystem _counter = default!;
     [Dependency] private CombatReactionSystem _reaction = default!;
     [Dependency] private FreeLimbStrikeSystem _freeLimb = default!;
+    [Dependency] private FeintSystem _feints = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -65;
@@ -104,7 +105,7 @@ public sealed class CombatActionSystem : EntitySystem
         _grips.Start(e);
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
-        a.Intent.Attack = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = a.Intent.Grab = false;
+        a.Intent.Attack = a.Intent.HoldToStrike = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = a.Intent.Grab = false;
         a.Intent.SwapTo = null;
         a.Intent.SwapStep = 0;
         var cfg = Config(e);
@@ -136,6 +137,7 @@ public sealed class CombatActionSystem : EntitySystem
                 _sweep.ForgetTips(e);
             }
         }
+        FeintSystem.Repeat(e, a, _weaponry.CurrentWeapon(e), ref intent);
         // A limb that is bound or held can't go on with its move, or start one: another limb strikes instead.
         if (_freeLimb.CutOff(e, a))
         {
@@ -160,6 +162,7 @@ public sealed class CombatActionSystem : EntitySystem
             e.Get<CombatMovementComponent>().InCombat = a.ClinchWith != Entity.Null || BindSystem.IsBound(e) || a.State != CombatActionState.Idle || a.Defense != AutoDefense.None || a.Blocking;
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery ? dt * speed * rate : dt;
         var weapon = _weaponry.CurrentWeapon(e);
+        _feints.Step(e, ref a, weapon, intent);
         _aim.StepAim(e, ref a, weapon, dt);
 
         // Guard and duck: only from neutral (or while recovering, which the guard cancels).

@@ -95,7 +95,7 @@ public static class PlayerInputApplier
         if (e.Has<CombatActionComponent>())
         {
             ref var c = ref e.Get<CombatActionComponent>().Intent;
-            c.Attack |= (b & PlayerButtons.Attack) != 0;
+            if ((b & PlayerButtons.Attack) != 0) c.Attack = c.HoldToStrike = true;
             c.AttackHeld = (b & PlayerButtons.AttackHeld) != 0;
             c.Heavy |= (b & PlayerButtons.Heavy) != 0;
             c.Throw |= (b & PlayerButtons.Throw) != 0;
