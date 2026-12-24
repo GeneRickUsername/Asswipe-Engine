@@ -11,13 +11,16 @@ using Asswipe.Systems.Physics;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Gravity;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Wormholes;
 using Asswipe.Shared.Weapons;
 using Asswipe.Shared.Data.Wormholes;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Wormholes;
@@ -213,6 +216,21 @@ public static class WormholeScenarios
         Report.Check("open", half == 0 && holes.Open.Count == 2 && here.Has<WormholeMouthComponent>() && there.Has<WormholeMouthComponent>(), $"{half} open with power on one, {holes.Open.Count} (counted from both sides) with power on both");
         if (holes.Open.Count != 2) yield break;
         var hole = holes.Open.First(h => spaces.SlotAt(h.Near.Center) == 0);
+
+        // The throat keeps people on its floor, also between two places where nothing pulls.
+        void Strength(float g) => ScenarioApp.C.World.Query(new QueryDescription().WithAll<GravityBoxComponent, MapEntityComponent>(), (ref GravityBoxComponent box) => box.Strength = g);
+        Strength(0f);
+        for (int i = 0; i < 3; i++) yield return null;
+        var pull = Sys<GravitySystem>();
+        var (freely, home) = (pull.At(hole.Near.Center), At());
+        var middleOfIt = WormholeThroat.PointAt(hole, new ThroatPlace(0.0, 0.0, hole.Length / 2));
+        spaces.Cross(player, middleOfIt + new Vector3D<double>(0, 0.5, 0), Quaternion.Identity);
+        for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) yield return null;
+        Report.Check("pull", freely == Vector3.Zero && player.Get<CombatMovementComponent>().Grounded && (At() - middleOfIt).Length < 0.5,
+            $"{freely} g at the mouth, {pull.At(At())} in the throat, where they are {(At() - middleOfIt).Length:0.00} m from where they were put, {player.Get<CombatMovementComponent>().Mode}");
+        Strength(1f);
+        spaces.Cross(player, home, Quaternion.Identity);
+        for (int i = 0; i < 3; i++) yield return null;
 
         // The machine stands in front of its mouth, so walk in from beside it.
         spaces.Cross(player, new Vector3D<double>(35, 0, -4), turned); // facing it, from where the camera is still its usual distance away

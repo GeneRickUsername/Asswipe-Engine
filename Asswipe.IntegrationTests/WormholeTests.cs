@@ -348,6 +348,8 @@ public sealed class WormholePlayTests(WormholeRun fixture) : IClassFixture<Wormh
 {
     [Fact] public void PowerOnBothMachinesOpensIt() { fixture.Run.Assert("load"); fixture.Run.Assert("open"); fixture.Run.Assert("close"); }
 
+    [Fact] public void TheThroatHoldsPeopleOnItsFloor() => fixture.Run.Assert("pull");
+
     [Fact] public void TheOtherSideIsSeenWhereRaysEnd() => fixture.Run.Assert("seen");
 
     [Fact] public void SomeoneWalksThrough() { fixture.Run.Assert("walk"); fixture.Run.Assert("camera"); }
