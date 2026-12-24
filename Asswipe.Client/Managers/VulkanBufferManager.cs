@@ -88,29 +88,6 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
         return memory;
     }
 
-    public ulong CreateScratchBuffer(ulong size, out Buffer scratchBuffer, out DeviceMemory scratchMemory)
-    {
-        BufferCreateInfo bufferInfo = new()
-        {
-            SType = StructureType.BufferCreateInfo,
-            Size = size,
-            Usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
-            SharingMode = SharingMode.Exclusive
-        };
-
-        if (_vk.CreateBuffer(_device, &bufferInfo, null, out scratchBuffer) != Result.Success)
-            throw new Exception("[VulkanBufferManager] Failed to create scratch buffer.");
-
-        scratchMemory = AllocateBufferMemory(scratchBuffer, MemoryPropertyFlags.DeviceLocalBit);
-        return GetBufferDeviceAddress(scratchBuffer);
-    }
-
-    public void FreeScratchBuffer(Buffer scratchBuffer, DeviceMemory scratchMemory)
-    {
-        if (scratchBuffer.Handle != 0) _vk.DestroyBuffer(_device, scratchBuffer, null);
-        if (scratchMemory.Handle != 0) _vk.FreeMemory(_device, scratchMemory, null);
-    }
-
     public CommandBuffer BeginSingleTimeCommands()
     {
         CommandBufferAllocateInfo allocInfo = new()
@@ -172,6 +149,16 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
         }
 
         return new VulkanBuffer(_vk, _device, buffer, memory, size, mappedPtr);
+    }
+
+    /// <summary>For what the graphics card tells the CPU. The first memory that both can reach is usually made for the other way, and the CPU reads that slowly.</summary>
+    public VulkanBuffer CreateReadBuffer(ulong size, BufferUsageFlags usage)
+    {
+        const MemoryPropertyFlags both = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, cached = both | MemoryPropertyFlags.HostCachedBit;
+        _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out PhysicalDeviceMemoryProperties memory);
+        bool has = false;
+        for (int i = 0; i < memory.MemoryTypeCount; i++) has |= (memory.MemoryTypes[i].PropertyFlags & cached) == cached;
+        return CreateBuffer(size, usage, has ? cached : both);
     }
 
     public ulong GetBufferDeviceAddress(Buffer buffer)

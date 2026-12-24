@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Numerics;
 using Asswipe.Client.Audio.Acoustics;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Ground;
+using Asswipe.Client.Systems;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Prototypes.Audio;
 using Asswipe.Shared.Data.Ground;
@@ -50,6 +53,65 @@ public sealed class GroundTests(ITestOutputHelper output)
         Assert.InRange(land, 0.15f, 0.9f);
         Assert.True(heights.Max(h => h.Height) - heights.Min(h => h.Height) > relief * 0.5f);
         Assert.All(heights, h => { Assert.InRange(h.Height, ground.Lowest, ground.Highest); Assert.InRange(h.Rain, 0, 1); Assert.InRange(h.Warmth, 0, 1); });
+    }
+
+    /// <summary>The finest patches are 32 m wide and their hills may be hundreds of metres up: standing on one, it is in view.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void GroundUnderfootIsInView(bool large)
+    {
+        var ground = (large ? Large : Small).Value;
+        float highest = 0f;
+        foreach (var way in Around(60))
+        {
+            var (side, x, y) = CubeSphere.Place(way);
+            int across = 1 << ground.Levels;
+            var patch = new GroundPatch(side, ground.Levels, Math.Min((int)((x + 1) / 2 * across), across - 1), Math.Min((int)((y + 1) / 2 * across), across - 1));
+            var vertices = GroundMesher.Build(ground, patch, 100);
+            var (middle, radius) = GroundMesher.Ball(vertices);
+            Assert.All(vertices, v => Assert.True(Vector3.Distance(v.Position, middle) <= radius * 1.0001f));
+            // It is no bigger than it needs to be either, so that something gets skipped.
+            float widest = vertices.Max(v => Vector3.Distance(v.Position, vertices[0].Position));
+            Assert.InRange(radius, widest / 2, widest);
+
+            // Two metres over the ground, looking level.
+            var up = way.ToFloat();
+            var ahead = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
+            float height = ground.Underfoot(way);
+            var eye = way * (ground.Radius + height + 2);
+            var view = Matrix4X4.CreateLookAt(default, ahead.ToDouble(), up.ToDouble()) * CameraSystem.ReverseDepth(Matrix4X4.CreatePerspectiveFieldOfView(1.0, 16.0 / 9.0, 0.1, 5000.0));
+            Assert.True(new ViewBounds(view.ToFloat()).Shows((GroundMesher.Middle(ground, patch) - eye).ToFloat() + middle, radius));
+            highest = MathF.Max(highest, MathF.Abs(height));
+        }
+        output.WriteLine($"up to {highest:0} m over or under the radius");
+        Assert.True(highest > 48f); // the height from which such patches went missing
+    }
+
+    /// <summary>What a view from one mouth of a wormhole leaves out of the ground round the other never rises over the horizon.</summary>
+    [Fact]
+    public void OnlyGroundBehindTheHorizonIsHidden()
+    {
+        var ground = Small.Value;
+        int hidden = 0, shown = 0;
+        foreach (var way in Around(30))
+        {
+            var eye = way * (ground.Radius + ground.Underfoot(way) + 2);
+            var horizon = new GroundHorizon(ground, eye);
+            foreach (var other in Around(100, 2))
+            {
+                var (side, x, y) = CubeSphere.Place(other);
+                const int level = 4, across = 1 << level;
+                var patch = new GroundPatch(side, level, Math.Min((int)((x + 1) / 2 * across), across - 1), Math.Min((int)((y + 1) / 2 * across), across - 1));
+                if (!horizon.Hides(GroundMesher.Middle(ground, patch), ground.Radius * Math.PI / 2 / across)) { shown++; continue; }
+                hidden++;
+                // The line from the eye to the ground there goes deeper than any ground is.
+                var there = other * (ground.Radius + ground.Underfoot(other));
+                var line = there - eye;
+                double along = Math.Clamp(-Vector3D.Dot(eye, line) / line.LengthSquared, 0, 1);
+                Assert.True((eye + line * along).Length < ground.Radius + ground.Lowest);
+            }
+        }
+        output.WriteLine($"{hidden} hidden, {shown} not");
+        Assert.True(hidden > 1000 && shown > 0);
     }
 
     [Fact]
