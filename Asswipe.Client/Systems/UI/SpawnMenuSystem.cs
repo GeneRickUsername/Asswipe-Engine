@@ -270,4 +270,7 @@ public sealed class SpawnMenuSystem : EntitySystem
         if (!done) Stop();
         return done;
     }
+
+    /// <summary>Puts one into the running game. It goes when the map does. Null when it can't be made.</summary>
+    public Entity Put(string prototype, Vector3D<double> at) => _live.Make(prototype, new SpawnSpot(at, Quaternion.Identity));
 }

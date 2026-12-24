@@ -284,6 +284,12 @@ public sealed class MapSystem : EntitySystem
     // Helpers
     // =========================================================================================================
 
+    /// <summary>Makes something that was put into the world while playing a part of the current map, so it goes when the map does.</summary>
+    public void Adopt(Entity e)
+    {
+        if (!e.Has<MapEntityComponent>()) Tag(e, CurrentMapId, 0);
+    }
+
     private void Tag(Entity e, string mapId, int uid, int stamp = 0)
     {
         var tag = new MapEntityComponent { MapId = mapId, Uid = uid, Stamp = stamp };

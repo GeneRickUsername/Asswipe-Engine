@@ -55,14 +55,22 @@ public sealed class LiveSpawnSystem : EntitySystem, ISpawnTarget
         said = $"Put down '{prototype}'.";
         if (_network.IsConnected)
             return Send(new AdminSpawnMessage { Prototype = prototype, X = (float)spot.At.X, Y = (float)spot.At.Y, Z = (float)spot.At.Z }, out said);
-        if (Proto.TryGetEntityPrototype(prototype)?.Components.ContainsKey("CombatMovement") == true)
-            return _maps.SpawnCharacter(prototype, spot.At, 0f, playerControlled: false) != Entity.Null;
+        if (Make(prototype, spot) != Entity.Null) return true;
+        said = $"'{prototype}' can't be spawned.";
+        return false;
+    }
+
+    /// <summary>Spawns something here as a part of the current map, so it goes when the map does. Null when it can't be made.</summary>
+    public Entity Make(string prototype, in SpawnSpot spot)
+    {
+        if (Proto.TryGetEntityPrototype(prototype)?.Components.ContainsKey("CombatMovement") == true) return _maps.SpawnCharacter(prototype, spot.At, 0f, playerControlled: false);
         var overrides = new Dictionary<string, object> { ["position"] = new List<object> { spot.At.X, spot.At.Y, spot.At.Z } };
         var entity = Core.SpawnFromPrototype(prototype, new Dictionary<Type, Dictionary<string, object>> { [typeof(TransformComponent)] = overrides });
-        if (entity == Entity.Null || !entity.IsAlive()) { said = $"'{prototype}' can't be spawned."; return false; }
+        if (entity == Entity.Null || !entity.IsAlive()) return Entity.Null;
         if (entity.Has<TransformComponent>() && !spot.Turn.IsIdentity) _maps.Place(entity, spot.At, Quaternion.Normalize(spot.Turn * entity.Get<TransformComponent>().Rotation));
         else if (entity.Has<TransformComponent>() && !entity.Has<TransformDirtyComponent>()) entity.Add(new TransformDirtyComponent());
-        return true;
+        _maps.Adopt(entity);
+        return entity;
     }
 
     public bool Put(SpawnPartPrototype part, in SpawnSpot spot, out string said) => Put(part.Entity, spot.For(part, MapMath.Euler(part.Turn)), out said);
