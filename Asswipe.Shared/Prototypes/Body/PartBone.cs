@@ -13,4 +13,6 @@ public sealed class PartBone
     public HitZone? Zone { get; set; }
     /// <summary>How far it bends in a ragdoll. Null: as a bone with this name usually does.</summary>
     public BoneJointDefinition? Joint { get; set; }
+    /// <summary>What it strikes with this bone. Null: nothing.</summary>
+    public PartBlow? Blow { get; set; }
 }

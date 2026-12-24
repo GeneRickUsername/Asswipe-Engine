@@ -2,6 +2,7 @@
 # A part is balls along a spine, from its root at zero up along +Y; each ball is a bone. A model goes in "mesh" instead.
 - type: creaturePart
   id: ClayTorso
+  kind: Torso
   balls:
   - { bone: hips, at: [0, 0.35, 0], radius: 0.17 }
   - { bone: spine, at: [0, 0.6, 0.02], radius: 0.19 }
@@ -20,6 +21,7 @@
 
 - type: creaturePart
   id: ClayArm
+  kind: Arm
   open: true
   sides: 16
   balls:

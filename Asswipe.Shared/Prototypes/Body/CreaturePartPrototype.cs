@@ -12,6 +12,10 @@ public sealed class CreaturePartPrototype : IPrototype
 {
     [YamlMember(Alias = "id")] public string ID { get; set; } = string.Empty;
 
+    public PartKind Kind { get; set; }
+    /// <summary>How it walks, if it is a leg.</summary>
+    public PartStep Step { get; set; } = new();
+
     /// <summary>The model. Empty: it is clay.</summary>
     public string Mesh { get; set; } = string.Empty;
     /// <summary>The clay, from the root on. Each ball is a bone.</summary>
