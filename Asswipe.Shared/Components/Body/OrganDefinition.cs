@@ -14,6 +14,8 @@ public sealed class OrganDefinition
     public Vector3 Offset { get; set; }
     /// <summary>Ellipsoid hitbox half sizes in the bone's frame (metres).</summary>
     public Vector3 HalfExtents { get; set; } = new(0.05f);
+    /// <summary>How the ellipsoid is turned in the bone's frame.</summary>
+    public Quaternion Rotation { get; set; } = Quaternion.Identity;
     public float MaxHealth { get; set; } = 40f;
     /// <summary>Extra pain when this organ is hurt, per point of organ damage.</summary>
     public float Pain { get; set; } = 0.5f;

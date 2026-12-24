@@ -1,0 +1,15 @@
+# What the Creature Editor (Editor Selector > Creature Editor) offers: how each kind of organ starts, and how the gizmo steps.
+- type: creatureEditorRules
+  id: Default
+  pairs: [Lung]
+  moveSnap: 0.0025
+  turnSnap: 5
+  sizeSnap: 0.0025
+  clipAllowed: 0.001
+  organs:
+  - { id: Brain, kind: Brain, bone: head, offset: [0, 0.12, 0], halfExtents: [0.07, 0.065, 0.085], maxHealth: 30, pain: 1.0, bleed: 0.002 }
+  - { id: Heart, kind: Heart, bone: chest, offset: [0.03, 0.11, 0.04], halfExtents: [0.05, 0.06, 0.045], maxHealth: 35, pain: 0.8, bleed: 0.012 }
+  - { id: Lung, kind: Lung, bone: chest, offset: [0.09, 0.14, 0], halfExtents: [0.06, 0.09, 0.07], maxHealth: 45, pain: 0.5, bleed: 0.004 }
+  - { id: Liver, kind: Liver, bone: spine, offset: [-0.06, 0.1, 0.02], halfExtents: [0.08, 0.05, 0.06], maxHealth: 50, pain: 0.7, bleed: 0.008 }
+  - { id: Stomach, kind: Stomach, bone: spine, offset: [0.06, 0.07, 0.05], halfExtents: [0.07, 0.05, 0.05], maxHealth: 40, pain: 0.9, bleed: 0.004 }
+  - { id: Organ, kind: Other, bone: spine, offset: [0, 0.08, 0], halfExtents: [0.04, 0.04, 0.04], maxHealth: 40, pain: 0.5, bleed: 0.002 }

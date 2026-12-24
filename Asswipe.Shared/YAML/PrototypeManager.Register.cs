@@ -25,8 +25,8 @@ public sealed partial class PrototypeManager
     /// <summary>
     /// Re-reads one component of entity prototype <paramref name="entityId"/> from <paramref name="yamlText"/> (the
     /// file's new contents after an editor save) and swaps its fields into the cached blueprint <em>in place</em>, so
-    /// prototypes inheriting the component (they share the same field dictionary) see the change too. Entities spawned
-    /// afterwards get the new values. Returns false when the text has no such entity or component.
+    /// prototypes inheriting the component (they share the same field dictionary) see the change too. One that inherited it
+    /// itself until now gets its own, and its parent keeps what it had. Entities spawned afterwards get the new values. Returns false when the text has no such entity or component.
     /// </summary>
     public bool ReloadEntityComponent(string entityId, string componentType, string yamlText)
     {
@@ -47,11 +47,26 @@ public sealed partial class PrototypeManager
             if (cachedKey == null) { cached.Components[key] = fresh; return true; }
 
             var target = cached.Components[cachedKey];
+            if (Inherited(cached, target)) { GiveOwn(cached, target, fresh); return true; }
             target.Clear();
             foreach (var (field, value) in fresh) target[field] = value;
             return true;
         }
         return false;
+    }
+
+    /// <summary>Whether a blueprint's component is its parent's (they share the field dictionary).</summary>
+    private bool Inherited(Prototypes.EntityPrototype proto, Dictionary<string, object> fields) =>
+        !string.IsNullOrEmpty(proto.Parent) && _prototypes.TryGetValue(proto.Parent, out var parent) && parent.Components.Values.Any(c => ReferenceEquals(c, fields));
+
+    /// <summary>Replaces an inherited component in a blueprint, and in those that inherited it through that one.</summary>
+    private void GiveOwn(Prototypes.EntityPrototype proto, Dictionary<string, object> inherited, Dictionary<string, object> own)
+    {
+        string? key = proto.Components.FirstOrDefault(c => ReferenceEquals(c.Value, inherited)).Key;
+        if (key == null) return;
+        proto.Components[key] = own;
+        foreach (var child in _prototypes.Values)
+            if (child != proto && string.Equals(child.Parent, proto.ID, StringComparison.OrdinalIgnoreCase)) GiveOwn(child, inherited, own);
     }
 
     /// <summary>
