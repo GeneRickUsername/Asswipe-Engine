@@ -1,0 +1,45 @@
+# A creature put together from clay stand-ins, until there are parts from Blender: a torso with a left and a right arm.
+# A part is balls along a spine, from its root at zero up along +Y; each ball is a bone. A model goes in "mesh" instead.
+- type: creaturePart
+  id: ClayTorso
+  balls:
+  - { bone: hips, at: [0, 0.35, 0], radius: 0.17 }
+  - { bone: spine, at: [0, 0.6, 0.02], radius: 0.19 }
+  - { bone: chest, at: [0, 0.9, 0], radius: 0.23 }
+  - { bone: neck, at: [0, 1.2, 0.02], radius: 0.11 }
+  - { bone: head, at: [0, 1.38, 0.04], radius: 0.15 }
+
+- type: creaturePart
+  id: ClayArm
+  open: true
+  sides: 16
+  balls:
+  - { bone: upper_arm.L, at: [0, 0, 0], radius: 0.075 }
+  - { bone: forearm.L, at: [0, 0.34, 0], radius: 0.06 }
+  - { bone: hand.L, at: [0, 0.62, 0.03], radius: 0.055 }
+
+- type: creature
+  id: ClayGrub
+  body: ClayTorso
+  parts:
+  # The root is well inside the chest, and the arm points out to the side and a little down.
+  - { part: ClayArm, bone: chest, offset: [0.12, 0.06, 0], rotation: [0, 0, -0.76604, 0.64279], blend: 0.08, mirror: true }
+
+- type: entity
+  id: ClayGrub
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1, 1, 1]
+  - type: LoadMesh
+    meshPath: "creature:ClayGrub"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.55, 0.47, 0.32]
+      colorB: [0.50, 0.32, 0.25]
+      colorC: [0.38, 0.32, 0.20]
+  - type: Body
+    organs:
+    - { id: Brain, kind: Brain, bone: head, offset: [0, 0.03, 0], halfExtents: [0.07, 0.065, 0.075], maxHealth: 30, pain: 1, bleed: 0.002 }
+    - { id: Heart, kind: Heart, bone: chest, offset: [0, 0.05, 0.05], halfExtents: [0.05, 0.06, 0.045], maxHealth: 35, pain: 0.8, bleed: 0.012 }

@@ -1,0 +1,24 @@
+using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.YAML;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Prototypes.Body;
+
+/// <summary>What the Creature Editor offers and how it handles (<c>- type: creatureEditorRules</c>).</summary>
+public sealed class CreatureEditorRulesPrototype : IPrototype
+{
+    public const string DefaultId = "Default";
+
+    [YamlMember(Alias = "id")] public string ID { get; set; } = DefaultId;
+
+    /// <summary>What an organ of each kind starts as. The bone and offset are only for one that isn't put in with the mouse.</summary>
+    public List<OrganDefinition> Organs { get; set; } = new();
+    /// <summary>Kinds that come as a left and a right one.</summary>
+    public List<OrganKind> Pairs { get; set; } = new();
+    /// <summary>Steps of the arrows (m), the rings (degrees) and the size handles (m).</summary>
+    public float MoveSnap { get; set; } = 0.0025f;
+    public float TurnSnap { get; set; } = 5f;
+    public float SizeSnap { get; set; } = 0.0025f;
+    /// <summary>How deep (m) organs may be in each other, or in the skin, before it counts as clipping.</summary>
+    public float ClipAllowed { get; set; } = 0.001f;
+}

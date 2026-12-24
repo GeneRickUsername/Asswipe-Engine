@@ -1,0 +1,19 @@
+using System.Numerics;
+using Asswipe.Shared.YAML;
+
+namespace Asswipe.Shared.Prototypes.Body;
+
+/// <summary>A part on a creature: where it is put on, and how its skin goes over into the body's.</summary>
+public sealed class CreatureJoint
+{
+    public ProtoId<CreaturePartPrototype> Part { get; set; }
+    /// <summary>The bone it hangs from. The place and turn are in that bone's frame.</summary>
+    public string Bone { get; set; } = string.Empty;
+    public Vector3 Offset { get; set; }
+    public Quaternion Rotation { get; set; } = Quaternion.Identity;
+    public float Scale { get; set; } = 1f;
+    /// <summary>How wide (m) the skins blend. The crease comes out by a quarter of it.</summary>
+    public float Blend { get; set; } = 0.08f;
+    /// <summary>The other side gets one too, with .L and .R swapped in the bones' names.</summary>
+    public bool Mirror { get; set; }
+}

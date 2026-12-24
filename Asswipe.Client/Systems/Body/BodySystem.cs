@@ -142,7 +142,8 @@ public sealed class BodySystem : EntitySystem
         Owner = rig,
         Bone = def.Bone,
         Offset = def.Offset,
-        HalfExtents = Vector3.Max(def.HalfExtents, new Vector3(0.005f)),
+        HalfExtents = Vector3.Max(def.HalfExtents, new Vector3(OrganShape.Least)),
+        Rotation = OrganShape.Turn(def.Rotation),
         Health = def.MaxHealth,
         MaxHealth = def.MaxHealth,
         Strength = 1f,
@@ -202,7 +203,7 @@ public sealed class BodySystem : EntitySystem
         return n == 0 ? 1f : sum / n;
     }
 
-    /// <summary>World centre and rotation of an organ (follows its bone through animation and ragdoll; bone scale ignored).</summary>
+    /// <summary>World centre of an organ and the rotation of its bone (follows its bone through animation and ragdoll; bone scale ignored).</summary>
     public Vector3D<double> OrganWorldCenter(Entity organ, out Quaternion rotation)
     {
         if (!SkeletonHierarchy.TryGetParent(organ, out var bone))
@@ -305,25 +306,25 @@ public sealed class BodySystem : EntitySystem
             float reaches = layers?.Reaching(c.Id) ?? damage;
             if (reaches <= 0f) continue;
             var center = OrganWorldCenter(organ, out var rot);
-            Quaternion inv = Quaternion.Inverse(rot);
+            Quaternion inv = Quaternion.Inverse(OrganShape.Concat(c.Rotation, rot));
             Vector3 local = Vector3.Transform((point - center).ToFloat(), inv) / c.HalfExtents;
             float share;
             if (depth > 0f)
             {
                 // Segment against the unit sphere in the ellipsoid's scaled frame.
                 Vector3 d = Vector3.Transform(dir * depth, inv) / c.HalfExtents;
-                share = SegmentHitsUnitSphere(local, d) ? body.PenetratingShare : 0f;
+                share = OrganShape.SegmentHits(local, d) ? body.PenetratingShare : 0f;
                 // Grazing the organ from close by still bruises it.
-                if (share == 0f && DistanceToEllipsoid(local, c.HalfExtents) < body.BluntRadius * 0.5f) share = body.BluntShare * 0.5f;
+                if (share == 0f && OrganShape.Distance(local, c.HalfExtents) < body.BluntRadius * 0.5f) share = body.BluntShare * 0.5f;
             }
             else
             {
                 // A crushing blow's force carries in along the blow: the nearest the organ comes to that line.
-                float dist = DistanceToEllipsoid(local, c.HalfExtents);
+                float dist = OrganShape.Distance(local, c.HalfExtents);
                 if (bluntDepth > 0f)
                 {
                     Vector3 step = Vector3.Transform(dir * bluntDepth, inv) / c.HalfExtents;
-                    for (int k = 1; k <= 4; k++) dist = MathF.Min(dist, DistanceToEllipsoid(local + step * (k / 4f), c.HalfExtents));
+                    for (int k = 1; k <= 4; k++) dist = MathF.Min(dist, OrganShape.Distance(local + step * (k / 4f), c.HalfExtents));
                 }
                 share = dist < body.BluntRadius ? (layers == null ? body.BluntShare : 1f) * (1f - dist / body.BluntRadius) : 0f;
             }
@@ -410,23 +411,5 @@ public sealed class BodySystem : EntitySystem
         }
         point = rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Position : default;
         return false;
-    }
-
-    private static bool SegmentHitsUnitSphere(Vector3 start, Vector3 delta)
-    {
-        if (start.LengthSquared() <= 1f) return true;
-        float len2 = delta.LengthSquared();
-        if (len2 < 1e-10f) return false;
-        float t = Math.Clamp(-Vector3.Dot(start, delta) / len2, 0f, 1f);
-        return (start + delta * t).LengthSquared() <= 1f;
-    }
-
-    /// <summary>Approximate distance (m) from a point (in the ellipsoid's unit frame) to the ellipsoid surface; 0 inside.</summary>
-    private static float DistanceToEllipsoid(Vector3 unitLocal, Vector3 halfExtents)
-    {
-        float r = unitLocal.Length();
-        if (r <= 1f) return 0f;
-        Vector3 surface = unitLocal / r;
-        return ((unitLocal - surface) * halfExtents).Length();
     }
 }

@@ -1,0 +1,191 @@
+using System.Numerics;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.YAML;
+
+namespace Asswipe.Client.Graphics.Creatures;
+
+/// <summary>Puts the parts of a creature together into one mesh with one skeleton and one UV map (<see cref="PartJoin"/>, <see cref="UvAreas"/>).</summary>
+public sealed class CreatureMesh
+{
+    /// <summary>What a mesh path starts with when it names a creature instead of a file.</summary>
+    public const string Prefix = "creature:";
+    /// <summary>Share of the map between two areas: three pixels of the damage map.</summary>
+    private const float Gap = 3f / BodyDamageTextures.Size;
+
+    private readonly PartSkin _start;
+    private PartSkin _skin;
+    private readonly AssimpSkeletonData _skeleton;
+    private readonly List<string> _names;
+    private readonly List<Matrix4x4> _inverseBinds;
+    private int _areas = 1;
+    private float _slots;
+
+    private CreatureMesh(MeshData body)
+    {
+        if (body.Skeleton is not { } bones) throw new InvalidOperationException("The body has no skeleton.");
+        _skin = _start = PartSkin.From(body.Vertices, body.Indices, 0);
+        _names = bones.BoneNames.ToList();
+        _inverseBinds = _names.Select(n => bones.BoneInfo[n].InvBindPose).ToList();
+        _skeleton = new AssimpSkeletonData { RootNode = Copy(bones.RootNode, m => m, n => n) };
+        _slots = SlotsOf(_skin);
+    }
+
+    /// <summary>The creature that a mesh path names, or null for a file.</summary>
+    public static string? IdIn(string path) => path.StartsWith(Prefix, StringComparison.Ordinal) ? path[Prefix.Length..] : null;
+
+    /// <param name="read">Reads the model of a part that isn't clay.</param>
+    public static MeshData Build(string id, PrototypeManager protos, Func<string, MeshData> read)
+    {
+        var creature = protos.TryIndex<CreaturePrototype>(id) ?? throw new InvalidOperationException($"There is no creature '{id}'.");
+        var made = new CreatureMesh(PartOf(creature.Body));
+        foreach (var joint in creature.Parts)
+        {
+            var part = PartOf(joint.Part);
+            try
+            {
+                var place = made.PlaceOf(joint);
+                made.Put(part, joint.Bone, place, joint.Blend);
+                if (joint.Mirror) made.Put(Mirrored(part), OtherSide(joint.Bone), Flip(place), joint.Blend);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new InvalidOperationException($"Part '{joint.Part.Id}' on '{joint.Bone}': {ex.Message}", ex);
+            }
+        }
+        return made.Finish();
+
+        MeshData PartOf(ProtoId<CreaturePartPrototype> part)
+        {
+            var proto = protos.TryIndex<CreaturePartPrototype>(part.Id ?? string.Empty) ?? throw new InvalidOperationException($"There is no creature part '{part.Id}'.");
+            return proto.Mesh.Length > 0 ? read(proto.Mesh) : ClayMesh.Build(proto);
+        }
+    }
+
+    private static string OtherSide(string bone) =>
+        bone.EndsWith(".L", StringComparison.Ordinal) ? bone[..^1] + 'R' : bone.EndsWith(".R", StringComparison.Ordinal) ? bone[..^1] + 'L' : bone;
+
+    private static readonly Matrix4x4 Across = Matrix4x4.CreateScale(-1f, 1f, 1f);
+
+    private static Matrix4x4 Flip(Matrix4x4 m) => Across * m * Across;
+
+    private static MeshData Mirrored(MeshData part)
+    {
+        var bones = part.Skeleton ?? throw new InvalidOperationException("It has no skeleton.");
+        var vertices = part.Vertices.ToArray();
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            vertices[i].Position.X *= -1f;
+            vertices[i].Normal.X *= -1f;
+        }
+        var indices = part.Indices.ToArray();
+        for (int i = 0; i + 2 < indices.Length; i += 3) (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
+        return new MeshData(vertices, indices, new AssimpSkeletonData
+        {
+            BoneCount = bones.BoneCount,
+            BoneNames = bones.BoneNames.Select(OtherSide).ToArray(),
+            BoneInfo = bones.BoneInfo.ToDictionary(b => OtherSide(b.Key), b => (b.Value.Index, Flip(b.Value.InvBindPose))),
+            RootNode = Copy(bones.RootNode, Flip, OtherSide),
+        });
+    }
+
+    /// <summary>From a part's own space to the creature's.</summary>
+    private Matrix4x4 PlaceOf(CreatureJoint joint)
+    {
+        var turn = joint.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(joint.Rotation) : Quaternion.Identity;
+        return Matrix4x4.CreateScale(joint.Scale) * Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(joint.Offset) * BoneAt(joint.Bone);
+    }
+
+    private Matrix4x4 BoneAt(string bone)
+    {
+        int slot = _names.IndexOf(bone);
+        if (slot < 0) throw new InvalidOperationException($"There is no bone '{bone}'.");
+        return Matrix4x4.Invert(_inverseBinds[slot], out var at) ? at : throw new InvalidOperationException($"The bone '{bone}' has no place.");
+    }
+
+    private void Put(MeshData part, string bone, Matrix4x4 place, float blend)
+    {
+        var bones = part.Skeleton ?? throw new InvalidOperationException("It has no skeleton.");
+        var on = Find(_skeleton.RootNode, bone) ?? throw new InvalidOperationException($"There is no bone '{bone}'.");
+        if (!Matrix4x4.Invert(place, out var back) || !Matrix4x4.Invert(BoneAt(bone), out var toBone)) throw new InvalidOperationException("It has no size.");
+
+        var skin = PartSkin.From(part.Vertices, part.Indices, _areas);
+        for (int i = 0; i < skin.Points.Count; i++)
+        {
+            skin.Points[i] = Vector3.Transform(skin.Points[i], place);
+            skin.Bones[i] = skin.Bones[i].From((uint)_names.Count);
+        }
+        float slots = SlotsOf(skin);
+        for (int i = 0; i < skin.Corners.Count; i++)
+        {
+            var c = skin.Corners[i];
+            skin.Corners[i] = c with { Normal = Vector3.Normalize(Vector3.TransformNormal(c.Normal, place)), Slot = c.Slot with { X = c.Slot.X + _slots } };
+        }
+        _skin = PartJoin.Join(_skin, skin, blend, _areas + 1);
+        _slots += slots;
+        _areas += 2;
+
+        // The part's bones hang from the bone it is on. A name that is taken gets a number.
+        var names = new Dictionary<string, string>();
+        foreach (string name in bones.BoneNames) names[name] = Free(name, names.Values);
+        var root = Copy(bones.RootNode, m => m, n => names.GetValueOrDefault(n, n));
+        root.Transformation = place * toBone;
+        if (!bones.BoneInfo.ContainsKey(bones.RootNode.Name)) root.Name = $"{bone} joint {_areas}";
+        on.Children.Add(root);
+        foreach (string name in bones.BoneNames)
+        {
+            _names.Add(names[name]);
+            _inverseBinds.Add(back * bones.BoneInfo[name].InvBindPose);
+        }
+    }
+
+    private string Free(string name, IEnumerable<string> also)
+    {
+        if (!_names.Contains(name) && !also.Contains(name)) return name;
+        // The side stays last, where it is looked for.
+        string side = name.EndsWith(".L", StringComparison.Ordinal) || name.EndsWith(".R", StringComparison.Ordinal) ? name[^2..] : string.Empty;
+        for (int n = 2; ; n++)
+        {
+            string next = $"{name[..^side.Length]}_{n}{side}";
+            if (!_names.Contains(next) && !also.Contains(next)) return next;
+        }
+    }
+
+    private static float SlotsOf(PartSkin skin) => skin.Corners.Count == 0 ? 1f : MathF.Round(skin.Corners.Max(c => c.Slot.X)) + 1f;
+
+    private static AssimpNodeData? Find(AssimpNodeData node, string name)
+    {
+        if (node.Name == name) return node;
+        foreach (var child in node.Children) if (Find(child, name) is { } found) return found;
+        return null;
+    }
+
+    private static AssimpNodeData Copy(AssimpNodeData node, Func<Matrix4x4, Matrix4x4> move, Func<string, string> name) => new()
+    {
+        Name = name(node.Name), Transformation = move(node.Transformation), Children = node.Children.Select(c => Copy(c, move, name)).ToList(),
+    };
+
+    private MeshData Finish()
+    {
+        if (_skin != _start) UvAreas.Pack(_skin, _areas, Gap);
+        var known = new Dictionary<PartCorner, uint>();
+        var vertices = new List<Vertex>();
+        var indices = new uint[_skin.Corners.Count];
+        for (int i = 0; i < indices.Length; i++)
+        {
+            var c = _skin.Corners[i];
+            if (!known.TryGetValue(c, out indices[i]))
+            {
+                known[c] = indices[i] = (uint)vertices.Count;
+                var bones = _skin.Bones[c.Point];
+                vertices.Add(new Vertex { Position = _skin.Points[c.Point], Normal = c.Normal, Color = Vector4.One, UV0 = c.Uv, UV1 = c.Slot, UV2 = c.Detail, BoneIndices = bones.Bones, BoneWeights = bones.Weights });
+            }
+        }
+        _skeleton.BoneCount = (uint)_names.Count;
+        _skeleton.BoneNames = _names.ToArray();
+        for (int i = 0; i < _names.Count; i++) _skeleton.BoneInfo[_names[i]] = ((uint)i, _inverseBinds[i]);
+        return new MeshData(vertices.ToArray(), indices, _skeleton);
+    }
+}

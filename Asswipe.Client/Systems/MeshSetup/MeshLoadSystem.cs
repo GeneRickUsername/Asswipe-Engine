@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -54,7 +55,9 @@ public sealed partial class MeshLoadSystem : EntitySystem
         uint loadedId;
         try
         {
-            loadedId = _mesh.GetOrLoadMesh(meshComp.MeshPath, meshComp.Offset);
+            loadedId = CreatureMesh.IdIn(meshComp.MeshPath) is { } creature
+                ? _mesh.GetOrMake(meshComp.MeshPath, () => CreatureMesh.Build(creature, Proto, path => _mesh.ReadFile(path)))
+                : _mesh.GetOrLoadMesh(meshComp.MeshPath, meshComp.Offset);
         }
         catch (Exception ex)
         {

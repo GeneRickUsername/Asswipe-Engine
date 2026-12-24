@@ -118,7 +118,28 @@ public class VulkanMeshManager : EngineClass, IDisposable
         TrimFreeIds();
     }
 
-    private unsafe VulkanMeshAsset LoadMeshFromFile(string filePath, Vector3 offset)
+    private VulkanMeshAsset LoadMeshFromFile(string filePath, Vector3 offset) => Upload(ReadFile(filePath, offset));
+
+    /// <summary>
+    /// A mesh that is worked out instead of loaded. It is made once for as long as something uses it, and
+    /// <paramref name="key"/> names it as a path names a file.
+    /// </summary>
+    public uint GetOrMake(string key, Func<MeshData> make)
+    {
+        if (_pathToId.TryGetValue(key, out uint id))
+        {
+            _loadedMeshes[id].AddRef();
+            return id;
+        }
+        var asset = Upload(make());
+        uint made = GetNextMeshId();
+        _loadedMeshes[made] = asset;
+        _pathToId[key] = made;
+        return made;
+    }
+
+    /// <summary>Reads a model without putting it on the graphics card.</summary>
+    public unsafe MeshData ReadFile(string filePath, Vector3 offset = default)
     {
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Mesh not found: '{filePath}'");
@@ -193,23 +214,27 @@ public class VulkanMeshManager : EngineClass, IDisposable
         }
 
         _assimp.FreeScene(scene);
+        return new MeshData(vertices, indices.ToArray(), skeletonData);
+    }
 
-        // Buffer allocation logic...
+    private unsafe VulkanMeshAsset Upload(MeshData mesh)
+    {
+        var (vertices, indices, skeletonData) = mesh;
         BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit | BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
         BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit | BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
         CreateGpuBuffer(vertices, vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
-        CreateGpuBuffer(indices.ToArray(), indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
+        CreateGpuBuffer(indices, indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
 
         var blas = new VulkanBLAS(_vk, _device, _khrAccel);
-        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Length, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _buffer);
+        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Length, (uint)sizeof(Vertex), iBuffer, (uint)indices.Length, _buffer);
 
-        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData)
+        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Length, blas, blas.DeviceAddress, skeletonData)
         {
             // Kept for SkinnedBlasCache, which re-skins the mesh on the CPU so shadows follow the pose.
             SkinSourceVertices = skeletonData != null ? vertices : null,
             // Kept for BodyDamageSystem, which paints hits into the body's damage texture through these triangles' UV0.
-            SkinSourceIndices = skeletonData != null ? indices.ToArray() : null
+            SkinSourceIndices = skeletonData != null ? indices : null
         };
     }
 

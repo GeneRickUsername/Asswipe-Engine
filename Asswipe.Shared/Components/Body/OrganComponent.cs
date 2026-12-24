@@ -13,6 +13,8 @@ public struct OrganComponent : IComponent
     /// <summary>Centre in the bone's rotation frame (metres, bone scale ignored).</summary>
     public Vector3 Offset;
     public Vector3 HalfExtents;
+    /// <summary>How the ellipsoid is turned in the bone's rotation frame.</summary>
+    public Quaternion Rotation;
     public float Health;
     public float MaxHealth;
     public float PainScale;

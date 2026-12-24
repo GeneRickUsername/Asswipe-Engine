@@ -1170,6 +1170,13 @@
       - type: WidgetClickAction
         action: screen:ColliderEditor
     - widget: MenuButton
+      name: CreatureEditorButton
+      components:
+      - type: WidgetText
+        text: Creature Editor
+      - type: WidgetClickAction
+        action: screen:CreatureEditor
+    - widget: MenuButton
       name: ConstraintsEditorButton
       components:
       - type: WidgetText
