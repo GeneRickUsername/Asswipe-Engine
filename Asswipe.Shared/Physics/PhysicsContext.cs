@@ -4,11 +4,29 @@ using BepuUtilities.Memory;
 
 namespace Asswipe.Shared.Physics;
 
+/// <summary>How many threads a physics step uses.</summary>
+public enum PhysicsThreading
+{
+    /// <summary>One while few bodies move, all of them for a crowd (<see cref="PhysicsContext.ThreadsFromBodies"/>).</summary>
+    Auto,
+    One,
+    All
+}
+
 public sealed class PhysicsContext : EngineClass, IDisposable
 {
     public BufferPool BufferPool { get; }
     public ThreadDispatcher ThreadDispatcher { get; }
     public Simulation Simulation { get; }
+
+    public PhysicsThreading Threading { get; set; } = PhysicsThreading.Auto;
+
+    /// <summary>With <see cref="PhysicsThreading.Auto"/>, this many awake bodies are worth more than one thread. Below it, handing
+    /// out the work takes longer than doing it.</summary>
+    public int ThreadsFromBodies { get; set; } = 400;
+
+    /// <summary>The next step uses more than one thread.</summary>
+    public bool Threaded => Threading == PhysicsThreading.All || Threading == PhysicsThreading.Auto && Simulation.Bodies.ActiveSet.Count >= ThreadsFromBodies;
 
     /// <summary>Where the simulation counts from: its positions are floats near the player, not places in the world.</summary>
     public PhysicsPlaces Places { get; }
@@ -46,7 +64,7 @@ public sealed class PhysicsContext : EngineClass, IDisposable
             poseIntegrator.Callbacks = GravityCallbacks;
         }
 
-        Simulation.Timestep(dt, ThreadDispatcher);
+        Simulation.Timestep(dt, Threaded ? ThreadDispatcher : null);
     }
 
     public void Dispose()

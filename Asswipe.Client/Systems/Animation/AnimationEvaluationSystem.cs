@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
@@ -80,8 +81,10 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
 
         foreach (var rig in _rigs)
         {
-            if (SkeletonHierarchy.IsAlive(rig))
-                EvaluateRig(rig, deltaTime);
+            if (!SkeletonHierarchy.IsAlive(rig)) continue;
+            // A body that lies asleep keeps the pose it fell into.
+            if (rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().AtRest) continue;
+            EvaluateRig(rig, deltaTime);
         }
 
         PurgeDeadRigs();
