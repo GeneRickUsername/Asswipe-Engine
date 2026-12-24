@@ -25,6 +25,8 @@ public struct ShipComponent : IComponent
 
     public readonly ShipHull Hull => new(HullCenter, HullSize * 0.5f);
 
+    public readonly Vector3 Felt => Push + Held;
+
     public ShipMotion Motion
     {
         readonly get => new(Position, new Quaternion<double>(TurnX, TurnY, TurnZ, TurnW), Velocity, Turning, Push, Fall, Held);

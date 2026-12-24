@@ -87,7 +87,7 @@ public sealed class GravityField
             double distance = toward.Length;
             if (distance > planet.Reach || distance < 1e-6 || planet.Reach > reach || planet.Reach == reach && distance >= nearest) continue;
             (reach, nearest) = (planet.Reach, distance);
-            pull = (toward / distance).ToFloat() * planet.Strength;
+            pull = (toward / distance * planet.At(distance)).ToFloat();
         }
         return world ? pull : Spaces?.PullAt(slot, at) ?? Vector3.Zero;
     }

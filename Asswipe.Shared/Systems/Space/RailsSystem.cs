@@ -12,7 +12,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Systems.Space;
 
 /// <summary>
-/// Puts moons and satellites where their formula says they are. Client and server do the same from the same clock. Runs right
+/// Puts moons, satellites and ships that coast where their formula says they are. Client and server do the same from the same clock. Runs right
 /// before <see cref="ShipSystem"/>, which carries people and views between the spaces.
 /// </summary>
 public sealed class RailsSystem : EntitySystem
@@ -44,10 +44,12 @@ public sealed class RailsSystem : EntitySystem
     public static Vector3 SpinOf(Entity e) => e.Has<SpinComponent>() ? e.Get<SpinComponent>().TurnsPerMinute * TurningFrame.TurnPerMinute : Vector3.Zero;
 
     /// <summary>Where something on rails is in the space around it, from the middle of that. Null when that space has no planet to count from.</summary>
-    public ShipMotion? MotionOf(in RailsComponent rails, int around, Vector3 spin)
+    /// <param name="real">As fast as it really goes, however fast the time in the sky does.</param>
+    public ShipMotion? MotionOf(in RailsComponent rails, int around, Vector3 spin, bool real = false)
     {
         if (!_bodies.TrySky(out var system, out double time, out double speed)) return null;
         if (!_bodies.TryPlanet(around, out string home, out var frame)) return null;
+        if (real) speed = 1.0;
         int from = system.IndexOf(home), to = system.IndexOf(rails.Body);
         if (from < 0 || to < 0) return null;
         var middle = _spaces.Map.Middle(around);
@@ -58,6 +60,60 @@ public sealed class RailsSystem : EntitySystem
         // Who is aboard a satellite floats, unless it spins: that the planet under it turns isn't felt.
         Vector3 turning = rails.Orbits ? spin : new Vector3D<double>(turned.X * side, turned.Y * side, turned.Z * side).ToFloat();
         return new ShipMotion(was.Offset - middle, was.Turn, (next.Offset - was.Offset) / Step, turning, Vector3.Zero);
+    }
+
+    /// <summary>
+    /// The orbit something is on that moves like this, round the planet of its space: where it is and how fast it goes, in axes that
+    /// don't turn with the ground. Engines make it another one. False when that space has no planet with a place in the sky.
+    /// </summary>
+    public bool TryRow(int around, in ShipMotion motion, out RailsComponent rails)
+    {
+        rails = default;
+        if (!TryGround(around, out var system, out int body, out var frame, out double time, out var toSystem, out var spin)) return false;
+        var from = _spaces.Map.Middle(around) + motion.Position - frame.Middle;
+        rails = new RailsComponent
+        {
+            Body = system.Bodies[body].Id, Mu = system.Bodies[body].Mu * 1e9, Since = time, Turn = Quaternion<double>.Normalize(toSystem * motion.Rotation),
+            Position = Vector3D.Transform(from, toSystem), Velocity = Vector3D.Transform(motion.Velocity + Vector3D.Cross(spin, from), toSystem)
+        };
+        return from.Length > 1.0 && rails.Mu > 0.0;
+    }
+
+    /// <summary>
+    /// How a ship moves some seconds later: its engines change the orbit it is on, half before and half after it goes along it.
+    /// </summary>
+    public ShipMotion Fly(int around, in ShipMotion motion, double seconds)
+    {
+        var turned = motion.After(seconds);
+        var push = Vector3D.Transform(motion.Push.ToDouble(), motion.Rotation) * (seconds * 0.5);
+        if (motion.Held != Vector3.Zero || !TryRow(around, motion with { Velocity = motion.Velocity + push }, out var row)
+            || !TryGround(around, out var system, out int body, out var frame, out double time, out _, out var spin)) return turned;
+        var (position, velocity) = row.Orbit.At(time + seconds);
+        var back = Quaternion<double>.Normalize(frame.Turn * Quaternion<double>.Conjugate(system.Turned(body, time + seconds)));
+        var from = Vector3D.Transform(position, back);
+        push = Vector3D.Transform(motion.Push.ToDouble(), turned.Rotation) * (seconds * 0.5);
+        return turned with { Position = frame.Middle + from - _spaces.Map.Middle(around), Velocity = Vector3D.Transform(velocity, back) - Vector3D.Cross(spin, from) + push };
+    }
+
+    /// <summary>What speeds up something that flies over a planet, beside its pull, because the planet turns under it (m/s^2).</summary>
+    public Vector3D<double> TurnedAside(int around, in Vector3D<double> at, in Vector3D<double> velocity)
+    {
+        if (!TryGround(around, out _, out _, out var frame, out _, out _, out var spin)) return default;
+        return Vector3D.Cross(spin, velocity) * -2.0 - Vector3D.Cross(spin, Vector3D.Cross(spin, at - frame.Middle));
+    }
+
+    /// <summary>The planet that lies in a space, how to get from the axes there to those of its solar system, and how fast it turns (radians a second, in the axes there).</summary>
+    private bool TryGround(int slot, out SolarSystem system, out int body, out PlanetFrame frame, out double time, out Quaternion<double> toSystem, out Vector3D<double> spin)
+    {
+        (body, frame, toSystem, spin) = (-1, default, Quaternion<double>.Identity, default);
+        if (!_bodies.TrySky(out system, out time, out _) || !_bodies.TryPlanet(slot, out string home, out frame) || (body = system.IndexOf(home)) < 0) return false;
+        var now = system.Turned(body, time);
+        toSystem = Quaternion<double>.Normalize(now * Quaternion<double>.Conjugate(frame.Turn));
+        // Over a whole second, so that late times leave enough digits.
+        var turned = Quaternion<double>.Conjugate(now) * system.Turned(body, time + 1.0);
+        double side = turned.W < 0.0 ? -2.0 : 2.0;
+        spin = Vector3D.Transform(new Vector3D<double>(turned.X * side, turned.Y * side, turned.Z * side), frame.Turn);
+        return true;
     }
 
     /// <summary>The seconds of a path that never comes back that are worth drawing.</summary>

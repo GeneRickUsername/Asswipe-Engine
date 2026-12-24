@@ -4,7 +4,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Components.Space;
 
 /// <summary>
-/// Moves a space along a formula instead of its engines (beside its <see cref="ShipComponent"/>): a moon, or a satellite. Everyone
+/// Moves a space along a formula instead of its engines (beside its <see cref="ShipComponent"/>): a moon, a satellite, or a ship that coasts. Everyone
 /// works out where it is from the clock, so it is never sent again.
 /// </summary>
 public struct RailsComponent : IComponent
@@ -18,6 +18,8 @@ public struct RailsComponent : IComponent
     public double TurnX, TurnY, TurnZ, TurnW = 1.0;
     /// <summary>Its engines took over.</summary>
     public bool Left;
+    /// <summary>It is a ship that coasts, and what it runs into stops it.</summary>
+    public bool Coasts;
 
     public RailsComponent() { }
 

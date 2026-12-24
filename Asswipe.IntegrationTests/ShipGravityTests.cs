@@ -124,14 +124,15 @@ public sealed class ShipGravityTests
         Assert.True(PullAboard(slot).Length() < 0.01f, $"falling: {PullAboard(slot)}");
 
         ships.Set(slot, ships.MotionOf(slot)!.Value with { Velocity = default });
-        Run(1f, () => ships.Asked[slot] = (new Vector3(0, TurningFrame.Gravity, 0), default));
-        Assert.True(ships.MotionOf(slot)!.Value.Velocity.Length < 0.2, "it hovers");
-        Assert.Equal(-1f, PullAboard(slot).Y, 0.02f);
+        float weight = Get<GravitySystem>().At(new Vector3D<double>(0, ships.MotionOf(slot)!.Value.Position.Y + 1.4, 0)).Length();
+        Run(1f, () => ships.Asked[slot] = (new Vector3(0, weight * TurningFrame.Gravity, 0), default));
+        Assert.True(ships.MotionOf(slot)!.Value.Velocity.Length < 0.2, $"it hovers: {ships.MotionOf(slot)}");
+        Assert.Equal(-weight, PullAboard(slot).Y, 0.02f);
 
         Run(6f);
         var lies = ships.MotionOf(slot)!.Value;
         Assert.True(lies.Velocity.Length < 1e-3, $"at {lies}");
-        Assert.InRange(PullAboard(slot).Length(), 0.98f, 1.02f);
+        Assert.Equal(Get<GravitySystem>().At(lies.Position + new Vector3D<double>(0, 1.4, 0)).Length(), PullAboard(slot).Length(), 0.005f);
         Run(1f);
         Assert.True((ships.MotionOf(slot)!.Value.Position - lies.Position).Length < 1e-3, "it stays where it landed");
 
@@ -151,6 +152,51 @@ public sealed class ShipGravityTests
         Run(2f, () => _core.World.Query(new QueryDescription().WithAll<MachineControlComponent>(), (ref MachineControlComponent c) => { if (c.Id == "up") { c.Value = 28f; levers++; } }));
         Assert.True(levers > 0, "it has an up lever");
         Assert.True(ships.MotionOf(slot)!.Value.Position.Y > lay + 3, $"from {lay} to {ships.MotionOf(slot)!.Value.Position.Y}, asked {ships.Asked.GetValueOrDefault(slot)}");
+    }
+
+    [Fact]
+    public void GravityWeakensWithDistanceAsTheOrbitsSay()
+    {
+        var field = Get<GravitySystem>().Field;
+        var middle = new Vector3D<double>(0, -3055, 0);
+        Assert.Equal(1f, field.At(middle + new Vector3D<double>(3000, 0, 0)).Length(), 1e-4f);
+        Assert.Equal(0.25f, field.At(middle + new Vector3D<double>(0, 0, 6000)).Length(), 1e-4f);
+        Assert.Equal(0.5f, field.At(middle + new Vector3D<double>(0, 0, 1500)).Length(), 1e-4f);
+        Assert.True(Get<RailsSystem>().TryRow(0, new ShipMotion(default, Quaternion<double>.Identity, default, default, default), out var row));
+        Assert.Equal(9.81 * 3000 * 3000, row.Mu, 1e4);
+    }
+
+    [Fact]
+    public void AShipThatCoastsIsOnAnOrbitThatItsEnginesChange()
+    {
+        var (spaces, ships, rails) = (Get<SpaceSystem>(), Get<ShipSystem>(), Get<RailsSystem>());
+        int slot = Shuttle(500);
+        double from = 3555, round = Math.Sqrt(9.81 * 3000 * 3000 / from);
+        ships.Set(slot, ships.MotionOf(slot)!.Value with { Velocity = new(round, 0, 0) });
+        // Stepped at first, and then by one row that isn't touched again.
+        Run(0.5f);
+        var ship = spaces.EntityOf(slot);
+        Assert.False(ship.Has<RailsComponent>());
+        Assert.True(rails.TryRow(0, ships.MotionOf(slot)!.Value, out var stepped));
+        Run(1f);
+        Assert.True(ship.Has<RailsComponent>());
+        var row = ship.Get<RailsComponent>();
+        Assert.False(row.Left);
+        // The steps went along the same orbit. The clock of the sky goes by real time, and not by these steps, so only its shape can be compared.
+        Assert.Equal(stepped.Orbit.Range.Low, row.Orbit.Range.Low, 0.05);
+        Assert.Equal(stepped.Orbit.Range.High, row.Orbit.Range.High, 0.05);
+        Assert.True(PullAboard(slot).Length() < 0.001f);
+        Run(1f);
+        Assert.Equal(row, ship.Get<RailsComponent>());
+
+        // Engines make it another orbit, and it goes on along that.
+        double low = row.Orbit.Range.High;
+        Run(2f, () => ships.Asked[slot] = (new Vector3(15f, 0, 0), default));
+        Assert.True(ship.Get<RailsComponent>().Left);
+        Assert.InRange(PullAboard(slot).Length(), 1.4f, 1.6f);
+        Run(1.5f);
+        Assert.False(ship.Get<RailsComponent>().Left);
+        Assert.True(ship.Get<RailsComponent>().Orbit.Range.High > low + 500, $"{low} to {ship.Get<RailsComponent>().Orbit.Range.High}");
     }
 
     [Fact]
@@ -188,6 +234,6 @@ public sealed class ShipGravityTests
         Vector3 pull = Get<GravitySystem>().At(Get<SpaceSystem>().Map.Middle(slot) + new Vector3D<double>(0, 0, 100));
         Assert.True(slot > 0);
         Assert.InRange(pull.Z, 0.98f, 1.03f);
-        Assert.Equal(-1f, pull.Y, 0.05f); // held up over the planet, so its pull is felt too
+        Assert.Equal(-0.352f, pull.Y, 0.01f); // held up over the planet, so its pull is felt too
     }
 }

@@ -22,6 +22,7 @@ public sealed class ShipSystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private GravitySystem _gravity = default!;
+    [Dependency] private RailsSystem _rails = default!;
 
     /// <summary>Ships in ships in ships.</summary>
     private const int Deepest = 4;
@@ -57,21 +58,26 @@ public sealed class ShipSystem : EntitySystem
         _scratch.Clear();
         Core.World.Query(in Ships, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch)
-            if (Decides(e) && !Railed(e)) Fly(e, deltaTime);
+            if (Decides(e) && !Railed(e, deltaTime)) Fly(e, deltaTime);
         Look();
     }
 
-    /// <summary>Whether a formula moves it (<see cref="RailsSystem"/>). Its own engines end that.</summary>
-    private bool Railed(Entity e)
+    /// <summary>Whether a formula moves it (<see cref="RailsSystem"/>). Its own engines end that, and so does what a ship runs into.</summary>
+    private bool Railed(Entity e, float dt)
     {
         if (!e.Has<RailsComponent>() || e.Get<RailsComponent>().Left) return false;
-        if (Asked.GetValueOrDefault(e.Get<SpaceComponent>().Slot) == default) return true;
+        var rails = e.Get<RailsComponent>();
+        int slot = e.Get<SpaceComponent>().Slot;
+        ref var ship = ref e.Get<ShipComponent>();
+        if (Asked.GetValueOrDefault(slot) == default && !(rails.Coasts && Stopped(slot, ship, ship.Motion with { Fall = FallOf(ship, ship.Motion) }, dt).Held != Vector3.Zero)) return true;
+        // It goes on from there as fast as it really flies, even while the sky goes faster.
+        if (rails.Orbits && _rails.MotionOf(rails, ship.Around, RailsSystem.SpinOf(e), real: true) is { } motion) ship.Motion = motion;
         e.Get<RailsComponent>().Left = true;
         DirtyReliable<RailsComponent>(e);
         return false;
     }
 
-    private bool Decides(Entity e) => Core.IsServer || !e.Has<ReplicatedTag>();
+    public bool Decides(Entity e) => Core.IsServer || !e.Has<ReplicatedTag>();
 
     /// <summary>Works out where the ships are now.</summary>
     public void Look()
@@ -191,7 +197,7 @@ public sealed class ShipSystem : EntitySystem
         var ship = e.Get<ShipComponent>();
         int slot = e.Get<SpaceComponent>().Slot;
         var (push, turn) = Asked.GetValueOrDefault(slot);
-        var now = ship.Motion.After(dt);
+        var now = _rails.Fly(ship.Around, ship.Motion, dt);
 
         Vector3 turning = turn != Vector3.Zero ? Limit(now.Turning + turn * dt, Rules.MostTurning * Degrees) : Slowed(now.Turning, Rules.Steady * Degrees * dt);
         var velocity = now.Velocity;
@@ -232,7 +238,7 @@ public sealed class ShipSystem : EntitySystem
     private Vector3 FallOf(in ShipComponent ship, in ShipMotion now)
     {
         var middle = _spaces.Map.Middle(ship.Around) + new SpacePose(now.Position, now.Rotation).Of(ship.HullCenter.ToDouble());
-        return _gravity.Field.On(ship.Around, middle) * TurningFrame.Gravity;
+        return _gravity.Field.On(ship.Around, middle) * TurningFrame.Gravity + _rails.TurnedAside(ship.Around, middle, now.Velocity).ToFloat();
     }
 
     private static Vector3 Limit(Vector3 v, float most) => v.Length() is var length && length > most ? v * (most / length) : v;

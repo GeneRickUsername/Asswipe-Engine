@@ -4,17 +4,19 @@
 #   mostFelt                the most the crew feels of the engines, or of the ground a ship stands on (g), where no gravity machine runs
 #   leave                   how far out of the hull's box someone is before they are off the ship (m)
 #   clearance, lookPoints   how far from something solid it stops (m), and how many points along each edge of the hull look for it
+#   coast                   how long (s) nothing has to push a ship before one orbit says where it is from then on
 #   grip                    the share of its weight that keeps a ship from sliding on what it lies on
 - type: shipRules
   id: Default
   mostSpeed: 300
   mostTurning: 30
   steady: 10
-  mostFelt: 1
+  mostFelt: 10
   leave: 0.5
   clearance: 0.3
   lookPoints: 4
   grip: 0.6
+  coast: 1
   report: 0.1
   remind: 5
   mostFall: 15
