@@ -4,6 +4,7 @@ using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Ground;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
@@ -14,6 +15,7 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Ground;
@@ -45,11 +47,12 @@ public sealed class SceneGeometrySystem : EntitySystem
     private const string MeshPipeline = "gbuffer", GroundPipeline = "terrain";
     /// <summary>A whole number of ground texture tiles (m).</summary>
     private const double TexturePeriod = 16384;
-    /// <summary>A ball this many times as wide as a ground patch, around its middle, holds all of it with its hills.</summary>
-    private const float PatchReach = 1.5f;
 
     private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance);
-    private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius);
+    private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius, Planet Planet, Vector3D<double> At, double Width);
+
+    /// <param name="Pose">Where its space lies in the one that is drawn.</param>
+    private sealed record Planet(GroundTree Tree, PlanetFrame Frame, SpacePose Pose);
 
     /// <param name="origin">What its places are measured from.</param>
     private sealed class Scene(Vector3D<double> origin)
@@ -57,6 +60,9 @@ public sealed class SceneGeometrySystem : EntitySystem
         public readonly Vector3D<double> Origin = origin;
         public readonly List<Batch> Batches = [];
         public readonly List<Patch> Patches = [];
+        /// <summary>Those that aren't behind the horizon from <see cref="Eye"/>.</summary>
+        public readonly List<Patch> Above = [];
+        public Vector3D<double>? Eye;
     }
 
     private static readonly QueryDescription Meshes = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
@@ -178,6 +184,7 @@ public sealed class SceneGeometrySystem : EntitySystem
             if (!_ships.Between(_spaces.SlotOf(planet), slot, out var pose) || tree.Visible.Count == 0 || !planet.Has<MaterialComponent>() || planet.Get<MaterialComponent>().DescriptorSet.Handle == 0) continue;
             var settings = planet.Get<PlanetComponent>();
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+            var ground = new Planet(tree, frame, pose);
             var biomes = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
             uint firstBiome = _biomes;
             foreach (var id in settings.BiomeList)
@@ -195,7 +202,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 };
             }
             var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-            foreach (var (meshId, at, width) in tree.Visible)
+            foreach (var (meshId, at, width, ball) in tree.Visible)
             {
                 if (_patches >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) == null) continue;
                 // Textures repeat, so they only need the last few kilometres of where they are.
@@ -211,9 +218,25 @@ public sealed class SceneGeometrySystem : EntitySystem
                     BiomeBufferOffset = firstBiome,
                     BiomeCount = _biomes - firstBiome
                 };
-                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet, middle, (float)width * PatchReach));
+                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));
             }
         }
+    }
+
+    /// <summary>The ground that isn't behind the horizon. All six views around a mouth are from the same point, so it is looked for once.</summary>
+    private static List<Patch> Above(Scene scene, in Vector3D<double> eye)
+    {
+        if (scene.Eye == eye) return scene.Above;
+        scene.Eye = eye;
+        scene.Above.Clear();
+        Planet? planet = null;
+        GroundHorizon horizon = default;
+        foreach (var patch in scene.Patches)
+        {
+            if (patch.Planet != planet) horizon = (planet = patch.Planet).Tree.HorizonFrom(planet.Frame.In(planet.Pose.Back.Of(eye)));
+            if (!horizon.Hides(patch.At, patch.Width)) scene.Above.Add(patch);
+        }
+        return scene.Above;
     }
 
     /// <summary>Draws a space that was gathered this frame into the g-buffer that is bound.</summary>
@@ -231,13 +254,15 @@ public sealed class SceneGeometrySystem : EntitySystem
             sets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
             var pipeline = Bind(cmd, MeshPipeline, &viewProjection);
             _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 3, sets, 0, null);
-            foreach (var batch in scene.Batches) DrawMesh(cmd, batch.MeshId, batch.Count, batch.FirstInstance);
+            Buffer indexed = default;
+            foreach (var batch in scene.Batches) DrawMesh(cmd, batch.MeshId, batch.Count, batch.FirstInstance, ref indexed);
         }
         if (scene.Patches.Count == 0) return;
         var ground = Bind(cmd, GroundPipeline, &viewProjection);
         DescriptorSet bound = default;
+        Buffer indices = default;
         var bounds = new ViewBounds(viewProjection);
-        foreach (var patch in scene.Patches)
+        foreach (var patch in Above(scene, eye))
         {
             if (!bounds.Shows(patch.Middle, patch.Radius)) continue;
             if (patch.Material.Handle != bound.Handle)
@@ -246,7 +271,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 var set = bound;
                 _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, ground.PipelineLayout, 0, 1, &set, 0, null);
             }
-            DrawMesh(cmd, patch.MeshId, 1, patch.Instance);
+            DrawMesh(cmd, patch.MeshId, 1, patch.Instance, ref indices);
         }
     }
 
@@ -258,13 +283,18 @@ public sealed class SceneGeometrySystem : EntitySystem
         return pipeline;
     }
 
-    private unsafe void DrawMesh(CommandBuffer cmd, uint meshId, uint count, uint firstInstance)
+    /// <param name="indices">The index buffer that is bound. Patches of ground all have the same one.</param>
+    private unsafe void DrawMesh(CommandBuffer cmd, uint meshId, uint count, uint firstInstance, ref Buffer indices)
     {
         if (_mesh.GetMesh(meshId) is not { } mesh) return;
         Buffer vertices = mesh.VertexBuffer;
         ulong offset = 0;
         _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vertices, &offset);
-        _vulkan.Vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
+        if (indices.Handle != mesh.IndexBuffer.Handle)
+        {
+            indices = mesh.IndexBuffer;
+            _vulkan.Vk.CmdBindIndexBuffer(cmd, indices, 0, IndexType.Uint32);
+        }
         _vulkan.Vk.CmdDrawIndexed(cmd, mesh.IndexCount, count, 0, 0, firstInstance);
     }
 

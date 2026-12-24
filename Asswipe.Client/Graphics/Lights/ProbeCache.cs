@@ -21,6 +21,8 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
     private readonly List<ProbeChunk> _pending = [];
     private readonly Stack<int> _free = new(Enumerable.Range(0, most).Reverse());
     private readonly PriorityQueue<ProbeChunk, float> _next = new();
+    /// <summary>For each space, what its chunks lie in. Chunks that go don't make it smaller, until many do.</summary>
+    private readonly Dictionary<int, (Vector3 Low, Vector3 High)> _bounds = new();
     private double _fullSince = double.NegativeInfinity;
 
     public int Most => most;
@@ -47,6 +49,7 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
             if (_free.Count == 0) MakeRoom(now);
             if (!_free.TryPop(out int slot)) return null;
             _chunks[key] = chunk = new ProbeChunk(key, slot);
+            Widen(key);
         }
         chunk.Used = now;
         if (pixel) chunk.Looked = now;
@@ -60,13 +63,16 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
     /// <param name="gradual">It keeps changing, as next to something that moves.</param>
     public void Disturb(int space, Vector3 at, float reach, bool gradual)
     {
+        // Ground far from the camera changes a lot, and nothing is known there.
+        if (!_bounds.TryGetValue(space, out var all) || Vector3.DistanceSquared(at, Vector3.Clamp(at, all.Low, all.High)) > reach * reach) return;
+        int through = 0;
         for (int level = 0; level < ProbeTable.Levels; level++)
         {
             var (from, to) = (ProbeKey.At(space, level, at - new Vector3(reach)), ProbeKey.At(space, level, at + new Vector3(reach)));
             long boxes = (long)(to.X - from.X + 1) * (to.Y - from.Y + 1) * (to.Z - from.Z + 1);
             if (boxes > _chunks.Count)
             {
-                foreach (var chunk in _chunks.Values) if (chunk.Key.Space == space && chunk.Key.Level == level) Reach(chunk, at, reach, gradual);
+                through |= 1 << level;
                 continue;
             }
             for (int z = from.Z; z <= to.Z; z++)
@@ -74,6 +80,7 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
                     for (int x = from.X; x <= to.X; x++)
                         if (_chunks.TryGetValue(new ProbeKey(space, level, x, y, z), out var chunk)) Reach(chunk, at, reach, gradual);
         }
+        if (through != 0) foreach (var chunk in _chunks.Values) if (chunk.Key.Space == space && (through >> chunk.Key.Level & 1) != 0) Reach(chunk, at, reach, gradual);
     }
 
     public void DisturbAll(int space)
@@ -85,6 +92,7 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
     public void Forget(int? space = null)
     {
         foreach (var chunk in _chunks.Values.Where(c => space == null || c.Key.Space == space).ToList()) Remove(chunk);
+        Measure();
     }
 
     /// <summary>
@@ -97,11 +105,15 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
         into.Clear();
         _next.Clear();
         int kept = 0;
+        // Thousands wait on a planet, nearly all of them in one space.
+        int space = -1;
+        Vector3? sees = null;
         for (int i = 0; i < _pending.Count; i++)
         {
             var chunk = _pending[i];
             bool looked = now - chunk.Looked <= rules.SeenFor;
-            if (!_chunks.TryGetValue(chunk.Key, out var known) || known != chunk || chunk.Passes >= rules.Passes || !looked && !chunk.Wanted || eye(chunk.Key.Space) is not { } from)
+            if (chunk.Key.Space != space) sees = eye(space = chunk.Key.Space);
+            if (chunk.Gone || chunk.Passes >= rules.Passes || !looked && !chunk.Wanted || sees is not { } from)
             {
                 chunk.Listed = false;
                 continue;
@@ -134,6 +146,18 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
         if (off.LengthSquared() <= reach * reach) Restart(chunk, gradual ? Gradual : Sudden);
     }
 
+    private void Widen(in ProbeKey key)
+    {
+        Vector3 half = new(ProbeKey.Size(key.Level) * 0.5f), low = key.Middle - half, high = key.Middle + half;
+        _bounds[key.Space] = _bounds.TryGetValue(key.Space, out var all) ? (Vector3.Min(all.Low, low), Vector3.Max(all.High, high)) : (low, high);
+    }
+
+    private void Measure()
+    {
+        _bounds.Clear();
+        foreach (var key in _chunks.Keys) Widen(key);
+    }
+
     private void Restart(ProbeChunk chunk, int worth)
     {
         if (chunk.Passes <= worth) return;
@@ -155,11 +179,13 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
         var old = _chunks.Values.Where(c => now - c.Used > rules.SeenFor).OrderBy(c => c.Used).Take(Math.Max(1, most / Clearing)).ToList();
         if (old.Count == 0) _fullSince = now;
         foreach (var chunk in old) Remove(chunk);
+        if (old.Count > 0) Measure();
     }
 
     private void Remove(ProbeChunk chunk)
     {
         _chunks.Remove(chunk.Key);
+        chunk.Gone = true;
         _free.Push(chunk.Slot);
         Gone.Add(chunk.Key);
     }

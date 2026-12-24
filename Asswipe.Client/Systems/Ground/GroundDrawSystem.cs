@@ -83,10 +83,10 @@ public sealed class GroundDrawSystem : EntitySystem
                 first ??= pose;
                 _eyes.Add(frame.In(pose.Of(eye)));
             }
-            tree.Look(_eyes);
+            tree.Look(_eyes, RenderFrameContext.CommandBuffer);
             var back = first!.Value.Back;
             if (!_looks.TryGetValue(planet, out var look)) _looks[planet] = look = LookOf(planet.Get<PlanetComponent>());
-            foreach (var (mesh, at, _) in tree.Visible)
+            foreach (var (mesh, at, _, _) in tree.Visible)
                 _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat)) * Matrix4x4.CreateTranslation(back.Of(frame.Out(at)).ToFloat()), look));
         }
     }

@@ -111,7 +111,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         Entries = _buffers.CreateBuffer(ProbeTable.Size * sizeof(uint), usage, MemoryPropertyFlags.DeviceLocalBit);
         Places = _buffers.CreateBuffer((ulong)(32 + ProbeTable.Frames * sizeof(GpuFrame)), usage, MemoryPropertyFlags.DeviceLocalBit);
         _entriesStaging = _buffers.CreateBuffer(frames * ProbeTable.Size * sizeof(uint), BufferUsageFlags.TransferSrcBit, host);
-        _marks = _buffers.CreateBuffer(frames * Marks * sizeof(uint), BufferUsageFlags.StorageBufferBit, host);
+        _marks = _buffers.CreateReadBuffer(frames * Marks * sizeof(uint), BufferUsageFlags.StorageBufferBit);
         _jobs = _buffers.CreateBuffer((ulong)(frames * MostJobs * sizeof(Job)), BufferUsageFlags.StorageBufferBit, host);
         _marks.GetMappedSpan<uint>()[..(int)(frames * Marks)].Clear();
         _mouthSets = _buffers.CreateBuffer((ulong)(frames * MouthTable.Size), BufferUsageFlags.StorageBufferBit, host);

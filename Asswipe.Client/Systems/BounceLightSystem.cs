@@ -192,7 +192,7 @@ public sealed class BounceLightSystem : EntitySystem
         {
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             int space = _spaces.SlotOf(planet);
-            foreach (var (mesh, middle, width) in tree.Visible)
+            foreach (var (mesh, middle, width, _) in tree.Visible)
                 if (_patches.Add(mesh) && !_patchesBefore.Contains(mesh)) Disturb(space, frame.Out(middle).ToFloat(), (float)width, gradual: false);
         }
         (_patches, _patchesBefore) = (_patchesBefore, _patches);

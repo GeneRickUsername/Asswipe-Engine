@@ -58,6 +58,17 @@ public static class GroundMesher
         return vertices;
     }
 
+    /// <summary>A ball that holds all of a patch, from the patch's middle. Its hills may be much higher than it is wide, so its middle is up where they are.</summary>
+    public static (Vector3 Middle, float Radius) Ball(ReadOnlySpan<GroundVertex> vertices)
+    {
+        Vector3 low = new(float.MaxValue), high = new(float.MinValue);
+        foreach (ref readonly var vertex in vertices) (low, high) = (Vector3.Min(low, vertex.Position), Vector3.Max(high, vertex.Position));
+        var middle = (low + high) / 2f;
+        float far = 0f;
+        foreach (ref readonly var vertex in vertices) far = MathF.Max(far, Vector3.DistanceSquared(middle, vertex.Position));
+        return (middle, MathF.Sqrt(far));
+    }
+
     /// <summary>The points round the edge of a patch, counterclockwise.</summary>
     private static int Edge(int i)
     {

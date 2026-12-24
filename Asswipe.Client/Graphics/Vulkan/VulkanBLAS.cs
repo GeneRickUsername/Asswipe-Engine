@@ -23,8 +23,18 @@ public class VulkanBLAS : IDisposable
         _khrAccel = khrAccel;
     }
 
-    public unsafe void Build(
-        PhysicalDevice physicalDevice,
+    /// <summary>Builds it and waits until the graphics card is done.</summary>
+    public void Build(PhysicalDevice physicalDevice, Buffer vertexBuffer, uint vertexCount, ulong vertexStride, Buffer indexBuffer, uint indexCount, VulkanBufferManager bufferManager)
+    {
+        CommandBuffer cmd = bufferManager.BeginSingleTimeCommands();
+        var scratch = Record(cmd, vertexBuffer, vertexCount, vertexStride, indexBuffer, indexCount, bufferManager);
+        bufferManager.EndSingleTimeCommands(cmd);
+        scratch.Dispose();
+    }
+
+    /// <summary>Records the build, for what is recorded after it to use. Returns memory that is needed until the graphics card is done with it.</summary>
+    public unsafe VulkanBuffer Record(
+        CommandBuffer cmd,
         Buffer vertexBuffer,
         uint vertexCount,
         ulong vertexStride,
@@ -114,11 +124,11 @@ public class VulkanBLAS : IDisposable
 
         Handle = handle;
 
-        // 7. Allocate Scratch Buffer & Execute Build Command
-        ulong scratchAddress = bufferManager.CreateScratchBuffer(sizeInfo.BuildScratchSize, out Buffer scratchBuffer, out DeviceMemory scratchMemory);
+        // 7. Allocate Scratch Buffer & Record Build Command
+        var scratch = bufferManager.CreateBuffer(sizeInfo.BuildScratchSize, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit, MemoryPropertyFlags.DeviceLocalBit);
 
         buildInfo.DstAccelerationStructure = Handle;
-        buildInfo.ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = scratchAddress };
+        buildInfo.ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = GetBufferDeviceAddress(scratch.Handle) };
 
         AccelerationStructureBuildRangeInfoKHR rangeInfo = new()
         {
@@ -130,13 +140,10 @@ public class VulkanBLAS : IDisposable
 
         AccelerationStructureBuildRangeInfoKHR* pRangeInfo = &rangeInfo;
 
-        // Execute Build directly on a One-Time Command Buffer
-        CommandBuffer cmd = bufferManager.BeginSingleTimeCommands();
         _khrAccel.CmdBuildAccelerationStructures(cmd, 1, &buildInfo, &pRangeInfo);
-        bufferManager.EndSingleTimeCommands(cmd);
-
-        // Cleanup Scratch Buffer
-        bufferManager.FreeScratchBuffer(scratchBuffer, scratchMemory);
+        MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.AccelerationStructureWriteBitKhr, DstAccessMask = AccessFlags.AccelerationStructureReadBitKhr };
+        _vk.CmdPipelineBarrier(cmd, PipelineStageFlags.AccelerationStructureBuildBitKhr,
+            PipelineStageFlags.AccelerationStructureBuildBitKhr | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, 0, 1, &barrier, 0, null, 0, null);
 
         // 8. Fetch Device Address for TLAS Instances
         AccelerationStructureDeviceAddressInfoKHR addressInfo = new()
@@ -146,6 +153,7 @@ public class VulkanBLAS : IDisposable
         };
 
         DeviceAddress = _khrAccel.GetAccelerationStructureDeviceAddress(_device, &addressInfo);
+        return scratch;
     }
 
     private unsafe ulong GetBufferDeviceAddress(Buffer buffer)

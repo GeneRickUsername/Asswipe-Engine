@@ -47,4 +47,6 @@ public sealed class ProbeChunk(ProbeKey key, int slot)
     /// <summary>Frames since it was last traced.</summary>
     public int Waited { get; set; }
     public bool Listed { get; set; }
+    /// <summary>It was forgotten.</summary>
+    public bool Gone { get; set; }
 }

@@ -20,6 +20,9 @@ namespace Asswipe.Client.Graphics.Vulkan
         public VulkanBLAS? Blas { get; set; }
         public ulong BlasDeviceAddress { get; set; }
 
+        /// <summary>Its index buffer is used by other meshes too, and stays when it goes.</summary>
+        public bool SharesIndices { get; init; }
+
         public int RefCount { get; private set; } = 1;
         public AssimpSkeletonData? SkeletonData { get; }
 
@@ -52,6 +55,7 @@ namespace Asswipe.Client.Graphics.Vulkan
                 Blas?.Dispose();
                 if (VertexBuffer.Handle != 0) _vk.DestroyBuffer(_device, VertexBuffer, null);
                 if (VertexMemory.Handle != 0) _vk.FreeMemory(_device, VertexMemory, null);
+                if (SharesIndices) return;
                 if (IndexBuffer.Handle != 0) _vk.DestroyBuffer(_device, IndexBuffer, null);
                 if (IndexMemory.Handle != 0) _vk.FreeMemory(_device, IndexMemory, null);
             }

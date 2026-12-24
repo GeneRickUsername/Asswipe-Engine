@@ -29,6 +29,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
     private uint _nextMeshId = 1;
 
     private readonly DeferredDeletionQueue _deletionQueue = new();
+    /// <summary>Index buffers that many meshes have in common (<see cref="UploadPatch"/>).</summary>
+    private readonly Dictionary<uint[], (Buffer Buffer, DeviceMemory Memory)> _sharedIndices = new(ReferenceEqualityComparer.Instance);
 
     public VulkanMeshManager()
     {
@@ -391,6 +393,28 @@ public class VulkanMeshManager : EngineClass, IDisposable
         _vk.UnmapMemory(_device, memory);
     }
 
+    /// <summary>
+    /// Uploads one of many meshes that have the same triangles between other points, while a frame is recorded. Nothing waits for the graphics card: it gets the
+    /// mesh ready for the rays as part of that frame, so they may meet it from the next frame on.
+    /// </summary>
+    /// <param name="indices">Always the same array. It is uploaded once and kept.</param>
+    /// <param name="cmd">Outside any rendering pass.</param>
+    public unsafe uint UploadPatch<T>(T[] vertices, uint[] indices, CommandBuffer cmd) where T : unmanaged
+    {
+        const BufferUsageFlags rays = BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+        if (!_sharedIndices.TryGetValue(indices, out var shared))
+        {
+            CreateGpuBuffer(indices, BufferUsageFlags.IndexBufferBit | rays, out shared.Buffer, out shared.Memory);
+            _sharedIndices[indices] = shared;
+        }
+        CreateGpuBuffer(vertices, BufferUsageFlags.VertexBufferBit | rays, out Buffer points, out DeviceMemory memory);
+        var blas = new VulkanBLAS(_vk, _device, _khrAccel);
+        _deletionQueue.Enqueue(blas.Record(cmd, points, (uint)vertices.Length, (uint)sizeof(T), shared.Buffer, (uint)indices.Length, _buffer));
+        uint id = GetNextMeshId();
+        _loadedMeshes[id] = new VulkanMeshAsset(_vk, _device, points, memory, shared.Buffer, shared.Memory, (uint)indices.Length, blas, blas.DeviceAddress) { SharesIndices = true };
+        return id;
+    }
+
     public uint UploadDynamicMesh<T>(T[] vertices, uint[] indices) where T : unmanaged
     {
         if (vertices == null || vertices.Length == 0 || indices == null || indices.Length == 0)
@@ -442,6 +466,15 @@ public class VulkanMeshManager : EngineClass, IDisposable
         _deletionQueue.DisposeAll();
         foreach (var mesh in _loadedMeshes.Values) mesh.Dispose();
         _loadedMeshes.Clear();
+        unsafe
+        {
+            foreach (var (buffer, memory) in _sharedIndices.Values)
+            {
+                _vk.DestroyBuffer(_device, buffer, null);
+                _vk.FreeMemory(_device, memory, null);
+            }
+        }
+        _sharedIndices.Clear();
         _pathToId.Clear();
         _freeMeshIds.Clear();
     }

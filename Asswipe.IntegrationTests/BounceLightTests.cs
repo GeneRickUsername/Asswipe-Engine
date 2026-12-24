@@ -115,6 +115,28 @@ public sealed class BounceLightTests
     }
 
     [Fact]
+    public void AChangeReachesEveryLevelAfterOthersWereForgotten()
+    {
+        var cache = new ProbeCache(100, Rules);
+        var place = new Vector3(100, 5, -60);
+        var keys = Enumerable.Range(0, ProbeTable.Levels).Select(level => ProbeKey.At(1, level, place)).ToList();
+        cache.See(ProbeKey.At(2, 0, place), pixel: true, 0);
+        foreach (var key in keys) cache.See(key, pixel: true, 0);
+        while (Trace(cache, 10, 0).Count > 0) { }
+        cache.Forget(2);
+        cache.Disturb(1, place + new Vector3(5000, 0, 0), 100f, gradual: false);
+        cache.Disturb(2, place, 100f, gradual: false);
+        Assert.Empty(Trace(cache, 10, 0));
+        // As far off as it reaches, from the smallest to more than there are chunks for.
+        foreach (float reach in new[] { 0.5f, 30f, 3000f })
+        {
+            cache.Disturb(1, place + new Vector3(reach * 0.99f, 0, 0), reach, gradual: false);
+            Assert.Equal(keys.ToHashSet(), Trace(cache, 10, 0).Select(c => c.Key).ToHashSet());
+            while (Trace(cache, 10, 0).Count > 0) { }
+        }
+    }
+
+    [Fact]
     public void EveryoneGetsATurn()
     {
         var cache = new ProbeCache(200, Rules);

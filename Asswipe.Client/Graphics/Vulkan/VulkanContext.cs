@@ -43,13 +43,19 @@ public unsafe class VulkanContext : EngineClass, IDisposable
         _targets.Add(PrimaryTarget);
     }
 
+    /// <summary>Launch option that has Vulkan's validation layer check everything the game asks of the graphics card.</summary>
+    public const string ValidateOption = "--validate-vulkan";
+
     private unsafe void InitializeVulkan(string appName, GameWindow window)
     {
         // -------------------------------------------------------------
         // 1. Gather Extensions & Setup Instance Creation
         // -------------------------------------------------------------
         const string validationLayer = "VK_LAYER_KHRONOS_validation";
-        bool enableValidation = CheckValidationLayerSupport(Vk, validationLayer);
+        // It looks at every command, which takes several times as long as recording them.
+        bool wanted = Environment.GetCommandLineArgs().Contains(ValidateOption);
+        bool enableValidation = wanted && CheckValidationLayerSupport(Vk, validationLayer);
+        if (wanted) Console.WriteLine(enableValidation ? "[Vulkan] Validation is on." : $"[Vulkan] {ValidateOption} needs the Vulkan SDK, which wasn't found.");
 
         string[] layers = enableValidation ? [validationLayer] : [];
 
