@@ -67,18 +67,27 @@ float SceneDepth(ivec2 pixel) {
     return depth > 0.0 ? near * far / (depth * (far - near) + near) : FOREVER;
 }
 
-// The near side from the camera: out of the picture itself where that shows it, since it is sharper and better lit.
-vec3 Beside(vec3 seen, float gone) {
-    vec3 color = Color(NEAR, seen), right = holes[pc.at.x].right.xyz, up = holes[pc.at.x].up.xyz;
+// Where the picture shows a direction from the camera, -1 to 1 across and down. Far outside for what is behind the camera.
+vec2 InPicture(vec3 seen) {
+    vec3 right = holes[pc.at.x].right.xyz, up = holes[pc.at.x].up.xyz;
     float deep = dot(seen, holes[pc.at.x].forward.xyz);
-    if (deep <= 0.0) return color;
-    vec2 at = vec2(dot(seen, right) / dot(right, right), -dot(seen, up) / dot(up, up)) / deep;
-    vec2 edge = smoothstep(vec2(1.0), vec2(0.9), abs(at));
-    if (edge.x * edge.y <= 0.0) return color;
-    vec2 uv = at * 0.5 + 0.5;
-    float there = SceneDepth(ivec2(uv * vec2(textureSize(u_SceneDepth, 0))));
-    bool same = gone > SKY * 0.5 ? there == FOREVER : abs(there - deep) < deep * 0.1 + 0.3;
-    return same ? mix(color, textureLod(u_Before, uv, 0.0).rgb, edge.x * edge.y) : color;
+    return deep > 1e-4 * length(seen) ? vec2(dot(seen, right) / dot(right, right), -dot(seen, up) / dot(up, up)) / deep : vec2(9.0);
+}
+
+// How far what the camera sees that way is. The views have only a few dozen pixels when the mouth is small, each as wide as many of the
+// picture's, and level ground far off is at very different distances in one of them. So the picture tells, wherever it shows the place.
+float Distance(vec3 seen) {
+    vec2 at = InPicture(seen);
+    if (max(abs(at.x), abs(at.y)) >= 1.0) return texelFetch(u_Exact, ivec2(Place(NEAR, seen)), 0).a;
+    float deep = SceneDepth(ivec2((at * 0.5 + 0.5) * vec2(textureSize(u_SceneDepth, 0))));
+    return deep == FOREVER ? FOREVER : deep * length(seen) / dot(seen, holes[pc.at.x].forward.xyz);
+}
+
+// The near side from the camera: out of the picture itself where that shows it, since it is sharper and better lit.
+vec3 Beside(vec3 seen) {
+    vec2 at = InPicture(seen), edge = smoothstep(vec2(1.0), vec2(0.9), abs(at));
+    vec3 color = Color(NEAR, seen);
+    return edge.x * edge.y > 0.0 ? mix(color, textureLod(u_Before, at * 0.5 + 0.5, 0.0).rgb, edge.x * edge.y) : color;
 }
 
 // Light that passes the mouth by.
@@ -95,14 +104,40 @@ void Pass(vec3 way, vec3 middle, float radius, float scene) {
     if (much <= 0.0) discard;
     float before = nears ? much * Extra(past / radius, radius / away, radius / nearest) : 0.0, after = much * Extra(past / radius, 0.0, radius / nearest);
     if (before + after < 5e-4) discard;
-    // What is near has not been bent as far yet.
-    vec3 axis = normalize(cross(way, middle)), from = way * max(toward, 0.0) - middle, seen = way;
-    float gone = FOREVER;
-    for (int i = 0; i < 2; i++) {
-        float angle = before + after * gone / (gone + nearest);
-        seen = March(NEAR, holes[pc.at.x].nearFrom.xyz + Turned(from, axis, angle), Turned(way, axis, angle), gone);
+
+    // Follow the light on from where it is nearest to the mouth, until it is behind what the camera sees there. It hasn't been bent in full
+    // yet close by, so it is followed along its bend.
+    const int STEPS = 28, HALVINGS = 7;
+    const float LONGEST = 20000.0;
+    vec3 axis = normalize(cross(way, middle)), from = way * max(toward, 0.0) - middle, start = holes[pc.at.x].nearFrom.xyz;
+    #define ALONG(gone) (start + Turned(from + way * (gone), axis, before + after * (gone) / ((gone) + nearest)))
+    vec3 seen = Turned(way, axis, before + after), covered = vec3(0.0);
+    float last = 0.0, first = length(ALONG(0.0)) - Distance(ALONG(0.0));
+    bool behind = first > 0.0, hit = behind && first < 0.25 * length(ALONG(0.0)); // it begins just under the ground, not behind someone
+    if (hit) seen = ALONG(0.0);
+    for (int i = 1; i <= STEPS && !hit; i++) {
+        float gone = radius * 0.1 * pow(LONGEST / (radius * 0.1), float(i - 1) / float(STEPS - 1));
+        vec3 there = ALONG(gone);
+        bool now = length(there) > Distance(there);
+        if (now && !behind) {
+            float over = last, under = gone;
+            for (int k = 0; k < HALVINGS; k++) {
+                float between = (over + under) * 0.5;
+                vec3 at = ALONG(between);
+                if (length(at) > Distance(at)) under = between; else over = between;
+            }
+            vec3 at = ALONG(under);
+            // Still far behind: it only went by behind something that stands nearer.
+            hit = length(at) - Distance(at) < 0.1 * length(at) + 0.3;
+            if (hit) seen = at;
+            else if (covered == vec3(0.0)) covered = at;
+        }
+        behind = now;
+        last = gone;
     }
-    out_Color = vec4(Beside(seen, gone), 1.0);
+    // Where it ends is hidden from the camera by what it went behind.
+    if (!hit && behind && covered != vec3(0.0)) seen = covered;
+    out_Color = vec4(Beside(seen), 1.0);
 }
 
 // To the right, up and deep in the throat, for a spot on its ball.
