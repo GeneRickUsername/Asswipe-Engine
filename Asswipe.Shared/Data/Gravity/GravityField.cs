@@ -28,9 +28,13 @@ public sealed class GravityField
     }
 
     /// <summary>The pull, in g.</summary>
-    public Vector3 At(in Vector3D<double> at)
+    public Vector3 At(in Vector3D<double> at) => OfRooms(at, OfWorlds(at, Spaces?.SlotAt(at) ?? 0));
+
+    /// <summary>The pull (g) on a ship that flies in a space. It can be so far out that others lie there.</summary>
+    public Vector3 On(int slot, in Vector3D<double> at) => (Spaces?.SlotAt(at) ?? 0) == slot ? At(at) : OfWorlds(at, slot);
+
+    private Vector3 OfRooms(in Vector3D<double> at, Vector3 pull)
     {
-        Vector3 pull = OfWorlds(at);
         foreach (var room in _rooms)
         {
             float share = room.ShareAt(at);
@@ -53,7 +57,7 @@ public sealed class GravityField
     public bool Firm(in Vector3D<double> at)
     {
         foreach (var room in _rooms) if (room.ShareAt(at) > 0f && room.Strength != 0f) return true;
-        return Spaces?.Moves(Spaces.SlotAt(at)) != true && OfWorlds(at) != Vector3.Zero;
+        return Spaces?.Moves(Spaces.SlotAt(at)) != true && OfWorlds(at, Spaces?.SlotAt(at) ?? 0) != Vector3.Zero;
     }
 
     /// <summary>The wind there is.</summary>
@@ -70,9 +74,8 @@ public sealed class GravityField
         return push;
     }
 
-    private Vector3 OfWorlds(in Vector3D<double> at)
+    private Vector3 OfWorlds(in Vector3D<double> at, int slot)
     {
-        int slot = Spaces?.SlotAt(at) ?? 0;
         bool world = false;
         double reach = double.PositiveInfinity, nearest = double.PositiveInfinity;
         Vector3 pull = Vector3.Zero;

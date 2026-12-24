@@ -111,7 +111,17 @@ public sealed partial class SkySystem : EntitySystem
         _atmosphere.View = null;
         LookUp();
         var camera = RenderFrameContext.Eye;
-        Entity planet = _air.NearestPlanet(camera, out var centre, RenderFrameContext.MapEditorView ? 0 : null);
+        int here = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(camera), slot = here;
+        Entity planet = _air.NearestPlanet(camera, out var centre, slot);
+        // A ship is in the air of whatever it flies through.
+        var inward = SpacePose.Same;
+        while (planet == Entity.Null && _ships.Around(slot) is >= 0 and var around)
+        {
+            slot = around;
+            if (!_ships.Between(slot, here, out inward)) return;
+            planet = _air.NearestPlanet(inward.Back.Of(camera), out centre, slot);
+        }
+        centre = inward.Of(centre);
         if (planet == Entity.Null || !planet.Has<AtmosphereComponent>()) return;
         Entity sun = Sun();
         if (sun == Entity.Null) return;
@@ -119,6 +129,8 @@ public sealed partial class SkySystem : EntitySystem
         var light = Core.World.Get<LightComponent>(sun);
         var transform = Core.World.Get<TransformComponent>(sun);
         Vector3 toSun = -Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, transform.WorldMatrix.ToFloat()));
+        // Lights point the way they do in their own space.
+        if (_spaces.SlotOf(sun) is var lit && lit != here && _ships.Between(lit, here, out var turned)) toSun = Vector3.Transform(toSun, turned.TurnFloat);
         var optics = AtmosphereOptics.Of(Core.World.Get<PlanetComponent>(planet), Core.World.Get<AtmosphereComponent>(planet));
         // The lighting pass shades a diffuse surface as albedo * light, so the light's irradiance is pi times that.
         Vector3 sunLight = light.Color * light.Intensity * MathF.PI;

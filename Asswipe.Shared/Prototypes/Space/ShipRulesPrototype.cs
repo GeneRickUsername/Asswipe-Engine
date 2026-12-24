@@ -23,6 +23,8 @@ public sealed class ShipRulesPrototype : IPrototype
     /// <summary>How far (m) from something solid a ship stops, and how many points along each edge of its hull look for it.</summary>
     public float Clearance = 0.3f;
     public int LookPoints = 4;
+    /// <summary>How well a ship that lies on something keeps from sliding: the share of its weight that holds it.</summary>
+    public float Grip = 0.6f;
     /// <summary>Seconds between two reports of a ship whose turning or push changes all the time.</summary>
     public float Report = 0.1f;
     /// <summary>The same for one that only drifts or spins.</summary>

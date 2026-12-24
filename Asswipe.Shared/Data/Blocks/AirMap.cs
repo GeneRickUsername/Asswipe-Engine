@@ -129,6 +129,12 @@ public sealed class AirMap
         FindOpenings(changed.Concat(near).Where(_zones.ContainsKey).ToHashSet());
     }
 
+    /// <summary>Call after the air outside changed, so that what had become equal to it flows again.</summary>
+    public void OutsideChanged()
+    {
+        foreach (var opening in _openings) if (opening.B == Outside) opening.EqualAt = (-1, -1);
+    }
+
     /// <summary>Gives a zone back to outside: its hole has let the difference out.</summary>
     internal void Dissolve(AirZone zone)
     {

@@ -1,9 +1,10 @@
 # How ships fly (Asswipe.Shared/Systems/Space/ShipSystem.cs). A ship is a map with "- type: Ship" beside its settings.
 #   mostSpeed, mostTurning  the fastest it flies (m/s) and turns (degrees a second)
 #   steady                  how fast it stops turning when nothing turns it (degrees a second, each second)
-#   mostFelt                the most the crew feels of the engines (g), where no gravity machine runs
+#   mostFelt                the most the crew feels of the engines, or of the ground a ship stands on (g), where no gravity machine runs
 #   leave                   how far out of the hull's box someone is before they are off the ship (m)
 #   clearance, lookPoints   how far from something solid it stops (m), and how many points along each edge of the hull look for it
+#   grip                    the share of its weight that keeps a ship from sliding on what it lies on
 - type: shipRules
   id: Default
   mostSpeed: 300
@@ -13,6 +14,7 @@
   leave: 0.5
   clearance: 0.3
   lookPoints: 4
+  grip: 0.6
   report: 0.1
   remind: 5
   mostFall: 15

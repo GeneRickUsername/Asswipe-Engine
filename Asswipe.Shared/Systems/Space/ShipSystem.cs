@@ -8,18 +8,20 @@ using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Space;
+using Asswipe.Shared.Systems.Gravity;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems.Space;
 
 /// <summary>
 /// Knows where every ship is now, and so how to get from the coordinates of one space to those of another. Whoever decides (the
-/// server, or a client that plays alone) also flies them: pushes and turns them, and stops them at what is solid.
+/// server, or a client that plays alone) also flies them: pushes and turns them, lets them fall, and stops them at what is solid.
 /// Runs right after <see cref="SpaceSystem"/>.
 /// </summary>
 public sealed class ShipSystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     /// <summary>Ships in ships in ships.</summary>
     private const int Deepest = 4;
@@ -197,14 +199,21 @@ public sealed class ShipSystem : EntitySystem
         // At full speed the engines only bring it round.
         if (speed > Rules.MostSpeed) velocity *= Rules.MostSpeed / speed;
         if (speed >= Rules.MostSpeed && Vector3D.Dot(Vector3D.Transform(push.ToDouble(), now.Rotation), velocity) > 0) push = Vector3.Zero;
-        var next = now with { Turning = turning, Push = push, Velocity = velocity };
-        // A station that spins keeps spinning, whatever is near it.
-        if (e.Has<SpinComponent>()) next = next with { Turning = e.Get<SpinComponent>().TurnsPerMinute * TurningFrame.TurnPerMinute };
+        var next = now with { Turning = turning, Push = push, Velocity = velocity, Fall = e.Has<MooredComponent>() ? Vector3.Zero : FallOf(ship, now), Held = default };
+        // A station that spins keeps spinning, whatever is near it. One that isn't in orbit is held up where it is.
+        if (e.Has<SpinComponent>()) next = next with
+        {
+            Turning = e.Get<SpinComponent>().TurnsPerMinute * TurningFrame.TurnPerMinute, Fall = Vector3.Zero,
+            Held = Vector3.Transform(-next.Fall, new SpacePose(default, now.Rotation).Back.TurnFloat)
+        };
         else next = Stopped(slot, ship, next, dt);
 
+        bool slides = next.Held != Vector3.Zero && ship.Held != Vector3.Zero;
         // The moment something begins or ends has to arrive. In between, the next report is as good as the last.
-        bool changed = (next.Push == Vector3.Zero) != (ship.Push == Vector3.Zero) || (next.Turning == Vector3.Zero) != (ship.Turning == Vector3.Zero) || (next.Velocity - now.Velocity).Length > 1e-3;
-        bool curves = next.Turning != ship.Turning || next.Push != ship.Push || next.Push != Vector3.Zero && next.Turning != Vector3.Zero;
+        bool changed = (next.Push == Vector3.Zero) != (ship.Push == Vector3.Zero) || (next.Turning == Vector3.Zero) != (ship.Turning == Vector3.Zero)
+            || (next.Fall == Vector3.Zero) != (ship.Fall == Vector3.Zero) || (next.Held == Vector3.Zero) != (ship.Held == Vector3.Zero)
+            || !slides && (next.Velocity - now.Velocity).Length > 1e-3;
+        bool curves = next.Turning != ship.Turning || next.Push != ship.Push || next.Fall != ship.Fall || next.Held != ship.Held || slides && next.Velocity != ship.Velocity || next.Push != Vector3.Zero && next.Turning != Vector3.Zero;
         float waited = _reported.GetValueOrDefault(slot) + dt;
         // Their clocks run a little differently.
         bool moves = next.Turning != Vector3.Zero || next.Velocity != default;
@@ -219,32 +228,46 @@ public sealed class ShipSystem : EntitySystem
         }
     }
 
+    /// <summary>What gravity does to a ship (m/s^2), in the space around it: the same as to anyone there.</summary>
+    private Vector3 FallOf(in ShipComponent ship, in ShipMotion now)
+    {
+        var middle = _spaces.Map.Middle(ship.Around) + new SpacePose(now.Position, now.Rotation).Of(ship.HullCenter.ToDouble());
+        return _gravity.Field.On(ship.Around, middle) * TurningFrame.Gravity;
+    }
+
     private static Vector3 Limit(Vector3 v, float most) => v.Length() is var length && length > most ? v * (most / length) : v;
     private static Vector3 Slowed(Vector3 v, float by) => v.Length() is var length && length <= by ? Vector3.Zero : v * (1f - by / length);
 
-    /// <summary>Takes away the part of the movement that would bring the hull into something solid of the space around it.</summary>
+    /// <summary>Takes away the part of the movement that would bring the hull into something solid of the space around it, and says what that holds it with.</summary>
     private ShipMotion Stopped(int slot, in ShipComponent ship, ShipMotion motion, float dt)
     {
         if (Core.WorldQuery is not ShipWorldQuery world) return motion;
-        var push = Vector3D.Transform(motion.Push.ToDouble(), motion.Rotation);
-        var velocity = motion.Velocity + push * dt;
-        if (velocity.Length < 1e-6 && motion.Turning == Vector3.Zero) return motion;
-        var middle = _spaces.Map.Middle(ship.Around) + motion.Position;
-        var turned = new SpacePose(middle, motion.Rotation);
-        bool hit = false;
-        Vector3 own = turned.Back.TurnFloat is var back ? Vector3.Transform(velocity.ToFloat(), back) : default;
+        var pull = Vector3D.Transform(motion.Push.ToDouble(), motion.Rotation) + motion.Fall.ToDouble();
+        var contact = new HullContact(motion.Velocity + pull * dt, pull);
+        if (contact.Velocity.Length < 1e-6 && motion.Turning == Vector3.Zero) return motion;
+        var turned = new SpacePose(_spaces.Map.Middle(ship.Around) + motion.Position, motion.Rotation);
+        var back = turned.Back.TurnFloat;
+        Vector3 own = Vector3.Transform(contact.Velocity.ToFloat(), back);
         // What turns swings its corners about, so then every side looks.
         IEnumerable<Vector3> points = motion.Turning == Vector3.Zero ? ship.Hull.Facing(own, Rules.LookPoints) : ship.Hull.Facing(Vector3.One, Rules.LookPoints).Concat(ship.Hull.Facing(-Vector3.One, Rules.LookPoints));
         foreach (var point in points)
         {
-            var moves = (motion with { Velocity = velocity }).VelocityAt(point.ToDouble()).ToFloat();
+            var moves = (motion with { Velocity = contact.Velocity }).VelocityAt(point.ToDouble()).ToFloat();
             float speed = moves.Length();
             if (speed < 1e-4f) continue;
-            if (!world.RaycastFor(slot, turned.Of(point.ToDouble()), moves / speed, speed * dt + Rules.Clearance, out var wall)) continue;
-            hit = true;
-            double into = Vector3D.Dot(velocity, wall.Normal.ToDouble());
-            if (into < 0) velocity -= wall.Normal.ToDouble() * into;
+            if (world.RaycastFor(slot, turned.Of(point.ToDouble()), moves / speed, speed * dt + Rules.Clearance, out var wall)) contact.Against(wall.Normal.ToDouble());
         }
-        return hit ? motion with { Velocity = velocity, Push = Vector3.Zero, Turning = Vector3.Zero } : motion;
+        // What slides along the ground hardly moves toward it, so it also looks straight down.
+        if (motion.Fall.Length() is > 1e-4f and var falls)
+        {
+            Vector3 down = motion.Fall / falls;
+            float sinks = MathF.Max(0f, Vector3.Dot(contact.Velocity.ToFloat(), down));
+            foreach (var point in ship.Hull.Facing(Vector3.Transform(down, back), Rules.LookPoints))
+                if (world.RaycastFor(slot, turned.Of(point.ToDouble()), down, sinks * dt + Rules.Clearance, out var ground)) contact.Against(ground.Normal.ToDouble());
+        }
+        if (!contact.Hit) return motion;
+        contact.Rub(Rules.Grip, dt);
+        Vector3 held = Vector3.Transform((contact.Pull - motion.Fall.ToDouble()).ToFloat(), back);
+        return motion with { Velocity = contact.Velocity, Push = Vector3.Zero, Turning = Vector3.Zero, Fall = Vector3.Zero, Held = held };
     }
 }

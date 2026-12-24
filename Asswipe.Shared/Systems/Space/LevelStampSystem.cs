@@ -320,7 +320,8 @@ public sealed class LevelStampSystem : EntitySystem
         if (what.On.Length > 0) _bodies.Open(what.On);
         if (!TryLevel(what.Level, out var level, out var hull, out error) || !TryStart(what, Stands(stamp), hull, out int slot, out var at, out var turn, out error)) return Fail(error, out error);
 
-        bool ship = level.Settings is { } settings && Proto.Has<ShipComponent>(settings);
+        // A ship flies and a ring spins, so they need a space of their own even when they begin at rest.
+        bool ship = level.Settings is { } settings && (Proto.Has<ShipComponent>(settings) || Proto.Has<SpinComponent>(settings));
         if (!what.Moves && !ship)
         {
             stamp.Get<LevelStampStateComponent>() = state with { Loaded = true, Slot = slot, At = at, Turn = turn, Hull = hull };
@@ -354,6 +355,7 @@ public sealed class LevelStampSystem : EntitySystem
             own.Since = Core.NetworkMessageManager.Clock.Now.TotalSeconds;
             if (space.Has<ShipComponent>()) space.Get<ShipComponent>() = own; else AddComponent(space, own);
             if (rails is { } path) AddComponent(space, path);
+            if (!state.MapInit) AddComponent(space, new MooredComponent());
         });
         _bodies.Look();
         Begun(spawned, state.MapInit);
