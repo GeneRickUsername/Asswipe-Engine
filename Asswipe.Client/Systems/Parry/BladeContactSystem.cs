@@ -56,9 +56,13 @@ public sealed class BladeContactSystem : EntitySystem
         var attackerCfg = ParrySystem.Config(e);
         float slack = attackerCfg.BladeContactSlack;
         var action = e.Has<CombatActionComponent>() ? e.Get<CombatActionComponent>() : default;
+        // Striking with a free limb, the weapon in the other hand is not what hits.
+        bool ownBlade = !FreeLimbStrikeSystem.Striking(e);
         foreach (var target in entities)
         {
             if (target == e || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) continue;
+            // A weapon bound to the striker's own can't come in the way of its other limbs.
+            if (target.Has<BindComponent>() && target.Get<BindComponent>() is { Armed: true } bind && bind.Opponent == e) continue;
             ref readonly var ta = ref target.Get<CombatActionComponent>();
             // Any wielded blade is solid: a guard's, and one mid-swing or at rest in the hand (two swords meeting phase through
             // each other otherwise).
@@ -96,7 +100,7 @@ public sealed class BladeContactSystem : EntitySystem
             float distance = (onSweep - p0).Length();
             bool crossed = (onSweep - onBlade).Length() <= reach + radius + slack;
             // The whole attacker's blade counts, not just its tip's path: two blades cross anywhere along their length.
-            if (!crossed && _blades.TryBladeSegment(e, out var ownGrip, out var ownTip, out float ownRadius, out _))
+            if (!crossed && ownBlade && _blades.TryBladeSegment(e, out var ownGrip, out var ownTip, out float ownRadius, out _))
             {
                 BlockMath.ClosestPoints((ownGrip - from).ToFloat(), (ownTip - from).ToFloat(), q0, q1, out var onOwn, out var onOther);
                 if ((onOwn - onOther).Length() <= reach + ownRadius + slack) { crossed = true; onBlade = onOther; distance = 0f; }

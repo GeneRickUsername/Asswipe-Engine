@@ -13,3 +13,8 @@ public record struct ItemReleasedEvent(Entity Item, Entity Hand);
 public record struct GripRequirementEvent(int Count);
 public record struct ActiveHandChangedEvent(Entity Previous, Entity Current);
 public record struct HandRemovedEvent(Entity Hand, Entity Held);
+
+/// <summary>Raised on the body taken hold of, then on the holder.</summary>
+public record struct HoldTakenEvent(Entity Holder, Entity Hand, Entity Body, Entity Part);
+/// <summary>Raised on the body let go of, then on the holder.</summary>
+public record struct HoldReleasedEvent(Entity Holder, Entity Hand, Entity Body, Entity Part);

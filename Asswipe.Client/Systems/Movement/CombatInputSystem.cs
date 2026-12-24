@@ -134,7 +134,7 @@ public sealed class CombatInputSystem : EntitySystem
         if (intent.Drawn && e.Has<CombatActionComponent>())
         {
             ref var a = ref e.Get<CombatActionComponent>().Intent;
-            a.Attack = a.AttackHeld = a.Reload = false;
+            a.Attack = a.AttackHeld = a.Reload = a.Grab = false;
         }
     }
 
@@ -151,6 +151,7 @@ public sealed class CombatInputSystem : EntitySystem
 
     /// <summary>J / left mouse attack (hold to draw a bow), K / right mouse heavy, T throw (during a swing's recovery: cut-to-throw),
     /// F / L block (middle mouse too while the aim camera is off: that button is aim-down-sights otherwise), C duck, R reload,
+    /// G grab (with a firearm in hand G drops its magazine instead),
     /// Alt opens the item menu (draw and stow). Default keys; all are actions.</summary>
     private void ReadCombat(ref CombatActionComponent a)
     {
@@ -169,6 +170,7 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Block = InputActions.IsDown(GameAction.Block) || adsBlocks;
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         if (InputActions.IsPressed(GameAction.Reload)) intent.Reload = true;
+        if (InputActions.IsPressed(GameAction.Grab)) intent.Grab = true;
         // Alt takes the mouse: a click is an interaction (AltClickSystem), not an attack.
         if (InputActions.IsDown(GameAction.Interact)) { intent.Attack = intent.AttackHeld = intent.Heavy = false; }
         a.Intent = intent;

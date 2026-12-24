@@ -327,6 +327,7 @@ public static class InputActions
             new(GameAction.HeavyAttack, "Grip (hold at a wall: grab it and climb; unbound)", Cb, G, System.Array.Empty<InputBinding>()),
             new(GameAction.Throw, "Throw (during a swing: cut to throw)", Cb, G, new[] { K(Key.T) }),
             new(GameAction.Block, "Block / climb (at a wall: grab it and climb)", Cb, G, new[] { K(Key.F), K(Key.L) }),
+            new(GameAction.Grab, "Grab the opponent / let go (hold back: break free)", Cb, G, new[] { K(Key.G) }),
             new(GameAction.Reload, "Reload", Cb, G, new[] { K(Key.R) }),
             new(GameAction.Interact, "Interact (hold Alt, then click: grab what is in reach, or stow what is in hand)", Cb, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
             new(GameAction.SwitchHand, "Switch the active hand", Cb, G, new[] { K(Key.X) }),

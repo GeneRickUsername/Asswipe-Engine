@@ -35,6 +35,7 @@ public sealed class UselessHandSystem : EntitySystem
                 if (useless)
                 {
                     if (HandsSystem.Held(hand) is var held && held != Entity.Null) _hands.LetGo(body, held);
+                    _hands.ReleaseHold(body, hand);
                     AddComponent(hand, new UselessHandComponent());
                 }
                 else RemoveComponent<UselessHandComponent>(hand);

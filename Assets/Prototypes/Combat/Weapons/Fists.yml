@@ -41,7 +41,7 @@
   # A press in the guard's pool goes to a strike or a windup; the guard and recovery poses are reached by letting go.
   # Strike fields: "limb", "aim" (vital spot the IK bends the blow onto), "power" (into a guard, times strength), "zone" (Edge, Point, Flat or Bludgeon: what the blow does on contact),
   # "bodyShare" (body mass behind the blow), "lunge".
-  # Clinch moves are left out while grappling is off.
+  # Clinch moves (clinch: true) are offered beside these while grappling; this graph has none yet.
   poseGraph:
   - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, times: { KickChamber: 0.5 }, next: [Jab, CrossWindup, HookWindup, KickChamber, CurbChamber] }
   # Jab: straight out from the guard. (A second, different jab pose, e.g. Atk_JabAlt, would go in its pool.)

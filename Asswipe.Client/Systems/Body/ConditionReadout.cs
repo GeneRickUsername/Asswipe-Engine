@@ -60,6 +60,7 @@ public static class ConditionReadout
 
         AddConsciousness(rig, nerves, lines);
         AddStun(rig, hasReaction, reaction, nerves, ragdolls, lines);
+        AddFight(rig, lines);
         AddConcussion(rig, lines);
         AddPain(rig, lines);
         AddCirculation(rig, body, lines);
@@ -85,6 +86,19 @@ public static class ConditionReadout
         bool down = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         if (n.Dazed >= 0.5f && !down && !(rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State != KnockoutState.None))
             lines.Add(new("dazed", n.Groggy > 0f ? $"Coming round · {Secs(n.Groggy)}" : "Dazed · wandering", ConditionSeverity.Serious));
+    }
+
+    /// <summary>Where it stands in a fight: held, bound or out of guard, any of them at once.</summary>
+    private static void AddFight(Entity rig, List<ConditionLine> lines)
+    {
+        if (ClinchSystem.InClinch(rig)) lines.Add(new("clinch", "Grappling", ConditionSeverity.Info));
+        if (BindSystem.IsBound(rig))
+        {
+            float control = rig.Get<BindComponent>().Control;
+            string who = control > 0.1f ? " · in control" : control < -0.1f ? " · losing it" : "";
+            lines.Add(new("bind", (rig.Get<BindComponent>().Armed ? "Weapon bound" : "Arm bound") + who, ConditionSeverity.Info));
+        }
+        if (GuardRecoverySystem.IsOut(rig)) lines.Add(new("guard", "Out of guard", ConditionSeverity.Mild));
     }
 
     /// <summary>Consciousness under which the tag reads Fading (it gets up dazed between the faint line and this).</summary>

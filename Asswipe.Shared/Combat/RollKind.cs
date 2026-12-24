@@ -16,4 +16,8 @@ public enum RollKind : byte
     Pain,
     Oxygen,
     Fumble,
+    /// <summary>Control of a bind.</summary>
+    Bind,
+    /// <summary>Taking hold of a body, or breaking free.</summary>
+    Grapple,
 }

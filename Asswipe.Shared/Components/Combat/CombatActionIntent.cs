@@ -12,6 +12,8 @@ public struct CombatActionIntent
     public bool Block;
     public bool Duck;
     public bool Reload;
+    /// <summary>Take hold of the opponent with a free hand, or let go; with <see cref="Direction"/> back, break free (ClinchSystem).</summary>
+    public bool Grab;
     /// <summary>Slot to swap to (-1 = unarmed); null = no swap.</summary>
     public int? SwapTo;
     /// <summary>+1 / -1: cycle slots.</summary>

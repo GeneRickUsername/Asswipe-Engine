@@ -220,12 +220,12 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         if (_weapons.Remove(DefaultWeapon)) _weapons.Insert(0, DefaultWeapon);
     }
 
-    /// <summary>Clinch engage time: the actor prototype's Clinch component, else the component's default.</summary>
-    private float EngageTime()
+    /// <summary>Seconds a grab takes: the actor prototype's Clinch component, else the component's default.</summary>
+    private float GrabTime()
     {
-        string? v = _view.PrototypeComponentField(ActorPrototype, "Clinch", "engageTime");
+        string? v = _view.PrototypeComponentField(ActorPrototype, "Clinch", "grabTime");
         return v != null && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float t)
-            ? t : new ClinchComponent().EngageTime;
+            ? t : new ClinchComponent().GrabTime;
     }
 
     /// <summary>Builds the graph of weapon <paramref name="id"/> from its prototype and stages a character per node.</summary>
@@ -237,7 +237,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         string keepTo = _to >= 0 && _to < _graph.Nodes.Count ? _graph.Nodes[_to].Name : string.Empty;
         bool same = _graph.Weapon?.ID == id;
 
-        _graph = PoseGraph.Build(weapon, EngageTime());
+        _graph = PoseGraph.Build(weapon, GrabTime());
         if (_graph.PoseMode && (!same || !_dirty)) TakeSnapshot(weapon);
         _weaponIndex = Math.Max(0, _weapons.IndexOf(id));
         if (PoseGraphLimbs.Sync(weapon, _strikePoses)) _dirty = true;

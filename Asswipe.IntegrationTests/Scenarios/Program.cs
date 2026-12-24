@@ -12,6 +12,7 @@ public static class Program
         {
             "balance" => BalanceScenarios.Run(),
             "beatdown" => BeatdownScenarios.Run(),
+            "close-quarters" => CloseQuartersScenarios.Run(),
             "combat-pose" => CombatPoseScenarios.Run(),
             "strike-targeting" => StrikeTargetingScenarios.Run(),
             "parry" => ParryScenarios.Run(),
@@ -65,7 +66,7 @@ public static class Program
             Console.Error.WriteLine($"unknown scenario '{name}'");
             return 2;
         }
-        using var app = new ScenarioApp(small: name is "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers");
+        using var app = new ScenarioApp(small: name is "close-quarters" or "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers");
         app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }

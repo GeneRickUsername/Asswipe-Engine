@@ -54,13 +54,20 @@
   # character is rocked (sways, stumbles after the sway, guard down) for woozyMaxTime..woozyMinTime seconds while the
   # daze wears off. Then, if the daze is still at fallAt or more, the legs give way over collapseTime and it lies out
   # cold for outTime; otherwise it rights itself and fights on. Past instantAt it drops at once.
-  # Close quarters (ClinchSystem): squared up inside engageDistance the two lock up, offset to the side and bladed;
-  # sockets (default: collar, shoulders, underarms, wrists, hips) are where the other's hands can grip.
+  # Grappling (ClinchSystem): a free hand takes hold of the nearest socket on the opponent (default: collar, shoulders,
+  # underarms, wrists, hips) in an opposed roll. Only the limbs the socket names are held; the rest can still fight.
   - type: Clinch
-    engageDistance: 0.78
     lateralOffset: 0.11
     bladeDegrees: 6
     gripForce: 450
+  # Out of guard (GuardRecoverySystem): -1 to attack and defense rolls until the fighter is settled in a valid guard again.
+  - type: GuardRecovery
+    attackPenalty: 1
+    defensePenalty: 1
+    settleTime: 0.35
+  # Binds (BindSystem): weapons or arms that meet too slowly to bounce apart stay in contact. Unset values are the defaults.
+  - type: Bind
+  - type: FreeLimbStrike
   # Arm and leg damage (LimbConditionSystem): hurt limbs strike, guard and step weaker; pain takes muscle everywhere.
   - type: LimbCondition
     maxDamage: 60

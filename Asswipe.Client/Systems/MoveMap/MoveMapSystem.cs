@@ -6,6 +6,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Client.Systems.Hands;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -91,7 +92,7 @@ public sealed class MoveMapSystem : EntitySystem
     /// after a variation the chain attacks, after a chain attack more of them.</summary>
     public static MoveTier NextTier(MoveTier from) => from == MoveTier.Starter ? MoveTier.Variation : MoveTier.Chain;
 
-    /// <summary>The moves this fighter can start from the guard: the starters, or in the clinch its own moves.</summary>
+    /// <summary>The moves this fighter can start from the guard: the starters, and in the clinch its moves too.</summary>
     private IEnumerable<int> Starters(CombatWeaponPrototype w) => Starters(w, Entity.Null);
 
     private IEnumerable<int> Starters(CombatWeaponPrototype w, Entity e)
@@ -100,15 +101,15 @@ public sealed class MoveMapSystem : EntitySystem
         for (int i = 0; i < w.Moves.Count; i++)
         {
             var m = w.Moves[i];
-            // Clinched, every clinch move is a start (it is a short list of its own); outside, none is.
-            if ((clinched ? m.Clinch : m.Start && !m.Clinch) && Available(e, m)) yield return i;
+            // Clinched, the clinch moves are starts beside the usual ones; outside, none is.
+            if ((m.Clinch ? clinched : m.Start) && Available(e, w, m)) yield return i;
         }
     }
 
     /// <summary>
     /// The links after <paramref name="from"/>: its <see cref="AttackDefinition.Next"/> list, the tier after it first (a
-    /// starter's variations, a variation's chain attacks); when none of that tier is listed, any listed link. In the clinch
-    /// only clinch moves, outside it none.
+    /// starter's variations, a variation's chain attacks); when none of that tier is listed, any listed link. Clinch
+    /// moves only in the clinch.
     /// </summary>
     private IEnumerable<int> Links(CombatWeaponPrototype w, int from) => Links(w, from, Entity.Null);
 
@@ -122,7 +123,7 @@ public sealed class MoveMapSystem : EntitySystem
         foreach (var name in w.Moves[from].Next)
         {
             int i = w.MoveIndex(name);
-            if (i < 0 || w.Moves[i].Clinch != clinched || !Available(e, w.Moves[i])) continue;
+            if (i < 0 || (w.Moves[i].Clinch && !clinched) || !Available(e, w, w.Moves[i])) continue;
             _linkScratch.Add(i);
             anyOfTier |= TierOf(w.Moves[i]) == want;
         }
@@ -133,16 +134,13 @@ public sealed class MoveMapSystem : EntitySystem
     private readonly List<int> _linkScratch = new();
 
     /// <summary>
-    /// Whether a clinch move can be done now: a grip needs its hand free, a pull (a hand trip) needs a grip to pull with.
+    /// Whether a move can be done now: its limb must be free, except for a pull (a hand trip), which needs a hand that holds.
     /// </summary>
-    private static bool Available(Entity e, AttackDefinition m)
+    private static bool Available(Entity e, CombatWeaponPrototype w, AttackDefinition m)
     {
-        if (e == Entity.Null || !m.Clinch || !e.Has<CombatActionComponent>()) return true;
-        byte hands = e.Get<CombatActionComponent>().GripHands;
-        bool left = m.Limb is AttackLimb.HandL or AttackLimb.ElbowL;
-        if (m.Kind == MoveKind.Grip) return (hands & (left ? 1 : 2)) == 0;
-        if (m.Kind == MoveKind.Trip && m.Limb is AttackLimb.HandL or AttackLimb.HandR) return hands != 0;
-        return true;
+        if (e == Entity.Null) return true;
+        if (m.Kind == MoveKind.Trip && m.Limb is AttackLimb.HandL or AttackLimb.HandR) return HandsSystem.All(e).Any(HandsSystem.Holding);
+        return FreeLimbStrikeSystem.CanUse(e, w, m);
     }
 
     /// <summary>The moves offered after <paramref name="from"/> right now (tests, debug).</summary>

@@ -28,6 +28,8 @@ public enum GameAction
     HeavyAttack,
     Throw,
     Block,
+    /// <summary>Takes hold of the opponent with a free hand, or lets go; with back held, breaks free of a hold.</summary>
+    Grab,
     Reload,
     /// <summary>Hold to interact: while held the mouse interacts with the world (click to grab, or stow what is in hand).</summary>
     Interact,
