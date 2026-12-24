@@ -18,6 +18,9 @@ public sealed class Wound(WoundPrototype type, string bone, Limb? limb)
 
     /// <summary>How bad it is. A limb is as hurt as all its wounds together.</summary>
     public float Damage;
+    /// <summary>What the bone is built of, and the share of <see cref="Damage"/> that each of its layers took. Null without layers.</summary>
+    public BodyPartPrototype? Part;
+    public float[]? Shares;
     /// <summary>Metres.</summary>
     public float Depth;
     /// <summary>The organ it reached (<see cref="OrganComponent.Id"/>), or empty.</summary>

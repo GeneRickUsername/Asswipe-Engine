@@ -1,3 +1,4 @@
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Data.Body;
@@ -51,6 +52,10 @@ public static class WoundWork
         if (Of(body) is not { } list || !body.Has<LimbConditionComponent>()) return;
         ref var state = ref body.Get<LimbConditionComponent>();
         foreach (var limb in Limbs) state.Hurt(limb, list.Damage(limb) - state.Damage(limb));
+        if (!body.Has<BodyLayersComponent>() || list.Materials is not { } materials) return;
+        state.Layered = true;
+        state.Lost = new Vector4(list.Lost(Limb.ArmL, state.MaxDamage, materials), list.Lost(Limb.ArmR, state.MaxDamage, materials),
+            list.Lost(Limb.LegL, state.MaxDamage, materials), list.Lost(Limb.LegR, state.MaxDamage, materials));
     }
 
     public static void Clear(Entity body)

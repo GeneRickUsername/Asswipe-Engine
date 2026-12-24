@@ -62,22 +62,22 @@ public static class DamageModel
     /// <summary>
     /// Resolves one hit against the plates covering the hit point (outermost first).
     /// <paramref name="surfaceNormal"/> is the outward collider normal at the hit point (world).
+    /// <paramref name="layered"/>: the body has layers that decide what a hit does to it (<see cref="LayerModel"/>), so the zone doesn't.
     /// </summary>
     public static DamageResult Resolve(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone,
-        Func<string, ArmorMaterialPrototype?> materials, PenetrationMmSqFn penetration)
+        Func<string, ArmorMaterialPrototype?> materials, PenetrationMmSqFn penetration, bool layered = false)
     {
-        var result = ResolveArmor(input, surfaceNormal, stack, zone, materials, penetration);
-        result.Wound = WoundRules.Of(input.Type, input.Sharpness, result.Outcome, input.Wound);
+        var result = ResolveArmor(input, surfaceNormal, stack, layered ? 1f : ZoneMultiplier(zone), materials, penetration);
+        result.Wound = WoundRules.Of(input.Type, input.Sharpness, result.Outcome);
         return result;
     }
 
-    private static DamageResult ResolveArmor(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone,
+    private static DamageResult ResolveArmor(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, float zoneMul,
         Func<string, ArmorMaterialPrototype?> materials, PenetrationMmSqFn penetration)
     {
         Vector3 dir = input.Direction.LengthSquared() > 1e-10f ? Vector3.Normalize(input.Direction) : -Vector3.UnitZ;
         Vector3 n = surfaceNormal.LengthSquared() > 1e-10f ? Vector3.Normalize(surfaceNormal) : -dir;
         float baseObliquity = ObliquityOf(dir, n);
-        float zoneMul = ZoneMultiplier(zone);
 
         var layers = new List<Layer>();
         for (int p = 0; p < stack.Count; p++)

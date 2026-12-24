@@ -272,7 +272,7 @@ public sealed partial class NerveSystem : EntitySystem
             hit = (string.IsNullOrEmpty(h.Bone) ? ev.Bone : h.Bone, ev.Zone, h.Point, h.Direction);
             _lastHit.Remove(rig);
         }
-        RollPain(rig, ev.Result.BodyDamage, hit);
+        RollPain(rig, ev.Result.BodyDamage * (ev.Result.Harm?.Pain ?? 1f), hit);
     }
 
     [Event]

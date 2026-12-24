@@ -1,3 +1,4 @@
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Data.Body;
 using YamlDotNet.Serialization;
@@ -24,6 +25,9 @@ public struct LimbConditionComponent : IComponent
 
     /// <summary>What each limb's wounds add up to. WoundWork changes the wounds and then these.</summary>
     [YamlIgnore] public float ArmL, ArmR, LegL, LegR;
+    /// <summary>On a body with layers: how much of each limb's use its hurt muscle and bone cost (0..1), in the order of <see cref="Limb"/>.</summary>
+    [YamlIgnore] public Vector4 Lost;
+    [YamlIgnore] public bool Layered;
     /// <summary>What the limbs themselves can do, before their wounds: 1 for one's own, 0 for one that is gone. LimbSystem sets it.</summary>
     [YamlIgnore] public float WorksArmL = 1f, WorksArmR = 1f, WorksLegL = 1f, WorksLegR = 1f;
     /// <summary>Muscle gain from pain and shock (1 none .. 0 nothing left), set by LimbConditionSystem.</summary>
@@ -85,7 +89,7 @@ public struct LimbConditionComponent : IComponent
     {
         float works = limb switch { Limb.ArmL => WorksArmL, Limb.ArmR => WorksArmR, Limb.LegL => WorksLegL, _ => WorksLegR };
         if (works <= 0f) return 0f;
-        float share = Math.Clamp(Damage(limb) / MathF.Max(1f, MaxDamage), 0f, 1f);
+        float share = Layered ? Lost[(int)limb] : Math.Clamp(Damage(limb) / MathF.Max(1f, MaxDamage), 0f, 1f);
         return MathF.Max(MinFunction, 1f - MathF.Sqrt(share) * (1f - MinFunction)) * works;
     }
 

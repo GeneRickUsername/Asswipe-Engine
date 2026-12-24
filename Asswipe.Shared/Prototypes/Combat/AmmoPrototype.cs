@@ -27,6 +27,13 @@ public sealed class AmmoPrototype : IPrototype
     /// <summary>Damage to unarmored flesh at muzzle velocity, before the hit zone multiplier.</summary>
     public float BaseDamage = 35f;
 
+    /// <summary>Damage it does in a body with layers for each joule it loses there.</summary>
+    public float HarmPerJoule = 0.1f;
+    /// <summary>How many times the energy it loses in soft layers: a rifle bullet tumbles, an arrow slides.</summary>
+    public float Spread = 1f;
+    /// <summary>The kinds of damage it does (<see cref="DamagePrototype"/>), as shares of 1. What it shatters is crushed besides.</summary>
+    public Dictionary<string, float> Harm = new(StringComparer.Ordinal) { ["Piercing"] = 1f };
+
     public AmmunitionComponent ToComponent() => new()
     {
         PenetrationModel = PenetrationModel,
@@ -37,5 +44,8 @@ public sealed class AmmoPrototype : IPrototype
         PenetrationFactor = PenetrationFactor
     };
 
-    public DamageInput ToInput(float velocityMps = 0f) => DamageInput.Projectile(DamageType, ToComponent(), velocityMps > 0f ? velocityMps : MuzzleVelocityMps, BaseDamage);
+    public DamageInput ToInput(float velocityMps = 0f) => DamageInput.Projectile(DamageType, ToComponent(), velocityMps > 0f ? velocityMps : MuzzleVelocityMps, BaseDamage) with
+    {
+        Shot = new LayerShot { Harm = Harm, PerJoule = HarmPerJoule, Spread = Spread }
+    };
 }

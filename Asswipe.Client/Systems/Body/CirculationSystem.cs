@@ -358,7 +358,7 @@ public sealed class CirculationSystem : EntitySystem
             WoundKind.Hacking => damage * c.BleedPerDamage * c.SlashBleedScale,
             WoundKind.Piercing => damage * c.BleedPerDamage * c.PierceBleedScale,
             _ => damage * c.BluntBleedPerDamage
-        };
+        } * ev.Bleeds;
         if (rate <= 0f) return;
         var bleed = new Bleed
         {
@@ -426,7 +426,7 @@ public sealed class CirculationSystem : EntitySystem
         if (ev.Result.Wound != WoundKind.Crushing) return;
         ref var c = ref ev.Target.Get<CirculationComponent>();
         Init(ref c);
-        float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage;
+        float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage * (ev.Result.Harm?.Bleeds ?? 1f);
         c.InternalBleeding += add;
         c.Bleeding += add;
     }

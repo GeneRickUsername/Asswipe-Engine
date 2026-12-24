@@ -14,8 +14,8 @@ public sealed class AttackDefinition
     /// <summary>Multiplies the weapon's swing speed (momentum and energy).</summary>
     public float SpeedScale = 1f;
     public float DamageScale = 1f;
-    /// <summary>The wound this attack leaves (a sword's thrust: Piercing); unset: the weapon's.</summary>
-    public WoundKind? Wound;
+    /// <summary>The kind of damage this attack does (a sword's thrust: Piercing); unset: the weapon's.</summary>
+    public ProtoId<DamagePrototype> Wound;
     public AttackHeight Height = AttackHeight.Mid;
     /// <summary>
     /// The vital spot the strike's limb is aimed at with IK (CombatActionSystem's strike targeting): Jaw, Temple, Nose,

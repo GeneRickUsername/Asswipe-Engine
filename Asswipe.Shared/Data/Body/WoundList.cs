@@ -5,7 +5,8 @@ namespace Asswipe.Shared.Data.Body;
 
 /// <summary>Every wound on one body. What a limb has taken is the sum of its wounds.</summary>
 /// <param name="types">Finds a kind of wound by its id.</param>
-public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPrototype?>? types = null)
+/// <param name="materials">The same for what a layer is made of.</param>
+public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPrototype?>? types = null, Func<string, LayerMaterialPrototype?>? materials = null)
 {
     /// <summary>Damage under which a wound is healed.</summary>
     private const float Healed = 0.01f;
@@ -14,6 +15,7 @@ public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPro
     private readonly List<Scar> _scars = [];
 
     public WoundHealingPrototype Rules { get; } = rules;
+    public Func<string, LayerMaterialPrototype?>? Materials { get; } = materials;
     public IReadOnlyList<Wound> All => _all;
     public WoundPrototype? Type(string id) => types?.Invoke(id);
     public IReadOnlyList<Scar> Scars => _scars;
@@ -26,12 +28,58 @@ public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPro
         return sum;
     }
 
+    /// <summary>Adds up the harm to each layer of a bone.</summary>
+    public void AddHarm(string bone, Span<float> harm)
+    {
+        foreach (var w in _all)
+            if (w.Shares is { } shares && w.Bone == bone)
+                for (int i = 0; i < shares.Length && i < harm.Length; i++) harm[i] += w.Damage * shares[i];
+    }
+
+    /// <summary>
+    /// How much of a limb's use is gone (0..1): what its most hurt part has lost of the layers that move it, or all of it when
+    /// one is broken. Harm that is in no layer, like a burn, counts against <paramref name="most"/>.
+    /// </summary>
+    public float Lost(Limb limb, float most, Func<string, LayerMaterialPrototype?> materials)
+    {
+        float outside = 0f, worst = 0f;
+        Span<float> harm = stackalloc float[MostLayers];
+        for (int n = 0; n < _all.Count; n++)
+        {
+            var w = _all[n];
+            if (w.Limb != limb) continue;
+            if (w.Part is not { } part || w.Shares == null) { outside += w.Damage; continue; }
+            if (Earlier(n)) continue;
+            harm.Clear();
+            AddHarm(w.Bone, harm);
+            for (int i = 0; i < part.Layers.Count && i < harm.Length; i++)
+            {
+                var layer = part.Layers[i];
+                if (harm[i] <= 0f || !layer.Material.IsValid || materials(layer.Material.Id!) is not { } material || layer.Integrity <= 0f) continue;
+                float gone = harm[i] / layer.Integrity;
+                if (material.BreaksBelow > 0f && 1f - gone < material.BreaksBelow) return 1f;
+                if (material.Moves) worst = MathF.Max(worst, gone);
+            }
+        }
+        return Math.Clamp(worst + outside / MathF.Max(1f, most), 0f, 1f);
+    }
+
+    private const int MostLayers = 16;
+
+    /// <summary>Another wound in the layers of the same bone comes before this one.</summary>
+    private bool Earlier(int n)
+    {
+        for (int i = 0; i < n; i++) if (_all[i].Shares != null && _all[i].Bone == _all[n].Bone) return true;
+        return false;
+    }
+
     // ------------------------------------------------------------------ getting hurt
 
     /// <summary>A new wound. With too many on the body it may end up in another one, which is then the answer.</summary>
-    public Wound Add(WoundPrototype type, string bone, Limb? limb, float damage)
+    /// <param name="part">What the bone is built of, with the share of the damage that each layer took.</param>
+    public Wound Add(WoundPrototype type, string bone, Limb? limb, float damage, BodyPartPrototype? part = null, float[]? shares = null)
     {
-        var wound = new Wound(type, bone, limb) { Damage = damage, Depth = damage * type.DepthPerDamage, Dirt = type.Dirt };
+        var wound = new Wound(type, bone, limb) { Damage = damage, Part = part, Shares = shares, Depth = damage * type.DepthPerDamage, Dirt = type.Dirt };
         _all.Add(wound);
         while (_all.Count > Math.Max(1, Rules.Most) && Smallest() is var (from, into))
         {
@@ -73,6 +121,7 @@ public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPro
     private void Merge(Wound from, Wound into)
     {
         float both = from.Damage + into.Damage;
+        MergeLayers(from, into, both);
         into.Dirt = both > 0f ? (into.Dirt * into.Damage + from.Dirt * from.Damage) / both : into.Dirt;
         into.Damage = both;
         into.Depth = MathF.Max(into.Depth, from.Depth);
@@ -86,6 +135,21 @@ public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPro
         if (into.Organ.Length == 0) into.Organ = from.Organ;
         if (into.BleedId < 0) into.BleedId = from.BleedId;
         _all.Remove(from);
+    }
+
+    private static void MergeLayers(Wound from, Wound into, float both)
+    {
+        if (from.Shares == null || both <= 0f) { Dilute(into, both); return; }
+        into.Part ??= from.Part;
+        var shares = new float[Math.Max(from.Shares.Length, into.Shares?.Length ?? 0)];
+        for (int i = 0; i < shares.Length; i++)
+            shares[i] = ((i < from.Shares.Length ? from.Shares[i] * from.Damage : 0f) + (i < into.Shares?.Length ? into.Shares[i] * into.Damage : 0f)) / both;
+        into.Shares = shares;
+
+        static void Dilute(Wound wound, float both)
+        {
+            if (wound.Shares is { } own && both > 0f) for (int i = 0; i < own.Length; i++) own[i] *= wound.Damage / both;
+        }
     }
 
     // ------------------------------------------------------------------ getting better

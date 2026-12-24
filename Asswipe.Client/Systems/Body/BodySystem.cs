@@ -275,11 +275,11 @@ public sealed class BodySystem : EntitySystem
         }
         else if (!BonePoint(rig, ev.Bone, out point, out dir)) return;
 
-        bool penetrating = ev.Type is DamageType.Ballistic or DamageType.Arrow or DamageType.Blade or DamageType.Throwable &&
+        bool penetrating = ev.Result.Layers != null ? ev.Result.Wound != WoundKind.Crushing : ev.Type is DamageType.Ballistic or DamageType.Arrow or DamageType.Blade or DamageType.Throwable &&
                            ev.Result.Outcome is PenetrationOutcome.Full or PenetrationOutcome.Partial or PenetrationOutcome.Unarmored;
         float depth = ev.Result.Outcome == PenetrationOutcome.Partial ? PartialPenetrationDepth : PenetrationDepth;
         RouteDamage(rig, point, dir, ev.Result.BodyDamage, penetrating ? depth : 0f, ev.Zone,
-            !penetrating && ev.Result.Wound == WoundKind.Crushing ? CrushDepth : 0f);
+            !penetrating && ev.Result.Wound == WoundKind.Crushing ? CrushDepth : 0f, ev.Result.Layers);
     }
 
     [Event]
@@ -288,9 +288,10 @@ public sealed class BodySystem : EntitySystem
     /// <summary>
     /// Damages the organs a hit reaches. <paramref name="depth"/> &gt; 0: a penetrating path from <paramref name="point"/>
     /// along <paramref name="direction"/>; 0: blunt, organs near the point. Head and neck blows also concuss the brain.
+    /// With <paramref name="layers"/> each organ only gets what came past the layers in front of it.
     /// Returns the total organ damage dealt.
     /// </summary>
-    public float RouteDamage(Entity rig, Vector3D<double> point, Vector3 direction, float damage, float depth, HitZone zone, float bluntDepth = 0f)
+    public float RouteDamage(Entity rig, Vector3D<double> point, Vector3 direction, float damage, float depth, HitZone zone, float bluntDepth = 0f, LayerResult? layers = null)
     {
         if (!rig.Has<BodyComponent>() || damage <= 0f) return 0f;
         var body = rig.Get<BodyComponent>();
@@ -301,6 +302,8 @@ public sealed class BodySystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(organ)) continue;
             var c = organ.Get<OrganComponent>();
+            float reaches = layers?.Reaching(c.Id) ?? damage;
+            if (reaches <= 0f) continue;
             var center = OrganWorldCenter(organ, out var rot);
             Quaternion inv = Quaternion.Inverse(rot);
             Vector3 local = Vector3.Transform((point - center).ToFloat(), inv) / c.HalfExtents;
@@ -322,11 +325,11 @@ public sealed class BodySystem : EntitySystem
                     Vector3 step = Vector3.Transform(dir * bluntDepth, inv) / c.HalfExtents;
                     for (int k = 1; k <= 4; k++) dist = MathF.Min(dist, DistanceToEllipsoid(local + step * (k / 4f), c.HalfExtents));
                 }
-                share = dist < body.BluntRadius ? body.BluntShare * (1f - dist / body.BluntRadius) : 0f;
+                share = dist < body.BluntRadius ? (layers == null ? body.BluntShare : 1f) * (1f - dist / body.BluntRadius) : 0f;
             }
             if (c.Kind == OrganKind.Brain && zone is HitZone.Head or HitZone.Neck) share = MathF.Max(share, HeadBlowShare);
             if (share <= 0f) continue;
-            total += DamageOrgan(rig, organ, damage * share);
+            total += DamageOrgan(rig, organ, reaches * share);
         }
         return total;
     }

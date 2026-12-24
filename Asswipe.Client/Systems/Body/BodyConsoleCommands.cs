@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Data.Body;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Body;
 
@@ -22,6 +23,7 @@ public sealed class BodyConsoleCommands : EntitySystem
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private DamageSystem _damage = default!;
     [Dependency] private FluidSystem _fluids = default!;
+    [Dependency] private BodyLayerSystem _layers = default!;
 
     public override void RegisterSystem()
     {
@@ -99,8 +101,22 @@ public sealed class BodyConsoleCommands : EntitySystem
             var c = o.Get<OrganComponent>();
             sb.Append($"  {c.Id,-8} {c.Kind,-7} on {c.Bone,-8} {c.Health,5:0.#}/{c.MaxHealth:0}{(c.Destroyed ? "  DESTROYED" : "")}\n");
         }
+        if (rig.Has<BodyLayersComponent>() && WoundWork.Of(rig) is { } wounds) AddLayers(rig, wounds, sb);
         if (rig.Has<FluidContainersComponent>()) sb.Append(FluidReport(rig)).Append('\n');
         ctx.Success(sb.Length == 0 ? "No body data." : sb.ToString().TrimEnd());
+    }
+
+    /// <summary>A line for each bone with hurt layers: what every layer has left.</summary>
+    private void AddLayers(Entity rig, WoundList wounds, StringBuilder sb)
+    {
+        foreach (string bone in wounds.All.Select(w => w.Bone).Distinct())
+        {
+            if (_layers.PartOf(rig, bone) is not { } part) continue;
+            var worn = BodyLayerSystem.Worn(rig, bone, part);
+            sb.Append($"  {bone,-12}");
+            for (int i = 0; i < worn.Length; i++) sb.Append($" {part.Layers[i].Material} {MathF.Max(0f, part.Layers[i].Integrity - worn[i]):0.#}/{part.Layers[i].Integrity:0}");
+            sb.Append('\n');
+        }
     }
 
     /// <summary>One line per fluid container: what it holds, in litres.</summary>
