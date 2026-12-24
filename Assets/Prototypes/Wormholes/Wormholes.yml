@@ -45,3 +45,5 @@
   fadeAfter: 9
   throatAmbient: [0.3, 0.32, 0.36]
   throatLightHeight: 3
+  throatPull: 1
+  throatPullHeight: 30

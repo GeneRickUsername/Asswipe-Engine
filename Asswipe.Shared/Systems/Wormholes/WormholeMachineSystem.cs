@@ -13,7 +13,6 @@ using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Prototypes.Wormholes;
-using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
 
@@ -28,7 +27,6 @@ public sealed class WormholeMachineSystem : EntitySystem
 {
     [Dependency] private WormholeSystem _wormholes = default!;
     [Dependency] private SpaceSystem _spaces = default!;
-    [Dependency] private GravitySystem _gravity = default!;
 
     private const string Throat = "WormholeThroat", ThroatLight = "WormholeThroatLight";
 
@@ -123,9 +121,8 @@ public sealed class WormholeMachineSystem : EntitySystem
         brush.Size = new Vector3((float)(WormholeThroat.AroundLength(led) + WormholeThroat.Margin * 2.0), brush.Size.Y, length + (float)WormholeThroat.Margin * 2f);
         Put(floor, led.Throat - new Vector3D<double>(0, brush.Size.Y / 2f, 0));
         AddComponent(floor, new SpaceComponent { Slot = slot });
-        // It pulls as hard as the ends do on average.
-        float pull = (_gravity.At(front).Length() + _gravity.At(back).Length()) / 2f;
-        AddComponent(floor, new GravityBoxComponent { Size = brush.Size with { Y = Rules.ThroatPullHeight * 2f }, Strength = pull });
+        // The throat has a pull of its own, or whoever comes from a weightless place would float off its floor.
+        AddComponent(floor, new GravityBoxComponent { Size = brush.Size with { Y = Rules.ThroatPullHeight * 2f }, Strength = Rules.ThroatPull });
         AddComponent(floor, new WormholeThroatComponent { Front = front, Back = back });
         List<Entity> parts = [floor];
         foreach (double depth in (double[])[0.0, length])

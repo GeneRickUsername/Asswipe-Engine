@@ -47,7 +47,8 @@ public sealed class WormholeRulesPrototype : IPrototype
     /// <summary>Light from all sides on whoever is in a throat, seen from outside, and how high its lamps hang (m).</summary>
     public Vector3 ThroatAmbient = new(0.3f, 0.32f, 0.36f);
     public float ThroatLightHeight = 3f;
-    /// <summary>How high over the floor of a throat its gravity reaches (m).</summary>
+    /// <summary>How hard a throat pulls toward its floor (g), and how high over it that reaches (m).</summary>
+    public float ThroatPull = 1f;
     public float ThroatPullHeight = 30f;
     /// <summary>How far from a mouth (m) the camera starts to come closer to the player, and how far from them it is when it is close, as it
     /// stays all the way through the throat.</summary>
