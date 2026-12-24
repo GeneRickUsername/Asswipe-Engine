@@ -194,7 +194,7 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
             p.SunLight = new Vector4(v.SunLight, 1f);
             // The paper's phone sizes on low.
             p.Quality = new Vector4(low ? 96 : SkyWidth, low ? 50 : SkyHeight, low ? 8 : 30, 0f);
-            p.Centre = new Vector4(v.Centre, 0f);
+            p.Centre = new Vector4(v.Centre, air.SurfaceRadius > 0f ? air.SurfaceRadius : air.Ground);
         }
 
         p.Quality.W = SunGlow;

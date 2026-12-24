@@ -4,7 +4,7 @@
 # the grid, [ and ] turn 15 deg (Shift: 90), Tab cycles objects, F frames the selection, G changes the grid, Delete,
 # Ctrl+D duplicate, Ctrl+S save. WASD, Space and Ctrl fly, V looks around, RMB orbit, MMB pan, wheel zoom. Escape goes back.
 # Actions:
-#   map:file-prev / map:file-next / map:load / map:new / map:save / map:id (submit) / map:name (submit) / map:play
+#   map:files / map:file-pick / map:load / map:new / map:save / map:id (submit) / map:name (submit) / map:play
 #   map:spawn (the spawn menu) / map:hands / map:fly / map:ruler / map:time / map:view-system / -planet / -level / map:into / map:out
 #   map:sel-prev / map:sel-next / map:duplicate / map:delete / map:focus
 #   map:prop-select / map:prop-dec / map:prop-inc / map:prop-set (the property table) / map:step / map:grid
@@ -67,25 +67,17 @@
       components:
       - type: WidgetText
         text: "Map files (Assets/Maps)"
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: map:file-prev
-      - widget: AnimEditorValue
-        name: MapLabel
-        components:
-        - type: WidgetRect
-          size: [244, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: map:file-next
+    - widget: SmallButton
+      name: MapLabel
+      components:
+      - type: WidgetRect
+        size: [312, 26]
+      - type: WidgetText
+        text: "Select map  v"
+      - type: WidgetClickAction
+        action: map:files
+    - widget: AnimEditorDropList
+      name: MapDropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -348,3 +340,10 @@
     - type: WidgetText
       text: "Click select | drag move | arrows/PgUp/PgDn nudge | [ ] turn | Tab next | F frame | Del | Ctrl+D | Ctrl+S | WASD Space Ctrl fly | RMB orbit | wheel zoom"
       horizontalAlignment: End
+
+- type: widget
+  id: MapEditorDropRow
+  parent: AnimEditorDropRow
+  components:
+  - type: WidgetClickAction
+    action: map:file-pick

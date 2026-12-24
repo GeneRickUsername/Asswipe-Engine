@@ -17,6 +17,9 @@ public readonly record struct AtmosphereOptics(float Ground, float Top, Vector3 
     public const float DustAlbedo = 0.48f;
     private const float EarthPressure = 101.325f;
 
+    /// <summary>Base terrain radius. Sea level sets gas density, but dry terrain can be lower.</summary>
+    public float SurfaceRadius { get; init; }
+
     public static AtmosphereOptics Of(in PlanetComponent planet, in AtmosphereComponent air)
     {
         float scale = MathF.Max(air.ScaleHeight, 1f);
@@ -26,7 +29,7 @@ public readonly record struct AtmosphereOptics(float Ground, float Top, Vector3 
         float dust = MathF.Max(air.Dust, 0f) * amount / dustHeight;
         float ground = (float)AirModel.SeaRadius(planet);
         return new AtmosphereOptics(ground, ground + AirModel.TopInScaleHeights * scale, air.AirColor * (amount / scale), scale,
-            dust * DustAlbedo, dust, dustHeight, 0.8f);
+            dust * DustAlbedo, dust, dustHeight, 0.8f) { SurfaceRadius = MathF.Min(ground, planet.Radius) };
     }
 
     /// <summary>Share of the light left along the ray from radius <paramref name="r"/> out of the air, at
