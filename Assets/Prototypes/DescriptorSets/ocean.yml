@@ -15,8 +15,12 @@
       descriptorType: CombinedImageSampler
       count: 1
       stageFlags: VertexBit | FragmentBit
-    # How deep the water is round the planet (SeaDepth)
+    # How deep the water is round the planet (SeaDepth), and where it flows (SeaFlow)
     - binding: 3
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: VertexBit | FragmentBit
+    - binding: 4
       descriptorType: CombinedImageSampler
       count: 1
       stageFlags: VertexBit | FragmentBit

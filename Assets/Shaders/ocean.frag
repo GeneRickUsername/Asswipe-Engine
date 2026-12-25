@@ -17,6 +17,40 @@ const vec3 FOAM = vec3(0.85);
 const float SHORE = 0.4, SHORE_FOAM = 0.5; // how deep the foam at the shore goes (m), and how thick it is
 const float LEVELS = 6.0;                 // mips after which hardly any slope is left
 
+const float DRIFTS = 8.0;                 // seconds that a streak goes with the current before it fades (as in GpuSea.cs)
+const float STREAKS = 24.0;               // patches of foam across a tile of the second size
+const float STREAKS_REACH = 400.0;        // m
+
+float FlowHash(vec2 cell) {
+    cell = mod(cell, STREAKS);
+    return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+}
+// Smooth patches that repeat with the tile.
+float FlowNoise(vec2 p) {
+    vec2 cell = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(FlowHash(cell), FlowHash(cell + vec2(1.0, 0.0)), f.x), mix(FlowHash(cell + vec2(0.0, 1.0)), FlowHash(cell + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// Foam that a current carries along. Each patch goes with the water for a while and fades, and another takes over, or they would be torn apart.
+float Streaks(Sea sea, vec3 n, vec3 weights, float away) {
+    vec3 flow = texture(u_Flow, n).xyz, u, v;
+    float strength = min(length(flow) * sea.cascade[2].z, 1.0) * (1.0 - smoothstep(STREAKS_REACH * 0.5, STREAKS_REACH, away)), sum = 0.0;
+    if (strength < 0.01) return 0.0;
+    for (int side = 0; side < 3; side++) {
+        if (weights[side] <= 0.0) continue;
+        Axes(side, n, u, v);
+        vec2 at = InTile(sea, 1, side, v_Offset, u, v) * STREAKS, goes = vec2(dot(flow, u), dot(flow, v)) * DRIFTS / sea.tile[1].w * STREAKS;
+        for (int k = 0; k < 2; k++) {
+            float age = fract(sea.cascade[1].z / DRIFTS + float(k) * 0.5);
+            vec2 p = at - goes * (age - 0.5) + float(k) * 7.0;
+            float thick = FlowNoise(p) * 0.65 + FlowNoise(p * 3.0) * 0.35;
+            sum += smoothstep(0.55, 0.8, thick) * (1.0 - abs(2.0 * age - 1.0)) * weights[side] * weights[side];
+        }
+    }
+    return sum * strength;
+}
+
 void main() {
     Sea sea = seas[v_Sea];
     vec3 n = normalize(v_Up), dx = dFdx(v_Offset), dy = dFdy(v_Offset);
@@ -51,6 +85,7 @@ void main() {
     if (dot(normal, v_FromEye) > 0.0) normal = sea.up.w < 0.0 ? -normal : normalize(normal - v_FromEye * dot(normal, v_FromEye) / (away * away) * 1.02);
 
     float foam = max(smoothstep(sea.deep.w, sea.shallow.w, squeezed), SHORE_FOAM * (1.0 - smoothstep(0.0, SHORE, abs(depth))) * smoothstep(1.15, 0.85, squeezed));
+    foam = max(foam, Streaks(sea, n, weights, away));
     vec3 color = mix(sea.shallow.rgb, sea.deep.rgb, 1.0 - exp(-max(depth, 0.0) / sea.look.w));
     float smooth_ = sea.look.z * sea.look.z, roughness = pow(smooth_ * smooth_ + lost, 0.25);
     bool clear = sea.grid.z == 1u;

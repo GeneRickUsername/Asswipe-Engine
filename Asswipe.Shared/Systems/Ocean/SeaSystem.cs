@@ -33,7 +33,10 @@ public sealed class SeaSystem : EntitySystem
     private static readonly QueryDescription Oceans = new QueryDescription().WithAll<OceanComponent, PlanetComponent, TransformComponent>();
 
     private readonly Dictionary<WaveSettings, WaveGrid> _waves = new();
+    private readonly Dictionary<(PlanetGround, CurrentSettings), Task<CurrentMap>> _currents = new();
     private readonly List<Sea> _seas = [];
+    /// <summary>In water shallower than this (m) currents get weaker, so that they take nobody off their feet at a beach.</summary>
+    private const float Slack = 4f;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
 
@@ -56,6 +59,28 @@ public sealed class SeaSystem : EntitySystem
         float pull = (settings.Gravity > 0f ? settings.Gravity : 1f) * TurningFrame.Gravity;
         var wanted = new WaveSettings(ocean.WindSpeed, float.DegreesToRadians(ocean.WindAngle), ocean.Fetch, pull, ocean.Seed, ocean.Tiles);
         return _waves.TryGetValue(wanted, out var known) ? known : _waves[wanted] = new WaveGrid(new WaveSpectrum(wanted));
+    }
+
+    /// <summary>The currents of a planet's sea. Null while another thread still works them out.</summary>
+    public CurrentMap? CurrentsOf(Entity planet)
+    {
+        var (ocean, settings) = (planet.Get<OceanComponent>(), planet.Get<PlanetComponent>());
+        if (ocean.CurrentSpeed <= 0f || _ground.Soon(settings) is not { } ground) return null;
+        var wanted = (ground, new CurrentSettings(ocean.CurrentSpeed, ocean.CurrentEdge, ocean.Eddies, ocean.Seed));
+        if (!_currents.TryGetValue(wanted, out var made))
+        {
+            var (level, relief) = (Level(settings) - settings.Radius, settings.MaxElevationInMeters);
+            _currents[wanted] = made = Task.Run(() => new CurrentMap(ground, level, relief, wanted.Item2));
+        }
+        return made.IsCompleted ? made.GetAwaiter().GetResult() : null;
+    }
+
+    /// <summary>How fast the water flows there (m/s, in the world). It gets weaker the deeper the place is, and the shallower the water.</summary>
+    private Vector3 Flow(in Sea sea, in Vector3D<double> up, float over, float depth)
+    {
+        if (CurrentsOf(sea.Planet) is not { } currents) return Vector3.Zero;
+        float left = MathF.Exp(MathF.Min(over, 0f) / MathF.Max(sea.Planet.Get<OceanComponent>().CurrentDepth, 0.1f)) * Math.Clamp(depth / Slack, 0f, 1f);
+        return sea.Frame.OutWay((currents.At(up) * left).ToDouble()).ToFloat();
     }
 
     /// <summary>The sea at a place of the world. Null without one, and where the ground is over the sea, or cellars would be flooded.</summary>
@@ -81,10 +106,11 @@ public sealed class SeaSystem : EntitySystem
             if (_ground.Soon(settings) is not { } ground) return null;
             float depth = (float)(sea.Level - settings.Radius - ground.At(up).Height);
             if (depth <= 0f) return null;
-            if (!waves || !close) return new SeaPoint(sea.Planet, facing, over, Vector3.Zero);
+            var flow = Flow(sea, up, over, depth);
+            if (!waves || !close) return new SeaPoint(sea.Planet, facing, over, flow);
             grid.MoveTo(Core.NetworkMessageManager.Clock.Now.TotalSeconds);
             float height = SeaHeight.At(grid, up, sea.Level, depth, sea.Planet.Get<OceanComponent>().Choppiness, out var speed);
-            return new SeaPoint(sea.Planet, facing, over - height, sea.Frame.OutWay(speed).ToFloat());
+            return new SeaPoint(sea.Planet, facing, over - height, sea.Frame.OutWay(speed).ToFloat() + flow);
         }
         return null;
     }

@@ -6,7 +6,7 @@ struct Sea {
     vec4 north;      // w how far round the planet it is drawn (radians)
     vec4 turn;       // from the planet's axes to the world's
     vec4 tile[3];    // for each size of waves how many tiles the point below the eye is from the planet's middle, less whole ones; w how wide one is (m)
-    vec4 cascade[3]; // x the usual wave (radians per metre), y variance of the slope; first z: ground this far over the sea (m) has none below it
+    vec4 cascade[3]; // x the usual wave (radians per metre), y variance of the slope; z of the first: ground this far over the sea (m) has none below it, of the second: seconds, of the third: how much foam a current of 1 m/s carries along
     vec4 look;       // x choppiness, y how far waves are drawn (m), z roughness without waves, w depth that hides most of the bottom (m)
     vec4 deep;       // rgb, w squeezed to this share it begins to foam
     vec4 shallow;    // rgb, w and here it is all foam
@@ -16,6 +16,7 @@ layout(std430, set = 0, binding = 0) readonly buffer Seas { Sea seas[]; };
 layout(set = 0, binding = 1) uniform sampler2DArray u_Shift; // ocean_fft.comp
 layout(set = 0, binding = 2) uniform sampler2DArray u_Slope;
 layout(set = 0, binding = 3) uniform samplerCube u_Depth;    // of the water (m), below 0 on land
+layout(set = 0, binding = 4) uniform samplerCube u_Flow;     // where currents go (m/s, SeaFlow.cs)
 
 const float POINTS = 256.0; // of a tile
 

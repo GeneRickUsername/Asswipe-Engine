@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Graphics.Ocean;
@@ -44,6 +46,21 @@ public sealed unsafe class LayeredImage : IDisposable
             if (vk.CreateImageView(device, &view, null, out var made) != Result.Success) throw new Exception("[LayeredImage] Failed to create a view.");
             return made;
         }
+    }
+
+    /// <summary>A cube with one level, filled from memory: the points of each side in turn, as many halves for each as the format has.</summary>
+    public static LayeredImage Cube(VulkanContext vulkan, VulkanBufferManager buffers, uint size, Format format, Half[] points)
+    {
+        var image = new LayeredImage(vulkan, size, 6, 1, format, ImageUsageFlags.TransferDstBit, true);
+        using var staging = buffers.CreateBuffer((ulong)points.Length * 2, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        MemoryMarshal.AsBytes(points.AsSpan()).CopyTo(staging.GetMappedSpan<byte>());
+        var cmd = buffers.BeginSingleTimeCommands();
+        image.Move(cmd, ImageLayout.Undefined, ImageLayout.TransferDstOptimal);
+        BufferImageCopy copy = new() { ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 6), ImageExtent = new Extent3D(size, size, 1) };
+        vulkan.Vk.CmdCopyBufferToImage(cmd, staging.Handle, image.Image, ImageLayout.TransferDstOptimal, 1, &copy);
+        image.Move(cmd, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+        buffers.EndSingleTimeCommands(cmd);
+        return image;
     }
 
     /// <summary>Waits for all that was done with some levels so far, and gets them ready for all that follows.</summary>

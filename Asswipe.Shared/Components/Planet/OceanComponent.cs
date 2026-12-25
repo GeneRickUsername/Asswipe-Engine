@@ -31,5 +31,12 @@ public struct OceanComponent : IComponent
     public Vector3 Absorbs = new(0.25f, 0.05f, 0.03f), MurkColor = new(0.2f, 0.36f, 0.42f);
     public float Murk = 0.06f, MurkSun = 0.5f;
 
+    /// <summary>How fast the strong currents are (m/s), and how deep it is where only a third of that is left (m) (<see cref="Asswipe.Shared.Data.Ocean.CurrentMap"/>).</summary>
+    public float CurrentSpeed = 1.2f, CurrentDepth = 30f;
+    /// <summary>How wide the currents along a coast are (radians round the planet), and how strong the whirls are beside them.</summary>
+    public float CurrentEdge = 0.08f, Eddies = 0.35f;
+    /// <summary>How much foam shows the way the water flows, at the speed of a strong current.</summary>
+    public float Streaks = 0.35f;
+
     public OceanComponent() { }
 }

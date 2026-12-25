@@ -88,8 +88,10 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
                 _seas[planet] = sea = Begin(planet, ground);
             }
             if (sea.Surface != null || !sea.Depths.IsCompleted || !_pipeline.DescriptorSetLayouts.TryGetValue(Pipeline, out var layout)) continue;
+            var currents = _sea.CurrentsOf(planet);
+            if (currents == null && sea.Settings.CurrentSpeed > 0f) continue;
             Prepare();
-            sea.Surface = new SeaSurface(_vulkan, _buffers, sea.Spectrum, sea.Depths.GetAwaiter().GetResult(), _views!, layout, _sampler);
+            sea.Surface = new SeaSurface(_vulkan, _buffers, sea.Spectrum, sea.Depths.GetAwaiter().GetResult(), currents, _views!, layout, _sampler);
         }
     }
 
@@ -144,7 +146,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
             var settings = planet.Get<PlanetComponent>();
             double level = SeaSystem.Level(settings);
             var grid = fine && Math.Abs(eye.Length - level) < sea.Settings.WaveReach ? _fine! : _coarse!;
-            var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + _ground.Of(settings).Lowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)));
+            var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + _ground.Of(settings).Lowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)), Core.NetworkMessageManager.Clock.Now.TotalSeconds);
             (view.Rings, view.Spokes, view.Clear) = (grid.Rings, grid.Spokes, clear && planet == Clear ? 1u : 0u);
             uint at = (uint)(_region + _used++);
             _views!.GetMappedSpan<GpuSea>()[(int)at] = view;
