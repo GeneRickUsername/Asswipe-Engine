@@ -111,23 +111,71 @@ public sealed class WaveSpectrumTests
         Assert.True(runs.Push.X < 0f && runs.Tips == 0f);
     }
 
+    /// <summary>However fast someone falls in, the water takes some metres to stop them.</summary>
+    [Theory, InlineData(10f, 0.4f, 2f), InlineData(27f, 3f, 6f), InlineData(50f, 10f, 18f)]
+    public void WaterStopsAFallOverSomeDepth(float speed, float least, float most)
+    {
+        var rules = new BuoyancyRulesPrototype();
+        const float dt = 1f / 60f, mass = 40f;
+        float over = 0.2f, falls = -speed, hardest = 0f;
+        for (int i = 0; i < 60 * 3 && falls < -1f; i++)
+        {
+            float change = Buoyancy.Push(rules, over, new Vector3(0, falls, 0), new Vector3(0, -9.81f, 0), mass, mass / rules.Body, 0.2f, dt).Y / mass;
+            falls += change - 9.81f * dt;
+            over += falls * dt;
+            hardest = MathF.Max(hardest, change / dt);
+        }
+        Assert.InRange(-over, least, most);
+        Assert.InRange(hardest, 0f, 170f);
+        Assert.True(Buoyancy.Bears(rules, 1f) > Buoyancy.Bears(rules, 0f) * 1.5f);
+    }
+
     [Fact]
     public void OnlyALensThatCameOutOfTheWaterIsWet()
     {
         var lens = new WetLens();
-        lens.Step(0.1f, 1f, 0, 2f);
+        lens.Step(0.1f, 1f, 0, 2f, Vector2.UnitY, 1.5f);
         Assert.Equal(0f, lens.Wet);
-        lens.Step(0.1f, -1f, 0.1, 2f);
+        lens.Step(0.1f, -1f, 0.1, 2f, Vector2.UnitY, 1.5f);
         Assert.Equal(0f, lens.Wet);
-        lens.Step(0.1f, 0.1f, 0.1, 2f);
+        lens.Step(0.1f, 0.1f, 0.1, 2f, Vector2.UnitY, 1.5f);
         Assert.Equal(1f, lens.Wet);
-        for (int i = 0; i < 10; i++) lens.Step(0.1f, 1f, 0, 2f);
+        for (int i = 0; i < 10; i++) lens.Step(0.1f, 1f, 0, 2f, Vector2.UnitY, 1.5f);
         Assert.InRange(lens.Wet, 0.45f, 0.55f);
-        for (int i = 0; i < 15; i++) lens.Step(0.1f, 1f, 0, 2f);
+        for (int i = 0; i < 15; i++) lens.Step(0.1f, 1f, 0, 2f, Vector2.UnitY, 1.5f);
         Assert.Equal(0f, lens.Wet);
-        lens.Step(0.1f, -1f, 0, 2f);
-        lens.Step(0.1f, 50f, 500, 2f);
+        lens.Step(0.1f, -1f, 0, 2f, Vector2.UnitY, 1.5f);
+        lens.Step(0.1f, 50f, 500, 2f, Vector2.UnitY, 1.5f);
         Assert.Equal(0f, lens.Wet);
+    }
+
+    /// <summary>Drops run where gravity pulls across the picture, whichever way the camera is turned.</summary>
+    [Theory, InlineData(0f, 0f, 0f, 1f), InlineData(90f, 0f, 1f, 0f), InlineData(-90f, 0f, -1f, 0f), InlineData(180f, 0f, 0f, -1f), InlineData(0f, 60f, 0f, 0.5f)]
+    public void DropsOnTheLensRunWithGravity(float roll, float looksDown, float right, float down)
+    {
+        // It rolls to its left, so that what pulls down on it goes to the right of the picture.
+        var turned = Quaternion.CreateFromAxisAngle(Vector3.UnitX, float.DegreesToRadians(-looksDown)) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, float.DegreesToRadians(roll));
+        var pull = LensDrops.Across(-Vector3.UnitY, Vector3.Transform(Vector3.UnitX, turned), Vector3.Transform(Vector3.UnitY, turned));
+        Assert.InRange(Vector2.Distance(pull, new Vector2(-right, down)), 0f, 0.01f);
+        var drops = new LensDrops();
+        drops.Soak(1.5f);
+        var before = Enumerable.Range(0, LensDrops.Most).Select(i => drops[i]).ToList();
+        for (int i = 0; i < 6; i++) drops.Step(1f / 60f, pull, 1f, 1.5f);
+        var went = Enumerable.Range(0, LensDrops.Most).Select(i => new Vector2(drops[i].X - before[i].X, drops[i].Y - before[i].Y)).Where(w => w.Length() < 0.1f).Aggregate((a, b) => a + b);
+        Assert.True(Vector2.Dot(Vector2.Normalize(went), Vector2.Normalize(pull)) > 0.95f, $"{went}");
+        Assert.True(drops.Sheet < 1f && Vector2.Distance(drops.Way, Vector2.Normalize(pull)) < 0.01f);
+    }
+
+    [Fact]
+    public void WithoutGravityDropsStayWhereTheyAreUntilTheyDry()
+    {
+        var drops = new LensDrops();
+        drops.Soak(1.5f);
+        var before = drops[3];
+        for (int i = 0; i < 60; i++) drops.Step(1f / 60f, Vector2.Zero, 1f, 1.5f);
+        Assert.Equal(before, drops[3]);
+        drops.Step(1f / 60f, Vector2.Zero, 0f, 1.5f);
+        Assert.True(drops[3].X < -5f && drops.Sheet == 0f);
     }
 
     [Fact]
@@ -261,6 +309,20 @@ public sealed class BuoyancyTests(BuoyancyRun fixture) : IClassFixture<BuoyancyR
 public sealed class BuoyancyRun
 {
     public readonly ScenarioRun Run = new("buoyancy", ScenarioRun.Timeout(4));
+}
+
+/// <summary>Someone who falls into the sea of the Sky map.</summary>
+public sealed class WaterFallRun
+{
+    public readonly ScenarioRun Run = new("water-falls", ScenarioRun.Timeout(4));
+}
+
+[Trait("Category", "Integration")]
+public sealed class WaterFallTests(WaterFallRun fixture) : IClassFixture<WaterFallRun>
+{
+    [Fact] public void AFallFromAHighCliffDoesNotHurt() { fixture.Run.Assert("deep-10"); fixture.Run.Assert("deep-20"); }
+    [Fact] public void AVeryFastOneDoes() => fixture.Run.Assert("deep-45");
+    [Fact] public void ShallowWaterDoesNotHideTheBottom() => fixture.Run.Assert("shallow");
 }
 
 /// <summary>Someone who swims in the sea of the Sky map.</summary>

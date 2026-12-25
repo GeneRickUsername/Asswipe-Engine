@@ -26,9 +26,14 @@ public static class Buoyancy
         // What it is to be sped up by, less what gravity does.
         Vector3 push = pull * (mass * ((mass - water) / heavy - 1f) * dt);
         float area = MathF.Pow(volume, 2f / 3f) * under;
-        float holds = 0.5f * rules.Water * rules.Drag * area * moves.Length() / heavy + rules.Damping * under;
+        float speed = MathF.Max(moves.Length(), 1e-3f);
+        float holds = MathF.Min(0.5f * rules.Water * rules.Drag * area * speed / heavy, rules.MostBrake * under / speed) + rules.Damping * under;
         return push - moves * (mass * (1f - MathF.Exp(-holds * dt)));
     }
+
+    /// <summary>The speed into the water (m/s) that a body takes without harm.</summary>
+    /// <param name="along">How much its length points the way it falls: 0 flat, 1 feet or head first.</param>
+    public static float Bears(BuoyancyRulesPrototype rules, float along) => float.Lerp(rules.BearsFlat, rules.BearsUpright, Math.Clamp(along, 0f, 1f));
 
     /// <summary>What moving water does to someone who stands in it: how much it speeds them up (m/s²), and how near it is to tipping them over their feet, 1 when it does.
     /// The deeper they stand, the more water pushes, the higher up, and the less weight keeps them down. Once their head is under, they don't stand any more, and nothing tips.</summary>

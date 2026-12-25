@@ -40,6 +40,8 @@ public struct GetUpConfigComponent : IComponent
     public float RightedRecoverySeconds = 0.35f;
     /// <summary>Root body speed (m/s) under which a quick get-up is allowed.</summary>
     public float QuickGetUpMaxSpeed = 4f;
+    /// <summary>Knocked down in water, it starts to swim after this long (s), once it is slower than this (m/s) and no floor is this near under it (m).</summary>
+    public float SwimDelay = 0.6f, SwimMaxSpeed = 2.5f, SwimOverFloor = 2.5f;
     /// <summary>Legs x motor gain needed for the quick get-up; weaker, it waits for the slow one.</summary>
     public float QuickGetUpMinStrength = 0.45f;
     /// <summary>Blend back to animation for a quick get-up (s).</summary>

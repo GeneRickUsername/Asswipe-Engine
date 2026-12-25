@@ -49,6 +49,14 @@ public sealed class GetUpSystem : EntitySystem
         // Held down by the nerves (fainted, collapsed under pain): no getting up, quick or not, until they let go.
         if (reaction.HeldDown) { reaction.DownTime = 0f; return; }
 
+        // In water there is no floor to push off from: it starts to swim as soon as the water has slowed it.
+        if (reaction.DownTime >= cfg.SwimDelay && rootSpeed < cfg.SwimMaxSpeed && AbleToStand(entity) && _ragdolls.Afloat(entity)
+            && _ragdolls.TryGetRootBodyPose(entity, out var floats, out _) && !Core.WorldQuery.RaycastWorld(floats, -CombatMovementSystem.UpOf(entity), cfg.SwimOverFloor, out _))
+        {
+            GetUp(entity, ref reaction, cfg.LimpRecoverySeconds, intoCrouch: true);
+            return;
+        }
+
         // Overgrowth: the roll key, jump or a movement key pops a knocked-down character straight back up and rolls it clear,
         // once it has been down a moment and is no longer tumbling hard.
         if (entity.Has<CombatMovementComponent>())

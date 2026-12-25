@@ -12,7 +12,9 @@ layout(std430, set = 0, binding = VIEW) readonly buffer EffectView {
     vec4 murk;     // rgb the light of the murk right under the surface, w how much of it a metre adds
     vec4 absorbs;  // rgb what a metre of water takes, w how wet the lens is
     vec4 up;       // xyz away from the planet, w how high the camera is over the water (m)
-    vec4 drops;    // x seconds since the lens came out of the water, y how much drops bend, z how many fit in the picture's height, w unused
+    vec4 drops;    // x how much is left of the sheet of water that runs off the lens, y how much drops bend, z how many fit in the picture's height, w how far the sheet ran (heights)
+    vec4 runs;     // xy the way gravity pulls water across the picture (one long, down is +y), zw unused
+    vec4 running[24]; // drops that run (LensDrops.cs): xy where one is, zw the end of its trail, in heights of the picture from the top left
 } u_View;
 
 vec3 ViewPlace(vec2 uv, float depth) {

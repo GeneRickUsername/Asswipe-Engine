@@ -8,6 +8,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Graphics;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
@@ -18,6 +19,7 @@ namespace Asswipe.Client.Systems.Ocean;
 public sealed class LensWaterSystem : EntitySystem
 {
     [Dependency] private OceanDrawSystem _ocean = default!;
+    [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private SeaSystem _sea = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private BounceLightSystem _light = default!;
@@ -44,7 +46,7 @@ public sealed class LensWaterSystem : EntitySystem
         {
             var ocean = sea.Planet.Get<OceanComponent>();
             var murk = MurkOf(ocean, sea.Up);
-            water = new LensWater(new Vector4(murk, ocean.Murk), new Vector4(ocean.Absorbs, 0f), new Vector4(sea.Up, sea.Over), default);
+            water = new LensWater(new Vector4(murk, ocean.Murk), new Vector4(ocean.Absorbs, 0f), new Vector4(sea.Up, sea.Over), default, default, default);
             // Whole waves going over the camera mustn't make the sea round it deeper.
             float still = _sea.At(eye, false)?.Over ?? sea.Over;
             light = new SeaLight(new Vector4(eye.ToFloat(), (float)SeaSystem.Level(sea.Planet.Get<PlanetComponent>())), new Vector4(sea.Up, still), new Vector4(ocean.Absorbs, ocean.Murk), new Vector4(murk, 0f));
@@ -52,9 +54,14 @@ public sealed class LensWaterSystem : EntitySystem
         }
         (_bounce.Sea, _ocean.Clear) = (light, clear);
         Over = water.Up.W;
-        Lens.Step(deltaTime, Over, (eye - _last).Length, rules.LensDries);
+        Lens.Step(deltaTime, Over, (eye - _last).Length, rules.LensDries, LensDrops.Across(_gravity.At(eye), RenderFrameContext.CameraRight, RenderFrameContext.CameraUp), RenderFrameContext.CameraAspect);
         _last = eye;
-        _effects.Water = water with { Absorbs = water.Absorbs with { W = Lens.Wet }, Drops = new Vector4(Lens.Since, rules.DropsBend, rules.DropsAcross, 0f) };
+        var drops = Lens.Drops;
+        _effects.Water = water with
+        {
+            Absorbs = water.Absorbs with { W = Lens.Wet }, Drops = new Vector4(drops.Sheet, rules.DropsBend, rules.DropsAcross, drops.Ran),
+            Runs = new Vector4(drops.Way, 0f, 0f), Running = drops.At
+        };
     }
 
     private Vector3 MurkOf(in OceanComponent ocean, Vector3 up) => _atmosphere.View is { } air

@@ -6,6 +6,10 @@
   drag: 1
   damping: 1.5
   dragged: 0.5
+  # Falling in: the hardest braking (m/s²), and the speed (m/s) that doesn't hurt, flat and feet or head first
+  mostBrake: 80
+  bearsFlat: 18
+  bearsUpright: 32
   waveReach: 200
   # Someone who stands in it
   standHeight: 1.75
