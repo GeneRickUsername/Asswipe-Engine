@@ -56,6 +56,9 @@ public sealed class OnlineServer : IDisposable
         Directory.Delete(_data, recursive: true);
     }
 
+    /// <summary>Makes the player an admin, or not.</summary>
+    public void SetAdmin(bool admin) => _server.NetworkManager.ActiveSessions.Single().Account!.Admin = admin;
+
     public T System<T>() where T : EntitySystem => Core.SystemRegistry.GetSystem<T>();
 
     // ------------------------------------------------------------------ time
