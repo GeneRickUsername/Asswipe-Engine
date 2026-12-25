@@ -51,6 +51,7 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private HandReachSystem _reach = default!;
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private MachineApproachSystem _approach = default!;
     [Dependency] private BoardToolSystem _boards = default!;
     [Dependency] private DoorSystem _doors = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
@@ -104,6 +105,7 @@ public sealed class AltClickSystem : EntitySystem
         if (switchHand && player != Entity.Null) _hands.SwitchHand(player);
         if (!click && !Inspect) return;
 
+        if (click && player != Entity.Null) _approach.Stop(player);
         if (_pending != Entity.Null && (player == Entity.Null || !HandReachSystem.Busy(player)))
         {
             Last = Last.Replace("   started", "   cancelled");
@@ -178,7 +180,7 @@ public sealed class AltClickSystem : EntitySystem
         {
             string label = Describe($"Machine #{machine.Id}", MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
             if (!click) return label;
-            return label + (MachineInteraction.TryEnter(Core.World, player, machine, out var reason) ? "   entered" : $"   {reason}");
+            return label + (_approach.Begin(player, machine, out var reason) ? "   walking to it" : $"   {reason}");
         }
 
         Entity target = Entity.Null;

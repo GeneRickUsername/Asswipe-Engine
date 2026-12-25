@@ -30,7 +30,7 @@ public sealed class MachineNetworkSystem : EntitySystem
     private static readonly QueryDescription Users = new QueryDescription().WithAll<MachineUseComponent, ReplicatedTag>();
     private static readonly QueryDescription Controls = new QueryDescription().WithAll<MachineControlComponent>();
 
-    private MachineInputMessage _sent = new() { Grab = -1, Hover = -1 };
+    private MachineInputMessage _sent = new();
     private uint _sequence, _entered;
     private double _time, _sentAt;
     private readonly Dictionary<Entity, double> _held = new();
@@ -41,7 +41,7 @@ public sealed class MachineNetworkSystem : EntitySystem
         _time += deltaTime;
         if (!_network.IsConnected)
         {
-            _sent = new MachineInputMessage { Grab = -1, Hover = -1 };
+            _sent = new MachineInputMessage();
             _sequence = _entered = 0;
             _held.Clear();
             return;
@@ -65,7 +65,7 @@ public sealed class MachineNetworkSystem : EntitySystem
     {
         var peer = _network.Connection.ServerPeer;
         if (peer == null) return;
-        var msg = new MachineInputMessage { Grab = -1, Hover = -1 };
+        var msg = new MachineInputMessage();
         var machine = MachineInteraction.Operating(Core.World, player);
         if (machine != Entity.Null && machine.Has<NetworkIdComponent>())
         {
@@ -74,13 +74,15 @@ public sealed class MachineNetworkSystem : EntitySystem
             msg.Grab = MachineControls.IndexOf(op.Grab);
             msg.Hover = MachineControls.IndexOf(op.Hover);
             if (msg.Grab >= 0) msg.Target = op.Grab.Get<MachineControlComponent>().Target;
+            msg.Held = MachineControls.IndexOf(op.Held);
+            if (msg.Held >= 0) msg.HeldTarget = op.Held.Get<MachineControlComponent>().Target;
             (msg.CursorU, msg.CursorV) = (op.Cursor.X, op.Cursor.Y);
         }
 
         // Entering, leaving, taking and letting go go at once; movement is paced.
-        bool edge = msg.MachineNetId != _sent.MachineNetId || msg.Grab != _sent.Grab;
+        bool edge = msg.MachineNetId != _sent.MachineNetId || msg.Grab != _sent.Grab || msg.Held != _sent.Held;
         bool moved = msg.Hover != _sent.Hover || msg.Target != _sent.Target || msg.CursorU != _sent.CursorU || msg.CursorV != _sent.CursorV;
-        if (!edge && !((moved || msg.Grab >= 0) && _time - _sentAt >= SendEvery)) return;
+        if (!edge && !((moved || msg.Grab >= 0 || msg.Held >= 0) && _time - _sentAt >= SendEvery)) return;
 
         msg.Sequence = ++_sequence;
         if (msg.MachineNetId != 0 && msg.MachineNetId != _sent.MachineNetId) _entered = msg.Sequence;
@@ -119,18 +121,21 @@ public sealed class MachineNetworkSystem : EntitySystem
             op.Cursor = use.Cursor;
             op.Grab = MachineControls.Find(Core.World, machine, use.Grab);
             op.Hover = MachineControls.Find(Core.World, machine, use.Hover);
+            op.Held = MachineControls.Find(Core.World, machine, use.Held);
         }
     }
 
     private void FollowControls(Entity local)
     {
-        Entity mine = local != Entity.Null && local.Has<MachineOperatorComponent>() ? local.Get<MachineOperatorComponent>().Grab : Entity.Null;
+        var op = local != Entity.Null && local.Has<MachineOperatorComponent>() ? local.Get<MachineOperatorComponent>() : new MachineOperatorComponent();
+        var (mine, other) = (op.Grab, op.Held);
         if (mine != Entity.Null) _held[mine] = _time;
+        if (other != Entity.Null) _held[other] = _time;
 
         Core.World.Query(in Controls, (Entity e) =>
         {
             ref var c = ref e.Get<MachineControlComponent>();
-            if (e == mine || !c.Machine.IsAlive() || !c.Machine.Has<MachineStateComponent>()) return;
+            if (e == mine || e == other || !c.Machine.IsAlive() || !c.Machine.Has<MachineStateComponent>()) return;
             if (_held.TryGetValue(e, out double at) && _time - at < Settle) return;
             var values = c.Machine.Get<MachineStateComponent>().Values;
             if (values == null || c.Index >= values.Count || !float.IsFinite(values[c.Index])) return;

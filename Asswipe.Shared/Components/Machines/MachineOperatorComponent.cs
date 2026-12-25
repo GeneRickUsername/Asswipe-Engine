@@ -17,6 +17,8 @@ public struct MachineOperatorComponent : IComponent
     public float GrabValue;
     /// <summary>Turning a knob: the cursor's last angle about it (degrees) and the turn so far.</summary>
     public float GrabAngle, GrabTurn;
+    /// <summary>The control another hand was left holding when the active hand was switched, and that hand.</summary>
+    public Entity Held, HeldHand;
 
-    public MachineOperatorComponent() { Hover = Entity.Null; Grab = Entity.Null; }
+    public MachineOperatorComponent() { Hover = Entity.Null; Grab = Entity.Null; Held = Entity.Null; HeldHand = Entity.Null; }
 }

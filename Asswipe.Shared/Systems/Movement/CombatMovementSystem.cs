@@ -1141,6 +1141,17 @@ public sealed class CombatMovementSystem : EntitySystem
         return wish.LengthSquared() > 1e-6f ? Vector3.Normalize(wish) : Vector3.Zero;
     }
 
+    /// <summary>The move intent (as the keys give it) that pushes a free-moving character a way along the ground: the reverse of <see cref="WishDirection"/>.</summary>
+    public static Vector2 IntentToward(Entity entity, in CombatMovementComponent move, Vector3 way)
+    {
+        Vector3 up = UpOf(entity);
+        way -= up * Vector3.Dot(way, up);
+        if (way.LengthSquared() < 1e-8f) return Vector2.Zero;
+        bool byCamera = (move.VelocityFacing || move.CameraRelativeMove) && entity.Has<AimComponent>() && entity.Get<AimComponent>().Initialized;
+        Vector3 forward = Forward(up, byCamera ? entity.Get<AimComponent>().Yaw : move.Yaw);
+        return Vector2.Normalize(new Vector2(Vector3.Dot(way, Vector3.Cross(forward, up)), Vector3.Dot(way, forward)));
+    }
+
     /// <summary>
     /// Overgrowth movement: the keys ask for a push of the feet toward the pushed direction at the walk or run speed. In a
     /// fight and in the air it applies at once (<see cref="Rate"/>). Otherwise the body tips into it first: a share

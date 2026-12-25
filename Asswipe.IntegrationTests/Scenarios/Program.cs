@@ -58,6 +58,7 @@ public static class Program
             "graphics-menu" => GraphicsMenuScenarios.Run(),
             "panel" => PanelScenarios.Run(),
             "chips" => ChipScenarios.Run(),
+            "machine-stand" => MachineStandScenarios.Run(),
             "gravity" => GravityScenarios.Run(),
             "planet" => PlanetScenarios.Run(),
             "spaces" => SpaceScenarios.Run(),
@@ -72,7 +73,7 @@ public static class Program
             Console.Error.WriteLine($"unknown scenario '{name}'");
             return 2;
         }
-        using var app = new ScenarioApp(small: name is "chips" or "close-quarters" or "ragdoll-key" or "hold-to-strike" or "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers" or "death-ghost" or "float-strikes");
+        using var app = new ScenarioApp(small: name is "chips" or "machine-stand" or "close-quarters" or "ragdoll-key" or "hold-to-strike" or "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers" or "death-ghost" or "float-strikes");
         app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }

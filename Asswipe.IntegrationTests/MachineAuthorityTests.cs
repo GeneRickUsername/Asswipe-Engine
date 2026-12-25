@@ -82,4 +82,33 @@ public sealed class MachineAuthorityTests : IDisposable
         Assert.False(_me.Has<MachineOperatorComponent>());
         Assert.False(Grabbed(_lever));
     }
+
+    [Fact]
+    public void AHandLeftOnALeverHoldsItWhileTheOtherPressesAButton()
+    {
+        _authority.Apply(_world, _me, _machine, Holding(0, 5f), 1.0);
+        float at = Target(_lever);
+        // The hands are switched, then the new one presses.
+        _authority.Apply(_world, _me, _machine, new MachineInputMessage { MachineNetId = 1, Held = 0, HeldTarget = at }, 1.5);
+        _authority.Tick(_world, 3.0);
+        Assert.True(Grabbed(_lever));
+        _authority.Apply(_world, _me, _machine, new MachineInputMessage { MachineNetId = 1, Grab = 1, Target = 0.01f, Held = 0, HeldTarget = at }, 3.1);
+        var op = _me.Get<MachineOperatorComponent>();
+        Assert.True(Grabbed(_lever) && Grabbed(_button));
+        Assert.Equal((_button, _lever), (op.Grab, op.Held));
+        Assert.Equal(at, Target(_lever), 3);
+
+        // Switched back, and let go.
+        _authority.Apply(_world, _me, _machine, new MachineInputMessage { MachineNetId = 1 }, 4.0);
+        Assert.False(Grabbed(_lever) || Grabbed(_button));
+    }
+
+    [Fact]
+    public void LeavingLetsGoWithBothHands()
+    {
+        _authority.Apply(_world, _me, _machine, new MachineInputMessage { MachineNetId = 1, Grab = 1, Target = 0.01f, Held = 0, HeldTarget = 5f }, 1.0);
+        Assert.True(Grabbed(_lever) && Grabbed(_button));
+        MachineInteraction.Exit(_world, _me);
+        Assert.False(Grabbed(_lever) || Grabbed(_button));
+    }
 }

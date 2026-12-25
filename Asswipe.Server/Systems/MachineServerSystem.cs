@@ -48,7 +48,7 @@ public sealed class MachineServerSystem : EntitySystem
             found.IsAlive() && found.Has<MachineComponent>())
             machine = found;
         _authority.Apply(Core.World, character, machine, msg, _clock.Elapsed.TotalSeconds);
-        if (!character.Has<MachineUseComponent>()) AddComponent(character, new MachineUseComponent { Grab = -1, Hover = -1 });
+        if (!character.Has<MachineUseComponent>()) AddComponent(character, new MachineUseComponent());
         character.Get<MachineUseComponent>().Ack = msg.Sequence;
     }
 
@@ -65,7 +65,7 @@ public sealed class MachineServerSystem : EntitySystem
     {
         _scratch.Clear();
         Core.World.Query(in Operators, (Entity e) => { if (!e.Has<MachineUseComponent>()) _scratch.Add(e); });
-        foreach (var e in _scratch) AddComponent(e, new MachineUseComponent { Grab = -1, Hover = -1 });
+        foreach (var e in _scratch) AddComponent(e, new MachineUseComponent());
 
         Core.World.Query(in Users, (Entity e) =>
         {
@@ -75,6 +75,7 @@ public sealed class MachineServerSystem : EntitySystem
             use.MachineNetId = machine != Entity.Null && _registry.TryGetNetId(machine, out var id) ? id.Id : 0;
             use.Grab = MachineControls.IndexOf(op.Grab);
             use.Hover = MachineControls.IndexOf(op.Hover);
+            use.Held = MachineControls.IndexOf(op.Held);
             use.Cursor = op.Cursor;
             _dirty.MarkDirty<MachineUseComponent>(e);
         });
