@@ -351,6 +351,7 @@ public static class InputActions
 
             new(GameAction.CharacterPanel, "Character panel (attributes, skills, talents, proficiencies, specializations)", Ui, G, new[] { K(Key.U) }),
             new(GameAction.UseDevice, "Use the device in your hand (a PDA)", Ui, G, new[] { K(Key.I) }),
+            new(GameAction.LookClosely, "Look closely at what is in your hand (first person)", Ui, G, new[] { K(Key.P) }),
         };
         list.Sort((x, y) => x.Action.CompareTo(y.Action));
         for (int i = 0; i < list.Count; i++)

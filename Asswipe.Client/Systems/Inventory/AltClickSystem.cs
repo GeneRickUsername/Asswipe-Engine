@@ -104,6 +104,8 @@ public sealed class AltClickSystem : EntitySystem
         bool click = alt && InputActions.IsPressed(GameAction.Attack);
         if (!switchHand && !InputActions.IsPressed(GameAction.Attack) && !Inspect) return;
         var player = LocalPlayer();
+        // With an item up to the eyes, the mouse is for that alone.
+        if (player != Entity.Null && CloseLookView.Active(player)) return;
         if (switchHand && player != Entity.Null) _hands.SwitchHand(player);
         // At a machine's board the pointer is free: a click there needs no Alt.
         bool atBoard = player != Entity.Null && player.Has<BoardWorkerComponent>();

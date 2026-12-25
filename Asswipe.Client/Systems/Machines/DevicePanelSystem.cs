@@ -19,7 +19,8 @@ namespace Asswipe.Client.Systems.Machines;
 /// <summary>
 /// A close look at the screen of a device in hand (<see cref="GameAction.UseDevice"/>, I): its picture comes out of the glass
 /// (<see cref="PageScreenViewSystem.Lifted"/>), where the mouse can touch it, and what is typed goes to it, so everything still
-/// runs over the device's own wires. Offline only, like boards.
+/// runs over the device's own wires. While the device is up to the eyes (<see cref="Inventory.CloseLook.CloseLookSystem"/>), the same goes on on
+/// the glass itself. Offline only, like boards.
 /// </summary>
 public sealed class DevicePanelSystem : EntitySystem
 {
@@ -34,7 +35,7 @@ public sealed class DevicePanelSystem : EntitySystem
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
     private Entity _screen = Entity.Null;
     private TypingBar? _bar;
-    private bool _typing;
+    private bool _typing, _onGlass;
 
     public bool IsOpen => _bar is { IsOpen: true };
 
@@ -75,12 +76,25 @@ public sealed class DevicePanelSystem : EntitySystem
         return found;
     }
 
+    /// <summary>Has the player work the screen of a device, if it has one, without taking the picture out.</summary>
+    public void ShowOnGlass(Entity device)
+    {
+        if (_network.IsConnected) return;
+        Entity found = Entity.Null;
+        Core.World.Query(in Screens, (Entity e, ref MachineIndicatorComponent on) => { if (on.Machine == device) found = e; });
+        Show(found, true);
+    }
+
     /// <summary>Takes the picture out of a screen, or puts it back.</summary>
-    public void Show(Entity screen)
+    public void Show(Entity screen) => Show(screen, false);
+
+    private void Show(Entity screen, bool onGlass)
     {
         _bar?.Close();
         _typing = false;
-        _screen = _view.Lifted = screen.IsAlive() ? screen : Entity.Null;
+        _onGlass = onGlass;
+        _screen = _view.Worked = screen.IsAlive() ? screen : Entity.Null;
+        _view.Lifted = onGlass ? Entity.Null : _screen;
         if (_screen == Entity.Null) return;
         _bar ??= new TypingBar(Proto, _interaction);
         _bar.Open();
@@ -91,7 +105,7 @@ public sealed class DevicePanelSystem : EntitySystem
     {
         var screen = _screen.Get<PageScreenComponent>();
         var words = _bar!.Words;
-        _bar.Say(screen.Shown.Count == 0 ? words.DarkHint : screen.Typing ? words.TypingHint : string.Format(words.ReadHint, InputActions.Short(GameAction.Interact)));
+        _bar.Say(screen.Shown.Count == 0 ? words.DarkHint : screen.Typing ? words.TypingHint : _onGlass ? words.GlassHint : string.Format(words.ReadHint, InputActions.Short(GameAction.Interact)));
         // A page that takes letters gets the keyboard at once, so that nobody walks off while writing.
         if (screen.Typing != _typing) _bar.Take(_typing = screen.Typing);
         if (_typing) _bar.Send(screen.Typed);

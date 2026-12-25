@@ -167,6 +167,7 @@
     spacing: 6
   - type: TypingBar
     readHint: "Hold {0} and click a yellow button."
+    glassHint: "Click a yellow button."
     typingHint: "Type. Enter is done."
     darkHint: "It is dark: no chip, or no power."
     keyboardHint: "Type. Escape, or another click on the keyboard, stops."

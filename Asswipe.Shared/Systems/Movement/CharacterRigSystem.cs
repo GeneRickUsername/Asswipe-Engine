@@ -4,10 +4,12 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Audio;
 using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Items;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Movement;
@@ -26,7 +28,7 @@ namespace Asswipe.Shared.Systems.Movement;
 /// <item>Places the camera at the pole end over the shoulder, pulled in by a world ray so it doesn't clip into walls,
 /// and blends to the shorter, tighter ADS boom while <see cref="AimComponent.Aiming"/>.</item>
 /// <item>While the character operates a machine, eases the camera to frame its panel over the shoulder, and back
-/// when they stop (<see cref="MachineView"/>).</item>
+/// when they stop (<see cref="MachineView"/>). The same for an item held up to the eyes (<see cref="CloseLookView"/>).</item>
 /// <item>Traces the aim from the camera through the crosshair, then builds the shot ray from the weapon shoulder to that
 /// target (<see cref="AimComponent.Origin"/>/<see cref="AimComponent.Direction"/>), which is what weapons fire along.</item>
 /// </list>
@@ -227,15 +229,19 @@ public sealed class CharacterRigSystem : EntitySystem
         bool board = machine == Entity.Null && e.Has<BoardWorkerComponent>();
         if (board) machine = e.Get<BoardWorkerComponent>().Machine;
         bool operating = SkeletonHierarchy.IsAlive(machine) && machine.Has<TransformComponent>() && (board ? machine.Has<BoardBayComponent>() : machine.Has<MachineComponent>());
+        bool looking = !operating && CloseLookView.Active(e) && e.Get<LookingCloselyComponent>().Item is var item && SkeletonHierarchy.IsAlive(item) && item.Has<CloseLookComponent>();
+        if (looking)
+        {
+            var closely = e.Get<LookingCloselyComponent>();
+            Frame(ref rig, CloseLookView.Camera(e.Get<TransformComponent>(), closely.Eyes, rig.CloseLookTilt, closely.Item.Get<CloseLookComponent>(), rig.ViewAspect));
+        }
         if (operating)
         {
             var t = machine.Get<TransformComponent>();
-            var view = board ? MachineView.FrameBoard(BoardBays.FrameOf(in t, in machine.Get<BoardBayComponent>()), rig.ViewAspect)
-                : MachineView.Frame(in t, machine.Get<MachineComponent>(), pivot, up, rig.ViewAspect, Core.WorldQuery);
-            rig.MachineCameraPosition = view.Position;
-            rig.MachineCameraRotation = view.Rotation;
-            rig.MachineCameraFov = view.FieldOfView;
+            Frame(ref rig, board ? MachineView.FrameBoard(BoardBays.FrameOf(in t, in machine.Get<BoardBayComponent>()), rig.ViewAspect)
+                : MachineView.Frame(in t, machine.Get<MachineComponent>(), pivot, up, rig.ViewAspect, Core.WorldQuery));
         }
+        operating |= looking;
         rig.MachineBlend = LaneMath.MoveTowards(rig.MachineBlend, operating ? 1f : 0f,
             dt / (operating ? MachineBlendIn : MachineBlendOut));
         if (rig.MachineBlend <= 0f) return;
@@ -244,6 +250,9 @@ public sealed class CharacterRigSystem : EntitySystem
         rot = Quaternion.Slerp(rot, rig.MachineCameraRotation, w);
         fov += (rig.MachineCameraFov - fov) * w;
     }
+
+    private static void Frame(ref CharacterRigComponent rig, in MachineView.View view) =>
+        (rig.MachineCameraPosition, rig.MachineCameraRotation, rig.MachineCameraFov) = (view.Position, view.Rotation, view.FieldOfView);
 
     [Event]
     public void OnCharacterDeleted(ref EntityBeforeDeletedEvent ev)
