@@ -47,7 +47,6 @@ public static class PlayerInputApplier
             if (c.AttackHeld) msg.Buttons |= PlayerButtons.AttackHeld;
             if (c.Heavy) msg.Buttons |= PlayerButtons.Heavy;
             if (c.Throw) msg.Buttons |= PlayerButtons.Throw;
-            if (c.Block) msg.Buttons |= PlayerButtons.Block;
             if (c.Reload) msg.Buttons |= PlayerButtons.Reload;
             if (c.SwapStep > 0) msg.Buttons |= PlayerButtons.SwapNext;
             if (c.SwapTo is { } slot) msg.SwapTo = (sbyte)Math.Clamp(slot, -1, 100);
@@ -99,7 +98,6 @@ public static class PlayerInputApplier
             c.AttackHeld = (b & PlayerButtons.AttackHeld) != 0;
             c.Heavy |= (b & PlayerButtons.Heavy) != 0;
             c.Throw |= (b & PlayerButtons.Throw) != 0;
-            c.Block = (b & PlayerButtons.Block) != 0;
             c.Reload |= (b & PlayerButtons.Reload) != 0;
             if ((b & PlayerButtons.SwapNext) != 0) c.SwapStep = 1;
             if (msg.SwapTo != sbyte.MinValue) c.SwapTo = msg.SwapTo;

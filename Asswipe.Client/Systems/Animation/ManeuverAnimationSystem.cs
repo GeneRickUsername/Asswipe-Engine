@@ -6,6 +6,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
@@ -167,8 +168,10 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             float down = StepDown(rig, in move, ev.DeltaTime);
             if (record) LastJump = (air, down);
-            ev.Blend(JumpUpPose, air);
-            ev.Blend(JumpLandPose, air * down);
+            // The attack and guard layers lie under this one and their poses are full body, so this gives way to them.
+            float open = air * (1f - StepAirGive(rig, ev.DeltaTime));
+            ev.Blend(JumpUpPose, open);
+            ev.Blend(JumpLandPose, open * down);
         }
 
         // The crouch spring goes on top of the jump layer: a landing's give shows while the jump pose is still fading out
@@ -339,9 +342,35 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (inAir) SpringDamper.Step(ref w, ref v, 1f, AirFrequency, AirDamping, MathF.Max(0f, dt));
         else SpringDamper.Step(ref w, ref v, 0f, AirOutFrequency, 1f, MathF.Max(0f, dt));
         w = Math.Clamp(w, 0f, 1.1f);
-        if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); _down.Remove(rig); return 0f; }
+        if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); _down.Remove(rig); _airGive.Remove(rig); return 0f; }
         _air[rig] = (w, v);
         return w;
+    }
+
+    /// <summary>Seconds the jump layer takes at least to give way to a move or a block.</summary>
+    public float AirGiveTime = 0.1f;
+
+    /// <summary>Per rig: how far (0..1) the jump layer has given way to a move or a block.</summary>
+    private readonly RigMap<float> _airGive = new();
+
+    /// <summary>
+    /// How far the jump layer gives way to a melee move or a block. A strike straight from the guard owns the body at once,
+    /// so this follows it over <see cref="AirGiveTime"/> instead of cutting to it.
+    /// </summary>
+    private float StepAirGive(Entity rig, float dt)
+    {
+        float cover = 0f;
+        if (rig.Has<CombatActionComponent>())
+        {
+            ref readonly var action = ref rig.Get<CombatActionComponent>();
+            cover = AttackAnimationSystem.UpperCover(action);
+            // Only a block: the combat stance near an opponent wears the guard key too, and a jump keeps its own pose there.
+            if (action.Blocking) cover = MathF.Max(cover, _guards.GuardWeight(rig));
+        }
+        float step = MathF.Max(0f, dt) / MathF.Max(0.01f, AirGiveTime), at = _airGive.GetValueOrDefault(rig);
+        at += Math.Clamp(cover - at, -step, step);
+        if (at <= 0f) _airGive.Remove(rig); else _airGive[rig] = at;
+        return Smooth(at);
     }
 
     /// <summary>Per rig: the jump layer's Jump_Up .. Jump_Down mix and its rate.</summary>

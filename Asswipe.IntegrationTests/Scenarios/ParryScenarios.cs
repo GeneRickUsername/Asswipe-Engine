@@ -285,7 +285,6 @@ public static class ParryScenarios
         for (float t = 0; t < 4f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, foeSpot, yaw + MathF.PI);
-            p.Get<CombatActionComponent>().Intent.Block = true;
             yield return null;
             var fa = foe.Get<CombatActionComponent>();
             if (fa.State != last) { states.Append($"{fa.State}@{t:0.00} "); last = fa.State; }
@@ -377,7 +376,6 @@ public static class ParryScenarios
         for (float t = 0; t < 2.5f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
-            p.Get<CombatActionComponent>().Intent.Block = true;
             yield return null;
         }
         {
@@ -400,7 +398,6 @@ public static class ParryScenarios
         for (float t = 0; t < 3f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
-            p.Get<CombatActionComponent>().Intent.Block = true;
             yield return null;
             var fs = foe.Get<CombatActionComponent>();
             if (fs.State != bladeLast) { bladeStates.Append($"{fs.State}@{t:0.00} "); bladeLast = fs.State; }

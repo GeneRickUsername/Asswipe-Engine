@@ -16,7 +16,7 @@ public enum MovementMode : byte
     LedgeHang,
     /// <summary>Pulling up over a ledge onto its top (a scripted path; ends standing on top).</summary>
     LedgeClimb,
-    /// <summary>Holding a wall with the block / climb button: hands and feet on it, moving up, down and along it.</summary>
+    /// <summary>Holding a wall with the grab on button: hands and feet on it, moving up, down and along it.</summary>
     Climb,
     /// <summary>Where nothing pulls: flying straight on and tumbling, or holding on to something.</summary>
     Float
