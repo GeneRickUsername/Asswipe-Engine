@@ -67,6 +67,8 @@ public struct FirearmComponent : IComponent
     [YamlIgnore] public float CheckedTimeLeft;
     /// <summary>A step that was refused (wrong state) and why, for the HUD; cleared by the next accepted step.</summary>
     [YamlIgnore] public string Refused;
+    /// <summary>The moving parts, when the weapon's definition has a mechanism; null: the plain rules of FirearmMechanics.</summary>
+    [YamlIgnore] public MechanismState? Mechanism;
 
     public FirearmComponent()
     {

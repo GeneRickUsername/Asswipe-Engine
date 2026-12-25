@@ -44,6 +44,7 @@ public sealed class FirearmSystem : EntitySystem
     private static readonly QueryDescription Firearms = new QueryDescription().WithAll<FirearmComponent>();
     private static readonly QueryDescription Targets = new QueryDescription().WithAll<BodyComponent, TransformComponent, CombatMovementComponent>();
     private readonly List<Entity> _scratch = new();
+    private readonly List<MechanismEvent> _happened = new();
 
     public override void RegisterSystem()
     {
@@ -73,14 +74,20 @@ public sealed class FirearmSystem : EntitySystem
         if (!f.Initialized)
         {
             // Tuning authored in the Weapon Editor (capacity, chambering, cycle time, recoil, step lengths).
-            if (DefinitionFor(e, Proto) is { } def) WeaponActions.ApplyTo(ref f, def);
-            FirearmMechanics.Initialize(ref f);
+            if (DefinitionFor(e, Proto) is { } def) MechanismHandling.Initialize(ref f, def);
+            else FirearmMechanics.Initialize(ref f);
         }
 
         // Unable to act: the finger stays off the trigger and no handling step starts.
         var intent = ActRules.CanAct(e) ? f.Intent : new FirearmIntent { Drawn = f.Intent.Drawn };
         f.Intent.Step = FirearmStep.None; // edges consumed
         f.Intent.Pull = false;
+
+        if (f.Mechanism != null)
+        {
+            if (DefinitionFor(e, Proto)?.Mechanism is { } mechanism) Work(e, ref f, mechanism, intent, dt);
+            return;
+        }
 
         if (f.Drawn != intent.Drawn)
         {
@@ -105,8 +112,40 @@ public sealed class FirearmSystem : EntitySystem
 
         if (!intent.Pull) return;
         var result = FirearmMechanics.PullTrigger(ref f);
-        if (result == TriggerResult.Blocked) return;
+        if (result != TriggerResult.Blocked) Shoot(e, result);
+    }
 
+    /// <summary>A gun with working parts: the hands move them, and whatever comes of it is told on.</summary>
+    private void Work(Entity e, ref FirearmComponent f, WeaponMechanism mechanism, in FirearmIntent intent, float dt)
+    {
+        if (f.Drawn && !intent.Drawn) MechanismHandling.Cancel(ref f, mechanism);
+        f.Drawn = intent.Drawn;
+
+        bool started = intent.Step != FirearmStep.None && MechanismHandling.TryStart(ref f, mechanism, intent.Step);
+        _happened.Clear();
+        var completed = MechanismHandling.Advance(ref f, mechanism, intent.Trigger, intent.Pull, dt, _happened);
+
+        // The listeners may add components, so the reference isn't used any more.
+        if (started)
+        {
+            var ev = new FirearmStepEvent(e, intent.Step, false);
+            EventBus.Send(ref ev);
+        }
+        if (completed != FirearmStep.None)
+        {
+            var ev = new FirearmStepEvent(e, completed, true);
+            EventBus.Send(ref ev);
+        }
+        foreach (var happened in _happened.ToArray())
+        {
+            if (happened == MechanismEvent.Fired) Shoot(e, TriggerResult.Fired);
+            else if (happened == MechanismEvent.Click) Shoot(e, TriggerResult.Click);
+        }
+    }
+
+    private void Shoot(Entity e, TriggerResult result)
+    {
+        ref var f = ref e.Get<FirearmComponent>();
         AimRay(e, out var origin, out var direction);
         string ammo = f.Ammo.Id ?? string.Empty;
         int shot = f.ShotsFired;

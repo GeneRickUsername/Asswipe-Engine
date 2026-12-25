@@ -24,5 +24,13 @@ public enum WeaponSocketKind : byte
     Attachment,
     /// <summary>The cutting / striking edge (melee hit sweeps run along it).</summary>
     Edge,
+    /// <summary>The butt of a stock: aiming, it sits in the shoulder.</summary>
+    Shoulder,
+    /// <summary>Where the off hand takes hold of the magazine, or works a revolver's cylinder.</summary>
+    MagazineGrip,
+    /// <summary>The face of the trigger: the index finger's tip goes here.</summary>
+    Trigger,
+    /// <summary>Where an arrow's end sits on the string, and the drawing hand holds it.</summary>
+    Nock,
 }
 

@@ -6,6 +6,8 @@
   shot: ShotPistol
   ammoShots:
     Pistol9mm: ShotPistol
+    Pistol45ACP: ShotPistol
+    Revolver357: ShotPistol
     Rifle556: ShotRifle
     Rifle762x39: ShotRifle
     ShotgunSlug: ShotRifle

@@ -1,0 +1,29 @@
+# The AR as a carried item (how it works: Weapons/AR15.yml).
+- type: entity
+  id: AR15Item
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1200
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: WeaponItem
+    weapon: AR15
+  - type: CombatWeapon
+    id: AR15
+    twoHanded: true
+    kind: Firearm
+    drawTime: 0.5
+  - type: MeleeWeapon
+    massKg: 3.2
+    swingSpeed: 7
+    damageMultiplier: 1.2
+    damageType: Blunt
+    guardStrength: 20
+  - type: RangedWeapon
+    ammo: Rifle556
+    magazineSize: 30
+    fireInterval: 0.08
+    reloadTime: 2.0

@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
@@ -40,6 +41,12 @@ public sealed class WeaponDefinitionPrototype : IPrototype
     /// <c>MeleeWeapon</c> component data at load. A ranged weapon can have one too (a pistol whip, a bow bash).
     /// </summary>
     public WeaponMelee? Melee;
+    /// <summary>How the action works, part by part. Null: the plain steps of FirearmMechanics, posed by <see cref="Actions"/>.</summary>
+    public WeaponMechanism? Mechanism;
+    /// <summary>A bow's string, limbs and arrow, as bones of <see cref="Skeleton"/>.</summary>
+    public WeaponBow? Bow;
+    /// <summary>Colours of the <see cref="Skeleton"/> model's materials, by slot.</summary>
+    public List<MaterialSlot> Materials = new();
     /// <summary>Skeletal mesh of the weapon (a ranged weapon's moving parts are bones of it); empty = box parts and <see cref="Model"/>.</summary>
     public string Skeleton = string.Empty;
     public List<WeaponSocketDefinition> Sockets = new();

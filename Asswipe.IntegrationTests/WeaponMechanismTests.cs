@@ -1,0 +1,242 @@
+using System.Numerics;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Weapons;
+using Asswipe.Shared.YAML;
+using Xunit;
+
+namespace Asswipe.IntegrationTests;
+
+/// <summary>The guns' actions, worked from their own prototypes without a game: trigger and hands in, shots and cases out.</summary>
+public sealed class WeaponMechanismTests
+{
+    private const float Frame = 1f / 60f;
+
+    private static readonly Lazy<PrototypeManager> Loaded = new(() =>
+    {
+        var protos = new Core().PrototypeManager;
+        protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Weapons"));
+        return protos;
+    });
+
+    private sealed class Gun
+    {
+        public readonly WeaponDefinitionPrototype Def;
+        public FirearmComponent F = new();
+        public readonly List<MechanismEvent> Events = new();
+        public readonly Dictionary<string, float> Most = new();
+        public WeaponMechanism M => Def.Mechanism!;
+
+        public Gun(string id)
+        {
+            Def = Loaded.Value.TryIndex<WeaponDefinitionPrototype>(id)!;
+            MechanismHandling.Initialize(ref F, Def);
+            F.Drawn = true;
+        }
+
+        public float X(string part) => F.Mechanism!.X[M.IndexOf(part)];
+        public int Count(MechanismEvent what) => Events.Count(e => e == what);
+
+        public void Run(float seconds, bool trigger = false, bool pull = false)
+        {
+            for (float t = 0f; t < seconds; t += Frame, pull = false)
+            {
+                MechanismHandling.Advance(ref F, M, trigger, pull, Frame, Events);
+                foreach (var part in M.Parts) Most[part.Name] = MathF.Max(Most.GetValueOrDefault(part.Name), X(part.Name));
+            }
+        }
+
+        public void Shoot() => Run(0.5f, pull: true);
+
+        public void Do(FirearmStep step)
+        {
+            Assert.True(MechanismHandling.TryStart(ref F, M, step), F.Refused);
+            Run(F.StepLength + 0.3f);
+        }
+    }
+
+    [Fact]
+    public void TheM1911FiresOncePerPullAndLocksOpenWhenEmpty()
+    {
+        var gun = new Gun("M1911");
+        gun.Shoot();
+        Assert.Empty(gun.Events); // nothing is cocked
+        gun.Do(FirearmStep.RackSlide);
+        Assert.Equal((ChamberState.Live, true, 6), (gun.F.Chamber, gun.F.HammerCocked, gun.F.MagazineRounds));
+
+        gun.Most.Clear();
+        gun.Run(1f, trigger: true); // held: the disconnector keeps it at one
+        Assert.Equal((1, 1, 0), (gun.F.ShotsFired, gun.Count(MechanismEvent.CaseOut), gun.F.DryFires));
+        Assert.Equal((ChamberState.Live, true, 5), (gun.F.Chamber, gun.F.HammerCocked, gun.F.MagazineRounds));
+        Assert.Equal(0f, gun.X("Slide"), 4);
+        Assert.True(gun.Most["Barrel"] > 0.001f);
+
+        gun.Run(0.2f);
+        for (int i = 0; i < 6; i++) gun.Shoot();
+        Assert.Equal(7, gun.F.ShotsFired);
+        Assert.True(gun.F.SlideLocked);
+        Assert.True(gun.X("Slide") > 0.035f);
+        gun.Shoot();
+        Assert.Equal((7, 0), (gun.F.ShotsFired, gun.F.DryFires));
+
+        gun.Do(FirearmStep.EjectMagazine);
+        Assert.False(gun.F.MagazineInserted);
+        gun.Do(FirearmStep.InsertMagazine);
+        Assert.True(gun.F.SlideLocked);
+        gun.Do(FirearmStep.SlideStop);
+        Assert.Equal((false, ChamberState.Live, 6), (gun.F.SlideLocked, gun.F.Chamber, gun.F.MagazineRounds));
+        gun.Shoot();
+        Assert.Equal(8, gun.F.ShotsFired);
+    }
+
+    [Fact]
+    public void TheSafetyAndThePressCheckChangeNothingElse()
+    {
+        var gun = new Gun("M1911");
+        gun.Do(FirearmStep.RackSlide);
+        gun.Do(FirearmStep.PressCheck);
+        Assert.Equal((ChamberState.Live, ChamberState.Live, 0), (gun.F.CheckedChamber, gun.F.Chamber, gun.F.RoundsEjected));
+        gun.Do(FirearmStep.ToggleSafety);
+        gun.Shoot();
+        Assert.Equal(0, gun.F.ShotsFired);
+        gun.Do(FirearmStep.ToggleSafety);
+        gun.Shoot();
+        Assert.Equal(1, gun.F.ShotsFired);
+    }
+
+    [Fact]
+    public void TheArKeepsFiringOnAutoAndNotOnSemi()
+    {
+        var gun = new Gun("AR15");
+        gun.Do(FirearmStep.RackSlide);
+        Assert.Equal((ChamberState.Live, true), (gun.F.Chamber, gun.F.HammerCocked));
+        gun.Run(0.5f, trigger: true);
+        Assert.Equal(1, gun.F.ShotsFired);
+        gun.Run(0.2f);
+
+        gun.Do(FirearmStep.ToggleSafety);
+        gun.Run(1f, trigger: true);
+        Assert.InRange(gun.F.ShotsFired, 11, 17); // 600 to 960 a minute
+        int fired = gun.F.ShotsFired;
+        gun.Run(0.5f);
+        Assert.InRange(gun.F.ShotsFired, fired, fired + 1);
+        gun.Run(3f, trigger: true);
+        Assert.Equal(30, gun.F.ShotsFired);
+        Assert.True(gun.F.SlideLocked);
+
+        gun.Run(0.2f);
+        gun.Do(FirearmStep.EjectMagazine);
+        gun.Do(FirearmStep.InsertMagazine);
+        gun.Do(FirearmStep.SlideStop);
+        gun.Do(FirearmStep.ToggleSafety);
+        Assert.True(gun.F.Safety);
+        gun.Shoot();
+        Assert.Equal(30, gun.F.ShotsFired);
+    }
+
+    [Fact]
+    public void ThePythonTurnsItsCylinderBothWaysOfFiring()
+    {
+        var gun = new Gun("ColtPython");
+        gun.Shoot(); // double action
+        Assert.Equal((1, 1), (gun.F.ShotsFired, gun.F.Mechanism!.AtHammer));
+        gun.Do(FirearmStep.CockHammer);
+        Assert.Equal((true, 2), (gun.F.HammerCocked, gun.F.Mechanism.AtHammer));
+        gun.Shoot();
+        Assert.Equal((2, 2), (gun.F.ShotsFired, gun.F.Mechanism.AtHammer));
+        for (int i = 0; i < 4; i++) gun.Shoot();
+        Assert.Equal((6, 0), (gun.F.ShotsFired, gun.F.DryFires));
+        gun.Shoot();
+        Assert.Equal((6, 1), (gun.F.ShotsFired, gun.F.DryFires));
+
+        gun.Do(FirearmStep.EjectMagazine);
+        Assert.True(gun.X("Crane") > 0.03f);
+        gun.Shoot();
+        Assert.Equal(6, gun.F.ShotsFired);
+        gun.Do(FirearmStep.InsertMagazine);
+        Assert.Equal((0f, 6), (gun.X("Crane"), gun.F.TotalRounds - gun.F.Pouch.Sum()));
+        gun.Shoot();
+        Assert.Equal(7, gun.F.ShotsFired);
+    }
+
+    /// <summary>How fast the game runs changes nothing.</summary>
+    [Fact]
+    public void AShotIsTheSameAtAnyFrameRate()
+    {
+        foreach (float frame in new[] { 1f / 20f, 1f / 144f })
+        {
+            var gun = new Gun("AR15");
+            gun.Do(FirearmStep.RackSlide);
+            gun.Do(FirearmStep.ToggleSafety);
+            var other = new Gun("AR15");
+            other.Do(FirearmStep.RackSlide);
+            other.Do(FirearmStep.ToggleSafety);
+            gun.Run(1f, trigger: true);
+            for (float t = 0f; t < 1f; t += frame) MechanismHandling.Advance(ref other.F, other.M, true, false, frame, other.Events);
+            Assert.InRange(other.F.ShotsFired, gun.F.ShotsFired - 1, gun.F.ShotsFired + 1);
+        }
+    }
+
+    [Theory]
+    [InlineData("M1911")]
+    [InlineData("AR15")]
+    [InlineData("ColtPython")]
+    [InlineData("Bow")]
+    public void EveryPartAndSocketIsOnABoneOfItsModel(string id)
+    {
+        var def = Loaded.Value.TryIndex<WeaponDefinitionPrototype>(id)!;
+        var mesh = MachineModelTests.Read(def.Skeleton);
+        var bones = mesh.Skeleton!.BoneNames.ToHashSet();
+        foreach (var part in def.Mechanism?.Parts ?? new()) if (part.Bone.Length > 0) Assert.Contains(part.Bone, bones);
+        foreach (var link in def.Mechanism?.Links ?? new())
+            foreach (var name in new[] { link.Part, link.By, link.Cut, link.Needs })
+                Assert.True(name.Length == 0 || def.Mechanism!.IndexOf(name) >= 0, $"{link.Kind}: {name}");
+        foreach (var socket in def.Sockets) if (socket.Bone.Length > 0) Assert.Contains(socket.Bone, bones);
+        var used = mesh.Vertices.Select(v => (int)(v.UV1.X * def.Materials.Count)).Distinct().Order();
+        Assert.Equal(Enumerable.Range(0, def.Materials.Count), used);
+        Assert.All(mesh.Vertices, v => Assert.Equal(1f, v.BoneWeights.X + v.BoneWeights.Y + v.BoneWeights.Z + v.BoneWeights.W, 3));
+    }
+
+    [Fact]
+    public void TheBowstringKeepsItsLengthWhenDrawn()
+    {
+        var def = Loaded.Value.TryIndex<WeaponDefinitionPrototype>("Bow")!;
+        var skeleton = MachineModelTests.Read(def.Skeleton).Skeleton!;
+        Vector3 At(string bone) { Assert.True(Matrix4x4.Invert(skeleton.BoneInfo[bone].InvBindPose, out var bind)); return bind.Translation; }
+        Vector3 nock = At(def.Bow!.Nock), pulled = nock - Vector3.UnitZ * def.Function.DrawLength;
+        Assert.True(Vector3.Distance(nock, def.FindSocket(WeaponSocketKind.Nock)!.Position) < 1e-4f);
+        Assert.True(Vector3.Distance(nock, At(def.Bow.Arrow)) < 1e-4f);
+        foreach (var limb in def.Bow.Limbs)
+        {
+            float angle = BowBend.Angle(At(limb.Root), At(limb.Outer), limb.Tip, nock, pulled);
+            var tip = BowBend.TipAt(At(limb.Root), At(limb.Outer), limb.Tip, angle);
+            Assert.Equal(Vector3.Distance(limb.Tip, nock), Vector3.Distance(tip, pulled), 3);
+            Assert.True(tip.Z < limb.Tip.Z - 0.05f && MathF.Abs(tip.Y) < MathF.Abs(limb.Tip.Y));
+            Assert.True(MathF.Abs(BowBend.Angle(At(limb.Root), At(limb.Outer), limb.Tip, nock, nock)) < 0.01f);
+        }
+    }
+
+    [Theory]
+    [InlineData("M1911")]
+    [InlineData("AR15")]
+    [InlineData("ColtPython")]
+    [InlineData("Bow")]
+    public void SavingFromTheEditorKeepsEverything(string id)
+    {
+        var def = Loaded.Value.TryIndex<WeaponDefinitionPrototype>(id)!;
+        string yaml = WeaponActions.ToYaml(WeaponActions.Clone(def));
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(folder, id + ".yml"), yaml);
+        var protos = new Core().PrototypeManager;
+        protos.LoadPrototypesFromDirectory(folder);
+        Directory.Delete(folder, true);
+        var back = protos.TryIndex<WeaponDefinitionPrototype>(id)!;
+        Assert.Equal(yaml, WeaponActions.ToYaml(back));
+        Assert.Equal(def.Mechanism?.Links.Count, back.Mechanism?.Links.Count);
+        Assert.Equal(def.Mechanism?.Parts.Sum(p => p.Travel + p.Mass) ?? 0f, back.Mechanism?.Parts.Sum(p => p.Travel + p.Mass) ?? 0f, 3);
+        Assert.Equal(def.Skeleton, back.Skeleton);
+        Assert.Equal(def.Bow?.Limbs.Count, back.Bow?.Limbs.Count);
+    }
+}

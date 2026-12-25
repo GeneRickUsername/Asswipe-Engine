@@ -18,6 +18,26 @@
   baseDamage: 35
 
 - type: ammo
+  id: Pistol45ACP
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 14.9
+  projectileDiameterMm: 11.5
+  muzzleVelocityMps: 255
+  penetrationFactor: 0.08
+  baseDamage: 40
+
+- type: ammo
+  id: Revolver357
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 10.2
+  projectileDiameterMm: 9.1
+  muzzleVelocityMps: 425
+  penetrationFactor: 0.08
+  baseDamage: 48
+
+- type: ammo
   id: Rifle556
   damageType: Ballistic
   penetrationModel: GillinghamShearPlug

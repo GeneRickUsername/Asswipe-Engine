@@ -12,5 +12,10 @@ public sealed class WeaponSocketDefinition
     public Vector3 Position;
     /// <summary>In the weapon's frame. Quaternion [x, y, z, w] or Euler degrees [pitch, yaw, roll].</summary>
     public Quaternion Rotation = Quaternion.Identity;
+    /// <summary>
+    /// The socket of the hand that goes on it (HandSockets on the body: "Palm", "Fingers", "Pinch"): both frames line up, +Z out of
+    /// the skin and into the weapon, +Y the way the fingers point. Empty = the hand's old one, in the middle of the fist.
+    /// </summary>
+    public string Hand = string.Empty;
 }
 

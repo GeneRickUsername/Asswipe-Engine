@@ -1,0 +1,28 @@
+# The M1911 as a carried item (how it works: Weapons/M1911.yml).
+- type: entity
+  id: M1911Item
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 650
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Small
+  - type: WeaponItem
+    weapon: M1911
+  - type: CombatWeapon
+    id: M1911
+    kind: Firearm
+    drawTime: 0.25
+  - type: MeleeWeapon
+    massKg: 1.1
+    swingSpeed: 7
+    damageMultiplier: 1.2
+    damageType: Blunt
+    guardStrength: 10
+  - type: RangedWeapon
+    ammo: Pistol45ACP
+    magazineSize: 7
+    fireInterval: 0.2
+    reloadTime: 1.4

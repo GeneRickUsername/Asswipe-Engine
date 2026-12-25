@@ -100,8 +100,13 @@ public static class WeaponActions
         HandBone = d.HandBone,
         SupportBone = d.SupportBone,
         Function = (WeaponFunction)CloneShallow(d.Function),
-        Sockets = d.Sockets.Select(s => new WeaponSocketDefinition { Name = s.Name, Kind = s.Kind, Position = s.Position, Rotation = s.Rotation }).ToList(),
-        Parts = d.Parts.Select(p => new WeaponPartDefinition { Name = p.Name, Role = p.Role, Position = p.Position, Rotation = p.Rotation, Size = p.Size, Color = p.Color }).ToList(),
+        Melee = d.Melee == null ? null : DataYaml.Copy(d.Melee),
+        Mechanism = d.Mechanism == null ? null : DataYaml.Copy(d.Mechanism),
+        Bow = d.Bow == null ? null : DataYaml.Copy(d.Bow),
+        Skeleton = d.Skeleton,
+        Materials = d.Materials.ToList(),
+        Sockets = d.Sockets.Select(DataYaml.Copy).ToList(),
+        Parts = d.Parts.Select(DataYaml.Copy).ToList(),
         Actions = d.Actions.Select(Clone).ToList(),
         BlockRails = d.BlockRails.ToList(),
         HitShapes = d.HitShapes.Select(h => new WeaponHitShape { Name = h.Name, From = h.From, To = h.To, Radius = h.Radius, Damage = h.Damage, Wound = h.Wound }).ToList(),
@@ -179,7 +184,24 @@ public static class WeaponActions
         sb.Append(d.Sockets.Count == 0 ? "  sockets: []\n" : "  sockets:\n");
         foreach (var s in d.Sockets)
             sb.Append("  - { name: ").Append(Quote(s.Name)).Append(", kind: ").Append(s.Kind).Append(", position: ").Append(V(s.Position))
-              .Append(", rotation: ").Append(Q(Quaternion.Normalize(s.Rotation))).Append(" }\n");
+              .Append(", rotation: ").Append(Q(Quaternion.Normalize(s.Rotation)))
+              .Append(s.Bone.Length > 0 ? ", bone: " + Quote(s.Bone) : "").Append(s.Hand.Length > 0 ? ", hand: " + Quote(s.Hand) : "").Append(" }\n");
+
+        if (d.Melee is { } melee)
+        {
+            sb.Append("  melee:\n");
+            DataYaml.Lines(sb, melee, "    ");
+        }
+        if (d.Bow is { } bow)
+        {
+            sb.Append("  bow:\n");
+            DataYaml.Lines(sb, bow, "    ");
+        }
+        if (d.Mechanism is { } mechanism)
+        {
+            sb.Append("  mechanism:\n");
+            DataYaml.Lines(sb, mechanism, "    ");
+        }
 
         if (d.HitShapes.Count > 0)
         {
@@ -196,9 +218,15 @@ public static class WeaponActions
         foreach (var p in d.Parts)
             sb.Append("  - { name: ").Append(Quote(p.Name)).Append(", role: ").Append(p.Role).Append(", position: ").Append(V(p.Position))
               .Append(", rotation: ").Append(Q(Quaternion.Normalize(p.Rotation))).Append(", size: ").Append(V(p.Size))
-              .Append(", color: [").Append(F(p.Color.X)).Append(", ").Append(F(p.Color.Y)).Append(", ").Append(F(p.Color.Z)).Append(", ").Append(F(p.Color.W)).Append("] }\n");
+              .Append(", color: [").Append(F(p.Color.X)).Append(", ").Append(F(p.Color.Y)).Append(", ").Append(F(p.Color.Z)).Append(", ").Append(F(p.Color.W)).Append(p.Bone.Length > 0 ? "], bone: " + Quote(p.Bone) + " }\n" : "] }\n");
 
         if (d.Holster.Length > 0) sb.Append("  holster: ").Append(Quote(d.Holster)).Append('\n');
+        if (d.Skeleton.Length > 0) sb.Append("  skeleton: ").Append(Quote(d.Skeleton)).Append('\n');
+        if (d.Materials.Count > 0)
+        {
+            sb.Append("  materials:\n");
+            foreach (var slot in d.Materials) sb.Append("  - ").Append(DataYaml.Inline(slot)).Append('\n');
+        }
         if (d.Model.Length > 0)
         {
             sb.Append("  model: ").Append(Quote(d.Model)).Append('\n');
