@@ -112,6 +112,7 @@
       colorC: [0.02, 0.03, 0.02]
   - type: MachineIndicator
     kind: Screen
+    size: [0.36, 0.09, 0.02]
     net: channel
     pivot: [0.0, 1.68, -0.1]
     threshold: 0.5

@@ -30,6 +30,8 @@ public struct MachineIndicatorComponent : IComponent
 
     /// <summary>Screen: what it says at or above <see cref="Threshold"/> and below it; {0} is the level, and {0:0} the level without decimals.</summary>
     public string OnText, OffText;
+    /// <summary>Screen: its width, height and depth (m). Its face is +Z.</summary>
+    public Vector3 Size;
 
     [YamlIgnore] public Entity Machine;
     [YamlIgnore] public int Index;

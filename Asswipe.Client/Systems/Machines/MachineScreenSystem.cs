@@ -48,12 +48,13 @@ public sealed class MachineScreenSystem : EntitySystem
                 if (!root.IsAlive()) continue;
                 _panels[screen] = root;
             }
-            string text = TextOf(screen.Get<MachineIndicatorComponent>());
+            var indicator = screen.Get<MachineIndicatorComponent>();
+            string text = TextOf(in indicator);
             root.Get<WidgetTextComponent>().Text = text;
-            // The screen is a box: its scale is its width, height and depth, and its face is +Z.
+            var size = indicator.Size;
             var t = screen.Get<TransformComponent>();
-            ScreenPanels.Resize(root, new Vector2(t.Scale.X, t.Scale.Y), text.Length, 1);
-            ScreenPanels.Move(root, BoardFrame.From(t.Position + Vector3.Transform(new Vector3(0f, 0f, t.Scale.Z / 2f), t.Rotation).ToDouble(), t.Rotation));
+            ScreenPanels.Resize(root, new Vector2(size.X, size.Y), text.Length, 1);
+            ScreenPanels.Move(root, BoardFrame.From(t.Position + Vector3.Transform(new Vector3(0f, 0f, size.Z / 2f), t.Rotation).ToDouble(), t.Rotation));
         }
     }
 
