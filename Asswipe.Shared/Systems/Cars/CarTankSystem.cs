@@ -71,6 +71,7 @@ public sealed class CarTankSystem : EntitySystem
     {
         var have = Of(grid).ToDictionary(e => Block(e.Get<CarTankComponent>())!.Value);
         var stands = grid.Get<TransformComponent>();
+        double comes = grid.Has<FuelledComponent>() ? grid.Get<FuelledComponent>().Litres : 0.0;
         foreach (var cell in CarLayout.Tanks(grid.Get<BlockGridComponent>().Grid, Core.Blocks))
         {
             if (have.ContainsKey(cell)) continue;
@@ -80,8 +81,14 @@ public sealed class CarTankSystem : EntitySystem
             ref var t = ref made.Get<TransformComponent>();
             (t.Position, t.Rotation) = (BlockGridSystem.ToWorld(stands, cell.Center), stands.Rotation);
             t.WorldMatrix = t.LocalMatrix;
+            if (comes > 0.0 && made.Has<FluidVesselComponent>())
+            {
+                ref var vessel = ref made.Get<FluidVesselComponent>();
+                vessel.Litres = new Dictionary<string, double>(StringComparer.Ordinal) { [Rules.Fuel] = Math.Min(comes, vessel.Capacity) };
+            }
             _maps.EntitySpawned?.Invoke(made);
         }
+        if (comes > 0.0) RemoveComponent<FuelledComponent>(grid);
     }
 
     private void Empty(Entity tank)

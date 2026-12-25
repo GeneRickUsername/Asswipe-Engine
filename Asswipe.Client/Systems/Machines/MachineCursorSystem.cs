@@ -47,7 +47,7 @@ public sealed class MachineCursorSystem : EntitySystem
         var m = machine.Get<MachineComponent>();
         ref var op = ref player.Get<MachineOperatorComponent>();
         if (op.Held != Entity.Null && !HandsSystem.Valid(op.HeldHand)) MachineCursor.ReleaseHeld(ref op);
-        // Alt frees the mouse (to leave), and menus take it: then the active hand lets go.
+        // Menus take the mouse: then the active hand lets go. Alt frees it only while that hand holds nothing (AimCameraSystem).
         bool active = Input.CursorMode == EngineCursorMode.Raw && !Input.IsGameplayBlockedByUi;
         if (active) op.Cursor = MachineCursor.Move(op.Cursor, Input.MouseDelta, MachineView.Panel(in t, in m).HalfSize);
         var surface = MachineCursor.SurfacePoint(in t, in m, op.Cursor);

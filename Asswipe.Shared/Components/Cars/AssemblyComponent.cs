@@ -12,6 +12,13 @@ public struct AssemblyComponent : IComponent
     public AssemblyComponent() { }
 }
 
+/// <summary>The fuel tanks of a grid come with this much fuel each (<c>- type: Fuelled</c>). Gone once they have it. See CarTankSystem.</summary>
+[NotReplicated]
+public struct FuelledComponent : IComponent
+{
+    public double Litres;
+}
+
 public sealed class AssembledPart
 {
     public string Proto { get; set; } = string.Empty;
