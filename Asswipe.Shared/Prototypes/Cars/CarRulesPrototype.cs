@@ -128,6 +128,24 @@ public sealed class CarRulesPrototype : IPrototype
     public ProtoId<SoundPrototype> Sound = "CarEngine";
     public float SoundRevs = 1000f, SoundIdle = 0.6f;
 
+    // ---- what is bolted on
+    /// <summary>Seconds a hit is spread over for the bolts: the shorter, the harder it pulls at them.</summary>
+    public float BoltGives = 0.1f;
+    /// <summary>Degrees something leans that is about to come off.</summary>
+    public float BoltLeans = 10f;
+    /// <summary>How high over the seat (m) the head of whoever sits there is, and what they weigh (kg).</summary>
+    public float SitterHeight = 0.9f, SitterWeighs = 80f;
+    /// <summary>What a block of a car takes without harm when it hits something, and what breaks a whole one at once (N).</summary>
+    public float BlockHolds = 30000f, BlockBreaks = 130000f;
+    /// <summary>Everyone is told of a block's integrity in steps of this.</summary>
+    public float TellStep = 0.05f;
+    /// <summary>A ship that is stopped by less than this (m/s) all at once doesn't pull at what is bolted to it.</summary>
+    public float ShipJolt = 3f;
+    /// <summary>What came off tumbles for this long (s) at most.</summary>
+    public float TumbleTime = 20f;
+    /// <summary>What it sounds like when bolts bend, and when they break.</summary>
+    public ProtoId<SoundPrototype> BoltBends = "ShipBump", BoltBreaks = "ShipCrash";
+
     // ---- becoming a car
     /// <summary>Fewest wheels, treads, legs and hover pads together, and most blocks, of something that drives.</summary>
     public int LeastWheels = 3, MostBlocks = 600;

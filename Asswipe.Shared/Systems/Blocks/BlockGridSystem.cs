@@ -115,7 +115,10 @@ public sealed class BlockGridSystem : EntitySystem
     /// <summary>Sets a block's damage as the server says it is.</summary>
     public void ApplyDamage(Entity ent, BlockCell cell, float integrity)
     {
-        if (TryGrid(ent, out var grid) && !grid[cell].IsEmpty) grid.SetIntegrity(cell, integrity, seen: true);
+        if (!TryGrid(ent, out var grid) || grid[cell].IsEmpty) return;
+        grid.SetIntegrity(cell, integrity, seen: true);
+        var ev = new BlockDamagedEvent(cell, integrity);
+        EventBus.Raise(ent, ref ev);
     }
 
     /// <summary>Sets a cell as the server says it is.</summary>

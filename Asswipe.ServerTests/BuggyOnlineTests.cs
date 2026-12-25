@@ -3,6 +3,7 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Furniture;
@@ -13,6 +14,8 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Components.Spills;
+using Asswipe.Shared.Data.Cars;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Network.Messages;
@@ -233,6 +236,116 @@ public sealed class BuggyOnlineTests(OnlineServer online)
             Assert.True(online.Until(() => !car.IsAlive(), 30), "it wasn't parked");
         }
         finally { online.Core.World.Destroy(pull); }
+    }
+
+    /// <summary>Let down on its back its seat and console carry it, and whoever unbuckles gets up beside it. Dropped hard, they come off.</summary>
+    [Theory]
+    [InlineData(2.1f, false)]
+    [InlineData(6f, true)]
+    public void OnItsBackItLiesOnItsSeatAndConsole(float height, bool breaks)
+    {
+        var pull = online.Core.World.Create(new TransformComponent { Rotation = Quaternion.Identity, Scale = Vector3.One }, new GravityBoxComponent { Size = new Vector3(120f, 30f, 60f), Strength = 1f });
+        var made = new List<Entity> { pull };
+        var stood = online.Player.Get<TransformComponent>();
+        double floor = stood.Position.Y;
+        try
+        {
+            var buggy = online.Spawn("Buggy", new Vector3(14f, 0.1f, -1.5f));
+            buggy.Get<TransformComponent>().Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2f);
+            made.Add(buggy);
+            var (chair, console) = (Entity.Null, Entity.Null);
+            Assert.True(online.Until(() => !buggy.Has<AssemblyComponent>() && (chair = On<ChairComponent>(buggy)) != Entity.Null && (console = On<BoardComponent>(buggy)) != Entity.Null), "no seat or console");
+            made.AddRange([chair, console, .. online.System<CarTankSystem>().Of(buggy)]);
+            online.Player.Get<TransformComponent>().Position = chair.Get<TransformComponent>().Position + Vector3.Transform(new Vector3(0f, 0f, 0.5f), buggy.Get<TransformComponent>().Rotation).ToDouble();
+            online.Run(1);
+            online.Send(new ChairUseMessage { Chair = online.IdOf(chair) });
+            Assert.True(online.Until(() => online.Player.Has<SeatedComponent>()), "didn't sit");
+            var car = Entity.Null;
+            Assert.True(online.Until(() => (car = Only<CarComponent>()) != Entity.Null), "it is no car");
+            made.Add(car);
+            online.Run(60);
+
+            var (ships, spaces) = (online.System<ShipSystem>(), online.System<SpaceSystem>());
+            var motion = car.Get<ShipComponent>().Motion;
+            var middle = spaces.Map.Middle(car.Get<ShipComponent>().Around);
+            var over = motion.Rotation * Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitZ, Math.PI);
+            ships.Keep(car, motion with { Position = motion.Position with { Y = floor + height - middle.Y }, Rotation = over, Velocity = default, Turning = default });
+            double Lowest(Entity e)
+            {
+                if (!ships.Between(spaces.SlotOf(e), 0, out var pose)) return double.NaN;
+                var t = e.Get<TransformComponent>();
+                return online.System<CarFixtureSystem>().PointsOf(e, under: true).Min(p => pose.Of(t.Position + Vector3.Transform(p, t.Rotation).ToDouble()).Y) - floor;
+            }
+            double low = double.PositiveInfinity;
+            for (int i = 0; i < 360; i++) { online.Run(1); low = Math.Min(low, Math.Min(Lowest(chair), Lowest(console))); }
+            string told = $"lowest {low}, chair {chair.Get<BoltedComponent>().Integrity} at {Lowest(chair)}, console {console.Get<BoltedComponent>().Integrity} at {Lowest(console)}, {(car.IsAlive() ? Told(car) : "parked")}";
+            Assert.True(low > -0.12, told);
+            var blocks = buggy.Get<BlockGridComponent>().Grid;
+            double worst = CarLayout.Blocks(blocks).Min(b => blocks.IntegrityAt(b.Cell));
+            Assert.True(worst > (breaks ? 0.0 : 0.9), $"a block is at {worst}, {told}");
+            Assert.InRange(CarLayout.Blocks(blocks).Count(), 20, 40);
+            Assert.Equal(breaks, CarFixtureSystem.TornOff(chair) || CarFixtureSystem.TornOff(console));
+            foreach (var part in new[] { chair, console })
+                if (CarFixtureSystem.TornOff(part))
+                {
+                    Assert.True(online.Until(() => !part.Has<TumblingComponent>()), "it still tumbles: " + told);
+                    Assert.Equal(0, spaces.SlotOf(part));
+                    Assert.InRange(Lowest(part), -0.05, 0.3);
+                    Assert.True(online.Until(() => online.Seen<BoltedComponent>(online.IdOf(part))?.Broken == true), "nobody was told");
+                }
+
+            online.Send(new ChairUseMessage { Chair = 0 });
+            Assert.True(online.Until(() => !online.Player.Has<SeatedComponent>()), "didn't get out");
+            online.Run(150);
+            var now = online.Player.Get<TransformComponent>();
+            Assert.True(ships.Between(spaces.SlotOf(online.Player), 0, out var outside));
+            var feet = outside.Of(now.Position);
+            Vector3 up = Vector3.Transform(Vector3.Transform(Vector3.UnitY, now.Rotation), outside.TurnFloat);
+            told = $"feet {feet} over a floor at {floor}, up {up}, {told}";
+            Assert.True(Math.Abs(feet.Y - floor) < 0.15 && up.Y > 0.95f, told);
+            // A loose seat that lay on them falls down, to the ground or onto the wreck.
+            if (!CarFixtureSystem.TornOff(chair)) return;
+            Assert.True(online.Until(() => !chair.Has<TumblingComponent>()), "it still tumbles: " + told);
+            Assert.InRange(Lowest(chair), -0.05, 1.0);
+        }
+        finally
+        {
+            online.Send(new ChairUseMessage { Chair = 0 });
+            online.Until(() => !online.Player.Has<SeatedComponent>());
+            foreach (var e in made) if (e != Entity.Null && e.IsAlive()) online.Core.World.Destroy(e);
+            online.Player.Set(stood);
+            online.Run(3);
+        }
+    }
+
+    /// <summary>A ship that comes down hard pulls at the bolts of its machines, and one that comes down softly doesn't.</summary>
+    [Fact]
+    public void ACrashPullsAtWhatIsBoltedToAShip()
+    {
+        var (ships, spaces) = (online.System<ShipSystem>(), online.System<SpaceSystem>());
+        int slot = spaces.Open("Shuttle", mapInit: true, out string error);
+        Assert.True(slot > 0, error);
+        try
+        {
+            var machine = Entity.Null;
+            online.Core.World.Query(new QueryDescription().WithAll<MachineComponent, TransformComponent>().WithNone<ParentComponent>(), (Entity e) => { if (spaces.SlotOf(e) == slot) machine = e; });
+            Assert.NotEqual(Entity.Null, machine);
+            online.Run(2);
+            float Left() => machine.Has<BoltedComponent>() ? machine.Get<BoltedComponent>().Integrity : 1f;
+            var hull = ships.HullOf(slot)!.Value;
+            var over = new Vector3D<double>(online.Player.Get<TransformComponent>().Position.X, hull.Half.Y - hull.Center.Y + 4.0, 0);
+            string Down(double speed)
+            {
+                ships.Set(slot, new ShipMotion(over, Quaternion<double>.Identity, new(0, -speed, 0), default, default));
+                online.Run(speed > 10 ? 40 : 120);
+                return $"{ships.MotionOf(slot)}, integrity {Left()}";
+            }
+            string told = Down(2.0);
+            Assert.True(Left() == 1f, told);
+            told = Down(40.0);
+            Assert.True(Left() is > 0.1f and < 0.9f, told);
+        }
+        finally { spaces.Close(slot); }
     }
 
     /// <summary>On the side of a planet it stands on the ground there, and so does what is on it.</summary>

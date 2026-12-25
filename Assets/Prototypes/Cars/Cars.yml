@@ -51,3 +51,10 @@
   lifts: 0.25
   knockItemSpeed: 1.5
   itemLifts: 0.4
+  # What is bolted on (each thing's own numbers: `- type: Bolted` on it)
+  boltGives: 0.1
+  blockHolds: 30000
+  blockBreaks: 130000
+  boltLeans: 10
+  boltBends: ShipBump
+  boltBreaks: ShipCrash

@@ -1,0 +1,141 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Components.Cars;
+using Asswipe.Shared.Components.Furniture;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Cars;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Cars;
+using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Furniture;
+using Asswipe.Shared.Systems.Space;
+
+namespace Asswipe.Shared.Systems.Cars;
+
+/// <summary>
+/// The chairs and machines on a car are part of what it hits things with. What that does to their bolts bends them, and then tears
+/// them off (<see cref="TumbleSystem"/>). Only whoever decides runs this. Runs between <see cref="CarSpaceSystem"/> and <see cref="CarDriveSystem"/>.
+/// </summary>
+public sealed class CarFixtureSystem : EntitySystem
+{
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private CarSpaceSystem _cars = default!;
+    [Dependency] private CarTankSystem _tanks = default!;
+    [Dependency] private ChairSystem _chairs = default!;
+
+    private static readonly QueryDescription Cars = new QueryDescription().WithAll<CarComponent, CarStateComponent, ShipComponent, SpaceComponent>();
+    private static readonly QueryDescription Things = new QueryDescription().WithAll<TransformComponent>().WithAny<ChairComponent, MachineComponent>().WithNone<ParentComponent, TumblingComponent>();
+
+    /// <summary>Half as wide as a head (m).</summary>
+    private const float Head = 0.12f;
+
+    private readonly List<Entity> _driven = [], _things = [];
+    private readonly Dictionary<Entity, CarFixture> _fixtures = new(), _before = new();
+
+    public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+    public override int Order => -197;
+
+    private CarRulesPrototype Rules => _tanks.Rules;
+
+    public static bool TornOff(Entity e) => e.Has<BoltedComponent>() && e.Get<BoltedComponent>().Broken;
+
+    public override void Update(float deltaTime)
+    {
+        _driven.Clear();
+        Core.World.Query(in Cars, (Entity e) => { if (_ships.Decides(e)) _driven.Add(e); });
+        _before.Clear();
+        foreach (var (thing, fixture) in _fixtures) _before[thing] = fixture;
+        _fixtures.Clear();
+        foreach (var car in _driven)
+        {
+            if (_cars.BuildOf(car) is not { } build) continue;
+            int slot = car.Get<SpaceComponent>().Slot;
+            var stands = car.Get<CarComponent>().Grid.Get<TransformComponent>();
+            _things.Clear();
+            Core.World.Query(in Things, (Entity e) => { if (_spaces.SlotOf(e) == slot && !TornOff(e)) _things.Add(e); });
+            var fixtures = new List<CarFixture>();
+            foreach (var thing in _things)
+            {
+                if (!thing.Has<BoltedComponent>()) AddComponent(thing, new BoltedComponent());
+                if (!thing.Has<BoltStrainComponent>()) AddComponent(thing, new BoltStrainComponent());
+                Strain(car, thing, stands, _before.TryGetValue(thing, out var was) ? was.Pushed : Vector3.Zero, deltaTime);
+                if (TornOff(thing)) continue;
+                var t = thing.Get<TransformComponent>();
+                var fixture = new CarFixture { Points = [.. PointsOf(thing, under: false).Select(p => BlockGridSystem.ToGrid(stands, t.Position + Vector3.Transform(p, t.Rotation).ToDouble()))] };
+                _fixtures[thing] = fixture;
+                fixtures.Add(fixture);
+            }
+            build.Body.Fixtures = fixtures;
+        }
+    }
+
+    /// <summary>The box round something, in its own coordinates.</summary>
+    public static (Vector3 Center, Vector3 Size) BoxOf(Entity thing) => thing.Has<ChairComponent>()
+        ? (thing.Get<ChairComponent>().Center, thing.Get<ChairComponent>().Size)
+        : (thing.Get<MachineComponent>().SolidCenter, thing.Get<MachineComponent>().SolidSize);
+
+    /// <summary>What of a chair or machine can hit something, in its own coordinates. Whoever sits there sticks out over it.</summary>
+    public List<Vector3> PointsOf(Entity thing, bool under)
+    {
+        var (center, size) = BoxOf(thing);
+        if (size is not { X: > 0f, Y: > 0f, Z: > 0f }) return [];
+        var points = CarFixture.Round(center, size, under);
+        if (thing.Has<ChairComponent>() && _chairs.Sitter(thing) != Entity.Null)
+            points.AddRange(CarFixture.Round(thing.Get<ChairComponent>().Seat + Vector3.UnitY * (Rules.SitterHeight - Head), new Vector3(Head * 2f), under: false));
+        return points;
+    }
+
+    private void Strain(Entity car, Entity thing, in TransformComponent stands, Vector3 pushed, float dt)
+    {
+        if (dt <= 0f) return;
+        ref var strain = ref thing.Get<BoltStrainComponent>();
+        ref var bolts = ref thing.Get<BoltedComponent>();
+        strain.Now = strain.Now.Step(pushed.Length(), dt, Rules.BoltGives, bolts.Holds, bolts.Breaks, out float harm);
+        if (harm > 0f && Harm(thing, Vector3.Transform(pushed, stands.Rotation), harm)) TearOff(car, thing);
+    }
+
+    /// <summary>Takes some of its integrity.</summary>
+    /// <param name="pushed">The way it was pushed, in the space it is in.</param>
+    /// <returns>Whether that was the last of it.</returns>
+    public bool Harm(Entity thing, Vector3 pushed, float harm)
+    {
+        ref var bolts = ref thing.Get<BoltedComponent>();
+        harm = MathF.Min(harm, bolts.Integrity);
+        bolts.Integrity -= harm;
+        if (bolts.Integrity < 0.001f) bolts.Integrity = 0f;
+        bool broken = bolts.Broken;
+        DirtyReliable<BoltedComponent>(thing);
+        if (!broken) Lean(thing, pushed, harm);
+        return broken;
+    }
+
+    /// <summary>Bent bolts let it lean the way it was pushed.</summary>
+    private void Lean(Entity thing, Vector3 pushed, float harm)
+    {
+        ref var t = ref thing.Get<TransformComponent>();
+        Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation), about = Vector3.Cross(up, pushed);
+        about = about.Length() > 1e-3f * pushed.Length() ? Vector3.Normalize(about) : Vector3.Transform(Vector3.UnitX, t.Rotation);
+        t.Rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(about, harm * Rules.BoltLeans * MathF.PI / 180f) * t.Rotation);
+        t.WorldMatrix = t.LocalMatrix;
+        DirtyReliable<TransformComponent>(thing);
+    }
+
+    /// <summary>It goes on as fast as the car did there, but on its own.</summary>
+    private void TearOff(Entity car, Entity thing)
+    {
+        int slot = car.Get<SpaceComponent>().Slot;
+        if (!_ships.Between(slot, _ships.Around(slot), out var pose) || _ships.MotionOf(slot) is not { } motion) return;
+        var at = thing.Get<TransformComponent>();
+        var moves = motion.VelocityAt(at.Position - _spaces.Map.Middle(slot)).ToFloat();
+        var turning = Vector3.Transform(motion.Turning, Quaternion.Conjugate(at.Rotation));
+        // Whoever sits in it goes along.
+        _spaces.Cross(thing, pose.Of(at.Position), pose.TurnFloat);
+        DirtyReliable<TransformComponent>(thing);
+        AddComponent(thing, new TumblingComponent { From = slot, Velocity = moves, Turning = turning });
+    }
+}

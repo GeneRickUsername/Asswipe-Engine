@@ -59,6 +59,9 @@ public sealed class CarTests
         /// <summary>How high the ground and the water are at some z.</summary>
         public Func<double, float> Land = _ => 0f, Sea = _ => float.NegativeInfinity;
         public CarGear Gear => _body.Gear;
+        /// <summary>The hardest push of any step on each of its blocks (Ns).</summary>
+        public readonly Dictionary<BlockCell, float> Struck = new();
+        public CarFixture[] Fixtures { set => _body.Fixtures = value; }
         /// <summary>The wall is only this wide: from here to there across the way.</summary>
         public (float From, float To)? Post;
         public double Burnt;
@@ -81,6 +84,7 @@ public sealed class CarTests
                 Engine = Engine.Step(Rules, input, fuel, Speed / Rules.WheelRadius * 60f / MathF.Tau, _body.Pulling > 0, Tick, out float torque, out float burnt);
                 Burnt += burnt;
                 Motion = _body.Step(Motion, Car.Center, new Vector3(0, -9.81f, 0), input.Steer, torque, input.Brake, Tick, Look, input.Reverse ? -input.Gas : input.Gas, Engine.Running, Water);
+                foreach (var (cell, push) in _body.Struck) Struck[cell] = MathF.Max(Struck.GetValueOrDefault(cell), push.Length());
             }
             return this;
         }
@@ -210,6 +214,57 @@ public sealed class CarTests
         var (struck, car) = CarStrike.Split(10f, 80f, 720f, 0f);
         Assert.Equal((9f, 1f), (struck, car));
         Assert.Equal((0f, 0f), CarStrike.Split(-3f, 80f, 720f, 0.2f));
+    }
+
+    /// <summary>Upside down it lies on its seat, which doesn't go into the ground, and the seat's bolts carry it.</summary>
+    [Fact]
+    public void ItsSeatHoldsItUpWhenItLiesOnItsBack()
+    {
+        var drive = new Drive(Buggy());
+        float top = drive.Car.Boxes.Max(b => b.Max.Y);
+        var seat = new CarFixture { Points = CarFixture.Round(drive.Car.Center with { Y = top + 0.5f }, new Vector3(0.6f, 1f, 0.6f), under: false) };
+        drive.Fixtures = [seat];
+        drive.Motion = drive.Motion with { Position = new(0, 2.5, 0), Rotation = Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitZ, Math.PI) };
+        double Lowest() => seat.Points.Min(p => drive.Motion.Position.Y + Vector3.Transform(p - drive.Car.Center, new SpacePose(default, drive.Motion.Rotation).TurnFloat).Y);
+        double low = double.PositiveInfinity;
+        for (int i = 0; i < 180; i++) { drive.Run(Tick * 0.5f, default); low = Math.Min(low, Lowest()); }
+        Assert.InRange(low, -0.05, 0.05);
+        Assert.True(seat.Pushed.Length() > 1000f, $"{seat.Pushed}");
+    }
+
+    /// <summary>A wall harms the blocks in front and no others, and driving about harms none.</summary>
+    [Fact]
+    public void AWallHarmsWhatHitsIt()
+    {
+        var drive = new Drive(Buggy()) { Wall = -15f }.Run(2, new CarInput(Start: true)).Run(1, new CarInput(Gas: 1f, Start: true));
+        Assert.Empty(drive.Struck.Where(s => s.Value > Rules.BlockHolds * Tick));
+        drive.Struck.Clear();
+        drive.Run(3, new CarInput(Gas: 1f, Start: true));
+        var hardest = drive.Struck.MaxBy(s => s.Value);
+        Assert.True(hardest.Key.Z <= 0, $"{hardest}");
+        Assert.Contains(new BlockCell(0, 0, -1), drive.Struck.Keys);
+    }
+
+    /// <summary>Bolts take a pull up to a point. Past it one hit harms them once, as hard as it gets, however long a tick is.</summary>
+    [Theory]
+    [InlineData(1f / 30f)]
+    [InlineData(1f / 144f)]
+    public void BoltsAreHarmedByHowHardAHitIs(float dt)
+    {
+        float Hit(float impulse, float weight, float seconds = 1f)
+        {
+            var (strain, harm) = (new BoltStrain(), 0f);
+            for (float t = 0f; t < seconds; t += dt)
+            {
+                strain = strain.Step((t == 0f ? impulse : 0f) + weight * dt, dt, 0.1f, 10000f, 30000f, out float more);
+                harm += more;
+            }
+            return harm;
+        }
+        Assert.Equal(0f, Hit(900f, 0f));
+        Assert.Equal(0f, Hit(0f, 8000f, 5f));
+        Assert.Equal(0.5f, Hit(2000f, 0f), 3);
+        Assert.Equal(1f, Hit(3000f, 0f), 3);
     }
 
     /// <summary>Someone who turns it on with an empty tank hears it try.</summary>

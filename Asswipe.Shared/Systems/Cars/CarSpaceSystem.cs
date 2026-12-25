@@ -108,7 +108,7 @@ public sealed class CarSpaceSystem : EntitySystem
     private bool Plugged(Entity machine)
     {
         bool plugged = false;
-        if (SkeletonHierarchy.IsAlive(machine)) Core.World.Query(in Plugs, (ref MachineIndicatorComponent fitted) => plugged |= fitted.Machine == machine);
+        if (SkeletonHierarchy.IsAlive(machine) && !CarFixtureSystem.TornOff(machine)) Core.World.Query(in Plugs, (ref MachineIndicatorComponent fitted) => plugged |= fitted.Machine == machine);
         return plugged;
     }
 
@@ -150,7 +150,7 @@ public sealed class CarSpaceSystem : EntitySystem
         Vector3? ahead = null;
         Core.World.Query(in Plugs, (ref MachineIndicatorComponent fitted) =>
         {
-            if (SkeletonHierarchy.IsAlive(fitted.Machine) && aboard(fitted.Machine)) ahead = Vector3.Transform(-Vector3.UnitZ, back * fitted.Machine.Get<TransformComponent>().Rotation);
+            if (SkeletonHierarchy.IsAlive(fitted.Machine) && !CarFixtureSystem.TornOff(fitted.Machine) && aboard(fitted.Machine)) ahead = Vector3.Transform(-Vector3.UnitZ, back * fitted.Machine.Get<TransformComponent>().Rotation);
         });
         Vector3 way = ahead ?? Vector3.Transform(Vector3.UnitZ, back * chair.Get<TransformComponent>().Rotation);
         return BlockSides.Nearest(way with { Y = 0f });
