@@ -14,6 +14,7 @@
     Leather: Cloth
     Wood: Wood
     Plastic: Plastic
+    Glass: Glass
   brushSurfaces:
     Floor: Concrete
     Wall: Concrete
@@ -23,7 +24,8 @@
     Trim: Wood
 
 # Surfaces. Triples are [low, mid, high]. absorption: share of the energy lost per bounce. scattering: 0 mirrors (clear
-# echoes), 1 scatters (a wash). transmissionLoss: dB lost going through `thickness` metres of it.
+# echoes), 1 scatters (a wash). transmissionLoss: dB lost going through `thickness` metres of it. knock: a loose
+# thing hitting it, or made of it. softness: how much of the other thing's ring it damps.
 - type: acousticMaterial
   id: Concrete
   absorption: [0.02, 0.03, 0.05]
@@ -32,6 +34,7 @@
   thickness: 0.2
   footstep: StepConcrete
   impact: ImpactStone
+  knock: KnockStone
 
 - type: acousticMaterial
   id: Metal
@@ -41,6 +44,7 @@
   thickness: 0.02
   footstep: StepMetal
   impact: ImpactMetal
+  knock: KnockMetal
 
 - type: acousticMaterial
   id: Wood
@@ -50,6 +54,8 @@
   thickness: 0.05
   footstep: StepWood
   impact: ImpactWood
+  knock: KnockWood
+  softness: 0.15
 
 - type: acousticMaterial
   id: Plastic
@@ -58,6 +64,8 @@
   transmissionLoss: [12, 20, 28]
   thickness: 0.02
   impact: ImpactWood
+  knock: KnockPlastic
+  softness: 0.2
 
 - type: acousticMaterial
   id: Soil
@@ -66,6 +74,8 @@
   transmissionLoss: [45, 60, 75]
   thickness: 0.3
   footstep: StepSoil
+  knock: KnockSoil
+  softness: 0.75
 
 - type: acousticMaterial
   id: Cloth
@@ -73,6 +83,8 @@
   scattering: 0.5
   transmissionLoss: [2, 5, 10]
   thickness: 0.02
+  knock: KnockCloth
+  softness: 0.85
 
 - type: acousticMaterial
   id: Flesh
@@ -80,3 +92,14 @@
   scattering: 0.6
   transmissionLoss: [20, 30, 40]
   thickness: 0.2
+  knock: BodyTap
+  softness: 0.8
+
+- type: acousticMaterial
+  id: Glass
+  absorption: [0.18, 0.04, 0.02]
+  scattering: 0.05
+  transmissionLoss: [20, 29, 35]
+  thickness: 0.01
+  impact: KnockGlass
+  knock: KnockGlass

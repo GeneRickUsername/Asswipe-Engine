@@ -150,6 +150,8 @@ public sealed class ShipSystem : EntitySystem
 
     public ShipMotion? MotionOf(int slot) => _ships.TryGetValue(slot, out var ship) ? ship.Now : null;
 
+    public ShipHull? HullOf(int slot) => _ships.TryGetValue(slot, out var ship) ? ship.Hull : null;
+
     /// <summary>How fast a point of a ship's space moves in the space around it, in the axes of that.</summary>
     public Vector3 VelocityAt(int slot, in Vector3D<double> point) =>
         _ships.TryGetValue(slot, out var ship) ? ship.Now.VelocityAt(point - _spaces.Map.Middle(slot)).ToFloat() : Vector3.Zero;

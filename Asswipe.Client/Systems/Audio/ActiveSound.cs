@@ -12,6 +12,8 @@ public sealed class ActiveSound
     public required SoundPrototype Sound { get; init; }
     /// <summary>A player talking, which has a volume of its own in the options.</summary>
     public bool IsSpeech { get; init; }
+    /// <summary>It comes through what the player stands on or sits in, which takes no air.</summary>
+    public bool ThroughSolid { get; init; }
     public VoiceHandle Voice { get; internal set; }
     public Vector3D<double> Position { get; internal set; }
     /// <summary>The entity it moves with, or <see cref="Entity.Null"/>.</summary>

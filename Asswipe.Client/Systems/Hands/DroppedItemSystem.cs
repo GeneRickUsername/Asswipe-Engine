@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Events.Physics;
 using Asswipe.Shared.Systems.Gravity;
 
 namespace Asswipe.Client.Systems.Hands;
@@ -12,6 +13,7 @@ public sealed class DroppedItemSystem : EntitySystem
     [Dependency] private GravitySystem _gravity = default!;
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<FloorItemComponent, TransformComponent>();
+    private readonly List<(Entity Item, ItemLandedEvent Landed)> _landed = [];
 
     public override void Update(float deltaTime)
     {
@@ -24,6 +26,13 @@ public sealed class DroppedItemSystem : EntitySystem
             floor.Falling = above > down;
             transform.Position = floor.Falling ? transform.Position - floor.To.Up.ToDouble() * down : floor.To.Rest;
             transform.WorldMatrix = transform.LocalMatrix;
+            if (!floor.Falling) _landed.Add((item, new ItemLandedEvent(floor.To.Up, (float)floor.Speed)));
         });
+        foreach (var (item, landed) in _landed)
+        {
+            var ev = landed;
+            EventBus.Raise(item, ref ev);
+        }
+        _landed.Clear();
     }
 }

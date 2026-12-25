@@ -24,6 +24,14 @@ public sealed class CommRulesPrototype : IPrototype
     /// <summary>How far over its feet the middle of a body is (m).</summary>
     public float BodyMiddle = 0.9f;
 
+    /// <summary>The share of a sound that someone feels through what they stand on, without any air.</summary>
+    public float Felt = 0.4f;
+
     /// <summary>The share of a sound's loudness that gets from one pressure (kPa) to another.</summary>
     public float Share(float from, float to) => Math.Clamp(MathF.Min(from, to) / MathF.Max(FullPressure, 1e-3f), 0f, 1f);
+
+    /// <summary>The share of a sound in something solid that gets to someone on it.</summary>
+    /// <param name="here">The pressure round them (kPa).</param>
+    /// <param name="stands">They stand on it, rather than float beside it.</param>
+    public float SolidShare(float here, bool stands) => MathF.Max(Share(here, here), stands ? Felt : 0f);
 }
