@@ -3,6 +3,7 @@ using Asswipe.Client.Components;
 using Asswipe.Client.Systems.Inventory;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -40,7 +41,7 @@ public sealed class HandReachSystem : EntitySystem
     private static bool WorldItem(Entity item) => !item.Has<CarriedUnseenComponent>() &&
         (!item.Has<ArmorPieceComponent>() || !SkeletonHierarchy.IsAlive(item.Get<ArmorPieceComponent>().Wearer)) &&
         item.Has<TransformComponent>() && !item.Has<ParentComponent>() &&
-        (item.Has<FloorItemComponent>() ? !item.Get<FloorItemComponent>().Falling : item.Has<ItemComponent>() || item.Has<ArmorPieceComponent>() || item.Has<ContainerComponent>());
+        (item.Has<FloorItemComponent>() ? !item.Get<FloorItemComponent>().Falling : item.Has<ItemComponent>() || item.Has<ArmorPieceComponent>() || item.Has<ContainerComponent>() || item.Has<CarTankComponent>());
 
     public bool Loose(Entity item)
     {

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Cars;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 
@@ -48,6 +49,13 @@ public sealed class BlockPrototype : IPrototype
     /// <summary>What stays when it breaks, and the build materials that fly off. Empty: nothing.</summary>
     public string BreaksTo = string.Empty;
     public Dictionary<string, int> Sheds = new();
+
+    /// <summary>Other blocks can be fixed to any side of it, as to a solid one, though it doesn't fill its cell.</summary>
+    public bool Mounts;
+
+    /// <summary>What it weighs (kg) on something that drives, and what it does there.</summary>
+    public float Mass = 50f;
+    public CarPart Part;
 
     /// <summary>kJ that warm one block by 1 degree. A wall is thin steel on a frame, not a slab.</summary>
     public float HeatCapacity = 15f;

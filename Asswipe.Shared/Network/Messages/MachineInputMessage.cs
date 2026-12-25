@@ -17,9 +17,11 @@ public struct MachineInputMessage : INetworkMessage
     /// <summary>The control the other hand was left holding (-1 = none), and its target.</summary>
     public sbyte Held;
     public float HeldTarget;
+    /// <summary>The pedal a foot presses all the way down (-1 = none).</summary>
+    public sbyte Foot;
     public float CursorU, CursorV;
 
-    public MachineInputMessage() { Grab = Hover = Held = -1; }
+    public MachineInputMessage() { Grab = Hover = Held = Foot = -1; }
 
     public void Serialize(NetDataWriter writer)
     {
@@ -32,6 +34,7 @@ public struct MachineInputMessage : INetworkMessage
         writer.Put(CursorV);
         writer.Put(Held);
         writer.Put(HeldTarget);
+        writer.Put(Foot);
     }
 
     public void Deserialize(NetDataReader reader)
@@ -45,5 +48,6 @@ public struct MachineInputMessage : INetworkMessage
         CursorV = reader.GetFloat();
         Held = reader.GetSByte();
         HeldTarget = reader.GetFloat();
+        Foot = reader.GetSByte();
     }
 }

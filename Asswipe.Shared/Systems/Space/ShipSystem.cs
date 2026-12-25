@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Gravity;
@@ -60,7 +61,7 @@ public sealed class ShipSystem : EntitySystem
         _scratch.Clear();
         Core.World.Query(in Ships, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch)
-            if (Decides(e) && !Railed(e, deltaTime)) Fly(e, deltaTime);
+            if (Decides(e) && !e.Has<CarComponent>() && !Railed(e, deltaTime)) Fly(e, deltaTime);
         Look();
     }
 
@@ -195,11 +196,18 @@ public sealed class ShipSystem : EntitySystem
         Write(e, motion, reliable: true);
     }
 
-    private void Write(Entity e, in ShipMotion motion, bool reliable)
+    /// <summary>Moves it here, without telling anyone.</summary>
+    public void Keep(Entity e, in ShipMotion motion)
     {
         ref var ship = ref e.Get<ShipComponent>();
         ship.Motion = motion;
         ship.Since = Time;
+    }
+
+    /// <summary>Moves it, and tells everyone.</summary>
+    public void Write(Entity e, in ShipMotion motion, bool reliable)
+    {
+        Keep(e, motion);
         if (reliable) DirtyReliable<ShipComponent>(e); else Dirty<ShipComponent>(e);
     }
 
@@ -239,12 +247,7 @@ public sealed class ShipSystem : EntitySystem
         bool due = changed || curves && waited >= Rules.Report || moves && waited >= Rules.Remind;
         _reported[slot] = due ? 0f : waited;
         if (due) Write(e, next, changed);
-        else
-        {
-            ref var kept = ref e.Get<ShipComponent>();
-            kept.Motion = next;
-            kept.Since = Time;
-        }
+        else Keep(e, next);
     }
 
     /// <summary>What gravity does to a ship (m/s^2), in the space around it: that of the world there, and of every other body.</summary>

@@ -2,6 +2,7 @@ using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Client.Audio.Acoustics;
 using Asswipe.Client.Audio.Mixing;
+using Asswipe.Client.Audio.Synth;
 using Asswipe.Shared.Prototypes.Audio;
 
 namespace Asswipe.Client.Systems.Audio;
@@ -23,5 +24,7 @@ public sealed class ActiveSound
     public SourceAcoustics Acoustics { get; } = new();
     /// <summary>How loud it is now against how it was started. For sounds that swell while they go on.</summary>
     public float Level { get; internal set; } = 1f;
+    /// <summary>Sets how fast it plays. Null for a sound that plays as it was started.</summary>
+    internal RateGenerator? Rate { get; init; }
     internal double StartedAt, SolvedAt;
 }

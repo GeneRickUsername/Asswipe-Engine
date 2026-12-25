@@ -111,7 +111,7 @@ public static class BuildAim
     }
 
     private static bool Thick(BlockGrid grid, BlockCatalog catalog, BlockCell cell) =>
-        !grid[cell].IsEmpty && catalog.Find(grid.IdOf(grid[cell])) is { Solid: true } or { Covers: true };
+        !grid[cell].IsEmpty && catalog.Find(grid.IdOf(grid[cell])) is { Solid: true } or { Covers: true } or { Mounts: true };
 
     private static bool Flat(BlockGrid grid, BlockCatalog catalog, BlockCell cell, BlockSide side) =>
         grid[cell] is { IsEmpty: false } block && block.Facing == side && !Thick(grid, catalog, cell);

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Engine;
 
@@ -16,7 +17,7 @@ public sealed class CoastSystem : EntitySystem
     [Dependency] private RailsSystem _rails = default!;
     [Dependency] private SolarBodySystem _bodies = default!;
 
-    private static readonly QueryDescription Flying = new QueryDescription().WithAll<ShipComponent, SpaceComponent>().WithNone<SpinComponent, MooredComponent>();
+    private static readonly QueryDescription Flying = new QueryDescription().WithAll<ShipComponent, SpaceComponent>().WithNone<SpinComponent, MooredComponent, CarComponent>();
 
     private readonly List<Entity> _scratch = [];
     private readonly Dictionary<int, float> _waited = new();

@@ -1,0 +1,30 @@
+# How what people build with wheels drives (Asswipe.Shared/Prototypes/Cars/CarRulesPrototype.cs, which says what each number is).
+# The wheels in front steer. An engine turns the axles that touch it, axles that touch those, and the wheels at their ends.
+- type: carRules
+  id: Default
+  wheelRadius: 0.5
+  wheelWidth: 0.3
+  sprungDrop: 0.4
+  sprungTravel: 0.35
+  sprungBounce: 1.6
+  sprungDamping: 0.45
+  grip: 1.05
+  brake: 1.2
+  steerSlow: 32
+  steerFast: 7
+  fast: 25
+  drag: 1.6
+  idleRevs: 850
+  launchRevs: 2200
+  upRevs: 5200
+  downRevs: 2000
+  mostRevs: 6000
+  torque: [[0, 90], [1000, 140], [2500, 200], [4000, 220], [5200, 195], [6000, 150], [6500, 0]]
+  holds: 60
+  gears: [13.5, 8, 5.4, 3.9]
+  backwards: 13
+  startTime: 0.8
+  fuel: Gasoline
+  idleBurn: 1.5
+  workBurn: 0.6
+  tank: CarTankFuel

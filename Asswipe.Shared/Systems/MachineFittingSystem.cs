@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Economy;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Engine;
@@ -102,6 +103,7 @@ public sealed class MachineFittingSystem : EntitySystem
         {
             ref var lamp = ref made.Get<MachineIndicatorComponent>();
             (lamp.Machine, lamp.Index, lamp.Net) = (shell, index, hook);
+            if (made.Has<CarPlugComponent>()) made.Get<CarPlugComponent>().Hook = hook.Length > 0 ? $"_{index + 1}" : null;
             if (made.Has<PageScreenComponent>()) made.Get<PageScreenComponent>().Hook = hook.Length > 0 ? $"_{index + 1}" : null;
         }
     }

@@ -20,7 +20,7 @@ public sealed class MachineNetworkSystem : EntitySystem
     [Dependency] private ClientNetworkManager _network = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
-    public override int Order => -57; // after MachineCursorSystem has moved the cursor and the held control
+    public override int Order => -56; // after MachineCursorSystem and CarInputSystem have moved the controls
 
     /// <summary>Seconds between messages while something is moving.</summary>
     private const double SendEvery = 1.0 / 30.0;
@@ -76,13 +76,14 @@ public sealed class MachineNetworkSystem : EntitySystem
             if (msg.Grab >= 0) msg.Target = op.Grab.Get<MachineControlComponent>().Target;
             msg.Held = MachineControls.IndexOf(op.Held);
             if (msg.Held >= 0) msg.HeldTarget = op.Held.Get<MachineControlComponent>().Target;
+            msg.Foot = MachineControls.IndexOf(op.Foot);
             (msg.CursorU, msg.CursorV) = (op.Cursor.X, op.Cursor.Y);
         }
 
         // Entering, leaving, taking and letting go go at once; movement is paced.
-        bool edge = msg.MachineNetId != _sent.MachineNetId || msg.Grab != _sent.Grab || msg.Held != _sent.Held;
+        bool edge = msg.MachineNetId != _sent.MachineNetId || msg.Grab != _sent.Grab || msg.Held != _sent.Held || msg.Foot != _sent.Foot;
         bool moved = msg.Hover != _sent.Hover || msg.Target != _sent.Target || msg.CursorU != _sent.CursorU || msg.CursorV != _sent.CursorV;
-        if (!edge && !((moved || msg.Grab >= 0 || msg.Held >= 0) && _time - _sentAt >= SendEvery)) return;
+        if (!edge && !((moved || msg.Grab >= 0 || msg.Held >= 0 || msg.Foot >= 0) && _time - _sentAt >= SendEvery)) return;
 
         msg.Sequence = ++_sequence;
         if (msg.MachineNetId != 0 && msg.MachineNetId != _sent.MachineNetId) _entered = msg.Sequence;
@@ -122,20 +123,22 @@ public sealed class MachineNetworkSystem : EntitySystem
             op.Grab = MachineControls.Find(Core.World, machine, use.Grab);
             op.Hover = MachineControls.Find(Core.World, machine, use.Hover);
             op.Held = MachineControls.Find(Core.World, machine, use.Held);
+            op.Foot = MachineControls.Find(Core.World, machine, use.Foot);
         }
     }
 
     private void FollowControls(Entity local)
     {
         var op = local != Entity.Null && local.Has<MachineOperatorComponent>() ? local.Get<MachineOperatorComponent>() : new MachineOperatorComponent();
-        var (mine, other) = (op.Grab, op.Held);
+        var (mine, other, foot) = (op.Grab, op.Held, op.Foot);
         if (mine != Entity.Null) _held[mine] = _time;
         if (other != Entity.Null) _held[other] = _time;
+        if (foot != Entity.Null) _held[foot] = _time;
 
         Core.World.Query(in Controls, (Entity e) =>
         {
             ref var c = ref e.Get<MachineControlComponent>();
-            if (e == mine || e == other || !c.Machine.IsAlive() || !c.Machine.Has<MachineStateComponent>()) return;
+            if (e == mine || e == other || e == foot || !c.Machine.IsAlive() || !c.Machine.Has<MachineStateComponent>()) return;
             if (_held.TryGetValue(e, out double at) && _time - at < Settle) return;
             var values = c.Machine.Get<MachineStateComponent>().Values;
             if (values == null || c.Index >= values.Count || !float.IsFinite(values[c.Index])) return;

@@ -1,4 +1,5 @@
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Power;
@@ -34,6 +35,7 @@ public sealed class MachineBoardSystem : EntitySystem
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Keyboards = new QueryDescription().WithAll<KeyboardComponent, MachineControlComponent>();
     private static readonly QueryDescription Coins = new QueryDescription().WithAll<CoinHolderComponent, MachineControlComponent>();
+    private static readonly QueryDescription Plugs = new QueryDescription().WithAll<CarPlugComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Hooks = new QueryDescription().WithAll<MachineHooksComponent, BoardComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
     private readonly Dictionary<(Entity Machine, int Index), string> _nets = new();
@@ -104,6 +106,15 @@ public sealed class MachineBoardSystem : EntitySystem
             if (control.Machine == Entity.Null || holder.On(holder.Pin) is not { Length: > 0 } net) return;
             if (!_inputs.TryGetValue(control.Machine, out var levels)) _inputs[control.Machine] = levels = new();
             levels[net] = MathF.Max(levels.GetValueOrDefault(net), holder.Credit);
+        });
+
+        // A car says how it is doing.
+        Core.World.Query(in Plugs, (ref CarPlugComponent plug, ref MachineIndicatorComponent fitted) =>
+        {
+            if (fitted.Machine == Entity.Null) return;
+            if (!_inputs.TryGetValue(fitted.Machine, out var levels)) _inputs[fitted.Machine] = levels = new();
+            foreach (var (net, level) in plug.Gives)
+                if (plug.On(net) is { Length: > 0 } hook) levels[hook] = level;
         });
 
         // The machine tells its board how it is doing.

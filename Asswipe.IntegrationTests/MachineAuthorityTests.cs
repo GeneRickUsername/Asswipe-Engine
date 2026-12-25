@@ -2,6 +2,8 @@ using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Furniture;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Network.Messages;
@@ -110,5 +112,51 @@ public sealed class MachineAuthorityTests : IDisposable
         Assert.True(Grabbed(_lever) && Grabbed(_button));
         MachineInteraction.Exit(_world, _me);
         Assert.False(Grabbed(_lever) || Grabbed(_button));
+    }
+
+    [Fact]
+    public void AFootPressesAPedalAllTheWayAndNothingElse()
+    {
+        var gas = _world.Create(new MachineControlComponent { Machine = _machine, Index = 2, Max = 18f }, new PedalComponent());
+        var drives = new MachineInputMessage { MachineNetId = 1, Grab = 0, Target = 5f, Foot = 2 };
+        // Standing up nobody can.
+        _authority.Apply(_world, _me, _machine, drives, 1.0);
+        Assert.False(Grabbed(gas));
+
+        _me.Add(new SeatedComponent());
+        _authority.Apply(_world, _me, _machine, drives, 1.1);
+        _authority.Apply(_world, _me, _machine, drives, 2.0);
+        Assert.True(Grabbed(gas) && Grabbed(_lever));
+        Assert.Equal(18f, Target(gas));
+        Assert.Equal(gas, _me.Get<MachineOperatorComponent>().Foot);
+
+        drives.Foot = 1; // no pedal
+        _authority.Apply(_world, _me, _machine, drives, 3.0);
+        Assert.False(Grabbed(gas) || Grabbed(_button));
+
+        drives.Foot = 2;
+        _authority.Apply(_world, _me, _machine, drives, 4.0);
+        MachineInteraction.Exit(_world, _me);
+        Assert.False(Grabbed(gas));
+    }
+
+    [Fact]
+    public void TheRightLegDrivesOrElseTheLeft()
+    {
+        _me.Add(new SeatedComponent());
+        _me.Add(new LimbConditionComponent());
+        Assert.Equal(Limb.LegR, Pedals.Foot(_me));
+        _me.Get<LimbConditionComponent>().WorksLegR = 0f;
+        Assert.Equal(Limb.LegL, Pedals.Foot(_me));
+        _me.Get<LimbConditionComponent>().WorksLegL = 0f;
+        Assert.Null(Pedals.Foot(_me));
+    }
+
+    [Fact]
+    public void KeysTurnTheWheelToTheSideAndBack()
+    {
+        Assert.Equal(-10f, SteeringControlComponent.Toward(0f, -1f, -120f, 120f, 10f));
+        Assert.Equal(120f, SteeringControlComponent.Toward(115f, 1f, -120f, 120f, 10f));
+        Assert.Equal(-5f, SteeringControlComponent.Toward(-15f, 0f, -120f, 120f, 10f));
     }
 }
