@@ -3,7 +3,8 @@ using System.Numerics;
 namespace Asswipe.Shared.Components.Inventory;
 
 /// <summary>
-/// On an item (<c>- type: CloseLook</c>): whoever has it in hand can bring it up to their eyes and see it in first person.
+/// On an item (<c>- type: CloseLook</c>): how whoever has it in hand brings it up to their eyes, to see it in first person. Items without it
+/// get one from their size.
 /// Unturned, its +Z faces the eyes and its +Y is up. Lengths are in metres.
 /// </summary>
 public struct CloseLookComponent : IComponent
@@ -24,4 +25,10 @@ public struct CloseLookComponent : IComponent
     public float SocketRadius = 0.05f;
 
     public CloseLookComponent() { }
+
+    /// <summary>The same look for the left hand, as in a mirror.</summary>
+    public readonly CloseLookComponent Mirrored() => this with
+    {
+        TurnDegrees = TurnDegrees * new Vector3(1f, -1f, -1f), Center = Center * new Vector3(-1f, 1f, 1f), Hand = Hand * new Vector3(-1f, 1f, 1f)
+    };
 }

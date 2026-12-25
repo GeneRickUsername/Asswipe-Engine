@@ -26,6 +26,15 @@ public static class HandSockets
         rotation = Quaternion.Normalize(Quaternion.Concatenate(turn, bone));
     }
 
+    /// <summary>The other way round: where the hand's socket <paramref name="name"/> is when its effector socket is at the given place.</summary>
+    public static Vector3D<double> FromEffector(Entity rig, string hand, string name, in Vector3D<double> position, Quaternion rotation)
+    {
+        if (name.Length == 0 || !rig.Has<HandSocketsComponent>() || rig.Get<HandSocketsComponent>().Find(hand, name) is not { } socket ||
+            !TryEffector(rig, hand, out var at, out var turn)) return position;
+        Quaternion bone = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(turn), rotation));
+        return position + Vector3.Transform(socket.Position - at, bone).ToDouble();
+    }
+
     /// <summary>Where a named socket of the hand is now; the effector socket when it has none by that name.</summary>
     public static bool TryWorld(Entity rig, string hand, string name, out Vector3D<double> position, out Quaternion rotation)
     {

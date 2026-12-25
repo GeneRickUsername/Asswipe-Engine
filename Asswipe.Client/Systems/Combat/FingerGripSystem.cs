@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Hands;
@@ -75,7 +76,7 @@ public sealed class FingerGripSystem : EntitySystem
         foreach (var socket in def.Sockets)
         {
             if (socket.Hand.Length == 0) continue;
-            string bone = socket.Kind == WeaponSocketKind.Grip ? def.HandBone : def.SupportBone;
+            string bone = NaturalWeaponsComponent.HandBoneOf(rig, socket.Kind == WeaponSocketKind.Grip ? def.HandBone : def.SupportBone);
             if (!HandSockets.TryWorld(rig, bone, socket.Hand, out var palm, out _)) continue;
             var (local, _) = model.Skeleton.Socket(socket, pose);
             float distance = ((at.Position - palm).ToFloat() + Vector3.Transform(local, at.Rotation)).Length();

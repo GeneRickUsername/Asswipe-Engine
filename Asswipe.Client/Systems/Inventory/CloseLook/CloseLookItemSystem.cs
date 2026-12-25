@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -12,6 +13,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Movement;
+using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Systems.IK;
 using Silk.NET.Maths;
@@ -46,8 +48,10 @@ public sealed class CloseLookItemSystem : EntitySystem
         }
     }
 
-    /// <summary>A weapon goes with the pose of the hands that hold it (FirearmViewSystem).</summary>
-    private static bool Weapon(in LookingCloselyComponent looking) => looking.Item.Has<WeaponItemComponent>();
+    /// <summary>A weapon is drawn by HeldWeaponViewSystem, and the hands of a gun with working parts are FirearmViewSystem's. One without a
+    /// definition is an item like any other.</summary>
+    private bool Weapon(in LookingCloselyComponent looking) =>
+        looking.Item.IsAlive() && looking.Item.Has<WeaponItemComponent>() && Proto.TryIndex<WeaponDefinitionPrototype>(looking.Item.Get<WeaponItemComponent>().Weapon) != null;
 
     private static bool InHand(in LookingCloselyComponent looking) =>
         looking.Item.IsAlive() && looking.Hand.IsAlive() && SkeletonHierarchy.TryGetParent(looking.Item, out var holder) && holder == looking.Hand;
@@ -77,13 +81,28 @@ public sealed class CloseLookItemSystem : EntitySystem
         SkeletonHierarchy.PropagateWorldMatrices(looking.Item, hand);
     }
 
+    private void RaiseWeapon(Entity e, Entity item)
+    {
+        if (!item.IsAlive() || e.Has<FirearmViewComponent>() && e.Get<FirearmViewComponent>().Close > 0f ||
+            Proto.TryIndex<WeaponDefinitionPrototype>(item.Get<WeaponItemComponent>().Weapon) is not { } def ||
+            !CloseLookWeapon.TryGrip(e, def, out var grip, out var turn, out float weight)) return;
+        string bone = NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), palm = def.FindSocket(WeaponSocketKind.Grip)?.Hand ?? string.Empty;
+        if (!HandSockets.TryWorld(e, bone, palm, out var at, out var now)) return;
+        FirearmViewSystem.SetHand(e, bone, at + (grip - at) * weight, Quaternion.Slerp(now, CloseLookWeapon.HandTurn(e, def, turn), weight), palm);
+    }
+
     [Event]
     public void OnPose(ref PoseEvaluationEvent ev)
     {
         var e = ev.RootEntity;
         if (ev.Stage != PoseEvaluationStage.IkPriority || !e.Has<LookingCloselyComponent>() || !e.Has<FabrikChainSourceComponent>()) return;
         var looking = e.Get<LookingCloselyComponent>();
-        if (looking.Weight <= 0f || !InHand(in looking) || Weapon(in looking) || !HandsSystem.Valid(looking.Hand) || !looking.Hand.Has<BoneComponent>() ||
+        if (Weapon(in looking))
+        {
+            RaiseWeapon(e, looking.Item);
+            return;
+        }
+        if (looking.Weight <= 0f || !InHand(in looking) || !HandsSystem.Valid(looking.Hand) || !looking.Hand.Has<BoneComponent>() ||
             e.Get<FabrikChainSourceComponent>().Chains is not { } chains) return;
         string name = looking.Hand.Get<BoneComponent>().BoneName;
         for (int i = 0; i < chains.Count; i++)

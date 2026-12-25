@@ -28,4 +28,14 @@ public sealed class GunCloseLookTests(GunCloseLookRun fixture) : IClassFixture<G
     {
         foreach (var check in new[] { "raised", "hands", "cocked", "opened", "closed" }) fixture.Run.Assert($"ColtPython.{check}");
     }
+
+    [Fact] public void AGunInTheLeftHandIsWorkedByTheRight()
+    {
+        foreach (var check in new[] { "raised", "hands", "taken", "switched" }) fixture.Run.Assert($"Left.{check}");
+    }
+
+    [Theory]
+    [InlineData("KnifeItem")]
+    [InlineData("SwordItem")]
+    public void AnythingInTheActiveHandComesUp(string id) => fixture.Run.Assert($"{id}.raised");
 }

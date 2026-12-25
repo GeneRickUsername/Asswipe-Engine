@@ -25,12 +25,16 @@ public sealed class MagazineHoldSystem : EntitySystem
     {
         var magazine = item.Get<MagazineItemComponent>();
         if (!owner.Has<HandSocketsComponent>() || !SkeletonHierarchy.TryGetParent(item, out var hand) || !hand.Has<BoneComponent>() ||
-            Proto.TryIndex<WeaponDefinitionPrototype>(magazine.Weapon)?.FindSocket(WeaponSocketKind.MagazineGrip) is not { } grip ||
+            Proto.TryIndex<WeaponDefinitionPrototype>(magazine.Weapon) is not { } def || def.FindSocket(WeaponSocketKind.MagazineGrip) is not { } grip ||
             owner.Get<HandSocketsComponent>().Find(hand.Get<BoneComponent>().BoneName, grip.Hand) is not { } palm) return;
         // The weapon's frame in the hand's, from the two sockets that lie on each other.
-        var turn = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(Quaternion.Normalize(grip.Rotation)), Quaternion.Normalize(palm.Rotation)));
+        // The hand that fires a gun holds the magazine as in a mirror: it loads a gun that is in the other hand.
+        bool mirrored = hand.Get<BoneComponent>().BoneName == def.HandBone;
+        Vector3 at = mirrored ? HeldWeaponViewSystem.FlipX(grip.Position) : grip.Position, center = mirrored ? HeldWeaponViewSystem.FlipX(magazine.Center) : magazine.Center;
+        var on = Quaternion.Normalize(mirrored ? HeldWeaponViewSystem.FlipX(grip.Rotation) : grip.Rotation);
+        var turn = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(on), Quaternion.Normalize(palm.Rotation)));
         ref var t = ref item.Get<TransformComponent>();
         t.Rotation = turn;
-        t.Position = (palm.Position + Vector3.Transform(magazine.Center - grip.Position, turn)).ToDouble();
+        t.Position = (palm.Position + Vector3.Transform(center - at, turn)).ToDouble();
     }
 }

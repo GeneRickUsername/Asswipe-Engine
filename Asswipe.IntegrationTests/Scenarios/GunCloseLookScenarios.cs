@@ -1,3 +1,7 @@
+using Asswipe.Client.Systems.Building;
+using Asswipe.Shared.Systems.Building;
+using Asswipe.Shared.Data.Building;
+using Asswipe.Shared.Components.Building;
 using Asswipe.Client.Engine;
 using System.Collections;
 using System.Numerics;
@@ -11,6 +15,7 @@ using Asswipe.Client.Systems.Weapons.Handling;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
@@ -54,7 +59,6 @@ public static class GunCloseLookScenarios
             if (!CloseLookView.Active(player)) continue;
             var def = Sys<Asswipe.Shared.YAML.PrototypeManager>().TryIndex<WeaponDefinitionPrototype>(id)!;
             var m = def.Mechanism!;
-            var view = player.Get<FirearmViewComponent>();
             double grip = Gap(player, def.HandBone, "Palm", At(player, WeaponSocketKind.Grip)), brace = Gap(player, def.SupportBone, "Palm", At(player, WeaponSocketKind.SupportHand));
             Report.Check($"{id}.hands", grip < 0.05 && brace < 0.05, $"palms {grip * 1000:0} and {brace * 1000:0} mm from their sockets");
 
@@ -113,6 +117,68 @@ public static class GunCloseLookScenarios
             foreach (var _ in Wait(0.6f)) yield return null;
             Report.Check($"{id}.lowered", !CloseLookView.Active(player) && new WeaponView(player).Held == gun);
         }
+
+        // A gun in the left hand is worked by the right.
+        inventory.Clear(player);
+        foreach (var _ in EmptyHands(player)) yield return null;
+        Sys<HandsSystem>().SwitchHand(player);
+        var lefty = Spawn("M1911Item");
+        foreach (var _ in Hold(player, lefty)) yield return null;
+        foreach (var _ in Wait(1f)) yield return null;
+        foreach (var _ in Press(Key.P)) yield return null;
+        foreach (var _ in Wait(1.5f)) yield return null;
+        bool up = Drags.TryGun(player, out _, out var pistol, out _, out _);
+        Report.Check("Left.raised", up && NaturalWeaponsComponent.WieldsLeft(player), $"looking {CloseLookView.Active(player)}, in the left hand {NaturalWeaponsComponent.WieldsLeft(player)}");
+        if (up)
+        {
+            double off = Gap(player, "hand.L", "Palm", At(player, WeaponSocketKind.Grip)), other = Gap(player, "hand.R", "Palm", At(player, WeaponSocketKind.SupportHand));
+            Report.Check("Left.hands", off < 0.05 && other < 0.05, $"palms {off * 1000:0} and {other * 1000:0} mm from their sockets");
+            foreach (var _ in Drag(player, pistol.Mechanism!.IndexOf(pistol.Mechanism.Magazine), 1f)) yield return null;
+            var right = Sys<HandsSystem>().HeldIn(player, left: false);
+            Report.Check("Left.taken", right != Entity.Null && right.Has<MagazineItemComponent>(), $"in the gun {player.Get<FirearmComponent>().MagazineInserted}");
+            // What the active hand has comes up, even beside a gun.
+            Sys<HandsSystem>().SwitchHand(player);
+            foreach (var _ in Wait(1f)) yield return null;
+            bool lowered = !CloseLookView.Active(player);
+            foreach (var _ in Press(Key.P)) yield return null;
+            foreach (var _ in Wait(1.5f)) yield return null;
+            Report.Check("Left.switched", lowered && CloseLookView.Active(player) && player.Get<LookingCloselyComponent>().Item == right, $"lowered {lowered}, looking {CloseLookView.Active(player)}");
+            foreach (var _ in Press(Key.P)) yield return null;
+        }
+
+        // Things that say nothing about how they are looked at.
+        foreach (string id in new[] { "KnifeItem", "SwordItem" })
+        {
+            foreach (var _ in EmptyHands(player)) yield return null;
+            var thing = Spawn(id);
+            foreach (var _ in Hold(player, thing)) yield return null;
+            foreach (var _ in Wait(1f)) yield return null;
+            foreach (var _ in Press(Key.P)) yield return null;
+            foreach (var _ in Wait(1.5f)) yield return null;
+            Vector3D<double> middle = default;
+            bool looks = CloseLookView.Active(player);
+            if (looks)
+            {
+                var look = thing.Get<CloseLookComponent>();
+                if (id == "SwordItem")
+                {
+                    var placed = Sys<HeldWeaponViewSystem>().Placed(player).First(p => p.Where == HeldWeaponViewSystem.Where.InHand);
+                    middle = placed.Position + Vector3.Transform(look.Center, placed.Rotation).ToDouble(); // drawn by its grip
+                }
+                else middle = SkeletonHierarchy.ComputeWorldMatrix(thing).GetTranslation();
+            }
+            Report.Check($"{id}.raised", looks && (MachineStandScenarios.Pixel(middle) - new Vector2(Input.FramebufferSize.X, Input.FramebufferSize.Y) / 2f).Length() < 40f, looks ? $"at {MachineStandScenarios.Pixel(middle)}" : "not looking");
+        }
+    }
+
+    static IEnumerable EmptyHands(Entity player)
+    {
+        foreach (var item in HandsSystem.All(player).Select(HandsSystem.Held).Where(i => i != Entity.Null).Distinct().ToList())
+        {
+            Sys<HandsSystem>().LetGo(player, item);
+            Sys<BuildingSystem>().DespawnEntity(item);
+        }
+        foreach (var _ in Wait(0.7f)) yield return null;
     }
 
     static WeaponPartDragSystem Drags => Sys<WeaponPartDragSystem>();
@@ -124,7 +190,9 @@ public static class GunCloseLookScenarios
     {
         if (!Drags.TryGun(player, out var gun, out var def, out var origin, out var turn)) return default;
         var model = Sys<WeaponRigSystem>().ModelOf(def)!;
-        return origin + Vector3.Transform(model.Skeleton.Socket(def.FindSocket(kind)!, Sys<WeaponRigSystem>().PoseOf(player, gun, def, model)).Position, turn).ToDouble();
+        var at = model.Skeleton.Socket(def.FindSocket(kind)!, Sys<WeaponRigSystem>().PoseOf(player, gun, def, model)).Position;
+        // The left hand holds it as in a mirror.
+        return origin + Vector3.Transform(NaturalWeaponsComponent.WieldsLeft(player) ? at * new Vector3(-1f, 1f, 1f) : at, turn).ToDouble();
     }
 
     static double Gap(Entity player, string hand, string socket, Vector3D<double> to) =>

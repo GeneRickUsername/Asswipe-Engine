@@ -16,6 +16,8 @@ using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 
+using Asswipe.Client.Systems.Inventory.CloseLook;
+
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
@@ -169,12 +171,13 @@ public sealed class HeldWeaponViewSystem : EntitySystem
                 if (HandSockets.TryWorld(e, NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), GripHand(def), out var hp, out var hr))
                 {
                     bool lefty = NaturalWeaponsComponent.WieldsLeft(e);
-                    if (weapon.Kind == WeaponKind.Firearm && e.Has<FirearmViewComponent>() && e.Get<FirearmViewComponent>() is { Close: > 0f } view)
+                    // Up to the eyes it is exactly where they want it, however far the wrist can turn.
+                    if (CloseLookWeapon.TryGrip(e, def, out var closeAt, out var closeTurn, out float close))
                     {
-                        // Up to the eyes it is exactly where they want it, however far the wrist can turn.
-                        var turn = def.FindSocket(WeaponSocketKind.Grip) is { } on ? Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(on.Rotation), view.GripRotation)) : view.GripRotation;
-                        hp += (view.GripPosition - hp) * view.Close;
-                        hr = Quaternion.Normalize(Quaternion.Slerp(hr, turn, view.Close));
+                        if (weapon.Kind == WeaponKind.Firearm && e.Has<FirearmViewComponent>() && e.Get<FirearmViewComponent>() is { Close: > 0f } view)
+                            (closeAt, closeTurn) = (view.GripPosition, view.GripRotation);
+                        hp += (closeAt - hp) * close;
+                        hr = Quaternion.Normalize(Quaternion.Slerp(hr, CloseLookWeapon.HandTurn(e, def, closeTurn), close));
                     }
                     Place(e, i, def, hp, hr, Where.InHand, placed, lefty);
                     AddRails(def, hp, hr, rails, lefty);
