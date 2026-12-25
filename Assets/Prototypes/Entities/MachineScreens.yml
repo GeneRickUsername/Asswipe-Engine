@@ -1,20 +1,4 @@
-# Machine screens (indicators of kind Screen, written by MachineScreenSystem in small lit blocks).
-- type: entity
-  id: MachineScreenPixel
-  components:
-  - type: NotPossessable
-  - type: Transform
-    position: [0.0, 0.0, 0.0]
-    scale: [0.008, 0.008, 0.003]
-  - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
-  - type: Material
-    slots:
-    - type: Plastic
-      colorA: [0.1, 1.0, 0.3]
-      colorB: [0.1, 1.0, 0.3]
-      colorC: [0.1, 1.0, 0.3]
-
+# Machine screens (indicators of kind Screen, written by MachineScreenSystem with the widgets in UI/MachineScreens.yml).
 - type: entity
   id: MachineConsoleScreen
   components:
@@ -67,7 +51,7 @@
     onText: PICK A OR B
     offText: INSERT COIN
 
-# What PageScreenViewSystem draws a page screen from: its glass, and the text of rows that can be touched.
+# The glass of a page screen, which PageScreenViewSystem puts its picture on.
 - type: entity
   id: PageScreenGlass
   components:
@@ -83,19 +67,3 @@
       colorA: [0.02, 0.03, 0.04]
       colorB: [0.016, 0.024, 0.032]
       colorC: [0.012, 0.018, 0.024]
-
-- type: entity
-  id: PageScreenTouchPixel
-  components:
-  - type: NotPossessable
-  - type: Transform
-    position: [0.0, 0.0, 0.0]
-    scale: [0.008, 0.008, 0.003]
-  - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
-  - type: Material
-    slots:
-    - type: Plastic
-      colorA: [1, 0.7, 0.15]
-      colorB: [1, 0.7, 0.15]
-      colorC: [1, 0.7, 0.15]

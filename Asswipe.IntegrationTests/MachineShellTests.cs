@@ -42,12 +42,25 @@ public sealed class MachineShellTests
     {
         var protos = new PrototypeManager(Arch.Core.World.Create(), new ComponentRegistry());
         protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities"));
-        foreach (string id in new[] { "ButtonDoodad", "SwitchDoodad", "LeverDoodad", "LampDoodad" })
+        foreach (string id in new[] { "ButtonDoodad", "SwitchDoodad", "LeverDoodad", "LampDoodad", "PageScreenDoodad", "KeyboardDoodad" })
         {
             var item = protos.SpawnFromPrototype(id).Get<DoodadItemComponent>();
             Assert.Equal(id, item.Id);
             var fitted = protos.SpawnFromPrototype(item.Fits);
-            Assert.True(fitted.Has<MachineControlComponent>() && fitted.Has<DoodadOutputComponent>() || fitted.Has<MachineIndicatorComponent>(), item.Fits);
+            Assert.True(fitted.Has<MachineControlComponent>() && (fitted.Has<DoodadOutputComponent>() || fitted.Has<KeyboardComponent>()) || fitted.Has<MachineIndicatorComponent>(), item.Fits);
+        }
+    }
+
+    [Fact]
+    public void EveryStatusScreenHasAFace()
+    {
+        var protos = new PrototypeManager(Arch.Core.World.Create(), new ComponentRegistry());
+        protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities"));
+        foreach (string id in new[] { "MachineConsoleScreen", "VendScreen", "CommScreen" })
+        {
+            var screen = protos.SpawnFromPrototype(id).Get<MachineIndicatorComponent>();
+            Assert.Equal(IndicatorKind.Screen, screen.Kind);
+            Assert.True(screen.Size is { X: > 0f, Y: > 0f, Z: > 0f }, id);
         }
     }
 }

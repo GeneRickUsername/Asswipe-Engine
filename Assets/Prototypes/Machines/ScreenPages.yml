@@ -1,5 +1,5 @@
-# The pages chips can put on a screen (ScreenPagePrototype). A chip only sends the number, so no two may share one.
-#   lines   text, with {0}, {1}... for the numbers on the screen's value pins; button: what touching the line sends
+# The pages chips can put on a screen (ScreenPagePrototype). A chip knows them by number, so no two may share one.
+#   lines   text, with {0}, {1}... for the values the chip draws it with; button: what touching the line sends
 #   values  how each of those numbers is read: Plain, Money, Note (its text) or Chip (its name)
 #   typing  the page takes letters
 # 100 to 199: PDA. 200 to 299: chip printer.

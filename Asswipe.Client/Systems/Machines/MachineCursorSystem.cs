@@ -36,6 +36,7 @@ public sealed class MachineCursorSystem : EntitySystem
         if (machine == Entity.Null || !machine.IsAlive() || !machine.Has<MachineComponent>() || !player.Has<CharacterRigComponent>())
         {
             ShowMarker(null, Idle);
+            Point(Entity.Null, default);
             return;
         }
 
@@ -48,10 +49,12 @@ public sealed class MachineCursorSystem : EntitySystem
         var surface = MachineCursor.SurfacePoint(in t, in m, op.Cursor);
         op.Hover = Pick(machine, in t, player.Get<CharacterRigComponent>().MachineCameraPosition, surface);
 
+        var touched = Point(op.Hover == Entity.Null ? machine : Entity.Null, op.Cursor);
+
         if (!active || !InputActions.IsDown(GameAction.Attack)) MachineCursor.Release(ref op);
         else if (InputActions.IsPressed(GameAction.Attack) && op.Hover != Entity.Null)
             MachineCursor.Begin(ref op, op.Hover, ref op.Hover.Get<MachineControlComponent>(), in t, in m);
-        else if (InputActions.IsPressed(GameAction.Attack) && ScreenUnder(machine, op.Cursor) is var (screen, row)) screen.Press(row);
+        else if (InputActions.IsPressed(GameAction.Attack) && touched is var (screen, row)) screen.Press(row);
 
         if (op.Grab != Entity.Null && op.Grab.IsAlive())
             MachineCursor.Drag(ref op, ref op.Grab.Get<MachineControlComponent>(), in t, in m);
@@ -61,16 +64,18 @@ public sealed class MachineCursorSystem : EntitySystem
 
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
 
-    /// <summary>The touch screen the cursor is on, and which of its rows.</summary>
-    private (PageScreenComponent Screen, int Row)? ScreenUnder(Entity machine, Vector2 cursor)
+    /// <summary>The touch screen of a machine the cursor is on, and which of its rows. That row lights up, and no other.</summary>
+    private (PageScreenComponent Screen, int Row)? Point(Entity machine, Vector2 cursor)
     {
         (PageScreenComponent, int)? found = null;
         Core.World.Query(in Screens, (ref PageScreenComponent screen, ref MachineIndicatorComponent on) =>
         {
-            if (on.Machine != machine) return;
+            screen.Pointed = -1;
+            if (machine == Entity.Null || on.Machine != machine) return;
             var at = cursor - MachineCursor.PanelPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>(), on.Pivot);
-            if (MathF.Abs(at.X) <= screen.Size.X / 2f && MathF.Abs(at.Y) < screen.Size.Y / 2f)
-                found = (screen, (int)((0.5f - at.Y / screen.Size.Y) * screen.Rows));
+            if (MathF.Abs(at.X) > screen.Size.X / 2f || MathF.Abs(at.Y) >= screen.Size.Y / 2f) return;
+            screen.Pointed = (int)((0.5f - at.Y / screen.Size.Y) * screen.Rows);
+            found = (screen, screen.Pointed);
         });
         return found;
     }

@@ -228,14 +228,4 @@ public sealed class LogicBoardTests
         Assert.Equal("vend", BoardEditing.Take(ref parts, ref wires, "vend")!.Id);
         Assert.Empty(parts);
     }
-
-    [Fact]
-    public void ScreenTextFitsItsColumns()
-    {
-        var lit = PixelFont.Lit("ab 1").ToList();
-
-        Assert.Equal(15, PixelFont.Columns("ab 1"));
-        Assert.All(lit, p => Assert.True(p.X >= 0 && p.X < 15 && p.Y >= 0 && p.Y < PixelFont.Height));
-        Assert.DoesNotContain(lit, p => p.X >= 7 && p.X < 12); // the space
-    }
 }

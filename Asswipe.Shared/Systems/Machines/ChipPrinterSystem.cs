@@ -3,6 +3,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Machines;
 using Asswipe.Shared.Machines;
 
 namespace Asswipe.Shared.Systems.Machines;
@@ -25,17 +26,25 @@ public sealed class ChipPrinterSystem : EntitySystem
         foreach (var e in _scratch) Run(e, deltaTime);
     }
 
-    private void Run(Entity e, float deltaTime)
+    /// <summary>A touch is on the wire for a single board step, and a slow frame has several, so this can't wait for the frame's end.</summary>
+    [Event]
+    public void OnPin(Entity<ChipPrinterComponent> machine, ref PinChangedEvent ev)
     {
-        ref var printer = ref e.Get<ChipPrinterComponent>();
-        int asked = (int)MathF.Round(e.Get<BoardComponent>().Logic?.Level(printer.Print) ?? 0f);
+        if (!machine.Owner.Has<BoardComponent>()) return;
+        ref var printer = ref machine.Owner.Get<ChipPrinterComponent>();
+        int asked = (int)MathF.Round(machine.Owner.Get<BoardComponent>().Logic?.Level(printer.Print) ?? 0f);
         if (asked != printer.Asked && asked != 0 && printer.Printing == 0 && _chips.Numbered(asked) is { } wanted && printer.Metal >= wanted.Metal)
         {
             printer.Metal -= wanted.Metal;
             (printer.Printing, printer.Spent) = (asked, 0f);
         }
         printer.Asked = asked;
+    }
 
+    private void Run(Entity e, float deltaTime)
+    {
+        ref var printer = ref e.Get<ChipPrinterComponent>();
+        if (e.Get<BoardComponent>().Logic == null) printer.Asked = 0; // its board is out
         float share = 0f;
         string? done = null;
         if (printer.Printing != 0 && _chips.Numbered(printer.Printing) is { } chip)

@@ -347,12 +347,61 @@
     scale: [1.0, 1.0, 1.0]
   - type: MachineIndicator
     kind: Page
-    net: page
+    net: screen_in
     pivot: [0.0, 0.0, 0.503]
   - type: PageScreen
-    values: [value, note]
-    touch: touch
-    keys: keys
+    mouse: mouse
     size: [0.3, 0.2]
     columns: 20
     rows: 10
+
+# Click it at a machine and type: the letters go down its wire, to a chip's keys pin.
+- type: entity
+  id: KeyboardDoodad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.1, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.11, 0.13]
+      colorB: [0.08, 0.088, 0.104]
+      colorC: [0.06, 0.066, 0.078]
+  - type: Item
+    size: Medium
+  - type: DoodadItem
+    id: KeyboardDoodad
+    fits: FittedKeyboard
+
+- type: entity
+  id: FittedKeyboard
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.1, 0.02]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.11, 0.13]
+      colorB: [0.08, 0.088, 0.104]
+      colorC: [0.06, 0.066, 0.078]
+  - type: MachineControl
+    id: keyboard
+    kind: Button
+    pivot: [0.0, 0.0, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.525]
+    radius: 0.1
+    min: 0
+    max: 0.004
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: Keyboard
+    pin: keys
+    size: [0.3, 0.1]
