@@ -14,7 +14,7 @@ public static class CreatureAuthoring
 
     public static CreatureJoint Clone(CreatureJoint j) => new()
     {
-        Part = j.Part, Bone = j.Bone, Offset = j.Offset, Rotation = OrganShape.Turn(j.Rotation), Scale = j.Scale, Blend = j.Blend, Mirror = j.Mirror, Shape = Clone(j.Shape), Paint = Clone(j.Paint),
+        Part = j.Part, Bone = j.Bone, Offset = j.Offset, Rotation = OrganShape.Turn(j.Rotation), Scale = j.Scale, Blend = j.Blend, Mirror = j.Mirror, Fits = j.Fits, Shape = Clone(j.Shape), Paint = Clone(j.Paint),
     };
 
     public static List<ClayBall> Clone(IEnumerable<ClayBall> clay) => clay.Select(b => new ClayBall { Bone = b.Bone, At = b.At, Radius = b.Radius }).ToList();
@@ -26,11 +26,12 @@ public static class CreatureAuthoring
 
     private static string Text(ClayBall b) => $"{{ bone: {b.Bone}, at: {V(b.At)}, radius: {F(b.Radius)} }}";
 
-    public static CreaturePrototype Clone(CreaturePrototype c, string id) => new() { ID = id, Body = c.Body, Shape = Clone(c.Shape), Paint = Clone(c.Paint), Parts = c.Parts.Select(Clone).ToList() };
+    public static CreaturePrototype Clone(CreaturePrototype c, string id) => new() { ID = id, Posed = c.Posed, Body = c.Body, Shape = Clone(c.Shape), Paint = Clone(c.Paint), Parts = c.Parts.Select(Clone).ToList() };
 
     public static List<string> Lines(CreaturePrototype creature)
     {
         var lines = new List<string> { "- type: creature", $"  id: {creature.ID}", $"  body: {creature.Body.Id}" };
+        if (creature.Posed) lines.Insert(2, "  posed: true");
         if (creature.Shape.Count > 0)
         {
             lines.Add("  shape:");
@@ -45,7 +46,7 @@ public static class CreatureAuthoring
             var turn = OrganShape.Turn(j.Rotation);
             if (MathF.Abs(Quaternion.Dot(turn, Quaternion.Identity)) < 0.999999f) fields.Add($"rotation: {Q(turn)}");
             if (j.Scale != 1f) fields.Add($"scale: {F(j.Scale)}");
-            fields.Add($"blend: {F(j.Blend)}");
+            fields.Add(j.Fits ? "fits: true" : $"blend: {F(j.Blend)}");
             if (j.Mirror) fields.Add("mirror: true");
             if (j.Shape.Count > 0) fields.Add($"shape: [{string.Join(", ", j.Shape.Select(Text))}]");
             if (j.Paint is { } own) fields.Add("paint: " + Text(own));

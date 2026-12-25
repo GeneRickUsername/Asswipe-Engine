@@ -37,7 +37,7 @@ public sealed class MachineModelTests
         typeof(VulkanMeshManager).GetField("_assimp", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(reader, Assimp.GetApi());
         return reader;
     }
-    private static MeshData Read(string path) => Meshes.ReadFile(Path.Combine(ScenarioRun.RepositoryRoot(), path));
+    internal static MeshData Read(string path) => Meshes.ReadFile(Path.Combine(ScenarioRun.RepositoryRoot(), path));
 
     private static (Vector3 Min, Vector3 Max) Bounds(MeshData mesh) =>
         (mesh.Vertices.Aggregate(new Vector3(9f), (m, v) => Vector3.Min(m, v.Position)), mesh.Vertices.Aggregate(new Vector3(-9f), (m, v) => Vector3.Max(m, v.Position)));

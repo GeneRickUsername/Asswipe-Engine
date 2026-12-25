@@ -1,6 +1,7 @@
 using Asswipe.Engine.Extensions;
 using System.Numerics;
 using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Graphics.UI;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
@@ -12,6 +13,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
+using Asswipe.Shared.Prototypes.Body;
 using Silk.NET.Assimp;
 using File = System.IO.File;
 
@@ -124,9 +126,23 @@ public sealed unsafe class EntityIconSystem : EntitySystem
         if (string.IsNullOrEmpty(path) && Get<WeaponItemComponent>(bp) is { } weapon)
             path = Proto.TryIndex<Shared.Prototypes.Combat.WeaponDefinitionPrototype>(weapon.Weapon)?.Model;
         if (string.IsNullOrEmpty(path) && Get<ItemComponent>(bp) != null) path = Cube;
-        if (string.IsNullOrEmpty(path) || Load(path) is not { } model) return;
-
+        if (string.IsNullOrEmpty(path)) return;
         var slots = Get<MaterialComponent>(bp)?.Slots;
+        foreach (string file in FilesOf(path)) Add(into, file, slots, place);
+    }
+
+    /// <summary>The model files of a mesh path: one, or those of the parts that fit each other as they are.</summary>
+    private IEnumerable<string> FilesOf(string path)
+    {
+        if (CreatureMesh.IdIn(path) is not { } id) return [path];
+        if (Proto.TryIndex<CreaturePrototype>(id) is not { } creature) return [];
+        return creature.Parts.Where(p => p.Fits).Select(p => p.Part).Prepend(creature.Body)
+            .Select(p => Proto.TryIndex<CreaturePartPrototype>(p.Id ?? string.Empty)?.Mesh ?? string.Empty).Where(m => m.Length > 0);
+    }
+
+    private void Add(List<IconTriangle> into, string path, List<MaterialSlot>? slots, Matrix4x4 place)
+    {
+        if (Load(path) is not { } model) return;
         for (int i = 0; i + 2 < model.Indices.Length; i += 3)
         {
             int a = model.Indices[i], b = model.Indices[i + 1], c = model.Indices[i + 2];
