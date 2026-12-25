@@ -48,6 +48,18 @@ public class UiBatchListTests
     }
 
     [Fact]
+    public void ABreakStartsANewBatchEvenWithTheSameTexture()
+    {
+        var font = new Tex();
+        var list = Build(font, font);
+        Assert.Equal(1, list.Break());
+        Assert.Equal(1, list.Break()); // nothing was drawn in between
+        list.Add(font, 2);
+        list.Add(null, 3);
+        Assert.Equal([(0, 2), (2, 2)], list.Batches.Select(b => (b.FirstQuad, b.QuadCount)));
+    }
+
+    [Fact]
     public void ClearStartsOver()
     {
         var list = Build(new Tex(), null);

@@ -1,10 +1,14 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components;
+using Asswipe.Client.Components.UI;
+using Asswipe.Client.Context;
+using Asswipe.Client.Graphics.Overlay;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Data.Machines;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
@@ -14,33 +18,46 @@ using Asswipe.Systems.IK;
 namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
-/// Draws each <see cref="PageScreenComponent"/>: a dark glass with small lit blocks for its text, kept on the machine it
-/// belongs to even while that is in a hand. A row is only redone when it changes.
+/// Draws each <see cref="PageScreenComponent"/> with widgets on its glass, kept on the machine it belongs to even while that
+/// is in a hand. The picture of the <see cref="Lifted"/> screen comes out of the glass, big enough to read and click.
 /// </summary>
 public sealed class PageScreenViewSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 46; // after the hands have solved, for a device in one
 
-    private const string Glass = "PageScreenGlass", Pixel = "MachineScreenPixel", Touch = "PageScreenTouchPixel";
-    /// <summary>How thick the glass is, and how far text stands off it (m).</summary>
-    private const float Thick = 0.004f, Proud = 0.0005f;
+    private const string Glass = "PageScreenGlass", Panel = "PageScreenPanel", Row = "PageScreenRow", Rays = "ScreenRays", Press = "glass:press";
+    /// <summary>How thick the glass is (m).</summary>
+    private const float Thick = 0.004f;
 
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
 
-    private readonly record struct Piece(Entity Entity, Vector3 At);
-
     private sealed class Drawing
     {
-        public BoardFrame? At;
-        public Piece? Glass;
-        public List<ScreenRow>? Shown;
-        public readonly List<(ScreenRow Row, List<Piece> Pixels)> Rows = new();
-        public IEnumerable<Piece> Pieces => Rows.SelectMany(r => r.Pixels).Concat(Glass is { } glass ? [glass] : []);
+        public Entity Glass, Root;
+        public readonly List<Entity> Rows = new();
+        /// <summary>How far its picture is out of the glass, 0 to 1.</summary>
+        public float Lift;
     }
 
     private readonly Dictionary<Entity, Drawing> _drawings = new();
     private readonly List<Entity> _found = new();
+    private readonly OverlayPen _pen = new();
+    private Entity _rays = Entity.Null;
+
+    /// <summary>The screen whose picture is out of its glass, or none.</summary>
+    public Entity Lifted { get; set; } = Entity.Null;
+
+    /// <summary>The widget a screen is drawn with, or none.</summary>
+    public Entity PanelOf(Entity screen) => _drawings.TryGetValue(screen, out var drawing) ? drawing.Root : Entity.Null;
+
+    [Event]
+    public void OnClick(ref WidgetClickedEvent ev)
+    {
+        if (ev.Action != Press) return;
+        foreach (var (screen, drawing) in _drawings)
+            if (drawing.Rows.IndexOf(ev.Widget) is >= 0 and var row && screen.IsAlive()) screen.Get<PageScreenComponent>().Press(row);
+    }
 
     public override void Update(float deltaTime)
     {
@@ -52,10 +69,11 @@ public sealed class PageScreenViewSystem : EntitySystem
         });
         foreach (var gone in _drawings.Keys.Where(e => !_found.Contains(e)).ToArray())
         {
-            Erase(_drawings[gone].Pieces);
+            Erase(_drawings[gone]);
             _drawings.Remove(gone);
         }
-        foreach (var e in _found) Show(e);
+        OverlayPen.Clear(_rays);
+        foreach (var e in _found) Show(e, deltaTime);
     }
 
     /// <summary>The middle of a screen's face.</summary>
@@ -66,70 +84,78 @@ public sealed class PageScreenViewSystem : EntitySystem
         return BoardFrame.From(at, Quaternion.Normalize(turn * MapMath.Euler(on.MountDegrees)));
     }
 
-    private void Show(Entity e)
+    private void Show(Entity e, float deltaTime)
     {
         var screen = e.Get<PageScreenComponent>();
-        if (!_drawings.TryGetValue(e, out var drawing)) _drawings[e] = drawing = new Drawing();
-        bool changed = drawing.Glass == null;
-        drawing.Glass ??= Box(Glass, default, new Vector3(screen.Size, Thick));
-        if (!ReferenceEquals(drawing.Shown, screen.Shown))
+        if (!_drawings.TryGetValue(e, out var drawing) || !drawing.Root.IsAlive())
         {
-            changed = true;
-            drawing.Shown = screen.Shown;
-            for (int i = 0; i < Math.Max(drawing.Rows.Count, screen.Shown.Count); i++)
-            {
-                var row = i < screen.Shown.Count ? screen.Shown[i] : default;
-                if (i >= drawing.Rows.Count) drawing.Rows.Add((default, new()));
-                if (drawing.Rows[i].Row == row) continue;
-                Erase(drawing.Rows[i].Pixels);
-                drawing.Rows[i] = (row, Write(row, i, in screen));
-            }
+            if (drawing != null) Erase(drawing);
+            var root = ScreenPanels.Spawn(this, Proto, Panel);
+            if (!root.IsAlive()) return;
+            _drawings[e] = drawing = new Drawing { Root = root, Glass = Proto.SpawnFromPrototype(Glass) };
+            while (drawing.Rows.Count < screen.Rows) drawing.Rows.Add(Proto.SpawnWidget(Row, parent: root));
         }
+        ScreenPanels.Resize(drawing.Root, screen.Size, screen.Columns, screen.Rows);
+        Fill(drawing, in screen);
+
         var frame = FrameOf(e.Get<MachineIndicatorComponent>());
-        if (!changed && drawing.At == frame) return;
-        drawing.At = frame;
-        var rotation = frame.Rotation;
-        foreach (var piece in drawing.Pieces)
+        if (drawing.Glass.IsAlive())
         {
-            if (!piece.Entity.IsAlive()) continue;
-            ref var t = ref piece.Entity.Get<TransformComponent>();
-            (t.Position, t.Rotation) = (frame.World(new Vector2(piece.At.X, piece.At.Y), piece.At.Z), rotation);
+            ref var t = ref drawing.Glass.Get<TransformComponent>();
+            (t.Position, t.Rotation, t.Scale) = (frame.Center, frame.Rotation, new Vector3(screen.Size, Thick));
             t.WorldMatrix = t.LocalMatrix;
         }
+        var face = frame with { Center = frame.World(Vector2.Zero, Thick / 2f) };
+        ScreenPanels.Move(drawing.Root, face);
+        Lift(drawing, face, e == Lifted, deltaTime);
     }
 
-    /// <summary>One row of text: a block for each run of lit pixels beside each other.</summary>
-    private List<Piece> Write(ScreenRow row, int index, in PageScreenComponent screen)
+    private static void Fill(Drawing drawing, in PageScreenComponent screen)
     {
-        var pixels = new List<Piece>();
-        if (string.IsNullOrEmpty(row.Text)) return pixels;
-        float high = screen.Size.Y / screen.Rows;
-        float size = MathF.Min(screen.Size.X / (screen.Columns * PixelFont.Advance + 1), high / (PixelFont.Height + 1.5f));
-        var corner = new Vector2(-screen.Size.X / 2f + size, screen.Size.Y / 2f - high * index - (high - size * PixelFont.Height) / 2f);
-        foreach (var line in PixelFont.Lit(row.Text).GroupBy(p => p.Y))
+        var look = drawing.Root.Get<ScreenPanelComponent>();
+        // Rows share the glass evenly, which is also how a machine's cursor finds the one it is on.
+        float high = drawing.Root.Get<WorldPanelComponent>().Pixels.Y / screen.Rows;
+        for (int i = 0; i < drawing.Rows.Count; i++)
         {
-            var lit = line.Select(p => p.X).Order().ToList();
-            for (int from = 0, to; from < lit.Count; from = to)
-            {
-                for (to = from + 1; to < lit.Count && lit[to] == lit[to - 1] + 1; to++) { }
-                int length = to - from;
-                var at = corner + new Vector2(lit[from] + length / 2f, -(line.Key + 0.5f)) * size;
-                pixels.Add(Box(row.Button == 0 ? Pixel : Touch, new Vector3(at, Thick / 2f + Proud), new Vector3(size * length * 0.96f, size * 0.9f, Proud * 2f)));
-            }
+            var row = i < screen.Shown.Count ? screen.Shown[i] : new ScreenRow("", 0);
+            var widget = drawing.Rows[i];
+            bool button = row.Button != 0, pointed = button && (screen.Pointed == i || widget.Get<WidgetInteractableComponent>().IsHovered);
+            widget.Get<WidgetRectComponent>().Size = new Vector2(0f, high);
+            widget.Get<WidgetPanelComponent>().Color = pointed ? look.PointedBack : button ? look.ButtonBack : default;
+            ref var text = ref widget.Get<WidgetTextComponent>();
+            text.Text = row.Text;
+            text.Color = pointed ? look.PointedColor : button ? look.ButtonColor : look.TextColor;
         }
-        return pixels;
     }
 
-    private Piece Box(string prototype, Vector3 at, Vector3 size)
+    /// <summary>Moves the picture between the glass and a place over it that faces the camera.</summary>
+    private void Lift(Drawing drawing, BoardFrame face, bool lifted, float deltaTime)
     {
-        var e = Proto.SpawnFromPrototype(prototype);
-        if (e != Entity.Null) e.Get<TransformComponent>().Scale = size;
-        return new Piece(e, at);
+        var how = drawing.Root.Get<ScreenLiftComponent>();
+        drawing.Lift = Math.Clamp(drawing.Lift + (lifted ? 1f : -1f) * deltaTime / MathF.Max(how.Seconds, 1e-3f), 0f, 1f);
+        ref var panel = ref drawing.Root.Get<WorldPanelComponent>();
+        panel.Clickable = lifted;
+        panel.InFront = drawing.Lift > 0f;
+        // One that is out is over the glass of the others.
+        drawing.Root.Get<WidgetRootComponent>().Layer = panel.InFront ? 1 : 0;
+        if (!panel.InFront) return;
+
+        var (at, size) = ScreenLift.Place(panel.At, panel.Size, in how, RenderFrameContext.Eye, RenderFrameContext.CameraForward, RenderFrameContext.CameraRight,
+            RenderFrameContext.CameraUp, RenderFrameContext.CameraFovY, RenderFrameContext.CameraAspect);
+        float share = drawing.Lift * drawing.Lift * (3f - 2f * drawing.Lift);
+        var glass = panel.Size;
+        panel.Size = Vector2.Lerp(glass, size, share);
+        panel.At = BoardFrame.From(panel.At.Center + (at.Center - panel.At.Center) * (double)share, Quaternion.Slerp(panel.At.Rotation, at.Rotation, share));
+
+        if (!_rays.IsAlive()) _rays = Proto.SpawnWidget(Rays, layer: -1);
+        if (!_pen.Begin(this, _rays)) return;
+        foreach (float side in (ReadOnlySpan<float>)[-0.5f, 0.5f])
+            _pen.Line(face.World(new Vector2(side * glass.X, glass.Y / 2f)), panel.At.World(new Vector2(side * panel.Size.X, -panel.Size.Y / 2f)), how.RayColor, how.RayWidth);
     }
 
-    private void Erase(IEnumerable<Piece> pieces)
+    private void Erase(Drawing drawing)
     {
-        foreach (var piece in pieces.ToList())
-            if (piece.Entity != Entity.Null && piece.Entity.IsAlive()) DespawnEntity(piece.Entity);
+        if (drawing.Root.IsAlive()) Proto.DespawnWidget(drawing.Root);
+        if (drawing.Glass != Entity.Null && drawing.Glass.IsAlive()) DespawnEntity(drawing.Glass);
     }
 }

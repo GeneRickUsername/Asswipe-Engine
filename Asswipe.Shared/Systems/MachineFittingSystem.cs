@@ -76,7 +76,7 @@ public sealed class MachineFittingSystem : EntitySystem
             (control.Pivot, control.Handle) = (control.Pivot + front, control.Handle + front);
         }
         if (made.Has<MachineIndicatorComponent>()) made.Get<MachineIndicatorComponent>().Pivot += front;
-        return new Part(made, made.Has<DoodadOutputComponent>() ? made.Get<DoodadOutputComponent>().Pin
+        return new Part(made, made.Has<KeyboardComponent>() ? made.Get<KeyboardComponent>().Pin : made.Has<CoinHolderComponent>() ? made.Get<CoinHolderComponent>().Pin : made.Has<DoodadOutputComponent>() ? made.Get<DoodadOutputComponent>().Pin
             : made.Has<MachineIndicatorComponent>() ? made.Get<MachineIndicatorComponent>().Net : string.Empty);
     }
 
@@ -89,6 +89,8 @@ public sealed class MachineFittingSystem : EntitySystem
             (control.Machine, control.Index) = (shell, index);
         }
         if (made.Has<DoodadOutputComponent>()) made.Get<DoodadOutputComponent>().Pin = hook;
+        if (made.Has<CoinHolderComponent>()) made.Get<CoinHolderComponent>().Hook = hook.Length > 0 ? $"_{index + 1}" : null;
+        if (made.Has<KeyboardComponent>()) made.Get<KeyboardComponent>().Pin = hook;
         if (made.Has<MachineIndicatorComponent>())
         {
             ref var lamp = ref made.Get<MachineIndicatorComponent>();

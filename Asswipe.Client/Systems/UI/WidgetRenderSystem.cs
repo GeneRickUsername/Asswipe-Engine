@@ -1,9 +1,11 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.UI;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.UI;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 
@@ -31,8 +33,20 @@ public sealed class WidgetRenderSystem : EntitySystem
         _renderer.BeginFrame(new Vector2(swapchain.Extent.Width, swapchain.Extent.Height));
 
         WidgetTree.CollectRoots(Core.World, _roots);
-        foreach (var root in _roots)
+        var eye = RenderFrameContext.Eye;
+        var view = RenderFrameContext.ViewFromEye.ToFloat();
+        foreach (var root in _roots) // those in the world come first
+        {
+            if (!root.Has<WorldPanelComponent>()) _renderer.EndPanels();
+            else
+            {
+                var panel = root.Get<WorldPanelComponent>();
+                if (!WorldPanels.Seen(in panel, in eye)) continue;
+                _renderer.BeginPanel(WorldPanels.Place(in panel, in eye, in view), panel.Pixels);
+            }
             DrawWidget(root);
+        }
+        _renderer.EndPanels();
 
         _renderer.Render(RenderFrameContext.CommandBuffer, swapchain);
     }

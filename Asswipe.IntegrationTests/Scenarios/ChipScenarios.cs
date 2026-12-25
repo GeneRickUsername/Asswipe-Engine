@@ -2,10 +2,12 @@ using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.UI;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Building;
@@ -14,6 +16,7 @@ using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Silk.NET.Input;
+using Silk.NET.Maths;
 using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;
 
 namespace Asswipe.IntegrationTests.Scenarios;
@@ -39,6 +42,18 @@ public static class ChipScenarios
     {
         var screen = ScreenOf(machine).Get<PageScreenComponent>();
         return screen.Press(screen.Shown.FindIndex(r => r.Text.Contains(text)));
+    }
+
+    static IEnumerable<string> TextsOf(Entity panel) => panel.Get<WidgetComponent>().Children.Select(row => row.Get<WidgetTextComponent>().Text);
+
+    /// <summary>Clicks a line of a screen's picture, as the mouse would.</summary>
+    static bool Click(Entity panel, string text)
+    {
+        var row = panel.Get<WidgetComponent>().Children.FirstOrDefault(r => r.Get<WidgetTextComponent>().Text.Contains(text), Entity.Null);
+        if (row == Entity.Null) return false;
+        var ev = new WidgetClickedEvent(row, row.Get<WidgetClickActionComponent>().Action);
+        EventBus.Send(ref ev);
+        return true;
     }
 
     static Entity Named(string name)
@@ -89,7 +104,11 @@ public static class ChipScenarios
         var panel = Sys<DevicePanelSystem>();
         foreach (var _ in Press(Key.I)) yield return null;
         bool open = panel.IsOpen;
-        bool touched = Touch(pda, "NEW NOTE");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        var picture = Sys<PageScreenViewSystem>().PanelOf(ScreenOf(pda));
+        var lifted = picture.Get<WorldPanelComponent>();
+        Report.Check("pda.lifts", lifted.InFront && lifted.Clickable && lifted.Size.Y > ScreenOf(pda).Get<PageScreenComponent>().Size.Y * 2f, $"in front {lifted.InFront}, {lifted.Size} m");
+        bool touched = Click(picture, "NEW NOTE");
         foreach (var _ in Wait(0.4f)) yield return null;
         bool blocked = Input.IsKeyboardCapturedByUi;
         var field = Named("Typing");
@@ -101,12 +120,11 @@ public static class ChipScenarios
         foreach (var _ in Wait(0.4f)) yield return null;
         bool free = !Input.IsKeyboardCapturedByUi;
         foreach (var _ in Press(Key.I)) yield return null;
-        int pixels = 0;
-        C.World.Query(new QueryDescription().WithAll<TransformComponent>(), (Entity e, ref TransformComponent t) =>
-        {
-            if (t.Scale.Z < 0.0011f && Vector3.Distance(t.Position.ToFloat(), SkeletonHierarchy.ComputeWorldMatrix(pda).GetTranslation().ToFloat()) < 0.12f) pixels++;
-        });
-        Report.Check("pda.shows", free && !panel.IsOpen && Says(pda).StartsWith("NOTES: 1 | Door code 4417") && pixels > 50, $"keyboard free {free}, {pixels} blocks lit on it: {Says(pda)}");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        var panelOn = picture.Get<WorldPanelComponent>();
+        double off = Vector3.Distance(panelOn.At.Center.ToFloat(), SkeletonHierarchy.ComputeWorldMatrix(pda).GetTranslation().ToFloat());
+        bool written = TextsOf(picture).Any(t => t.Contains("Door code 4417"));
+        Report.Check("pda.shows", free && !panel.IsOpen && Says(pda).StartsWith("NOTES: 1 | Door code 4417") && written && !panelOn.InFront && off < 0.03, $"keyboard free {free}, written on it {written}, {off:0.000} m from it: {Says(pda)}");
 
         // ------------------------------------------------------------------ its chip in another one
         var sockets = Sys<ChipSocketSystem>();
@@ -172,6 +190,144 @@ public static class ChipScenarios
         }
         foreach (var _ in Wait(0.4f)) yield return null;
         Report.Check("printer.touch", entered && Says(printer).Contains("Printer chip"), $"entered {entered} {why}, row {row}: {Says(printer)}");
+
+        // ------------------------------------------------------------------ a machine people built: a keyboard wired to a chip
+        MachineInteraction.Exit(C.World, player);
+        var shell = Spawn("MachineShell");
+        var spot = place.Position + Vector3.Transform(new Vector3(2f, 0f, 0f), place.Rotation).ToDouble();
+        shell.Get<TransformComponent>().Position = spot;
+        shell.Get<TransformComponent>().Rotation = place.Rotation;
+        shell.Get<MachineShellComponent>().Fittings.AddRange([
+            new MachineFitting { At = new Vector2(-0.2f, 0.81f), State = FittingState.Fixed, Item = "PageScreenDoodad" },
+            new MachineFitting { At = new Vector2(0.2f, 0.81f), State = FittingState.Fixed, Item = "KeyboardDoodad" }]);
+        var chipPart = new BoardPart { Id = "chip", Kind = BoardPartKind.Chip, Chip = "PdaChip" };
+        foreach (var (pin, net) in new[] { ("power", "power"), ("screen", "screen_in_1"), ("mouse", "mouse_1") }) chipPart.Pins[pin] = net;
+        var parts = new List<BoardPart> { new() { Id = "battery", Kind = BoardPartKind.Source, Value = 1.2f, Out = "power" }, chipPart };
+        Sys<KeyboardSystem>().AddComponent(shell, new BoardComponent { Parts = parts });
+        foreach (var _ in Wait(0.4f)) yield return null;
+        Touch(shell, "NEW NOTE");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        player.Get<TransformComponent>().Position = spot + Vector3.Transform(new Vector3(0f, 0f, 1.1f), place.Rotation).ToDouble();
+        bool there = MachineInteraction.TryEnter(C.World, player, shell, out why);
+        foreach (var _ in Wait(0.6f)) yield return null;
+
+        var keyboards = Sys<KeyboardSystem>();
+        void PointAtKeyboard()
+        {
+            if (player.Has<MachineOperatorComponent>())
+                player.Get<MachineOperatorComponent>().Cursor = MachineCursor.PanelPoint(shell.Get<TransformComponent>(), shell.Get<MachineComponent>(), new Vector3(0.2f, 0.81f, 0.51f));
+        }
+        PointAtKeyboard();
+        foreach (var _ in Press(Key.J)) yield return null;
+        foreach (var _ in Wait(0.3f)) yield return null;
+        bool used = keyboards.Used != Entity.Null && Input.IsKeyboardCapturedByUi;
+        void Type(string text) { var bar = Named("Typing"); if (bar != Entity.Null) bar.Get<WidgetTextComponent>().Text = text; }
+        Type("ab");
+        foreach (var _ in Wait(0.6f)) yield return null;
+        bool unwired = !Says(shell).Contains("ab");
+        chipPart.Pins["keys"] = "keys_2";
+        shell.Get<BoardComponent>().Logic = null;
+        foreach (var _ in Wait(0.3f)) yield return null;
+        Type("hello");
+        foreach (var _ in Wait(0.8f)) yield return null;
+        Report.Check("keyboard.types", there && used && unwired && Says(shell).Contains("hello_"), $"entered {there} {why}, keyboard taken {used}, nothing without a wire {unwired}: {Says(shell)}");
+
+        foreach (var _ in Press(Key.Escape)) yield return null;
+        foreach (var _ in Wait(0.3f)) yield return null;
+        Report.Check("keyboard.stops", keyboards.Used == Entity.Null && !Input.IsKeyboardCapturedByUi, $"used {keyboards.Used != Entity.Null}, keyboard taken {Input.IsKeyboardCapturedByUi}");
+        MachineInteraction.Exit(C.World, player);
+        keyboards.DespawnEntity(shell);
+        foreach (var step in Vending(player, spot, place.Rotation)) yield return step;
         sp.Leave();
+    }
+
+    /// <summary>The vending machine: its numpad pressed with the hand, coins put in and taken back, and what its chip answers.</summary>
+    static IEnumerable Vending(Entity player, Vector3D<double> spot, Quaternion turn)
+    {
+        var machine = Spawn("VendingMachine");
+        machine.Get<TransformComponent>().Position = spot;
+        machine.Get<TransformComponent>().Rotation = turn;
+        foreach (var _ in Wait(0.4f)) yield return null;
+        Entity Control<T>()
+        {
+            var found = Entity.Null;
+            C.World.Query(new QueryDescription().WithAll<T, MachineControlComponent>(), (Entity e, ref MachineControlComponent on) => { if (on.Machine == machine) found = e; });
+            return found;
+        }
+        int Items(string slot) { int stock = machine.Get<VendingComponent>().Slots!.Single(s => s.Item == slot).Stock; return stock; }
+        IEnumerable Click(Vector3 at)
+        {
+            if (!player.Has<MachineOperatorComponent>()) yield break;
+            player.Get<MachineOperatorComponent>().Cursor = MachineCursor.PanelPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>(), at);
+            foreach (var _ in Press(Key.J)) yield return null;
+            foreach (var _ in Wait(0.4f)) yield return null;
+        }
+        IEnumerable Type(params string[] labels)
+        {
+            foreach (string label in labels)
+            {
+                var pad = Control<NumpadComponent>().Get<NumpadComponent>();
+                int key = pad.Keys.FindIndex(k => k.Label == label);
+                var at = Control<NumpadComponent>().Get<MachineControlComponent>().Pivot + new Vector3((key % 3 - 1) * 0.05f, (1.5f - key / 3) * 0.05f, 0f);
+                foreach (var _ in Click(at)) yield return null;
+            }
+        }
+        int Coins() => Control<CoinHolderComponent>().Get<CoinHolderComponent>().Coins;
+
+        // Coins go in from a hand.
+        var purse = Spawn("Coins");
+        purse.Get<BuildMaterialComponent>().Count = 4;
+        foreach (var _ in Hold(player, purse)) yield return null;
+        bool held = Holds(player, purse);
+
+        player.Get<TransformComponent>().Position = spot + Vector3.Transform(new Vector3(0f, 0f, 1.1f), turn).ToDouble();
+        bool entered = MachineInteraction.TryEnter(C.World, player, machine, out string why);
+        foreach (var _ in Wait(0.6f)) yield return null;
+        Report.Check("vending.starts", entered && Says(machine).StartsWith("TYPE A NUMBER") && Says(machine).Contains("MONEY $0"), $"entered {entered} {why}: {Says(machine)}");
+        if (!entered) yield break;
+
+        foreach (var _ in Type("7", "OK")) yield return null;
+        Report.Check("vending.wrong", Says(machine).Contains("NOTHING IS NUMBER 7"), Says(machine));
+
+        int knives = Items("VendedKnife"), canteens = Items("VendedCanteen");
+        foreach (var _ in Type("2")) yield return null;
+        string priced = Says(machine);
+        foreach (var _ in Type("OK")) yield return null;
+        string broke = Says(machine);
+        var slot = Control<CoinHolderComponent>().Get<MachineControlComponent>().Pivot;
+        foreach (var _ in Click(slot)) yield return null;
+        Report.Check("vending.coins", held && !purse.IsAlive() && Coins() == 4 && Says(machine).Contains("MONEY $4"), $"held {held}, {Coins()} in it: {Says(machine)}");
+        foreach (var _ in Type("OK")) yield return null;
+        Report.Check("vending.short", priced.Contains("PRICE $5") && broke.Contains("NOT ENOUGH MONEY") && Says(machine).Contains("NOT ENOUGH MONEY") && Coins() == 4 && Items("VendedKnife") == knives,
+            $"{priced}; {broke}; with {Coins()}: {Says(machine)}");
+
+        foreach (var _ in Type("1", "OK")) yield return null;
+        string sold = Says(machine);
+        foreach (var _ in Type("OK")) yield return null; // OK alone buys nothing
+        Report.Check("vending.sells", sold.Contains("THANK YOU") && sold.Contains("MONEY LEFT $2") && Coins() == 2 && Items("VendedCanteen") == canteens - 1 && machine.Get<VendingComponent>().Sold == 1,
+            $"{Coins()} left in it, {canteens - Items("VendedCanteen")} sold: {sold}");
+
+        machine.Get<VendingComponent>().Slots!.Single(s => s.Code == 1).Stock = 0;
+        foreach (var _ in Type("3", "<", "1", "OK")) yield return null;
+        Report.Check("vending.empty", Says(machine).Contains("NUMBER 1 IS SOLD OUT") && Coins() == 2, Says(machine));
+
+        int loose = 0;
+        foreach (var _ in Click(slot)) yield return null;
+        C.World.Query(new QueryDescription().WithAll<BuildMaterialComponent, TransformComponent>(), (ref BuildMaterialComponent m, ref TransformComponent t) =>
+        {
+            if (m.Material == "Coin" && (t.Position - spot).Length < 3) loose += m.Count;
+        });
+        Report.Check("vending.change", Coins() == 0 && loose == 2 && Says(machine).Contains("MONEY $0"), $"{loose} came out: {Says(machine)}");
+        MachineInteraction.Exit(C.World, player);
+
+        // The same parts in a shell, by their numbered hooks.
+        var shell = Spawn("MachineShell");
+        shell.Get<TransformComponent>().Position = spot + new Vector3D<double>(3, 0, 0);
+        shell.Get<MachineShellComponent>().Fittings.AddRange([
+            new MachineFitting { At = new Vector2(-0.2f, 0.81f), State = FittingState.Fixed, Item = "NumpadDoodad" },
+            new MachineFitting { At = new Vector2(0.2f, 0.81f), State = FittingState.Fixed, Item = "CoinHolderDoodad" }]);
+        foreach (var _ in Wait(0.3f)) yield return null;
+        var (sources, sinks) = BoardTerminals.Of(C.World, shell);
+        Report.Check("vending.built", sources.Contains("keys_1") && sources.Contains("coins_2") && sinks.Contains("take_2"), $"{string.Join(", ", sources)} out, {string.Join(", ", sinks)} in");
     }
 }

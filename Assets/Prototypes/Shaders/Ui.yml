@@ -17,3 +17,25 @@
   descriptorLayouts:
     - uiTexture
   shaderType: Ui
+
+
+# Widgets drawn in the world (WorldPanelComponent), hidden by whatever is in front of them.
+- type: shader
+  id: uiPanel
+  vertexShaderPath: Assets/Shaders/ui_panel.vert
+  fragmentShaderPath: Assets/Shaders/ui_panel.frag
+  vertexLayout: Ui
+  cullMode: None
+  depthTest: true
+  depthWrite: false
+  depthCompareOp: GreaterOrEqual # reversed Z (1 near, 0 far)
+  blendEnable: true
+  additiveBlend: false
+  pushConstantSize: 64
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - Swapchain
+  depthFormat: DeviceDefault
+  descriptorLayouts:
+    - uiTexture
+  shaderType: Ui

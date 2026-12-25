@@ -9,10 +9,10 @@ public sealed class ScreenPagePrototype : IPrototype
 {
     [YamlMember(Alias = "id")] public string ID { get; set; } = string.Empty;
 
-    /// <summary>What the chip sends to show it. No two pages share one.</summary>
+    /// <summary>What a chip calls it. No two pages share one.</summary>
     public int Number;
     public List<PageLine> Lines = new();
-    /// <summary>How the page reads each of the screen's value pins.</summary>
+    /// <summary>How the page reads each of the chip's values.</summary>
     public List<PageValueKind> Values = new();
     /// <summary>The page takes what is typed.</summary>
     public bool Typing;
