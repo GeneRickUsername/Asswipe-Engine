@@ -1,9 +1,12 @@
 using System.Numerics;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Cars;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Blocks;
+using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Cars;
 using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
@@ -206,6 +209,37 @@ public sealed class CarTests
         var top = car.Boxes.MaxBy(b => b.Max.Y);
         hit = At(new Vector3((top.Min.X + top.Max.X) / 2f, top.Max.Y - 0.05f, (top.Min.Z + top.Max.Z) / 2f), -Vector3.UnitY);
         Assert.True(hit is { Normal.Y: > 0.9f }, $"{hit}");
+    }
+
+    /// <summary>However it catches someone who lies there, they are never pushed into the ground.</summary>
+    [Fact]
+    public void NobodyIsShovedIntoTheGround()
+    {
+        Vector3 up = Vector3.UnitY, car = -Vector3.UnitZ * 12f;
+        // Under the edge of its nose: out of the way and up.
+        var shoved = CarStrike.Shoved(new Vector3(0f, -1f, 0f), car, Vector3.Normalize(new Vector3(0f, -0.8f, -0.6f)), up, Rules);
+        Assert.True(shoved.Z < -12f && shoved.Y > 0f, $"{shoved}");
+        // Right under it: it drives over them. And what is already faster is left alone.
+        Assert.Equal(Vector3.Zero, CarStrike.Shoved(Vector3.Zero, car, -Vector3.UnitY, up, Rules));
+        Assert.Equal(car * 2f, CarStrike.Shoved(car * 2f, car, -Vector3.UnitZ, up, Rules));
+    }
+
+    /// <summary>A slow bump bruises, a fast one breaks bones, and a very fast one tears limbs off, with the shipped human.</summary>
+    [Fact]
+    public void TheFasterTheWorse()
+    {
+        Assert.Equal(0f, CarStrike.Hurts(3f, Rules).Damage);
+        LayerResult At(float speed)
+        {
+            var (damage, harm) = CarStrike.Hurts(speed, Rules);
+            var dice = new SharedRandom(1);
+            var arm = LayerTests.Protos.Index<BodyPartPrototype>("HumanUpperArm");
+            return LayerModel.Blow(arm, new float[arm.Layers.Count], LayerTests.Protos.Index<DamagePrototype>(harm), damage, ref dice, LayerTests.Material);
+        }
+        Assert.True(At(6f) is { Broke: 0u, Severed: false, Total: > 2f }, $"{At(6f)}");
+        Assert.True(At(13f) is { Broke: not 0u, Severed: false }, $"{At(13f)}");
+        Assert.True(At(16f) is { Severed: false } torn && torn.Harm[0] > 3f, $"{At(16f)}");
+        Assert.True(At(27f).Severed, $"{At(27f)}");
     }
 
     [Fact]

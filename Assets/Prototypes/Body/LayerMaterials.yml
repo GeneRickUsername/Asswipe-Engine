@@ -11,7 +11,7 @@
 - type: layerMaterial
   id: Skin
   resist: { Crushing: 1, Hacking: 1 }
-  takes: { Crushing: 0.25, Piercing: 1, Hacking: 1.5 }
+  takes: { Crushing: 0.25, Piercing: 1, Hacking: 1.5, Mangling: 3 }
   strengthMpa: 20
   crushShare: 0.2
   soft: true
@@ -19,7 +19,7 @@
 - type: layerMaterial
   id: Connective
   resist: { Crushing: 2 }
-  takes: { Crushing: 0.3, Piercing: 0.2, Hacking: 0.3 }
+  takes: { Crushing: 0.3, Piercing: 0.2, Hacking: 0.3, Mangling: 0.5 }
   strengthMpa: 3
   crushShare: 0.2
   soft: true
@@ -27,7 +27,7 @@
 - type: layerMaterial
   id: Muscle
   resist: { Crushing: 2, Piercing: 1, Hacking: 1 }
-  takes: { Crushing: 0.3, Piercing: 0.25, Hacking: 0.6 }
+  takes: { Crushing: 0.3, Piercing: 0.25, Hacking: 0.6, Mangling: 0.6 }
   strengthMpa: 3
   crushShare: 0.2
   soft: true
@@ -36,8 +36,8 @@
 
 - type: layerMaterial
   id: Bone
-  resist: { Crushing: 6, Piercing: 8, Hacking: 8 }
-  takes: { Crushing: 2, Piercing: 2, Hacking: 1.5 }
+  resist: { Crushing: 6, Piercing: 8, Hacking: 8, Mangling: 6 }
+  takes: { Crushing: 2, Piercing: 2, Hacking: 1.5, Mangling: 2 }
   strengthMpa: 30
   crushShare: 0.6
   breaksBelow: 0.5

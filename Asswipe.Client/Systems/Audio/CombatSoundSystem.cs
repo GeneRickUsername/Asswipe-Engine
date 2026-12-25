@@ -69,6 +69,7 @@ public sealed class CombatSoundSystem : EntitySystem
     [Event]
     public void OnSlam(ref RagdollImpactEvent ev)
     {
+        if (ev.Quiet) return;
         float volume = SoundCueSystem.VolumeOf(ev.Speed, Cues.ImpactFullSpeed, Cues.MinHitVolume);
         _sound.PlayAt(ev.Point, Cues.BodyImpact, volume);
         // What it landed on answers too: boards boom, metal rings.

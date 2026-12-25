@@ -10,7 +10,11 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Data.Cars;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.Events.Cars;
 using Asswipe.Shared.Systems.Cars;
 using Asswipe.Shared.Systems.Gravity;
@@ -74,7 +78,7 @@ public sealed class CarStruckSystem : EntitySystem
     {
         var e = person.Owner;
         if (!_falls.StartFlail(e, ev.Flies)) return;
-        _ragdolls.SurfaceImpact(e, ev.Impact, ev.Normal);
+        Hurt(ev.Car, e, -ev.Impact, ev.Normal);
         _hurt[e] = Again;
         ev.Handled = true;
     }
@@ -86,9 +90,39 @@ public sealed class CarStruckSystem : EntitySystem
         if (!_ragdolls.TryGetRootBodyPose(body, out var hips, out _) || _spaces.SlotAt(hips) != _ships.Around(slot)) return;
         var rules = _tanks.Rules;
         Vector3 up = CombatMovementSystem.UpOf(body), now = _ragdolls.RootBodyVelocity(body);
-        if (_strikes.Touch(car, hips - (up * rules.ItemRadius).ToDouble(), up, now, rules.ItemRadius, rules.ItemRadius * 2f, dt, out var moves) is not { Closing: > 0f } hit) return;
-        if (hit.Closing >= rules.KnockSpeed && _hurt.TryAdd(body, Again)) _ragdolls.SurfaceImpact(body, now - moves, hit.Normal);
-        _ragdolls.QueueVelocity(body, now + hit.Normal * (hit.Closing * (1f + rules.Throws)));
+        if (_strikes.Touch(car, hips - (up * rules.ItemRadius).ToDouble(), up, now, rules.ItemRadius, rules.ItemRadius * 2f, dt, out var moves) is not { } hit) return;
+        if ((moves - now).Length() >= rules.KnockSpeed && _hurt.TryAdd(body, Again)) Hurt(car, body, moves - now, hit.Normal);
+        Vector3 shoved = CarStrike.Shoved(now, moves, hit.Normal, up, rules);
+        if (shoved != now) _ragdolls.QueueVelocity(body, shoved);
+    }
+
+    /// <summary>Hurts every part of a body that the car touches, the heaviest first.</summary>
+    /// <param name="comes">How the car comes at them (m/s).</param>
+    private void Hurt(Entity car, Entity body, Vector3 comes, Vector3 normal)
+    {
+        var rules = _tanks.Rules;
+        float speed = comes.Length();
+        var (damage, harm) = CarStrike.Hurts(speed, rules);
+        if (damage <= 0f || !body.Has<RagdollComponent>() || body.Get<RagdollComponent>().Profile is not { IsValid: true } id || Proto.TryIndex<RagdollProfilePrototype>(id.Id!) is not { } profile) return;
+        float reach = rules.HurtReach + rules.PersonRadius;
+        var bones = SkeletonHierarchy.BoneMap(body);
+        Vector3 up = CombatMovementSystem.UpOf(body), way = comes / speed;
+        var near = new List<(BoneColliderDefinition Part, Vector3D<double> At)>();
+        foreach (var part in profile.Bodies)
+        {
+            if (!bones.TryGetValue(part.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
+            var at = BoneColliderMath.GetWorldPose(SkeletonHierarchy.ComputeWorldMatrix(bone), part).Center;
+            // They are as wide as they stand: what is on the far side of them is hit too.
+            if (_strikes.Touch(car, at - (up * reach).ToDouble(), up, Vector3.Zero, reach, reach * 2f, 0f, out _) != null) near.Add((part, at));
+        }
+        bool quiet = false;
+        foreach (var (part, at) in near.OrderByDescending(n => n.Part.MassFraction).Take(rules.MostHurt))
+        {
+            if (!body.IsAlive()) return;
+            var impact = new RagdollImpactEvent(body, part.Bone, part.Zone, at - (way * part.Radius).ToDouble(), way, speed, damage, normal, harm, quiet);
+            quiet = true;
+            EventBus.Send(ref impact);
+        }
     }
 
     [Event]
