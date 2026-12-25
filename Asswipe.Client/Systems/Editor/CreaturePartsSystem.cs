@@ -4,6 +4,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Managers;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -33,6 +34,7 @@ public sealed class CreaturePartsSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private CreatureEditorSystem _organEditor = default!;
     [Dependency] private VulkanMeshManager _meshes = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
 
     public const string ScreenId = "CreatureParts";
     private static readonly Vector3D<double> StagePlace = new(0.0, 5800.0, 0.0);
@@ -47,13 +49,14 @@ public sealed class CreaturePartsSystem : EntitySystem
 
     private EditorViewport _view = null!;
     private EditorDropdowns _drops = null!;
-    private EditorDropdown _creatureDrop = null!, _jointDrop = null!, _kindDrop = null!, _boneDrop = null!;
+    private PropertyTable _table = null!;
+    private Entity _propTable = Entity.Null;
+    private readonly List<PropertyTable.Row> _rows = new();
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private readonly Dictionary<string, Entity> _widgets = new();
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
     private readonly List<string> _creatures = new(), _kinds = new(), _boneNames = new();
-    private readonly List<CreatureProperty> _properties = new();
     private CreatureEditorRulesPrototype _rules = new();
     private CreatureAssembly _assembly = null!;
     /// <summary>The part that is picked. Null: the body.</summary>
@@ -63,7 +66,7 @@ public sealed class CreaturePartsSystem : EntitySystem
     private int _property, _kind, _version;
     /// <summary>The mesh that the preview is about to take, held so that it isn't thrown away before.</summary>
     private uint? _held;
-    private bool _shown = true, _changed, _coarse, _uiStale = true;
+    private bool _shown = true, _changed, _uiStale = true;
     private string _status = string.Empty;
 
     /// <summary>The part that the next click in the view puts on. It is off the creature until then.</summary>
@@ -87,11 +90,12 @@ public sealed class CreaturePartsSystem : EntitySystem
     {
         _assembly = new CreatureAssembly(Proto, path => _meshes.ReadFile(path));
         _view = new EditorViewport(this, Proto, StagePlace, "EditorOverlayDot");
-        _drops = new EditorDropdowns(Proto, "CreaturePartsDropRow", SetText);
-        _creatureDrop = _drops.Add("creature", "CreatureDropdown", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => LoadCreature(_creatures[i]));
-        _jointDrop = _drops.Add("joint", "JointDropdown", () => _assembly.Joints.Select(Describe).ToList(), () => Index, i => Select(_assembly.Joints[i]));
-        _kindDrop = _drops.Add("kind", "KindDropdown", () => _kinds, () => _kind, i => _kind = i);
-        _boneDrop = _drops.Add("bone", "BoneDropdown", () => _boneNames, () => _boneNames.IndexOf(_selected?.Bone ?? string.Empty), i => MoveToBone(_boneNames[i]));
+        _drops = new EditorDropdowns(Proto, _interaction, "part");
+        _table = new PropertyTable(Proto, _interaction, "part", visibleRows: 8, nameWidth: 190f, valueWidth: 92f);
+        _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => LoadCreature(_creatures[i]));
+        _drops.Add("joint", "JointLabel", () => _assembly.Joints.Select(Describe).ToList(), () => Index, i => Select(_assembly.Joints[i]));
+        _drops.Add("kind", "KindLabel", () => _kinds, () => _kind, i => _kind = i);
+        _drops.Add("bone", "BoneLabel", () => _boneNames, () => _boneNames.IndexOf(_selected?.Bone ?? string.Empty), i => MoveToBone(_boneNames[i]));
     }
 
     private int Index => _selected == null ? -1 : _assembly.Joints.IndexOf(_selected);
@@ -109,15 +113,14 @@ public sealed class CreaturePartsSystem : EntitySystem
         while (_pending.TryDequeue(out var next)) Handle(next.Action, next.Widget, next.Text);
 
         Build();
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _handles.HasMouse || OverList());
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _handles.HasMouse);
         if (!Trying) UseMouse();
         Draw();
         Animate();
-        _drops.Sync();
         if (_uiStale) RefreshUi();
+        _drops.Sync();
+        _table.Sync(_propTable, _rows, _property);
     }
-
-    private bool OverList() => _drops.All.Any(d => d.Open && d.List.IsAlive() && d.List.Has<WidgetRectComponent>() && d.List.Get<WidgetRectComponent>().Contains(Input.MousePosition));
 
     // =====================================================================================================
     // Opening and closing
@@ -128,10 +131,11 @@ public sealed class CreaturePartsSystem : EntitySystem
         _root = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _widgets.Clear();
-        foreach (string name in new[] { "StatusLabel", "CreatureLabel", "JointLabel", "KindLabel", "BoneLabel", "PlaceButton", "SpaceButton", "MirrorButton", "PropertyLabel", "StepButton",
-                     "ValueInput", "SelectedLabel", "CreatureInput" })
+        foreach (string name in new[] { "StatusLabel", "CreatureLabel", "JointLabel", "KindLabel", "BoneLabel", "PlaceButton", "SpaceButton", "MirrorButton",
+                     "SelectedLabel", "CreatureInput" })
             _widgets[name] = Proto.FindWidget(root, name);
         _drops.Attach(root);
+        _propTable = Proto.FindWidget(root, "PropTable");
 
         _rules = Proto.TryIndex<CreatureEditorRulesPrototype>(CreatureEditorRulesPrototype.DefaultId) ?? new CreatureEditorRulesPrototype();
         (Gizmo.MoveSnap, Gizmo.RotateSnapDegrees, Gizmo.ScaleSnap, Gizmo.MinScale) = (_rules.PartMoveSnap, _rules.TurnSnap, _rules.PartSizeSnap, _rules.LeastPartSize);
@@ -153,6 +157,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         Release();
         _view.Close();
         _drops.Detach();
+        _table.Detach();
         _widgets.Clear();
         _root = _overlay = Entity.Null;
         (_placing, _selected, _changed) = (null, null, false);
@@ -241,24 +246,16 @@ public sealed class CreaturePartsSystem : EntitySystem
     {
         _uiStale = true;
         Trying = false;
+        if (_drops.TryHandle(action, widget, text)) return;
+        if (_table.TryHandle(action, widget, text, _rows, out int row, out bool changed))
+        {
+            _property = row;
+            if (changed) Touch();
+            else if (action == _table.SetAction) SetStatus($"'{text}' is no number.");
+            return;
+        }
         switch (action)
         {
-            case "part:creature-dropdown": _drops.Toggle(_creatureDrop); break;
-            case "part:joint-dropdown": _drops.Toggle(_jointDrop); break;
-            case "part:kind-dropdown": _drops.Toggle(_kindDrop); break;
-            case "part:bone-dropdown": _drops.Toggle(_boneDrop); break;
-            case "part:drop-pick": _drops.PickFromRow(widget); break;
-            case "part:creature-prev" or "part:creature-next" when _creatures.Count > 0:
-                LoadCreature(_creatures[Step(_creatures.IndexOf(_view.PreviewPrototype), action, _creatures.Count)]);
-                break;
-            case "part:joint-prev" or "part:joint-next" when _assembly.Joints.Count > 0: Select(_assembly.Joints[Step(Index, action, _assembly.Joints.Count)]); break;
-            case "part:property-prev" or "part:property-next" when _properties.Count > 0: _property = Step(_property, action, _properties.Count); break;
-            case "part:value-prev" or "part:value-next" when _property < _properties.Count:
-                var stepped = _properties[_property];
-                SetProperty(stepped.Get() + (action.EndsWith("next") ? 1f : -1f) * stepped.Step * (_coarse ? 5f : 1f));
-                break;
-            case "part:value": TypeValue(text); break;
-            case "part:step": _coarse = !_coarse; break;
             case "part:space": Gizmo.Local = !Gizmo.Local; break;
             case "part:mirror" when (_placing ?? _selected) is { } joint: joint.Mirror = !joint.Mirror; Touch(); break;
             case "part:add": StartAdding(); break;
@@ -271,17 +268,15 @@ public sealed class CreaturePartsSystem : EntitySystem
         }
     }
 
-    private static int Step(int from, string action, int count) => ((Math.Max(from, 0) + (action.EndsWith("next") ? 1 : -1)) % count + count) % count;
-
     public void Select(CreatureJoint? joint)
     {
         _selected = joint;
-        _properties.Clear();
-        if (joint != null) _properties.AddRange(PartProperty.Of(joint, _rules));
+        _rows.Clear();
+        if (joint != null) _rows.AddRange(PartProperty.Of(joint, _rules));
         if (_assembly.Clay(joint) is { Count: > 0 } clay)
-            _properties.AddRange(PartProperty.OfClay(clay.Count, i => _assembly.Clay(joint)[i], (i, radius) => _assembly.Shape(joint, i, _assembly.Clay(joint)[i].At, radius, _rules.LeastClay, _rules.MostClay)));
+            _rows.AddRange(PartProperty.OfClay(clay.Count, i => _assembly.Clay(joint)[i], (i, radius) => _assembly.Shape(joint, i, _assembly.Clay(joint)[i].At, radius, _rules.LeastClay, _rules.MostClay)));
         _handles.Drop();
-        _property = Math.Clamp(_property, 0, Math.Max(0, _properties.Count - 1));
+        _property = Math.Clamp(_property, 0, Math.Max(0, _rows.Count - 1));
         _uiStale = true;
     }
 
@@ -379,19 +374,6 @@ public sealed class CreaturePartsSystem : EntitySystem
         SetStatus($"Took the {joint.Part.Id} off.");
     }
 
-    private void TypeValue(string text)
-    {
-        if (!float.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || !float.IsFinite(value)) SetStatus($"'{text}' is no number.");
-        else SetProperty(value);
-    }
-
-    private void SetProperty(float value)
-    {
-        if (_property >= _properties.Count) return;
-        _properties[_property].Set(value);
-        Touch();
-    }
-
     /// <summary>Saves the parts in the creature, or in a new one that is like it in everything else.</summary>
     public bool Save(string id)
     {
@@ -438,7 +420,7 @@ public sealed class CreaturePartsSystem : EntitySystem
 
     private void UseMouse()
     {
-        bool overUi = Input.IsMouseCapturedByUi || OverList();
+        bool overUi = Input.IsMouseCapturedByUi;
         if (_placing != null)
         {
             if (Input.IsMouseButtonPressed(MouseButton.Right)) StopPlacing();
@@ -571,17 +553,13 @@ public sealed class CreaturePartsSystem : EntitySystem
         _uiStale = false;
         var joint = _placing ?? _selected;
         SetText("StatusLabel", _status);
-        SetText("CreatureLabel", _view.PreviewPrototype + (_changed ? " *" : "") + EditorDropdowns.Arrow(_creatureDrop));
-        SetText("JointLabel", (joint == null ? "The body" : Describe(joint)) + EditorDropdowns.Arrow(_jointDrop));
-        SetText("KindLabel", (_kind < _kinds.Count ? _kinds[_kind] : "-") + EditorDropdowns.Arrow(_kindDrop));
-        SetText("BoneLabel", (joint?.Bone ?? "-") + EditorDropdowns.Arrow(_boneDrop));
+        SetText("CreatureLabel", _view.PreviewPrototype + (_changed ? " *" : ""));
+        SetText("JointLabel", (joint == null ? "The body" : Describe(joint)));
+        SetText("KindLabel", (_kind < _kinds.Count ? _kinds[_kind] : "-"));
+        SetText("BoneLabel", (joint?.Bone ?? "-"));
         SetText("PlaceButton", _placing != null ? "Stop" : "Move with mouse");
         SetText("SpaceButton", Gizmo.Local ? "Axes: part" : "Axes: world");
         SetText("MirrorButton", joint?.Mirror == true ? "Mirror: on" : "Mirror: off");
-        SetText("StepButton", _coarse ? "coarse" : "fine");
-        bool any = _property < _properties.Count;
-        SetText("PropertyLabel", any ? _properties[_property].Name : "-");
-        SetText("ValueInput", any ? _properties[_property].Get().ToString("0.####", CultureInfo.InvariantCulture) : string.Empty);
         SetText("SelectedLabel", joint == null ? "Drag a dot to shape the clay, scroll over it to make it thicker."
             : _assembly.Last?.Problems.TryGetValue(joint, out string? problem) == true ? $"Not joined: {problem}" : $"{joint.Scale * 100f:0}%, blended over {joint.Blend * 100f:0.#} cm");
     }

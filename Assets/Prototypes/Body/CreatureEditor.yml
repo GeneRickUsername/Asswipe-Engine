@@ -16,7 +16,6 @@
   leastClay: 0.02
   mostClay: 1
   clayStep: 0.06
-  patternStep: 1.25
   tryTurn: 160
   tryCreep: 0.2
   bendSeconds: 1.6

@@ -4,6 +4,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -89,8 +90,8 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     private readonly List<string> _weapons = new();
     private int _weaponIndex;
     [Dependency] private StrikePoseSystem _strikePoses = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
     private EditorDropdowns _menus = default!;
-    private EditorDropdown _styles = default!;
     private PoseGraph _graph = new();
     /// <summary>One character per node (same index), and the stage character that plays sequences.</summary>
     private readonly List<Entity> _actors = new();
@@ -151,13 +152,13 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
             Handle(action, widget, text);
         }
 
-        _menus.Sync();
         _view.UpdateCamera();
         PickWithMouse();
         Advance(deltaTime);
         DrawGraph();
         SyncLabels();
         if (_uiDirty) RefreshUi();
+        _menus.Sync();
     }
 
     // =====================================================================================================
@@ -180,9 +181,13 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         _labelsButton = Proto.FindWidget(root, "LabelsButton");
         _returnsButton = Proto.FindWidget(root, "ReturnsButton");
         _help = Proto.FindWidget(root, "HelpLabel");
-        _menus = new EditorDropdowns(Proto, "PoseGraphStyleRow", SetText);
-        _styles = _menus.Add("pg:styles", "StyleDropdown", () => _weapons, () => _weaponIndex,
-            index => LoadWeapon(_weapons[index]));
+        _menus = new EditorDropdowns(Proto, _interaction, "pg");
+        _menus.Add("weapon", "WeaponLabel", () => _weapons, () => _weaponIndex, i => { LoadWeapon(_weapons[i]); FrameGraph(); });
+        _menus.Add("from", "FromLabel", () => _graph.Nodes.Select(n => n.Name).ToList(), () => _from, SelectFrom);
+        _menus.Add("to", "ToLabel", () => _graph.Nodes.Select(n => n.Name).Prepend("(none)").ToList(), () => _to + 1, i => SelectTo(i - 1));
+        _menus.Add("speed", "SpeedLabel", () => Speeds.Select(SpeedText).ToList(), () => _speedIndex, i => _speedIndex = i);
+        _menus.Add("add-pose", "AddPoseLabel", () => { RefreshPoseIds(); return _poseIds; }, () => _addPose, i => _addPose = i);
+        _menus.Add("add-stage", "AddStageLabel", () => AddStages.Select(s => s.ToString()).ToList(), () => _addStage, i => _addStage = i);
         _menus.Attach(root);
         AttachEditing(root);
         _nodeLabels.Clear();
@@ -481,20 +486,10 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (_menus != null && _menus.TryHandle(action, widget, text)) return;
         if (HandleEdit(action, text)) return;
-        int n = _graph.Nodes.Count;
         switch (action)
         {
-            case "pg:styles": _menus.Toggle(_styles); break;
-            case "pg:style-pick": _menus.PickFromRow(widget); break;
-            case "pg:weapon-prev":
-            case "pg:weapon-next":
-                RefreshWeapons();
-                if (_weapons.Count == 0) break;
-                _weaponIndex = (_weaponIndex + (action.EndsWith("next") ? 1 : -1) + _weapons.Count) % _weapons.Count;
-                LoadWeapon(_weapons[_weaponIndex]);
-                FrameGraph();
-                break;
             case "pg:reload":
                 RefreshWeapons();
                 if (_graph.Weapon != null) LoadWeapon(_graph.Weapon.ID);
@@ -505,15 +500,6 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
                 int index = widget.Get<ListRowComponent>().Index;
                 if (action == "pg:node-to" || Shift) SelectTo(index == _to ? -1 : index);
                 else SelectFrom(index);
-                break;
-            case "pg:from-prev":
-            case "pg:from-next":
-                if (n > 0) SelectFrom(((_from < 0 ? 0 : _from) + (action.EndsWith("next") ? 1 : -1) + n) % n);
-                break;
-            case "pg:to-prev":
-            case "pg:to-next":
-                // Steps through "(none)" too.
-                if (n > 0) SelectTo(((_to + 1 + (action.EndsWith("next") ? 1 : -1) + n + 1) % (n + 1)) - 1);
                 break;
             case "pg:play":
                 if (_timeline.Count == 0) RebuildPath(play: true);
@@ -526,12 +512,6 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
                 break;
             case "pg:loop":
                 _loop = !_loop;
-                break;
-            case "pg:speed-prev":
-                _speedIndex = Math.Max(0, _speedIndex - 1);
-                break;
-            case "pg:speed-next":
-                _speedIndex = Math.Min(Speeds.Length - 1, _speedIndex + 1);
                 break;
             case "pg:labels":
                 _labelMode = (LabelMode)(((int)_labelMode + 1) % 3);
@@ -559,13 +539,13 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         SetText(_weaponLabel, _weapons.Count > 0 ? _weapons[Math.Clamp(_weaponIndex, 0, _weapons.Count - 1)] : "(none)");
         SetText(_fromLabel, _from >= 0 && _from < _graph.Nodes.Count ? _graph.Nodes[_from].Name : "(click a character)");
         SetText(_toLabel, _to >= 0 && _to < _graph.Nodes.Count ? _graph.Nodes[_to].Name : "(none: shift+click)");
-        SetText(_speedLabel, $"{Speeds[_speedIndex]:0.##}x");
+        SetText(_speedLabel, SpeedText(Speeds[_speedIndex]));
         SetText(_loopButton, _loop ? "Loop: on" : "Loop: off");
         SetText(_labelsButton, _labelMode switch { LabelMode.All => "Labels: all", LabelMode.None => "Labels: off", _ => "Labels: sel" });
         SetText(_returnsButton, _showReturns ? "Returns: on" : "Returns: off");
         SetText(_info, InfoText());
         SetText(_edgeLabel, EdgeText());
-        SetText(_penaltyLabel, _graph.Weapon is { } pw ? $"Moveset penalty: {pw.MovesetPenalty} (until proficient)" : "");
+        RefreshFields();
         RefreshNodesUi();
         SetText(_saveButton, _dirty ? "Save to YAML *" : "Save to YAML");
         SetText(_help, (_graph.PoseMode
@@ -652,6 +632,8 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         _uiDirty = true;
         LogInfo(text);
     }
+
+    private static string SpeedText(float speed) => $"{speed:0.##}x";
 
     private static void SetText(Entity widget, string text)
     {

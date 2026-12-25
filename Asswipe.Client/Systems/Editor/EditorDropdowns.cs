@@ -1,141 +1,103 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Engine;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
-/// The editors' shared drop-downs (Animation Editor and Weapon Editor): clicking a button opens a list of every choice (the
-/// current one highlighted, the wheel scrolls it); clicking a row picks it. Only one list is open at a time. The owning editor
-/// adds its drop-downs, attaches them to its screen, calls <see cref="Sync"/> each frame and sends row clicks to
-/// <see cref="PickFromRow"/>. Rows are spawned from <c>rowWidget</c>, whose click action the owner listens for.
+/// An editor's searchable lists. Each has a button in the screen whose click action is <c>&lt;prefix&gt;:&lt;id&gt;-dropdown</c>,
+/// and all of them open the same <see cref="SearchMenu"/>, so one is open at a time. The editor adds its lists, attaches them to
+/// its screen, calls <see cref="Sync"/> each frame and hands its actions to <see cref="TryHandle"/> first.
 /// </summary>
 public sealed class EditorDropdowns
 {
-    /// <summary>Rows a drop-down shows at once (the wheel scrolls through the rest).</summary>
-    public const int Rows = 8;
-
-    public static readonly Vector4 RowNormal = new(0.10f, 0.10f, 0.11f, 1f);
-    public static readonly Vector4 RowSelected = new(0.16f, 0.30f, 0.20f, 1f);
-
     private readonly PrototypeManager _proto;
-    private readonly string _rowWidget;
-    private readonly Action<Entity, string> _setText;
+    private readonly string _prefix;
+    private readonly SearchMenu _menu;
     private readonly List<EditorDropdown> _all = new();
 
-    public EditorDropdowns(PrototypeManager proto, string rowWidget, Action<Entity, string> setText)
+    public EditorDropdowns(PrototypeManager proto, WidgetInteractionSystem interaction, string prefix)
     {
         _proto = proto;
-        _rowWidget = rowWidget;
-        _setText = setText;
+        _prefix = prefix;
+        _menu = new SearchMenu(proto, interaction, prefix);
     }
 
-    public IReadOnlyList<EditorDropdown> All => _all;
-    public bool Any => _all.Count > 0;
+    public SearchMenu Menu => _menu;
+    public bool IsOpen => _menu.IsOpen;
+    /// <summary>The open list is under the mouse, so the wheel and clicks are its.</summary>
+    public bool Contains(Vector2 point) => _menu.Contains(point);
 
-    public EditorDropdown Add(string id, string widgetName, Func<IReadOnlyList<string>> items, Func<int> selected, Action<int> pick)
+    public EditorDropdown Add(string id, string buttonName, Func<IReadOnlyList<string>> items, Func<int> selected, Action<int> pick)
     {
-        var d = new EditorDropdown { Id = id, WidgetName = widgetName, Items = items, Selected = selected, Pick = pick };
+        var d = new EditorDropdown { Id = id, ButtonName = buttonName, Items = items, Selected = selected, Pick = pick };
         _all.Add(d);
         return d;
     }
 
     public void Attach(Entity root)
     {
-        foreach (var d in _all)
-        {
-            d.List = _proto.FindWidget(root, d.WidgetName);
-            d.Rows.Clear();
-            d.Open = false;
-            d.Scroll = 0;
-        }
+        Close();
+        foreach (var d in _all) d.Button = _proto.FindWidget(root, d.ButtonName);
     }
 
     public void Detach()
     {
-        foreach (var d in _all)
-        {
-            d.List = Entity.Null;
-            d.Rows.Clear();
-            d.Open = false;
-        }
+        Close();
+        foreach (var d in _all) d.Button = Entity.Null;
     }
 
-    /// <summary>Opens or closes a drop-down, scrolled so the current choice is in view; the others close.</summary>
+    public void Close()
+    {
+        _menu.Close();
+        foreach (var d in _all) d.Open = false;
+    }
+
     public void Toggle(EditorDropdown d)
     {
-        var items = d.Items();
-        bool open = !d.Open && items.Count > 0;
-        foreach (var other in _all) other.Open = false;
-        d.Open = open;
-        int current = d.Selected();
-        if (open && current >= 0)
-            d.Scroll = Math.Clamp(current - Rows / 2, 0, Math.Max(0, items.Count - Rows));
+        bool open = !d.Open;
+        Close();
+        if (!open) return;
+        _menu.Open(d.Button, d.Items(), d.Selected(), d.Pick);
+        d.Open = _menu.IsOpen;
     }
 
-    /// <summary>A row was clicked: picks that choice in the row's drop-down and closes the list. False when it wasn't a row.</summary>
-    public bool PickFromRow(Entity widget)
+    /// <summary>Opens a list or picks from the open one. False when the action isn't one of these.</summary>
+    public bool TryHandle(string action, Entity widget, string text)
     {
-        if (!widget.IsAlive() || !widget.Has<ListRowComponent>()) return false;
-        var row = widget.Get<ListRowComponent>();
-        var d = _all.Find(x => x.Id == row.List);
-        if (d == null || row.Index < 0 || row.Index >= d.Items().Count) return false;
-        d.Open = false;
-        d.Pick(row.Index);
+        if (_all.Find(d => action == $"{_prefix}:{d.Id}-dropdown") is { } clicked)
+        {
+            Toggle(clicked);
+            return true;
+        }
+        if (!_menu.TryHandle(action, widget, text)) return false;
+        SyncOpen();
         return true;
     }
 
     public void Sync()
     {
-        foreach (var d in _all) Sync(d);
+        _menu.Sync();
+        SyncOpen();
     }
 
-    /// <summary>Shows an open list (pooled rows; the window of <see cref="Rows"/> the wheel scrolls).</summary>
-    private void Sync(EditorDropdown d)
+    private void SyncOpen()
     {
-        if (!d.List.IsAlive()) return;
-        d.List.Get<WidgetComponent>().Visible = d.Open;
-        if (!d.Open) return;
-
-        var items = d.Items();
-        int maxScroll = Math.Max(0, items.Count - Rows);
-        float wheel = Input.ScrollDelta.Y;
-        if (wheel != 0f && d.List.Has<WidgetRectComponent>() && d.List.Get<WidgetRectComponent>().Contains(Input.MousePosition))
-            d.Scroll -= (int)MathF.Round(wheel);
-        d.Scroll = Math.Clamp(d.Scroll, 0, maxScroll);
-
-        int shown = Math.Min(Rows, items.Count);
-        while (d.Rows.Count < shown)
-        {
-            Entity row = _proto.SpawnWidget(_rowWidget, parent: d.List);
-            if (row == Entity.Null) break;
-            d.Rows.Add(row);
-        }
-
-        int selected = d.Selected();
-        for (int i = 0; i < d.Rows.Count; i++)
-        {
-            Entity row = d.Rows[i];
-            if (!row.IsAlive()) continue;
-            int index = d.Scroll + i;
-            bool used = i < shown && index < items.Count;
-            row.Get<WidgetComponent>().Visible = used;
-            if (!used) continue;
-
-            ref var listRow = ref row.Get<ListRowComponent>();
-            listRow.List = d.Id;
-            listRow.Index = index;
-            listRow.Key = items[index];
-            listRow.Selected = index == selected;
-            if (row.Has<WidgetStateColorsComponent>())
-                row.Get<WidgetStateColorsComponent>().Normal = listRow.Selected ? RowSelected : RowNormal;
-            _setText(_proto.FindWidget(row, "DropCell"), items[index]);
-        }
+        if (!_menu.IsOpen) foreach (var d in _all) d.Open = false;
+        foreach (var d in _all) Mark(d);
     }
 
-    /// <summary>The text an open/closed drop-down's button ends with.</summary>
-    public static string Arrow(EditorDropdown d) => d.Open ? "   ^" : "   v";
-}
+    private const string ClosedMark = "   v", OpenMark = "   ^";
 
+    /// <summary>Ends the button's text, which the editor sets, with an arrow that says there is a list.</summary>
+    private static void Mark(EditorDropdown d)
+    {
+        if (!d.Button.IsAlive() || !d.Button.Has<WidgetTextComponent>()) return;
+        ref var text = ref d.Button.Get<WidgetTextComponent>();
+        string plain = text.Text ?? string.Empty;
+        if (plain.EndsWith(ClosedMark, StringComparison.Ordinal) || plain.EndsWith(OpenMark, StringComparison.Ordinal)) plain = plain[..^ClosedMark.Length];
+        text.Text = plain + (d.Open ? OpenMark : ClosedMark);
+    }
+}

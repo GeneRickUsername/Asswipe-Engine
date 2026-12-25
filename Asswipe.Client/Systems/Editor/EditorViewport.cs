@@ -55,6 +55,8 @@ public sealed class EditorViewport
     public Quaternion Upright = Quaternion.Identity;
 
     private const float NearShare = 0.001f, FarShare = 8f, NearClip = 0.05f, FarClip = 5000f;
+    /// <summary>How many radii away a framed ball fits the editors' 45 degree view, with room for the panel.</summary>
+    private const float FrameDistance = 3.4f;
     private const float OrbitSensitivity = 0.008f;
     private const float PanSensitivity = 0.0015f;
 
@@ -174,6 +176,13 @@ public sealed class EditorViewport
         up = Vector3.Cross(right, forward);
         if (Upright.IsIdentity) return;
         (forward, right, up) = (Vector3.Transform(forward, Upright), Vector3.Transform(right, Upright), Vector3.Transform(up, Upright));
+    }
+
+    /// <summary>Looks at <paramref name="center"/> (from the preview's origin) from where a ball of <paramref name="radius"/> (m) around it fills the view.</summary>
+    public void Frame(Vector3 center, float radius)
+    {
+        FocusOffset = center;
+        Distance = Math.Clamp(radius * FrameDistance, 0.3f, MaxDistance);
     }
 
     /// <summary>Moves the view and what it looks at.</summary>

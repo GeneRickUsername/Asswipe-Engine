@@ -74,7 +74,7 @@ public static class AnimationEditorWeaponScenarios
         yield return Frames(4);
         Report.Check("preview.stable", bakes == set.BakeCount);
         ed.SelectEffector("hand.R");
-        ed.Handle("anim:nudge:x+");
+        ed.MoveEffector(new Vector3(0.02f, 0f, 0f));
         yield return Frames(3);
         Report.Check("preview.edit", WorstRotationError() > 1e-6f && set.BakeCount > bakes);
         ed.LoadPoseById("Atk_CrossWindup");
@@ -94,8 +94,11 @@ public static class AnimationEditorWeaponScenarios
         Report.Check("bone.dropdown-closed", !ed.BoneDropdownOpen);
 
         // The pick survives loading another prototype.
+        var proto = Sys<Asswipe.Shared.YAML.PrototypeManager>();
+        string other = proto.EntityPrototypeIds.First(id => id != AnimationEditorSystem.DefaultPrototype
+            && proto.TryGetEntityPrototype(id)!.Components.ContainsKey("Ragdoll"));
         string before = ed.PreviewEntity.IsAlive() ? "ok" : "dead";
-        ed.Handle("anim:proto-next");
+        ed.Handle("anim:proto-input", text: other);
         yield return Frames(60);
         Report.Check("sword.kept-on-reload", ed.WeaponId == "Sword" && before == "ok");
 

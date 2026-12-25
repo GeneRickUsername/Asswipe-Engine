@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Numerics;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Shared.Prototypes.Body;
 
 namespace Asswipe.Client.Systems.Editor;
@@ -9,18 +11,22 @@ public static class PartProperty
     private const float CmPerM = 100f, Percent = 100f;
     private static readonly string[] Axes = ["X", "Y", "Z"];
 
-    /// <summary>How thick the clay is at each of its balls.</summary>
-    public static IEnumerable<CreatureProperty> OfClay(int balls, Func<int, ClayBall> ball, Action<int, float> set) =>
-        Enumerable.Range(0, balls).Select(i => new CreatureProperty($"Thickness: {ball(i).Bone} (cm)", 1f, () => ball(i).Radius * 2f * CmPerM, v => set(i, v / (2f * CmPerM))));
+    /// <summary>A row for a number whose unit is in its name.</summary>
+    public static PropertyTable.Row Number(string name, Func<float> get, Action<float> set) =>
+        new(name, () => get().ToString("0.####", CultureInfo.InvariantCulture), set);
 
-    public static IEnumerable<CreatureProperty> Of(CreatureJoint joint, CreatureEditorRulesPrototype rules)
+    /// <summary>How thick the clay is at each of its balls.</summary>
+    public static IEnumerable<PropertyTable.Row> OfClay(int balls, Func<int, ClayBall> ball, Action<int, float> set) =>
+        Enumerable.Range(0, balls).Select(i => Number($"Thickness: {ball(i).Bone} (cm)", () => ball(i).Radius * 2f * CmPerM, v => set(i, v / (2f * CmPerM))));
+
+    public static IEnumerable<PropertyTable.Row> Of(CreatureJoint joint, CreatureEditorRulesPrototype rules)
     {
-        yield return new("Blend (cm)", 1f, () => joint.Blend * CmPerM, v => joint.Blend = Math.Clamp(v / CmPerM, 0f, rules.MostBlend));
-        yield return new("Size (%)", rules.PartSizeSnap * Percent, () => joint.Scale * Percent, v => joint.Scale = MathF.Max(rules.LeastPartSize, v / Percent));
+        yield return Number("Blend (cm)", () => joint.Blend * CmPerM, v => joint.Blend = Math.Clamp(v / CmPerM, 0f, rules.MostBlend));
+        yield return Number("Size (%)", () => joint.Scale * Percent, v => joint.Scale = MathF.Max(rules.LeastPartSize, v / Percent));
         for (int i = 0; i < 3; i++)
         {
             int axis = i;
-            yield return new($"Place {Axes[i]} (cm)", rules.PartMoveSnap * CmPerM, () => joint.Offset[axis] * CmPerM, v =>
+            yield return Number($"Place {Axes[i]} (cm)", () => joint.Offset[axis] * CmPerM, v =>
             {
                 var offset = joint.Offset;
                 offset[axis] = v / CmPerM;

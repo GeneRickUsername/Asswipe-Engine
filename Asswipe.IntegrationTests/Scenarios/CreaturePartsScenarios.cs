@@ -73,7 +73,7 @@ public static class CreaturePartsScenarios
         paint.Handle("paint:color 0.1 0.6 0.1");
         ed.Select(joints[0]);
         paint.Handle("paint:color", "0, 0, 1");
-        for (int i = 0; i < 3; i++) paint.Handle("paint:pattern");
+        paint.SetPattern((PaintPattern)3);
         for (int i = 0; i < 2000 && !ed.Settled; i++) yield return null;
         for (int i = 0; i < 5; i++) yield return null;
         var skin = ed.Assembly.Last!.Mesh.Vertices;

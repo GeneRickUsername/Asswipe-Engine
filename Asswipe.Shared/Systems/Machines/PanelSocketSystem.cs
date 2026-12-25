@@ -42,9 +42,7 @@ public sealed class PanelSocketSystem : EntitySystem
 
     private List<PanelSocket> Find(Entity machine)
     {
-        var sockets = new List<PanelSocket>(PanelSockets.Of(machine)); // written down
-        if (sockets.Count == 0 && machine.Has<LoadMeshComponent>() && machine.Get<LoadMeshComponent>() is { MeshPath.Length: > 0 } model)
-            foreach (var socket in ModelPanelSockets.Of(model.MeshPath)) sockets.Add(socket with { Center = socket.Center + model.Offset });
+        var sockets = PanelSockets.Together(PanelSockets.Of(machine), machine.Has<LoadMeshComponent>() ? PanelSockets.InModel(machine.Get<LoadMeshComponent>()) : []);
 
         if (!machine.Has<BoardBayComponent>())
         {
@@ -59,7 +57,7 @@ public sealed class PanelSocketSystem : EntitySystem
         {
             string wanted = bay.Socket ?? string.Empty;
             int at = wanted.Length == 0 ? 0 : sockets.FindIndex(s => s.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase));
-            if (at < 0) LogWarning($"No panel socket '{wanted}' in the model of machine #{machine.Id}: its panel stays where it is.");
+            if (at < 0) LogWarning($"No panel socket '{wanted}' on machine #{machine.Id}: its panel stays where it is.");
             else
             {
                 PanelSockets.Place(ref bay, sockets[at]);

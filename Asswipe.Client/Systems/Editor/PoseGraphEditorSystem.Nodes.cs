@@ -129,17 +129,8 @@ public sealed partial class PoseGraphEditorSystem
 
     private bool HandleNodes(string action, string text)
     {
-        int n = _poseIds.Count;
         switch (action)
         {
-            case "pg:add-pose-prev":
-            case "pg:add-pose-next":
-                RefreshPoseIds();
-                if (n > 0) _addPose = (_addPose + (action.EndsWith("next") ? 1 : -1) + n) % n;
-                return true;
-            case "pg:add-stage":
-                _addStage = (_addStage + 1) % AddStages.Length;
-                return true;
             case "pg:add-name":
                 _addName = text.Trim();
                 return true;
