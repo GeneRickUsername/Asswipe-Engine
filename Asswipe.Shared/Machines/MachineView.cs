@@ -8,8 +8,8 @@ using Asswipe.Shared.Physics;
 namespace Asswipe.Shared.Machines;
 
 /// <summary>
-/// The operating camera: over the operator's right shoulder, looking at the middle of the panel, far enough back that
-/// the whole panel fits the screen. See machine-interaction/DESIGN.md section 6.
+/// The operating camera: over the operator's right shoulder, looking at the middle of the panel, wide enough that the whole
+/// panel fits the screen. It stays at the shoulder if it can: from farther back the operator's head is in front of the panel. See machine-interaction/DESIGN.md section 6.
 /// </summary>
 public static class MachineView
 {
@@ -19,6 +19,8 @@ public static class MachineView
     public const float MaxLean = 40f;
     /// <summary>Widest the view opens (degrees) when a wall keeps the camera too close for the machine's own field of view.</summary>
     public const float MaxFov = 90f;
+    /// <summary>How wide the view opens (degrees) before the camera moves back from the shoulder for a wide panel.</summary>
+    public const float ShoulderFov = 75f;
 
     public readonly record struct View(Vector3D<double> Position, Quaternion Rotation, float FieldOfView);
 
@@ -51,6 +53,17 @@ public static class MachineView
         float margin = MathF.Max(1f, m.FrameMargin);
         float fov = Math.Clamp(m.ViewFov, 10f, MaxFov) * MathF.PI / 180f;
         float tanV = MathF.Tan(fov * 0.5f), tanH = tanV * aspect;
+
+        // Open the view as far as the corners need from the shoulder.
+        float widest = MathF.Max(tanV, MathF.Tan(ShoulderFov * MathF.PI / 360f)), needed = tanV;
+        for (int i = 0; i < 4; i++)
+        {
+            var (x, y, z) = Corner(i);
+            needed = MathF.Max(needed, MathF.Max(MathF.Abs(x) / aspect, MathF.Abs(y)) * margin / MathF.Max(0.05f, shoulderDistance + z));
+        }
+        tanV = MathF.Min(needed, widest);
+        tanH = tanV * aspect;
+        fov = 2f * MathF.Atan(tanV);
 
         // Nearest distance at which all four corners are inside the frustum, and never in front of the shoulder.
         float distance = shoulderDistance;

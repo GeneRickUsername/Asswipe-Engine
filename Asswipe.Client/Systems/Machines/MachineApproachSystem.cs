@@ -69,9 +69,17 @@ public sealed class MachineApproachSystem : EntitySystem
         approach.KeysUp |= !keys;
 
         var here = e.Get<TransformComponent>().Position;
-        var (next, left) = MachineStand.Way(Core.World, machine, here);
+        var (next, left) = MachineStand.Way(Core.World, machine, here, approach.Avoid);
         approach.Stuck += dt;
         if (left < approach.Nearest - 0.03f) (approach.Nearest, approach.Stuck) = (left, 0f);
+        if (approach.Stuck > GiveUp && approach.Avoid == 0)
+        {
+            // Something beside the machine: round by its other side.
+            var t = machine.Get<TransformComponent>();
+            float side = Vector3.Transform((here - t.Position).ToFloat(), Quaternion.Inverse(t.Rotation)).X;
+            (approach.Avoid, approach.Nearest, approach.Stuck) = (side < 0f ? -1 : 1, float.MaxValue, 0f);
+            return true;
+        }
         if (left <= Arrived || approach.Stuck > GiveUp)
         {
             // Stopped short, it can still be worked from here if it is in reach.

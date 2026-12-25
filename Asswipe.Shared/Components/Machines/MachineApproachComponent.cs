@@ -11,6 +11,8 @@ public struct MachineApproachComponent : IComponent
     public float Nearest, Stuck;
     /// <summary>The move keys have been up since it began, so pressing one means to go somewhere else.</summary>
     public bool KeysUp;
+    /// <summary>The side of the machine (-1 or 1 along its X) that turned out to be blocked, or 0.</summary>
+    public int Avoid;
 
     public MachineApproachComponent() { Machine = Entity.Null; Nearest = float.MaxValue; }
 }

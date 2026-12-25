@@ -60,7 +60,8 @@ public static class MachineStand
     }
 
     /// <summary>The next point to walk to from here, and how long the whole way to the spot is (m, along the ground).</summary>
-    public static (Vector3D<double> Next, float Left) Way(World world, Entity machine, Vector3D<double> from)
+    /// <param name="avoid">The side of the machine (-1 or 1 along its X) not to go round by, or 0.</param>
+    public static (Vector3D<double> Next, float Left) Way(World world, Entity machine, Vector3D<double> from, int avoid = 0)
     {
         var t = machine.Get<TransformComponent>();
         var m = machine.Get<MachineComponent>();
@@ -75,10 +76,22 @@ public static class MachineStand
         Vector2 next = there;
         float best = Leg(here, there);
         Span<Vector2> corners = [corner, corner * new Vector2(1, -1), corner * new Vector2(-1, 1), -corner];
-        if (best > Vector2.Distance(here, there) + 1e-3f)
+        bool clear = best <= Vector2.Distance(here, there) + 1e-3f;
+        if (!clear && here.X * avoid > 0f)
+        {
+            // Out of the blocked side: back to its corner behind the machine, along the back, and up the other side.
+            float behind = there.Y > 0f ? -corner.Y : corner.Y;
+            Vector2 near = new(corner.X * avoid, behind), far = near * new Vector2(-1, 1), front = -near;
+            bool back = (here.Y - behind) * -MathF.Sign(behind) > 0.1f;
+            next = back ? near : far;
+            best = (back ? Vector2.Distance(here, near) + Vector2.Distance(near, far) : Vector2.Distance(here, far)) +
+                Vector2.Distance(far, front) + Vector2.Distance(front, there);
+        }
+        else if (!clear)
             foreach (var a in corners)
                 foreach (var b in corners)
                 {
+                    if (a.X * avoid > 0f || b.X * avoid > 0f) continue;
                     float length = Leg(here, a) + Leg(a, b) + Leg(b, there);
                     // On reaching a corner, on to the one after it.
                     if (length < best) (best, next) = (length, Vector2.Distance(here, a) > 0.1f ? a : b);
