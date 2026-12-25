@@ -157,6 +157,8 @@
       colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
+  - type: CloseLook
+    size: [0.09, 0.2]   # some room under it, for the typing bar
   - type: Machine
     interactRange: 0
     pickRadius: 0   # it is picked up, not stood at

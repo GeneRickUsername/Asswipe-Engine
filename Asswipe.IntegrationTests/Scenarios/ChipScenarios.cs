@@ -35,21 +35,21 @@ namespace Asswipe.IntegrationTests.Scenarios;
 [Scenario("chips", Small = true)]
 public static class ChipScenarios
 {
-    static IEnumerable Wait(float seconds)
+    internal static IEnumerable Wait(float seconds)
     {
         for (float t = 0; t < seconds; t += LastDelta) yield return null;
     }
 
-    static Entity ScreenOf(Entity machine)
+    internal static Entity ScreenOf(Entity machine)
     {
         var found = Entity.Null;
         C.World.Query(new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>(), (Entity e, ref MachineIndicatorComponent on) => { if (on.Machine == machine) found = e; });
         return found;
     }
 
-    static string Says(Entity machine) => ScreenOf(machine) is var s && s != Entity.Null ? string.Join(" | ", s.Get<PageScreenComponent>().Shown.Select(r => r.Text)) : "no screen";
+    internal static string Says(Entity machine) => ScreenOf(machine) is var s && s != Entity.Null ? string.Join(" | ", s.Get<PageScreenComponent>().Shown.Select(r => r.Text)) : "no screen";
 
-    static bool Touch(Entity machine, string text)
+    internal static bool Touch(Entity machine, string text)
     {
         var screen = ScreenOf(machine).Get<PageScreenComponent>();
         return screen.Press(screen.Shown.FindIndex(r => r.Text.Contains(text)));
@@ -67,26 +67,26 @@ public static class ChipScenarios
         return true;
     }
 
-    static Entity Named(string name)
+    internal static Entity Named(string name)
     {
         var found = Entity.Null;
         C.World.Query(new QueryDescription().WithAll<WidgetComponent, WidgetTextComponent>(), (Entity e, ref WidgetComponent w) => { if (w.Name == name) found = e; });
         return found;
     }
 
-    static Entity Spawn(string prototype) => C.PrototypeManager.SpawnFromPrototype(prototype);
+    internal static Entity Spawn(string prototype) => C.PrototypeManager.SpawnFromPrototype(prototype);
 
-    static bool Holds(Entity who, Entity item) => HandsSystem.All(who).Any(h => HandsSystem.Held(h) == item);
+    internal static bool Holds(Entity who, Entity item) => HandsSystem.All(who).Any(h => HandsSystem.Held(h) == item);
 
     /// <summary>Picks something up and waits until it is in a hand.</summary>
-    static IEnumerable Hold(Entity who, Entity item)
+    internal static IEnumerable Hold(Entity who, Entity item)
     {
         item.Get<TransformComponent>().Position = who.Get<TransformComponent>().Position;
         Sys<HandReachSystem>().Grab(who, item);
         for (float t = 0; t < 3f && !Holds(who, item); t += LastDelta) yield return null;
     }
 
-    static IEnumerable Press(Key key)
+    internal static IEnumerable Press(Key key)
     {
         Input.InjectKey(key, true);
         yield return null;
