@@ -64,10 +64,10 @@ vec3 ThroughBody(vec3 color, vec2 uv, float aspect, vec4 eyes, vec4 body, vec4 h
         color = mix(color, vec3(0.09, 0.0, 0.004), Veins(from * vec2(aspect, 1.0), corner, body.w, 1.0 / max(abs(dFdy(uv.y)), 1e-6)) * min(1.0, body.z * how.y * (0.7 + 0.5 * body.w)));
     }
     if (body.y > 0.0) {
-        // It closes in on the spot, and opens again from there.
-        vec2 size = mix(vec2(1.6), spot.xy, sqrt(body.y));
+        // It closes in on the spot in that shape, and opens again from there. Half way it is as dim as it gets.
+        vec2 size = spot.xy * mix(9.0, 1.0, sqrt(body.y));
         float dark = smoothstep(0.3, 1.0, length(from * vec2(aspect, 1.0) / size));
-        color *= (1.0 - dark * min(1.0, body.y * 3.0)) * mix(1.0, spot.z, body.y);
+        color *= (1.0 - dark * min(1.0, body.y * 3.0)) * mix(1.0, spot.z, min(1.0, body.y * 2.0));
     }
     return color * SeenBy(uv, eyes);
 }
