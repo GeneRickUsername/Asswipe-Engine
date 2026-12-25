@@ -3,6 +3,7 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Furniture;
@@ -13,9 +14,13 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Components.Spills;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Cars;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Cars;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Ocean;
@@ -255,6 +260,51 @@ public sealed class BuggyOnlineTests(OnlineServer online)
             }
         }
         finally { online.Core.World.Destroy(pull); }
+    }
+
+    /// <summary>Someone aboard a ship puts one down: outside it stands in the space around the ship, where whoever steps off can touch it, and in the hold it stays aboard.</summary>
+    [Theory]
+    [InlineData("Buggy", 8f, true)]
+    [InlineData("Buggy", 2f, true)] // half in the ship's box
+    [InlineData("MechWalker", 8f, true)]
+    [InlineData("Buggy", -0.5f, false)]
+    public void PutDownFromAboardAShipItCanBeTouchedOutside(string vehicle, float aside, bool outside)
+    {
+        var (spaces, ships) = (online.System<SpaceSystem>(), online.System<ShipSystem>());
+        int ship = spaces.Open("Shuttle", mapInit: true, out string error);
+        Assert.True(ship > 0, error);
+        Entity made = Entity.Null;
+        try
+        {
+            ships.Set(ship, new ShipMotion(new(0, 200, 0), Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitY, 0.6), default, default, default));
+            var at = spaces.Map.Middle(ship) + new Vector3D<double>(aside, 0.02, -2);
+            Assert.True(ships.Between(ship, 0, out var pose));
+            made = online.Spawn(vehicle, (at - online.Player.Get<TransformComponent>().Position).ToFloat());
+            Assert.True(online.Until(() => !made.Has<AssemblyComponent>()));
+            var stands = made.Get<TransformComponent>();
+            Assert.Equal(outside ? 0 : ship, spaces.SlotOf(made));
+            Assert.InRange((stands.Position - (outside ? pose.Of(at) : at)).Length, 0, 0.3);
+            Assert.Contains(Near(made), e => e.Has<ChairComponent>() && spaces.SlotOf(e) == spaces.SlotOf(made));
+            if (!outside) return;
+            // It is there for someone who stands outside.
+            var layout = CarLayout.Of(made.Get<BlockGridComponent>().Grid, online.Core.Blocks, BlockSide.North);
+            var from = BlockGridSystem.ToWorld(stands, layout.Center with { Y = layout.Max.Y + 3f });
+            Assert.True(online.Core.WorldQuery.RaycastWorld(from, Vector3.Transform(-Vector3.UnitY, stands.Rotation), 3f + layout.Max.Y - layout.Min.Y, out _), "a line from outside goes through it");
+        }
+        finally
+        {
+            if (made != Entity.Null) foreach (var e in Near(made)) online.Core.World.Destroy(e);
+            spaces.Close(ship);
+            online.Run(2);
+        }
+    }
+
+    /// <summary>A vehicle and what came with it.</summary>
+    private List<Entity> Near(Entity made)
+    {
+        var (at, found) = (made.Get<TransformComponent>().Position, new List<Entity> { made });
+        online.Core.World.Query(new QueryDescription().WithAll<TransformComponent>().WithAny<ChairComponent, BoardComponent, CarTankComponent>(), (Entity e, ref TransformComponent t) => { if ((t.Position - at).Length < 5.0) found.Add(e); });
+        return found;
     }
 
     /// <summary>Someone and something in its way: both are knocked away, and it loses some speed.</summary>
