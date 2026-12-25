@@ -3,6 +3,7 @@ using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Engine;
 using Silk.NET.Input;
 using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Furniture;
 using Asswipe.Shared.Components.Hands;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -45,6 +46,9 @@ public sealed class AltClickSystem : EntitySystem
     /// <summary>How near (m) the cursor's line must pass to an item to pick it.</summary>
     public const float ClickRadius = 0.6f;
 
+    /// <summary>This near (m) to an item's middle, the cursor means it and not what it lies on.</summary>
+    private const float OnItem = 0.15f;
+
     private static readonly QueryDescription Players = new QueryDescription().WithAll<HandsComponent, CombatMovementComponent>();
     private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<TransformComponent>().WithAny<FloorItemComponent, ItemComponent, ArmorPieceComponent, ContainerComponent>();
 
@@ -56,6 +60,7 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private BoardToolSystem _boards = default!;
     [Dependency] private BoardWorkerSystem _workers = default!;
     [Dependency] private DoorSystem _doors = default!;
+    [Dependency] private ChairUseSystem _chairs = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
@@ -112,7 +117,7 @@ public sealed class AltClickSystem : EntitySystem
         click |= atBoard && InputActions.IsPressed(GameAction.Attack);
         if (!click && !Inspect) return;
 
-        if (click && player != Entity.Null) _approach.Stop(player);
+        if (click && player != Entity.Null) { _approach.Stop(player); _chairs.Stop(); }
         if (_pending != Entity.Null && (player == Entity.Null || !HandReachSystem.Busy(player)))
         {
             Last = Last.Replace("   started", "   cancelled");
@@ -220,6 +225,10 @@ public sealed class AltClickSystem : EntitySystem
             best = miss;
             target = it;
         });
+        // A chair, unless the cursor is right on something that lies on it or that a body wears in front of it.
+        if (!ghost && _chairs.UnderCursor(origin, dir, out var chair, out float chairFar) && !(target != Entity.Null && best <= OnItem) &&
+            !(picked && miss <= AttachedPickupSystem.SlotRadius && depth < chairFar))
+            return Describe($"Chair #{chair.Id}", origin + (dir * chairFar).ToDouble()) + $"   {_chairs.Use(player, chair, click)}";
         if (picked && (target == Entity.Null || miss <= best))
         {
             Marker = pos;

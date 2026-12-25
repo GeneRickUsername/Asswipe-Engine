@@ -99,7 +99,7 @@ public sealed class CharacterRigSystem : EntitySystem
     /// under it). The camera follows the pelvis instead, weighted by how much physics drives the pose, and
     /// eases back onto the body as it gets up.
     /// </summary>
-    private Vector3 RagdollFollow(Entity e, Vector3D<double> bodyPos, Vector3 up, float dt)
+    private Vector3 RagdollFollow(Entity e, Vector3D<double> bodyPos, Vector3 up, float height, float dt)
     {
         Vector3 want = Vector3.Zero;
         if (e.Has<RagdollComponent>())
@@ -111,11 +111,11 @@ public sealed class CharacterRigSystem : EntitySystem
             if (whole && w > 0f && rd.HasRootBody)
             {
                 Vector3 target = (rd.RootBodyPosition - bodyPos).ToFloat() + up * RagdollPivotAboveHips;
-                want = (target - up * e.Get<CharacterRigComponent>().PoleHeight) * w;
+                want = (target - up * height) * w;
             }
         }
         // Smoothed in world space, so the body jumping to the ragdoll when it gets up does not jerk the view.
-        var standingPivot = bodyPos + (up * e.Get<CharacterRigComponent>().PoleHeight).ToDouble();
+        var standingPivot = bodyPos + (up * height).ToDouble();
         var goal = standingPivot + want.ToDouble();
         if (!_follow.TryGetValue(e, out var pivot))
         {
@@ -154,7 +154,9 @@ public sealed class CharacterRigSystem : EntitySystem
         Vector3 fwd = Vector3.Transform(Vector3.UnitZ, rot);
         Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up) + new Vector3(0, 1e-6f, 0));
         // The pole and the camera are measured from the body: far from the world's origin floats are too coarse for places in it, and the view would shake.
-        Vector3 pivot = up * rig.PoleHeight + RagdollFollow(e, body.Position, up, dt);
+        rig.SitBlend = LaneMath.MoveTowards(rig.SitBlend, e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().Mode == MovementMode.Sit ? 1f : 0f, dt / SitTime);
+        float sunk = rig.SitDrop * rig.SitBlend * rig.SitBlend * (3f - 2f * rig.SitBlend);
+        Vector3 pivot = up * (rig.PoleHeight - sunk) + RagdollFollow(e, body.Position, up, rig.PoleHeight - sunk, dt);
         Vector3D<double> InWorld(Vector3 fromBody) => body.Position + fromBody.ToDouble();
 
         // Arena (free movement off the lanes): centred above and behind the head; on lanes, and while aiming, over the shoulder.
@@ -210,12 +212,15 @@ public sealed class CharacterRigSystem : EntitySystem
         }
         aim.Target = eye + (fwd * targetDist).ToDouble();
         Vector3 bodyRight = Vector3.Normalize(Vector3.Cross(Vector3.Transform(Vector3.UnitZ, body.Rotation), up) + new Vector3(0, 1e-6f, 0));
-        aim.Origin = InWorld(up * rig.ShoulderHeight + (Vector3.Dot(bodyRight, right) >= 0f ? bodyRight : -bodyRight) * 0.2f);
+        aim.Origin = InWorld(up * (rig.ShoulderHeight - sunk) + (Vector3.Dot(bodyRight, right) >= 0f ? bodyRight : -bodyRight) * 0.2f);
         Vector3 toTarget = (aim.Target - aim.Origin).ToFloat();
         aim.TargetDistance = toTarget.Length();
         // A target closer than the shoulder-to-camera gap (hugging a wall) would point the shot backwards: use the look ray.
         aim.Direction = aim.TargetDistance > 0.5f && Vector3.Dot(toTarget, fwd) > 0f ? toTarget / aim.TargetDistance : fwd;
     }
+
+    /// <summary>Seconds the view takes to go down with someone who sits, and up again.</summary>
+    private const float SitTime = 0.5f;
 
     /// <summary>Seconds to ease into and out of a machine's framing.</summary>
     public const float MachineBlendIn = 0.35f, MachineBlendOut = 0.25f;

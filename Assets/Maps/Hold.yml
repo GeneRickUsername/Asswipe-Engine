@@ -1,6 +1,6 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 20 }
+meta: { format: 3, nextUid: 21 }
 entities:
 # A closed cargo hold. The console makes gravity for all of it.
 - proto: MapSettings
@@ -71,3 +71,8 @@ entities:
   - uid: 13
     components:
     - { type: Transform, position: [0.4, 0.05, 1] }
+- proto: Chair
+  entities:
+  - uid: 20
+    components:
+    - { type: Transform, position: [-6, 0, 2], rotation: [0, 90, 0] }

@@ -58,6 +58,7 @@ public sealed class MachineModelTests
     [Theory]
     [InlineData(Folder)]
     [InlineData("Assets/Models/Tools/Placeholders/")]
+    [InlineData("Assets/Models/Furniture/Placeholders/")]
     public void EveryModelHasItsRealSizeAndUsesAllItsMaterials(string folder)
     {
         var used = new HashSet<string>();

@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Furniture;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Physics;
@@ -141,6 +142,14 @@ public sealed class FallSystem : EntitySystem
         foreach (var rig in _scratch)
         {
             if (!_states.TryGetValue(rig, out var state)) _states[rig] = state = new FallState();
+            if (Chairs.Buckled(rig))
+            {
+                // Buckled into a chair it can't fall.
+                if (state.Flailing) End(state);
+                rig.Get<CombatMovementComponent>().Crashed = false;
+                state.FastTime = 0f;
+                continue;
+            }
             if (state.Flailing) StepFlail(rig, state, deltaTime);
             else WatchFall(rig, state, deltaTime);
         }

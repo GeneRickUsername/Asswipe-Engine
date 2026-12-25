@@ -21,6 +21,8 @@ public enum MovementMode : byte
     /// <summary>Where nothing pulls: flying straight on and tumbling, or holding on to something.</summary>
     Float,
     /// <summary>In water too deep to stand in: treading water, swimming or diving.</summary>
-    Swim
+    Swim,
+    /// <summary>In a chair, which it goes along with.</summary>
+    Sit
 }
 

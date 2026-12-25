@@ -59,6 +59,7 @@ public sealed class CombatMovementSystem : EntitySystem
     [Dependency] private FloatMovementSystem _floating = default!;
     [Dependency] private SwimMovementSystem _swimming = default!;
     [Dependency] private WindSystem _wind = default!;
+    [Dependency] private SitMovementSystem _sitting = default!;
 
     /// <summary>Marks the character as having left its lane (a jump rides off it) or not.</summary>
     public void SetLeftLane(Entity e, bool left) => _leftLane[e] = left;
@@ -143,7 +144,8 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(e) || !e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>() || IsDisabled(e)) continue;
             var pos = e.Get<TransformComponent>().Position;
-            bool ours = Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<PredictedLocallyComponent>();
+            // Whoever sits stays there: the other one gives way.
+            bool ours = (Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<PredictedLocallyComponent>()) && e.Get<CombatMovementComponent>().Mode != MovementMode.Sit;
             _bumpers.Add((e, pos, UpOf(e), MathF.Max(1f, e.Get<CombatMovementComponent>().Mass), ours));
         }
         for (int i = 0; i < _bumpers.Count; i++)
@@ -196,6 +198,12 @@ public sealed class CombatMovementSystem : EntitySystem
         if (!entity.Has<BodyUpComponent>()) AddComponent(entity, new BodyUpComponent());
         ref var move = ref entity.Get<CombatMovementComponent>();
         ref var transform = ref entity.Get<TransformComponent>();
+        if (_sitting.Sit(entity, ref move, ref transform, dt))
+        {
+            if (entity.Has<ProceduralLocomotionComponent>()) entity.Get<ProceduralLocomotionComponent>().MoveSpeed = 0f;
+            _rollWasHeld[entity] = move.Intent.Roll;
+            return;
+        }
         Vector3 drifted = entity.Get<BodyUpComponent>().Drift;
         Vector3 up = _gravity.Stand(entity, ref move, ref transform, dt);
         Vector3D<double> pos = transform.Position;

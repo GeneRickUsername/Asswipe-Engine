@@ -45,6 +45,9 @@ public struct CharacterRigComponent : IComponent
     public float ArenaPoleLength;
     /// <summary>0 = shoulder framing .. 1 = arena framing (eases while moving between lanes and the arena).</summary>
     [YamlIgnore] public float ArenaBlend;
+    /// <summary>How far sitting lowers the pole and the shoulders (m), and how far down they are (0..1).</summary>
+    public float SitDrop;
+    [YamlIgnore] public float SitBlend;
 
     /// <summary>0 = normal framing .. 1 = framing the panel of the machine being operated (see <see cref="Asswipe.Shared.Machines.MachineView"/>).</summary>
     [YamlIgnore] public float MachineBlend;
@@ -64,6 +67,7 @@ public struct CharacterRigComponent : IComponent
         FieldOfView = 70f; AdsFieldOfView = 48f; MinPitch = -70f; MaxPitch = 75f; AimRange = 300f; LookSensitivity = 0.0025f;
         ShoulderHeight = 1.42f;
         ArenaShoulderOffset = 0f; ArenaCameraLift = 0.6f; ArenaPoleLength = 3.1f; ArenaBlend = 0f;
+        SitDrop = 0.4f; SitBlend = 0f;
         MachineBlend = 0f; MachineCameraPosition = default; MachineCameraRotation = Quaternion.Identity; MachineCameraFov = 0f; ViewAspect = 16f / 9f;
         Pole = Entity.Null; Camera = Entity.Null;
     }

@@ -214,6 +214,12 @@
     still: 0.25
     swims: 0.8
   - type: SwimPoseState
+  # Sitting in a chair (SitAnimationSystem): the pose, how high its hips are over the seat (m) and how fast it gets there (Hz).
+  - type: SitPoseConfig
+    pose: Sit
+    hipsOver: 0.11
+    frequency: 1.4
+  - type: SitPoseState
   # Whether it stays up in deep water (SwimCheckSystem, Movement/Swimming.yml).
   - type: Swimming
   # Wall-run pose (WallRunAnimationSystem): the wall's push (which leans the body off it) and the feet's wheel. Every value is the default.

@@ -93,7 +93,7 @@ public sealed class GuardAnimationSystem : EntitySystem
             ? (action.GuardWeapon == NaturalWeaponsComponent.UnarmedOf(rig).Id ? action.GuardPoseId : null) ?? cfg.Pose.Id
             : guard?.Pose.Id;
         bool armedGuard = !unarmed && !string.IsNullOrEmpty(pose);
-        bool handsFree = move.Mode is not (MovementMode.Swim or MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb);
+        bool handsFree = move.Mode is not (MovementMode.Swim or MovementMode.Sit or MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb);
         // Keep the weapon stance beneath a free swing through recovery. This grants no blocking state.
         bool blocking = handsFree && (unarmed || armedGuard)
             && (action.Blocking || move.SquaredUp || (armedGuard && attacking))
