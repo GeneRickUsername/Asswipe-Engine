@@ -8,6 +8,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Graphics;
+using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
@@ -22,6 +23,8 @@ public sealed class LensWaterSystem : EntitySystem
     [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private SeaSystem _sea = default!;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private RoomAirSystem _rooms = default!;
     [Dependency] private BounceLightSystem _light = default!;
     [Dependency] private PictureEffectsPass _effects = default!;
     [Dependency] private BounceLightPass _bounce = default!;
@@ -42,13 +45,13 @@ public sealed class LensWaterSystem : EntitySystem
         var rules = Proto.TryIndex<PictureEffectsPrototype>(PictureEffectsPrototype.DefaultId) ?? new PictureEffectsPrototype();
         var eye = RenderFrameContext.Eye;
         var (water, light, clear) = (LensWater.None, default(SeaLight), Entity.Null);
-        if (!(RenderFrameContext.MapEditorView && _spaces.Map.Several) && _sea.At(eye, true) is { } sea && _ocean.Drawn(sea.Planet))
+        if (!(RenderFrameContext.MapEditorView && _spaces.Map.Several) && SeaFrom(eye) is { } sea && _ocean.Drawn(sea.Planet))
         {
             var ocean = sea.Planet.Get<OceanComponent>();
             var murk = MurkOf(ocean, sea.Up);
             water = new LensWater(new Vector4(murk, ocean.Murk), new Vector4(ocean.Absorbs, 0f), new Vector4(sea.Up, sea.Over), default, default, default);
             // Whole waves going over the camera mustn't make the sea round it deeper.
-            float still = _sea.At(eye, false)?.Over ?? sea.Over;
+            float still = _sea.SeenFrom(eye, false)?.Over ?? sea.Over;
             light = new SeaLight(new Vector4(eye.ToFloat(), (float)SeaSystem.Level(sea.Planet.Get<PlanetComponent>())), new Vector4(sea.Up, still), new Vector4(ocean.Absorbs, ocean.Murk), new Vector4(murk, 0f));
             clear = sea.Planet;
         }
@@ -63,6 +66,10 @@ public sealed class LensWaterSystem : EntitySystem
             Runs = new Vector4(drops.Way, 0f, 0f), Running = drops.At
         };
     }
+
+    /// <summary>The sea the camera is at, also from aboard something. A closed room of a ship under water stays dry.</summary>
+    private SeaPoint? SeaFrom(in Vector3D<double> eye) =>
+        _sea.SeenFrom(eye, true) is { } sea && !(sea.Over < 0f && _ships.Around(_spaces.SlotAt(eye)) >= 0 && _rooms.ZoneAt(eye) != null) ? sea : null;
 
     private Vector3 MurkOf(in OceanComponent ocean, Vector3 up) => _atmosphere.View is { } air
         ? SeaLight.MurkOf(ocean, _light.Sky, air.SunLight / MathF.PI, Vector3.Dot(air.SunDirection, up))
