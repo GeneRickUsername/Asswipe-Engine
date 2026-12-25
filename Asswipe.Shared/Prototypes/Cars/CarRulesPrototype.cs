@@ -158,6 +158,9 @@ public sealed class CarRulesPrototype : IPrototype
     /// <summary>What it sounds like when bolts bend, and when they break.</summary>
     public ProtoId<SoundPrototype> BoltBends = "ShipBump", BoltBreaks = "ShipCrash";
 
+    /// <summary>What came off goes back to where it was when that is within this far (m) of where it lies.</summary>
+    public float BoltsBack = 6f;
+
     // ---- what harm does to the inside of a machine
     /// <summary>How likely each part is to come off its board, and each soldered wire end to come loose, while the machine loses all of its integrity.</summary>
     public float PartsLost = 0.5f, WiresLost = 0.7f;

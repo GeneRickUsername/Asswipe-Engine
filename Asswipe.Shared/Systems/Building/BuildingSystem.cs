@@ -22,6 +22,7 @@ using Asswipe.Shared.Machines;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Building;
 using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Cars;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Tools;
 
@@ -39,6 +40,7 @@ public sealed class BuildingSystem : EntitySystem
     [Dependency] private ToolSystem _tools = default!;
     [Dependency] private BuildStockSystem _stock = default!;
     [Dependency] private MachineShellSystem _shells = default!;
+    [Dependency] private MendSystem _mending = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -66,7 +68,8 @@ public sealed class BuildingSystem : EntitySystem
     {
         if (place.Item != Entity.Null) {
             var (item, point) = (place.Item, place.Point);
-            return Usable(item) ? Best(Catalog.OnItem(BuildStockSystem.IdOf(item)), held, turn, null, move => Enough(item, move) && MachineShellSystem.Fits(item, point, move, held)) : null;
+            var next = Usable(item) ? Best(Catalog.OnItem(BuildStockSystem.IdOf(item)), held, turn, null, move => Enough(item, move) && MachineShellSystem.Fits(item, point, move, held)) : null;
+            return next is { Undo: false } || !_stock.Loose(item) ? next : Best(Catalog.Mends, held, turn, null, move => _mending.Fits(item, move.Step)) ?? next;
         }
         if (place.OnGround) return Best(Catalog.OnBlock(string.Empty), held, turn, null);
         if (!_blocks.TryGrid(place.Grid, out var grid)) return null;
@@ -76,21 +79,27 @@ public sealed class BuildingSystem : EntitySystem
     }
 
     /// <summary>The same for a kind of block, without looking at what is around it.</summary>
-    public BuildMove? MoveOn(Entity held, string block, int turn, SideState side) => Best(Catalog.OnBlock(block), held, turn, side);
+    public BuildMove? MoveOn(Entity held, string block, int turn, SideState side)
+    {
+        var next = Best(Catalog.OnBlock(block), held, turn, side);
+        if (next is { Undo: false } || side.Integrity >= 1f) return next;
+        return Best(Catalog.Mends, held, turn, side with { Bare = true }, move => !move.Step.Bolts && MendSystem.Helps(side.Integrity, move.Step)) ?? next;
+    }
 
     /// <summary>What is on one side of a block that is covered side by side, or how one edge of a plate is.</summary>
     /// <param name="Bare">Nothing is on any side.</param>
-    public readonly record struct SideState(bool Covered, bool Welded, bool Bare = true);
+    public readonly record struct SideState(bool Covered, bool Welded, bool Bare = true, float Integrity = 1f);
 
     /// <summary>A block without any record of it counts as covered and welded all around.</summary>
     private SideState StateOf(BlockGrid grid, BlockCell cell, BlockSide side, BlockSide edge, string block)
     {
         ushort detail = grid.DetailAt(cell);
+        float whole = block.Length > 0 ? (float)grid.IntegrityAt(cell) : 1f;
         return Core.Blocks.Find(block) switch
         {
-            { Covers: true } => new(new BlockSkin(detail).Covered(side), new BlockSkin(detail).Welded(side), detail == 0),
-            { Seams: > 0f } => new(true, (detail & edge.Bit()) != 0, detail == 0),
-            _ => new(true, true),
+            { Covers: true } => new(new BlockSkin(detail).Covered(side), new BlockSkin(detail).Welded(side), detail == 0, whole),
+            { Seams: > 0f } => new(true, (detail & edge.Bit()) != 0, detail == 0, whole),
+            _ => new(true, true, Integrity: whole),
         };
     }
 
@@ -179,6 +188,13 @@ public sealed class BuildingSystem : EntitySystem
             if ((place.Point - from).Length > Rules.Reach || MoveAt(held, place, turn) == null) return;
             (best, found) = (distance, place);
         });
+        foreach (var e in _mending.Harmed())
+        {
+            if (MendSystem.Hit(e, origin, dir) is not { } distance || distance >= (lands && found == null && hit.Surface == e ? far : best)) continue;
+            var place = new BuildPlace(Entity.Null, default, BlockSide.Down, e, origin + (dir * distance).ToDouble());
+            if ((PointOf(place) - from).Length > Rules.Reach || MoveAt(held, place, turn) == null) continue;
+            (best, found) = (distance, place);
+        }
         if (found != null) return found;
 
         if (!lands || hit.Normal.Y < Level) return null;
@@ -278,7 +294,8 @@ public sealed class BuildingSystem : EntitySystem
             RaiseLocalEvent(actor, ref failed, broadcast: true);
             return;
         }
-        if (move.Step.Shell != ShellWork.None) _shells.Finish(actor, place.Item, place.Point, move, held, lands);
+        if (move.Step.Mends > 0f) Mend(place, move.Step);
+        else if (move.Step.Shell != ShellWork.None) _shells.Finish(actor, place.Item, place.Point, move, held, lands);
         else if (place.Item != Entity.Null) FinishItem(actor, place.Item, move, made);
         else
         {
@@ -292,6 +309,16 @@ public sealed class BuildingSystem : EntitySystem
         RaiseLocalEvent(actor, ref ev, broadcast: true);
         if (on != Entity.Null && on.Has<BuiltGridComponent>() && on.Get<BlockGridComponent>().Grid.BlockCount == 0) DespawnEntity(on);
     }
+
+    private void Mend(in BuildPlace place, BuildStepPrototype step)
+    {
+        if (place.Item != Entity.Null) _mending.Mend(place.Item, step);
+        else if (_blocks.TryGrid(place.Grid, out var grid)) _blocks.ApplyDamage(place.Grid, place.Cell, MendSystem.After((float)grid.IntegrityAt(place.Cell), step));
+    }
+
+    /// <summary>How whole (0..1) what is at a place is.</summary>
+    public float IntegrityAt(in BuildPlace place) => place.Item != Entity.Null ? MendSystem.IntegrityOf(place.Item)
+        : _blocks.TryGrid(place.Grid, out var grid) ? (float)grid.IntegrityAt(place.Cell) : 1f;
 
     private void FinishBlock(Entity ent, BlockGrid grid, in BuildPlace place, BuildMove move)
     {

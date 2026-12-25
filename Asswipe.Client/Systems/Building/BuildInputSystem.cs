@@ -176,6 +176,7 @@ public sealed class BuildInputSystem : EntitySystem
         string text = char.ToUpperInvariant(aim.Move.Name[0]) + aim.Move.Name[1..];
         if (aim.Held != Entity.Null && SkeletonHierarchy.IsAlive(aim.Held) && aim.Held.Has<BuildMaterialComponent>())
             text += $"   {aim.Held.Get<BuildMaterialComponent>().Count} in hand, {(Turn == 0 ? "flat" : "upright")}";
+        if (aim.Move.Step.Mends > 0f) text += $"   integrity {_building.IntegrityAt(aim.Place) * 100f:F0}%";
         return share > 0f ? $"{text}   {share * 100f:F0}%" : text;
     }
 

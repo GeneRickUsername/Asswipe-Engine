@@ -1,3 +1,5 @@
+using Asswipe.Shared.Systems.Building;
+using Asswipe.Shared.Data.Building;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
@@ -369,6 +371,112 @@ public sealed class BuggyOnlineTests(OnlineServer online)
             foreach (var e in made) if (e != Entity.Null && e.IsAlive()) online.Core.World.Destroy(e);
             online.Player.Set(stood);
             online.Run(3);
+        }
+    }
+
+    /// <summary>A torch mends a machine up to a point, a sheet makes it whole, and one that came off needs a wrench first.</summary>
+    [Fact]
+    public void ToolsMendWhatWasHarmed()
+    {
+        var made = new List<Entity>();
+        try
+        {
+            var machine = online.Spawn("VendingMachine", new Vector3(0f, 0f, -1.2f));
+            made.Add(machine);
+            online.Run(3);
+            var stood = machine.Get<TransformComponent>();
+            machine.Add(new BoltedComponent());
+            float Left() => machine.Get<BoltedComponent>().Integrity;
+            var (center, size) = CarFixtureSystem.BoxOf(machine);
+            // Whatever they hold is put to its front until nothing more comes of it.
+            void Use(string tool, float most = 30f)
+            {
+                var held = online.Hold(tool);
+                float before = Left();
+                // Work that goes wrong costs the sheet.
+                for (float t = 0f; t < most && Left() == before; t += 0.1f)
+                {
+                    if (!held.IsAlive()) held = online.Hold(tool);
+                    var at = machine.Get<TransformComponent>();
+                    online.Send(new BuildWorkMessage { Held = online.IdOf(held), Item = online.IdOf(machine), Point = at.Position + Vector3.Transform(center, at.Rotation).ToDouble(), Seconds = 0.1f });
+                    online.Run(3);
+                }
+            }
+            var fixtures = online.System<CarFixtureSystem>();
+            fixtures.Harm(machine, Vector3.UnitX, 0.5f);
+            Assert.NotEqual(stood.Rotation, machine.Get<TransformComponent>().Rotation);
+            Use("Wrench", 3f);
+            Assert.Equal(0.5f, Left(), 0.001f);
+            Use("WeldingTorch");
+            Use("WeldingTorch");
+            Assert.Equal(0.8f, Left(), 0.001f);
+            Use("WeldingTorch", 3f);
+            Assert.Equal(0.8f, Left(), 0.001f);
+            Use("MetalSheet");
+            Assert.Equal(1f, Left(), 0.001f);
+            Assert.True(MathF.Abs(Quaternion.Dot(stood.Rotation, machine.Get<TransformComponent>().Rotation)) > 0.99999f, "it still leans");
+
+            // As if it had come off and lain down a bit further on.
+            fixtures.Harm(machine, Vector3.UnitX, 1f);
+            Assert.True(CarFixtureSystem.TornOff(machine));
+            ref var lies = ref machine.Get<TransformComponent>();
+            lies.Position += new Vector3D<double>(0.3, 0.4, 0);
+            lies.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2f);
+            Use("WeldingTorch", 3f);
+            Assert.True(CarFixtureSystem.TornOff(machine));
+            Use("Wrench");
+            Assert.Equal(0.25f, Left(), 0.001f);
+            var now = machine.Get<TransformComponent>();
+            Assert.True((now.Position - stood.Position).Length < 0.01 && MathF.Abs(Quaternion.Dot(stood.Rotation, now.Rotation)) > 0.9999f, $"it is at {now.Position}, not {stood.Position}");
+            Assert.True(online.Until(() => online.Seen<BoltedComponent>(online.IdOf(machine))?.Integrity is > 0.2f), "nobody was told");
+
+            // With nowhere to go back to it is set upright where it lies.
+            fixtures.Harm(machine, Vector3.UnitX, 1f);
+            machine.Remove<MountedComponent>();
+            ref var far = ref machine.Get<TransformComponent>();
+            far.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2f);
+            far.Position = stood.Position - Vector3.Transform(center, far.Rotation).ToDouble() + new Vector3D<double>(0, size.X / 2f, 0);
+            Use("Wrench");
+            now = machine.Get<TransformComponent>();
+            Assert.Equal(0.25f, Left(), 0.001f);
+            Assert.True(Vector3.Transform(Vector3.UnitY, now.Rotation).Y > 0.999f && Math.Abs(now.Position.Y + center.Y - size.Y / 2f - stood.Position.Y) < 0.02, $"it stands at {now.Position}, not {stood.Position}");
+        }
+        finally
+        {
+            online.EmptyHands();
+            // What was shaken off its board lies about too.
+            online.Core.World.Query(new QueryDescription().WithAll<BoardPartItemComponent>(), (Entity e) => made.Add(e));
+            foreach (var e in made) if (e.IsAlive()) online.Core.World.Destroy(e);
+        }
+    }
+
+    /// <summary>A harmed block gets its integrity back the same way.</summary>
+    [Fact]
+    public void ToolsMendBlocks()
+    {
+        var buggy = online.Spawn("Buggy", new Vector3(0f, 0.1f, -2.2f));
+        try
+        {
+            Assert.True(online.Until(() => !buggy.Has<AssemblyComponent>() && On<ChairComponent>(buggy) != Entity.Null && On<BoardComponent>(buggy) != Entity.Null), "no seat or console");
+            var (blocks, building) = (buggy.Get<BlockGridComponent>().Grid, online.System<BuildingSystem>());
+            var t = buggy.Get<TransformComponent>();
+            var from = BuildingSystem.Shoulders(online.Player, building.Rules);
+            var cell = CarLayout.Blocks(blocks).Select(b => b.Cell).MinBy(c => (BlockGridSystem.ToWorld(t, c.Center) - from).Length);
+            var sheet = online.Hold("MetalSheet");
+            var place = new BuildPlace(buggy, cell, BlockSide.Up, Entity.Null, BlockGridSystem.ToWorld(t, cell.Center), Edge: BlockSide.North);
+            Assert.NotEqual("MendPatch", building.MoveAt(sheet, place, 0)?.Id);
+            online.System<BlockGridSystem>().Damage(buggy, cell, 0.6f, 0.05f);
+            Assert.Equal(0.6, blocks.IntegrityAt(cell), 0.001);
+            var torch = online.Hold("WeldingTorch");
+            Assert.Equal("MendWeld", building.MoveAt(torch, place, 0)?.Id);
+            for (int i = 0; i < 100 && blocks.IntegrityAt(cell) < 0.7; i++) building.Work(online.Player, torch, place, 0, 0.1f);
+            Assert.Equal(0.8, blocks.IntegrityAt(cell), 0.001);
+        }
+        finally
+        {
+            online.EmptyHands();
+            foreach (var e in new[] { On<ChairComponent>(buggy), On<BoardComponent>(buggy), buggy }.Concat(online.System<CarTankSystem>().Of(buggy)))
+                if (e != Entity.Null && e.IsAlive()) online.Core.World.Destroy(e);
         }
     }
 

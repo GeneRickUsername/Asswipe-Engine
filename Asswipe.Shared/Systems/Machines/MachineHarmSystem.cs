@@ -21,8 +21,6 @@ public sealed class MachineHarmSystem : EntitySystem
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
-    public static float IntegrityOf(Entity machine) => machine.Has<BoltedComponent>() ? machine.Get<BoltedComponent>().Integrity : 1f;
-
     // Only what has a bay can be mended, so nothing else loses parts.
     [Event]
     public void OnHarmed(Entity<BoltedComponent> ent, ref BoltsHarmedEvent args)
@@ -38,7 +36,7 @@ public sealed class MachineHarmSystem : EntitySystem
     /// <param name="levels">What the machine's hooks drive this tick.</param>
     public void Feel(Entity machine, Dictionary<string, float> levels, float dt)
     {
-        float integrity = IntegrityOf(machine);
+        float integrity = MendSystem.IntegrityOf(machine);
         var rules = _tanks.Rules;
         if (machine.Has<BadContactComponent>())
         {

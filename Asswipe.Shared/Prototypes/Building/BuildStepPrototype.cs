@@ -28,6 +28,14 @@ public sealed class BuildStepPrototype : IPrototype
     /// <summary>How the part is held: 0 flat, 1 upright. Null: either way.</summary>
     public int? Turn;
 
+    /// <summary>
+    /// Mends whatever is harmed instead of making it into something else: how much integrity (0..1) a block, chair or machine gets back,
+    /// and how whole this can make it. <see cref="From"/> and <see cref="To"/> are empty then.
+    /// </summary>
+    public float Mends, MendsTo = 1f;
+    /// <summary>It mends chairs and machines that have come off, by bolting them down again, and nothing else.</summary>
+    public bool Bolts;
+
     /// <summary>What it takes out of the hand: one material.</summary>
     public Dictionary<string, int> Uses = new();
     /// <summary>What it asks of the tool in the hand, when it uses nothing.</summary>

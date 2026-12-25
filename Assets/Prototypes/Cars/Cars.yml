@@ -64,6 +64,7 @@
   boltLeans: 10
   boltBends: ShipBump
   boltBreaks: ShipCrash
+  boltsBack: 6
   # What harm does to the board of a machine
   partsLost: 0.5
   wiresLost: 0.7

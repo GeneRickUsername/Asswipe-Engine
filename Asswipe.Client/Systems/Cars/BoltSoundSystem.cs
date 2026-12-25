@@ -23,7 +23,7 @@ public sealed class BoltSoundSystem : EntitySystem
     private const float Least = 0.03f;
 
     private readonly Dictionary<Entity, float> _heard = new();
-    private readonly List<Entity> _worse = [];
+    private readonly List<Entity> _worse = [], _better = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 49;
@@ -31,14 +31,24 @@ public sealed class BoltSoundSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _worse.Clear();
+        _better.Clear();
         Core.World.Query(in Bolted, (Entity e, ref BoltedComponent bolts) =>
         {
             // What was harmed before anyone here saw it is no news.
             if (!_heard.TryGetValue(e, out float before)) _heard[e] = bolts.Integrity;
             else if (bolts.Integrity <= before - Least || bolts.Broken && before > 0f) _worse.Add(e);
+            else if (bolts.Integrity > before) _better.Add(e);
         });
         foreach (var e in _worse) Play(e);
+        foreach (var e in _better) Show(e);
         foreach (var gone in _heard.Keys) if (!gone.IsAlive()) _heard.Remove(gone);
+    }
+
+    /// <summary>Mended.</summary>
+    private void Show(Entity e)
+    {
+        _heard[e] = e.Get<BoltedComponent>().Integrity;
+        if (_ships.Between(_spaces.SlotOf(e), _spaces.SlotAt(_sound.Listener), out var pose)) _numbers.PopIntegrity(e, pose.Of(e.Get<TransformComponent>().Position), _heard[e]);
     }
 
     private void Play(Entity e)

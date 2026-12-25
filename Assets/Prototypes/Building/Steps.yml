@@ -9,6 +9,8 @@
 #              From PanelMachine: any machine with panel sockets that is no part of anything else
 #   side       Seam: welds one edge of a plate, for every plate that meets there; four make it `to`.
 #              Cover, Weld: puts a sheet on one side of a block that has covers, or welds it. Six welds make it `to`
+#   mends      gives this much integrity (0 to 1) back to a harmed block, chair or machine, up to mendsTo (left out: 1). It has
+#              no from and to. bolts: true: only on a chair or machine that has come off, which goes back to where it was
 #   turn       how the part is held: 0 flat, 1 upright; left out, either way does
 #   uses       one material and how many of it
 #   needs      ratings the tool in hand must have (Tools/Tools.yml), for a step that uses nothing
@@ -26,6 +28,32 @@
   stackReach: 1.5
   torchStarts: Spark
   grid: BuiltGrid
+
+# ---------------------------------------------------------------- mending what is harmed: a new sheet makes it whole, a torch alone doesn't
+- type: buildStep
+  id: MendWeld
+  name: weld the damage
+  mends: 0.2
+  mendsTo: 0.8
+  needs: { Heating: 4 }
+  difficulty: 80
+  seconds: 3
+
+- type: buildStep
+  id: MendPatch
+  name: patch it with the sheet
+  mends: 0.5
+  uses: { MetalSheet: 1 }
+  seconds: 4
+
+- type: buildStep
+  id: BoltDown
+  name: bolt it down again
+  mends: 0.25
+  mendsTo: 0.25
+  bolts: true
+  needs: { Driving: 3, Gripping: 3 }
+  seconds: 5
 
 - type: buildStep
   id: CutSheet

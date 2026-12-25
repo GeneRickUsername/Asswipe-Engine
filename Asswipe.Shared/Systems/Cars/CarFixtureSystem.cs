@@ -105,6 +105,7 @@ public sealed class CarFixtureSystem : EntitySystem
     /// <returns>Whether that was the last of it.</returns>
     public bool Harm(Entity thing, Vector3 pushed, float harm)
     {
+        if (thing.Get<BoltedComponent>().Integrity >= 1f || !thing.Has<MountedComponent>()) Remember(thing);
         ref var bolts = ref thing.Get<BoltedComponent>();
         harm = MathF.Min(harm, bolts.Integrity);
         bolts.Integrity -= harm;
@@ -116,6 +117,22 @@ public sealed class CarFixtureSystem : EntitySystem
         var ev = new BoltsHarmedEvent(harm, left);
         EventBus.Raise(thing, ref ev);
         return broken;
+    }
+
+    /// <summary>Keeps where it stood before it was harmed, for whoever mends it.</summary>
+    private void Remember(Entity thing)
+    {
+        int slot = _spaces.SlotOf(thing);
+        var t = thing.Get<TransformComponent>();
+        var space = _spaces.EntityOf(slot);
+        var stood = new MountedComponent { Slot = slot, Position = t.Position, Rotation = t.Rotation };
+        if (space != Entity.Null && space.Has<CarComponent>())
+        {
+            var grid = space.Get<CarComponent>().Grid;
+            var on = grid.Get<TransformComponent>();
+            stood = new MountedComponent { Grid = grid, On = BlockGridSystem.ToGrid(on, t.Position), Rotation = Quaternion.Normalize(Quaternion.Conjugate(on.Rotation) * t.Rotation) };
+        }
+        if (thing.Has<MountedComponent>()) thing.Set(stood); else AddComponent(thing, stood);
     }
 
     /// <summary>Bent bolts let it lean the way it was pushed.</summary>
