@@ -268,7 +268,7 @@
     downRestingMuscle: 0.22
     getUpMinStrength: 0.28
     struggleSeconds: 1.6
-    rightingSeconds: 1.0
+    rightingSeconds: 0.7
     rollOverChance: 0.5
   # Ledges (LedgeMovementSystem): probe sizes and hang timings. Every value is the default.
   - type: LedgeProbeConfig
