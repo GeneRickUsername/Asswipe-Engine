@@ -44,6 +44,7 @@ public sealed class SeaSystem : EntitySystem
 {
     [Dependency] private GroundSystem _ground = default!;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
 
     /// <summary>Farther from the still sea than this many times the usual height of its waves, there are none to look for.</summary>
     private const float Near = 2f;
@@ -140,6 +141,24 @@ public sealed class SeaSystem : EntitySystem
             var grid = WavesOf(sea.Planet);
             if (over > 0f && !Wavy(grid, over)) return new SeaPoint(sea.Planet, facing, over, Vector3.Zero);
             return NearOf(sea, grid, up, over, waves && Wavy(grid, over))?.At(at, waves);
+        }
+        return null;
+    }
+
+    /// <summary>The sea as it is seen from a place: like <see cref="At"/>, but from aboard a ship or a car it is that of the space around it, in the axes of the place's own space.
+    /// It says nothing about whether water gets in there.</summary>
+    /// <param name="waves">Otherwise the sea is flat, which costs next to nothing.</param>
+    public SeaPoint? SeenFrom(in Vector3D<double> at, bool waves)
+    {
+        if (_seas.Count == 0) return null;
+        if (At(at, waves) is { } own) return own;
+        int slot = _spaces.SlotAt(at);
+        int around = _ships.Around(slot);
+        for (int deep = 0; deep < ShipSystem.Deepest && around >= 0 && _ships.Between(slot, around, out var pose); deep++, around = _ships.Around(around))
+        {
+            if (At(pose.Of(at), waves) is not { } sea) continue;
+            var back = pose.Back.TurnFloat;
+            return sea with { Up = Vector3.Transform(sea.Up, back), Speed = Vector3.Transform(sea.Speed, back) };
         }
         return null;
     }

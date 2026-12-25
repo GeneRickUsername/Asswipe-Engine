@@ -26,7 +26,7 @@ public sealed class ShipSystem : EntitySystem
     [Dependency] private RailsSystem _rails = default!;
 
     /// <summary>Ships in ships in ships.</summary>
-    private const int Deepest = 4;
+    internal const int Deepest = 4;
     /// <summary>How far (m) over a hull someone who stands on it can be.</summary>
     private const double Sole = 0.05;
     /// <summary>How much more than <see cref="ShipRulesPrototype.Others"/> ends an orbit, so that it isn't written down again at once.</summary>
