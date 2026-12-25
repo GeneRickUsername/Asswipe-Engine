@@ -194,6 +194,12 @@ public static class MachineStandScenarios
         Input.InjectKey(Key.J, true);
         foreach (var _ in Wait(0.7f)) yield return null;
         bool took1 = player.Get<MachineOperatorComponent>().Grab == lever;
+        Input.InjectKey(Key.AltLeft, true);
+        foreach (var _ in Wait(0.3f)) yield return null;
+        bool kept = player.Get<MachineOperatorComponent>().Grab == lever && lever.Get<MachineControlComponent>().Grabbed && Input.CursorMode == EngineCursorMode.Raw;
+        Input.InjectKey(Key.AltLeft, false);
+        foreach (var _ in Wait(0.1f)) yield return null;
+        Report.Check("hands.alt-keeps", took1 && kept && player.Get<MachineOperatorComponent>().Grab == lever, $"took it {took1}, kept it with Alt down {kept}");
         var second = HandsSystem.All(player).First(h => h != first && HandsSystem.Valid(h));
         var before = HandAt(player, second);
         Input.InjectKey(Key.X, true);
@@ -224,7 +230,10 @@ public static class MachineStandScenarios
         Report.Check("hands.lets-go", op.Held == Entity.Null && op.Grab == Entity.Null && !lever.Get<MachineControlComponent>().Grabbed && HandsSystem.Active(player) == first, "");
 
         // ------------------------------------------------------------------ up to the board panel, tool in hand
-        foreach (var _ in Click()) yield return null; // an Alt-click leaves the machine
+        // A move key walks away from the machine.
+        double stood = Off(false);
+        foreach (var _ in Back()) yield return null;
+        Report.Check("walk.leaves", !player.Has<MachineOperatorComponent>() && Off(false) > stood + 0.2, $"at it {player.Has<MachineOperatorComponent>()}, {Off(false):0.00} m from its place");
         BoardFrame Bay() => BoardBays.FrameOf(console.Get<TransformComponent>(), console.Get<BoardBayComponent>());
         double Off(bool board)
         {
@@ -319,7 +328,10 @@ public static class MachineStandScenarios
         foreach (var _ in Wait(0.5f)) yield return null;
         moved = (player.Get<TransformComponent>().Position - seat).Length;
         Report.Check("held.controls", player.Has<MachineOperatorComponent>() && moved < 0.05, $"{clicks.Last}; moved {moved:0.00} m");
-        MachineInteraction.Exit(C.World, player);
+        foreach (var _ in Back()) yield return null;
+        bool stays = player.Has<MachineOperatorComponent>();
+        foreach (var _ in Click()) yield return null;
+        Report.Check("held.leaves", stays && !player.Has<MachineOperatorComponent>(), $"still at it after a move key {stays}, after an Alt-click {player.Has<MachineOperatorComponent>()}");
         console.Get<TransformComponent>().Position += new Vector3D<double>(0, 0, -3);
         foreach (var _ in Wait(0.5f)) yield return null;
         foreach (var _ in Click(() => Bay().Center)) yield return null;
