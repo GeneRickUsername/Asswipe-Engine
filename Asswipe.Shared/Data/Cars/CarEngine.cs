@@ -10,6 +10,8 @@ namespace Asswipe.Shared.Data.Cars;
 public readonly record struct CarEngine(bool Running = false, float Revs = 0f, int Gear = 0, float Started = 0f, float Shifting = 0f)
 {
     private const float ToWatts = MathF.Tau / 60f;
+    /// <summary>Slower than this (turns a minute) it stands.</summary>
+    private const float Stands = 20f;
 
     /// <param name="wheelRevs">How fast the driven wheels turn, in turns a minute, along the way the gear pushes.</param>
     /// <param name="coupled">Wheels on the ground hang on it.</param>
@@ -20,11 +22,11 @@ public readonly record struct CarEngine(bool Running = false, float Revs = 0f, i
         (torque, burnt) = (0f, 0f);
         if (!input.Start || !fuel || !Running)
         {
-            float started = input.Start && fuel ? Started + dt : 0f;
-            bool runs = started >= rules.StartTime;
-            // It turns over slowly while it starts.
-            float turning = started > 0f ? rules.IdleRevs * 0.35f : 0f;
-            return new CarEngine(runs, runs ? rules.IdleRevs : Follow(Revs, turning, rules.RevsFollow, dt), 0, runs ? 0f : started);
+            float started = input.Start ? Started + dt : 0f;
+            bool runs = fuel && started >= rules.StartTime;
+            // It turns over slowly while it starts, and in vain without fuel.
+            float turning = started > 0f && started < rules.CrankTime ? rules.IdleRevs * 0.35f : 0f, turns = Follow(Revs, turning, rules.RevsFollow, dt);
+            return new CarEngine(runs, runs ? rules.IdleRevs : turning == 0f && turns < Stands ? 0f : turns, 0, runs ? 0f : started);
         }
 
         float gas = Math.Clamp(input.Gas, 0f, 1f);

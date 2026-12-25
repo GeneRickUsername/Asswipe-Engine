@@ -56,6 +56,8 @@ public sealed class CarTests
         public ShipMotion Motion;
         public CarEngine Engine;
         public float? Wall;
+        /// <summary>The wall is only this wide: from here to there across the way.</summary>
+        public (float From, float To)? Post;
         public double Burnt;
         private readonly CarBody _body;
 
@@ -85,7 +87,7 @@ public sealed class CarTests
             (distance, normal) = (float.PositiveInfinity, Vector3.UnitY);
             float y = (float)Motion.Position.Y + from.Y, z = (float)Motion.Position.Z + from.Z;
             if (way.Y < -1e-6f && y >= 0f) distance = y / -way.Y;
-            if (Wall is { } wall && way.Z < -1e-6f && z >= wall && (z - wall) / -way.Z is var far && far < distance) (distance, normal) = (far, Vector3.UnitZ);
+            if (Wall is { } wall && way.Z < -1e-6f && z >= wall && (z - wall) / -way.Z is var far && far < distance && (Post is not { } post || from.X >= post.From && from.X <= post.To)) (distance, normal) = (far, Vector3.UnitZ);
             return distance <= most;
         }
     }
@@ -160,6 +162,56 @@ public sealed class CarTests
         Assert.InRange(drive.Motion.Position.Z, -15.0, -10.0);
         Assert.InRange(drive.Up.Y, 0.8f, 1f);
         Assert.InRange(drive.Motion.Velocity.Length, 0, 1.5);
+    }
+
+    [Theory]
+    [InlineData(0.3f)]
+    [InlineData(-0.8f)]
+    public void APostStopsItToo(float x)
+    {
+        var drive = new Drive(Buggy()) { Wall = -15f, Post = (x - 0.26f, x + 0.26f) }.Run(2, new CarInput(Start: true)).Run(5, new CarInput(Gas: 1f, Start: true));
+        Assert.True(drive.Motion.Position.Z > -15.0, $"{drive.Motion.Position}");
+    }
+
+    /// <summary>Someone standing in front is hit from the front, someone beside it isn't, and someone on top is under its feet.</summary>
+    [Fact]
+    public void ItKnowsWhatItHitsAndWhere()
+    {
+        var car = CarLayout.Of(Buggy(), Blocks, BlockSide.North);
+        var strike = new CarStrike(car, Rules);
+        Vector3 front = new(car.Center.X, car.Min.Y - 0.3f, car.Boxes.Min(b => b.Min.Z)), coming = Vector3.UnitZ * 10f;
+
+        CarStrike.Contact? At(Vector3 feet, Vector3 moves) => strike.Find(feet, Vector3.UnitY, moves, Rules.PersonRadius, Rules.PersonHeight, Tick);
+        var hit = At(front - Vector3.UnitZ * 0.2f, coming);
+        Assert.True(hit is { } h && Vector3.Distance(h.Normal, -Vector3.UnitZ) < 0.1f && MathF.Abs(h.Closing - 10f) < 0.1f && MathF.Abs(h.Depth - 0.1f) < 0.02f, $"{hit}");
+        // At speed it is well inside before anyone looks.
+        hit = At(front + Vector3.UnitZ * 0.4f, coming * 5f);
+        Assert.True(hit is { } deep && deep.Normal.Z < -0.9f && deep.Depth > 0.6f, $"{hit}");
+        Assert.Null(At(front - Vector3.UnitZ * 0.5f, coming));
+        Assert.Null(At(front + new Vector3(-4f, 0f, 2f), coming));
+
+        var top = car.Boxes.MaxBy(b => b.Max.Y);
+        hit = At(new Vector3((top.Min.X + top.Max.X) / 2f, top.Max.Y - 0.05f, (top.Min.Z + top.Max.Z) / 2f), -Vector3.UnitY);
+        Assert.True(hit is { Normal.Y: > 0.9f }, $"{hit}");
+    }
+
+    [Fact]
+    public void AHitSharesTheSpeedByWeight()
+    {
+        var (struck, car) = CarStrike.Split(10f, 80f, 720f, 0f);
+        Assert.Equal((9f, 1f), (struck, car));
+        Assert.Equal((0f, 0f), CarStrike.Split(-3f, 80f, 720f, 0.2f));
+    }
+
+    /// <summary>Someone who turns it on with an empty tank hears it try.</summary>
+    [Fact]
+    public void ItCranksInVainWithoutFuel()
+    {
+        var drive = new Drive(Buggy()).Run(1.5f, new CarInput(Start: true), fuel: false);
+        Assert.False(drive.Engine.Running);
+        Assert.InRange(drive.Engine.Revs, 100, 500);
+        Assert.Equal(0f, drive.Run(6, new CarInput(Start: true), fuel: false).Engine.Revs);
+        Assert.True(drive.Run(0.1f, new CarInput(Start: true)).Engine.Running);
     }
 
     [Fact]
