@@ -27,9 +27,16 @@ public struct OceanComponent : IComponent
     /// <summary>Crests foam where the water is squeezed to less than this share of its width, and fully at <see cref="FoamFull"/>.</summary>
     public float FoamFrom = 0.55f, FoamFull = 0.15f;
 
-    /// <summary>Under water: the share of each colour that a metre takes, how much murk a metre adds, its color, and how much of the sun's light gets into it.</summary>
-    public Vector3 Absorbs = new(0.25f, 0.05f, 0.03f), MurkColor = new(0.05f, 0.22f, 0.28f);
+    /// <summary>Under water: the share of each colour that a metre takes, how much murk a metre adds, the color of what floats in it, and how much of the sun's light gets into it. How dark and blue the deep looks follows from these.</summary>
+    public Vector3 Absorbs = new(0.25f, 0.05f, 0.03f), MurkColor = new(0.2f, 0.36f, 0.42f);
     public float Murk = 0.06f, MurkSun = 0.5f;
+
+    /// <summary>How fast the strong currents are (m/s), and how deep it is where only a third of that is left (m) (<see cref="Asswipe.Shared.Data.Ocean.CurrentMap"/>).</summary>
+    public float CurrentSpeed = 1.2f, CurrentDepth = 30f;
+    /// <summary>How wide the currents along a coast are (radians round the planet), and how strong the whirls are beside them.</summary>
+    public float CurrentEdge = 0.08f, Eddies = 0.35f;
+    /// <summary>How much foam shows the way the water flows, at the speed of a strong current.</summary>
+    public float Streaks = 0.35f;
 
     public OceanComponent() { }
 }

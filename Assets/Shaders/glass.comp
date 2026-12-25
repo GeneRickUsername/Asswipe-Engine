@@ -25,7 +25,7 @@ layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint a
 #define GLASS_PASSES int(u_View.halo.z)
 #include "glass.glsl"
 
-vec3 SunShare() { return u_View.sun.rgb; }
+vec3 SunShare(vec3 p, vec3 toSun) { return u_View.sun.rgb * SeaLeavesSun(p, toSun); }
 #include "bounce.glsl"
 #include "seen.glsl"
 
@@ -59,7 +59,7 @@ vec3 Glints(vec3 p, vec3 n, vec3 mirrored) {
         way = normalize(way);
         float sharp = pow(max(dot(way, mirrored), 0.0), 2000.0) * 300.0;
         if (sharp < 0.01) continue;
-        vec3 gives = sun ? light.color.rgb * light.color.a * SunShare() * max(dot(n, way), 0.0) : LampOn(light, p, n);
+        vec3 gives = sun ? light.color.rgb * light.color.a * SunShare(p, way) * max(dot(n, way), 0.0) : LampOn(light, p, n);
         if (gives != vec3(0.0)) sum += gives * sharp * LightThrough(p + n * 0.01, 0.001, way, max(far - 0.1, 0.0));
     }
     return sum;

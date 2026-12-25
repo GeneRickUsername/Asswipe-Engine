@@ -54,7 +54,7 @@ public static class BuoyancyScenarios
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
         double Depth(Vector3D<double> way) => level - shape.Radius - shape.At(way).Height;
-        Vector3D<double> Find(double from, double to) => Enumerable.Range(0, 40000).Select(_ => Vector3D.Normalize(here + new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
+        Vector3D<double> Find(double from, double to, int tries = 40000) => Enumerable.Range(0, tries).Select(_ => Vector3D.Normalize(here + new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
             .Where(d => Depth(d) > from && Depth(d) < to).MaxBy(d => Vector3D.Dot(d, here));
         var player = sp.PlayerEntity;
         void Put(Vector3D<double> way, double height)
@@ -65,7 +65,9 @@ public static class BuoyancyScenarios
         }
 
         // Two crates let go of over the deep sea, with the camera near.
-        var deep = Find(15, 100);
+        for (var watch = Stopwatch.StartNew(); seas.CurrentsOf(planet) == null && watch.Elapsed.TotalSeconds < 30;) yield return null;
+        var currents = seas.CurrentsOf(planet)!;
+        var deep = Enumerable.Range(0, 300).Select(_ => Find(15, 100, 400)).MaxBy(d => currents.At(d).Length());
         Put(deep, shape.Underfoot(deep) + 0.05);
         for (int i = 0; i < 5; i++) yield return null;
         var (physics, world) = (ScenarioApp.C.PhysicsContext, ScenarioApp.C.World);
@@ -76,14 +78,18 @@ public static class BuoyancyScenarios
         Vector3D<double> At(Entity crate) => physics.Places.Out(physics.Simulation.Bodies[crate.Get<RigidBodyComponent>().Handle].Pose.Position);
         float low = float.MaxValue, high = float.MinValue;
         double lowest = double.MaxValue, highest = double.MinValue;
+        Vector3D<double> began = default;
         foreach (int step in Tick(10))
         {
+            if (step == 60 * 4) began = At(light);
             if (step < 60 * 4) continue;
             float over = seas.At(At(light), true)?.Over ?? float.NaN;
             double still = frame.In(At(light)).Length - level;
             (low, high, lowest, highest) = (MathF.Min(low, over), MathF.Max(high, over), Math.Min(lowest, still), Math.Max(highest, still));
         }
         Report.Check("floats", playing && low > -0.3f && high < 0.4f && highest - lowest > 0.1, $"its middle is {low:0.00} to {high:0.00} m over the water, and went up and down by {highest - lowest:0.00} m");
+        Vector3 flow = frame.OutWay(currents.At(deep).ToDouble()).ToFloat(), went = (At(light) - began).ToFloat() / 6f;
+        Report.Check("drifts", Vector3.Dot(went, flow) > 0.5f * flow.LengthSquared() && flow.Length() > 0.5f, $"a current of {flow.Length():0.00} m/s, it went {Vector3.Dot(went, Vector3.Normalize(flow)):0.00} m/s along with it");
         float sunk = seas.At(At(heavy), false)?.Over ?? 0f;
         Report.Check("sinks", sunk < -10f, $"{sunk:0.0} m");
 

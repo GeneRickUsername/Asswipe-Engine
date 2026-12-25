@@ -14,7 +14,7 @@ vec3 Around(vec3 p, vec3 n) {
     vec3 light;
     float known = u_View.sun.w > 0.5 ? ProbeLight(p, n, light) : 0.0;
     vec3 rest = u_ProbePlaces.skyLight.a > 0.5 ? min(u_View.ambient.rgb, u_ProbePlaces.skyLight.rgb) : u_View.ambient.rgb;
-    return mix(rest, light / PI, known);
+    return mix(rest * SeaLeavesSky(p), light / PI, known);
 }
 
 // The light of a place the camera sees, from the picture. False when something else is in front of it.
@@ -42,7 +42,7 @@ vec3 LightOf(vec3 p, vec3 n) {
         vec3 way = sun ? -light.direction.xyz : light.position.xyz - p;
         float far = sun ? 10000.0 : max(length(way) - 0.1, 0.0);
         way = normalize(way);
-        vec3 gives = sun ? light.color.rgb * light.color.a * SunShare() * max(dot(n, way), 0.0) : LampOn(light, p, n);
+        vec3 gives = sun ? light.color.rgb * light.color.a * SunShare(p, way) * max(dot(n, way), 0.0) : LampOn(light, p, n);
         if (max(gives.r, max(gives.g, gives.b)) > 1e-4) sum += gives * LightThrough(p + n * 0.05, 0.001, way, far);
     }
     return sum;

@@ -102,6 +102,41 @@ public sealed class BreathTests : IClassFixture<BreathRun>
         Assert.Equal(oxygen + 10.0, zone.Gas["Oxygen"], 1e-6);
     }
 
+    /// <summary>Seconds that a held breath lasts, at so many litres a minute.</summary>
+    private static int Lasts(float wants, float outside = Normal, bool covered = false, bool awake = true)
+    {
+        var b = new BreathingComponent { AirShare = 0f, Wants = wants };
+        int seconds = 0;
+        while (seconds < 1000 && Breath.Hold(ref b, Human.RestUse, 1f, awake, covered, outside, 1f)) seconds++;
+        return seconds;
+    }
+
+    [Fact]
+    public void AHeldBreathLastsThreeMinutesAtRest()
+    {
+        Assert.InRange(Lasts(Human.RestUse), 178, 181);
+        // As WalkOxygen of the limbs has it, and flailing.
+        float walking = 0.03f * 60f * Human.LitresPerEffort;
+        Assert.InRange(Lasts(Human.RestUse + walking), 50, 56);
+        Assert.InRange(Lasts(Human.RestUse + 2.5f * walking), 24, 28);
+    }
+
+    [Fact]
+    public void SpaceTakesTheBreathOfAnOpenMouth()
+    {
+        Assert.Equal(0, Lasts(Human.RestUse, outside: 0f));
+        Assert.InRange(Lasts(Human.RestUse, outside: 0f, covered: true), 178, 181);
+        Assert.Equal(0, Lasts(Human.RestUse, awake: false));
+    }
+
+    [Fact]
+    public void GoodAirFillsTheLungsAgain()
+    {
+        var b = new BreathingComponent { Held = 0f, AirShare = 1f };
+        for (int i = 0; i < 4; i++) Assert.False(Breath.Hold(ref b, Human.RestUse, 1f, true, false, Normal, 1f));
+        Assert.Equal(1f, b.Held);
+    }
+
     [Fact]
     public void TheAirArrivesAsItWasSent()
     {

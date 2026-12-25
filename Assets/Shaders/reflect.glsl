@@ -4,6 +4,7 @@
 #define PROBE_PLACES 5
 #define PROBE_TRUST 6
 #include "probes.glsl"
+#include "sea_light.glsl"
 layout(set = 0, binding = 8) uniform sampler2D u_Depth;
 layout(set = 0, binding = 9) uniform sampler2D u_RT0;
 layout(set = 0, binding = 10) uniform sampler2D u_RT1;

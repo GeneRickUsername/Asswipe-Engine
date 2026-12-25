@@ -1,9 +1,11 @@
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Atmosphere;
 using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Spills;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Wormholes;
@@ -25,11 +27,13 @@ public sealed class AirSystem : EntitySystem
 
     /// <summary>kPa that the liquid itself presses with, at least.</summary>
     private const float Under = 7f;
+    private static readonly Dictionary<string, float> Sea = new() { [FluidContainersComponent.Water] = 1f };
 
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private RoomAirSystem _rooms = default!;
     [Dependency] private SpillSystem _spills = default!;
+    [Dependency] private SeaSystem _sea = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -63,6 +67,11 @@ public sealed class AirSystem : EntitySystem
         {
             Air over = AirAround(point);
             return Air.Of(MathF.Max(over.Pressure, Under), (float)liquid.Holds.Temperature, liquid.Holds.Litres.ToDictionary(l => l.Key, l => (float)l.Value));
+        }
+        if (_sea.Any && _rooms.ZoneAt(point) == null && _sea.At(point, true) is { Over: < 0f })
+        {
+            Air over = AirAround(point);
+            return Air.Of(MathF.Max(over.Pressure, Under), over.Temperature, Sea);
         }
         return AirAround(point);
     }

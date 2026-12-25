@@ -1,4 +1,4 @@
-// The light that leaves a surface a ray has hit. Needs glass.glsl, lights[] and SunShare() declared before this. LAMP and LAMP_AT are for lamps
+// The light that leaves a surface a ray has hit. Needs glass.glsl, lights[] and SunShare(p, toSun) declared before this. LAMP and LAMP_AT are for lamps
 // that come from elsewhere.
 #ifndef LAMP
 #define LAMP DirectLight
@@ -32,7 +32,7 @@ vec3 LightAt(vec3 p, vec3 n, uint count, float random) {
     for (uint i = 0u; i < count; i++) {
         LAMP light = LAMP_AT(i);
         if (light.position.w < 0.5) {
-            vec3 L = normalize(-light.direction.xyz), share = SunShare() * max(dot(n, L), 0.0);
+            vec3 L = normalize(-light.direction.xyz), share = SunShare(p, L) * max(dot(n, L), 0.0);
             if (share.x + share.y + share.z > 0.0) sum += light.color.rgb * light.color.a * share * LightThrough(p + n * 0.05, 0.001, L, 10000.0);
             continue;
         }

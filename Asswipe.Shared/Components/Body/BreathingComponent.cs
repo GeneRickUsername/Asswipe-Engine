@@ -19,6 +19,20 @@ public struct BreathingComponent : IComponent
     /// <summary>kW its body warms the room with while it breathes.</summary>
     public float GivesHeat = 0.1f;
 
+    /// <summary>How long (s) a full breath lasts a body at rest that holds it, and how long it takes to fill the lungs again.</summary>
+    public float HoldSeconds = 180f, RefillSeconds = 4f;
+    /// <summary>It holds its breath when the air gives less than this share of a full one.</summary>
+    public float HoldsBelow = 0.25f;
+    /// <summary>Under this pressure (kPa) the breath is sucked out of a mouth that nothing covers.</summary>
+    public float SuckedOut = 20f;
+    /// <summary>A swimmer who stays up breathes this much higher (m), since they lift their head for it.</summary>
+    public float SwimLift = 0.3f;
+
+    /// <summary>How much of a full breath is left in the lungs (0..1), whether it holds that now, and how long (s) it lasts like this.</summary>
+    [YamlIgnore] public float Held = 1f;
+    [YamlIgnore] public bool Holding;
+    [YamlIgnore] public float HeldSeconds;
+
     /// <summary>How much of the oxygen the body wants its lungs deliver (0..1): how well they work times <see cref="AirShare"/>.</summary>
     [YamlIgnore] public float Share = 1f;
     /// <summary>How much of a full breath the air gives (0..1).</summary>

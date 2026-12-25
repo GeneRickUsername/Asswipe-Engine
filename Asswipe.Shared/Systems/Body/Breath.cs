@@ -5,6 +5,7 @@ using Asswipe.Shared.Data.Atmosphere;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Body;
 using Silk.NET.Maths;
@@ -78,13 +79,43 @@ public static class Breath
         }
     }
 
+    /// <summary>
+    /// Holds the breath for some seconds when the air is no good, and fills the lungs again when it is. True while there is some left to
+    /// live on. How hard the body breathes says how fast it is used up.
+    /// </summary>
+    /// <param name="rest">Litres a minute it needs at rest.</param>
+    /// <param name="covered">Something over the mouth keeps the breath in.</param>
+    /// <param name="outside">The pressure around it (kPa).</param>
+    public static bool Hold(ref BreathingComponent b, float rest, float works, bool awake, bool covered, float outside, float seconds)
+    {
+        b.Holding = false;
+        if (b.AirShare >= b.HoldsBelow)
+        {
+            b.Held = MathF.Min(1f, b.Held + b.AirShare * seconds / MathF.Max(0.1f, b.RefillSeconds));
+            return false;
+        }
+        if (!awake || !covered && outside < b.SuckedOut) b.Held = 0f;
+        float faster = MathF.Max(b.Wants, rest) / MathF.Max(1e-3f, rest * works), full = MathF.Max(0.1f, b.HoldSeconds) / MathF.Max(1e-3f, faster);
+        b.Held = MathF.Max(0f, b.Held - seconds / full);
+        b.HeldSeconds = b.Held * full;
+        return b.Holding = b.Held > 0f;
+    }
+
+    /// <summary>How much higher than its head it breathes (m, in the world).</summary>
+    private static Vector3D<double> Lift(Entity body, in BreathingComponent breathing)
+    {
+        if (!body.Has<CombatMovementComponent>() || body.Get<CombatMovementComponent>().Mode != MovementMode.Swim || !body.Has<TransformComponent>()
+            || body.Has<SwimmingComponent>() && body.Get<SwimmingComponent>().Sinking) return default;
+        return Vector3.Transform(Vector3.UnitY * breathing.SwimLift, body.Get<TransformComponent>().Rotation).ToDouble();
+    }
+
     /// <summary>Where the body breathes: its head, or that high above its feet while it has no bones.</summary>
     public static Vector3D<double> HeadOf(Entity body, in BreathingComponent breathing)
     {
         if (SkeletonHierarchy.BoneMap(body).TryGetValue(breathing.HeadBone, out var head))
-            return SkeletonHierarchy.ComputeWorldMatrix(head).GetTranslation();
+            return SkeletonHierarchy.ComputeWorldMatrix(head).GetTranslation() + Lift(body, breathing);
         if (!body.Has<TransformComponent>()) return default;
         ref var t = ref body.Get<TransformComponent>();
-        return t.Position + Vector3.Transform(Vector3.UnitY * breathing.HeadHeight, t.Rotation).ToDouble();
+        return t.Position + Vector3.Transform(Vector3.UnitY * breathing.HeadHeight, t.Rotation).ToDouble() + Lift(body, breathing);
     }
 }

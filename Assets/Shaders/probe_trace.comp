@@ -28,6 +28,7 @@ layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint a
 #define PROBE_TRUST 6
 #define PROBE_ACCESS
 #include "probes.glsl"
+#include "sea_light.glsl"
 #include "random.glsl"
 #define HIT_THINGS 11
 #include "hit.glsl"
@@ -50,8 +51,8 @@ layout(push_constant) uniform Push {
 uint mouthSet = 0u;
 int mouthOver = -1; // the mouth behind which a ray is, -1 on the camera's side
 
-// The air between the sun and the camera says nothing about the other side.
-vec3 SunShare() { return mouthOver < 0 ? pc.sun.rgb : vec3(1.0); }
+// The air and the sea between the sun and the camera say nothing about the other side.
+vec3 SunShare(vec3 p, vec3 toSun) { return mouthOver < 0 ? pc.sun.rgb * SeaLeavesSun(p, toSun) : vec3(1.0); }
 // Which side of a wormhole that is (ProbeLightOn).
 int SideNow() { return mouthOver < 0 ? 1 : int(u_Mouths[mouthSet].mouths[mouthOver].skyUp.w); }
 uint LampsNow() { return mouthOver < 0 ? min(u_Counts.activeLightCount, 256u) : uint(u_Mouths[mouthSet].mouths[mouthOver].ambient.w); }
@@ -111,7 +112,7 @@ vec3 Counted(vec3 p, vec3 n, uvec3 seed) {
         GlassRay ray = GlassRayFrom(p + n * 0.02, normalize(way));
         ray.kept = kept;
         Hit hit;
-        if (!GlassFollow(ray, 0.001, pc.look.y, hit)) return sum + ray.kept * (mouthOver < 0 ? SkyShare(ray.dir) * u_ProbePlaces.skyLight.rgb : MouthSky(mouthSet, mouthOver, ray.dir));
+        if (!GlassFollow(ray, 0.001, pc.look.y, hit)) return sum + ray.kept * (mouthOver < 0 ? SkyShare(ray.dir) * SeaLeavesAlong(ray.from, ray.dir) * u_ProbePlaces.skyLight.rgb : MouthSky(mouthSet, mouthOver, ray.dir));
         if (!ray.front || bounce == pc.limits.x) return sum;
         p = ray.from + hit.normal * 0.02;
         n = hit.normal;
@@ -180,6 +181,8 @@ void main() {
         vec4 light;
         if (!hits && mouthOver != home) {
             light = vec4(MouthSky(mouthSet, mouthOver, dir) * through, 0.0);
+        } else if (!hits && mouthOver < 0 && SeaDepth(start) > 0.0) {
+            light = vec4(SkyShare(dir) * SeaLeavesAlong(start, dir) * u_ProbePlaces.skyLight.rgb * through, 0.0); // the water colours it
         } else if (!hits) {
             light = vec4(0.0, 0.0, 0.0, SkyShare(dir) * dot(through, vec3(1.0 / 3.0))); // only how much is kept, not its colour
         } else if (!front) {

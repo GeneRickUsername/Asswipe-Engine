@@ -25,7 +25,7 @@ layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint a
 #define GLASS_PASSES int(u_View.halo.z)
 #include "glass.glsl"
 
-vec3 SunShare() { return u_View.sun.rgb; }
+vec3 SunShare(vec3 p, vec3 toSun) { return u_View.sun.rgb * SeaLeavesSun(p, toSun); }
 #include "bounce.glsl"
 
 #include "seen.glsl"

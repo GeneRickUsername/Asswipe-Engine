@@ -1,3 +1,6 @@
+using Asswipe.Shared.Data.Ground;
+using Asswipe.Shared.Prototypes.Ground;
+using Asswipe.Engine.Extensions;
 using System.Numerics;
 using Asswipe.Client.Graphics.Ocean;
 using Asswipe.Client.Graphics.Effects;
@@ -5,6 +8,7 @@ using Asswipe.Shared.Data.Ocean;
 using Asswipe.Shared.Prototypes.Ocean;
 using Silk.NET.Maths;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Asswipe.IntegrationTests;
 
@@ -165,6 +169,64 @@ public sealed class WaveSpectrumTests
     }
 }
 
+/// <summary>The currents of a sea.</summary>
+public sealed class CurrentMapTests(ITestOutputHelper output)
+{
+    private static readonly CurrentSettings Usual = new(1.2f, 0.08f, 0.35f, 1);
+    /// <summary>A round planet with one sea, 120 degrees wide, that ends 60 degrees from the equator.</summary>
+    private const double Half = Math.PI / 3;
+    private static double East(Vector3D<double> way) => Math.Atan2(-way.Z, way.X);
+    private static float Basin(Vector3D<double> way) => Math.Abs(East(way)) < Half && Math.Abs(Math.Asin(way.Y)) < Half ? 50f : -20f;
+    private static Vector3D<double> At(double east, double north) => new(Math.Cos(north) * Math.Cos(east), Math.Sin(north), -Math.Cos(north) * Math.Sin(east));
+    private static double Eastward(CurrentMap map, double east, double north) => Vector3D.Dot(map.At(At(east, north)).ToDouble(), new Vector3D<double>(-Math.Sin(east), 0, -Math.Cos(east)));
+    private static double Northward(CurrentMap map, double east, double north) => Vector3D.Dot(map.At(At(east, north)).ToDouble(), new Vector3D<double>(-Math.Sin(north) * Math.Cos(east), Math.Cos(north), Math.Sin(north) * Math.Sin(east)));
+
+    [Fact]
+    public void WaterGoesRoundInRingsThatAreFastInTheWest()
+    {
+        var map = new CurrentMap(Basin, 100f, Usual with { Eddies = 0f });
+        const double north = Math.PI / 7;
+        double west = Enumerable.Range(1, 20).Max(i => Northward(map, -Half + i * 0.02, north)), east = Enumerable.Range(1, 20).Min(i => Northward(map, Half - i * 0.02, north));
+        output.WriteLine($"{west} m/s north along the west side, {east} along the east side");
+        Assert.True(east < 0 && west > -3 * east, $"{west}, {east}");
+        // West with the trade winds and back east farther from the equator. The south is its mirror image.
+        Assert.True(Eastward(map, 0, 0.1) < 0 && Eastward(map, 0, 0.75) > 0);
+        Assert.Equal(Northward(map, -Half + 0.1, north), -Northward(map, -Half + 0.1, -north), 0.02);
+    }
+
+    [Fact]
+    public void WaterStaysInTheSea()
+    {
+        var map = new CurrentMap(Basin, 100f, Usual);
+        // All that comes into any stretch of the sea leaves it again.
+        for (double from = -0.8; from < 0.8; from += 0.2)
+        {
+            const int steps = 200;
+            double through = 0, passes = 0;
+            for (int i = 0; i < steps; i++)
+            {
+                double flow = Eastward(map, from, -Half - 0.03 + (i + 0.5) * (2 * Half + 0.06) / steps);
+                (through, passes) = (through + flow, passes + Math.Abs(flow));
+            }
+            Assert.True(Math.Abs(through) < passes * 0.05, $"{through} of {passes} at {from}");
+        }
+        Assert.Equal(Vector3.Zero, map.At(At(2.5, 0.2)));
+    }
+
+    [Fact]
+    public void EveryoneHasTheSameCurrentsAndNoneAreTooFast()
+    {
+        var ground = new PlanetGround(3000, 100, 0.4f, 12, 500, 24, new GroundRulesPrototype());
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var map = new CurrentMap(ground, 40, 100, Usual);
+        output.WriteLine($"made in {watch.ElapsedMilliseconds} ms");
+        Assert.Equal(map.Flows.ToArray(), new CurrentMap(ground, 40, 100, Usual).Flows.ToArray());
+        var speeds = map.Flows.ToArray().Select(f => f.Length()).ToList();
+        Assert.InRange(speeds.Max(), 1.2f, 2.41f);
+        Assert.InRange(speeds.Where(s => s > 0f).Average(), 0.15f, 0.8f);
+    }
+}
+
 /// <summary>The sea of the Sky map in the running game.</summary>
 public sealed class OceanTests(OceanRun fixture) : IClassFixture<OceanRun>
 {
@@ -172,6 +234,9 @@ public sealed class OceanTests(OceanRun fixture) : IClassFixture<OceanRun>
     [Fact] public void TheGraphicsCardAddsTheWavesUpRight() => fixture.Run.Assert("waves");
     [Fact] public void ItIsSeenFromAbove() => fixture.Run.Assert("above");
     [Fact] public void ItsFloorIsRockAndNotPaint() => fixture.Run.Assert("floor");
+    [Fact] public void LightLosesItsRedOnTheWayDown() => fixture.Run.Assert("sunken");
+    [Fact] public void TheSkyIsSeenFromBelow() => fixture.Run.Assert("window");
+    [Fact] public void TheBottomIsSeenThroughShallowWater() => fixture.Run.Assert("clear");
     [Fact] public void ItIsSeenFromBelow() => fixture.Run.Assert("below");
     [Fact] public void UnderWaterTheViewIsMurky() => fixture.Run.Assert("murk");
     [Fact] public void DropsRunDownTheLensUntilItIsDry() => fixture.Run.Assert("drops");
@@ -187,6 +252,7 @@ public sealed class OceanRun
 public sealed class BuoyancyTests(BuoyancyRun fixture) : IClassFixture<BuoyancyRun>
 {
     [Fact] public void ALightCrateRidesTheWaves() => fixture.Run.Assert("floats");
+    [Fact] public void TheCurrentCarriesItAlong() => fixture.Run.Assert("drifts");
     [Fact] public void AHeavyOneSinks() => fixture.Run.Assert("sinks");
     [Fact] public void WhoWadesStaysOnTheirFeet() => fixture.Run.Assert("wades");
     [Fact] public void BigWavesKnockSomeoneOver() => fixture.Run.Assert("knocks");
@@ -195,4 +261,28 @@ public sealed class BuoyancyTests(BuoyancyRun fixture) : IClassFixture<BuoyancyR
 public sealed class BuoyancyRun
 {
     public readonly ScenarioRun Run = new("buoyancy", ScenarioRun.Timeout(4));
+}
+
+/// <summary>Someone who swims in the sea of the Sky map.</summary>
+public sealed class SwimTests(SwimRun fixture) : IClassFixture<SwimRun>
+{
+    [Fact] public void ThePosesReachWhatTheyReachFor() => fixture.Run.Assert("poses");
+    [Fact] public void TheyTreadWaterWithTheirHeadOut() => fixture.Run.Assert("treads");
+    [Fact] public void AheadIsABreaststroke() => fixture.Run.Assert("breast");
+    [Fact] public void SidewaysIsASidestroke() => fixture.Run.Assert("side");
+    [Fact] public void LookingDownDives() => fixture.Run.Assert("dives");
+    [Fact] public void TheyComeUpAgain() => fixture.Run.Assert("rises");
+    [Fact] public void AJumpLeavesTheWater() => fixture.Run.Assert("leaps");
+    [Fact] public void TheSkillDecidesWhoStaysUp() => fixture.Run.Assert("skill");
+    [Fact] public void WhatTheyWearWeighsThemDown() => fixture.Run.Assert("weighs");
+    [Fact] public void WhoGoesUnderFlails() => fixture.Run.Assert("sinks");
+    [Fact] public void UnderWaterTheyHoldTheirBreath() => fixture.Run.Assert("holds");
+    [Fact] public void OutOfBreathTheyDrown() => fixture.Run.Assert("drowns");
+    [Fact] public void BackUpTheyBreathe() => fixture.Run.Assert("breathes");
+    [Fact] public void InShallowWaterTheyStand() => fixture.Run.Assert("stands");
+}
+
+public sealed class SwimRun
+{
+    public readonly ScenarioRun Run = new("swim", ScenarioRun.Timeout(4));
 }

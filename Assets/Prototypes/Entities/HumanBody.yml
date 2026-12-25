@@ -121,7 +121,13 @@
     maxBlood: 5
   # Breathing (BreathingSystem): the air at the head and the lungs decide how much oxygen the blood gets. What a lung
   # breathes is its kind (Assets/Prototypes/Body/Lungs.yml): give an organ above `lung: <id>` for another than Human.
+  # Without air it holds its breath: holdSeconds at rest, less the harder it works. Air under suckedOut (kPa) takes the
+  # breath away, unless something covers the mouth.
   - type: Breathing
+    holdSeconds: 180
+    refillSeconds: 4
+    holdsBelow: 0.25
+    suckedOut: 20
   # What pressure the body can bear (kPa) and how it gets at each part (BodyPressureSystem). Under about 6 kPa water boils
   # at body heat. Limbs are hurt where they are bare; the lungs and stomach through the nose and mouth; what lies behind a
   # deep open wound through that. The heart, liver and brain are closed in. Suits, masks and hides: PressureProtection.
@@ -197,6 +203,19 @@
     handOffFace: 0.05
     footOffFace: 0.08
   - type: ClimbPoseState
+  # Swimming (SwimAnimationSystem): the strokes, and the springs that go from one to the other. Every value is the default.
+  - type: SwimPoseConfig
+    tread: Tread
+    breast: Breast
+    side: Side
+    flail: Flail
+    frequency: 1.6
+    turnFrequency: 1.2
+    still: 0.25
+    swims: 0.8
+  - type: SwimPoseState
+  # Whether it stays up in deep water (SwimCheckSystem, Movement/Swimming.yml).
+  - type: Swimming
   # Wall-run pose (WallRunAnimationSystem): the wall's push (which leans the body off it) and the feet's wheel. Every value is the default.
   - type: WallRunPoseConfig
     sidePush: 9.5

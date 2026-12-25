@@ -17,7 +17,7 @@ namespace Asswipe.Client.Systems.Body;
 
 /// <summary>
 /// Breathing for every <see cref="BreathingComponent"/>, once an <see cref="BreathingComponent.Interval"/>: how hard the body
-/// breathes, how much of that the lungs get from the air at its head, and which other gases end up in the blood. In single
+/// breathes, how much of that the lungs get from the air at its head, and which other gases end up in the blood. Without air it holds its breath for as long as that lasts. In single
 /// player it also changes the room. Connected, the server does that: this tells it how hard our own body breathes, and hears
 /// back what the air there is. Everyone else's bodies are then given good air, as their own clients decide what happens to them.
 /// Runs at Main / -53, just before CirculationSystem loads the blood.
@@ -81,6 +81,15 @@ public sealed class BreathingSystem : EntitySystem
 
         b.AirShare = lung.ShareAt(air.PressureOf(lung.TakesIn));
         b.Share = Breath.Share(_lungs, air);
+        bool awake = !body.Has<NerveComponent>() || !body.Get<NerveComponent>().Unconscious;
+        bool covered = WornGear.Protection(Core.World, body).Exists(p => p.Protects(PressureLimitsComponent.Mouth));
+        if (Breath.Hold(ref b, lung.RestUse, Breath.Health(_lungs), awake, covered, outside.Pressure, seconds))
+        {
+            // Nothing goes in or out.
+            b.Share = Breath.Health(_lungs);
+            Tell(body, 0f);
+            return;
+        }
 
         if (body.Has<BloodstreamComponent>() && _fluids.Container(body, body.Get<BloodstreamComponent>().Container) is { } blood)
             Breath.IntoBlood(blood, blood.Get(BloodstreamComponent.OxygenatedBlood) + blood.Get(BloodstreamComponent.DeoxygenatedBlood),
@@ -92,9 +101,14 @@ public sealed class BreathingSystem : EntitySystem
             else if (_rooms.ZoneAt(head) is { } zone && Breath.In(zone, air, _lungs, b.Wants, seconds, _rooms.Settings.BreathScale) > 0.0)
                 zone.Gas.Warm(b.GivesHeat * seconds);
         }
-        else if (body == _player.LocalPlayer && _network.Connection.ServerPeer is { } server)
-            Core.NetworkMessageManager.SendMessage(server,
-                new BreathMessage { BodyNetId = _player.AssignedNetId, Wants = b.Wants * Breath.Health(_lungs) }, DeliveryMethod.ReliableOrdered);
+        else Tell(body, b.Wants * Breath.Health(_lungs));
+    }
+
+    /// <summary>Tells the server how hard our own body breathes.</summary>
+    private void Tell(Entity body, float wants)
+    {
+        if (_network.IsConnected && body == _player.LocalPlayer && _network.Connection.ServerPeer is { } server)
+            Core.NetworkMessageManager.SendMessage(server, new BreathMessage { BodyNetId = _player.AssignedNetId, Wants = wants }, DeliveryMethod.ReliableOrdered);
     }
 
     private Air AirFor(Entity body, Silk.NET.Maths.Vector3D<double> head)

@@ -19,6 +19,8 @@ public enum MovementMode : byte
     /// <summary>Holding a wall with the grab on button: hands and feet on it, moving up, down and along it.</summary>
     Climb,
     /// <summary>Where nothing pulls: flying straight on and tumbling, or holding on to something.</summary>
-    Float
+    Float,
+    /// <summary>In water too deep to stand in: treading water, swimming or diving.</summary>
+    Swim
 }
 

@@ -12,6 +12,7 @@ using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
 using Asswipe.Shared.Items;
+using Asswipe.Shared.Systems.Skills;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Inventory;
@@ -28,6 +29,7 @@ namespace Asswipe.Server.Systems;
 /// </summary>
 public sealed class ItemServerSystem : EntitySystem
 {
+    [Dependency] private SkillSystem _skills = default!;
     [Dependency] private ServerEntityManager _entities = default!;
     [Dependency] private ServerNetworkManager _network = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
@@ -296,7 +298,9 @@ public sealed class ItemServerSystem : EntitySystem
             if (carrier.Has<GhostBodyComponent>() && !actor.Has<GhostBodyComponent>()) return "A ghost has it.";
             var random = SharedRolls.For(Clock.RollSeed, message.At, IdOf(actor), message.Item, RollPurpose.Pickpocket);
             bool active = item.Get<ItemPlacementComponent>() is { Kind: PlacementKind.Hand } held && (held.Hands >> ItemPlacements.ActiveHand(carrier) & 1) != 0;
-            if (!ItemContests.Pickpocket(ref random, actor, carrier, active, out _, out _)) return "They noticed.";
+            bool taken = ItemContests.Pickpocket(ref random, actor, carrier, active, out _, out _);
+            _skills.PracticePickpocket(actor, carrier);
+            if (!taken) return "They noticed.";
         }
         else if (offFloor) _grabs[item] = (actor, message.At);
 

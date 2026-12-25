@@ -13,7 +13,7 @@ public unsafe class VulkanDepthTarget : VulkanRenderTarget
             physicalDevice,
             extent,
             depthFormat,
-            ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit,
+            ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit,
             ImageAspectFlags.DepthBit)
     {
     }

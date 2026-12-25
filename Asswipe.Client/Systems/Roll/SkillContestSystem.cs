@@ -4,11 +4,14 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Roll;
 using Asswipe.Shared.Items;
+using Asswipe.Shared.Systems.Skills;
 
 namespace Asswipe.Client.Systems.Roll;
 
 public sealed class SkillContestSystem : EntitySystem
 {
+    [Dependency] private SkillSystem _skills = default!;
+
     private SharedRandom _fallback = new((uint)Random.Shared.Next());
 
     /// <summary>
@@ -24,6 +27,7 @@ public sealed class SkillContestSystem : EntitySystem
         {
             ref var own = ref (thief.Has<CombatActionComponent>() ? ref thief.Get<CombatActionComponent>().Random : ref _fallback);
             success = ItemContests.Pickpocket(ref own, thief, owner, inActiveHand, out first, out second);
+            _skills.PracticePickpocket(thief, owner);
         }
         var shown = new ContestRollEvent
         {
