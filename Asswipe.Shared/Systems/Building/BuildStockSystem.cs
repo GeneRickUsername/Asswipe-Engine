@@ -5,8 +5,10 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Building;
 using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Building;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.Prototypes.Building;
 
 namespace Asswipe.Shared.Systems.Building;
@@ -25,7 +27,8 @@ public sealed class BuildStockSystem : EntitySystem
     public static string IdOf(Entity item) =>
         !SkeletonHierarchy.IsAlive(item) ? string.Empty
         : item.Has<BuildMaterialComponent>() ? item.Get<BuildMaterialComponent>().Material
-        : item.Has<BuildPartComponent>() ? item.Get<BuildPartComponent>().Id : string.Empty;
+        : item.Has<BuildPartComponent>() ? item.Get<BuildPartComponent>().Id
+        : PanelSockets.Of(item).Count > 0 ? PanelSocketsComponent.BuildId : string.Empty;
 
     /// <summary>Whether something lies around, rather than being held, worn or put away.</summary>
     public bool Loose(Entity item)

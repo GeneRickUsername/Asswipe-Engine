@@ -8,7 +8,8 @@ public sealed record BuildMove(BuildStepPrototype Step, bool Undo)
 {
     public string Id => Undo ? "-" + Step.ID : Step.ID;
     public string Name => Undo ? Step.Undo!.Name : Step.Name;
-    public string From => Undo ? Step.To : Step.From;
+    /// <summary>Work on a machine leaves it the same machine, so its way back starts from that too.</summary>
+    public string From => Undo && Step.Shell == ShellWork.None ? Step.To : Step.From;
     public string To => Undo ? Step.From : Step.To;
     /// <summary>However a part is held, it comes off the same.</summary>
     public int? Turn => Undo ? null : Step.Turn;

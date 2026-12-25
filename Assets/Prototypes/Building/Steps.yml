@@ -5,7 +5,8 @@
 #              and to an entity (undone, it is the other way round: what it was made from comes back by itself,
 #              or, if that was a material and the undo has gives, those instead)
 #   takes      how many of the material lying there it takes (left out: 1)
-#   shell      Cut, Fit, Fasten, Mount: on the front of a machine shell (Data/Building/ShellWork.cs)
+#   shell      Cut, Fit, Fasten: on the front of a machine shell. Mount: in a panel socket of any machine (Data/Building/ShellWork.cs).
+#              From PanelMachine: any machine with panel sockets that is no part of anything else
 #   side       Seam: welds one edge of a plate, for every plate that meets there; four make it `to`.
 #              Cover, Weld: puts a sheet on one side of a block that has covers, or welds it. Six welds make it `to`
 #   turn       how the part is held: 0 flat, 1 upright; left out, either way does
@@ -297,6 +298,18 @@
   name: screw the board mount in
   item: true
   from: MachineShell
+  shell: Mount
+  uses: { BoardMount: 1 }
+  difficulty: 80
+  branch: Electronics
+  seconds: 4
+  undo: { name: unscrew the board mount, needs: { Driving: 2 }, seconds: 4 }
+
+- type: buildStep
+  id: MountPanel
+  name: screw the board mount in
+  item: true
+  from: PanelMachine
   shell: Mount
   uses: { BoardMount: 1 }
   difficulty: 80
