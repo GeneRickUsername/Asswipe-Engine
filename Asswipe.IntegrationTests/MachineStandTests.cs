@@ -68,19 +68,33 @@ public sealed class MachineStandTests
             Assert.True(left.Length() < 0.68f, $"{p} is {left.Length():0.00} m from the shoulders");
         }
 
-        // The head (a ball over the neck) is out of every line from the camera to a control.
+        // The camera shows every control whole, and none of the head (a ball over the neck).
         var neck = spot + new Vector3D<double>(0, 1.55, 0);
-        var eye = MachineView.Frame(in t, in m, neck, Vector3.UnitY, 16f / 9f, null).Position;
+        var view = MachineView.Frame(in t, in m, 16f / 9f);
+        var ahead = Vector3.Transform(-Vector3.UnitZ, view.Rotation);
+        var controls = new List<Vector3>();
+        world.Query(new QueryDescription().WithAll<MachineControlComponent>(), (ref MachineControlComponent c) => controls.Add(c.Pivot));
         var head = neck + new Vector3D<double>(0, 0.13, 0);
         foreach (var p in on)
         {
             // It leans toward the control with the shoulders.
-            var lean = WorkStance.Lean(new Vector3(at.X - p.X, p.Y, at.Z - p.Z), WorkStance.Shoulders - WorkStance.Stoop(m.PickCenter.Y) * WorkStance.Drop) * MathF.PI / 180f;
+            var lean = WorkStance.Lean(new Vector3(at.X - p.X, p.Y, at.Z - p.Z), WorkStance.Shoulders - WorkStance.Stoop(m.PickCenter.Y) * WorkStance.Drop,
+                controls.Contains(p) ? WorkStance.MostLean : WorkStance.IdleLean) * MathF.PI / 180f;
             var over = Vector3.Transform(new Vector3(-MathF.Sin(lean.Y), MathF.Cos(lean.Length()) - 1f, -MathF.Sin(lean.X)) * 1.68f, t.Rotation);
-            Vector3 to = (MachineControlGeometry.ToWorld(in t, p) - eye).ToFloat(), way = Vector3.Normalize(to), h = (head - eye).ToFloat() + over;
-            float along = Math.Clamp(Vector3.Dot(h, way), 0f, to.Length());
-            Assert.True(Vector3.Distance(h, way * along) > 0.12f, $"the head hides {p}");
+            var there = Vector3.Transform((head - view.Position).ToFloat() + over, Quaternion.Inverse(view.Rotation));
+            float depth = -there.Z + 0.12f, edge = MathF.Tan(view.FieldOfView * MathF.PI / 360f) * depth;
+            bool seen = depth > view.Near && MathF.Abs(there.Y) - 0.12f < edge && MathF.Abs(there.X) - 0.12f < edge * 16f / 9f;
+            Assert.False(seen, $"the head is {depth - view.Near:0.00} m into view at {p}");
         }
+        world.Query(new QueryDescription().WithAll<MachineControlComponent>(), (ref MachineControlComponent c) =>
+        {
+            foreach (float at2 in new[] { c.Min, c.Max })
+            {
+                var grip = MachineControlGeometry.ToWorld(machine.Get<TransformComponent>(), MachineControlGeometry.LocalHandle(in c, at2));
+                float depth = Vector3.Dot((grip - view.Position).ToFloat(), ahead);
+                Assert.True(depth > view.Near + 0.005f, $"{c.Id} is cut off, {depth:0.00} m from the camera");
+            }
+        });
     }
 
     [Theory]

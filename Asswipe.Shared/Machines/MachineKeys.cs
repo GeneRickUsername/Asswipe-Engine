@@ -7,7 +7,7 @@ namespace Asswipe.Shared.Machines;
 
 /// <summary>
 /// What the move keys are for at a machine. While a hand holds part of it, the keys it is driven with (A and D for a steering wheel in
-/// hand, W and S where it has pedals) belong to it. Any other move key walks away from it. The look key zooms out and in meanwhile.
+/// hand, W and S where it has pedals) belong to it. Any other move key walks away from it. The look key zooms out meanwhile, and lets go the next time.
 /// </summary>
 public static class MachineKeys
 {
@@ -27,13 +27,13 @@ public static class MachineKeys
         return (side || ahead) && !character.Has<HeldInPlaceComponent>();
     }
 
-    /// <summary>Zooms out while a hand holds a control, and back in. False when nothing holds the machine any more while zoomed out: that leaves it.</summary>
+    /// <summary>Zooms out while a hand holds a control. False when that ends by the key again, or with nothing in hand any more: it leaves the machine.</summary>
     /// <param name="pressed">The key for it was pressed.</param>
     public static bool Look(ref MachineOperatorComponent op, bool pressed)
     {
         bool holds = Holds(in op);
-        if (op.Away && !holds) return false;
-        if (pressed && holds) op.Away = !op.Away;
+        if (op.Away) return holds && !pressed;
+        op.Away = pressed && holds;
         return true;
     }
 
