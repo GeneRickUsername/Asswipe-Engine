@@ -62,6 +62,21 @@ public sealed class WaveSpectrumTests
         }
     }
 
+    /// <summary>However time went there, a time has the same waves: those worked out ahead, after a jump, or when the shared clock goes back a little.</summary>
+    [Fact]
+    public void ATimeHasTheSameWavesHoweverItIsReached()
+    {
+        var grid = new WaveGrid(Sea.Value);
+        foreach (double step in new[] { 10, 10.4, 11, 12, 13, 12, 13, 15, 16, 19, 18, 40, 41.7, 3, 4 })
+        {
+            double time = step * WaveGrid.Step + 0.001;
+            grid.MoveTo(time);
+            var fresh = new WaveGrid(Sea.Value);
+            fresh.MoveTo(time);
+            for (int cascade = 0; cascade < WaveGrid.Cascades; cascade++) Assert.Equal(fresh.At(cascade, new Vector2(12.3f, 45.6f)), grid.At(cascade, new Vector2(12.3f, 45.6f)));
+        }
+    }
+
     /// <summary>A place on the sea is as high as the water that was moved there.</summary>
     [Fact]
     public void TheHeightIsThatOfTheWaterThatIsThere()
@@ -254,6 +269,7 @@ public sealed class BuoyancyTests(BuoyancyRun fixture) : IClassFixture<BuoyancyR
     [Fact] public void ALightCrateRidesTheWaves() => fixture.Run.Assert("floats");
     [Fact] public void TheCurrentCarriesItAlong() => fixture.Run.Assert("drifts");
     [Fact] public void AHeavyOneSinks() => fixture.Run.Assert("sinks");
+    [Fact] public void OnDryLandNobodyWorksOutWaves() => fixture.Run.Assert("dry");
     [Fact] public void WhoWadesStaysOnTheirFeet() => fixture.Run.Assert("wades");
     [Fact] public void BigWavesKnockSomeoneOver() => fixture.Run.Assert("knocks");
 }
