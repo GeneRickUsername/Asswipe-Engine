@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Cars;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Machines;
 using Asswipe.Shared.Prototypes.Cars;
 using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Furniture;
@@ -110,7 +111,10 @@ public sealed class CarFixtureSystem : EntitySystem
         if (bolts.Integrity < 0.001f) bolts.Integrity = 0f;
         bool broken = bolts.Broken;
         DirtyReliable<BoltedComponent>(thing);
+        float left = bolts.Integrity;
         if (!broken) Lean(thing, pushed, harm);
+        var ev = new BoltsHarmedEvent(harm, left);
+        EventBus.Raise(thing, ref ev);
         return broken;
     }
 

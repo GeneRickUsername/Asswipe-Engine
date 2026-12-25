@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Tools;
@@ -9,6 +10,7 @@ using Asswipe.Shared.Data.Machines;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Systems.Cars;
 using Asswipe.Shared.Systems.Machines;
 using Xunit;
 
@@ -147,6 +149,43 @@ public sealed class BoardWorkOnlineTests(OnlineServer online)
         Ask(to, new BoardDeed(BoardAct.InsertChip));
         Assert.True(online.Until(() => Chip(Board(to)) != null));
         Assert.Equal(mind, Chip(to.Get<BoardComponent>())!.Mind);
+    }
+
+    /// <summary>A harmed machine's board says so, drops parts, has loose wires and makes bad contact. A whole one does none of that.</summary>
+    [Fact]
+    public void HarmReachesTheBoard()
+    {
+        var machine = Machine();
+        const string hook = "integrity";
+        float Level(string net) => machine.Get<BoardComponent>().Logic?.Level(net) ?? 0f;
+        online.Run(90);
+        Assert.False(machine.Has<BadContactComponent>());
+        Assert.Equal(3f, Level(hook));
+        Assert.Contains(hook, BoardTerminals.Of(online.Core.World, machine).Sources);
+
+        var before = online.System<BoardWorkSystem>().LayoutOf(machine);
+        Assert.NotEmpty(before.Parts);
+        machine.Add(new BoltedComponent());
+        online.System<CarFixtureSystem>().Harm(machine, Vector3.UnitX, 0.9f);
+        // One of this many parts and wire ends as good as always gives way.
+        Assert.NotNull(machine.Get<BoardComponent>().Wires);
+        Assert.True(online.Until(() => machine.Has<BadContactComponent>()), "no bad contact");
+        Assert.NotEqual(hook, machine.Get<BadContactComponent>().Net);
+        Assert.Equal(0.3f, Level(hook), 0.01f);
+
+        online.System<BoardWorkSystem>().Shake(machine, () => false, () => true);
+        Assert.DoesNotContain(machine.Get<BoardComponent>().Wires!, w => w.A.StartsWith("part:") && !w.LooseA || w.B.StartsWith("part:") && !w.LooseB);
+        int Items()
+        {
+            int count = 0;
+            online.Core.World.Query(new QueryDescription().WithAll<BoardPartItemComponent>(), (Entity _) => count++);
+            return count;
+        }
+        int left = machine.Get<BoardComponent>().Parts.Count, lay = Items();
+        online.System<BoardWorkSystem>().Shake(machine, () => true, () => false);
+        Assert.Empty(machine.Get<BoardComponent>().Parts);
+        Assert.Equal(lay + left, Items());
+        Assert.True(online.Until(() => Board(machine) is { Parts.Count: 0 }), "nobody was told");
     }
 
     [Fact]

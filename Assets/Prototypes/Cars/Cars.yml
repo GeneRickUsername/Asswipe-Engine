@@ -58,3 +58,10 @@
   boltLeans: 10
   boltBends: ShipBump
   boltBreaks: ShipCrash
+  # What harm does to the board of a machine
+  partsLost: 0.5
+  wiresLost: 0.7
+  glitchesBelow: 0.75
+  glitches: 1.5
+  glitchLeast: 0.1
+  glitchMost: 0.5

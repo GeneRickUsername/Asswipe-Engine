@@ -15,6 +15,9 @@ public struct ActuatorFiredEvent
     public Arch.Core.Entity Operator;
 }
 
+/// <summary>Raised on a chair or machine that lost some of its integrity (<see cref="Asswipe.Shared.Components.Cars.BoltedComponent"/>).</summary>
+public record struct BoltsHarmedEvent(float Harm, float Left);
+
 /// <summary>
 /// Sent when something came off a board or its bay: a loose item where it came off. Whoever runs the world puts it into the
 /// hand, or lets it fall when that is not free.

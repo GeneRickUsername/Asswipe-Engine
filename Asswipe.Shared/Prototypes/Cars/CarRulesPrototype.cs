@@ -146,6 +146,14 @@ public sealed class CarRulesPrototype : IPrototype
     /// <summary>What it sounds like when bolts bend, and when they break.</summary>
     public ProtoId<SoundPrototype> BoltBends = "ShipBump", BoltBreaks = "ShipCrash";
 
+    // ---- what harm does to the inside of a machine
+    /// <summary>How likely each part is to come off its board, and each soldered wire end to come loose, while the machine loses all of its integrity.</summary>
+    public float PartsLost = 0.5f, WiresLost = 0.7f;
+    /// <summary>Below this integrity its hooks make bad contact now and then.</summary>
+    public float GlitchesBelow = 0.75f;
+    /// <summary>How often a second that happens with next to no integrity left, and for how long at least and at most (s).</summary>
+    public float Glitches = 1.5f, GlitchLeast = 0.1f, GlitchMost = 0.5f;
+
     // ---- becoming a car
     /// <summary>Fewest wheels, treads, legs and hover pads together, and most blocks, of something that drives.</summary>
     public int LeastWheels = 3, MostBlocks = 600;
