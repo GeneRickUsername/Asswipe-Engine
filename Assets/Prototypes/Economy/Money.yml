@@ -1,0 +1,41 @@
+# Money (Asswipe.Shared/Prototypes/Economy/MoneyPrototype.cs).
+#   rate    what 1 of it is worth next to 1 of the others. Fixed for now; a market is to move it later.
+#   least   the smallest amount there is: every coin and every price is a whole number of these
+#   marks   the units an amount is written in, largest first; without them it is written with the symbol and two decimals
+#   coins   the entities that are this money, and what one of each is worth. The Worth on the coin itself says the same.
+# A farthing is 0.01, so a penny is 0.04, a shilling (12 pence) 0.48 and a pound (20 shillings) 9.60.
+- type: money
+  id: OldEnglish
+  name: old English money
+  rate: 1
+  least: 0.01
+  marks:
+  - { text: "£{0}", worth: 9.60 }
+  - { text: "{0}s", worth: 0.48 }
+  - { text: "{0}d", worth: 0.04 }
+  coins:
+  - { coin: FarthingCoin, worth: 0.01 }
+  - { coin: HalfpennyCoin, worth: 0.02 }
+  - { coin: PennyCoin, worth: 0.04 }
+  - { coin: ThreepenceCoin, worth: 0.12 }
+  - { coin: GroatCoin, worth: 0.16 }
+  - { coin: SixpenceCoin, worth: 0.24 }
+  - { coin: ShillingCoin, worth: 0.48 }
+  - { coin: FlorinCoin, worth: 0.96 }
+  - { coin: HalfCrownCoin, worth: 1.20 }
+  - { coin: CrownCoin, worth: 2.40 }
+  - { coin: HalfSovereignCoin, worth: 4.80 }
+  - { coin: SovereignCoin, worth: 9.60 }
+
+# There are no dollars to hold yet, but things can be priced in them. One is worth 4s 2d.
+- type: money
+  id: Dollar
+  name: dollars
+  symbol: "$"
+  rate: 2
+  least: 0.01
+
+- type: economy
+  id: Default
+  unpriced: { money: OldEnglish, amount: 0.01 }
+  stackReach: 1.5

@@ -5,16 +5,25 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Components.UI;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Inventory;
 using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Components.Economy;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Data.Building;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Prototypes.Building;
+using Asswipe.Shared.Systems;
+using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Building;
+using Asswipe.Shared.Systems.Economy;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;
@@ -272,18 +281,21 @@ public static class ChipScenarios
                 foreach (var _ in Click(at)) yield return null;
             }
         }
-        int Coins() => Control<CoinHolderComponent>().Get<CoinHolderComponent>().Coins;
+        var worth = Sys<WorthSystem>();
+        string Credit() => worth.Write(Control<CoinHolderComponent>().Get<CoinHolderComponent>().Credit, "OldEnglish");
+        // Everything in a cash box, in farthings.
+        int Boxed(Entity box) { int all = 0; foreach (var entry in box.Get<InventoryGridComponent>().Entries ?? []) all += (int)MathF.Round(worth.In(entry.Item, "OldEnglish") * 100f); return all; }
 
         // Coins go in from a hand.
-        var purse = Spawn("Coins");
-        purse.Get<BuildMaterialComponent>().Count = 4;
+        var purse = Spawn("ShillingCoin");
+        purse.Get<CoinComponent>().Count = 10;
         foreach (var _ in Hold(player, purse)) yield return null;
         bool held = Holds(player, purse);
 
         player.Get<TransformComponent>().Position = spot + Vector3.Transform(new Vector3(0f, 0f, 1.1f), turn).ToDouble();
         bool entered = MachineInteraction.TryEnter(C.World, player, machine, out string why);
         foreach (var _ in Wait(0.6f)) yield return null;
-        Report.Check("vending.starts", entered && Says(machine).StartsWith("TYPE A NUMBER") && Says(machine).Contains("MONEY $0"), $"entered {entered} {why}: {Says(machine)}");
+        Report.Check("vending.starts", entered && Says(machine).StartsWith("TYPE A NUMBER") && Says(machine).Contains("MONEY 0d"), $"entered {entered} {why}: {Says(machine)}");
         if (!entered) yield break;
 
         foreach (var _ in Type("7", "OK")) yield return null;
@@ -296,28 +308,55 @@ public static class ChipScenarios
         string broke = Says(machine);
         var slot = Control<CoinHolderComponent>().Get<MachineControlComponent>().Pivot;
         foreach (var _ in Click(slot)) yield return null;
-        Report.Check("vending.coins", held && !purse.IsAlive() && Coins() == 4 && Says(machine).Contains("MONEY $4"), $"held {held}, {Coins()} in it: {Says(machine)}");
+        var box = Control<CashBoxComponent>();
+        int filled = Boxed(box), first = box.Get<CashBoxComponent>().Float.Sum(f => (int)MathF.Round(worth.In(f.Key, "OldEnglish") * 100f) * f.Value);
+        Report.Check("vending.coins", held && !Holds(player, purse) && filled == first + 480 && Says(machine).Contains("MONEY 10s"), $"held {held}, {first} and then {filled} farthings in it: {Says(machine)}");
         foreach (var _ in Type("OK")) yield return null;
-        Report.Check("vending.short", priced.Contains("PRICE $5") && broke.Contains("NOT ENOUGH MONEY") && Says(machine).Contains("NOT ENOUGH MONEY") && Coins() == 4 && Items("VendedKnife") == knives,
-            $"{priced}; {broke}; with {Coins()}: {Says(machine)}");
+        Report.Check("vending.short", priced.Contains("PRICE £1 10d") && broke.Contains("NOT ENOUGH MONEY") && Says(machine).Contains("NOT ENOUGH MONEY") && Credit() == "10s" && Items("VendedKnife") == knives,
+            $"{priced}; {broke}; with {Credit()}: {Says(machine)}");
 
         foreach (var _ in Type("1", "OK")) yield return null;
         string sold = Says(machine);
         foreach (var _ in Type("OK")) yield return null; // OK alone buys nothing
-        Report.Check("vending.sells", sold.Contains("THANK YOU") && sold.Contains("MONEY LEFT $2") && Coins() == 2 && Items("VendedCanteen") == canteens - 1 && machine.Get<VendingComponent>().Sold == 1,
-            $"{Coins()} left in it, {canteens - Items("VendedCanteen")} sold: {sold}");
+        Report.Check("vending.sells", sold.Contains("THANK YOU") && sold.Contains("MONEY LEFT 1s 8d") && Credit() == "1s 8d" && Boxed(box) == filled && Items("VendedCanteen") == canteens - 1 && machine.Get<VendingComponent>().Sold == 1,
+            $"{Credit()} left to spend, {Boxed(box)} farthings in it, {canteens - Items("VendedCanteen")} sold: {sold}");
 
         machine.Get<VendingComponent>().Slots!.Single(s => s.Code == 1).Stock = 0;
         foreach (var _ in Type("3", "<", "1", "OK")) yield return null;
-        Report.Check("vending.empty", Says(machine).Contains("NUMBER 1 IS SOLD OUT") && Coins() == 2, Says(machine));
+        Report.Check("vending.empty", Says(machine).Contains("NUMBER 1 IS SOLD OUT") && Credit() == "1s 8d", Says(machine));
 
         int loose = 0;
         foreach (var _ in Click(slot)) yield return null;
-        C.World.Query(new QueryDescription().WithAll<BuildMaterialComponent, TransformComponent>(), (ref BuildMaterialComponent m, ref TransformComponent t) =>
+        C.World.Query(new QueryDescription().WithAll<CoinComponent, TransformComponent>().WithNone<StoredMeshComponent>(), (Entity e, ref TransformComponent t) =>
         {
-            if (m.Material == "Coin" && (t.Position - spot).Length < 3) loose += m.Count;
+            if ((t.Position - spot).Length < 3) loose += (int)MathF.Round(worth.In(e, "OldEnglish") * 100f);
         });
-        Report.Check("vending.change", Coins() == 0 && loose == 2 && Says(machine).Contains("MONEY $0"), $"{loose} came out: {Says(machine)}");
+        Report.Check("vending.change", Credit() == "0d" && loose == 80 && Boxed(box) == filled - 80 && Says(machine).Contains("MONEY 0d"), $"{loose} farthings came out: {Says(machine)}");
+
+        // ------------------------------------------------------------------ the cash box
+        foreach (var _ in Click(slot)) yield return null;
+        bool shut = CashBoxSystem.OpenFor(C.World, player) == Entity.Null && !box.Get<InventoryGridComponent>().IsOpen;
+        IEnumerable Pulse()
+        {
+            machine.Get<BoardComponent>().Probes = new() { ["unlock"] = 0.3f }; // as the pulser does
+            foreach (var _ in Wait(0.6f)) yield return null;
+        }
+        foreach (var _ in Pulse()) yield return null;
+        bool unlocked = box.Get<CashBoxComponent>().Unlocked;
+        foreach (var _ in Click(slot)) yield return null;
+        foreach (var _ in Wait(0.2f)) yield return null;
+        bool shown = false;
+        C.World.Query(new QueryDescription().WithAll<WidgetTextComponent>(), (ref WidgetTextComponent t) => shown |= t.Text.EndsWith(" x 1s"));
+        var bags = Sys<BagGridSystem>();
+        var shillings = box.Get<InventoryGridComponent>().Entries!.First(e => e.Item.Get<WorthComponent>().Amount == 0.48f);
+        int before = Boxed(box), there = (int)MathF.Round(worth.In(shillings.Item, "OldEnglish") * 100f);
+        bool robbed = CashBoxSystem.OpenFor(C.World, player) == box && bags.UseBox(player, box, shillings.X, shillings.Y) && Holds(player, shillings.Item) &&
+            !shillings.Item.Has<StoredMeshComponent>() && Boxed(box) == before - there;
+        bool back = bags.UseBox(player, box, 5, 3) && Boxed(box) == before && !Holds(player, shillings.Item);
+        Report.Check("cash.locked", shut, $"open {box.Get<InventoryGridComponent>().IsOpen} before the pulse");
+        Report.Check("cash.robbed", unlocked && shown && robbed && back, $"unlocked {unlocked}, shown {shown}, {there} farthings taken {robbed}, put back {back}");
+        foreach (var _ in Pulse()) yield return null;
+        Report.Check("cash.locks", !box.Get<CashBoxComponent>().Unlocked && CashBoxSystem.OpenFor(C.World, player) == Entity.Null && !bags.UseBox(player, box, 0, 0), "after another pulse");
         MachineInteraction.Exit(C.World, player);
 
         // The same parts in a shell, by their numbered hooks.
@@ -328,6 +367,25 @@ public static class ChipScenarios
             new MachineFitting { At = new Vector2(0.2f, 0.81f), State = FittingState.Fixed, Item = "CoinHolderDoodad" }]);
         foreach (var _ in Wait(0.3f)) yield return null;
         var (sources, sinks) = BoardTerminals.Of(C.World, shell);
-        Report.Check("vending.built", sources.Contains("keys_1") && sources.Contains("coins_2") && sinks.Contains("take_2"), $"{string.Join(", ", sources)} out, {string.Join(", ", sinks)} in");
+        Report.Check("vending.built", sources.Contains("keys_1") && sources.Contains("coins_2") && sinks.Contains("take_2") && sinks.Contains("unlock_2"), $"{string.Join(", ", sources)} out, {string.Join(", ", sinks)} in");
+
+        // Unscrewed and put back, the holder keeps its coins.
+        var fittings = Sys<MachineFittingSystem>();
+        var penny = Spawn("PennyCoin");
+        foreach (var _ in Hold(player, penny)) yield return null;
+        Sys<CashBoxSystem>().Press(player, fittings.Fitted(shell, 1));
+        bool paid = Boxed(fittings.Fitted(shell, 1)) == 4;
+        var fit = new BuildStepPrototype { Shell = ShellWork.Fit };
+        var hole = BlockGridSystem.ToWorld(shell.Get<TransformComponent>(), new Vector3(0.2f, 0.81f, shell.Get<MachineShellComponent>().Max.Z));
+        var steps = Sys<MachineShellSystem>();
+        steps.Finish(player, shell, hole, new BuildMove(fit, true), Entity.Null, shell.Get<TransformComponent>().Position);
+        foreach (var _ in Wait(0.3f)) yield return null;
+        var holder = Entity.Null;
+        C.World.Query(new QueryDescription().WithAll<DoodadItemComponent, InventoryGridComponent>(), (Entity e) => holder = e);
+        bool kept = holder != Entity.Null && Boxed(holder) == 4 && !holder.Get<InventoryGridComponent>().IsOpen && penny.IsAlive() && penny.Has<StoredMeshComponent>();
+        if (holder != Entity.Null) steps.Finish(player, shell, hole, new BuildMove(fit, false), holder, default);
+        foreach (var _ in Wait(0.3f)) yield return null;
+        bool refitted = !holder.IsAlive() && Boxed(fittings.Fitted(shell, 1)) == 4;
+        Report.Check("cash.kept", paid && kept && refitted, $"paid {paid}, in the loose one {kept}, back in the machine {refitted}");
     }
 }

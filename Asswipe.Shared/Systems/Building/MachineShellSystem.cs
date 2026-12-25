@@ -7,6 +7,7 @@ using Asswipe.Shared.Data.Building;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Economy;
 
 namespace Asswipe.Shared.Systems.Building;
 
@@ -14,6 +15,8 @@ namespace Asswipe.Shared.Systems.Building;
 public sealed class MachineShellSystem : EntitySystem
 {
     [Dependency] private BuildStockSystem _stock = default!;
+    [Dependency] private MachineFittingSystem _fittings = default!;
+    [Dependency] private CashBoxLockSystem _boxes = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -79,10 +82,15 @@ public sealed class MachineShellSystem : EntitySystem
             {
                 case (ShellWork.Fit, false):
                     (fitting.State, fitting.Item) = (FittingState.Loose, held.Get<DoodadItemComponent>().Id);
+                    fittings[hole] = fitting;
+                    box.Fittings = fittings;
+                    shell.Set(box);
+                    _fittings.Refresh(shell);
+                    _boxes.Carry(held, _fittings.Fitted(shell, hole));
                     _stock.Take(actor, held, 1);
                     break;
                 case (ShellWork.Fit, true):
-                    _stock.Make(fitting.Item, lands);
+                    _boxes.Carry(_fittings.Fitted(shell, hole), _stock.Make(fitting.Item, lands));
                     (fitting.State, fitting.Item) = (FittingState.Hole, string.Empty);
                     break;
                 default:

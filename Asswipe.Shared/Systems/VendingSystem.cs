@@ -5,7 +5,9 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
+using Asswipe.Shared.Data.Economy;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Economy;
 
 namespace Asswipe.Shared.Systems;
 
@@ -19,7 +21,14 @@ public sealed class VendingSystem : EntitySystem
     private const float Spacing = 0.12f;
     private const int Across = 4;
 
+    [Dependency] private WorthSystem _worth = default!;
+
     public override void RegisterSystem() { }
+
+    /// <summary>What a slot's item costs in the machine's money.</summary>
+    public float PriceOf(in VendingComponent vending, VendingSlot slot) => _worth.Money(vending.Money) is { } money
+        ? MoneyMath.Payable(money, slot.Price > 0f ? slot.Price : _worth.In(slot.Item, vending.Money))
+        : slot.Price;
 
     [Event]
     private void OnActuator(Entity<VendingComponent> ent, ref ActuatorFiredEvent ev)
@@ -47,7 +56,7 @@ public sealed class VendingSystem : EntitySystem
         vending = ref ent.Owner.Get<VendingComponent>(); // a new item can move the machine's data
         var picked = Numbered(On(vending.Pick));
         var gives = ent.Owner.Get<MachineHooksComponent>().Gives;
-        (gives[vending.Price], gives[vending.Left]) = (picked?.Price ?? 0, picked?.Stock ?? 0);
+        (gives[vending.Price], gives[vending.Left]) = (picked == null ? 0f : PriceOf(in vending, picked), picked?.Stock ?? 0);
     }
 
     private void Drop(Entity<VendingComponent> ent, VendingSlot slot)

@@ -2,6 +2,9 @@
 - type: entity
   id: BowItem
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 7.2
   - type: Transform
     position: [0.0, 0.0, 0.0]
   - type: Item

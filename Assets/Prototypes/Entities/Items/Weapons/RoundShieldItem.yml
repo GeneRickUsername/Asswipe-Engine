@@ -2,6 +2,9 @@
 - type: entity
   id: RoundShieldItem
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 9.6
   - type: Transform
     position: [0.0, 0.0, 0.0]
   - type: Item

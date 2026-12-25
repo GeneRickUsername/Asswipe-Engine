@@ -1,0 +1,261 @@
+# The coins of the old English money (Economy/Money.yml says what each is worth). They all share one stand-in model, in
+# copper, brass, silver or gold and larger or smaller. A stack always looks the same, however many are in it.
+- type: entity
+  id: FarthingCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.8, 0.8, 0.8]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.30, 0.16]
+      colorB: [0.50, 0.24, 0.13]
+      colorC: [0.37, 0.18, 0.10]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 0.01
+  - type: Coin
+
+# Nickname: ha'penny
+- type: entity
+  id: HalfpennyCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.30, 0.16]
+      colorB: [0.50, 0.24, 0.13]
+      colorC: [0.37, 0.18, 0.10]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 0.02
+  - type: Coin
+
+# Nickname: copper
+- type: entity
+  id: PennyCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.2, 1.2, 1.2]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.30, 0.16]
+      colorB: [0.50, 0.24, 0.13]
+      colorC: [0.37, 0.18, 0.10]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 0.04
+  - type: Coin
+
+# Nickname: thrupenny bit
+- type: entity
+  id: ThreepenceCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.85, 0.85, 0.85]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.72, 0.58, 0.26]
+      colorB: [0.58, 0.46, 0.21]
+      colorC: [0.43, 0.35, 0.16]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 0.12
+  - type: Coin
+
+- type: entity
+  id: GroatCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.7, 0.7, 0.7]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.76, 0.77, 0.79]
+      colorB: [0.61, 0.62, 0.63]
+      colorC: [0.46, 0.46, 0.47]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 0.16
+  - type: Coin
+
+# Nickname: tanner
+- type: entity
+  id: SixpenceCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.8, 0.8, 0.8]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.76, 0.77, 0.79]
+      colorB: [0.61, 0.62, 0.63]
+      colorC: [0.46, 0.46, 0.47]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 0.24
+  - type: Coin
+
+# Nickname: bob
+- type: entity
+  id: ShillingCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.95, 0.95, 0.95]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.76, 0.77, 0.79]
+      colorB: [0.61, 0.62, 0.63]
+      colorC: [0.46, 0.46, 0.47]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 0.48
+  - type: Coin
+
+# Nickname: two-bob bit
+- type: entity
+  id: FlorinCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.1, 1.1, 1.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.76, 0.77, 0.79]
+      colorB: [0.61, 0.62, 0.63]
+      colorC: [0.46, 0.46, 0.47]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 0.96
+  - type: Coin
+
+# Nickname: half-dollar
+- type: entity
+  id: HalfCrownCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.2, 1.2, 1.2]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.76, 0.77, 0.79]
+      colorB: [0.61, 0.62, 0.63]
+      colorC: [0.46, 0.46, 0.47]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 1.20
+  - type: Coin
+
+- type: entity
+  id: CrownCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.4, 1.4, 1.4]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.76, 0.77, 0.79]
+      colorB: [0.61, 0.62, 0.63]
+      colorC: [0.46, 0.46, 0.47]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 2.40
+  - type: Coin
+
+- type: entity
+  id: HalfSovereignCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.8, 0.8, 0.8]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.83, 0.62, 0.20]
+      colorB: [0.66, 0.50, 0.16]
+      colorC: [0.50, 0.37, 0.12]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 4.80
+  - type: Coin
+
+# Nickname: quid
+- type: entity
+  id: SovereignCoin
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.95, 0.95, 0.95]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.83, 0.62, 0.20]
+      colorB: [0.66, 0.50, 0.16]
+      colorC: [0.50, 0.37, 0.12]
+  - type: Item
+    size: Small
+  - type: Worth
+    money: OldEnglish
+    amount: 9.60
+  - type: Coin

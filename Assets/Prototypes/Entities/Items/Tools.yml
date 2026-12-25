@@ -3,6 +3,9 @@
 - type: entity
   id: Scalpel
   components:
+  - type: Worth
+    money: Dollar
+    amount: 9
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -26,6 +29,9 @@
 - type: entity
   id: BoneSaw
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 2.88
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -49,6 +55,9 @@
 - type: entity
   id: MetalSaw
   components:
+  - type: Worth
+    money: Dollar
+    amount: 14
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -76,6 +85,9 @@
 - type: entity
   id: NeedleAndThread
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.16
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -103,6 +115,9 @@
 - type: entity
   id: WeldingTorch
   components:
+  - type: Worth
+    money: Dollar
+    amount: 150
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]

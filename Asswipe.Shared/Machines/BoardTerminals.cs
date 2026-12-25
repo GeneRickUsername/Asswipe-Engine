@@ -1,4 +1,5 @@
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Economy;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Power;
 
@@ -11,6 +12,7 @@ public static class BoardTerminals
     private static readonly QueryDescription Readers = new QueryDescription().WithAll<MachineControlComponent, MachineSlotComponent>();
     private static readonly QueryDescription Keyboards = new QueryDescription().WithAll<MachineControlComponent, KeyboardComponent>();
     private static readonly QueryDescription Coins = new QueryDescription().WithAll<MachineControlComponent, CoinHolderComponent>();
+    private static readonly QueryDescription Boxes = new QueryDescription().WithAll<MachineControlComponent, CashBoxComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
 
     public static (List<string> Sources, List<string> Sinks) Of(World world, Entity machine)
@@ -34,6 +36,10 @@ public static class BoardTerminals
             if (c.Machine != machine) return;
             if (h.On(h.Pin) is { Length: > 0 } pin) sources.Add(pin);
             if (h.On(h.Take) is { Length: > 0 } take) sinks.Add(take);
+        });
+        world.Query(in Boxes, (ref MachineControlComponent c, ref CashBoxComponent b) =>
+        {
+            if (c.Machine == machine && b.UnlockHook is { Length: > 0 } unlock) sinks.Add(unlock);
         });
         world.Query(in Indicators, (Entity e, ref MachineIndicatorComponent i) =>
         {

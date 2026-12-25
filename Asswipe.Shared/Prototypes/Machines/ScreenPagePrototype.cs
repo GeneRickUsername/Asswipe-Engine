@@ -1,4 +1,5 @@
 using Asswipe.Shared.Data.Machines;
+using Asswipe.Shared.Prototypes.Economy;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 
@@ -14,6 +15,8 @@ public sealed class ScreenPagePrototype : IPrototype
     public List<PageLine> Lines = new();
     /// <summary>How the page reads each of the chip's values.</summary>
     public List<PageValueKind> Values = new();
+    /// <summary>The money its amounts are in.</summary>
+    public ProtoId<MoneyPrototype> Money;
     /// <summary>The page takes what is typed.</summary>
     public bool Typing;
 }

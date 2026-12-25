@@ -6,6 +6,9 @@
 - type: entity
   id: ArmPart
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.09, 0.09, 0.65]
@@ -25,6 +28,9 @@
 - type: entity
   id: LegPart
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.13, 0.13, 0.85]
@@ -44,6 +50,9 @@
 - type: entity
   id: HeartPart
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 19.2
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.1, 0.1, 0.1]
@@ -65,6 +74,9 @@
 - type: entity
   id: LungPart
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 9.6
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.12, 0.08, 0.2]
@@ -86,6 +98,9 @@
 - type: entity
   id: LiverPart
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 9.6
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.18, 0.08, 0.12]
@@ -107,6 +122,9 @@
 - type: entity
   id: StomachPart
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 2.4
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.15, 0.08, 0.1]
@@ -128,6 +146,9 @@
 - type: entity
   id: MachineArm
   components:
+  - type: Worth
+    money: Dollar
+    amount: 2500
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.1, 0.1, 0.65]
@@ -154,6 +175,9 @@
 - type: entity
   id: MachineLeg
   components:
+  - type: Worth
+    money: Dollar
+    amount: 2500
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.14, 0.14, 0.85]
@@ -180,6 +204,9 @@
 - type: entity
   id: MachineHeart
   components:
+  - type: Worth
+    money: Dollar
+    amount: 6000
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.1, 0.1, 0.1]
@@ -205,6 +232,9 @@
 - type: entity
   id: MachineLung
   components:
+  - type: Worth
+    money: Dollar
+    amount: 4000
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.12, 0.08, 0.2]
@@ -234,6 +264,9 @@
 - type: entity
   id: Crutch
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.96
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 1.2]
@@ -254,6 +287,9 @@
 - type: entity
   id: Battery
   components:
+  - type: Worth
+    money: Dollar
+    amount: 3
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.1]

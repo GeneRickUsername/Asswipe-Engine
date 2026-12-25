@@ -97,12 +97,12 @@ public sealed class MachineBoardSystem : EntitySystem
             levels[keyboard.Pin] = MathF.Max(levels.GetValueOrDefault(keyboard.Pin), typed);
         });
 
-        // A coin holder says how much money is in it.
+        // A coin holder says how much there is to spend.
         Core.World.Query(in Coins, (ref CoinHolderComponent holder, ref MachineControlComponent control) =>
         {
             if (control.Machine == Entity.Null || holder.On(holder.Pin) is not { Length: > 0 } net) return;
             if (!_inputs.TryGetValue(control.Machine, out var levels)) _inputs[control.Machine] = levels = new();
-            levels[net] = MathF.Max(levels.GetValueOrDefault(net), holder.Coins);
+            levels[net] = MathF.Max(levels.GetValueOrDefault(net), holder.Credit);
         });
 
         // The machine tells its board how it is doing.

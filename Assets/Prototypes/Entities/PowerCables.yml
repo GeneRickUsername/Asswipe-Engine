@@ -7,6 +7,9 @@
 - type: entity
   id: PowerCablePart
   components:
+  - type: Worth
+    money: Dollar
+    amount: 20
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -68,6 +71,9 @@
 - type: entity
   id: PowerConsole
   components:
+  - type: Worth
+    money: Dollar
+    amount: 1500
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]

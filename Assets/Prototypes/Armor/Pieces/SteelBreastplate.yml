@@ -5,6 +5,9 @@
 - type: entity
   id: SteelBreastplate
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 38.4
   - type: Transform
   - type: ArmorPiece
     name: "Steel breastplate"

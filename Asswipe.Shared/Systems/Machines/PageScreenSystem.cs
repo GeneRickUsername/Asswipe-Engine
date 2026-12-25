@@ -4,6 +4,7 @@ using Asswipe.Shared.Data.Machines;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Prototypes.Machines;
+using Asswipe.Shared.Systems.Economy;
 
 namespace Asswipe.Shared.Systems.Machines;
 
@@ -13,6 +14,7 @@ public sealed class PageScreenSystem : EntitySystem
     [Dependency] private ChipSystem _chips = default!;
     [Dependency] private ChipDisplaySystem _displays = default!;
     [Dependency] private PdaChipSystem _notes = default!;
+    [Dependency] private WorthSystem _worth = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => 11; // after the boards
@@ -36,7 +38,7 @@ public sealed class PageScreenSystem : EntitySystem
             screen.Typing = false;
             if (logic != null && screen.Hook != null && _displays.On(logic.Level(on.Net)) is { } picture && _pages.TryGetValue(picture.Page, out var page))
             {
-                now = ScreenPages.Fill(page, picture.Values, screen.Columns, screen.Rows, Words);
+                now = ScreenPages.Fill(page, picture.Values, screen.Columns, screen.Rows, (kind, value) => Words(page, kind, value));
                 screen.Typing = page.Typing;
             }
             if (!now.SequenceEqual(screen.Shown)) screen.Shown = now; // a new list is how others see that it changed
@@ -51,10 +53,11 @@ public sealed class PageScreenSystem : EntitySystem
         return pages;
     }
 
-    private string Words(PageValueKind kind, int number) => kind switch
+    private string Words(ScreenPagePrototype page, PageValueKind kind, float value) => kind switch
     {
-        PageValueKind.Note => _notes.TextOf(number),
-        PageValueKind.Chip => _chips.Numbered(number)?.Name ?? "?",
+        PageValueKind.Money => _worth.Write(value, page.Money),
+        PageValueKind.Note => _notes.TextOf((int)value),
+        PageValueKind.Chip => _chips.Numbered((int)value)?.Name ?? "?",
         _ => ""
     };
 }
