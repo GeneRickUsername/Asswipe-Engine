@@ -4,15 +4,20 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Cars;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Furniture;
 using Asswipe.Shared.Components.Gravity;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Systems.Cars;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Systems.Space;
+using Silk.NET.Maths;
 using Xunit;
 
 namespace Asswipe.ServerTests;
@@ -84,6 +89,48 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         finally { online.Core.World.Destroy(pull); }
     }
 
+    /// <summary>Someone and something in its way: both are knocked away, and it loses some speed.</summary>
+    private void RunInto(Entity car)
+    {
+        var ship = car.Get<ShipComponent>().Motion;
+        // Back the way it came: that is clear.
+        var ahead = -Vector3D.Normalize(new Vector3D<double>(ship.Velocity.X, 0, ship.Velocity.Z));
+        var ships = online.System<ShipSystem>();
+        int slot = car.Get<SpaceComponent>().Slot;
+        float half = ships.HullOf(slot)!.Value.Half.Length();
+        var way = ahead.ToFloat();
+        Vector3D<double> spot = ship.Position + ahead * (half + 1.5), own = online.Player.Get<TransformComponent>().Position;
+        double floor = _floor;
+        var person = online.System<MapSystem>().SpawnCharacter("ArmoredFoe", new Vector3D<double>(spot.X, floor, spot.Z), 0f, false);
+        var item = online.Spawn("Broom", (new Vector3D<double>(spot.X, floor, spot.Z) + ahead * 1.5 - own).ToFloat());
+        try
+        {
+            online.Run(2);
+            var lay = item.Get<ItemPlacementComponent>();
+            Assert.Equal(PlacementKind.Floor, lay.Kind);
+            ships.Keep(car, car.Get<ShipComponent>().Motion with { Velocity = ahead * 9.0 });
+            var stood = person.Get<TransformComponent>().Position;
+            float fastest = 0f, slowest = 9f;
+            for (int i = 0; i < 60 && item.Get<ItemPlacementComponent>().Revision == lay.Revision; i++)
+            {
+                online.Run(1);
+                fastest = MathF.Max(fastest, Vector3.Dot(person.Get<CombatMovementComponent>().Velocity, way));
+                slowest = MathF.Min(slowest, (float)car.Get<ShipComponent>().Motion.Velocity.Length);
+            }
+            string told = $"person {stood} -> {person.Get<TransformComponent>().Position} at {fastest}, {Told(car)}, item {lay.Rest} -> {item.Get<ItemPlacementComponent>().Rest}";
+            Assert.True(fastest > 5f, told);
+            Assert.True(slowest < 8.8f && slowest > 3f, told);
+            var now = item.Get<ItemPlacementComponent>();
+            Assert.True(now.Revision > lay.Revision && Vector3D.Dot(now.Rest - lay.Rest, ahead) > 0.5 && now.Rise > 0f, told);
+            Assert.True(Math.Abs(now.Rest.Y - lay.Rest.Y) < 0.3, told);
+            // The clients see it fly.
+            Assert.True(online.Until(() => online.Seen<ItemPlacementComponent>(online.IdOf(item))?.Rise == now.Rise), told);
+        }
+        finally { online.Core.World.Destroy(person); }
+    }
+
+    private double _floor;
+
     private void Drive(Entity buggy)
     {
         buggy.Get<TransformComponent>().Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2f);
@@ -93,6 +140,8 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         Assert.True(online.Until(() => online.Seen<CarTankComponent>(online.IdOf(tank)) != null), "the tank wasn't told");
         var (chair, console) = (Entity.Null, Entity.Null);
         Assert.True(online.Until(() => (chair = On<ChairComponent>(buggy)) != Entity.Null && (console = On<BoardComponent>(buggy)) != Entity.Null), "no seat or console");
+
+        _floor = online.Player.Get<TransformComponent>().Position.Y;
 
         // The jerry can goes into the tank.
         online.Player.Get<TransformComponent>().Position = tank.Get<TransformComponent>().Position + From(tank, 0f, -0.4f, -1f).ToDouble();
@@ -133,7 +182,9 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         Assert.True(tank.Get<FluidVesselComponent>().Total < 10.0, "it burnt nothing");
         Assert.True(online.Seen<CarComponent>(online.IdOf(car))!.Value.Speed > 1f, Told(car));
 
-        for (int i = 0; i < 240 && car.Get<CarComponent>().Speed > 0.05f; i++) { At(console, null, 0f, "brake"); online.Run(1); }
+        RunInto(car);
+
+        for (int i = 0; i < 240 && MathF.Abs(car.Get<CarComponent>().Speed) > 0.05f; i++) { At(console, null, 0f, "brake"); online.Run(1); }
         Assert.True(MathF.Abs(car.Get<CarComponent>().Speed) < 0.1f, Told(car));
 
         // Off again, and out: it stays where it is, as blocks.

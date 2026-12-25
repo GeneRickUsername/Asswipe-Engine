@@ -28,3 +28,8 @@
   idleBurn: 1.5
   workBurn: 0.6
   tank: CarTankFuel
+  knockSpeed: 4
+  throws: 0.15
+  lifts: 0.25
+  knockItemSpeed: 1.5
+  itemLifts: 0.4

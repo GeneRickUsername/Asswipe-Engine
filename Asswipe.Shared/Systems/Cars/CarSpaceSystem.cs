@@ -51,7 +51,7 @@ public sealed class CarSpaceSystem : EntitySystem
     private const float Every = 0.2f;
 
     /// <summary>What a car's blocks add up to, and where the middle of its space is in its grid.</summary>
-    public sealed record Build(CarLayout Layout, Vector3 Origin, CarBody Body);
+    public sealed record Build(CarLayout Layout, Vector3 Origin, CarBody Body, CarStrike Strike);
 
     private readonly Dictionary<Entity, Build> _builds = new();
     private readonly HashSet<Entity> _changed = [];
@@ -74,7 +74,7 @@ public sealed class CarSpaceSystem : EntitySystem
         var layout = CarLayout.Of(blocks, Core.Blocks, car.Get<CarComponent>().Forward);
         var origin = known?.Origin ?? layout.Center;
         if (known != null) Fit(ref car.Get<ShipComponent>(), layout, origin);
-        return _builds[car] = new Build(layout, origin, new CarBody(layout, Rules));
+        return _builds[car] = new Build(layout, origin, new CarBody(layout, Rules), new CarStrike(layout, Rules));
     }
 
     [Event]

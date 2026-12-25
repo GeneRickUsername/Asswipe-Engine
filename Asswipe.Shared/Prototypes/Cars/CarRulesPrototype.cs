@@ -67,6 +67,14 @@ public sealed class CarRulesPrototype : IPrototype
     public float IdleBurn = 1.5f, WorkBurn = 0.6f;
     /// <summary>The entity that holds what is in a tank block.</summary>
     public string Tank = "CarTankFuel";
+    /// <summary>From this speed (m/s) on, what the front of a car hits a person with throws them over. Slower, it only pushes them along.</summary>
+    public float KnockSpeed = 4f;
+    /// <summary>How much faster than the car whoever it knocks over flies off, and how much of the speed also goes up, as shares of it.</summary>
+    public float Throws = 0.15f, Lifts = 0.25f;
+    /// <summary>How big (m) someone is for a car.</summary>
+    public float PersonRadius = 0.3f, PersonHeight = 1.7f;
+    /// <summary>From this speed (m/s) on things that lie about are knocked away, how big (m) they are for that, and how much of the speed goes up.</summary>
+    public float KnockItemSpeed = 1.5f, ItemRadius = 0.2f, ItemLifts = 0.4f;
     /// <summary>What a wheel of a car looks like: an entity whose model turns about its X.</summary>
     public string WheelView = "CarWheelView";
     /// <summary>What an engine sounds like at <see cref="SoundRevs"/>, and how loud (0..1) with no gas.</summary>
