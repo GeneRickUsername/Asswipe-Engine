@@ -74,6 +74,25 @@ public sealed class MachineKeysTests : IDisposable
         Assert.True(Leaves(A + W));
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void AltZoomsOutAndInWhileEitherHandHoldsAndLettingGoOutThereLeaves(bool other)
+    {
+        Assert.True(MachineKeys.Look(ref Op, true));
+        Assert.False(Op.Away); // nothing in hand
+        if (other) Op.Held = _lever;
+        else Op.Grab = _lever;
+        Assert.True(MachineKeys.Look(ref Op, true));
+        Assert.True(Op.Away);
+        Assert.True(MachineKeys.Look(ref Op, false));
+        Assert.True(Op.Away);
+        Assert.True(MachineKeys.Look(ref Op, true));
+        Assert.False(Op.Away);
+        MachineKeys.Look(ref Op, true);
+        (Op.Grab, Op.Held) = (Entity.Null, Entity.Null);
+        Assert.False(MachineKeys.Look(ref Op, false));
+    }
+
     [Fact]
     public void SomeoneHeldInPlaceStays()
     {

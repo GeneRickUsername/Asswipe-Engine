@@ -49,7 +49,7 @@ public sealed class MachineInteractionSystem : EntitySystem
             if (!e.Has<CombatMovementComponent>()) continue;
             ref var move = ref e.Get<CombatMovementComponent>();
             ref var intent = ref move.Intent;
-            intent.FaceLook = true;
+            intent.FaceLook = !e.Get<MachineOperatorComponent>().Away;
             intent.Stoop = WorkStance.StoopFor(e, MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
             move.WorkLean = LeanTo(e, machine, intent.Stoop);
         }
@@ -88,11 +88,11 @@ public sealed class MachineInteractionSystem : EntitySystem
     {
         var machine = e.Get<MachineOperatorComponent>().Machine;
         var t = machine.Get<TransformComponent>();
-        Face(e, MachineInteraction.PickPoint(in t, machine.Get<MachineComponent>()), MachineStand.Spot(Core.World, machine).Front, dt);
+        Face(e, MachineInteraction.PickPoint(in t, machine.Get<MachineComponent>()), MachineStand.Spot(Core.World, machine).Front, dt, !e.Get<MachineOperatorComponent>().Away);
     }
 
-    /// <summary>Turns a character's body and look to a point on something that faces <paramref name="front"/>.</summary>
-    public static void Face(Entity e, Vector3D<double> point, Vector3 front, float dt)
+    /// <summary>Turns a character's body, and its <paramref name="look"/> too, to a point on something that faces <paramref name="front"/>.</summary>
+    public static void Face(Entity e, Vector3D<double> point, Vector3 front, float dt, bool look = true)
     {
         if (!e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>()) return;
         ref var move = ref e.Get<CombatMovementComponent>();
@@ -108,7 +108,7 @@ public sealed class MachineInteractionSystem : EntitySystem
         float yaw = CombatMovementSystem.YawOf(up, before ? -front : to);
         float Toward(float from, float turn) => LaneMath.WrapAngle(from + Math.Clamp(LaneMath.WrapAngle(turn - from), -step, step));
         move.Yaw = Toward(move.Yaw, yaw);
-        if (!e.Has<AimComponent>()) return;
+        if (!look || !e.Has<AimComponent>()) return;
         ref var aim = ref e.Get<AimComponent>();
         aim.Yaw = Toward(aim.Yaw, yaw);
         aim.Pitch += Math.Clamp(MathF.Atan2(height, away) - aim.Pitch, -step, step);
