@@ -22,10 +22,20 @@
     Ramp: Metal
     Cover: Wood
     Trim: Wood
+  # The bare ground of planets, by what it is covered with (GroundLayer). Only for steps and wheels.
+  groundSurfaces:
+    Sand: Sand
+    Rock: Rock
+    Gravel: Gravel
+    Soil: Soil
+    Grass: Grass
+    LeafLitter: Leaves
+    Snow: Snow
 
 # Surfaces. Triples are [low, mid, high]. absorption: share of the energy lost per bounce. scattering: 0 mirrors (clear
 # echoes), 1 scatters (a wash). transmissionLoss: dB lost going through `thickness` metres of it. knock: a loose
-# thing hitting it, or made of it. softness: how much of the other thing's ring it damps.
+# thing hitting it, or made of it. softness: how much of the other thing's ring it damps. roll and skid:
+# wheels that roll and slide on it (Cars.yml).
 - type: acousticMaterial
   id: Concrete
   absorption: [0.02, 0.03, 0.05]
@@ -35,6 +45,8 @@
   footstep: StepConcrete
   impact: ImpactStone
   knock: KnockStone
+  roll: RollHard
+  skid: SkidHard
 
 - type: acousticMaterial
   id: Metal
@@ -46,6 +58,8 @@
   impact: ImpactMetal
   knock: KnockMetal
   scrape: ScrapeMetal
+  roll: RollHard
+  skid: SkidHard
 
 - type: acousticMaterial
   id: Wood
@@ -56,6 +70,8 @@
   footstep: StepWood
   impact: ImpactWood
   knock: KnockWood
+  roll: RollHard
+  skid: SkidHard
   softness: 0.15
 
 - type: acousticMaterial
@@ -77,6 +93,8 @@
   footstep: StepSoil
   knock: KnockSoil
   scrape: ScrapeSoil
+  roll: RollSoil
+  skid: SkidSoil
   softness: 0.75
 
 - type: acousticMaterial
@@ -105,3 +123,82 @@
   thickness: 0.01
   impact: KnockGlass
   knock: KnockGlass
+
+# ---- the bare ground of planets, for steps and wheels
+- type: acousticMaterial
+  id: Rock
+  absorption: [0.02, 0.03, 0.05]
+  scattering: 0.4
+  transmissionLoss: [45, 60, 75]
+  thickness: 0.3
+  footstep: StepRock
+  knock: KnockStone
+  scrape: ScrapeStone
+  roll: RollRock
+  skid: SkidHard
+  softness: 0.05
+
+- type: acousticMaterial
+  id: Gravel
+  absorption: [0.15, 0.4, 0.65]
+  scattering: 0.7
+  transmissionLoss: [45, 60, 75]
+  thickness: 0.3
+  footstep: StepGravel
+  knock: KnockSoil
+  scrape: ScrapeSoil
+  roll: RollGravel
+  skid: SkidGravel
+  softness: 0.5
+
+- type: acousticMaterial
+  id: Grass
+  absorption: [0.15, 0.4, 0.65]
+  scattering: 0.7
+  transmissionLoss: [45, 60, 75]
+  thickness: 0.3
+  footstep: StepGrass
+  knock: KnockSoil
+  scrape: ScrapeSoil
+  roll: RollGrass
+  skid: SkidSoil
+  softness: 0.75
+
+- type: acousticMaterial
+  id: Leaves
+  absorption: [0.15, 0.4, 0.65]
+  scattering: 0.7
+  transmissionLoss: [45, 60, 75]
+  thickness: 0.3
+  footstep: StepLeaves
+  knock: KnockSoil
+  scrape: ScrapeSoil
+  roll: RollLeaves
+  skid: SkidSoil
+  softness: 0.75
+
+- type: acousticMaterial
+  id: Sand
+  absorption: [0.15, 0.4, 0.65]
+  scattering: 0.7
+  transmissionLoss: [45, 60, 75]
+  thickness: 0.3
+  footstep: StepSand
+  knock: KnockSoil
+  scrape: ScrapeSoil
+  roll: RollSand
+  skid: SkidSand
+  softness: 0.85
+
+- type: acousticMaterial
+  id: Snow
+  absorption: [0.15, 0.4, 0.65]
+  scattering: 0.7
+  transmissionLoss: [45, 60, 75]
+  thickness: 0.3
+  footstep: StepSnow
+  knock: KnockSoil
+  scrape: ScrapeSoil
+  roll: RollSnow
+  skid: SkidSand
+  softness: 0.85

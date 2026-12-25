@@ -62,6 +62,7 @@ public sealed class CarTests
         /// <summary>How high the ground and the water are at some z.</summary>
         public Func<double, float> Land = _ => 0f, Sea = _ => float.NegativeInfinity;
         public CarGear Gear => _body.Gear;
+        public float Slides => _body.Slides;
         /// <summary>The hardest push of any step on each of its blocks (Ns).</summary>
         public readonly Dictionary<BlockCell, float> Struck = new();
         public CarFixture[] Fixtures { set => _body.Fixtures = value; }
@@ -327,6 +328,25 @@ public sealed class CarTests
         Assert.InRange(drive.Engine.Revs, 100, 500);
         Assert.Equal(0f, drive.Run(6, new CarInput(Start: true), fuel: false).Engine.Revs);
         Assert.True(drive.Run(0.1f, new CarInput(Start: true)).Engine.Running);
+    }
+
+    [Fact]
+    public void WheelsSlideWhenTheyAreAskedForTooMuch()
+    {
+        var drive = new Drive(Buggy()).Run(6, new CarInput(Gas: 1f, Start: true));
+        Assert.Equal(0f, drive.Run(1, new CarInput(Gas: 0.3f, Start: true)).Slides);
+        Assert.InRange(Most(0.5f, new CarInput(Brake: 0.15f, Start: true)), 0f, 0.15f);
+        Assert.InRange(Most(0.5f, new CarInput(Brake: 1f, Start: true)), 0.2f, 1f);
+        Assert.True(drive.Speed > 5f);
+        Assert.InRange(Most(0.5f, new CarInput(Steer: 1f, Start: true)), 0.3f, 1f);
+        Assert.Equal(0f, drive.Run(6, new CarInput(Brake: 1f, Start: true)).Slides);
+
+        float Most(float seconds, CarInput input)
+        {
+            float most = 0f;
+            for (float t = 0f; t < seconds; t += Tick) most = MathF.Max(most, drive.Run(Tick * 0.5f, input).Slides);
+            return most;
+        }
     }
 
     [Fact]

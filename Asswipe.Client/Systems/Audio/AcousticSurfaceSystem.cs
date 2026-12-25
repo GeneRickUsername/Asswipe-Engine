@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Audio;
+using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.Client.Systems.Audio;
@@ -23,6 +24,8 @@ public sealed class AcousticSurfaceSystem : EntitySystem, IAcousticScene
 {
     /// <summary>Stands in for a material id with no prototype.</summary>
     private static readonly AcousticMaterialPrototype Fallback = new();
+
+    [Dependency] private GroundSystem _ground = default!;
 
     private AcousticsPrototype? _settings;
     /// <summary>The default acoustics, or the built-in numbers when the file is missing.</summary>
@@ -62,6 +65,12 @@ public sealed class AcousticSurfaceSystem : EntitySystem, IAcousticScene
         };
         return true;
     }
+
+    /// <summary>What is underfoot or under a wheel. On a planet it knows gravel from grass, which rays don't: too many of them ask.</summary>
+    /// <param name="bare">Nobody's: the ground itself.</param>
+    /// <param name="otherwise">What it is when it isn't the ground.</param>
+    public AcousticMaterialPrototype Underfoot(bool bare, in Vector3D<double> at, Vector3 normal, AcousticMaterialPrototype otherwise) =>
+        bare && _ground.CoverAt(at, normal) is { } cover && Settings.GroundSurfaces.TryGetValue(cover, out var id) && Proto.TryIndex<AcousticMaterialPrototype>(id.Id ?? string.Empty) is { } known ? known : otherwise;
 
     public AcousticMaterialPrototype MaterialOf(Entity surface) => MaterialOf(surface, Settings.DefaultSurface);
 

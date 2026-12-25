@@ -6,6 +6,7 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.Prototypes.Ground;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
@@ -59,6 +60,19 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
         });
         frame = lies;
         return found;
+    }
+
+    /// <summary>What the ground of the nearest planet is covered with at a place on it. Null without a planet, or while its ground isn't worked out yet.</summary>
+    /// <param name="normal">The way the ground faces there.</param>
+    public GroundLayer? CoverAt(in Vector3D<double> at, Vector3 normal)
+    {
+        if (Nearest(at, out var frame) is var planet && planet == Entity.Null) return null;
+        var settings = planet.Get<PlanetComponent>();
+        if (Soon(settings) is not { } ground) return null;
+        var up = Vector3D.Normalize(frame.In(at));
+        var point = ground.At(up);
+        float under = settings.WaterLevelRatio - point.Height / MathF.Max(settings.MaxElevationInMeters, 1f);
+        return GroundCover.Of(point, Vector3.Dot(frame.OutWay(up).ToFloat(), normal), under, settings.BiomeList.Select(id => Proto.Index<BiomePrototype>(id.Id!)));
     }
 
     public bool Raycast(in Vector3D<double> origin, Vector3 direction, float maxDistance, out WorldHit hit)

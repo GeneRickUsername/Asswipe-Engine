@@ -85,7 +85,8 @@ public sealed class FootstepSoundSystem : EntitySystem
             bool onWall = wall != default;
             Vector3 into = onWall ? -wall : -up;
             var from = SoundSystem.PositionOf(walker) + (up * (onWall ? WallProbeHeight : ProbeUp)).ToDouble();
-            if (_surfaces.Trace(from, into, onWall ? WallProbeLength : ProbeLength, out var ground) && ground.Material.Footstep.IsValid) step = ground.Material.Footstep;
+            if (_surfaces.Trace(from, into, onWall ? WallProbeLength : ProbeLength, out var ground)
+                && _surfaces.Underfoot(ground.Surface < 0, from + (into * ground.Distance).ToDouble(), ground.Normal, ground.Material).Footstep is { IsValid: true } own) step = own;
             if (!onWall && _water.StepAt(t.Position) is { } wades) step = wades;
             if (onWall) WallSteps++;
             _sound.PlayAt(t.Position, step, volume);
