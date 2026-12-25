@@ -57,18 +57,23 @@ public sealed class ShipJoltSystem : EntitySystem
         // A turn that is stopped counts most far out, and those that hardly move are passed over one by one.
         if ((before.Velocity - now.Velocity).Length < rules.ShipJolt && (before.Turning - now.Turning).Length() < 1e-3f) return;
         _things.Clear();
-        Core.World.Query(in Things, (Entity e) => { if (_spaces.SlotOf(e) == slot && !CarFixtureSystem.TornOff(e)) _things.Add(e); });
+        Core.World.Query(in Things, (Entity e) => { if (_spaces.SlotOf(e) == slot) _things.Add(e); });
         foreach (var thing in _things)
         {
             var at = thing.Get<TransformComponent>().Position - _spaces.Map.Middle(slot);
             double lost = ShipCrash.SpeedLost(before, now, at, out var into);
             if (lost < rules.ShipJolt) continue;
             if (!thing.Has<BoltedComponent>()) AddComponent(thing, new BoltedComponent());
+            Vector3 flies = Vector3.Transform(into.ToFloat() * (float)lost, Quaternion.Conjugate(now.Rotation.ToFloat()));
             var bolts = thing.Get<BoltedComponent>();
+            if (bolts.Loose)
+            {
+                AddComponent(thing, new TumblingComponent { From = TumblingComponent.Nowhere, Velocity = flies });
+                continue;
+            }
             float weighs = bolts.Mass + (thing.Has<ChairComponent>() && _chairs.Sitter(thing) != Entity.Null ? rules.SitterWeighs : 0f);
             new BoltStrain().Step(weighs * (float)lost, 0f, rules.BoltGives, bolts.Holds, bolts.Breaks, out float harm);
             if (harm <= 0f) continue;
-            Vector3 flies = Vector3.Transform(into.ToFloat() * (float)lost, Quaternion.Conjugate(now.Rotation.ToFloat()));
             if (_fixtures.Harm(thing, flies, harm)) AddComponent(thing, new TumblingComponent { From = TumblingComponent.Nowhere, Velocity = flies });
         }
     }

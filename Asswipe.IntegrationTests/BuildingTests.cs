@@ -66,7 +66,7 @@ public sealed class BuildingTests
     {
         var mass = new Dictionary<string, float> { [string.Empty] = 0f, [PanelSocketsComponent.BuildId] = 0f };
         foreach (var material in Loaded.Value.EnumeratePrototypes<BuildMaterialPrototype>()) mass[material.ID] = material.Of == substance ? material.Kg : 0f;
-        var left = Steps.Where(s => s.Mends == 0f).ToList(); // what mends something stays in it
+        var left = Steps.Where(s => s is { Mends: 0f, Unbolts: false }).ToList(); // what mends something stays in it
         while (left.Count > 0)
         {
             var step = left.FirstOrDefault(s => mass.ContainsKey(s.From));

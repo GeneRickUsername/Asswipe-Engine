@@ -186,6 +186,9 @@ public sealed class BoardWorkOnlineTests(OnlineServer online)
         Assert.Empty(machine.Get<BoardComponent>().Parts);
         Assert.Equal(lay + left, Items());
         Assert.True(online.Until(() => Board(machine) is { Parts.Count: 0 }), "nobody was told");
+        var made = new List<Entity> { machine };
+        online.Core.World.Query(new QueryDescription().WithAll<BoardPartItemComponent>(), (Entity e) => made.Add(e));
+        foreach (var e in made) online.Core.World.Destroy(e);
     }
 
     [Fact]

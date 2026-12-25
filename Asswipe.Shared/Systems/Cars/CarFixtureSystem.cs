@@ -5,6 +5,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Furniture;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Cars;
@@ -43,7 +44,8 @@ public sealed class CarFixtureSystem : EntitySystem
 
     private CarRulesPrototype Rules => _tanks.Rules;
 
-    public static bool TornOff(Entity e) => e.Has<BoltedComponent>() && e.Get<BoltedComponent>().Broken;
+    /// <summary>Nothing holds it: it was torn off, or someone unbolted it.</summary>
+    public static bool Loose(Entity e) => e.Has<BoltedComponent>() && e.Get<BoltedComponent>().Loose;
 
     public override void Update(float deltaTime)
     {
@@ -58,14 +60,19 @@ public sealed class CarFixtureSystem : EntitySystem
             int slot = car.Get<SpaceComponent>().Slot;
             var stands = car.Get<CarComponent>().Grid.Get<TransformComponent>();
             _things.Clear();
-            Core.World.Query(in Things, (Entity e) => { if (_spaces.SlotOf(e) == slot && !TornOff(e)) _things.Add(e); });
+            Core.World.Query(in Things, (Entity e) => { if (_spaces.SlotOf(e) == slot) _things.Add(e); });
             var fixtures = new List<CarFixture>();
             foreach (var thing in _things)
             {
+                if (Loose(thing))
+                {
+                    if (Slips(car, thing, deltaTime)) FallOff(car, thing);
+                    continue;
+                }
                 if (!thing.Has<BoltedComponent>()) AddComponent(thing, new BoltedComponent());
                 if (!thing.Has<BoltStrainComponent>()) AddComponent(thing, new BoltStrainComponent());
                 Strain(car, thing, stands, _before.TryGetValue(thing, out var was) ? was.Pushed : Vector3.Zero, deltaTime);
-                if (TornOff(thing)) continue;
+                if (Loose(thing)) continue;
                 var t = thing.Get<TransformComponent>();
                 var fixture = new CarFixture { Points = [.. PointsOf(thing, under: false).Select(p => BlockGridSystem.ToGrid(stands, t.Position + Vector3.Transform(p, t.Rotation).ToDouble()))] };
                 _fixtures[thing] = fixture;
@@ -74,6 +81,10 @@ public sealed class CarFixtureSystem : EntitySystem
             build.Body.Fixtures = fixtures;
         }
     }
+
+    /// <summary>A chair or a machine that is no device to carry around.</summary>
+    public static bool Stands(Entity e) => SkeletonHierarchy.IsAlive(e) && (e.Has<ChairComponent>() || e.Has<MachineComponent>()) && e.Has<TransformComponent>() &&
+        !e.Has<ParentComponent>() && !e.Has<ItemComponent>() && BoxOf(e).Size is { X: > 0f, Y: > 0f, Z: > 0f };
 
     /// <summary>The box round something, in its own coordinates.</summary>
     public static (Vector3 Center, Vector3 Size) BoxOf(Entity thing) => thing.Has<ChairComponent>()
@@ -97,7 +108,7 @@ public sealed class CarFixtureSystem : EntitySystem
         ref var strain = ref thing.Get<BoltStrainComponent>();
         ref var bolts = ref thing.Get<BoltedComponent>();
         strain.Now = strain.Now.Step(pushed.Length(), dt, Rules.BoltGives, bolts.Holds, bolts.Breaks, out float harm);
-        if (harm > 0f && Harm(thing, Vector3.Transform(pushed, stands.Rotation), harm)) TearOff(car, thing);
+        if (harm > 0f && Harm(thing, Vector3.Transform(pushed, stands.Rotation), harm)) FallOff(car, thing);
     }
 
     /// <summary>Takes some of its integrity.</summary>
@@ -147,7 +158,7 @@ public sealed class CarFixtureSystem : EntitySystem
     }
 
     /// <summary>It goes on as fast as the car did there, but on its own.</summary>
-    private void TearOff(Entity car, Entity thing)
+    private void FallOff(Entity car, Entity thing)
     {
         int slot = car.Get<SpaceComponent>().Slot;
         if (!_ships.Between(slot, _ships.Around(slot), out var pose) || _ships.MotionOf(slot) is not { } motion) return;
@@ -158,5 +169,20 @@ public sealed class CarFixtureSystem : EntitySystem
         _spaces.Cross(thing, pose.Of(at.Position), pose.TurnFloat);
         DirtyReliable<TransformComponent>(thing);
         AddComponent(thing, new TumblingComponent { From = slot, Velocity = moves, Turning = turning });
+    }
+
+    /// <summary>What only stands on a car stays there by friction: whether the car has just moved out from under it.</summary>
+    private bool Slips(Entity car, Entity thing, float dt)
+    {
+        if (thing.Has<DraggedComponent>() || _ships.MotionOf(car.Get<SpaceComponent>().Slot) is not { } motion) return false;
+        if (!thing.Has<BoltStrainComponent>()) AddComponent(thing, new BoltStrainComponent());
+        ref var strain = ref thing.Get<BoltStrainComponent>();
+        // In a car's space nothing is turned: its up is +Y.
+        Vector3 slips = strain.Slipped - new Vector3(motion.Push.X, 0f, motion.Push.Z) * dt;
+        float fast = slips.Length(), holds = Rules.Scrape * MathF.Max(0f, motion.Push.Y) * dt;
+        strain.Slipped = fast > holds ? slips * (1f - holds / fast) : Vector3.Zero;
+        if (strain.Slipped.Length() < Rules.LooseSlips) return false;
+        strain.Slipped = Vector3.Zero;
+        return true;
     }
 }

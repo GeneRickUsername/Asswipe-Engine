@@ -161,6 +161,13 @@ public sealed class CarRulesPrototype : IPrototype
     /// <summary>What came off goes back to where it was when that is within this far (m) of where it lies.</summary>
     public float BoltsBack = 6f;
 
+    /// <summary>Something loose falls off a car that takes this much speed (m/s) from under it, more than friction gives it.</summary>
+    public float LooseSlips = 1f;
+    /// <summary>Someone who slides something loose pulls with this force (N) at most, and it goes this fast (m/s) at most.</summary>
+    public float DragForce = 1200f, DragSpeed = 2f;
+    /// <summary>How much faster (m/s) it goes for each metre it is behind, and how far (m) from whoever pulls it stays clear.</summary>
+    public float DragFollows = 5f, DragClear = 0.35f;
+
     // ---- what harm does to the inside of a machine
     /// <summary>How likely each part is to come off its board, and each soldered wire end to come loose, while the machine loses all of its integrity.</summary>
     public float PartsLost = 0.5f, WiresLost = 0.7f;

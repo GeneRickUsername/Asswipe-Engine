@@ -11,6 +11,7 @@
 #              Cover, Weld: puts a sheet on one side of a block that has covers, or welds it. Six welds make it `to`
 #   mends      gives this much integrity (0 to 1) back to a harmed block, chair or machine, up to mendsTo (left out: 1). It has
 #              no from and to. bolts: true: only on a chair or machine that has come off, which goes back to where it was
+#   unbolts    true: unbolts a chair or machine, so that it can be slid around. No from and to either
 #   turn       how the part is held: 0 flat, 1 upright; left out, either way does
 #   uses       one material and how many of it
 #   needs      ratings the tool in hand must have (Tools/Tools.yml), for a step that uses nothing
@@ -48,12 +49,19 @@
 
 - type: buildStep
   id: BoltDown
-  name: bolt it down again
+  name: bolt it down
   mends: 0.25
   mendsTo: 0.25
   bolts: true
   needs: { Driving: 3, Gripping: 3 }
   seconds: 5
+
+- type: buildStep
+  id: Unbolt
+  name: unbolt it
+  unbolts: true
+  needs: { Driving: 3, Gripping: 3 }
+  seconds: 3
 
 - type: buildStep
   id: CutSheet

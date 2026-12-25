@@ -17,7 +17,12 @@ public struct BoltedComponent : IComponent
     /// <summary>1: as good as new. 0: it has come off, and nothing holds it any more. As the integrity of a block.</summary>
     public float Integrity = 1f;
 
+    /// <summary>Someone unbolted it: it is as whole as it was, but nothing holds it.</summary>
+    [YamlIgnore] public bool Unbolted;
+
     [YamlIgnore] public readonly bool Broken => Integrity <= 0f;
+    /// <summary>It stands or lies about, and can be slid around (DragSystem).</summary>
+    [YamlIgnore] public readonly bool Loose => Unbolted || Broken;
 
     public BoltedComponent() { }
 }
@@ -27,6 +32,8 @@ public struct BoltedComponent : IComponent
 public struct BoltStrainComponent : IComponent
 {
     [YamlIgnore] public Asswipe.Shared.Data.Cars.BoltStrain Now;
+    /// <summary>How fast (m/s) something loose has started to slide.</summary>
+    [YamlIgnore] public Vector3 Slipped;
 }
 
 /// <summary>It came off a car and hasn't come to rest yet. See TumbleSystem, which only whoever decides runs.</summary>

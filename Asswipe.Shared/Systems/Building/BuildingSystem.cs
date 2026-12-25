@@ -69,7 +69,10 @@ public sealed class BuildingSystem : EntitySystem
         if (place.Item != Entity.Null) {
             var (item, point) = (place.Item, place.Point);
             var next = Usable(item) ? Best(Catalog.OnItem(BuildStockSystem.IdOf(item)), held, turn, null, move => Enough(item, move) && MachineShellSystem.Fits(item, point, move, held)) : null;
-            return next is { Undo: false } || !_stock.Loose(item) ? next : Best(Catalog.Mends, held, turn, null, move => _mending.Fits(item, move.Step)) ?? next;
+            if (next is { Undo: false } || !_stock.Loose(item)) return next;
+            var mend = Best(Catalog.Mends, held, turn, null, move => _mending.Fits(item, move.Step));
+            // What sits right there comes off before the whole thing does.
+            return next != null && mend is not { Step.Unbolts: false } ? next : mend;
         }
         if (place.OnGround) return Best(Catalog.OnBlock(string.Empty), held, turn, null);
         if (!_blocks.TryGrid(place.Grid, out var grid)) return null;
@@ -83,7 +86,7 @@ public sealed class BuildingSystem : EntitySystem
     {
         var next = Best(Catalog.OnBlock(block), held, turn, side);
         if (next is { Undo: false } || side.Integrity >= 1f) return next;
-        return Best(Catalog.Mends, held, turn, side with { Bare = true }, move => !move.Step.Bolts && MendSystem.Helps(side.Integrity, move.Step)) ?? next;
+        return Best(Catalog.Mends, held, turn, side with { Bare = true }, move => move.Step is { Bolts: false, Unbolts: false } && MendSystem.Helps(side.Integrity, move.Step)) ?? next;
     }
 
     /// <summary>What is on one side of a block that is covered side by side, or how one edge of a plate is.</summary>
@@ -188,7 +191,7 @@ public sealed class BuildingSystem : EntitySystem
             if ((place.Point - from).Length > Rules.Reach || MoveAt(held, place, turn) == null) return;
             (best, found) = (distance, place);
         });
-        foreach (var e in _mending.Harmed())
+        foreach (var e in _mending.Things())
         {
             if (MendSystem.Hit(e, origin, dir) is not { } distance || distance >= (lands && found == null && hit.Surface == e ? far : best)) continue;
             var place = new BuildPlace(Entity.Null, default, BlockSide.Down, e, origin + (dir * distance).ToDouble());
@@ -294,7 +297,7 @@ public sealed class BuildingSystem : EntitySystem
             RaiseLocalEvent(actor, ref failed, broadcast: true);
             return;
         }
-        if (move.Step.Mends > 0f) Mend(place, move.Step);
+        if (move.Step.Mends > 0f || move.Step.Unbolts) Mend(place, move.Step);
         else if (move.Step.Shell != ShellWork.None) _shells.Finish(actor, place.Item, place.Point, move, held, lands);
         else if (place.Item != Entity.Null) FinishItem(actor, place.Item, move, made);
         else

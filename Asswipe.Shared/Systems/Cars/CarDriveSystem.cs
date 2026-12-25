@@ -60,7 +60,7 @@ public sealed class CarDriveSystem : EntitySystem
         Tell();
     }
 
-    private static bool Fitted(in MachineIndicatorComponent plug) => plug.Machine != Entity.Null && SkeletonHierarchy.IsAlive(plug.Machine) && !CarFixtureSystem.TornOff(plug.Machine);
+    private static bool Fitted(in MachineIndicatorComponent plug) => plug.Machine != Entity.Null && SkeletonHierarchy.IsAlive(plug.Machine) && !CarFixtureSystem.Loose(plug.Machine);
 
     /// <summary>What the boards of the consoles on each car ask for.</summary>
     private void Listen()

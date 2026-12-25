@@ -84,7 +84,7 @@ public sealed class ChairSystem : EntitySystem
     /// <summary>It came off what it was bolted to, and lies on its side or still tumbles.</summary>
     private bool Toppled(Entity chair)
     {
-        if (!CarFixtureSystem.TornOff(chair)) return false;
+        if (!CarFixtureSystem.Loose(chair)) return false;
         var t = chair.Get<TransformComponent>();
         return chair.Has<TumblingComponent>() || Vector3.Dot(Vector3.Transform(Vector3.UnitY, t.Rotation), _gravity.UpAt(t.Position)) < Upright;
     }
@@ -96,7 +96,7 @@ public sealed class ChairSystem : EntitySystem
         RemoveComponent<SeatedComponent>(body);
         RemoveComponent<HeldInPlaceComponent>(body);
         // A loose one may have lain on whoever sat in it.
-        if (Chairs.IsChair(chair) && CarFixtureSystem.TornOff(chair) && !chair.Has<TumblingComponent>()) AddComponent(chair, new TumblingComponent { From = TumblingComponent.Nowhere });
+        if (Chairs.IsChair(chair) && CarFixtureSystem.Loose(chair) && !chair.Has<TumblingComponent>()) AddComponent(chair, new TumblingComponent { From = TumblingComponent.Nowhere });
     }
 
     /// <summary>A chair that goes through a wormhole takes along who sits in it.</summary>

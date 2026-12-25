@@ -82,7 +82,7 @@ public static class MachineInteraction
         if (!character.Has<MachineOperatorComponent>()) return false;
         var machine = character.Get<MachineOperatorComponent>().Machine;
         if (!machine.IsAlive() || !machine.Has<MachineComponent>()) return true;
-        if (character.Has<DeadComponent>() || IsRagdolled(character) || CarFixtureSystem.TornOff(machine)) return true;
+        if (character.Has<DeadComponent>() || IsRagdolled(character) || CarFixtureSystem.Loose(machine)) return true;
         return TooFar(character, machine);
     }
 

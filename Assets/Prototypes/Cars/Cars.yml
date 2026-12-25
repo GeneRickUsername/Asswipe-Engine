@@ -65,6 +65,12 @@
   boltBends: ShipBump
   boltBreaks: ShipCrash
   boltsBack: 6
+  looseSlips: 1
+  # Sliding something loose around by hand
+  dragForce: 1200
+  dragSpeed: 2
+  dragFollows: 5
+  dragClear: 0.35
   # What harm does to the board of a machine
   partsLost: 0.5
   wiresLost: 0.7

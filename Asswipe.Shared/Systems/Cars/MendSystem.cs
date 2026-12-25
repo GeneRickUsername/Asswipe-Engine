@@ -4,6 +4,9 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Cars;
+using Asswipe.Shared.Components.Furniture;
+using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
@@ -27,7 +30,7 @@ public sealed class MendSystem : EntitySystem
     [Dependency] private CarTankSystem _tanks = default!;
     [Dependency] private ChairSystem _chairs = default!;
 
-    private static readonly QueryDescription Bolted = new QueryDescription().WithAll<BoltedComponent, TransformComponent>().WithNone<ParentComponent>();
+    private static readonly QueryDescription Stand = new QueryDescription().WithAll<TransformComponent>().WithAny<ChairComponent, MachineComponent>().WithNone<ParentComponent, ItemComponent>();
     /// <summary>Less than this isn't worth mending.</summary>
     private const float Least = 0.005f;
     /// <summary>How far (m) under something the block it stands on is looked for.</summary>
@@ -45,15 +48,19 @@ public sealed class MendSystem : EntitySystem
     /// <summary>Whether a step does something for a chair or machine. One that came off has to be bolted down first, once it lies still and nobody sits in it.</summary>
     public bool Fits(Entity thing, BuildStepPrototype step)
     {
-        if (!thing.Has<BoltedComponent>() || thing.Has<TumblingComponent>() || !Helps(IntegrityOf(thing), step)) return false;
-        return step.Bolts == CarFixtureSystem.TornOff(thing) && !(step.Bolts && _chairs.Sitter(thing) != Entity.Null);
+        if (!CarFixtureSystem.Stands(thing) || thing.Has<TumblingComponent>() || step.Bolts && _chairs.Sitter(thing) != Entity.Null) return false;
+        bool loose = CarFixtureSystem.Loose(thing);
+        if (step.Unbolts) return !loose;
+        if (step.Bolts) return loose;
+        return Helps(IntegrityOf(thing), step) && IntegrityOf(thing) > 0f;
     }
 
-    public List<Entity> Harmed()
+    /// <summary>The chairs and machines that stand or lie about.</summary>
+    public List<Entity> Things()
     {
-        var harmed = new List<Entity>();
-        Core.World.Query(in Bolted, (Entity e, ref BoltedComponent bolts) => { if (bolts.Integrity < 1f) harmed.Add(e); });
-        return harmed;
+        var things = new List<Entity>();
+        Core.World.Query(in Stand, (Entity e) => { if (CarFixtureSystem.Stands(e)) things.Add(e); });
+        return things;
     }
 
     /// <summary>How far along a line the box round something is, or null when it misses.</summary>
@@ -80,10 +87,16 @@ public sealed class MendSystem : EntitySystem
     public void Mend(Entity thing, BuildStepPrototype step)
     {
         if (!Fits(thing, step)) return;
+        if (step.Unbolts)
+        {
+            Unbolt(thing);
+            return;
+        }
         ref var bolts = ref thing.Get<BoltedComponent>();
+        bolts.Unbolted = false;
         float before = bolts.Integrity;
         bolts.Integrity = After(before, step);
-        if (step.Bolts) PutBack(thing);
+        if (step.Bolts) PutBack(thing); // moves it, so nothing of it may be held by ref after
         else if (Stood(thing) is { } stood)
         {
             // The straighter, the more of the harm is gone.
@@ -93,6 +106,22 @@ public sealed class MendSystem : EntitySystem
         }
         DirtyReliable<BoltedComponent>(thing);
         DirtyReliable<TransformComponent>(thing);
+    }
+
+    private void Unbolt(Entity thing)
+    {
+        if (!thing.Has<BoltedComponent>()) AddComponent(thing, new BoltedComponent());
+        thing.Get<BoltedComponent>().Unbolted = true;
+        Forget(thing);
+        DirtyReliable<BoltedComponent>(thing);
+        // Off a wall it falls.
+        AddComponent(thing, new TumblingComponent { From = TumblingComponent.Nowhere });
+    }
+
+    /// <summary>It is bolted down where it is from now on, not where it was.</summary>
+    public void Forget(Entity thing)
+    {
+        if (thing.Has<MountedComponent>()) RemoveComponent<MountedComponent>(thing);
     }
 
     /// <summary>Where it stood while it was whole, if that is in the space it is in and near enough, and still there.</summary>
@@ -132,7 +161,7 @@ public sealed class MendSystem : EntitySystem
             var turned = Upright.Facing(up, front);
             t.Position += (middle - up * low - Vector3.Transform(center - Vector3.UnitY * size.Y / 2f, turned)).ToDouble();
             t.Rotation = turned;
-            if (thing.Has<MountedComponent>()) RemoveComponent<MountedComponent>(thing);
+            Forget(thing);
         }
         ref var now = ref thing.Get<TransformComponent>();
         now.WorldMatrix = now.LocalMatrix;

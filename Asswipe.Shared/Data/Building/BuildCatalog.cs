@@ -13,7 +13,7 @@ public sealed class BuildCatalog
     {
         foreach (var step in steps)
         {
-            if (step.Mends > 0f)
+            if (step.Mends > 0f || step.Unbolts)
             {
                 _mends.Add(new BuildMove(step, false));
                 continue;
@@ -34,7 +34,7 @@ public sealed class BuildCatalog
         }
     }
 
-    /// <summary>What can be done with anything that is harmed.</summary>
+    /// <summary>What can be done with anything that is harmed, or that is bolted down.</summary>
     public IReadOnlyList<BuildMove> Mends => _mends;
 
     /// <summary>What can be done with a block (empty: with an empty cell).</summary>

@@ -35,6 +35,8 @@ public sealed class BuildStepPrototype : IPrototype
     public float Mends, MendsTo = 1f;
     /// <summary>It mends chairs and machines that have come off, by bolting them down again, and nothing else.</summary>
     public bool Bolts;
+    /// <summary>It unbolts chairs and machines, so that they can be slid around, and mends nothing.</summary>
+    public bool Unbolts;
 
     /// <summary>What it takes out of the hand: one material.</summary>
     public Dictionary<string, int> Uses = new();

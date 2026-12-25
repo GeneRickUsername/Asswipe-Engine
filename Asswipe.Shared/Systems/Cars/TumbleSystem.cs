@@ -27,6 +27,7 @@ public sealed class TumbleSystem : EntitySystem
     [Dependency] private CarFixtureSystem _fixtures = default!;
     [Dependency] private CarTankSystem _tanks = default!;
     [Dependency] private ChairSystem _chairs = default!;
+    [Dependency] private DragSystem _drags = default!;
 
     private static readonly QueryDescription Tumbling = new QueryDescription().WithAll<TumblingComponent, BoltedComponent, TransformComponent>();
     private readonly List<Entity> _scratch = [];
@@ -51,7 +52,9 @@ public sealed class TumbleSystem : EntitySystem
         var (at, middle) = (t.Position, _spaces.Map.Middle(_spaces.SlotAt(t.Position)));
         float mass = e.Get<BoltedComponent>().Mass + (e.Has<ChairComponent>() && _chairs.Sitter(e) != Entity.Null ? rules.SitterWeighs : 0f);
         var (center, size) = CarFixtureSystem.BoxOf(e);
-        var body = new CarBody(CarLayout.Lump(mass, center, size, _fixtures.PointsOf(e, under: true)), rules);
+        var lump = CarLayout.Lump(mass, center, size, _fixtures.PointsOf(e, under: true));
+        var body = new CarBody(lump, rules);
+        bool dragged = _drags.Pull(e, lump, ref tumbles, dt);
         var now = new ShipMotion(at - middle, t.Rotation.ToDouble(), tumbles.Velocity.ToDouble(), tumbles.Turning, default);
         var next = body.Step(now, Vector3.Zero, _gravity.At(at) * TurningFrame.Gravity, 0f, 0f, 0f, dt, (Vector3 from, Vector3 way, float most, out float far, out Vector3 normal) =>
         {
@@ -63,8 +66,9 @@ public sealed class TumbleSystem : EntitySystem
         t.Rotation = Quaternion.Normalize(next.Rotation.ToFloat());
         t.WorldMatrix = t.LocalMatrix;
         (tumbles.Velocity, tumbles.Turning) = (next.Velocity.ToFloat(), next.Turning);
-        tumbles.Time += dt;
-        bool still = body.Touches && next.Velocity.Length < rules.RestSpeed && next.Turning.Length() < rules.RestSpeed;
+        tumbles.Time = dragged ? 0f : tumbles.Time + dt;
+        // Where nothing pulls it down it needs no floor to rest on.
+        bool still = !dragged && (body.Touches || _gravity.At(at).Length() < _gravity.Rules.Weightless) && next.Velocity.Length < rules.RestSpeed && next.Turning.Length() < rules.RestSpeed;
         tumbles.Still = still ? tumbles.Still + dt : 0f;
         if (tumbles.Still < rules.RestAfter && tumbles.Time < rules.TumbleTime)
         {
