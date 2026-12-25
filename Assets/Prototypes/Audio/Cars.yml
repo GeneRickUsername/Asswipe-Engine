@@ -1,0 +1,236 @@
+# Wheels, brakes and springs of cars. What each field does, and its default: CarSoundsPrototype.cs. Which sound wheels make on what is
+# `roll` and `skid` in Acoustics.yml. The engine is CarEngine in Sounds.yml.
+- type: carSounds
+  id: Default
+  roll: RollSoil
+  skid: SkidSoil
+  brake: BrakeRub
+  squeal: BrakeSqueal
+  thud: SpringThud
+  stop: SpringStop
+  creak: SpringCreak
+
+# ---- wheels that roll. They play slower and faster with the car.
+# The hum and hiss of tyres on a road.
+- type: sound
+  id: RollHard
+  volume: 0.85
+  loop: true
+  referenceDistance: 3
+  maxDistance: 120
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 150, attack: 0.05, gain: 1.6 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 850, resonance: 0.6, attack: 0.05, gain: 0.45 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2400, resonance: 0.5, attack: 0.05, gain: 0.1 }
+
+- type: sound
+  id: RollRock
+  volume: 0.85
+  loop: true
+  referenceDistance: 3
+  maxDistance: 130
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 170, attack: 0.05, gain: 2 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 700, resonance: 0.5, attack: 0.05, gain: 0.35 }
+  - { type: CrunchLayer, rate: 90, minFrequency: 500, maxFrequency: 3500, grainLength: 0.012, roughness: 3, attack: 0.05, gain: 0.5 }
+
+# A dull rumble, with clods and small stones.
+- type: sound
+  id: RollSoil
+  volume: 0.85
+  loop: true
+  referenceDistance: 3
+  maxDistance: 120
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 140, attack: 0.05, gain: 2.4 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 480, resonance: 0.5, attack: 0.05, gain: 0.45 }
+  - { type: CrunchLayer, rate: 170, minFrequency: 400, maxFrequency: 2800, grainLength: 0.012, roughness: 3, attack: 0.05, gain: 0.45 }
+
+- type: sound
+  id: RollGrass
+  volume: 0.8
+  loop: true
+  referenceDistance: 3
+  maxDistance: 100
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 130, attack: 0.05, gain: 2.2 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2200, resonance: 0.4, attack: 0.05, gain: 0.14 }
+  - { type: CrunchLayer, rate: 110, minFrequency: 900, maxFrequency: 4200, grainLength: 0.008, roughness: 3, attack: 0.05, gain: 0.25 }
+
+- type: sound
+  id: RollLeaves
+  volume: 0.95
+  loop: true
+  referenceDistance: 3
+  maxDistance: 120
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 130, attack: 0.05, gain: 1.9 }
+  - { type: CrunchLayer, rate: 520, minFrequency: 1600, maxFrequency: 7000, grainLength: 0.007, roughness: 3, attack: 0.05, gain: 0.5 }
+
+- type: sound
+  id: RollSand
+  volume: 0.8
+  loop: true
+  referenceDistance: 3
+  maxDistance: 90
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 120, attack: 0.05, gain: 2 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1500, resonance: 0.4, attack: 0.05, gain: 0.3 }
+
+# Stones crunch under the tyres, and some hit the car from below.
+- type: sound
+  id: RollGravel
+  volume: 1
+  loop: true
+  referenceDistance: 4
+  maxDistance: 160
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 160, attack: 0.05, gain: 1.8 }
+  - { type: CrunchLayer, rate: 650, minFrequency: 700, maxFrequency: 5000, grainLength: 0.014, roughness: 2.5, attack: 0.05, gain: 0.6 }
+  - { type: CrunchLayer, rate: 22, minFrequency: 1200, maxFrequency: 4200, resonance: 2, grainLength: 0.03, roughness: 1.5, attack: 0.05, gain: 0.7 }
+
+- type: sound
+  id: RollSnow
+  volume: 1
+  loop: true
+  referenceDistance: 3
+  maxDistance: 90
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 130, attack: 0.05, gain: 1.6 }
+  - { type: CrunchLayer, rate: 1100, minFrequency: 400, maxFrequency: 1700, grainLength: 0.008, roughness: 1.8, attack: 0.05, gain: 0.4 }
+
+# ---- wheels that slide: brakes that hold them, wheels that spin, and cars that go sideways
+# Rubber that screeches.
+- type: sound
+  id: SkidHard
+  volume: 1.1
+  loop: true
+  referenceDistance: 6
+  maxDistance: 250
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 820, resonance: 14, attack: 0.04, gain: 0.8 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1130, resonance: 18, attack: 0.04, gain: 0.7 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1720, resonance: 12, attack: 0.04, gain: 0.3 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1500, resonance: 0.4, attack: 0.04, gain: 0.3 }
+  - { type: ToneLayer, wave: Triangle, frequency: 815, vibratoRate: 23, vibratoDepth: 0.03, attack: 0.04, gain: 0.12 }
+
+- type: sound
+  id: SkidSoil
+  volume: 0.9
+  loop: true
+  referenceDistance: 5
+  maxDistance: 160
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 260, attack: 0.05, gain: 1.6 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 900, resonance: 0.4, attack: 0.04, gain: 0.55 }
+  - { type: CrunchLayer, rate: 420, minFrequency: 500, maxFrequency: 3500, grainLength: 0.014, roughness: 2.5, attack: 0.04, gain: 0.5 }
+
+- type: sound
+  id: SkidSand
+  volume: 0.8
+  loop: true
+  referenceDistance: 4
+  maxDistance: 120
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 220, attack: 0.05, gain: 1.4 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1700, resonance: 0.35, attack: 0.05, gain: 0.55 }
+
+- type: sound
+  id: SkidGravel
+  volume: 0.9
+  loop: true
+  referenceDistance: 6
+  maxDistance: 220
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 240, attack: 0.05, gain: 1.3 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1500, resonance: 0.35, attack: 0.04, gain: 0.5 }
+  - { type: CrunchLayer, rate: 1300, minFrequency: 800, maxFrequency: 6000, grainLength: 0.012, roughness: 2, attack: 0.04, gain: 0.55 }
+  - { type: CrunchLayer, rate: 40, minFrequency: 900, maxFrequency: 3600, resonance: 2, grainLength: 0.035, roughness: 1.3, attack: 0.04, gain: 0.7 }
+
+# ---- brakes
+# Pads on discs.
+- type: sound
+  id: BrakeRub
+  volume: 0.45
+  loop: true
+  referenceDistance: 2
+  maxDistance: 60
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 620, resonance: 1.2, attack: 0.05, gain: 0.7 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 3100, resonance: 0.8, attack: 0.05, gain: 0.18 }
+
+# Just before it stands.
+- type: sound
+  id: BrakeSqueal
+  volume: 0.5
+  loop: true
+  referenceDistance: 2
+  maxDistance: 60
+  priority: 1.5
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2350, resonance: 40, attack: 0.08, gain: 1.2 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2380, resonance: 60, attack: 0.08, gain: 1.2 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 4720, resonance: 40, attack: 0.08, gain: 0.4 }
+
+# ---- springs
+- type: sound
+  id: SpringThud
+  volume: 1.1
+  pitchVariance: 0.12
+  volumeVariance: 0.15
+  referenceDistance: 2.5
+  maxDistance: 90
+  minInterval: 0.08
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 170, endCutoff: 70, sweepTime: 0.09, attack: 0.006, decay: 0.24, gain: 3 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 520, resonance: 0.6, attack: 0.004, decay: 0.09, gain: 0.35 }
+  # Oil pressed through the damper.
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1500, endCutoff: 700, sweepTime: 0.15, resonance: 0.7, delay: 0.02, attack: 0.03, decay: 0.2, gain: 0.12 }
+
+# The spring is all the way in: metal on rubber.
+- type: sound
+  id: SpringStop
+  volume: 0.85
+  pitchVariance: 0.1
+  volumeVariance: 0.15
+  referenceDistance: 3
+  maxDistance: 140
+  priority: 1.5
+  minInterval: 0.12
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 260, endCutoff: 80, sweepTime: 0.1, attack: 0.002, decay: 0.32, gain: 2.8 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1100, resonance: 0.7, attack: 0.001, decay: 0.07, gain: 0.6 }
+  - type: ModalLayer
+    gain: 0.25
+    jitter: 0.12
+    modes:
+    - { frequency: 92, gain: 0.9, decay: 0.3 }
+    - { frequency: 171, gain: 0.6, decay: 0.24 }
+    - { frequency: 338, gain: 0.4, decay: 0.18 }
+    - { frequency: 727, gain: 0.2, decay: 0.1 }
+
+- type: sound
+  id: SpringCreak
+  volume: 0.6
+  pitchVariance: 0.25
+  volumeVariance: 0.3
+  referenceDistance: 2
+  maxDistance: 45
+  priority: 0.8
+  minInterval: 0.2
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 640, endCutoff: 860, sweepTime: 0.22, resonance: 16, attack: 0.04, hold: 0.05, decay: 0.25, gain: 1.1 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1370, endCutoff: 1690, sweepTime: 0.22, resonance: 20, attack: 0.05, hold: 0.04, decay: 0.2, gain: 0.7 }

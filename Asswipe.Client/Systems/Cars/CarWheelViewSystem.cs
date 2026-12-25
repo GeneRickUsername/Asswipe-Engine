@@ -36,7 +36,16 @@ public sealed class CarWheelViewSystem : EntitySystem
     {
         public Entity Drawn = Entity.Null;
         public float Drop, Rolled;
+        /// <summary>What it stands on, in the space around the car. Null in the air.</summary>
+        public WorldHit? On;
     }
+
+    /// <summary>How a wheel of a car that is driven stands now.</summary>
+    /// <param name="At">Its middle, in the space of the car.</param>
+    /// <param name="Drop">How far (m) it hangs under the middle of its block.</param>
+    /// <param name="On">What it stands on, if anything. The distance is from <paramref name="Eye"/>, straight down the car.</param>
+    /// <param name="Eye">In the space around the car.</param>
+    public readonly record struct Stand(BlockCell Cell, bool Sprung, Vector3D<double> At, float Drop, WorldHit? On, Vector3D<double> Eye, Vector3 Down);
 
     private sealed class View
     {
@@ -67,6 +76,19 @@ public sealed class CarWheelViewSystem : EntitySystem
         foreach (var grid in _scratch) Show(grid, deltaTime);
     }
 
+    /// <summary>How the wheels of a grid that is driven stand since the last update.</summary>
+    public IEnumerable<Stand> StandsOf(Entity grid)
+    {
+        if (!_views.TryGetValue(grid, out var view) || view.Layout == null || !_driven.TryGetValue(grid, out var space) || !SkeletonHierarchy.IsAlive(space)) yield break;
+        var stands = grid.Get<TransformComponent>();
+        foreach (var at in view.Layout.Wheels)
+        {
+            var wheel = view.Wheels[at.Cell];
+            var (eye, down) = EyeOf(space, stands, at.At);
+            yield return new Stand(at.Cell, at.Sprung, BlockGridSystem.ToWorld(stands, at.At - Vector3.UnitY * wheel.Drop), wheel.Drop, wheel.On, eye, down);
+        }
+    }
+
     private void Show(Entity e, float dt)
     {
         if (e.Get<BlockGridComponent>().Grid is not { } grid) return;
@@ -85,7 +107,7 @@ public sealed class CarWheelViewSystem : EntitySystem
             var wheel = view.Wheels[at.Cell];
             if (drives)
             {
-                float most = at.Sprung ? rules.SprungDrop : rules.RigidDrop, wants = Ground(space, stands, at.At, most, rules);
+                float most = at.Sprung ? rules.SprungDrop : rules.RigidDrop, wants = Ground(space, stands, at.At, most, rules, out wheel.On);
                 wheel.Drop = wants < wheel.Drop ? wants : MathF.Min(wants, wheel.Drop + Drops * dt);
                 wheel.Rolled = (wheel.Rolled + car.Speed / rules.WheelRadius * dt) % MathF.Tau;
             }
@@ -121,15 +143,23 @@ public sealed class CarWheelViewSystem : EntitySystem
     }
 
     /// <summary>How far a wheel hangs under the middle of its block (m).</summary>
-    private float Ground(Entity space, in TransformComponent stands, Vector3 at, float most, CarRulesPrototype rules)
+    private float Ground(Entity space, in TransformComponent stands, Vector3 at, float most, CarRulesPrototype rules, out WorldHit? on)
+    {
+        on = null;
+        if (Core.WorldQuery is not ShipWorldQuery world) return most;
+        var (eye, down) = EyeOf(space, stands, at);
+        if (!world.RaycastFor(space.Get<SpaceComponent>().Slot, eye, down, Over + most + rules.WheelRadius, out var hit)) return most;
+        on = hit;
+        return Math.Clamp(hit.Distance - Over - rules.WheelRadius, -Over, most);
+    }
+
+    /// <summary>Where a wheel looks for the ground from, and which way, in the space around the car.</summary>
+    private (Vector3D<double> Eye, Vector3 Down) EyeOf(Entity space, in TransformComponent stands, Vector3 at)
     {
         var ship = space.Get<ShipComponent>();
-        int slot = space.Get<SpaceComponent>().Slot;
-        if (Core.WorldQuery is not ShipWorldQuery world) return most;
         var turn = ship.Motion.Rotation.ToFloat();
         Vector3 up = Vector3.Transform(Vector3.UnitY, turn);
-        Vector3 from = Vector3.Transform((BlockGridSystem.ToWorld(stands, at) - _spaces.Map.Middle(slot)).ToFloat(), turn) + up * Over;
-        var eye = _spaces.Map.Middle(ship.Around) + ship.Motion.Position + from.ToDouble();
-        return world.RaycastFor(slot, eye, -up, Over + most + rules.WheelRadius, out var hit) ? Math.Clamp(hit.Distance - Over - rules.WheelRadius, -Over, most) : most;
+        Vector3 from = Vector3.Transform((BlockGridSystem.ToWorld(stands, at) - _spaces.Map.Middle(space.Get<SpaceComponent>().Slot)).ToFloat(), turn) + up * Over;
+        return (_spaces.Map.Middle(ship.Around) + ship.Motion.Position + from.ToDouble(), -up);
     }
 }
