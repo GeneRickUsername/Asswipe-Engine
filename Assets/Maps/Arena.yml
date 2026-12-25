@@ -172,9 +172,45 @@ entities:
     components:
     - { type: MapName, name: consoleKey }
     - { type: Transform, position: [-16, 0.01, -2.4], rotation: [0, 30, 0] }
-- proto: Coins
+- proto: ShillingCoin
   entities:
   - uid: 34
     components:
-    - { type: MapName, name: vendingCoins }
+    - { type: MapName, name: vendingShillings }
     - { type: Transform, position: [-16, 0.02, 2.3] }
+    - { type: Coin, count: 12 }
+- proto: SovereignCoin
+  entities:
+  - uid: 35
+    components:
+    - { type: MapName, name: vendingSovereigns }
+    - { type: Transform, position: [-15.75, 0.02, 2.3] }
+    - { type: Coin, count: 2 }
+- proto: GroatCoin
+  entities:
+  - uid: 36
+    components:
+    - { type: MapName, name: vendingGroats }
+    - { type: Transform, position: [-15.5, 0.02, 2.3] }
+    - { type: Coin, count: 9 }
+- proto: SixpenceCoin
+  entities:
+  - uid: 37
+    components:
+    - { type: MapName, name: vendingSixpences }
+    - { type: Transform, position: [-16, 0.02, 2.55] }
+    - { type: Coin, count: 6 }
+- proto: PennyCoin
+  entities:
+  - uid: 38
+    components:
+    - { type: MapName, name: vendingPennies }
+    - { type: Transform, position: [-15.75, 0.02, 2.55] }
+    - { type: Coin, count: 20 }
+- proto: FarthingCoin
+  entities:
+  - uid: 39
+    components:
+    - { type: MapName, name: vendingFarthings }
+    - { type: Transform, position: [-15.5, 0.02, 2.55] }
+    - { type: Coin, count: 12 }

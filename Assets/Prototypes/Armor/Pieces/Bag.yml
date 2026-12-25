@@ -3,6 +3,9 @@
   id: Bag
   parent: SwordBelt
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 2.88
   - type: Transform
   - type: Item
     size: Medium

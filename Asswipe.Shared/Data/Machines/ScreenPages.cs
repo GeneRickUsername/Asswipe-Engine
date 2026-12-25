@@ -20,8 +20,8 @@ public readonly record struct ScreenRow(string Text, int Button);
 /// <summary>Turns a page and a chip's values into the rows the screen shows.</summary>
 public static class ScreenPages
 {
-    /// <param name="lookup">The words behind a number that stands for something (a note, a chip).</param>
-    public static List<ScreenRow> Fill(ScreenPagePrototype page, IReadOnlyList<float> values, int columns, int rows, Func<PageValueKind, int, string> lookup)
+    /// <param name="lookup">The words behind a number that stands for something (an amount of money, a note, a chip).</param>
+    public static List<ScreenRow> Fill(ScreenPagePrototype page, IReadOnlyList<float> values, int columns, int rows, Func<PageValueKind, float, string> lookup)
     {
         var shown = new List<ScreenRow>();
         foreach (var line in page.Lines)
@@ -41,11 +41,11 @@ public static class ScreenPages
         return shown;
     }
 
-    private static string Read(PageValueKind kind, float value, Func<PageValueKind, int, string> lookup)
+    private static string Read(PageValueKind kind, float value, Func<PageValueKind, float, string> lookup)
     {
         // Any number can be wired to any screen, so this has to take all of them.
         if (kind == PageValueKind.Plain) return value.ToString("0.##", CultureInfo.InvariantCulture);
-        if (kind == PageValueKind.Money) return "$" + value.ToString("0", CultureInfo.InvariantCulture);
+        if (kind == PageValueKind.Money) return lookup(kind, value);
         int number = (int)MathF.Round(value);
         return number == 0 ? "" : lookup(kind, number);
     }

@@ -4,6 +4,9 @@
 - type: entity
   id: ChitinCuirass
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 19.2
   - type: Transform
   - type: ArmorPiece
     name: "Chitin cuirass"

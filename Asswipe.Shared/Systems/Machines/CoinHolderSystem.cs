@@ -1,11 +1,13 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Data.Economy;
 using Asswipe.Shared.Events.Machines;
+using Asswipe.Shared.Prototypes.Economy;
 
 namespace Asswipe.Shared.Systems.Machines;
 
-/// <summary>Takes money out of a machine's <see cref="CoinHolderComponent"/>s when its board asks for it.</summary>
+/// <summary>Spends the money in a machine's <see cref="CoinHolderComponent"/>s when its board asks for it. The coins stay in the cash box.</summary>
 public sealed class CoinHolderSystem : EntitySystem
 {
     private static readonly QueryDescription Holders = new QueryDescription().WithAll<CoinHolderComponent, MachineControlComponent>();
@@ -20,8 +22,9 @@ public sealed class CoinHolderSystem : EntitySystem
         Core.World.Query(in Holders, (ref CoinHolderComponent holder, ref MachineControlComponent control) =>
         {
             if (control.Machine != owner) return;
-            int asked = holder.On(holder.Take) is { Length: > 0 } net ? (int)MathF.Round(logic?.Level(net) ?? 0f) : 0;
-            if (asked != holder.Asked && asked > 0) holder.Coins = Math.Max(0, holder.Coins - asked);
+            float asked = holder.On(holder.Take) is { Length: > 0 } net ? logic?.Level(net) ?? 0f : 0f;
+            if (asked != holder.Asked && asked > 0f && holder.Money.Id is { } id && Proto.TryIndex<MoneyPrototype>(id) is { } money)
+                holder.Credit = MoneyMath.Amount(money, Math.Max(0, MoneyMath.Units(money, holder.Credit) - MoneyMath.Units(money, asked)));
             holder.Asked = asked;
         });
     }

@@ -3,6 +3,9 @@
 - type: entity
   id: MachineFrame
   components:
+  - type: Worth
+    money: Dollar
+    amount: 40
   - type: BuildPart
     id: MachineFrame
   - type: Transform
@@ -20,6 +23,9 @@
 - type: entity
   id: LooseShell
   components:
+  - type: Worth
+    money: Dollar
+    amount: 90
   - type: BuildPart
     id: LooseShell
   - type: Transform
@@ -42,6 +48,9 @@
 - type: entity
   id: MachineShell
   components:
+  - type: Worth
+    money: Dollar
+    amount: 120
   - type: BuildPart
     id: MachineShell
   - type: MachineShell
@@ -73,6 +82,9 @@
 - type: entity
   id: BoardMount
   components:
+  - type: Worth
+    money: Dollar
+    amount: 5
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -97,6 +109,9 @@
 - type: entity
   id: ButtonDoodad
   components:
+  - type: Worth
+    money: Dollar
+    amount: 3
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -121,6 +136,9 @@
 - type: entity
   id: SwitchDoodad
   components:
+  - type: Worth
+    money: Dollar
+    amount: 3
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -145,6 +163,9 @@
 - type: entity
   id: LeverDoodad
   components:
+  - type: Worth
+    money: Dollar
+    amount: 6
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -169,6 +190,9 @@
 - type: entity
   id: LampDoodad
   components:
+  - type: Worth
+    money: Dollar
+    amount: 3
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -317,6 +341,9 @@
 - type: entity
   id: PageScreenDoodad
   components:
+  - type: Worth
+    money: Dollar
+    amount: 80
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -359,6 +386,9 @@
 - type: entity
   id: KeyboardDoodad
   components:
+  - type: Worth
+    money: Dollar
+    amount: 25
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.3, 0.1, 0.03]
@@ -410,6 +440,9 @@
 - type: entity
   id: NumpadDoodad
   components:
+  - type: Worth
+    money: Dollar
+    amount: 12
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -480,11 +513,15 @@
     - { label: "0", code: 48 }
     - { label: OK, code: 13 }
 
-# Click it with coins in hand to put them in, and with none to get back what is in it. It says how much it holds on its
-# coins wire, and a number that comes up on its take wire is taken out of it.
+# Click it with coins in hand to put them in, and with none to get back what wasn't spent. It says how much there is to
+# spend on its coins wire, and a number that comes up on its take wire is spent. The coins all stay in the cash box behind it,
+# also when it is unscrewed. A pulse on its unlock wire unlocks the box, and then a click with empty hands opens it.
 - type: entity
   id: CoinHolderDoodad
   components:
+  - type: Worth
+    money: Dollar
+    amount: 30
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -547,5 +584,10 @@
   - type: CoinHolder
     pin: coins
     take: take
-    material: Coin
-    most: 50
+    money: OldEnglish
+  # Pulse unlock on the board and what is in it can be reached. Another pulse locks it.
+  - type: CashBox
+    unlock: unlock
+  - type: InventoryGrid
+    width: 6
+    height: 4

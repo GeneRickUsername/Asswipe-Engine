@@ -5,6 +5,9 @@
 - type: entity
   id: SwordBelt
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 2.4
   - type: Transform
   - type: ArmorPiece
     name: "Sword belt"

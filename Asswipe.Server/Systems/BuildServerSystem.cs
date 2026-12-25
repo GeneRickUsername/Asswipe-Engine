@@ -14,6 +14,7 @@ using Asswipe.Shared.Items;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Systems.Building;
+using Asswipe.Shared.Systems.Economy;
 using Asswipe.Shared.Systems.Gravity;
 using LiteNetLib;
 using Silk.NET.Maths;
@@ -28,6 +29,7 @@ public sealed class BuildServerSystem : EntitySystem
     [Dependency] private NetworkEntityRegistry _registry = default!;
     [Dependency] private BuildingSystem _building = default!;
     [Dependency] private BuildStockSystem _stock = default!;
+    [Dependency] private CoinStackSystem _coins = default!;
     [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
@@ -91,7 +93,7 @@ public sealed class BuildServerSystem : EntitySystem
     {
         if (!Holds(peer, message.Held, out _, out var actor, out var held) || held == Entity.Null || Find(message.Into) is var into && !_stock.Loose(into)) return;
         double distance = (into.Get<TransformComponent>().Position - BuildingSystem.Shoulders(actor, _building.Rules)).Length;
-        if (distance <= _building.Rules.Reach + ItemPlacements.ReachSlack) _stock.Merge(actor, held, into);
+        if (distance <= _building.Rules.Reach + ItemPlacements.ReachSlack && !_stock.Merge(actor, held, into)) _coins.Merge(actor, held, into);
     }
 
     /// <summary>Only the builder is told how it went.</summary>

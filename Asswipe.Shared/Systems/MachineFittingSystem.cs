@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Economy;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Engine;
 
@@ -33,7 +34,12 @@ public sealed class MachineFittingSystem : EntitySystem
         foreach (var gone in _made.Keys.Where(e => !SkeletonHierarchy.IsAlive(e)).ToList()) _made.Remove(gone); // its controls go with it
     }
 
-    private void Refresh(Entity shell)
+    /// <summary>What the doodad in a hole became, or nothing.</summary>
+    public Entity Fitted(Entity shell, int hole) =>
+        _made.TryGetValue(shell, out var made) && hole >= 0 && hole < made.Made.Length ? made.Made[hole].Entity : Entity.Null;
+
+    /// <summary>Makes a shell's controls match its fittings now.</summary>
+    public void Refresh(Entity shell)
     {
         var fittings = shell.Get<MachineShellComponent>().Fittings ?? new();
         var items = fittings.Select(f => f.State == FittingState.Hole ? string.Empty : f.Item).ToArray();
@@ -90,6 +96,7 @@ public sealed class MachineFittingSystem : EntitySystem
         }
         if (made.Has<DoodadOutputComponent>()) made.Get<DoodadOutputComponent>().Pin = hook;
         if (made.Has<CoinHolderComponent>()) made.Get<CoinHolderComponent>().Hook = hook.Length > 0 ? $"_{index + 1}" : null;
+        if (made.Has<CashBoxComponent>()) made.Get<CashBoxComponent>().Hook = hook.Length > 0 ? $"_{index + 1}" : null;
         if (made.Has<KeyboardComponent>()) made.Get<KeyboardComponent>().Pin = hook;
         if (made.Has<MachineIndicatorComponent>())
         {

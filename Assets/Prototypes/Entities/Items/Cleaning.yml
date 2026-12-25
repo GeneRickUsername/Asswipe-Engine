@@ -6,6 +6,9 @@
 - type: entity
   id: Mop
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.48
   - type: BuildPart
     id: Mop
   - type: Transform
@@ -46,6 +49,9 @@
 - type: entity
   id: Broom
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.36
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -74,6 +80,9 @@
 - type: entity
   id: Shovel
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1.44
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -109,6 +118,9 @@
 - type: entity
   id: Bucket
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.72
   - type: BuildPart
     id: Bucket
   - type: Transform

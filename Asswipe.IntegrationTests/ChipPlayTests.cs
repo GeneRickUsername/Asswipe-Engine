@@ -17,5 +17,9 @@ public sealed class ChipPlayTests(ChipRun fixture) : IClassFixture<ChipRun>
 
     [Fact] public void AVendingMachineSellsForMoney() { fixture.Run.Assert("vending.coins"); fixture.Run.Assert("vending.sells"); fixture.Run.Assert("vending.empty"); fixture.Run.Assert("vending.change"); }
 
+    [Fact] public void ACashBoxOpensOnlyAfterAPulse() { fixture.Run.Assert("cash.locked"); fixture.Run.Assert("cash.robbed"); fixture.Run.Assert("cash.locks"); }
+
+    [Fact] public void AnUnscrewedCoinHolderKeepsItsCoins() => fixture.Run.Assert("cash.kept");
+
     [Fact] public void ANumpadAndACoinHolderFitAMachinePeopleBuilt() => fixture.Run.Assert("vending.built");
 }

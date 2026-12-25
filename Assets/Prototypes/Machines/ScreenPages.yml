@@ -1,6 +1,6 @@
 # The pages chips can put on a screen (ScreenPagePrototype). A chip knows them by number, so no two may share one.
 #   lines   text, with {0}, {1}... for the values the chip draws it with; button: what touching the line sends
-#   values  how each of those numbers is read: Plain, Money, Note (its text) or Chip (its name)
+#   values  how each of those numbers is read: Plain, Money (an amount of the page's money), Note (its text) or Chip (its name)
 #   typing  the page takes letters
 # 100 to 199: PDA. 200 to 299: chip printer. 300 to 399: vending machine.
 - type: screenPage
@@ -76,6 +76,7 @@
   id: VendIdle
   number: 300
   values: [Plain, Money, Money]
+  money: OldEnglish
   lines:
   - { text: "TYPE A NUMBER" }
   - { text: "" }
@@ -85,6 +86,7 @@
   id: VendType
   number: 301
   values: [Plain, Money, Money]
+  money: OldEnglish
   lines:
   - { text: "NUMBER {0}" }
   - { text: "" }
@@ -94,6 +96,7 @@
   id: VendPick
   number: 302
   values: [Plain, Money, Money]
+  money: OldEnglish
   lines:
   - { text: "NUMBER {0}" }
   - { text: "PRICE {1}" }
@@ -105,6 +108,7 @@
   id: VendSold
   number: 303
   values: [Plain, Money, Money]
+  money: OldEnglish
   lines:
   - { text: "THANK YOU" }
   - { text: "TAKE IT FROM THE TRAY" }
@@ -115,6 +119,7 @@
   id: VendWrong
   number: 304
   values: [Plain, Money, Money]
+  money: OldEnglish
   lines:
   - { text: "ERROR" }
   - { text: "NOTHING IS NUMBER {0}" }
@@ -125,6 +130,7 @@
   id: VendEmpty
   number: 305
   values: [Plain, Money, Money]
+  money: OldEnglish
   lines:
   - { text: "ERROR" }
   - { text: "NUMBER {0} IS SOLD OUT" }
@@ -135,6 +141,7 @@
   id: VendShort
   number: 306
   values: [Plain, Money, Money]
+  money: OldEnglish
   lines:
   - { text: "ERROR" }
   - { text: "NOT ENOUGH MONEY" }

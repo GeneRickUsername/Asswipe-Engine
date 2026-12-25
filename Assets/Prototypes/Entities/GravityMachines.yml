@@ -6,6 +6,9 @@
 - type: entity
   id: GravityConsole
   components:
+  - type: Worth
+    money: Dollar
+    amount: 8000
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -100,6 +103,9 @@
 - type: entity
   id: GravityPart
   components:
+  - type: Worth
+    money: Dollar
+    amount: 900
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]

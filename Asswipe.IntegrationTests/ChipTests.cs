@@ -116,7 +116,7 @@ public sealed class ChipTests
         var vending = Of<VendingComponent>("Vending");
         Assert.Equal(new[] { vending.Left, vending.Price }.Order(), hooks.Gives.Keys.Order());
         Assert.Equal(new[] { vending.Pick, vending.Vend }.Order(), hooks.Takes.Order());
-        Assert.All(vending.Slots!, s => Assert.True(s is { Code: > 0, Price: > 0 } && prototypes.TryGetEntityPrototype(s.Item) != null));
+        Assert.All(vending.Slots!, s => Assert.True(s is { Code: > 0, Price: >= 0f } && prototypes.TryGetEntityPrototype(s.Item) != null));
         Assert.Equal(vending.Slots!.Count, vending.Slots.Select(s => s.Code).Distinct().Count());
     }
 
@@ -137,9 +137,9 @@ public sealed class ChipTests
             Values = [PageValueKind.Money, PageValueKind.Note],
             Lines = [new() { Text = "YOU HAVE {0}" }, new() { Text = "{1}" }, new() { Text = "TAKE", Button = 1 }],
         };
-        List<ScreenRow> Fill(params float[] values) => ScreenPages.Fill(page, values, 12, 4, (kind, number) => $"note {number} is a long one with many words");
+        List<ScreenRow> Fill(params float[] values) => ScreenPages.Fill(page, values, 12, 4, (kind, number) => kind == PageValueKind.Money ? $"{number}d" : $"note {number} is a long one with many words");
         var rows = Fill(40f, 7f);
-        Assert.Equal(new ScreenRow("YOU HAVE $40", 0), rows[0]);
+        Assert.Equal(new ScreenRow("YOU HAVE 40d", 0), rows[0]);
         Assert.Equal(4, rows.Count);
         Assert.Equal(new ScreenRow("TAKE", 1), rows[^1]);
         Assert.All(rows, r => Assert.True(r.Text.Length <= 12));

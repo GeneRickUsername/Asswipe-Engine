@@ -102,12 +102,3 @@
   of: Battery
   kg: 0.5
   stack: 5
-
-# Money: a coin is worth 1.
-- type: buildMaterial
-  id: Coin
-  name: coins
-  item: Coins
-  of: Coin
-  kg: 0.01
-  stack: 50

@@ -13,6 +13,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Economy;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
@@ -74,7 +75,7 @@ public sealed class AltClickSystem : EntitySystem
     public const float WornBagReach = 1.5f;
     /// <summary>How close (m) the cursor must pass to a body's centre line to pick it.</summary>
     public const float BodyClickRadius = 0.5f;
-    private static readonly QueryDescription Bags = new QueryDescription().WithAll<InventoryGridComponent, TransformComponent>();
+    private static readonly QueryDescription Bags = new QueryDescription().WithAll<InventoryGridComponent, TransformComponent>().WithNone<CashBoxComponent>();
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
 
     public bool Inspect;

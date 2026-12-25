@@ -8,6 +8,9 @@
 - type: entity
   id: OxygenMask
   components:
+  - type: Worth
+    money: Dollar
+    amount: 80
   - type: Transform
   - type: Item
     size: Small
@@ -37,6 +40,9 @@
 - type: entity
   id: PressureHelmet
   components:
+  - type: Worth
+    money: Dollar
+    amount: 400
   - type: Transform
   - type: Item
     size: Medium
@@ -97,6 +103,9 @@
 - type: entity
   id: PressureSuit
   components:
+  - type: Worth
+    money: Dollar
+    amount: 1200
   - type: Transform
   - type: Item
     size: Large
@@ -132,6 +141,9 @@
 - type: entity
   id: PressureGloveLeft
   components:
+  - type: Worth
+    money: Dollar
+    amount: 75
   - type: Transform
   - type: Item
     size: Small
@@ -158,6 +170,9 @@
 - type: entity
   id: PressureGloveRight
   components:
+  - type: Worth
+    money: Dollar
+    amount: 75
   - type: Transform
   - type: Item
     size: Small
@@ -184,6 +199,9 @@
 - type: entity
   id: PressureBootLeft
   components:
+  - type: Worth
+    money: Dollar
+    amount: 75
   - type: Transform
   - type: Item
     size: Small
@@ -210,6 +228,9 @@
 - type: entity
   id: PressureBootRight
   components:
+  - type: Worth
+    money: Dollar
+    amount: 75
   - type: Transform
   - type: Item
     size: Small

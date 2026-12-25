@@ -7,6 +7,9 @@
 - type: entity
   id: CommConsole
   components:
+  - type: Worth
+    money: Dollar
+    amount: 1200
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -135,6 +138,9 @@
 - type: entity
   id: CommPart
   components:
+  - type: Worth
+    money: Dollar
+    amount: 70
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]

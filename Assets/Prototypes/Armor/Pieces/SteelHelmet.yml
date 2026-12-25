@@ -3,6 +3,9 @@
 - type: entity
   id: SteelHelmet
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 14.4
   # The helmet's model, in the Head socket's frame like the panels below. With a model the panels are not drawn as
   # boxes in game: they stay the hit geometry (the Armor Editor shows them as wireframes over the model).
   - type: LoadMesh
