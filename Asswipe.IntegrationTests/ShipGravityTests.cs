@@ -13,6 +13,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Maps;
+using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
 using Xunit;
@@ -313,6 +314,26 @@ public sealed class ShipGravityTests
         Assert.InRange(air.AirAt(aboard).Pressure, 50f, 102f);
         Get<ShipSystem>().Set(slot, new ShipMotion(new(0, 2500, 0), Quaternion<double>.Identity, default, default, default));
         Assert.True(air.AirAt(aboard).IsVacuum);
+    }
+
+    [Fact]
+    public void TheSeaIsSeenFromAboard()
+    {
+        var (sea, spaces, ships) = (Get<SeaSystem>(), Get<SpaceSystem>(), Get<ShipSystem>());
+        int slot = Shuttle(500);
+        ships.Set(slot, ships.MotionOf(slot)!.Value with { Rotation = Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitZ, Math.PI / 2) });
+        var aboard = spaces.Map.Middle(slot) + new Vector3D<double>(0, 1, 0);
+        Assert.True(ships.Between(slot, 0, out var pose));
+        var outside = sea.At(pose.Of(aboard), true);
+        var seen = sea.SeenFrom(aboard, true);
+        Assert.NotNull(outside);
+        Assert.NotNull(seen);
+        Assert.Null(sea.At(aboard, true)); // nobody swims in there
+        Assert.Equal(outside.Value.Planet, seen.Value.Planet);
+        Assert.Equal(outside.Value.Over, seen.Value.Over, 0.01f);
+        // The ship lies on its side, so up is to its side.
+        Assert.True((seen.Value.Up - Vector3.UnitX).Length() < 0.01f, $"{seen.Value.Up}");
+        Assert.Equal(outside, sea.SeenFrom(pose.Of(aboard), true));
     }
 
     [Fact]
