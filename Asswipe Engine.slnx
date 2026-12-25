@@ -4,4 +4,5 @@
   <Project Path="Asswipe.Client/Asswipe.Client.csproj" />
   <Project Path="Asswipe.Engine/Asswipe.Engine.csproj" />
   <Project Path="Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj" />
+  <Project Path="Asswipe.ServerTests/Asswipe.ServerTests.csproj" />
 </Solution>

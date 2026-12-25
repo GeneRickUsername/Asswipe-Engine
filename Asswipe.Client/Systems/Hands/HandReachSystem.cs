@@ -64,14 +64,8 @@ public sealed class HandReachSystem : EntitySystem
 
     public static bool Busy(Entity e) => e.Has<HandReachComponent>() && e.Get<HandReachComponent>().Busy;
 
-    public static double AttachedDistance(Entity actor, Vector3D<double> point)
-    {
-        var delta = point - actor.Get<TransformComponent>().Position;
-        // Worn items are normally at waist or chest height. Measure from the torso, not the feet.
-        var up = CombatMovementSystem.UpOf(actor).ToDouble();
-        delta -= up * Math.Clamp(Vector3D.Dot(delta, up), 0, 1.4);
-        return delta.Length;
-    }
+    /// <summary>Worn items are normally at waist or chest height. Measured from the torso, not the feet.</summary>
+    public static double AttachedDistance(Entity actor, Vector3D<double> point) => ItemPlacements.TorsoDistance(actor, point);
 
     internal static bool CloseEnough(Entity actor, PickupSource source, Vector3D<double> point)
     {

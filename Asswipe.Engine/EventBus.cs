@@ -40,9 +40,12 @@ public static class EventBus
         _isInitialized = true;
 
         int subscriberCount = 0;
+        var events = typeof(EventAttribute).Assembly;
 
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
+            // One that doesn't know the attribute has no handlers, and may have types that can't be looked into (a test runner's).
+            if (assembly != events && assembly.GetReferencedAssemblies().All(name => name.Name != events.GetName().Name)) continue;
             Type[] types;
             try { types = assembly.GetTypes(); }
             catch { continue; }

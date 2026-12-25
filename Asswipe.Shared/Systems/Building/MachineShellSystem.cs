@@ -63,7 +63,7 @@ public sealed class MachineShellSystem : EntitySystem
                 RemoveComponent<BoardBayComponent>(shell);
                 return;
             }
-            AddComponent(shell, new BoardBayComponent { Center = box.Bay, Normal = Vector3.UnitZ, CoverOff = true, ScrewsOut = NoScrews, BoardOut = true, Mount = 1f });
+            AddComponent(shell, new BoardBayComponent { Center = box.Bay, Normal = Vector3.UnitZ, CoverOff = true, ScrewsOut = NoScrews, BoardOut = true, Mount = 1f, MountOpen = true });
             AddComponent(shell, new BoardComponent { Parts = new() });
             return;
         }
