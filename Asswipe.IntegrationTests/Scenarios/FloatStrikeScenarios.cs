@@ -9,6 +9,7 @@ using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
@@ -20,11 +21,12 @@ using Silk.NET.Input;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
-/// <summary>Punches, kicks and swings a sword at someone while both float in a cargo hold without gravity.</summary>
+/// <summary>Blocks, punches, kicks and swings a sword at someone while both float in a cargo hold without gravity.</summary>
 public static class FloatStrikeScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
     static readonly string[] Limbs = ["hand.L", "hand.R", "foot.L", "foot.R"];
+    static readonly string[] Turns = ["upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R", "shin.L", "shin.R"];
 
     public static IEnumerator Run()
     {
@@ -97,6 +99,37 @@ public static class FloatStrikeScenarios
             Report.Check(id + ".back", back < 0.05f && Act().State == CombatActionState.Idle, how);
         }
 
+        // The block button held: the body is in the guard's pose, and floats again once it is let go.
+        IEnumerable Block(string id)
+        {
+            apart = 6f;
+            foreach (var _ in Float(1.5f)) yield return null;
+            var rest = Pose();
+            // How far (degrees) the arms and shins are from the guard's pose, at most. LegAlignmentSystem turns the thighs.
+            float Off()
+            {
+                var lookup = new PoseLookup(Sys<PoseCache>(), Sys<AnimationEvaluationSystem>().GetBakedPoses(p));
+                var guard = CombatRules.GuardNodeOf(Sys<CombatActionSystem>().CurrentWeapon(p), Act());
+                if (guard == null || !lookup.TryGet(guard.Pose, out var pose)) return float.NaN;
+                float off = 0f;
+                foreach (string bone in Turns)
+                    if (pose.TryFind(bone, out int i))
+                        off = MathF.Max(off, 2f * MathF.Acos(MathF.Min(1f, MathF.Abs(Quaternion.Dot(Quaternion.Normalize(bones[bone].Get<TransformComponent>().Rotation), Quaternion.Normalize(pose.Samples[i].Rotation))))) * 180f / MathF.PI);
+                return off;
+            }
+            float floating = Off();
+            Input.InjectKey(Key.F, true);
+            foreach (var _ in Float(1.5f)) yield return null;
+            float blocking = Off();
+            bool blocks = Act().Blocking && p.Get<CombatMovementComponent>().Mode == MovementMode.Float;
+            Input.InjectKey(Key.F, false);
+            foreach (var _ in Float(1.5f)) yield return null;
+            float back = Pose().Zip(rest, Vector3.Distance).Max();
+            string how = $"{floating:0} degrees off the guard floating, {blocking:0} blocking, then {back:0.00} m from the floating pose";
+            Report.Check(id, blocks && floating > 25f && blocking < 5f, how);
+            Report.Check(id + ".back", !Act().Blocking && back < 0.05f, how);
+        }
+
         // A press of the attack button at someone in reach lands.
         IEnumerable Hit(string id, float distance)
         {
@@ -114,10 +147,12 @@ public static class FloatStrikeScenarios
             Report.Check(id, hit, $"{Act().State}, hit {hit}");
         }
 
+        foreach (var _ in Block("block")) yield return null;
         foreach (var _ in Strike("punch", "Jab")) yield return null;
         foreach (var _ in Strike("kick", "KickChamber")) yield return null;
         foreach (var _ in Hit("punch.hits", 0.8f)) yield return null;
         Sys<WeaponGripSystem>().Give(p, "Sword");
+        foreach (var _ in Block("sword.block")) yield return null;
         foreach (var _ in Strike("sword", "Guard_1Sword_LWindup")) yield return null;
         foreach (var _ in Hit("sword.hits", 1.2f)) yield return null;
         sp.Leave();

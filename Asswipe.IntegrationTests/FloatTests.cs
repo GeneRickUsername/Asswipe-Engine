@@ -81,7 +81,7 @@ public sealed class FloatRun
     public readonly ScenarioRun Run = new("float", ScenarioRun.Timeout(8));
 }
 
-/// <summary>Attacks thrown while floating: the limb has to go where the strike's pose puts it.</summary>
+/// <summary>Attacks and blocks while floating: the body has to go where their poses put it.</summary>
 [Trait("Category", "Integration")]
 [Collection("Game")]
 public sealed class FloatStrikeTests(FloatStrikeRun fixture) : IClassFixture<FloatStrikeRun>
@@ -92,9 +92,11 @@ public sealed class FloatStrikeTests(FloatStrikeRun fixture) : IClassFixture<Flo
 
     [Fact] public void WeaponsSwing() => fixture.Run.Assert("sword");
 
+    [Fact] public void BlocksRaiseTheGuard() { fixture.Run.Assert("block"); fixture.Run.Assert("sword.block"); }
+
     [Fact] public void TheyLand() { fixture.Run.Assert("punch.hits"); fixture.Run.Assert("sword.hits"); }
 
-    [Fact] public void TheBodyFloatsOnAfterwards() { foreach (string move in new[] { "punch", "kick", "sword" }) fixture.Run.Assert(move + ".back"); }
+    [Fact] public void TheBodyFloatsOnAfterwards() { foreach (string move in new[] { "block", "punch", "kick", "sword.block", "sword" }) fixture.Run.Assert(move + ".back"); }
 }
 
 public sealed class FloatStrikeRun
