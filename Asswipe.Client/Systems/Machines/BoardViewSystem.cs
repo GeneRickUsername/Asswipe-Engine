@@ -125,6 +125,10 @@ public sealed class BoardViewSystem : EntitySystem
         drawing.Pieces.Add(new Piece(e, at, lift, turn, on));
     }
 
+    /// <summary>A model at its own size; a wire or an axle, which is 1 m long, is stretched to its length.</summary>
+    private void Model(Drawing drawing, string prototype, Rides on, Vector2 at, float lift, float turn = 0f, float length = 1f) =>
+        Box(drawing, prototype, on, at, lift, new Vector3(length, 1f, 1f), turn);
+
     private void DrawBay(Drawing drawing, Look look)
     {
         var half = BoardBays.HalfSize;
@@ -137,10 +141,10 @@ public sealed class BoardViewSystem : EntitySystem
         }
         if (!look.Open)
         {
-            Box(drawing, "BayCoverPlate", Rides.Bay, Vector2.Zero, depth, new Vector3(half.X * 2f, half.Y * 2f, 0.008f));
+            Model(drawing, "BayCoverPlate", Rides.Bay, Vector2.Zero, depth);
             for (int i = 0; i < BoardBays.Screws.Length; i++)
                 if ((look.Screws >> i & 1) == 0)
-                    Box(drawing, "BayScrew", Rides.Bay, BoardBays.Screws[i], depth + 0.006f, new Vector3(0.022f, 0.022f, 0.008f), MathF.PI / 4f);
+                    Model(drawing, "BayScrew", Rides.Bay, BoardBays.Screws[i], depth + 0.006f, MathF.PI / 4f);
             return;
         }
         // The mount: a bar over the board's top edge, with a grip in the middle.
@@ -148,11 +152,14 @@ public sealed class BoardViewSystem : EntitySystem
         Box(drawing, "BayMount", Rides.Board, new Vector2(0f, BoardBays.MountTop + 0.004f), 0.04f, new Vector3(0.16f, 0.022f, 0.026f));
     }
 
+    /// <summary>How high over the board (m) the middle of the axles and what they turn is.</summary>
+    private const float AxleLift = 0.0255f;
+
     private void DrawBoard(Drawing drawing, Look look, List<string> sources, List<string> sinks)
     {
         // A loose board's own model is its plate.
         if (look.Bay && look.Board)
-            Box(drawing, "BoardPlate", Rides.Board, Vector2.Zero, 0f, new Vector3(BoardBays.BoardSize.X, BoardBays.BoardSize.Y, 0.006f));
+            Model(drawing, "BoardPlate", Rides.Board, Vector2.Zero, 0f);
 
         var parts = BoardEditing.Laid(look.Parts);
         var wires = look.Board ? BoardEditing.Wires(parts, look.Wires, sources, sinks) : new List<BoardWire>();
@@ -165,7 +172,12 @@ public sealed class BoardViewSystem : EntitySystem
                 var body = ChipLayout.Size(chip.Width, chip.Height, part.Turn) - new Vector2(ChipLayout.Square);
                 var notch = ChipLayout.Turned(new Vector2(-(chip.Width - 2.2f), chip.Height - 2.2f) * ChipLayout.Square / 2f, part.Turn);
                 Box(drawing, "BoardBlockChip", Rides.Board, BoardEditing.Center(part), 0.011f, new Vector3(body.X, body.Y, 0.016f));
-                Box(drawing, "BoardChipNotch", Rides.Board, BoardEditing.Center(part) + notch, 0.02f, new Vector3(0.007f, 0.007f, 0.002f));
+                Model(drawing, "BoardChipNotch", Rides.Board, BoardEditing.Center(part) + notch, 0.02f);
+                continue;
+            }
+            if (part.Kind is BoardPartKind.Motor or BoardPartKind.Dynamo or BoardPartKind.PositionSensor or BoardPartKind.Gear or BoardPartKind.Clutch or BoardPartKind.Spring)
+            {
+                Model(drawing, $"BoardBlock{part.Kind}", Rides.Board, BoardEditing.CellCenter(part.X, part.Y), AxleLift);
                 continue;
             }
             string block = part.Kind switch
@@ -175,14 +187,19 @@ public sealed class BoardViewSystem : EntitySystem
                 BoardPartKind.Not or BoardPartKind.And or BoardPartKind.Or or BoardPartKind.Comparator => "BoardBlockGate",
                 _ => "BoardBlockLevel"
             };
-            var size = BoardEditing.PartSize;
-            Box(drawing, block, Rides.Board, BoardEditing.CellCenter(part.X, part.Y), 0.01f, new Vector3(size.X, size.Y, 0.014f));
+            Model(drawing, block, Rides.Board, BoardEditing.CellCenter(part.X, part.Y), 0.01f);
         }
 
         var pins = BoardEditing.Pins(parts, wires, sources, sinks);
         foreach (var pin in pins)
         {
             bool picked = look.Selected == pin;
+            if (pin.Mechanical)
+            {
+                if (picked) Box(drawing, "BoardPinPicked", Rides.Board, pin.At, AxleLift, new Vector3(0.014f, 0.016f, 0.016f));
+                else Model(drawing, "BoardPinAxle", Rides.Board, pin.At, AxleLift);
+                continue;
+            }
             if (!BoardEditing.NeedsSolder(in pin))
             {
                 // A hook: a stem out of the bay's back, turned up at the end.
@@ -191,18 +208,24 @@ public sealed class BoardViewSystem : EntitySystem
                 Box(drawing, hook, Rides.Bay, pin.At + new Vector2(0f, 0.008f), 0.05f, new Vector3(0.008f, 0.024f, 0.008f));
                 continue;
             }
-            string pad = picked ? "BoardPinPicked" : pin.Kind == BoardPinKind.Out ? "BoardPinOut" : pin.Net.Length > 0 && pin.Kind == BoardPinKind.Power ? "BoardPinPower" : "BoardPinIn";
-            Box(drawing, pad, Rides.Board, pin.At, 0.018f, new Vector3(0.014f, 0.014f, 0.012f));
+            string pad = pin.Kind == BoardPinKind.Out ? "BoardPinOut" : pin.Net.Length > 0 && pin.Kind == BoardPinKind.Power ? "BoardPinPower" : "BoardPinIn";
+            if (picked) Box(drawing, "BoardPinPicked", Rides.Board, pin.At, 0.018f, new Vector3(0.014f, 0.014f, 0.012f));
+            else Model(drawing, pad, Rides.Board, pin.At, 0.018f);
         }
 
         // Wires to hooks that aren't here (a loose board's) hang unseen.
         var places = pins.ToDictionary(p => BoardEditing.Point(in p), p => p.At);
+        var turning = pins.Where(p => p.Mechanical).Select(p => BoardEditing.Point(in p)).ToHashSet();
         foreach (var wire in wires)
         {
             if (!places.TryGetValue(wire.A, out var from) || !places.TryGetValue(wire.B, out var to)) continue;
             var line = to - from;
-            Box(drawing, BoardEditing.Carries(wire) ? "BoardWire" : "BoardWireLoose", Rides.Board, (from + to) / 2f, 0.022f,
-                new Vector3(line.Length(), 0.004f, 0.004f), MathF.Atan2(line.Y, line.X));
+            if (turning.Contains(wire.A))
+            {
+                Model(drawing, "BoardAxle", Rides.Board, (from + to) / 2f, AxleLift, MathF.Atan2(line.Y, line.X), line.Length());
+                continue;
+            }
+            Model(drawing, BoardEditing.Carries(wire) ? "BoardWire" : "BoardWireLoose", Rides.Board, (from + to) / 2f, 0.022f, MathF.Atan2(line.Y, line.X), line.Length());
         }
     }
 }

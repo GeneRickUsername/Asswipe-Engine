@@ -58,7 +58,7 @@ public sealed class BoardToolSystem : EntitySystem
     /// <summary>How the chip in hand will lie on the board: quarter turns clockwise.</summary>
     public int Turn { get; private set; }
 
-    /// <summary>The pin a wire is being run from.</summary>
+    /// <summary>The pin a wire or an axle is being run from.</summary>
     public (Entity Machine, BoardPin Pin)? Selected { get; private set; }
 
     private enum Job : byte { Bar, Board, Pry }
@@ -150,7 +150,7 @@ public sealed class BoardToolSystem : EntitySystem
         var nodes = new WireNodes(wires.Where(BoardEditing.Carries).Select(w => (w.A, w.B)));
         string point = BoardEditing.Point(in pin);
         int others = wires.SelectMany(w => new[] { w.A, w.B }).Distinct().Count(p => p != point && nodes.Joined(p, point));
-        string wire = others > 0 ? $"joined to {others} other pin{(others == 1 ? "" : "s")}" : "not wired";
+        string wire = others > 0 ? $"joined to {others} other pin{(others == 1 ? "" : "s")}" : pin.Mechanical ? "no axle on it" : "not wired";
         int loose = BoardEditing.LooseEnds(wires, pin);
         if (loose > 0) wire += $", {loose} loose wire end{(loose == 1 ? "" : "s")} to solder";
         if (pin.Part.Length > 0 && pin.Net.Length > 0)
@@ -324,7 +324,7 @@ public sealed class BoardToolSystem : EntitySystem
         var part = cell is { } c ? BoardEditing.PartAt(parts, c.X, c.Y) : null;
 
         message = pin is { } p ? Describe(wires, in p)
-            : run != null ? BoardEditing.Carries(run) ? "wire" : "wire, not soldered"
+            : run != null ? pins.Any(q => q.Mechanical && BoardEditing.Point(in q) == run.A) ? "axle" : BoardEditing.Carries(run) ? "wire" : "wire, not soldered"
             : part != null ? part.Shape is { } chip ? $"{chip.Name} ({chip.Width} x {chip.Height} chip)" : $"{part.Id} ({part.Kind})"
             : cell != null ? "empty slot" : "board";
         if (item != Entity.Null && item.Has<BoardPartItemComponent>() && item.Get<BoardPartItemComponent>().Kind == BoardPartKind.Chip)
@@ -365,13 +365,19 @@ public sealed class BoardToolSystem : EntitySystem
                 if (Can(item, Solder) && BoardEditing.Solder(ref wires, target)) Commit(machine, parts, wires);
                 else if (Can(item, Cut) && BoardEditing.CutPin(ref wires, target)) Commit(machine, parts, wires);
                 else if (Can(item, Cut)) message += ": nothing to cut";
-                else if (Can(item, Solder)) message += BoardEditing.NeedsSolder(in target) ? ": no loose wire here" : ": hooks need no solder";
+                else if (Can(item, Solder)) message += BoardEditing.NeedsSolder(in target) ? ": no loose wire here" : target.Mechanical ? ": axles need no solder" : ": hooks need no solder";
                 return;
             }
             switch (item.Get<BoardToolComponent>().Tool)
             {
-                case BoardTool.Wire:
-                    if (Selected is not { } first || first.Machine != machine)
+                case BoardTool.Wire or BoardTool.Axle:
+                    bool axle = item.Get<BoardToolComponent>().Tool == BoardTool.Axle;
+                    if (axle != target.Mechanical)
+                    {
+                        message += target.Mechanical ? ": it takes an axle, not a wire" : ": it takes a wire, not an axle";
+                        return;
+                    }
+                    if (Selected is not { } first || first.Machine != machine || first.Pin.Mechanical != axle)
                     {
                         Selected = (machine, target);
                         message += ": now click the other end";
@@ -379,7 +385,7 @@ public sealed class BoardToolSystem : EntitySystem
                     }
                     Selected = null;
                     if (BoardEditing.Lay(ref wires, first.Pin, target)) Commit(machine, parts, wires);
-                    else message += ": already wired";
+                    else message += axle ? ": already joined" : ": already wired";
                     break;
                 case BoardTool.Pulser:
                     // A hook is driven by its own name; a part's pin by its node's.
@@ -446,7 +452,7 @@ public sealed class BoardToolSystem : EntitySystem
         }
         Settle(deltaTime);
         CheckGrips(actor);
-        if (Selected is { } from && (!from.Machine.IsAlive() || !Is(HandsSystem.Held(HandsSystem.Active(actor)), BoardTool.Wire))) Selected = null;
+        if (Selected is { } from && (!from.Machine.IsAlive() || !Is(HandsSystem.Held(HandsSystem.Active(actor)), from.Pin.Mechanical ? BoardTool.Axle : BoardTool.Wire))) Selected = null;
         ShowHint(actor, ray, origin, dir);
     }
 

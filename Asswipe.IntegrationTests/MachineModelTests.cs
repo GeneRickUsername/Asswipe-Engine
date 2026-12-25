@@ -6,7 +6,9 @@ using Asswipe.Client.Managers;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.YAML;
 using Silk.NET.Assimp;
 using Xunit;
@@ -37,8 +39,24 @@ public sealed class MachineModelTests
     }
     private static MeshData Read(string path) => Meshes.ReadFile(Path.Combine(ScenarioRun.RepositoryRoot(), path));
 
+    private static (Vector3 Min, Vector3 Max) Bounds(MeshData mesh) =>
+        (mesh.Vertices.Aggregate(new Vector3(9f), (m, v) => Vector3.Min(m, v.Position)), mesh.Vertices.Aggregate(new Vector3(-9f), (m, v) => Vector3.Max(m, v.Position)));
+
+    /// <summary>The board's code places things by these sizes.</summary>
     [Fact]
-    public void EveryMachineModelFitsItsEntityAndUsesAllItsMaterials()
+    public void BoardModelsHaveTheSizesTheBoardCountsOn()
+    {
+        Vector3 Size(string file) { var (min, max) = Bounds(Read(Folder + file)); return max - min; }
+        void Same(Vector2 size, string file) => Assert.True(Vector2.Distance(size, new Vector2(Size(file).X, Size(file).Y)) < 1e-4f, file);
+        Same(BoardBays.BoardSize, "circuit_board.glb");
+        Same(BoardBays.HalfSize * 2f, "board_cover.glb");
+        foreach (var kind in new[] { "level", "gate", "memory", "actuator" }) Same(BoardEditing.PartSize, $"board_block_{kind}.glb");
+        Assert.Equal(1f, Size("board_wire.glb").X, 4);
+        Assert.Equal(1f, Size("board_axle.glb").X, 4);
+    }
+
+    [Fact]
+    public void EveryMachineModelHasItsRealSizeAndUsesAllItsMaterials()
     {
         var used = new HashSet<string>();
         foreach (var proto in Loaded.Value.EntityPrototypeIds.Select(id => Loaded.Value.TryGetEntityPrototype(id)!))
@@ -49,11 +67,14 @@ public sealed class MachineModelTests
             if (path?.StartsWith(Folder, StringComparison.Ordinal) != true) continue;
             used.Add(Path.GetFileName(path));
 
-            // The entity's scale is its size, so the model fills a 1 m cube.
+            // A model is saved at its real size (m), about its middle. Only wires and axles on a board are stretched, from 1 m to their length.
+            Assert.True(Loaded.Value.TryCreateComponent("Transform", proto.Components["Transform"], proto.ID, out var transform));
+            Assert.Equal(Vector3.One, ((TransformComponent)transform!).Scale);
             var mesh = Read(path);
-            var min = mesh.Vertices.Aggregate(new Vector3(9f), (m, v) => Vector3.Min(m, v.Position));
-            var max = mesh.Vertices.Aggregate(new Vector3(-9f), (m, v) => Vector3.Max(m, v.Position));
-            Assert.True(Vector3.Distance(min, new Vector3(-0.5f)) < 1e-4f && Vector3.Distance(max, new Vector3(0.5f)) < 1e-4f, $"{proto.ID}: {min} to {max}");
+            var (min, max) = Bounds(mesh);
+            Assert.True((min + max).Length() < 1e-4f, $"{proto.ID}: {min} to {max}");
+            if (proto.Components.TryGetValue("LooseBody", out var loose) && Loaded.Value.TryCreateComponent("LooseBody", loose, proto.ID, out var body))
+                Assert.True(Vector3.Distance(((LooseBodyComponent)body!).Dimensions, max - min) < 0.03f, $"{proto.ID}: {max - min}");
 
             Assert.True(Loaded.Value.TryCreateComponent("Material", proto.Components["Material"], proto.ID, out var material));
             int count = ((MaterialComponent)material!).Slots!.Count;
@@ -66,7 +87,7 @@ public sealed class MachineModelTests
 
     [Theory]
     [InlineData("board_wire.glb")]
-    [InlineData("axle.glb")]
+    [InlineData("board_axle.glb")]
     public void AWireIsRoundWithThinnerEnds(string file)
     {
         var vertices = Read(Folder + file).Vertices;
@@ -91,11 +112,11 @@ public sealed class MachineModelTests
                 var (a, b, c) = (At(0), At(1), At(2));
                 float Side(Vector2 p, Vector2 q) => p.X * q.Y - p.Y * q.X;
                 var (ab, bc, ca) = (Side(a, b), Side(b, c), Side(c, a));
-                if (MathF.Abs(ab + bc + ca) > 1e-9f && (ab > 0f && bc > 0f && ca > 0f || ab < 0f && bc < 0f && ca < 0f)) hits++;
+                if (MathF.Abs(ab + bc + ca) > 1e-12f && (ab > 0f && bc > 0f && ca > 0f || ab < 0f && bc < 0f && ca < 0f)) hits++;
             }
             return hits;
         }
-        Assert.Equal(0, Hits(0.0501f, 0.0831f));
-        Assert.Equal(2, Hits(0.083f, 0.0831f));
+        Assert.Equal(0, Hits(0.04001f, 0.04002f));
+        Assert.Equal(2, Hits(0.0661f, 0.04002f));
     }
 }

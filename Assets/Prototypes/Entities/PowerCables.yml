@@ -9,7 +9,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.12, 0.12, 0.1]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/power_cable.glb"
   - type: Material
@@ -37,9 +37,9 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/Machines/Placeholders/power_socket.glb"
+    meshPath: "Assets/Models/Machines/Placeholders/power_socket_small.glb"
   - type: Material
     slots:
     - type: Plastic
@@ -104,7 +104,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.1, 0.1, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/power_socket.glb"
   - type: Material
@@ -137,9 +137,9 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.36, 0.09, 0.02]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/Machines/Placeholders/screen_console.glb"
+    meshPath: "Assets/Models/Machines/Placeholders/screen_small.glb"
   - type: Material
     slots:
     - type: Plastic
@@ -152,6 +152,7 @@
       colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Screen
+    size: [0.36, 0.09, 0.02]
     net: power
     pivot: [0.0, 1.68, -0.1]
     threshold: 1

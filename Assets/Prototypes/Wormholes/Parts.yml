@@ -6,7 +6,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.12]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/wormhole_part.glb"
   - type: Material
@@ -30,7 +30,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/wormhole_part_fitted.glb"
   - type: Material
@@ -59,7 +59,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.12]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/wormhole_part.glb"
   - type: Material
@@ -83,7 +83,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/wormhole_part_fitted.glb"
   - type: Material

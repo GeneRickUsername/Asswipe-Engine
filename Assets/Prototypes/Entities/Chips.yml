@@ -27,7 +27,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.1, 0.02, 0.075]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/chip_4x3.glb"
   - type: Material
@@ -52,7 +52,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.15, 0.02, 0.1]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/chip_6x4.glb"
   - type: Material
@@ -78,7 +78,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.16, 0.015]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/pda.glb"
   - type: Material

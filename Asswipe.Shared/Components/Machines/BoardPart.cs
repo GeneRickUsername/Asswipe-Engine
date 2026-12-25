@@ -3,7 +3,7 @@ using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Machines;
 
-/// <summary>A wire between two points on a board: "src:net", "sink:net" (terminals) or "part:id:in:0", "part:id:pw", "part:id:out", "part:id:pin:name" (a chip's).</summary>
+/// <summary>A wire, or between mechanical pins an axle, between two points on a board: "src:net", "sink:net" (terminals) or "part:id:in:0", "part:id:pw", "part:id:out", "part:id:pin:name" (a chip's).</summary>
 public sealed class BoardWire
 {
     public string A = string.Empty, B = string.Empty;
@@ -11,7 +11,9 @@ public sealed class BoardWire
     public bool LooseA, LooseB;
 }
 
-public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator, Pulse, Chip }
+public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator, Pulse, Chip,
+    // Mechanical: these have pins for axles, which carry newtons.
+    Motor, Dynamo, PositionSensor, Gear, Clutch, Spring }
 
 /// <summary>One part on a logic board (a pulse is true for one tick each time its input becomes true). A net is just a name; a net nothing drives reads 0.</summary>
 public sealed class BoardPart
@@ -22,9 +24,10 @@ public sealed class BoardPart
     /// <summary>Input nets. Latch: set, reset. Comparator: a, b (without b it compares with <see cref="Value"/>).</summary>
     public List<string> In = new();
     public string Out = string.Empty;
-    /// <summary>Source: its level. Amplifier: gain. Attenuator: ratio. Comparator: the level to reach.</summary>
+    /// <summary>Source: its level. Amplifier: gain. Attenuator: ratio. Comparator: the level to reach.
+    /// Motor: newtons for each volt. Dynamo: volts for each newton, at most 1. Gear: ratio.</summary>
     public float Value = 1f;
-    /// <summary>Window and clamp limits.</summary>
+    /// <summary>Window and clamp limits. A clutch slips at <see cref="Max"/>; a spring passes nothing below <see cref="Min"/>.</summary>
     public float Min;
     public float Max = float.MaxValue;
     /// <summary>An input at or above this is true (gates, latch, actuator).</summary>

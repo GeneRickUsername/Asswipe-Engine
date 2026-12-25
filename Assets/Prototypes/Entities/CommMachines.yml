@@ -44,9 +44,9 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.1, 0.1, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/Machines/Placeholders/knob.glb"
+    meshPath: "Assets/Models/Machines/Placeholders/knob_large.glb"
   - type: Material
     slots:
     - type: Plastic
@@ -80,7 +80,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.3, 0.2, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/speaker.glb"
   - type: Material
@@ -109,9 +109,9 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.36, 0.09, 0.02]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/Machines/Placeholders/screen_console.glb"
+    meshPath: "Assets/Models/Machines/Placeholders/screen_small.glb"
   - type: Material
     slots:
     - type: Plastic
@@ -124,6 +124,7 @@
       colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Screen
+    size: [0.36, 0.09, 0.02]
     net: channel
     pivot: [0.0, 1.68, -0.1]
     threshold: 0.5
@@ -136,7 +137,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.16, 0.12, 0.1]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/comm_unit.glb"
   - type: Material
@@ -164,7 +165,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/comm_unit_fitted.glb"
   - type: Material

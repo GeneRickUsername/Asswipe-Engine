@@ -62,7 +62,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_source.glb"
   - type: Material
@@ -90,7 +90,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_amplifier.glb"
   - type: Material
@@ -114,7 +114,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_attenuator.glb"
   - type: Material
@@ -142,7 +142,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_window.glb"
   - type: Material
@@ -167,7 +167,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_clamp.glb"
   - type: Material
@@ -195,7 +195,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_not.glb"
   - type: Material
@@ -222,7 +222,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_and.glb"
   - type: Material
@@ -245,7 +245,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_or.glb"
   - type: Material
@@ -268,7 +268,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_comparator.glb"
   - type: Material
@@ -296,7 +296,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_latch.glb"
   - type: Material
@@ -323,7 +323,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_actuator.glb"
   - type: Material
@@ -351,7 +351,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/part_pulse.glb"
   - type: Material
@@ -377,7 +377,7 @@
     count: 20
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.06, 0.06, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/wire_spool.glb"
   - type: Material
@@ -443,7 +443,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.98, 0.6, 0.008]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/board_cover.glb"
   - type: Material
@@ -464,7 +464,7 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.8, 0.48, 0.006]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/Machines/Placeholders/circuit_board.glb"
   - type: Material

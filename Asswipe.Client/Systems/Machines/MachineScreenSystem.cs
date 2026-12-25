@@ -50,7 +50,7 @@ public sealed class MachineScreenSystem : EntitySystem
                 if (shown.Text == text && (shown.At - t.Position).LengthSquared < 1e-8) continue;
                 Erase(shown);
             }
-            _screens[screen] = new Shown(text, t.Position, Write(text, t));
+            _screens[screen] = new Shown(text, t.Position, Write(text, t, indicator.Size));
         }
     }
 
@@ -67,18 +67,18 @@ public sealed class MachineScreenSystem : EntitySystem
         return text.Replace("{0}", level.ToString("0.0", CultureInfo.InvariantCulture)).Replace("{0:0}", level.ToString("0", CultureInfo.InvariantCulture));
     }
 
-    private List<Entity> Write(string text, TransformComponent screen)
+    private List<Entity> Write(string text, TransformComponent screen, Vector3 face)
     {
         var pixels = new List<Entity>();
         int columns = PixelFont.Columns(text);
         if (columns == 0) return pixels;
-        // The screen is a box: its scale is its width, height and depth, and its face is +Z.
-        float size = MathF.Min(screen.Scale.X / (columns + 2), screen.Scale.Y / (PixelFont.Height + 2));
+        // The letters are on the screen's face, +Z.
+        float size = MathF.Min(face.X / (columns + 2), face.Y / (PixelFont.Height + 2));
         foreach (var (x, y) in PixelFont.Lit(text))
         {
             var pixel = Proto.SpawnFromPrototype("MachineScreenPixel");
             if (pixel == Entity.Null) break;
-            var local = new Vector3((x - (columns - 1) / 2f) * size, ((PixelFont.Height - 1) / 2f - y) * size, screen.Scale.Z / 2f);
+            var local = new Vector3((x - (columns - 1) / 2f) * size, ((PixelFont.Height - 1) / 2f - y) * size, face.Z / 2f);
             var t = pixel.Get<TransformComponent>();
             t.Position = screen.Position + Vector3.Transform(local, screen.Rotation).ToDouble();
             t.Rotation = screen.Rotation;
