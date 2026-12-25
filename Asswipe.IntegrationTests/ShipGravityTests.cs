@@ -337,6 +337,37 @@ public sealed class ShipGravityTests
     }
 
     [Fact]
+    public void ShoresAreFoundFromAboard()
+    {
+        const float reach = 350f;
+        var (sea, spaces, ships) = (Get<SeaSystem>(), Get<SpaceSystem>(), Get<ShipSystem>());
+        int slot = Shuttle(500);
+        var middle = spaces.Map.Middle(slot);
+        // Just over the water, lying on its side.
+        var over = sea.SeenFrom(middle, false);
+        Assert.NotNull(over);
+        ships.Set(slot, ships.MotionOf(slot)!.Value with { Position = new(0, 500 - over.Value.Over + 5, 0), Rotation = Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitZ, Math.PI / 2) });
+        Assert.True(ships.Between(slot, 0, out var pose));
+        Assert.Null(sea.ShapeAt(middle, reach));
+        var found = sea.ShapeFrom(middle, reach, out var toSea);
+        Assert.NotNull(found);
+        Assert.Equal(over.Value.Planet, found.Value.Planet);
+        Assert.Equal(pose, toSea);
+        // What is heard there is as far away from aboard as it is outside, and still air to come through.
+        var ear = toSea.Of(middle);
+        var shore = found.Value.Place(found.Value.WayTo(ear), 0) + new Vector3D<double>(200, 0, 0);
+        var heard = toSea.Back.Of(shore);
+        Assert.Equal((shore - ear).Length, (heard - middle).Length, 1e-3);
+        Assert.Equal(slot, spaces.SlotAt(heard));
+        Assert.False(Get<AirSystem>().AirAt(heard).IsVacuum);
+        // Outside nothing changes, and high up there is none.
+        Assert.NotNull(sea.ShapeFrom(ear, reach, out var same));
+        Assert.Equal(SpacePose.Same, same);
+        ships.Set(slot, ships.MotionOf(slot)!.Value with { Position = new(0, 5000, 0) });
+        Assert.Null(sea.ShapeFrom(middle, reach, out _));
+    }
+
+    [Fact]
     public void AStationsGridKnowsTheAirOutside()
     {
         var stamp = Get<LevelStampSystem>().Make(new LevelStampComponent { Level = "Station", On = "Planet", Latitude = 40, Longitude = 90, Height = 5 }, new TransformComponent(), mapInit: true, out string error);

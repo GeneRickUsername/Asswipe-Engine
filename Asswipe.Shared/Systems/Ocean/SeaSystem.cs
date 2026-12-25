@@ -6,6 +6,7 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Ocean;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
@@ -118,6 +119,24 @@ public sealed class SeaSystem : EntitySystem
             var settings = sea.Planet.Get<PlanetComponent>();
             if (_ground.Soon(settings) is not { } ground) return null;
             return new SeaShape(sea.Planet, sea.Frame, ground, WavesOf(sea.Planet), sea.Level, settings.Radius, sea.Planet.Get<OceanComponent>().Choppiness, Core.NetworkMessageManager.Clock.Now.TotalSeconds);
+        }
+        return null;
+    }
+
+    /// <summary>The sea around a place as <see cref="ShapeAt"/> has it, but from aboard a ship or a car it is that of the space around it.</summary>
+    /// <param name="toSea">Takes a point from the space of the place to that of the sea. Its back brings what is found there aboard.</param>
+    public SeaShape? ShapeFrom(in Vector3D<double> at, float reach, out SpacePose toSea)
+    {
+        toSea = SpacePose.Same;
+        if (_seas.Count == 0) return null;
+        if (ShapeAt(at, reach) is { } own) return own;
+        int slot = _spaces.SlotAt(at);
+        int around = _ships.Around(slot);
+        for (int deep = 0; deep < ShipSystem.Deepest && around >= 0 && _ships.Between(slot, around, out var pose); deep++, around = _ships.Around(around))
+        {
+            if (ShapeAt(pose.Of(at), reach) is not { } sea) continue;
+            toSea = pose;
+            return sea;
         }
         return null;
     }
