@@ -28,6 +28,9 @@ public sealed class AcousticMaterialPrototype : IPrototype
     public ProtoId<SoundPrototype> Knock;
     /// <summary>What a ship sliding along it sounds like; it loops (unset: the impact rules' own).</summary>
     public ProtoId<SoundPrototype> Scrape;
+    /// <summary>What wheels that roll over it sound like, and wheels that slide on it. Both loop (unset: the car sounds' own).</summary>
+    public ProtoId<SoundPrototype> Roll;
+    public ProtoId<SoundPrototype> Skid;
     /// <summary>How much of the other thing's ring it damps, 0..1.</summary>
     public float Softness;
 

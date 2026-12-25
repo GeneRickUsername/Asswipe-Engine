@@ -95,4 +95,6 @@ public sealed class AcousticsPrototype : IPrototype
     public ProtoId<AcousticMaterialPrototype> DefaultSurface = "Soil";
     public Dictionary<BrushTag, ProtoId<AcousticMaterialPrototype>> BrushSurfaces = new();
     public Dictionary<SurfaceMaterial, ProtoId<AcousticMaterialPrototype>> MaterialSurfaces = new();
+    /// <summary>What the bare ground of a planet is underfoot and under wheels. To echoes it is all <see cref="DefaultSurface"/>.</summary>
+    public Dictionary<GroundLayer, ProtoId<AcousticMaterialPrototype>> GroundSurfaces = new();
 }

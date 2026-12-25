@@ -46,6 +46,8 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
 
     /// <summary>Driven wheels and treads that touched the ground last time.</summary>
     public int Pulling { get; private set; }
+    /// <summary>How much its wheels slid in the last step, because they were asked for more than their grip: braking, spinning or going sideways. 0: they all rolled. 1: they were asked for twice their grip.</summary>
+    public float Slides { get; private set; }
     /// <summary>Anything touched.</summary>
     public bool Touches { get; private set; }
 
@@ -79,6 +81,7 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
         (Pulling, Touches) = (0, _touching.Count > 0);
         Struck.Clear();
         var (together, each) = (Vector3.Zero, 0f);
+        var (stood, slid) = (0f, 0f);
         for (int step = 0; step < rules.Steps; step++)
         {
             q = Turn(turn);
@@ -97,6 +100,7 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
         }
 
         Share(together, each);
+        Slides = stood > 0f ? slid / stood : 0f;
         Pulling += Gear.Pulling;
         Touches |= Gear.Touches;
         q = Turn(turn);
@@ -145,7 +149,12 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
             along += Math.Clamp(-Vector3.Dot(moves, ahead) * Heavy(from, ahead) - along, -slows, slows);
             Vector3 grips = ahead * along - aside * (Vector3.Dot(moves, aside) * Heavy(from, aside));
             float most = rules.Grip * press;
-            if (grips.Length() is var pulls && pulls > most) grips *= most / pulls;
+            stood += press;
+            if (grips.Length() is var pulls && pulls > most)
+            {
+                grips *= most / pulls;
+                slid += press * MathF.Min(1f, pulls / most - 1f);
+            }
             Push(from, grips);
         }
 

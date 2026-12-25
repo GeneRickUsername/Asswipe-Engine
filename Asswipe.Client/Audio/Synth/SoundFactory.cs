@@ -36,6 +36,7 @@ public sealed class SoundFactory
         ToneLayer tone => new ToneGenerator(tone, gain, pitch, loop),
         NoiseLayer noise => new NoiseGenerator(noise, gain, pitch, loop, Fork()),
         GrainLayer grain => new GrainGenerator(grain, gain, pitch, loop, Fork()),
+        CrunchLayer crunch => new CrunchGenerator(crunch, gain, pitch, loop, Fork()),
         ModalLayer modal => new ModalGenerator(modal, gain, pitch, Fork()),
         _ => null,
     };

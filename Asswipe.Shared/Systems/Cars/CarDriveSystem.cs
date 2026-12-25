@@ -126,12 +126,13 @@ public sealed class CarDriveSystem : EntitySystem
         var before = car;
         (car.Steer, car.Speed) = (CarBody.SteerAngle(Rules, input.Steer, speed), rests ? 0f : CarBody.SpeedOf(next, build.Layout.Forward));
         (car.Revs, car.Gas) = (state.Engine.Running || state.Engine.Started > 0f ? state.Engine.Revs : 0f, input.Gas);
+        (car.Brake, car.Slip) = (brake, waits || rests ? 0f : build.Body.Slides);
 
         state.Reported += dt;
         bool told = rests != rested || state.Reported >= (rests ? _ships.Rules.Remind : Rules.Report);
         if (told) _ships.Write(e, next, reliable: rests != rested);
         else _ships.Keep(e, next);
-        bool changed = car.Steer != before.Steer || MathF.Abs(car.Revs - before.Revs) > 1f || car.Gas != before.Gas || car.Speed != before.Speed;
+        bool changed = car.Steer != before.Steer || MathF.Abs(car.Revs - before.Revs) > 1f || car.Gas != before.Gas || car.Brake != before.Brake || car.Slip != before.Slip || car.Speed != before.Speed;
         if (told || changed && state.Reported >= Rules.Report)
         {
             if (rests != rested || rests && changed) DirtyReliable<CarComponent>(e); else Dirty<CarComponent>(e);

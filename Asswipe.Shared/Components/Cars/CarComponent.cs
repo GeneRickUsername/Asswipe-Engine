@@ -18,6 +18,8 @@ public struct CarComponent : IComponent
     public float Steer, Speed, Revs;
     /// <summary>How far down the gas is (0..1).</summary>
     public float Gas;
+    /// <summary>How hard it brakes, and how much its wheels slide instead of rolling (0..1).</summary>
+    public float Brake, Slip;
 
     public CarComponent() => Grid = Entity.Null;
 }
