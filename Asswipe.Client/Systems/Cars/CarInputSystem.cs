@@ -10,7 +10,7 @@ namespace Asswipe.Client.Systems.Cars;
 
 /// <summary>
 /// The keys of the local player at a machine they can drive with: A and D turn the steering wheel they hold, W and S press the gas and
-/// the brake. A wheel nobody holds goes back by its own spring.
+/// the brake, all while a hand holds part of the machine. A wheel nobody holds goes back by its own spring.
 /// </summary>
 public sealed class CarInputSystem : EntitySystem
 {
@@ -26,16 +26,14 @@ public sealed class CarInputSystem : EntitySystem
         ref var op = ref player.Get<MachineOperatorComponent>();
         if (!op.Machine.IsAlive() || !op.Machine.Has<MachineComponent>()) return;
         bool keys = !Input.IsGameplayBlockedByUi && !Input.IsKeyboardCapturedByUi;
-        Steer(Turns(op.Grab) ? op.Grab : Turns(op.Held) ? op.Held : Entity.Null, keys, deltaTime);
+        Steer(MachineKeys.Wheel(in op), keys, deltaTime);
 
-        bool foot = keys && Pedals.Foot(player) != null;
+        bool foot = keys && MachineKeys.Holds(in op) && Pedals.Foot(player) != null;
         var pedal = foot && InputActions.IsDown(GameAction.MoveBack) ? Pedals.Find(Core.World, op.Machine, PedalKind.Brake) : Entity.Null;
         if (pedal == Entity.Null && foot && InputActions.IsDown(GameAction.MoveForward)) pedal = Pedals.Find(Core.World, op.Machine, PedalKind.Gas);
         if (pedal != Entity.Null) Pedals.Press(ref op, pedal);
         else Pedals.LetGo(ref op);
     }
-
-    private static bool Turns(Entity control) => control != Entity.Null && control.IsAlive() && control.Has<SteeringControlComponent>();
 
     /// <summary>Turns a wheel toward the side of the key, or back to the middle without one.</summary>
     private void Steer(Entity wheel, bool keys, float dt)

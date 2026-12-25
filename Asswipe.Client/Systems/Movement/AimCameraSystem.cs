@@ -144,11 +144,14 @@ public sealed class AimCameraSystem : EntitySystem
         var screen = Input.FramebufferSize;
         if (screen.X > 0 && screen.Y > 0) Player.Get<CharacterRigComponent>().ViewAspect = (float)screen.X / screen.Y;
 
-        // At a machine the mouse belongs to the panel: no look, no aim. It stays locked (Alt still frees it to leave).
+        // At a machine the mouse belongs to the panel: no look, no aim. It stays locked. Alt frees it to leave,
+        // but not out of a hand that holds a control.
         if (MachineInteraction.Operating(Core.World, Player) != Entity.Null)
         {
             aim.Aiming = false;
-            var cursor = InputActions.IsDown(GameAction.Interact) ? EngineCursorMode.Normal : EngineCursorMode.Raw;
+            var grab = Player.Get<MachineOperatorComponent>().Grab;
+            bool holds = grab != Entity.Null && grab.IsAlive();
+            var cursor = InputActions.IsDown(GameAction.Interact) && !holds ? EngineCursorMode.Normal : EngineCursorMode.Raw;
             // Only on a change: setting the mode drops the frame's mouse movement.
             if (inGame && Input.CursorMode != cursor) Input.SetCursorMode(cursor);
             return;
