@@ -231,6 +231,15 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Mode = MovementMode.Lane;
             move.Initialized = false;
             Initialize(entity, ref move, transform, up);
+            if (move.CarryVelocity != Vector3.Zero) move.Velocity = move.CarryVelocity;
+            move.CarryVelocity = Vector3.Zero;
+        }
+        if (move.CarryFlight)
+        {
+            move.CarryFlight = false;
+            move.Grounded = false;
+            move.Mode = MovementMode.Airborne;
+            _leftLane[entity] = !move.InFreeZone; // like a wall jump: fly on, land back on the nearest lane
         }
 
         if (_floating.Step(entity, ref move, ref transform, dt))
