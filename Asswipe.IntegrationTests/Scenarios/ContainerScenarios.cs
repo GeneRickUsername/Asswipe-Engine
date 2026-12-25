@@ -116,7 +116,7 @@ public static class ContainerScenarios
                 if (SkillRules.Opposed(ref random, 37, 24, out _, out _) != win) continue;
                 thief.Get<CombatActionComponent>().Random = new SharedRandom(seed);
                 if (!reach.Grab(thief, bag, new PickupSource(player, Entity.Null, null, action)) ||
-                    thief.Get<HandReachComponent>().Duration != 3f) return false;
+                    thief.Get<HandReachComponent>().Duration != 2f) return false;
                 reach.Update(3f);
                 reach.Update(0.01f);
                 reach.Update(0.4f);
