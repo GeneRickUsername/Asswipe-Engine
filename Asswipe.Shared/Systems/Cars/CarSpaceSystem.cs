@@ -189,6 +189,7 @@ public sealed class CarSpaceSystem : EntitySystem
         AddComponent(car, ship);
         AddComponent(car, new CarComponent { Grid = grid, Forward = forward });
         AddComponent(car, new CarStateComponent());
+        _maps.Adopt(car);
         _spaces.Look();
         _ships.Look();
         _maps.EntitySpawned?.Invoke(car);
