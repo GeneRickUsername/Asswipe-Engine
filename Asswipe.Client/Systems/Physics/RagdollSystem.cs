@@ -112,6 +112,8 @@ public sealed partial class RagdollSystem : EntitySystem
         public Vector3 ReboundNormal;
         public float ReboundInto;
         public float ReboundTimeLeft;
+        /// <summary>Seconds since a part of it was last in the sea.</summary>
+        public float DryFor = 1f;
         /// <summary>Standing balance controller (SIMBICON stepping, capture point strategies); null until first used.</summary>
 
         public int DynamicBodyCount
@@ -236,6 +238,7 @@ public sealed partial class RagdollSystem : EntitySystem
             bool dead = rig.Has<DeadComponent>();
             if (dead) ragdoll.Consciousness = 0f;
             Vector3 rebound = TakeRebound(instance, ragdoll, deltaTime);
+            DetectSlap(instance, ragdoll, deltaTime);
             DetectImpacts(instance, ragdoll, deltaTime);
             if (rebound != Vector3.Zero) AddVelocity(instance, rebound);
             float step = _bepu.PeekStepTime(deltaTime);
@@ -1381,7 +1384,8 @@ public sealed partial class RagdollSystem : EntitySystem
             Vector3 push = now - expected;
             float pushSpeed = push.Length();
             if (pushSpeed < touch || !_bepu.HasContact(slot.Body.Handle)) continue;
-            FindSurface(pose.Position, dir, push / pushSpeed, out Vector3 normal, out var point);
+            // The sea slows a body down too, while its own limbs touch each other. That is no blow unless something solid is there.
+            if (!FindSurface(pose.Position, dir, push / pushSpeed, out Vector3 normal, out var point) && _buoyancy.IsWet(slot.Body.Handle)) continue;
             float lost = Vector3.Dot(push, normal);
             if (lost < touch) continue;
 

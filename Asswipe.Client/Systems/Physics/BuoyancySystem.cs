@@ -34,6 +34,7 @@ public sealed class BuoyancySystem : EntitySystem
 
     /// <summary>Bodies that were in the water in the last step.</summary>
     public int InWater => _wet.Count;
+    public bool IsWet(BodyHandle body) => _wet.Contains(body);
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
 
@@ -51,7 +52,7 @@ public sealed class BuoyancySystem : EntitySystem
             if (!bodies[handle].Awake && Waves(rules, bodies[handle].Pose.Position)) _physics.Simulation.Awakener.AwakenBody(handle);
     }
 
-    private BuoyancyRulesPrototype Rules => Proto.TryIndex<BuoyancyRulesPrototype>(BuoyancyRulesPrototype.DefaultId) ?? new BuoyancyRulesPrototype();
+    public BuoyancyRulesPrototype Rules => Proto.TryIndex<BuoyancyRulesPrototype>(BuoyancyRulesPrototype.DefaultId) ?? new BuoyancyRulesPrototype();
 
     private bool Waves(BuoyancyRulesPrototype rules, Vector3 at) => (_physics.Places.Out(at) - RenderFrameContext.Eye).LengthSquared < rules.WaveReach * rules.WaveReach;
 

@@ -18,6 +18,10 @@ public sealed class BuoyancyRulesPrototype : IPrototype
     public float Drag = 1f, Damping = 1.5f;
     /// <summary>The share of the water it pushes aside that something has to take along.</summary>
     public float Dragged = 0.5f;
+    /// <summary>However fast something goes in, water never brakes it harder than this (m/s²), so it goes deeper instead of stopping dead.</summary>
+    public float MostBrake = 80f;
+    /// <summary>The speed into the water (m/s) that doesn't hurt a body that lands flat, and one that goes in feet or head first.</summary>
+    public float BearsFlat = 18f, BearsUpright = 32f;
     /// <summary>Farther from the camera than this (m) things float on a flat sea.</summary>
     public float WaveReach = 200f;
 
