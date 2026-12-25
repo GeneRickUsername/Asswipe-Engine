@@ -51,7 +51,7 @@ public sealed class SwimCheckSystem : EntitySystem
     public bool Roll(Entity body)
     {
         var rules = _swimming.Rules;
-        float waves = _sea.At(body.Get<TransformComponent>().Position, false) is { } sea ? _sea.WavesOf(sea.Planet).Spectrum.SignificantHeight : 0f;
+        float waves = _sea.Into(body.Get<TransformComponent>().Position, false) is { } sea ? _sea.WavesOf(sea.Planet).Spectrum.SignificantHeight : 0f;
         int difficulty = (body.Get<SwimmingComponent>().Sinking ? rules.SinkDifficulty : rules.Difficulty)
             + (int)MathF.Round(waves * rules.WaveDifficulty + rules.Burden(_weights.Carried(body), AttributesComponent.StrengthOf(body)));
         bool up = _skills.Check(body, rules.Skill, difficulty);

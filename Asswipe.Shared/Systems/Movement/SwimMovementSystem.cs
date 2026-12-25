@@ -15,7 +15,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Systems.Movement;
 
 /// <summary>
-/// Moves a body in water too deep to stand in. It stays up with its head out, goes along with the waves and currents, swims the way
+/// Moves a body in water too deep to stand in, also where that comes into an open ship or car. It stays up with its head out, goes along with the waves and currents, swims the way
 /// the keys say, and dives when it looks down. <see cref="CombatMovementSystem"/> asks it before it walks.
 /// </summary>
 public sealed class SwimMovementSystem : EntitySystem
@@ -34,7 +34,7 @@ public sealed class SwimMovementSystem : EntitySystem
     public bool Step(Entity body, ref CombatMovementComponent move, ref TransformComponent transform, Vector3 up, float dt)
     {
         if (!_sea.Any) return false;
-        if (_sea.At(transform.Position, true) is not { } sea || !Swims(move, transform.Position, sea, up))
+        if (_sea.Into(transform.Position, true) is not { } sea || !Swims(move, transform.Position, sea, up))
         {
             if (move.Mode == MovementMode.Swim) move.Mode = MovementMode.Airborne;
             return false;
@@ -91,11 +91,11 @@ public sealed class SwimMovementSystem : EntitySystem
         if (move.Mode == MovementMode.Swim)
             return -sea.Over > rules.Leave && !(Still(feet) < rules.Stop && Core.WorldQuery.RaycastWorld(feet + (up * rules.Stop).ToDouble(), -up, rules.Stop + 0.1f, out _));
         if (move.Grounded) return Still(feet) > rules.Start;
-        return move.Mode is MovementMode.Airborne or MovementMode.Lane or MovementMode.Free && -sea.Over > rules.Start && Vector3.Dot(move.Velocity - sea.Speed, up) < Leaving;
+        return move.Mode is MovementMode.Airborne or MovementMode.Lane or MovementMode.Free or MovementMode.Float && -sea.Over > rules.Start && Vector3.Dot(move.Velocity - sea.Speed, up) < Leaving;
     }
 
     /// <summary>How deep the feet are under the sea without its waves (m).</summary>
-    private float Still(in Vector3D<double> feet) => _sea.At(feet, false) is { } still ? -still.Over : 0f;
+    private float Still(in Vector3D<double> feet) => _sea.Into(feet, false) is { } still ? -still.Over : 0f;
 
     private static void Enter(ref CombatMovementComponent move)
     {

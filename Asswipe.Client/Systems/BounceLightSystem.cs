@@ -200,7 +200,7 @@ public sealed class BounceLightSystem : EntitySystem
         foreach (var change in _lights.Changed)
             if (change.Everywhere)
             {
-                _pass.Cache.DisturbAll(change.Space);
+                _pass.Cache.DisturbAll(change.Space, change.Gradual);
                 foreach (var hole in _open) if (_spaces.SlotAt(hole.Far.Center) == change.Space) DisturbMouth(hole, change.Gradual);
             }
             else Disturb(change.Space, change.At, change.Range + _pass.Rules.LampReach, change.Gradual);

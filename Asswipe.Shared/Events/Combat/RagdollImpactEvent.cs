@@ -14,6 +14,8 @@ namespace Asswipe.Shared.Events.Combat;
 /// <param name="Speed">Speed the surface took out along its normal (m/s), gravity removed: a slam counts in full, a slide
 /// along the surface (friction) not at all.</param>
 /// <param name="Damage">Damage the rig's impact settings give for it (before health).</param>
+/// <param name="Harm">The kind of damage. Null: crushing.</param>
+/// <param name="Quiet">Another part of a blow that has been heard already.</param>
 public record struct RagdollImpactEvent(
     Entity Target,
     string Bone,
@@ -22,4 +24,6 @@ public record struct RagdollImpactEvent(
     Vector3 Direction,
     float Speed,
     float Damage,
-    Vector3 Normal = default);
+    Vector3 Normal = default,
+    string? Harm = null,
+    bool Quiet = false);

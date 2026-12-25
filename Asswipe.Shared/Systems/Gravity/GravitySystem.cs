@@ -10,6 +10,7 @@ using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Prototypes.Gravity;
+using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
@@ -25,6 +26,7 @@ public sealed class GravitySystem : EntitySystem
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private RailsSystem _rails = default!;
     [Dependency] private MagneticBootSystem _boots = default!;
+    [Dependency] private AirstreamSystem _stream = default!;
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
     private static readonly QueryDescription Boxes = new QueryDescription().WithAll<GravityBoxComponent, TransformComponent>();
@@ -93,6 +95,8 @@ public sealed class GravitySystem : EntitySystem
         float strength = pull.Length();
         // Running along a spinning ring makes one heavier or lighter, and a jump there drifts to the side.
         Vector3 drift = stands.Held ? Vector3.Zero : DriftAt(center, move.Velocity);
+        // In the air, that which an open car or ship drives through takes them along.
+        if (!stands.Held && !move.Grounded) drift += _stream.PushAt(center, move.Velocity);
         if (!stands.Held && !move.Grounded && Field.At(center, move.Velocity) == Vector3.Zero) strength = 0f;
         stands.Drift = move.Grounded ? Vector3.Zero : Upright.Level(stands.Drift + drift * dt, up);
         bool weightless = strength < MathF.Max(1e-4f, Rules.Weightless);

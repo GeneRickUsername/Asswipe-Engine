@@ -1,22 +1,32 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Cars;
 using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Maps;
+using Asswipe.Shared.Systems.Space;
 
 namespace Asswipe.Shared.Systems.Cars;
 
-/// <summary>Puts down what comes with a grid (<see cref="AssemblyComponent"/>), once its blocks are there, and stands it up the way gravity pulls. Only whoever decides does it.</summary>
+/// <summary>
+/// Puts down what comes with a grid (<see cref="AssemblyComponent"/>), once its blocks are there, and stands it up the way gravity pulls.
+/// Someone aboard a ship can put one down outside: that one goes into the space around the ship. Only whoever decides does it.
+/// </summary>
 public sealed class AssemblySystem : EntitySystem
 {
     [Dependency] private MapSystem _maps = default!;
     [Dependency] private GravitySystem _gravity = default!;
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
 
     private static readonly QueryDescription Fresh = new QueryDescription().WithAll<AssemblyComponent, BlockGridComponent, TransformComponent>();
     private readonly List<Entity> _scratch = [];
@@ -31,6 +41,7 @@ public sealed class AssemblySystem : EntitySystem
         foreach (var e in _scratch)
         {
             var parts = e.Get<AssemblyComponent>().Parts;
+            Disembark(e);
             var stands = Upright(e);
             RemoveComponent<AssemblyComponent>(e);
             foreach (var part in parts)
@@ -44,6 +55,23 @@ public sealed class AssemblySystem : EntitySystem
                 _maps.Adopt(made, with: e);
                 _maps.EntitySpawned?.Invoke(made);
             }
+        }
+    }
+
+    /// <summary>
+    /// Takes a grid that isn't wholly in the box of the ship whose space it is in out into the space around that. Nobody outside a ship
+    /// can touch what is in its space but not in its box.
+    /// </summary>
+    private void Disembark(Entity e)
+    {
+        var layout = CarLayout.Of(e.Get<BlockGridComponent>().Grid, Core.Blocks, BlockSide.North);
+        for (int i = 0; i < ShipSystem.Deepest; i++)
+        {
+            var stands = e.Get<TransformComponent>();
+            int slot = _spaces.SlotAt(stands.Position);
+            if (_ships.HullOf(slot) is not { } hull || hull.HoldsBox(new SpacePose(stands.Position - _spaces.Map.Middle(slot), stands.Rotation.ToDouble()), layout.Min, layout.Max, ShipHull.Sole) || !_ships.Between(slot, _ships.Around(slot), out var pose)) return;
+            _spaces.Cross(e, pose.Of(stands.Position), pose.TurnFloat);
+            DirtyReliable<TransformComponent>(e);
         }
     }
 

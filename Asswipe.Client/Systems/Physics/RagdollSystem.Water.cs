@@ -36,7 +36,7 @@ public sealed partial class RagdollSystem
         instance.DryFor = 0f;
         if (!falls || instance.RootSlot < 0 || instance.Slots[instance.RootSlot] is not { Exists: true, HasPrev: true } root) return;
         var at = _bepu.GetPose(first.Body.Handle).Position;
-        if (_sea.At(at, true) is not { } sea) return;
+        if (_sea.Into(at, true) is not { } sea) return;
 
         // How the rest of it was going before the water had it.
         float into = -Vector3.Dot(root.PrevVelocity - sea.Speed, sea.Up);

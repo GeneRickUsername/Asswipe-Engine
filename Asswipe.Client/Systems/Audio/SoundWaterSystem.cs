@@ -1,7 +1,6 @@
 using Asswipe.Client.Audio.Acoustics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Audio;
-using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Ocean;
 using Silk.NET.Maths;
 
@@ -11,7 +10,6 @@ namespace Asswipe.Client.Systems.Audio;
 public sealed class SoundWaterSystem : EntitySystem
 {
     [Dependency] private SeaSystem _sea = default!;
-    [Dependency] private RoomAirSystem _rooms = default!;
     [Dependency] private AcousticSurfaceSystem _scene = default!;
 
     /// <summary>How much of the listener is under water (0..1).</summary>
@@ -20,9 +18,10 @@ public sealed class SoundWaterSystem : EntitySystem
     /// <summary>SoundSystem says where the listener is before it places the sounds.</summary>
     public void Listen(in Vector3D<double> at) => Ear = Under(at);
 
-    /// <summary>How much of a point is under water (0..1). It is soft at the surface, so that nothing clicks when waves go over it.</summary>
+    /// <summary>How much of a point is under water (0..1). It is soft at the surface, so that nothing clicks when waves go over it.
+    /// Aboard something the sea is that around it, and only a closed room keeps it out.</summary>
     public float Under(in Vector3D<double> at) =>
-        _sea.Any && _sea.At(at, true) is { } sea && sea.Over < Edge && _rooms.ZoneAt(at) == null ? Math.Clamp(0.5f - sea.Over / (2f * Edge), 0f, 1f) : 0f;
+        _sea.Any && _sea.SeenFrom(at, true) is { } sea && sea.Over < Edge && !_sea.Dry(at) ? Math.Clamp(0.5f - sea.Over / (2f * Edge), 0f, 1f) : 0f;
 
     private float Edge => MathF.Max(_scene.Settings.SurfaceEdge, 1e-3f);
 

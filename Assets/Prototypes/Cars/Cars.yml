@@ -49,5 +49,11 @@
   knockSpeed: 4
   throws: 0.15
   lifts: 0.25
+  rolls: 0.12
+  hurtSpeed: 4
+  hurtPerSpeed: 4.5
+  mangleSpeed: 14
+  crushes: Crushing
+  mangles: Mangling
   knockItemSpeed: 1.5
   itemLifts: 0.4

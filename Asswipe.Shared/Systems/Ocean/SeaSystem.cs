@@ -6,7 +6,9 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Ocean;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
@@ -19,14 +21,34 @@ namespace Asswipe.Shared.Systems.Ocean;
 /// <param name="Speed">How fast the water goes there (m/s).</param>
 public readonly record struct SeaPoint(Entity Planet, Vector3 Up, float Over, Vector3 Speed);
 
+/// <summary>The way from aboard something to the sea around it.</summary>
+/// <param name="To">Takes a point from aboard to the space of the sea.</param>
+/// <param name="Moves">How fast the place aboard goes there (m/s), in the axes of that space.</param>
+public readonly record struct SeaView(SpacePose To, Vector3 Moves)
+{
+    public static readonly SeaView Same = new(SpacePose.Same, Vector3.Zero);
+
+    /// <summary>The sea in the axes of the place aboard, and as fast as it goes past there.</summary>
+    public SeaPoint Seen(in SeaPoint sea)
+    {
+        var back = Quaternion.Conjugate(To.TurnFloat);
+        return sea with { Up = Vector3.Transform(sea.Up, back), Speed = Vector3.Transform(sea.Speed - Moves, back) };
+    }
+}
+
 /// <summary>The sea around something, for who asks for many places close together: the depth and the current are those of the middle. Only the waves are looked up for each place.</summary>
 /// <param name="Level">From the middle of the planet to the still water (m).</param>
 /// <param name="Flow">How fast the current goes (m/s).</param>
 public readonly record struct SeaNear(Entity Planet, PlanetFrame Frame, WaveGrid Waves, double Level, float Depth, float Choppiness, Vector3 Flow)
 {
+    /// <summary>Where the places are asked from, when that is aboard something.</summary>
+    public SeaView? Aboard { get; init; }
+
     /// <summary>The sea at a place close to the middle.</summary>
     /// <param name="waves">Otherwise the sea is flat.</param>
-    public SeaPoint At(in Vector3D<double> at, bool waves)
+    public SeaPoint At(in Vector3D<double> at, bool waves) => Aboard is { } view ? view.Seen(Outside(view.To.Of(at), waves)) : Outside(at, waves);
+
+    private SeaPoint Outside(in Vector3D<double> at, bool waves)
     {
         var from = Frame.In(at);
         double far = from.Length;
@@ -45,6 +67,7 @@ public sealed class SeaSystem : EntitySystem
     [Dependency] private GroundSystem _ground = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private ShelterSystem _shelter = default!;
 
     /// <summary>Farther from the still sea than this many times the usual height of its waves, there are none to look for.</summary>
     private const float Near = 2f;
@@ -122,6 +145,24 @@ public sealed class SeaSystem : EntitySystem
         return null;
     }
 
+    /// <summary>The sea around a place as <see cref="ShapeAt"/> has it, but from aboard a ship or a car it is that of the space around it.</summary>
+    /// <param name="toSea">Takes a point from the space of the place to that of the sea. Its back brings what is found there aboard.</param>
+    public SeaShape? ShapeFrom(in Vector3D<double> at, float reach, out SpacePose toSea)
+    {
+        toSea = SpacePose.Same;
+        if (_seas.Count == 0) return null;
+        if (ShapeAt(at, reach) is { } own) return own;
+        int slot = _spaces.SlotAt(at);
+        int around = _ships.Around(slot);
+        for (int deep = 0; deep < ShipSystem.Deepest && around >= 0 && _ships.Between(slot, around, out var pose); deep++, around = _ships.Around(around))
+        {
+            if (ShapeAt(pose.Of(at), reach) is not { } sea) continue;
+            toSea = pose;
+            return sea;
+        }
+        return null;
+    }
+
     /// <summary>The sea at a place of the world. Null without one, and where the ground is over the sea, or cellars would be flooded.</summary>
     /// <param name="waves">Otherwise the sea is flat, which costs next to nothing.</param>
     public SeaPoint? At(in Vector3D<double> at, bool waves)
@@ -161,6 +202,52 @@ public sealed class SeaSystem : EntitySystem
             return sea with { Up = Vector3.Transform(sea.Up, back), Speed = Vector3.Transform(sea.Speed, back) };
         }
         return null;
+    }
+
+    /// <summary>The water that whatever is at a place is in or over. Aboard a ship or a car it is the sea around that, which comes in wherever it is open, and goes by as fast as
+    /// the ship moves through it. Null without one, and under water where a closed room keeps it out.</summary>
+    /// <param name="waves">Otherwise the sea is flat, which costs next to nothing.</param>
+    public SeaPoint? Into(in Vector3D<double> at, bool waves)
+    {
+        if (_seas.Count == 0) return null;
+        var (view, there, slot) = (SeaView.Same, at, _spaces.SlotAt(at));
+        var found = At(at, waves);
+        for (int deep = 0; found == null && deep < ShipSystem.Deepest && Outward(ref slot, ref there, ref view); deep++)
+            if (At(there, waves) is { } sea) found = view.Seen(sea);
+        return found is { Over: < 0f } && Dry(at) ? null : found;
+    }
+
+    /// <summary>The water around a place as <see cref="Into"/> has it, for who asks for many places close together. Null where <see cref="NearTo"/> is.</summary>
+    /// <param name="spare">How much farther up than the waves go it is still wanted (m).</param>
+    /// <param name="waves">Its waves will be asked for. Otherwise the sea is flat.</param>
+    public SeaNear? NearInto(in Vector3D<double> at, float spare, bool waves)
+    {
+        if (_seas.Count == 0) return null;
+        var (view, there, slot) = (SeaView.Same, at, _spaces.SlotAt(at));
+        var found = NearTo(at, spare, waves);
+        for (int deep = 0; found == null && deep < ShipSystem.Deepest && Outward(ref slot, ref there, ref view); deep++)
+            if (NearTo(there, spare, waves) is { } sea) found = sea with { Aboard = view };
+        return found != null && Dry(at) ? null : found;
+    }
+
+    /// <summary>Whether a closed room keeps the sea away from a place: one around it, or one around the ship or car it is aboard.</summary>
+    public bool Dry(in Vector3D<double> at)
+    {
+        var (view, there, slot) = (SeaView.Same, at, _spaces.SlotAt(at));
+        if (_shelter.Shut(there)) return true;
+        for (int deep = 0; deep < ShipSystem.Deepest && Outward(ref slot, ref there, ref view); deep++)
+            if (_shelter.Shut(there)) return true;
+        return false;
+    }
+
+    /// <summary>One step out of a ship or a car, into the space around it. False when it isn't in one.</summary>
+    private bool Outward(ref int slot, ref Vector3D<double> at, ref SeaView view)
+    {
+        int around = _ships.Around(slot);
+        if (around < 0 || !_ships.Between(slot, around, out var pose)) return false;
+        view = new SeaView(view.To.Then(pose), Vector3.Transform(view.Moves, pose.TurnFloat) + _ships.VelocityAt(slot, at));
+        (slot, at) = (around, pose.Of(at));
+        return true;
     }
 
     /// <summary>The sea around a place. Null where <see cref="At"/> is, and where the place is too high over the sea for waves.</summary>
