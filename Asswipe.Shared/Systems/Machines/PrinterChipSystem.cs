@@ -7,12 +7,13 @@ using Asswipe.Shared.Prototypes.Machines;
 namespace Asswipe.Shared.Systems.Machines;
 
 /// <summary>
-/// The chip in a chip printer. Pins: touch, metal (how much there is) and progress (percent) in; page, chip (the number of
-/// the picked one), cost, amount (metal, or percent while printing) and print out.
+/// The chip in a chip printer. Pins: mouse, metal (how much there is) and progress (percent) in; screen and print out.
+/// Its pages get the number of the picked chip, what it costs, and the metal there is, or percent while printing.
 /// </summary>
 public sealed class PrinterChipSystem : EntitySystem
 {
     [Dependency] private ChipSystem _chips = default!;
+    [Dependency] private ChipDisplaySystem _display = default!;
 
     private const int Before = 1, Next = 2, Print = 3;
 
@@ -26,7 +27,7 @@ public sealed class PrinterChipSystem : EntitySystem
     public void OnInput(Entity<PrinterChipComponent> chip, ref ChipInputEvent ev)
     {
         var mind = chip.Owner;
-        if (ev.Pin == "touch")
+        if (ev.Pin == "mouse")
         {
             var all = Proto.EnumeratePrototypes<ChipPrototype>().OrderBy(p => p.Number).ToList();
             int at = Math.Max(0, all.FindIndex(p => p.Number == mind.Get<PrinterChipComponent>().Picked));
@@ -46,9 +47,7 @@ public sealed class PrinterChipSystem : EntitySystem
         if (picked == null) return;
         printer.Picked = picked.Number;
         float metal = ChipSystem.Read(mind, "metal"), progress = ChipSystem.Read(mind, "progress");
-        _chips.Set(mind, "chip", picked.Number);
-        _chips.Set(mind, "cost", picked.Metal);
-        _chips.Set(mind, "amount", progress > 0f ? progress : metal);
-        _chips.Set(mind, "page", progress > 0f ? printer.BusyPage : metal < picked.Metal ? printer.ShortPage : printer.PickPage);
+        _display.Show(mind, progress > 0f ? printer.BusyPage : metal < picked.Metal ? printer.ShortPage : printer.PickPage,
+            picked.Number, picked.Metal, progress > 0f ? progress : metal);
     }
 }

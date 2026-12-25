@@ -3,10 +3,10 @@ using Asswipe.Shared.Prototypes.Machines;
 
 namespace Asswipe.Shared.Data.Machines;
 
-/// <summary>How a page reads the number on one of a screen's value pins.</summary>
+/// <summary>How a page reads the number on one of a chip's values.</summary>
 public enum PageValueKind : byte { Plain, Money, Note, Chip }
 
-/// <summary>One line of a page. {0}, {1} and so on are the screen's value pins.</summary>
+/// <summary>One line of a page. {0}, {1} and so on are the values the chip draws it with.</summary>
 public sealed class PageLine
 {
     public string Text = string.Empty;
@@ -17,7 +17,7 @@ public sealed class PageLine
 /// <summary>A row of a screen as it is shown.</summary>
 public readonly record struct ScreenRow(string Text, int Button);
 
-/// <summary>Turns a page and the numbers on a screen's pins into the rows the screen shows.</summary>
+/// <summary>Turns a page and a chip's values into the rows the screen shows.</summary>
 public static class ScreenPages
 {
     /// <param name="lookup">The words behind a number that stands for something (a note, a chip).</param>

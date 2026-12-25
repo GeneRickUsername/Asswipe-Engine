@@ -6,10 +6,10 @@ using Asswipe.Shared.Events.Machines;
 
 namespace Asswipe.Shared.Systems.Machines;
 
-/// <summary>A chip that keeps notes. Pins: keys and touch in; page, value (how many notes) and note (the number of the one shown) out.</summary>
+/// <summary>A chip that keeps notes. Pins: keys and mouse in; screen out. Its pages get how many notes there are and the number of the one shown.</summary>
 public sealed class PdaChipSystem : EntitySystem
 {
-    [Dependency] private ChipSystem _chips = default!;
+    [Dependency] private ChipDisplaySystem _display = default!;
 
     /// <summary>Buttons on its pages, and the keys that aren't letters.</summary>
     private const int Before = 1, Next = 2, New = 3, Write = 4, Delete = 5, Done = 6, Backspace = 8, Enter = 13;
@@ -44,7 +44,7 @@ public sealed class PdaChipSystem : EntitySystem
         if (ev.Code == 0) return;
         ref var pda = ref chip.Owner.Get<PdaChipComponent>();
         if (ev.Pin == "keys") Type(ref pda, ev.Code);
-        else if (ev.Pin == "touch") Touch(ref pda, ev.Code);
+        else if (ev.Pin == "mouse") Touch(ref pda, ev.Code);
         else return;
         Show(chip.Owner);
     }
@@ -81,8 +81,7 @@ public sealed class PdaChipSystem : EntitySystem
     private void Show(Entity mind)
     {
         var pda = mind.Get<PdaChipComponent>();
-        _chips.Set(mind, "value", pda.Notes.Count);
-        _chips.Set(mind, "note", pda.Notes.Count > 0 ? pda.Notes[pda.At].Number : 0);
-        _chips.Set(mind, "page", pda.Notes.Count == 0 ? pda.EmptyPage : pda.Writing ? pda.WritePage : pda.NotePage);
+        _display.Show(mind, pda.Notes.Count == 0 ? pda.EmptyPage : pda.Writing ? pda.WritePage : pda.NotePage,
+            pda.Notes.Count, pda.Notes.Count > 0 ? pda.Notes[pda.At].Number : 0);
     }
 }

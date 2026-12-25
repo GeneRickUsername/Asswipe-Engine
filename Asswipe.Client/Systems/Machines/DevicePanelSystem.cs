@@ -11,46 +11,37 @@ using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.UI;
-using Asswipe.Shared.Data.Machines;
 using Asswipe.Shared.Engine;
 using Silk.NET.Input;
 
 namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
-/// A close look at the screen of a device in hand (<see cref="GameAction.UseDevice"/>, I). A row clicked here is a touch on
-/// that screen, and what is typed goes to it, so everything still runs over the device's own wires. Offline only, like boards.
+/// A close look at the screen of a device in hand (<see cref="GameAction.UseDevice"/>, I): its picture comes out of the glass
+/// (<see cref="PageScreenViewSystem.Lifted"/>), where the mouse can touch it, and what is typed goes to it, so everything still
+/// runs over the device's own wires. Offline only, like boards.
 /// </summary>
 public sealed class DevicePanelSystem : EntitySystem
 {
     [Dependency] private AltClickSystem _clicks = default!;
+    [Dependency] private PageScreenViewSystem _view = default!;
     [Dependency] private WidgetInteractionSystem _interaction = default!;
     [Dependency] private ClientNetworkManager _network = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -79; // after the widgets know what the mouse is on, before anything else takes Escape
 
-    private const string Panel = "DevicePanel", Row = "DevicePanelRow", Close = "device:close", Press = "device:press";
-    private const int Backspace = 8, Enter = 13;
-
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
-    private readonly List<Entity> _rows = new();
-    private Entity _root = Entity.Null, _list, _field, _hint, _screen = Entity.Null;
+    private Entity _screen = Entity.Null;
+    private TypingBar? _bar;
     private bool _typing;
 
-    public bool IsOpen => _root.IsAlive();
-
-    [Event]
-    public void OnClick(ref WidgetClickedEvent ev)
-    {
-        if (ev.Action == Close) Show(Entity.Null);
-        else if (ev.Action == Press && _screen.IsAlive()) _screen.Get<PageScreenComponent>().Press(_rows.IndexOf(ev.Widget));
-    }
+    public bool IsOpen => _bar is { IsOpen: true };
 
     [Event]
     public void OnEnter(ref WidgetTextSubmittedEvent ev)
     {
-        if (IsOpen && ev.Widget == _field && _screen.IsAlive()) _screen.Get<PageScreenComponent>().Typed.Send(Enter);
+        if (IsOpen && _screen.IsAlive()) _bar!.Submit(in ev, _screen.Get<PageScreenComponent>().Typed);
     }
 
     public override void Update(float deltaTime)
@@ -84,50 +75,25 @@ public sealed class DevicePanelSystem : EntitySystem
         return found;
     }
 
-    /// <summary>Opens the panel on a screen, or closes it.</summary>
+    /// <summary>Takes the picture out of a screen, or puts it back.</summary>
     public void Show(Entity screen)
     {
-        if (IsOpen)
-        {
-            if (_interaction.FocusedWidget == _field) _interaction.Focus(Entity.Null);
-            Proto.DespawnWidget(_root);
-        }
-        _rows.Clear();
-        (_root, _screen, _typing) = (Entity.Null, screen, false);
-        if (screen == Entity.Null || !screen.IsAlive()) return;
-        _root = Proto.SpawnWidget(Panel, layer: 6);
-        _list = Proto.FindWidget(_root, "List");
-        _field = Proto.FindWidget(_root, "Typing");
-        _hint = Proto.FindWidget(_root, "Hint");
+        _bar?.Close();
+        _typing = false;
+        _screen = _view.Lifted = screen.IsAlive() ? screen : Entity.Null;
+        if (_screen == Entity.Null) return;
+        _bar ??= new TypingBar(Proto, _interaction);
+        _bar.Open();
         Refresh();
     }
 
     private void Refresh()
     {
         var screen = _screen.Get<PageScreenComponent>();
-        var look = _root.Get<DevicePanelComponent>();
-        while (_rows.Count < screen.Rows) _rows.Add(Proto.SpawnWidget(Row, parent: _list));
-        for (int i = 0; i < _rows.Count; i++)
-        {
-            var row = i < screen.Shown.Count ? screen.Shown[i] : new ScreenRow("", 0);
-            ref var text = ref _rows[i].Get<WidgetTextComponent>();
-            text.Text = row.Text;
-            text.Color = row.Button == 0 ? look.TextColor : _rows[i].Get<WidgetInteractableComponent>().IsHovered ? look.PointedColor : look.ButtonColor;
-        }
-        _hint.Get<WidgetTextComponent>().Text = screen.Shown.Count == 0 ? look.DarkHint
-            : string.Format(screen.Typing ? look.TypingHint : look.Hint, InputActions.Short(GameAction.Interact));
-
-        if (screen.Typing != _typing)
-        {
-            // A page that takes letters gets the keyboard at once, so that nobody walks off while writing.
-            _typing = screen.Typing;
-            _field.Get<WidgetComponent>().Visible = _typing;
-            _interaction.Focus(_typing ? _field : Entity.Null);
-        }
-        if (!_typing || _interaction.FocusedWidget != _field) return;
-        ref var typed = ref _field.Get<WidgetTextComponent>();
-        if (typed.Text.Length == 0 && Input.IsKeyRepeatingRaw(Key.Backspace)) screen.Typed.Send(Backspace);
-        foreach (char letter in typed.Text) screen.Typed.Send(letter);
-        typed.Text = "";
+        var words = _bar!.Words;
+        _bar.Say(screen.Shown.Count == 0 ? words.DarkHint : screen.Typing ? words.TypingHint : string.Format(words.ReadHint, InputActions.Short(GameAction.Interact)));
+        // A page that takes letters gets the keyboard at once, so that nobody walks off while writing.
+        if (screen.Typing != _typing) _bar.Take(_typing = screen.Typing);
+        if (_typing) _bar.Send(screen.Typed);
     }
 }

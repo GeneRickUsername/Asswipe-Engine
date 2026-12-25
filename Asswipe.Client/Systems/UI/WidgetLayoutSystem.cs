@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.UI;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Managers;
 using Asswipe.Shared.Components.UI;
@@ -9,7 +10,7 @@ namespace Asswipe.Client.Systems.UI;
 
 /// <summary>
 /// Resolves every widget's <see cref="WidgetRectComponent.ComputedPosition"/>/<see cref="WidgetRectComponent.ComputedSize"/>
-/// and clip rect each frame, starting at <see cref="WidgetRootComponent"/> entities laid out against the framebuffer.
+/// and clip rect each frame, starting at <see cref="WidgetRootComponent"/> entities laid out against the framebuffer (or the canvas of their <see cref="WorldPanelComponent"/>).
 ///
 /// - Free widgets use anchors/pivot/position/size (see WidgetRectComponent).
 /// - Children of a <see cref="WidgetLayoutComponent"/> are stacked by the parent.
@@ -40,7 +41,12 @@ public sealed class WidgetLayoutSystem : EntitySystem
         {
             if (!WidgetTree.IsVisible(root)) continue;
 
-            PlaceAnchored(root, Vector2.Zero, screenSize, screenRect);
+            if (root.Has<WorldPanelComponent>())
+            {
+                var canvas = root.Get<WorldPanelComponent>().Pixels;
+                PlaceAnchored(root, Vector2.Zero, canvas, new Vector4(0f, 0f, canvas.X, canvas.Y));
+            }
+            else PlaceAnchored(root, Vector2.Zero, screenSize, screenRect);
         }
     }
 

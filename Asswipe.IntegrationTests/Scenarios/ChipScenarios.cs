@@ -2,10 +2,12 @@ using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.UI;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Building;
@@ -39,6 +41,18 @@ public static class ChipScenarios
     {
         var screen = ScreenOf(machine).Get<PageScreenComponent>();
         return screen.Press(screen.Shown.FindIndex(r => r.Text.Contains(text)));
+    }
+
+    static IEnumerable<string> TextsOf(Entity panel) => panel.Get<WidgetComponent>().Children.Select(row => row.Get<WidgetTextComponent>().Text);
+
+    /// <summary>Clicks a line of a screen's picture, as the mouse would.</summary>
+    static bool Click(Entity panel, string text)
+    {
+        var row = panel.Get<WidgetComponent>().Children.FirstOrDefault(r => r.Get<WidgetTextComponent>().Text.Contains(text), Entity.Null);
+        if (row == Entity.Null) return false;
+        var ev = new WidgetClickedEvent(row, row.Get<WidgetClickActionComponent>().Action);
+        EventBus.Send(ref ev);
+        return true;
     }
 
     static Entity Named(string name)
@@ -89,7 +103,11 @@ public static class ChipScenarios
         var panel = Sys<DevicePanelSystem>();
         foreach (var _ in Press(Key.I)) yield return null;
         bool open = panel.IsOpen;
-        bool touched = Touch(pda, "NEW NOTE");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        var picture = Sys<PageScreenViewSystem>().PanelOf(ScreenOf(pda));
+        var lifted = picture.Get<WorldPanelComponent>();
+        Report.Check("pda.lifts", lifted.InFront && lifted.Clickable && lifted.Size.Y > ScreenOf(pda).Get<PageScreenComponent>().Size.Y * 2f, $"in front {lifted.InFront}, {lifted.Size} m");
+        bool touched = Click(picture, "NEW NOTE");
         foreach (var _ in Wait(0.4f)) yield return null;
         bool blocked = Input.IsKeyboardCapturedByUi;
         var field = Named("Typing");
@@ -101,12 +119,11 @@ public static class ChipScenarios
         foreach (var _ in Wait(0.4f)) yield return null;
         bool free = !Input.IsKeyboardCapturedByUi;
         foreach (var _ in Press(Key.I)) yield return null;
-        int pixels = 0;
-        C.World.Query(new QueryDescription().WithAll<TransformComponent>(), (Entity e, ref TransformComponent t) =>
-        {
-            if (t.Scale.Z < 0.0011f && Vector3.Distance(t.Position.ToFloat(), SkeletonHierarchy.ComputeWorldMatrix(pda).GetTranslation().ToFloat()) < 0.12f) pixels++;
-        });
-        Report.Check("pda.shows", free && !panel.IsOpen && Says(pda).StartsWith("NOTES: 1 | Door code 4417") && pixels > 50, $"keyboard free {free}, {pixels} blocks lit on it: {Says(pda)}");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        var panelOn = picture.Get<WorldPanelComponent>();
+        double off = Vector3.Distance(panelOn.At.Center.ToFloat(), SkeletonHierarchy.ComputeWorldMatrix(pda).GetTranslation().ToFloat());
+        bool written = TextsOf(picture).Any(t => t.Contains("Door code 4417"));
+        Report.Check("pda.shows", free && !panel.IsOpen && Says(pda).StartsWith("NOTES: 1 | Door code 4417") && written && !panelOn.InFront && off < 0.03, $"keyboard free {free}, written on it {written}, {off:0.000} m from it: {Says(pda)}");
 
         // ------------------------------------------------------------------ its chip in another one
         var sockets = Sys<ChipSocketSystem>();
@@ -172,6 +189,51 @@ public static class ChipScenarios
         }
         foreach (var _ in Wait(0.4f)) yield return null;
         Report.Check("printer.touch", entered && Says(printer).Contains("Printer chip"), $"entered {entered} {why}, row {row}: {Says(printer)}");
+
+        // ------------------------------------------------------------------ a machine people built: a keyboard wired to a chip
+        MachineInteraction.Exit(C.World, player);
+        var shell = Spawn("MachineShell");
+        var spot = place.Position + Vector3.Transform(new Vector3(2f, 0f, 0f), place.Rotation).ToDouble();
+        shell.Get<TransformComponent>().Position = spot;
+        shell.Get<TransformComponent>().Rotation = place.Rotation;
+        shell.Get<MachineShellComponent>().Fittings.AddRange([
+            new MachineFitting { At = new Vector2(-0.2f, 0.81f), State = FittingState.Fixed, Item = "PageScreenDoodad" },
+            new MachineFitting { At = new Vector2(0.2f, 0.81f), State = FittingState.Fixed, Item = "KeyboardDoodad" }]);
+        var chipPart = new BoardPart { Id = "chip", Kind = BoardPartKind.Chip, Chip = "PdaChip" };
+        foreach (var (pin, net) in new[] { ("power", "power"), ("screen", "screen_in_1"), ("mouse", "mouse_1") }) chipPart.Pins[pin] = net;
+        var parts = new List<BoardPart> { new() { Id = "battery", Kind = BoardPartKind.Source, Value = 1.2f, Out = "power" }, chipPart };
+        Sys<KeyboardSystem>().AddComponent(shell, new BoardComponent { Parts = parts });
+        foreach (var _ in Wait(0.4f)) yield return null;
+        Touch(shell, "NEW NOTE");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        player.Get<TransformComponent>().Position = spot + Vector3.Transform(new Vector3(0f, 0f, 1.1f), place.Rotation).ToDouble();
+        bool there = MachineInteraction.TryEnter(C.World, player, shell, out why);
+        foreach (var _ in Wait(0.6f)) yield return null;
+
+        var keyboards = Sys<KeyboardSystem>();
+        void PointAtKeyboard()
+        {
+            if (player.Has<MachineOperatorComponent>())
+                player.Get<MachineOperatorComponent>().Cursor = MachineCursor.PanelPoint(shell.Get<TransformComponent>(), shell.Get<MachineComponent>(), new Vector3(0.2f, 0.81f, 0.51f));
+        }
+        PointAtKeyboard();
+        foreach (var _ in Press(Key.J)) yield return null;
+        foreach (var _ in Wait(0.3f)) yield return null;
+        bool used = keyboards.Used != Entity.Null && Input.IsKeyboardCapturedByUi;
+        void Type(string text) { var bar = Named("Typing"); if (bar != Entity.Null) bar.Get<WidgetTextComponent>().Text = text; }
+        Type("ab");
+        foreach (var _ in Wait(0.6f)) yield return null;
+        bool unwired = !Says(shell).Contains("ab");
+        chipPart.Pins["keys"] = "keys_2";
+        shell.Get<BoardComponent>().Logic = null;
+        foreach (var _ in Wait(0.3f)) yield return null;
+        Type("hello");
+        foreach (var _ in Wait(0.8f)) yield return null;
+        Report.Check("keyboard.types", there && used && unwired && Says(shell).Contains("hello_"), $"entered {there} {why}, keyboard taken {used}, nothing without a wire {unwired}: {Says(shell)}");
+
+        foreach (var _ in Press(Key.Escape)) yield return null;
+        foreach (var _ in Wait(0.3f)) yield return null;
+        Report.Check("keyboard.stops", keyboards.Used == Entity.Null && !Input.IsKeyboardCapturedByUi, $"used {keyboards.Used != Entity.Null}, keyboard taken {Input.IsKeyboardCapturedByUi}");
         sp.Leave();
     }
 }

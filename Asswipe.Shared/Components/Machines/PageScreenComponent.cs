@@ -6,15 +6,15 @@ using YamlDotNet.Serialization;
 namespace Asswipe.Shared.Components.Machines;
 
 /// <summary>
-/// Beside a <see cref="MachineIndicatorComponent"/> (<c>- type: PageScreen</c>): a touch screen that shows whichever page is
-/// asked for on its indicator's net, and knows nothing else.
+/// Beside a <see cref="MachineIndicatorComponent"/> (<c>- type: PageScreen</c>): a touch screen. Its indicator's net is its in
+/// pin: it shows the picture of the chip whose screen pin is wired there (<see cref="ChipDisplayComponent"/>), and knows nothing else.
 /// </summary>
 [NotReplicated]
 public struct PageScreenComponent : IComponent
 {
-    /// <summary>Nets with the numbers a page can fill in, and the ones it puts touches and typed letters on. Empty = it has none.</summary>
-    public List<string> Values = new();
-    public string Touch = string.Empty, Keys = string.Empty;
+    /// <summary>Nets it puts touches (the number of the touched button) and typed letters on. Empty = it has none. Only a device
+    /// that is held types on its screen; a machine has a <see cref="KeyboardComponent"/>.</summary>
+    public string Mouse = string.Empty, Keys = string.Empty;
     /// <summary>Its size (m), and how much text fits on it.</summary>
     public Vector2 Size = new(0.3f, 0.2f);
     public int Columns = 20, Rows = 9;
@@ -26,6 +26,8 @@ public struct PageScreenComponent : IComponent
     /// <summary>What it shows. Nothing while it is dark.</summary>
     [YamlIgnore] public List<ScreenRow> Shown { get; set; } = new();
     [YamlIgnore] public bool Typing { get; set; }
+    /// <summary>The row a machine's cursor is on, or -1.</summary>
+    [YamlIgnore] public int Pointed { get; set; } = -1;
 
     public PageScreenComponent() { }
 

@@ -133,14 +133,14 @@ public sealed class ChipTests
             Assert.True(prototypes.TryGetEntityPrototype(chip.Mind)!.Components.ContainsKey("Chip"));
             Assert.True(prototypes.TryGetEntityPrototype(chip.Item)!.Components.ContainsKey("BoardPartItem"));
         }
-        // Everything a page says can be drawn.
-        foreach (char letter in pages.SelectMany(p => p.Lines).SelectMany(l => l.Text).Where(c => c is not (' ' or '{' or '}')).Distinct())
-            Assert.True(PixelFont.Lit(letter.ToString()).Any(), $"no glyph for '{letter}'");
+        // A chip that draws has a pin to send it on.
+        foreach (var chip in chips.Where(c => prototypes.TryGetEntityPrototype(c.Mind)!.Components.ContainsKey("ChipDisplay")))
+            Assert.Contains(chip.Pins, p => p.Id == new ChipDisplayComponent().Pin && p.Way == ChipPinWay.Out);
 
         // A board with a chip can be saved and loaded.
         Assert.True(prototypes.TryCreateComponent("Board", prototypes.TryGetEntityPrototype("Pda")!.Components["Board"], "test", out var built));
         string saved = BoardYaml.Write(((BoardComponent)built!).Parts);
         Assert.Contains("chip: PdaChip", saved);
-        Assert.Contains("touch: touch", saved);
+        Assert.Contains("screen: screen", saved);
     }
 }
