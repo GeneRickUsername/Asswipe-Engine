@@ -42,6 +42,33 @@ public sealed class CarLayout
     private const float Apart = 0.5f;
     private const int MostAlong = 12;
 
+    /// <summary>Feet this little (m) under the top of a block still stand on it, and that many blocks under them is as far as anyone aboard is up.</summary>
+    private const float Sole = 0.1f;
+    private const int MostOver = 6;
+
+    /// <summary>Whether someone is over a block, or in the cage of one, and not on the ground beside or under the car.</summary>
+    /// <param name="feet">In the grid.</param>
+    /// <param name="beside">How far (m) past the edge of a block they still stand on it.</param>
+    public static bool Carries(BlockGrid grid, Vector3 feet, float beside)
+    {
+        for (int x = -1; x <= 1; x++)
+        for (int z = -1; z <= 1; z++)
+        {
+            var cell = BlockCell.At(feet + new Vector3(x * beside, Sole, z * beside));
+            for (int down = 0; down <= MostOver; down++, cell = cell.Next(BlockSide.Down)) if (!grid[cell].IsEmpty) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether someone who lies there lies on top of it.</summary>
+    /// <param name="give">How far (m) under the top of a block they may be.</param>
+    public bool Tops(Vector3 feet, float give)
+    {
+        foreach (var (min, max) in Boxes)
+            if (feet.X > min.X && feet.X < max.X && feet.Z > min.Z && feet.Z < max.Z && feet.Y > max.Y - give) return true;
+        return false;
+    }
+
     /// <summary>Whether a grid has what it takes to roll, walk or hover.</summary>
     public static bool Rolls(BlockGrid grid, BlockCatalog catalog, CarRulesPrototype rules)
     {

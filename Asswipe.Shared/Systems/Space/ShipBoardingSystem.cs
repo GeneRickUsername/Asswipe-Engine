@@ -6,8 +6,10 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Space;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Movement;
+using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems.Space;
 
@@ -23,6 +25,7 @@ public sealed class ShipBoardingSystem : EntitySystem
 
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
     private readonly List<(Entity Who, int To)> _crossing = [];
+    private readonly List<(Entity Who, int Ship)> _asked = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -68; // right after wormholes, for the same reason
@@ -31,15 +34,35 @@ public sealed class ShipBoardingSystem : EntitySystem
     {
         if (!_ships.Slots.Any()) return;
         _crossing.Clear();
+        _asked.Clear();
         Core.World.Query(in Bodies, (Entity e, ref TransformComponent transform) =>
         {
             // The server moves the others.
             if (!Core.IsServer && e.Has<ReplicatedTag>() && !e.Has<PredictedLocallyComponent>()) return;
             var center = transform.Position + (CombatMovementSystem.UpOf(e) * _gravity.Rules.CenterHeight).ToDouble();
             int to = _ships.Aboard(transform.Position, center);
-            if (to != _spaces.SlotAt(transform.Position)) _crossing.Add((e, to));
+            int here = _spaces.SlotAt(transform.Position);
+            if (to != here && _ships.Around(here) == to) _crossing.Add((e, to));
+            else if (_ships.HullOf(to) != null) _asked.Add((e, to));
+            else if (to != here) _crossing.Add((e, to));
         });
+        foreach (var (who, ship) in _asked)
+        {
+            var at = who.Get<TransformComponent>().Position;
+            int here = _spaces.SlotAt(at);
+            if (!Carries(ship, who, at, here)) { if (here == ship) _crossing.Add((who, _ships.Around(ship))); }
+            else if (here != ship) _crossing.Add((who, ship));
+        }
         foreach (var (who, to) in _crossing) Cross(who, to);
+    }
+
+    /// <summary>Being in its box may not be enough.</summary>
+    private bool Carries(int ship, Entity who, in Vector3D<double> at, int here)
+    {
+        if (_spaces.EntityOf(ship) is var e && e == Entity.Null || !_ships.Between(here, ship, out var pose)) return true;
+        var ev = new ShipCarriesEvent(who, pose.Of(at), here == ship);
+        EventBus.Raise(e, ref ev);
+        return !ev.Cancelled;
     }
 
     private void Cross(Entity who, int to)
