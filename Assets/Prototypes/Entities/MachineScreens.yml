@@ -19,7 +19,7 @@
       colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Screen
-    size: [0.36, 0.11, 0.03]
+    size: [0.35, 0.1, 0.03]
     net: armed
     pivot: [0.0, 1.68, -0.1]
     onText: ARMED
@@ -46,13 +46,13 @@
       colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Screen
-    size: [0.5, 0.09, 0.02]
+    size: [0.49, 0.08, 0.02]
     pivot: [0.05, 1.56, 0.31]
     offText: 1 CANTEEN  2 KNIFE
 
-# The glass of a page screen, which PageScreenViewSystem puts its picture on.
+# The plate behind the picture of a page screen (PageScreenViewSystem).
 - type: entity
-  id: PageScreenGlass
+  id: PageScreenBack
   components:
   - type: NotPossessable
   - type: Transform
@@ -66,3 +66,21 @@
       colorA: [0.02, 0.03, 0.04]
       colorB: [0.016, 0.024, 0.032]
       colorC: [0.012, 0.018, 0.024]
+
+# The glass over a screen's picture.
+- type: entity
+  id: ScreenPane
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.2, 0.003]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Glass
+      ior: 1   # the picture is right behind it, so nothing is seen to shift
+      colorA: [0.92, 0.95, 0.96]
+      colorB: [0.92, 0.95, 0.96]
+      colorC: [0.92, 0.95, 0.96]
