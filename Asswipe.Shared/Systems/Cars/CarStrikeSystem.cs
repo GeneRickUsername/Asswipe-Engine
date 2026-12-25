@@ -117,7 +117,10 @@ public sealed class CarStrikeSystem : EntitySystem
         if (Touch(car, stands.Position, up, move.Velocity, rules.PersonRadius, rules.PersonHeight, dt, out var moves) is not { } hit) return;
         // Whoever comes down on it stands on it.
         if (Vector3.Dot(hit.Normal, up) > 0.7f) return;
-        Vector3 level = Upright.Level(hit.Normal, up), normal = level.Length() > 0.3f ? Vector3.Normalize(level) : hit.Normal;
+        // What comes down on them from above pushes them the way it drives, not into the ground.
+        Vector3 normal = CarStrike.Shoves(hit.Normal, up);
+        if (normal == Vector3.Zero) normal = CarStrike.Shoves(moves, up);
+        if (normal == Vector3.Zero) return;
         float closing = Vector3.Dot(moves - move.Velocity, normal), weighs = move.Mass > 0f ? move.Mass : Weighs, mass = _cars.BuildOf(car)!.Layout.Mass;
         bool knocks = closing >= rules.KnockSpeed * MathF.Max(0.1f, reaction.Stability);
         var (struck, slows) = CarStrike.Split(closing, weighs, mass, knocks ? rules.Throws : 0f);

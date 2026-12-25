@@ -24,3 +24,12 @@
   wound: Hacking
   areaMm2: 400
   severs: true
+
+# What something fast and heavy does, like a car: it tears open and breaks at once.
+- type: damage
+  id: Mangling
+  name: mangling
+  wound: Hacking
+  bleeds: 1.5
+  areaMm2: 2000
+  severs: true

@@ -287,7 +287,7 @@ public sealed class BuggyOnlineTests(OnlineServer online)
 
             for (int i = 0; i < 30; i++) { At(console, "start", 0.012f); online.Run(1); }
             online.Send(new MachineInputMessage { Sequence = ++_sequence, Grab = -1, Hover = -1, Held = -1, Foot = -1 });
-            Assert.True(online.Until(() => !car.IsAlive(), 30), "it wasn't parked");
+            Assert.True(online.Until(() => !car.IsAlive(), 30), $"it wasn't parked: {(car.IsAlive() ? Told(car) : "")}, {online.Player.Get<TransformComponent>().Position}");
         }
         finally { online.Core.World.Destroy(pull); }
     }
