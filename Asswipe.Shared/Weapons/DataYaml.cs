@@ -49,7 +49,7 @@ public static class DataYaml
     {
         var start = Activator.CreateInstance(data.GetType())!;
         foreach (var field in Fields(data))
-            if (field.GetValue(data) is { } value && !value.Equals(field.GetValue(start)))
+            if (field.GetValue(data) is { } value && !value.Equals(field.GetValue(start)) && !(Nested(value) && !Changed(value).Any()))
                 yield return (char.ToLowerInvariant(field.Name[0]) + field.Name[1..], value);
     }
 
@@ -60,6 +60,9 @@ public static class DataYaml
         bool b => b ? "true" : "false",
         Vector3 v => V(v),
         Quaternion q => Q(Quaternion.Normalize(q)),
-        _ => value.ToString()!
+        _ => Nested(value) ? Inline(value) : value.ToString()!
     };
+
+    /// <summary>Data with fields of its own.</summary>
+    private static bool Nested(object value) => value is not (string or IList) && !value.GetType().IsValueType;
 }

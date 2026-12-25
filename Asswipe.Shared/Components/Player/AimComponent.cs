@@ -20,6 +20,9 @@ public struct AimComponent : IComponent
     [YamlIgnore] public bool Initialized;
     /// <summary>0..1 hip-to-ADS blend.</summary>
     [YamlIgnore] public float Zoom;
+    /// <summary>The eye that looks down the sights, from the body's place (world axes), and whether a gun is held up to it.</summary>
+    [YamlIgnore] public Vector3 SightEye;
+    [YamlIgnore] public bool OnSights;
     /// <summary>Camera-forward direction (world).</summary>
     [YamlIgnore] public Vector3 LookDirection;
     /// <summary>Weapon shoulder (world, float): shots start here.</summary>
@@ -29,6 +32,9 @@ public struct AimComponent : IComponent
     /// <summary>What the crosshair is on (world), or the end of the aim range.</summary>
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> Target;
     [YamlIgnore] public bool HasTarget;
+    /// <summary>What the sights of the gun in hand point at, if one does. It follows <see cref="Target"/> as the gun swings.</summary>
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> GunTarget;
+    [YamlIgnore] public bool HasGunTarget;
     [YamlIgnore] public float TargetDistance;
 
     public AimComponent()

@@ -150,7 +150,7 @@ public sealed class FirearmSystem : EntitySystem
         string ammo = f.Ammo.Id ?? string.Empty;
         int shot = f.ShotsFired;
         if (result == TriggerResult.Fired)
-            ApplyRecoil(e, f);
+            ApplyRecoil(e, f, WeaponTug.Recoil(DefinitionFor(e, Proto), e.Has<HeldPartComponent>() ? e.Get<HeldPartComponent>() : null));
 
         var trig = new FirearmTriggerEvent(e, result, origin, direction, ammo, shot);
         EventBus.Send(ref trig);
@@ -187,6 +187,8 @@ public sealed class FirearmSystem : EntitySystem
             {
                 origin = aim.Origin;
                 direction = Vector3.Normalize(aim.Direction);
+                // It goes where the gun points, not where the player looks. Too near, the line from the shoulder would go off to the side.
+                if (aim.HasGunTarget && (aim.GunTarget - aim.Origin).ToFloat() is var to && to.Length() > 0.5f && Vector3.Dot(to, aim.Direction) > 0f) direction = Vector3.Normalize(to);
                 return;
             }
         }
@@ -198,14 +200,14 @@ public sealed class FirearmSystem : EntitySystem
     }
 
     /// <summary>Muzzle climb plus a sideways kick that varies per shot (seeded by the shot count, so every machine agrees).</summary>
-    private static void ApplyRecoil(Entity e, in FirearmComponent f)
+    private static void ApplyRecoil(Entity e, in FirearmComponent f, float held)
     {
         if (!e.Has<AimComponent>()) return;
         ref var aim = ref e.Get<AimComponent>();
         uint h = (uint)f.ShotsFired * 2654435761u;
         float side = ((h >> 8) & 0xFFFF) / 65535f * 2f - 1f;
         float climb = 0.8f + 0.4f * (((h >> 3) & 0xFF) / 255f);
-        float scale = aim.Aiming ? f.AdsRecoilScale : 1f;
+        float scale = (aim.Aiming ? f.AdsRecoilScale : 1f) * held;
         aim.Pitch += f.RecoilPitch * climb * scale;
         aim.Yaw += f.RecoilYaw * side * scale;
         if (e.Has<CharacterRigComponent>())

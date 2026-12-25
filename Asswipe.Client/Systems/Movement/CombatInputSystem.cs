@@ -54,7 +54,7 @@ public sealed class CombatInputSystem : EntitySystem
         {
             if (!move.PlayerControlled) return;
             if (ragdollKey) _ragdollToggles.Add(e);
-            Read(ref move);
+            Read(ref move, e.Has<CharacterRigComponent>() && e.Get<CharacterRigComponent>().FirstPerson);
             if (e.Has<CombatActionComponent>())
             {
                 ReadCombat(ref e.Get<CombatActionComponent>());
@@ -83,7 +83,7 @@ public sealed class CombatInputSystem : EntitySystem
 
     private readonly List<Arch.Core.Entity> _ragdollToggles = new();
 
-    private void Read(ref CombatMovementComponent move)
+    private void Read(ref CombatMovementComponent move, bool firstPerson)
     {
         var intent = move.Intent;
         float x = InputActions.Axis(GameAction.MoveLeft, GameAction.MoveRight);
@@ -94,7 +94,7 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Roll = InputActions.IsDown(GameAction.Roll);
         intent.Grip = InputActions.IsDown(GameAction.HoldOn);
         intent.Stoop = 0f;
-        intent.FaceLook = false;
+        intent.FaceLook = firstPerson; // the body is under the eyes
         if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
         move.Intent = intent;
     }
@@ -122,6 +122,8 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Drawn = FirearmInHand(e);
         // A firearm only fires zoomed in: right mouse (aim down sights) held, then the attack button pulls the trigger.
         bool zoomed = e.Has<AimComponent>() && e.Get<AimComponent>().Aiming;
+        // The button that still has hold of a part of the gun isn't on the trigger.
+        zoomed &= !e.Has<HeldPartComponent>() || e.Get<HeldPartComponent>().ButtonUp;
         intent.Trigger = intent.Drawn && zoomed && InputActions.IsDown(GameAction.Attack);
         if (intent.Drawn && zoomed && InputActions.IsPressed(GameAction.Attack)) intent.Pull = true;
         f.Intent = intent;

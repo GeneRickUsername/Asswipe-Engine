@@ -26,7 +26,8 @@ namespace Asswipe.Shared.Systems.Movement;
 /// <item>Anchors the pole at the character's neck. Position comes from the body; orientation comes from
 /// <see cref="AimComponent"/> only, so tank-control turning and mouse look never fight.</item>
 /// <item>Places the camera at the pole end over the shoulder, pulled in by a world ray so it doesn't clip into walls,
-/// and blends to the shorter, tighter ADS boom while <see cref="AimComponent.Aiming"/>.</item>
+/// and blends to the shorter, tighter ADS boom while <see cref="AimComponent.Aiming"/>. In first person
+/// (<see cref="CharacterRigComponent.FirstPerson"/>) it is in the eyes, and behind the sights of a gun that is aimed.</item>
 /// <item>While the character operates a machine, eases the camera to frame its panel over the shoulder, and back
 /// when they stop (<see cref="MachineView"/>). The same for an item held up to the eyes (<see cref="CloseLookView"/>).</item>
 /// <item>Traces the aim from the camera through the crosshair, then builds the shot ray from the weapon shoulder to that
@@ -177,6 +178,20 @@ public sealed class CharacterRigSystem : EntitySystem
         if (boomLen > 1e-3f && Core.WorldQuery.RaycastWorld(InWorld(shoulderPivot), boom / boomLen, boomLen + 0.2f, out var wall))
             cam = shoulderPivot + boom / boomLen * MathF.Max(0.1f, wall.Distance - 0.2f);
 
+        // First person: in the eyes, and with a gun aimed in the one that its sights are in front of. The target is traced from there too,
+        // so the shot goes where the sights point.
+        rig.FirstBlend = LaneMath.MoveTowards(rig.FirstBlend, rig.FirstPerson ? 1f : 0f, dt * 5f);
+        rig.SightBlend = LaneMath.MoveTowards(rig.SightBlend, aim.Aiming && aim.OnSights ? 1f : 0f, dt * 6f);
+        if (aim.OnSights) rig.SightEye = aim.SightEye;
+        float first = Eased(rig.FirstBlend);
+        if (first > 0f)
+        {
+            var eyes = CloseLookView.EyesOf(e, rig);
+            rig.EyesAt = rig.EyesAt == Vector3.Zero ? eyes : Vector3.Lerp(rig.EyesAt, eyes, 1f - MathF.Exp(-EyesFollow * dt));
+            cam = Vector3.Lerp(cam, Vector3.Lerp(Vector3.Transform(rig.EyesAt, body.Rotation), rig.SightEye, Eased(rig.SightBlend)), first);
+        }
+        else rig.EyesAt = Vector3.Zero;
+
         // Pole: pivot at the neck, +Z along the aim, scaled to its length (a boom you could hang a mesh on).
         ref var pt = ref rig.Pole.Get<TransformComponent>();
         pt.Position = body.Position + pivot.ToDouble();
@@ -191,6 +206,7 @@ public sealed class CharacterRigSystem : EntitySystem
         // Only what is shown moves to a machine's panel; the aim below still traces from the normal camera position.
         Vector3 shown = cam;
         BlendToMachine(e, ref rig, body.Position, dt, ref shown, ref camRot, ref fov, out float near);
+        near = MathF.Max(near, FirstPersonNearClip * first); // the face that the eyes are in isn't seen
         ref var ct = ref rig.Camera.Get<TransformComponent>();
         ct.Position = body.Position + shown.ToDouble();
         ct.Rotation = camRot;
@@ -226,6 +242,11 @@ public sealed class CharacterRigSystem : EntitySystem
 
     /// <summary>How near (m) the camera things are still shown, away from a machine.</summary>
     private const float NearClip = 0.05f;
+
+    /// <summary>The same in first person, and how fast the view follows the head's sway (a share of the way, each second).</summary>
+    private const float FirstPersonNearClip = 0.12f, EyesFollow = 15f;
+
+    private static float Eased(float t) => t * t * (3f - 2f * t);
 
     /// <summary>Seconds to ease into and out of a machine's framing.</summary>
     public const float MachineBlendIn = 0.35f, MachineBlendOut = 0.25f;

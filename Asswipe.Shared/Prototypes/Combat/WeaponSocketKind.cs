@@ -14,7 +14,7 @@ public enum WeaponSocketKind : byte
     Magazine,
     /// <summary>Spent cases and racked-out rounds leave here.</summary>
     EjectionPort,
-    /// <summary>The line of sight for aiming down sights.</summary>
+    /// <summary>The line of sight for aiming down sights: the rear sight. Without a FrontSight socket it is this one's +Z.</summary>
     Sight,
     /// <summary>Thrown weapons leave the hand here.</summary>
     ThrowRelease,
@@ -32,5 +32,7 @@ public enum WeaponSocketKind : byte
     Trigger,
     /// <summary>Where an arrow's end sits on the string, and the drawing hand holds it.</summary>
     Nock,
+    /// <summary>The tip of the front sight. With it, the line of sight goes from the Sight socket over this.</summary>
+    FrontSight,
 }
 

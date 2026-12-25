@@ -1,0 +1,43 @@
+# Third person, while a gun is aimed (AimReticleSystem places and fades them). The circle is where the gun's sights point, the dot is
+# where the player looks. Light grey with a thin dark grey border on either side.
+- type: widget
+  id: AimReticleCircle
+  components:
+  - type: WidgetRect
+    size: [22, 22]
+  - type: WidgetPanel
+    color: [0, 0, 0, 0]
+    borderColor: [0.2, 0.2, 0.2, 1]
+    borderThickness: 1
+    cornerRadius: 11
+  children:
+  - name: Light
+    components:
+    - type: WidgetRect
+      position: [1, 1]
+      size: [20, 20]
+    - type: WidgetPanel
+      color: [0, 0, 0, 0]
+      borderColor: [0.8, 0.8, 0.8, 1]
+      borderThickness: 2
+      cornerRadius: 10
+  - name: Inner
+    components:
+    - type: WidgetRect
+      position: [3, 3]
+      size: [16, 16]
+    - type: WidgetPanel
+      color: [0, 0, 0, 0]
+      borderColor: [0.2, 0.2, 0.2, 1]
+      borderThickness: 1
+      cornerRadius: 8
+- type: widget
+  id: AimReticleDot
+  components:
+  - type: WidgetRect
+    size: [6, 6]
+  - type: WidgetPanel
+    color: [0.8, 0.8, 0.8, 1]
+    borderColor: [0.2, 0.2, 0.2, 1]
+    borderThickness: 1
+    cornerRadius: 3

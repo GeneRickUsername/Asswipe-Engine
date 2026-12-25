@@ -29,6 +29,8 @@ public struct AimSocketsComponent : IComponent
     public float ReachUse;
     /// <summary>The weapon converges on the aim point, but never on one nearer than this (m), so close targets don't twist it sideways.</summary>
     public float MinConvergence;
+    /// <summary>How a gun swings onto what is aimed at: how quickly (Hz), how much it overshoots (1: not at all), and how readily it starts.</summary>
+    public float SwingSpeed, SwingDamping, SwingResponse;
     /// <summary>A weapon with a stock: how far ahead of the shoulder socket its butt sits (m).</summary>
     public float Pocket;
     /// <summary>Drawing a bow: where the string's hand comes to, from the eye socket in the aim frame (+X right, +Y up, +Z along the aim).</summary>
@@ -45,6 +47,9 @@ public struct AimSocketsComponent : IComponent
         ReachUse = 0.94f;
         MinConvergence = 2.5f;
         Pocket = 0.08f;
+        SwingSpeed = 4f;
+        SwingDamping = 0.65f;
+        SwingResponse = 0.6f;
         Anchor = new Vector3(0.03f, -0.09f, -0.04f);
         BowRaise = 0.2f;
     }

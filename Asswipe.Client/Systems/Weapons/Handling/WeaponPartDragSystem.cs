@@ -21,7 +21,8 @@ namespace Asswipe.Client.Systems.Weapons.Handling;
 
 /// <summary>
 /// With a gun up to the eyes (<see cref="CloseLookComponent"/>), the mouse takes hold of its parts and drags them: the slide or charging
-/// handle, the hammer, the selector, the magazine or the cylinder. The gun's springs and links do the rest. A click on
+/// handle, the hammer, the selector, the magazine or the cylinder. The gun's springs and links do the rest. It can hold the gun
+/// at its support too, and a hand that still holds something when the gun goes down stays there. A click on
 /// the magazine well uses what the other hand holds there (<see cref="WeaponSocketClickedEvent"/>).
 /// </summary>
 public sealed class WeaponPartDragSystem : EntitySystem
@@ -41,6 +42,9 @@ public sealed class WeaponPartDragSystem : EntitySystem
     private float _from, _grabbed;
     private Entity _dragger = Entity.Null;
 
+    private static readonly QueryDescription Holders = new QueryDescription().WithAll<HeldPartComponent>();
+    private readonly List<Entity> _scratch = new();
+
     public override void Update(float deltaTime)
     {
         if (_dragger != Entity.Null)
@@ -48,6 +52,9 @@ public sealed class WeaponPartDragSystem : EntitySystem
             Drag(deltaTime);
             return;
         }
+        _scratch.Clear();
+        Core.World.Query(in Holders, (Entity e, ref HeldPartComponent held) => { if (held.Stays) _scratch.Add(e); });
+        foreach (var e in _scratch) Stay(e, deltaTime);
         if (!InputActions.IsPressed(GameAction.Attack) || Input.IsMouseCapturedByUi) return;
         var player = _clicks.LocalPlayer();
         if (!TryGun(player, out var gun, out var def, out var origin, out var turn) || player.Get<FirearmComponent>().Busy) return;
@@ -60,14 +67,18 @@ public sealed class WeaponPartDragSystem : EntitySystem
             var ev = new WeaponSocketClickedEvent(player, gun, well);
             EventBus.Raise(other, ref ev);
         }
-        else if (part && WeaponPartHandles.Along(_handle, origin, turn, out _grabbed)) Take(player);
+        else if (part)
+        {
+            Still(player, def, ref origin, ref turn);
+            if (WeaponPartHandles.Along(_handle, origin, turn, out _grabbed)) Take(player);
+        }
     }
 
     private void Take(Entity player)
     {
-        _from = player.Get<FirearmComponent>().Mechanism!.X[_handle.Part];
+        _from = _handle.Part >= 0 ? player.Get<FirearmComponent>().Mechanism!.X[_handle.Part] : 0f;
         _dragger = player;
-        AddComponent(player, new HeldPartComponent { Part = _handle.Part, At = _from });
+        AddComponent(player, new HeldPartComponent { Part = _handle.Part, At = _from, Where = _handle.At, Way = Vector3.Normalize(_handle.Move) });
     }
 
     private void Drag(float dt)
@@ -83,15 +94,61 @@ public sealed class WeaponPartDragSystem : EntitySystem
         held.Seconds += dt;
         if (ours && InputActions.IsDown(GameAction.Attack))
         {
-            if (WeaponPartHandles.Along(_handle, origin, turn, out float now)) held.At = Math.Clamp(_from + now - _grabbed, 0f, def.Mechanism!.Parts[held.Part].Travel);
+            Still(player, def, ref origin, ref turn);
+            if (!WeaponPartHandles.Along(_handle, origin, turn, out float now)) return;
+            float to = _from + now - _grabbed;
+            held.At = held.Part >= 0 ? Math.Clamp(to, 0f, def.Mechanism!.Parts[held.Part].Travel) : 0f;
+            held.Over = to - held.At;
             return;
         }
-        var let = held;
         _dragger = Entity.Null;
+        if (!ours && InputActions.IsDown(GameAction.Attack) && CanStay(player))
+        {
+            // The gun goes down with the hand still on it.
+            (held.Stays, held.Over) = (true, 0f);
+            return;
+        }
+        LetGo(player);
+    }
+
+    /// <summary>A hand that was left on the gun: it lets go when the gun comes up to the eyes again, or when it or the gun is needed.</summary>
+    private void Stay(Entity player, float dt)
+    {
+        ref var held = ref player.Get<HeldPartComponent>();
+        held.Seconds += dt;
+        held.ButtonUp |= !InputActions.IsDown(GameAction.Attack);
+        if (CloseLookView.Active(player) || !CanStay(player)) LetGo(player);
+    }
+
+    private static bool CanStay(Entity player)
+    {
+        if (!player.Has<HeldFirearmComponent>() || !player.Has<FirearmComponent>() || player.Get<FirearmComponent>() is not { Drawn: true, Busy: false } || HandReachSystem.Busy(player)) return false;
+        // The hand is full of something else, except of the magazine that it is putting in.
+        return player.Has<MagazineHandlingComponent>() || InOtherHand(player, player.Get<HeldFirearmComponent>().Item) == Entity.Null;
+    }
+
+    private void LetGo(Entity player)
+    {
+        var let = player.Get<HeldPartComponent>();
         RemoveComponent<HeldPartComponent>(player);
-        if (!player.Has<FirearmComponent>() || !ours) return;
+        if (!player.Has<FirearmComponent>() || !player.Has<HeldFirearmComponent>()) return;
+        var gun = player.Get<HeldFirearmComponent>().Item;
+        if (!SkeletonHierarchy.IsAlive(gun)) return;
         var ev = new WeaponPartReleasedEvent(player, gun, let.Part, let.At);
         EventBus.Raise(gun, ref ev);
+    }
+
+    /// <summary>
+    /// The gun's place without the pull on it (<see cref="WeaponTugComponent"/>). The mouse is measured against that: if the gun gave way under
+    /// its own measure, it would shake.
+    /// </summary>
+    private static void Still(Entity player, WeaponDefinitionPrototype def, ref Vector3D<double> origin, ref Quaternion turn)
+    {
+        if (!player.Has<FirearmViewComponent>() || player.Get<FirearmViewComponent>() is not { Close: > 0f } view) return;
+        var grip = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
+        if (NaturalWeaponsComponent.WieldsLeft(player)) grip = HeldWeaponViewSystem.FlipX(grip);
+        turn = view.StillRotation;
+        origin = view.StillPosition - Vector3.Transform(grip, turn).ToDouble();
     }
 
     /// <summary>The gun that is up to the eyes, and where it was last drawn.</summary>
@@ -125,6 +182,9 @@ public sealed class WeaponPartDragSystem : EntitySystem
         WeaponPartHandles.Collect(model, m, state.X, _handles);
         bool magazine = f.MagazineInserted || m.HasCylinder || InOtherHand(player, gun) is var other && other != Entity.Null && other.Has<MagazineItemComponent>() && other.Get<MagazineItemComponent>().Weapon == def.ID;
         _handles.RemoveAll(h => !MechanismHandling.CanTake(f, m, h.Part) || h.Part == m.IndexOf(m.Magazine) && !magazine);
+        // An empty hand can hold the gun where it is supported.
+        if (InOtherHand(player, gun) == Entity.Null && def.FindSocket(WeaponSocketKind.SupportHand) is { } support)
+            _handles.Add(new WeaponPartHandles.Handle(HeldPartComponent.Support, support.Position, Vector3.UnitZ));
         return _handles;
     }
 

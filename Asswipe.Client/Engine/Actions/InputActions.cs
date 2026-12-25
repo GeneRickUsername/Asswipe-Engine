@@ -335,7 +335,7 @@ public static class InputActions
 
 
             new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed). With Interact held: clean, build or take apart with what is in hand", Cam, G, new[] { M(MouseButton.Right) }),
-            new(GameAction.ToggleCamera, "Switch aim / side camera", Cam, G, new[] { K(Key.V) }),
+            new(GameAction.ToggleCamera, "Switch first / third person", Cam, G, new[] { K(Key.V) }),
             new(GameAction.FlyDown, "Fly camera down", Cam, ActionContext.FlyCamera, new[] { K(Key.ControlLeft) }),
 
             new(GameAction.Talk, "Talk (hold; only with push to talk on)", Vc, G, new[] { K(Key.K) }),

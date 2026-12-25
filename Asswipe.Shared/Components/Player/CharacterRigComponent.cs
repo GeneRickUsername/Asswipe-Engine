@@ -50,6 +50,13 @@ public struct CharacterRigComponent : IComponent
     public float ArenaPoleLength;
     /// <summary>0 = shoulder framing .. 1 = arena framing (eases while moving between lanes and the arena).</summary>
     [YamlIgnore] public float ArenaBlend;
+    /// <summary>The view is out of the character's eyes, how far it has got there (0..1), and where they are from the body (as it faces), steadied.</summary>
+    [YamlIgnore] public bool FirstPerson;
+    [YamlIgnore] public float FirstBlend;
+    [YamlIgnore] public Vector3 EyesAt;
+    /// <summary>In first person: how far the view is in the eye behind a gun's sights (0..1), and where that eye is from the body (world axes).</summary>
+    [YamlIgnore] public float SightBlend;
+    [YamlIgnore] public Vector3 SightEye;
     /// <summary>How far sitting lowers the pole and the shoulders (m), and how far down they are (0..1).</summary>
     public float SitDrop;
     [YamlIgnore] public float SitBlend;
@@ -72,7 +79,7 @@ public struct CharacterRigComponent : IComponent
         FieldOfView = 70f; AdsFieldOfView = 48f; MinPitch = -70f; MaxPitch = 75f; AimRange = 300f; LookSensitivity = 0.0025f;
         ShoulderHeight = 1.42f;
         HeadBone = "head"; Eyes = new Vector3(0f, 0.09f, 0.13f); CloseLookTilt = 20f;
-        ArenaShoulderOffset = 0f; ArenaCameraLift = 0.6f; ArenaPoleLength = 3.1f; ArenaBlend = 0f;
+        ArenaShoulderOffset = 0f; ArenaCameraLift = 0.6f; ArenaPoleLength = 3.1f; ArenaBlend = 0f; SightBlend = 0f; SightEye = default; FirstPerson = false; FirstBlend = 0f; EyesAt = default;
         SitDrop = 0.4f; SitBlend = 0f;
         MachineBlend = 0f; MachineCameraPosition = default; MachineCameraRotation = Quaternion.Identity; MachineCameraFov = 0f; ViewAspect = 16f / 9f;
         Pole = Entity.Null; Camera = Entity.Null;

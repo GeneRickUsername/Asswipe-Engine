@@ -22,7 +22,8 @@ namespace Asswipe.Client.Systems.Movement;
 /// The local player's over-the-shoulder aim camera: makes the camera at the end of the player's
 /// <see cref="CharacterRigComponent"/> pole the active camera, locks the cursor while no menu or console is up, and turns
 /// mouse motion into <see cref="AimComponent"/> yaw/pitch (world space, so it never touches the body's tank-control yaw).
-/// The AimDownSights action (right mouse) aims down sights. ToggleCamera (V) swaps between this camera and the side-view combat camera.
+/// The AimDownSights action (right mouse) aims down sights. ToggleCamera (V) swaps between third and first person,
+/// which is kept (<see cref="ViewSettings"/>). From the side-view combat camera (console) it comes back to this one.
 ///
 /// <para>The local player is the player-controlled rigged character: in single player the one Single Player spawned, when
 /// connected the one the server assigned (<see cref="PredictedLocallyComponent"/>). While this camera is on, the player
@@ -80,6 +81,10 @@ public sealed class AimCameraSystem : EntitySystem
     public Vector3 CursorTarget { get; private set; }
     public bool HasCursorTarget { get; private set; }
 
+    private ViewSettings? _view;
+    /// <summary>First or third person, as the player left it.</summary>
+    public ViewSettings View => _view ??= ViewSettings.Load(LogWarning);
+
     public void Enable() => Enabled = true;
 
     public void Disable()
@@ -106,8 +111,8 @@ public sealed class AimCameraSystem : EntitySystem
         bool inGame = _screens.CurrentScreen.Length == 0 && !_console.IsOpen;
         if (Enabled && inGame && !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.ToggleCamera))
         {
-            if (Active) { Deactivate(); if (!_combatCamera.IsActive) _combatCamera.Activate(out _); Enabled = false; }
-            return;
+            View.FirstPerson = !View.FirstPerson;
+            View.Save(LogWarning);
         }
         if (!Enabled && inGame && !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.ToggleCamera) && _combatCamera.IsActive && FindLocalPlayer() != Entity.Null)
         {
@@ -124,6 +129,8 @@ public sealed class AimCameraSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(rig.Camera) || !rig.Camera.Has<CameraComponent>()) return; // rig builds at PostPhysics
 
         Activate(rig.Camera);
+        // A lane is seen from the side.
+        Player.Get<CharacterRigComponent>().FirstPerson = View.FirstPerson && !(AutoLaneFraming && Player.Get<CombatMovementComponent>() is { Initialized: true, InFreeZone: false });
         ref var move = ref Player.Get<CombatMovementComponent>();
         bool wasLane = LaneMode;
         LaneMode = AutoLaneFraming && move.Initialized && !move.InFreeZone;

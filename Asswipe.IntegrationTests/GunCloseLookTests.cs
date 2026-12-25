@@ -7,12 +7,14 @@ public sealed class GunCloseLookTests(GunCloseLookRun fixture) : IClassFixture<G
 {
     [Fact] public void TheKitHasMagazines() { fixture.Run.Assert("load"); fixture.Run.Assert("kit"); }
 
+    [Fact] public void VSwitchesToFirstPersonAndIsKept() => fixture.Run.Assert("first-person");
+
     [Theory]
     [InlineData("M1911")]
     [InlineData("AR15")]
     public void ThePartsAreDragged(string id)
     {
-        foreach (var check in new[] { "raised", "hands", "safety", "racked", "taken", "waits", "put-in" }) fixture.Run.Assert($"{id}.{check}");
+        foreach (var check in new[] { "raised", "hands", "free", "stays", "sights", "reticle", "let-go", "safety", "racked", "tugged", "taken", "waits", "put-in" }) fixture.Run.Assert($"{id}.{check}");
     }
 
     [Theory]
@@ -26,7 +28,7 @@ public sealed class GunCloseLookTests(GunCloseLookRun fixture) : IClassFixture<G
 
     [Fact] public void TheRevolverIsCockedOpenedAndEmptied()
     {
-        foreach (var check in new[] { "raised", "hands", "cocked", "opened", "closed" }) fixture.Run.Assert($"ColtPython.{check}");
+        foreach (var check in new[] { "raised", "hands", "free", "stays", "sights", "reticle", "let-go", "cocked", "opened", "closed" }) fixture.Run.Assert($"ColtPython.{check}");
     }
 
     [Fact] public void AGunInTheLeftHandIsWorkedByTheRight()

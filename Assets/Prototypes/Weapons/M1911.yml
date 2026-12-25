@@ -26,7 +26,8 @@
   - { name: "SupportHand", kind: SupportHand, position: [0.03, -0.034, -0.002], rotation: [0.63281, -0.51292, -0.48674, 0.31551], hand: "Palm", fingerGap: 0.016 }
   - { name: "Trigger", kind: Trigger, position: [0, -0.004, 0.0245], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
   - { name: "Muzzle", kind: Muzzle, position: [0, 0.053, 0.176], rotation: [0, 0, 0, 1] }
-  - { name: "Sight", kind: Sight, position: [0, 0.0735, -0.034], rotation: [0, 0, 0, 1], bone: "slide" }
+  - { name: "Sight", kind: Sight, position: [0, 0.073, -0.034], rotation: [0, 0, 0, 1], bone: "slide" }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.072, 0.162], rotation: [0, 0, 0, 1], bone: "slide" }
   - { name: "EjectionPort", kind: EjectionPort, position: [-0.0115, 0.06, 0.078], rotation: [0, 0, 0, 1] }
   - { name: "MagazineWell", kind: Magazine, position: [0, -0.088, -0.04], rotation: [0, 0, 0, 1] }
   - { name: "SlideGrip", kind: ActionHandle, position: [0.006, 0.0705, -0.022], rotation: [0.5767, -0.40916, 0.40916, 0.5767], bone: "slide", hand: "Palm" }

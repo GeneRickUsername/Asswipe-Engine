@@ -47,6 +47,9 @@ public static class GunHandlingScenarios
             bool drawn = player.Has<FirearmComponent>() && player.Get<FirearmComponent>() is { Drawn: true, Mechanism: not null };
             Report.Check($"{id}.drawn", drawn);
             if (!drawn) continue;
+            // The off hand supports the gun once it was put there.
+            player.Add(new HeldPartComponent { Part = HeldPartComponent.Support, Stays = true, ButtonUp = true });
+            for (int i = 0; i < 30; i++) yield return null;
             float grip = Off(player, def, WeaponSocketKind.Grip, def.HandBone), support = Off(player, def, WeaponSocketKind.SupportHand, def.SupportBone);
             Report.Check($"{id}.held", grip < 0.03f && support < 0.05f, $"palms {grip * 1000f:0} and {support * 1000f:0} mm from their sockets");
 

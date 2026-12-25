@@ -95,7 +95,7 @@ public static class MechanismHandling
         }
         else if (taken is { } held)
         {
-            hand = new MechanismHand(false, held.Part, held.At);
+            hand = new MechanismHand(finger, held.Part, held.At);
             if (held.Part == m.IndexOf(m.Ejector) && held.At > m.Parts[held.Part].Travel * 0.7f) Array.Fill(s.Chambers, ChamberState.Empty);
         }
         MechanismSimulation.Run(m, ref f, hand, dt, events);

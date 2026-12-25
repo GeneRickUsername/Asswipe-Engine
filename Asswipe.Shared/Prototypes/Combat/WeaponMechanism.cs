@@ -44,6 +44,8 @@ public sealed class WeaponMechanism
     public List<AllowedFireModes> Selector = new();
     /// <summary>How far the press check opens the action (m).</summary>
     public float PressCheckTravel = 0.012f;
+    /// <summary>How the gun gives way in the hand when one of its parts is pulled.</summary>
+    public WeaponHold Hold = new();
     /// <summary>How far the gun leans over while the hands work it (degrees).</summary>
     public float HandlingCant = 15f;
     /// <summary>How fast a finger pulls and lets go of the trigger, and a thumb the hammer (m/s).</summary>

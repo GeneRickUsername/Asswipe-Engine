@@ -27,9 +27,21 @@ public struct FirearmViewComponent : IComponent
     /// <summary>World pose of the grip this frame (tests, muzzle effects).</summary>
     public Vector3D<double> GripPosition;
     public Quaternion GripRotation;
+    /// <summary>The same without the pull of a hand on one of the gun's parts.</summary>
+    public Vector3D<double> StillPosition;
+    public Quaternion StillRotation;
     public Vector3D<double> SupportHand;
     /// <summary>How far up to the eyes the gun is (0 to 1).</summary>
     public float Close;
+    /// <summary>How far the off hand has got from the body to the gun (0 to 1), and where on the gun it was last, from the grip in the gun's frame.</summary>
+    public float Reached;
+    public Vector3 SupportAt;
+    public Quaternion SupportTurn;
+    /// <summary>The gun swings onto what is aimed at: the line of sight as it follows, and where the rear sight is and points this frame.</summary>
+    public SecondOrderDynamics Swing;
+    public bool SwingInitialized;
+    public Vector3D<double> SightPosition;
+    public Vector3 SightDirection;
     public float SlideBack;
     /// <summary>World pose of the Muzzle socket (Weapon Editor definitions), else the slide's front.</summary>
     public Vector3D<double> MuzzlePosition;

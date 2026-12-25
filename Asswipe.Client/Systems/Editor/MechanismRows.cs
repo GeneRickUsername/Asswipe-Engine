@@ -68,6 +68,10 @@ public static class MechanismRows
         rows.Add(new Row("Press check", () => Mm(m.PressCheckTravel), v => m.PressCheckTravel = MathF.Max(0f, v)));
         rows.Add(new Row("Handling lean", () => $"{m.HandlingCant:0} deg", v => m.HandlingCant = Math.Clamp(v, -90f, 90f)));
         rows.Add(new Row("Finger speed", () => $"{m.FingerSpeed:0.###} m/s", v => m.FingerSpeed = MathF.Max(0.01f, v)));
+        rows.Add(new Row("Weight in the hand", () => $"{m.Hold.Mass:0.##} kg", v => m.Hold.Mass = MathF.Max(0.1f, v)));
+        rows.Add(new Row("Hold stiffness", () => $"{m.Hold.Stiffness:0} N/m", v => m.Hold.Stiffness = MathF.Max(100f, v)));
+        rows.Add(new Row("Hold against tipping", () => $"{m.Hold.TurnStiffness:0.#} N m/rad", v => m.Hold.TurnStiffness = MathF.Max(1f, v)));
+        rows.Add(new Row("Hardest pull", () => $"{m.Hold.MostPull:0} N", v => m.Hold.MostPull = MathF.Max(0f, v)));
     }
 
     public static void Links(List<Row> rows, WeaponDefinitionPrototype def, WeaponBench bench)

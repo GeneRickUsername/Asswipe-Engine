@@ -311,4 +311,35 @@ public sealed class WeaponMechanismTests
         Assert.Equal("Bolt carrier", m.Handle);
         Assert.False(MechanismRows.Rename(m, m.Parts[0], "Bolt carrier"));
     }
+
+    [Theory]
+    [InlineData("M1911", 1f / 60f)]
+    [InlineData("AR15", 1f / 60f)]
+    [InlineData("AR15", 1f / 10f)]
+    public void PullingTheHandlePastItsEndTakesTheGunAlong(string id, float frame)
+    {
+        var gun = new Gun(id);
+        int handle = gun.M.IndexOf(gun.M.Handle);
+        var way = Vector3.Normalize(gun.M.Parts[handle].Axis);
+        Vector3 lever = gun.Def.FindSocket(WeaponSocketKind.ActionHandle)!.Position - gun.Def.FindSocket(WeaponSocketKind.Grip)!.Position;
+        var tug = new WeaponTugComponent();
+        float Pull(float over)
+        {
+            var held = new HeldPartComponent { Part = handle, At = gun.M.Parts[handle].Travel, Over = over };
+            for (float t = 0f; t < 1.5f; t += frame)
+            {
+                MechanismHandling.Advance(ref gun.F, gun.M, false, false, frame, gun.Events, held);
+                WeaponTug.Run(ref tug, gun.M.Hold, way * WeaponTug.Force(gun.M, gun.F, held), lever, Vector3.Zero, frame);
+            }
+            return Vector3.Dot(tug.Offset, way);
+        }
+        float atEnd = Pull(0f), past = Pull(0.08f);
+        Assert.InRange(atEnd, 0.01f, 0.06f); // its springs alone
+        Assert.InRange(past, atEnd + 0.015f, 0.15f);
+        Assert.InRange(tug.Turn.Length(), 0.02f, 0.6f);
+        bool moves = true;
+        for (float t = 0f; t < 3f && moves; t += frame) moves = WeaponTug.Run(ref tug, gun.M.Hold, Vector3.Zero, lever, Vector3.Zero, frame);
+        Assert.False(moves);
+        Assert.Equal(Vector3.Zero, tug.Offset);
+    }
 }

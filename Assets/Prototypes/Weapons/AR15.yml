@@ -28,6 +28,7 @@
   - { name: "Trigger", kind: Trigger, position: [0, -0.001, 0.0305], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
   - { name: "Muzzle", kind: Muzzle, position: [0, 0.072, 0.546], rotation: [0, 0, 0, 1] }
   - { name: "Sight", kind: Sight, position: [0, 0.1275, -0.03], rotation: [0, 0, 0, 1] }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.13, 0.452], rotation: [0, 0, 0, 1] }
   - { name: "EjectionPort", kind: EjectionPort, position: [-0.0135, 0.072, 0.098], rotation: [0, 0, 0, 1] }
   - { name: "MagazineWell", kind: Magazine, position: [0, 0.002, 0.109], rotation: [0, 0, 0, 1] }
   - { name: "ChargingHandle", kind: ActionHandle, position: [0.018, 0.0905, -0.052], rotation: [-0.73155, 0.58376, -0.30551, 0.17527], bone: "handle", hand: "Fingers" }
@@ -44,6 +45,7 @@
     magazineRound: "magazine.round"
     pressCheckTravel: 0.03
     fingerSpeed: 0.08
+    hold: { mass: 3.6, inertia: 0.07, stiffness: 2600, turnStiffness: 90 }
     parts:
     - { name: "Trigger", bone: "trigger", motion: Turn, arm: 0.015, axis: [1, 0, 0], travel: 0.005, mass: 0.01, safetyLocks: true }
     - { name: "Bolt", bone: "bolt", axis: [0, 0, -1], travel: 0.095, mass: 0.45, spring: 300, preload: 32, damping: 0.5 }
