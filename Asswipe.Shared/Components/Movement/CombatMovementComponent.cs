@@ -165,7 +165,7 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Distance the body centre is held from the wall while wall running (m): the feet reach the wall below it.</summary>
     public float WallRunDistance;
     /// <summary>
-    /// Climbing (hold block / climb at a wall): speed on the wall (m/s) and the distance the body centre is held from it (m).
+    /// Climbing (grab on held at a wall): speed on the wall (m/s) and the distance the body centre is held from it (m).
     /// The keys move the body up, down and along the wall; at the top it pulls up over the edge.
     /// </summary>
     public float ClimbSpeed;

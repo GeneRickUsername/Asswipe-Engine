@@ -335,7 +335,7 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Intent.Jump = false;
             return;
         }
-        // Grip (block / climb held) only catches edges: a ledge whose top the hands reach, from the ground (pushing into
+        // Grip (grab on held) only catches edges: a ledge whose top the hands reach, from the ground (pushing into
         // the wall), in the air or off a wall run. It hangs there (shimmy, pull up, drop). Flat walls are not climbed: the
         // free climb below is switched off (StartClimb and StepClimb are kept for later).
         if (intent.Grip && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane or MovementMode.Airborne or MovementMode.WallRun

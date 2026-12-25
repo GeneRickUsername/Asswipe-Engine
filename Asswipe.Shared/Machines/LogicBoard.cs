@@ -92,6 +92,12 @@ public sealed class LogicBoard
                     if (!powered || !high) _on.Remove(part);
                     else if (_on.Add(part)) level = part.High;
                     break;
+                // The mechanical side has the same levels, in newtons.
+                case BoardPartKind.Motor or BoardPartKind.Gear: level = Math.Clamp(a * part.Value, -MostAmplified, MostAmplified); break;
+                case BoardPartKind.Dynamo: level = a * Math.Clamp(part.Value, 0f, 1f); break;
+                case BoardPartKind.PositionSensor: level = a; break;
+                case BoardPartKind.Clutch: level = Math.Min(a, part.Max); break;
+                case BoardPartKind.Spring: level = a >= part.Min ? a : 0f; break;
                 case BoardPartKind.Actuator:
                     if (!powered || !high) _on.Remove(part);
                     else if (_on.Add(part)) fired?.Add(part);

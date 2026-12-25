@@ -37,8 +37,8 @@ public sealed class ClimbMovementSystem : EntitySystem
     }
 
     /// <summary>
-    /// Grabbing a wall: the block / climb button held facing a wall within arm's reach (the keys' way, else the facing).
-    /// On the ground the keys must also push into it, so holding the button against a wall still blocks; in the air (a
+    /// Grabbing a wall: the grab on button held facing a wall within arm's reach (the keys' way, else the facing).
+    /// On the ground the keys must also push into it, so holding the button by a wall does nothing by itself; in the air (a
     /// jump, a fall, a wall run) the hands catch it straight away.
     /// </summary>
     public bool TryStartClimb(Entity entity, Vector3D<double> pos, Vector3 up, Vector3 forward, Vector3 wish, in CombatMovementComponent move, out WorldHit wall)

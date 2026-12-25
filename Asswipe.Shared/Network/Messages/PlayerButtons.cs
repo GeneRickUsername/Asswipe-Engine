@@ -16,7 +16,6 @@ public enum PlayerButtons : uint
     AttackHeld = 1 << 9,
     Heavy = 1 << 10,       // edge
     Throw = 1 << 11,       // edge
-    Block = 1 << 12,
     Reload = 1 << 13,      // edge
     SwapNext = 1 << 14,    // edge
     FirearmDrawn = 1 << 15,

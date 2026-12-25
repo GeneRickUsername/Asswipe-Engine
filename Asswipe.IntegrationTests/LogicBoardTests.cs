@@ -138,6 +138,52 @@ public sealed class LogicBoardTests
     }
 
     [Fact]
+    public void AxlesJoinMechanicalPartsAndWiresDoNot()
+    {
+        // key ~ motor = gear = clutch = dynamo ~ lamp: wires (~) at the ends, axles (=) between, and only the motor needs power.
+        var parts = new List<BoardPart>();
+        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Motor, Id = "motor" }, 0, 0));
+        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Gear, Id = "gear", Value = 4f }, 1, 0));
+        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Clutch, Id = "clutch", Max = 3f }, 2, 0));
+        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Dynamo, Id = "dynamo", Value = 0.5f }, 3, 0));
+        var wires = new List<BoardWire>();
+        List<BoardPin> Pins() => BoardEditing.Pins(parts, wires, new[] { "key" }, new[] { "lamp" });
+        BoardPin Pin(BoardPinKind kind, string part = "") => Pins().Single(p => p.Kind == kind && p.Part == part);
+        void Join(BoardPin a, BoardPin b)
+        {
+            Assert.True(BoardEditing.Lay(ref wires, a, b));
+            foreach (var pin in new[] { a, b }) BoardEditing.Solder(ref wires, pin);
+        }
+
+        Assert.Equal("motor", Assert.Single(Pins(), p => p.Kind == BoardPinKind.Power).Part);
+        Assert.False(BoardEditing.Lay(ref wires, Pin(BoardPinKind.Source), Pin(BoardPinKind.In, "gear")));
+
+        Assert.True(BoardEditing.Lay(ref wires, Pin(BoardPinKind.Out, "motor"), Pin(BoardPinKind.In, "gear")));
+        Assert.True(BoardEditing.Carries(Assert.Single(wires))); // no solder on an axle
+        Join(Pin(BoardPinKind.Out, "gear"), Pin(BoardPinKind.In, "clutch"));
+        Join(Pin(BoardPinKind.Out, "clutch"), Pin(BoardPinKind.In, "dynamo"));
+        Join(Pin(BoardPinKind.Source), Pin(BoardPinKind.In, "motor"));
+        Join(Pin(BoardPinKind.Out, "dynamo"), Pin(BoardPinKind.Sink));
+
+        var (compiled, aliases) = BoardEditing.Compile(parts, wires);
+        var board = new LogicBoard(compiled, aliases);
+        board.Step(Levels(("key", 0.5f)));
+        Assert.Equal(1f, board.Level("lamp"), 4); // 0.5 x 4 = 2 N, half of it back as volts
+        board.Step(Levels(("key", 1.2f)));
+        Assert.Equal(1.5f, board.Level("lamp"), 4); // the clutch slips at 3 N
+    }
+
+    [Fact]
+    public void ASpringPassesNothingBelowItsLimit()
+    {
+        var board = new LogicBoard(new[] { new BoardPart { Id = "s", Kind = BoardPartKind.Spring, Min = 1f, In = { "push" }, Out = "out" } });
+        board.Step(Levels(("push", 0.9f)));
+        Assert.Equal(0f, board.Level("out"));
+        board.Step(Levels(("push", 1.1f)));
+        Assert.Equal(1.1f, board.Level("out"));
+    }
+
+    [Fact]
     public void JoinedWiresAreOneNodeAndCuttingSplitsIt()
     {
         var parts = new List<BoardPart>();

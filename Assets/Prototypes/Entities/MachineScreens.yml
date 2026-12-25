@@ -4,15 +4,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.36, 0.11, 0.03]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/screen_console.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.02, 0.03, 0.02]
       colorB: [0.02, 0.03, 0.02]
       colorC: [0.02, 0.03, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Screen
     size: [0.36, 0.11, 0.03]
@@ -26,15 +30,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.5, 0.09, 0.02]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/screen_vending.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.02, 0.03, 0.02]
       colorB: [0.02, 0.03, 0.02]
       colorC: [0.02, 0.03, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Screen
     size: [0.5, 0.09, 0.02]

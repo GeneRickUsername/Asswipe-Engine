@@ -17,7 +17,7 @@ public struct MovementIntent
     /// movement) while knocked down, pop back up and roll clear.
     /// </summary>
     public bool Roll;
-    /// <summary>Block / climb held (right mouse): at a wall the hands grab it and the body climbs; elsewhere it guards.</summary>
+    /// <summary>Grab on, held: the hands catch a ledge, or hold on to what is in reach while floating.</summary>
     public bool Grip;
 }
 

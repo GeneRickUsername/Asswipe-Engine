@@ -44,15 +44,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.1, 0.1, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/knob_large.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.02, 0.1, 0.3]
       colorB: [0.02, 0.1, 0.3]
       colorC: [0.02, 0.1, 0.3]
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
   - type: MachineControl
     id: channel
     kind: Rotary
@@ -76,15 +80,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.3, 0.2, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/speaker.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.04, 0.04, 0.04]
       colorB: [0.04, 0.04, 0.04]
       colorC: [0.04, 0.04, 0.04]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: MachineIndicator
     kind: Lamp
     net: channel
@@ -101,15 +109,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.36, 0.09, 0.02]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/screen_small.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.02, 0.03, 0.02]
       colorB: [0.02, 0.03, 0.02]
       colorC: [0.02, 0.03, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Screen
     size: [0.36, 0.09, 0.02]
@@ -125,15 +137,23 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.16, 0.12, 0.1]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/comm_unit.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.02, 0.1, 0.3]
       colorB: [0.02, 0.1, 0.3]
       colorC: [0.02, 0.1, 0.3]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: DoodadItem
@@ -145,15 +165,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/comm_unit_fitted.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.02, 0.05, 0.1]
       colorB: [0.02, 0.05, 0.1]
       colorC: [0.02, 0.05, 0.1]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: MachineIndicator
     kind: Lamp
     net: channel

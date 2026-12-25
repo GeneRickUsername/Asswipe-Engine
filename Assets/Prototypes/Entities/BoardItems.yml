@@ -62,15 +62,23 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_source.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.85, 0.45, 0.05]
       colorB: [0.68, 0.36, 0.04]
       colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -82,15 +90,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_amplifier.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.85, 0.45, 0.05]
       colorB: [0.68, 0.36, 0.04]
       colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -102,15 +114,23 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_attenuator.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.85, 0.45, 0.05]
       colorB: [0.68, 0.36, 0.04]
       colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -122,15 +142,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_window.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.85, 0.45, 0.05]
       colorB: [0.68, 0.36, 0.04]
       colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -143,15 +167,23 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_clamp.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.85, 0.45, 0.05]
       colorB: [0.68, 0.36, 0.04]
       colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -163,15 +195,23 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_not.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.1, 0.25, 0.8]
       colorB: [0.08, 0.20, 0.64]
       colorC: [0.06, 0.15, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -182,15 +222,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_and.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.1, 0.25, 0.8]
       colorB: [0.08, 0.20, 0.64]
       colorC: [0.06, 0.15, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -201,15 +245,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_or.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.1, 0.25, 0.8]
       colorB: [0.08, 0.20, 0.64]
       colorC: [0.06, 0.15, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -220,15 +268,23 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_comparator.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.1, 0.25, 0.8]
       colorB: [0.08, 0.20, 0.64]
       colorC: [0.06, 0.15, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -240,15 +296,23 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_latch.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.45, 0.15, 0.6]
       colorB: [0.36, 0.12, 0.48]
       colorC: [0.27, 0.09, 0.36]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -259,15 +323,23 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_actuator.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.75, 0.05, 0.05]
       colorB: [0.60, 0.04, 0.04]
       colorC: [0.45, 0.03, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -279,15 +351,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.07, 0.02, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/part_pulse.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.45, 0.15, 0.6]
       colorB: [0.36, 0.12, 0.48]
       colorC: [0.27, 0.09, 0.36]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -301,15 +377,23 @@
     count: 20
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.06, 0.06, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/wire_spool.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.95, 0.40, 0.00]
       colorB: [0.76, 0.32, 0.00]
       colorC: [0.57, 0.24, 0.00]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: BoardTool
@@ -359,9 +443,9 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.98, 0.6, 0.008]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/board_cover.glb"
   - type: Material
     slots:
     - type: Metal
@@ -380,15 +464,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.8, 0.48, 0.006]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/circuit_board.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.25, 0.55, 0.25]
       colorB: [0.20, 0.44, 0.20]
       colorC: [0.15, 0.33, 0.15]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Large
   - type: Board

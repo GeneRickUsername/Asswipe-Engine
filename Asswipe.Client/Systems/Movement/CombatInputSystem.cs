@@ -58,22 +58,22 @@ public sealed class CombatInputSystem : EntitySystem
             if (e.Has<CombatActionComponent>())
             {
                 ReadCombat(ref e.Get<CombatActionComponent>());
-                // On a wall the block button is the grip: no guard (or swing) while climbing.
+                // The hands are on the wall: no swing while climbing.
                 if (move.Mode is MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb)
                 {
                     ref var ci = ref e.Get<CombatActionComponent>().Intent;
-                    ci.Block = false; ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
+                    ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
                 }
             }
             if (e.Has<FirearmComponent>()) ReadFirearm(e);
             if (pressKey && e.Has<CirculationComponent>())
             {
-                // A hand on the wound: it cannot swing or guard at the same time.
+                // A hand on the wound: it cannot swing at the same time.
                 Asswipe.Client.Systems.Body.CirculationSystem.PressWound(e);
                 if (e.Has<CombatActionComponent>())
                 {
                     ref var ci = ref e.Get<CombatActionComponent>().Intent;
-                    ci.Block = false; ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
+                    ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
                 }
             }
         });
@@ -92,8 +92,7 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Run = InputActions.IsDown(GameAction.Run);
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         intent.Roll = InputActions.IsDown(GameAction.Roll);
-        // The right mouse button grabs walls as it always did: it is the heavy attack now, and block moved to F / L.
-        intent.Grip = InputActions.IsDown(GameAction.Block) || InputActions.IsDown(GameAction.HeavyAttack);
+        intent.Grip = InputActions.IsDown(GameAction.HoldOn);
         if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
         move.Intent = intent;
     }
@@ -150,14 +149,12 @@ public sealed class CombatInputSystem : EntitySystem
     };
 
     /// <summary>J / left mouse attack (hold to strike and keep striking, let go early to feint; hold to draw a bow), T throw (during a swing's recovery: cut-to-throw),
-    /// F / L block (middle mouse too while the aim camera is off: that button is aim-down-sights otherwise), C duck, R reload,
+    /// C duck, R reload,
     /// G grab (with a firearm in hand G drops its magazine instead),
-    /// Alt opens the item menu (draw and stow). Default keys; all are actions.</summary>
+    /// Alt opens the item menu (draw and stow). Default keys; all are actions. Blocking is automatic (DefenseSystem).</summary>
     private void ReadCombat(ref CombatActionComponent a)
     {
         var intent = a.Intent;
-        // With the aim camera, aim-down-sights is its own thing (AimCameraSystem); without it, that button blocks.
-        bool adsBlocks = !_aimCamera.Active && InputActions.IsDown(GameAction.AimDownSights);
         if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = intent.HoldToStrike = true;
         intent.AttackHeld = InputActions.IsDown(GameAction.Attack);
         // The direction held picks among the move map's moves (forward and back win over the sides).
@@ -167,7 +164,6 @@ public sealed class CombatInputSystem : EntitySystem
             : InputActions.IsDown(GameAction.MoveRight) ? MoveDirection.Right
             : MoveDirection.Neutral;
         if (InputActions.IsPressed(GameAction.Throw)) intent.Throw = true;
-        intent.Block = InputActions.IsDown(GameAction.Block) || adsBlocks;
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         if (InputActions.IsPressed(GameAction.Reload)) intent.Reload = true;
         if (InputActions.IsPressed(GameAction.Grab)) intent.Grab = true;

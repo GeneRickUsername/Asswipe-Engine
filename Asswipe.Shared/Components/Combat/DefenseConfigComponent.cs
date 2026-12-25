@@ -14,7 +14,7 @@ public struct DefenseConfigComponent : IComponent
     public float CheckRaiseScale = 1.3f;
     /// <summary>How far (m) in front of the body the blocking forearm or shin meets the blow.</summary>
     public float BlockReach = 0.36f;
-    /// <summary>Reaction time share when the block button is held.</summary>
+    /// <summary>Reaction time share when told to block (<see cref="CombatActionIntent.Block"/>).</summary>
     public float ManualBlockReaction = 0.5f;
     /// <summary>Seconds before a blow lands at which the guarding limb starts to go in (at agility 1001).</summary>
     public float InterceptLead = 0.09f;
@@ -40,7 +40,7 @@ public struct DefenseConfigComponent : IComponent
     public float MinSpeedScale = 0.1f, ReactionSlack = 0.05f;
     /// <summary>Fallback guard raise time (s) when the guarding weapon has none.</summary>
     public float FallbackGuardRaise = 0.16f;
-    /// <summary>Limb strength floor and the block-time factor when the block button is held.</summary>
+    /// <summary>Limb strength floor and the block-time factor when told to block.</summary>
     public float MinLimbStrength = 0.25f, ManualBlockTimeShare = 0.6f;
     /// <summary>Cooldown (s) before the same blow is tried again after a late block.</summary>
     public float LateBlockCooldown = 10f;

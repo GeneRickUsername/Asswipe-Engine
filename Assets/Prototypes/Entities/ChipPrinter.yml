@@ -7,7 +7,7 @@
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/chip_printer.glb"
     offset: [0.0, 0.5, 0.0]
   - type: Material
     slots:
@@ -15,6 +15,14 @@
       colorA: [0.3, 0.36, 0.42]
       colorB: [0.24, 0.288, 0.336]
       colorC: [0.18, 0.216, 0.252]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Machine
     solidSize: [1.0, 1.0, 1.0]
     solidCenter: [0.0, 0.5, 0.0]
@@ -66,15 +74,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.12, 0.12, 0.03]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/hopper.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.6, 0.45, 0.03]
       colorB: [0.48, 0.36, 0.024]
       colorC: [0.36, 0.27, 0.018]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: MachineControl
     id: hopper
     kind: Button
