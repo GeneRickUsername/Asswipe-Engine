@@ -44,6 +44,7 @@ public sealed class BuildingSystem : EntitySystem
 
     private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
     private static readonly QueryDescription Shells = new QueryDescription().WithAll<MachineShellComponent, TransformComponent>();
+    private static readonly QueryDescription Socketed = new QueryDescription().WithAll<PanelSocketsComponent, TransformComponent>();
 
     /// <summary>Seconds of work done on things that are not finished, by thing and step.</summary>
     private readonly Dictionary<(Entity On, BlockCell Cell, BlockSide Side, BlockSide Edge, string Move), float> _begun = new();
@@ -147,6 +148,7 @@ public sealed class BuildingSystem : EntitySystem
         var from = Shoulders(actor, Rules);
         var hit = default(WorldHit);
         bool lands = Core.WorldQuery is { } world && world.RaycastWorld(origin, dir, most, out hit);
+        float far = most;
         if (lands) most = MathF.Min(most, hit.Distance + BuildAim.Behind);
         BuildPlace? found = null;
         float best = most;
@@ -166,6 +168,15 @@ public sealed class BuildingSystem : EntitySystem
             if (!MachineShells.Hit(shell, BlockGridSystem.ToGrid(t, origin), Vector3.Transform(dir, Quaternion.Inverse(t.Rotation)), out _, out float distance)) return;
             var place = new BuildPlace(Entity.Null, default, BlockSide.Down, e, origin + (dir * distance).ToDouble());
             if (distance >= best || (place.Point - from).Length > Rules.Reach || MoveAt(held, place, turn) == null) return;
+            (best, found) = (distance, place);
+        });
+        Core.World.Query(in Socketed, (Entity e, ref TransformComponent t) =>
+        {
+            if (PanelSockets.Hit(e, origin, dir) is not { } distance) return;
+            // A socket can be in a recess, behind the front of the machine's own box.
+            if (distance >= (lands && found == null && hit.Surface == e ? far : best)) return;
+            var place = new BuildPlace(Entity.Null, default, BlockSide.Down, e, origin + (dir * distance).ToDouble());
+            if ((place.Point - from).Length > Rules.Reach || MoveAt(held, place, turn) == null) return;
             (best, found) = (distance, place);
         });
         if (found != null) return found;
@@ -196,7 +207,7 @@ public sealed class BuildingSystem : EntitySystem
     /// <summary>Where the work at a place is, in the world.</summary>
     public static Vector3D<double> PointOf(in BuildPlace place)
     {
-        if (place.Item != Entity.Null) return place.Item.Has<MachineShellComponent>() ? place.Point : place.Item.Get<TransformComponent>().Position;
+        if (place.Item != Entity.Null) return place.Item.Has<MachineComponent>() ? place.Point : place.Item.Get<TransformComponent>().Position;
         if (place.OnGround) return place.Point;
         var t = place.Grid.Get<TransformComponent>();
         return BlockGridSystem.ToWorld(t, place.Cell.Center + place.Side.Normal() * 0.5f);
@@ -244,7 +255,7 @@ public sealed class BuildingSystem : EntitySystem
     /// <summary>What work is counted on. On the ground there is nothing yet but whoever does it.</summary>
     private static (Entity, BlockCell, BlockSide, BlockSide, string) KeyOf(Entity actor, in BuildPlace place, BuildMove move) =>
         (place.Item != Entity.Null ? place.Item : place.OnGround ? actor : place.Grid,
-            move.Step.Shell != ShellWork.None ? new BlockCell(MachineShellSystem.KeyOf(place.Item, place.Point), 0, 0) : place.Cell, place.Side, move.Step.Side == BuildSide.Seam ? place.Edge : default, move.Id);
+            move.Step.Shell != ShellWork.None ? new BlockCell(MachineShellSystem.KeyOf(place.Item, place.Point, move.Step.Shell), 0, 0) : place.Cell, place.Side, move.Step.Side == BuildSide.Seam ? place.Edge : default, move.Id);
 
     private void Finish(Entity actor, Entity held, in BuildPlace place, BuildMove move)
     {

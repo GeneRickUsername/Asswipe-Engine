@@ -47,7 +47,7 @@ public static class BoardBays
         var local = bay.Normal.LengthSquared() > 1e-8f ? Vector3.Normalize(bay.Normal) : Vector3.UnitZ;
         var normal = Vector3.Normalize(Vector3.Transform(local, t.Rotation));
         // The machine's own up: on the side of a planet the world's is another.
-        var right = Vector3.Cross(Vector3.Transform(Vector3.UnitY, t.Rotation), normal);
+        var right = Vector3.Cross(Vector3.Transform(bay.Up.LengthSquared() > 1e-8f ? bay.Up : Vector3.UnitY, t.Rotation), normal);
         right = right.LengthSquared() > 1e-6f ? Vector3.Normalize(right) : Vector3.Normalize(Vector3.Transform(Vector3.UnitX, t.Rotation));
         var center = t.Position + Vector3.Transform(bay.Center * t.Scale, t.Rotation).ToDouble();
         return new BoardFrame(center, right, Vector3.Cross(normal, right), normal);

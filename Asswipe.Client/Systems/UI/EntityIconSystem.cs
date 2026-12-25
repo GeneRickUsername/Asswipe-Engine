@@ -12,6 +12,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
+using Asswipe.Shared.Models;
 using Silk.NET.Assimp;
 using File = System.IO.File;
 
@@ -151,7 +152,7 @@ public sealed unsafe class EntityIconSystem : EntitySystem
 
         Scene* scene = _assimp.ImportFile(path, (uint)(PostProcessSteps.Triangulate | PostProcessSteps.FlipUVs));
         if (scene == null) return null;
-        float unit = SceneUnits.MetresPerUnit(scene);
+        float unit = SceneScale.MetresPerUnit(scene);
         var positions = new List<Vector3>();
         var indices = new List<int>();
         var slots = new List<float>();
