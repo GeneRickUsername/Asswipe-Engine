@@ -47,7 +47,7 @@ public sealed class MachineStandTests
         var (spot, front) = MachineStand.Spot(world, machine);
         var at = Local(machine, spot);
         float before = at.Z - m.PickCenter.Z;
-        Assert.InRange(before, 0.49f, 0.7f);
+        Assert.InRange(before, 0.69f, 0.9f);
         Assert.True(at.Z >= m.SolidCenter.Z + m.SolidSize.Z / 2f + 0.3f, "room for the body");
         Assert.True(Vector3.Dot(front, Vector3.Transform(Vector3.UnitZ, t.Rotation)) > 0.999f);
 
@@ -58,13 +58,26 @@ public sealed class MachineStandTests
         float middle = on.Count == 0 ? m.PickCenter.X : (on.Min(p => p.X) + on.Max(p => p.X)) / 2f;
         Assert.Equal(middle, at.X, 0.01f);
 
+        // Leaning over, a hand gets to each of them.
+        foreach (var p in on)
+        {
+            float stoop = WorkStance.Stoop(m.PickCenter.Y), shoulders = WorkStance.Shoulders - stoop * WorkStance.Drop;
+            var to = new Vector3(at.X - p.X, p.Y, at.Z - p.Z); // facing it, the left is the machine's -X
+            var lean = WorkStance.Lean(to, shoulders) * MathF.PI / 180f;
+            var left = to - new Vector3(MathF.Sin(lean.Y), MathF.Cos(lean.Length()), MathF.Sin(lean.X)) * shoulders;
+            Assert.True(left.Length() < 0.68f, $"{p} is {left.Length():0.00} m from the shoulders");
+        }
+
         // The head (a ball over the neck) is out of every line from the camera to a control.
         var neck = spot + new Vector3D<double>(0, 1.55, 0);
         var eye = MachineView.Frame(in t, in m, neck, Vector3.UnitY, 16f / 9f, null).Position;
         var head = neck + new Vector3D<double>(0, 0.13, 0);
         foreach (var p in on)
         {
-            Vector3 to = (MachineControlGeometry.ToWorld(in t, p) - eye).ToFloat(), way = Vector3.Normalize(to), h = (head - eye).ToFloat();
+            // It leans toward the control with the shoulders.
+            var lean = WorkStance.Lean(new Vector3(at.X - p.X, p.Y, at.Z - p.Z), WorkStance.Shoulders - WorkStance.Stoop(m.PickCenter.Y) * WorkStance.Drop) * MathF.PI / 180f;
+            var over = Vector3.Transform(new Vector3(-MathF.Sin(lean.Y), MathF.Cos(lean.Length()) - 1f, -MathF.Sin(lean.X)) * 1.68f, t.Rotation);
+            Vector3 to = (MachineControlGeometry.ToWorld(in t, p) - eye).ToFloat(), way = Vector3.Normalize(to), h = (head - eye).ToFloat() + over;
             float along = Math.Clamp(Vector3.Dot(h, way), 0f, to.Length());
             Assert.True(Vector3.Distance(h, way * along) > 0.12f, $"the head hides {p}");
         }

@@ -39,7 +39,7 @@ public static class MachineFloatScenarios
 
         float height = Sys<GravitySystem>().Rules.CenterHeight;
         Vector3 Up() => Vector3.Transform(Vector3.UnitY, player.Get<TransformComponent>().Rotation);
-        double Off(bool board) => (player.Get<TransformComponent>().Position - MachineStand.Spot(C.World, console, board).At).Length;
+        double Off(bool board) => (player.Get<TransformComponent>().Position - MachineStand.Spot(C.World, console, board).At + (MachineStand.Spot(C.World, console, board).Front * (board ? 0f : MachineStand.FloatNearer)).ToDouble()).Length;
         float Facing() => Vector3.Dot(Vector3.Transform(Vector3.UnitZ, player.Get<TransformComponent>().Rotation), -MachineStand.Spot(C.World, console).Front);
         string How() => $"{Off(false):0.00} m from the controls' place, {Off(true):0.00} m from the board's, up {Up()}, facing {Facing():0.00}, {player.Get<CombatMovementComponent>().Mode}";
         var clicks = Sys<AltClickSystem>();

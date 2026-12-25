@@ -9,9 +9,11 @@ public sealed class MachineStandPlayTests(MachineStandRun fixture) : IClassFixtu
 
     [Fact] public void AltClickOnTheBoardPanelWalksUpCrouchesAndZoomsIn() { fixture.Run.Assert("board.arrives"); fixture.Run.Assert("board.crouches"); fixture.Run.Assert("board.view"); }
 
-    [Fact] public void AtTheBoardAClickWorksAndAMoveKeyLeaves() { fixture.Run.Assert("board.works"); fixture.Run.Assert("board.leaves"); }
+    [Fact] public void AtTheBoardAClickWorksAndAMoveKeyLeaves() { fixture.Run.Assert("board.works"); fixture.Run.Assert("board.swings"); fixture.Run.Assert("board.alt-stays"); fixture.Run.Assert("board.leaves"); }
 
     [Fact] public void HeldInPlaceNothingMoves() { fixture.Run.Assert("held.board"); fixture.Run.Assert("held.controls"); fixture.Run.Assert("held.too-far"); }
+
+    [Fact] public void EitherHandReachesTheOutermostControls() => fixture.Run.Assert("hands.reach");
 
     [Fact] public void PushedOffItsPlaceItWalksBack() => fixture.Run.Assert("keeps.place");
 

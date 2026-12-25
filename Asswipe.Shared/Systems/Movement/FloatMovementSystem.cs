@@ -122,7 +122,11 @@ public sealed class FloatMovementSystem : EntitySystem
         if (way.Length() > StationReach) return false;
         stance = CombatMovementSystem.Orientation(up, CombatMovementSystem.YawOf(up, -front));
         var next = MachineStand.Way(Core.World, machine, center, board: station.Board).Next;
-        if (next == spot) return true;
+        if (next == spot)
+        {
+            if (!station.Board) way -= front * MachineStand.FloatNearer;
+            return true;
+        }
         // Round the machine first, at the height it is at.
         way = Lifted(next, center);
         way -= up * Vector3.Dot(way, up);

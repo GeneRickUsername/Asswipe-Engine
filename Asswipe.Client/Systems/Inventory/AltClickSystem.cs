@@ -54,7 +54,6 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private MachineApproachSystem _approach = default!;
     [Dependency] private BoardToolSystem _boards = default!;
-    [Dependency] private BoardWorkerSystem _workers = default!;
     [Dependency] private DoorSystem _doors = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
     [Dependency] private ClientNetworkManager _network = default!;
@@ -140,12 +139,8 @@ public sealed class AltClickSystem : EntitySystem
             }
             else if (EditorViewport.TryMouseRay(out var origin, out var dir) && atBoard)
             {
-                if (_boards.Use(player, origin, dir, click, out var work)) Hover = work;
-                else
-                {
-                    Hover = "Step back from the board";
-                    if (click && alt) _workers.Leave(player);
-                }
+                // With Alt or without, a click is for the board, and one that misses it does nothing: moving is what leaves.
+                Hover = _boards.Use(player, origin, dir, click, out var work) ? work : "Not on the board: move to step back";
             }
             else if (EditorViewport.TryMouseRay(out origin, out dir))
             {

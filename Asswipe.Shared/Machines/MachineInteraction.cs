@@ -64,6 +64,7 @@ public static class MachineInteraction
         {
             ref var intent = ref character.Get<CombatMovementComponent>().Intent;
             (intent.Stoop, intent.FaceLook) = (0f, false);
+            character.Get<CombatMovementComponent>().WorkLean = Vector2.Zero;
         }
         if (machine.IsAlive() && machine.Has<MachineComponent>())
         {
