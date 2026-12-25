@@ -44,6 +44,9 @@
 - type: entity
   id: PdaChipItem
   components:
+  - type: Worth
+    money: Dollar
+    amount: 40
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -69,6 +72,9 @@
 - type: entity
   id: PrinterChipItem
   components:
+  - type: Worth
+    money: Dollar
+    amount: 60
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -94,6 +100,9 @@
 - type: entity
   id: VendingChipItem
   components:
+  - type: Worth
+    money: Dollar
+    amount: 45
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -120,6 +129,9 @@
 - type: entity
   id: Pda
   components:
+  - type: Worth
+    money: Dollar
+    amount: 120
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]

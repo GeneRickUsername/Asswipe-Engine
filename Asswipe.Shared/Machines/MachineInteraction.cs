@@ -25,7 +25,11 @@ public static class MachineInteraction
         character.IsAlive() && character.Has<MachineOperatorComponent>() ? character.Get<MachineOperatorComponent>().Machine : Entity.Null;
 
     /// <summary>Why a character cannot operate a machine now (null = it can).</summary>
-    public static string? WhyNot(World world, Entity character, Entity machine)
+    public static string? WhyNot(World world, Entity character, Entity machine) =>
+        Refusal(character, machine) ?? (TooFar(character, machine) ? "out of reach" : null);
+
+    /// <summary>Why a character could not operate a machine even if it stood at it (null = it could).</summary>
+    public static string? Refusal(Entity character, Entity machine)
     {
         if (!character.IsAlive() || !machine.IsAlive() || !machine.Has<MachineComponent>()) return "not a machine";
         if (character.Has<DeadComponent>()) return "dead";
@@ -33,7 +37,7 @@ public static class MachineInteraction
         if (character.Has<MachineOperatorComponent>()) return "already operating a machine";
         var m = machine.Get<MachineComponent>();
         if (m.Exclusive && m.Operator != Entity.Null && m.Operator.IsAlive() && m.Operator != character) return "in use";
-        return TooFar(character, machine) ? "out of reach" : null;
+        return null;
     }
 
     /// <summary>Starts operating. Returns false (and the reason) when the rules refuse.</summary>
@@ -53,6 +57,7 @@ public static class MachineInteraction
         if (!character.IsAlive() || !character.Has<MachineOperatorComponent>()) return;
         var machine = character.Get<MachineOperatorComponent>().Machine;
         MachineCursor.Release(ref character.Get<MachineOperatorComponent>());
+        MachineCursor.ReleaseHeld(ref character.Get<MachineOperatorComponent>());
         world.Remove<MachineOperatorComponent>(character);
         if (machine.IsAlive() && machine.Has<MachineComponent>())
         {

@@ -2,7 +2,10 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Hands;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Tools;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Network.Messages;
@@ -80,7 +83,47 @@ public sealed class ItemPlacementTests : IDisposable
         var sword = Item(into);
         Assert.False(Allowed(actor, held, into));
         Assert.True(Allowed(actor, held, into, drawn: sword));
-        Assert.False(Allowed(actor, belt, Hand(actor, 0b01))); // a belt comes off empty
+        Assert.True(Allowed(actor, belt, Hand(actor, 0b01))); // your own belt comes off with what is on it
+        var thief = Body(1);
+        Assert.False(Allowed(thief, belt, Hand(thief, 0b01))); // someone else's only empty
+    }
+
+    [Fact]
+    public void ABeltOnTheFloorCanBeFilledAndABeltInHandPutOn()
+    {
+        var actor = Body();
+        actor.Add(new ArmorSocketsComponent { Sockets = [new ArmorSocket { Name = "Waist" }] });
+        Entity Belt(ItemPlacementComponent at, double x = 0)
+        {
+            var belt = Item(at, x);
+            belt.Add(new ArmorPieceComponent { Socket = "Waist" }, new ContainerComponent { Slots = [new ContainerSlot { Name = "Loop" }] });
+            return belt;
+        }
+        var held = Item(Hand(actor, 0b10));
+        ItemPlacementComponent In(Entity belt) => new() { Kind = PlacementKind.Slot, Holder = belt, Slot = "Loop" };
+        Assert.True(Allowed(actor, held, In(Belt(Floor, 1))));
+        Assert.False(Allowed(actor, held, In(Belt(Floor, 10))));
+        Assert.False(Allowed(actor, held, In(Belt(Hand(Body(1), 0b10)))));
+
+        var carried = Belt(Hand(actor, 0b01));
+        ItemPlacementComponent on = new() { Kind = PlacementKind.Worn, Holder = actor, Slot = "Waist" };
+        Assert.True(Allowed(actor, carried, on));
+        Assert.False(Allowed(actor, carried, on with { Slot = "Head" }));
+        Assert.False(Allowed(actor, held, on));
+        Belt(on);
+        Assert.False(Allowed(actor, carried, on)); // one is worn there already
+    }
+
+    [Fact]
+    public void AToolLoopTakesToolsThatFit()
+    {
+        var loop = new ContainerSlot { Accepts = ["Tool"], MaxSize = ItemSize.Medium };
+        Entity Thing(ItemSize size) => _world.Create(new ItemComponent { Size = size });
+        Entity Tool(ItemSize size) => _world.Create(new ItemComponent { Size = size }, new ToolComponent());
+        Assert.True(loop.Takes(Tool(ItemSize.Medium), null));
+        Assert.False(loop.Takes(Tool(ItemSize.Large), null));
+        Assert.False(loop.Takes(Thing(ItemSize.Small), null));
+        Assert.True(loop.Takes(_world.Create(new ItemComponent(), new BoardToolComponent()), null));
     }
 
     [Fact]

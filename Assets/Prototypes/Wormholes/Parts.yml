@@ -4,6 +4,9 @@
 - type: entity
   id: WormholePartBlue
   components:
+  - type: Worth
+    money: Dollar
+    amount: 250000
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -57,6 +60,9 @@
 - type: entity
   id: WormholePartAmber
   components:
+  - type: Worth
+    money: Dollar
+    amount: 250000
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]

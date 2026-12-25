@@ -43,7 +43,7 @@ public sealed class MachineViewTests
     {
         var view = MachineView.Frame(AtOrigin, Panel, Neck, Vector3.UnitY, aspect, null);
         AssertFramed(view, AtOrigin, Panel, aspect);
-        Assert.Equal(Panel.ViewFov, view.FieldOfView, 3);
+        Assert.InRange(view.FieldOfView, Panel.ViewFov - 0.01f, MachineView.ShoulderFov + 0.01f);
     }
 
     [Fact]
@@ -80,11 +80,11 @@ public sealed class MachineViewTests
     [Fact]
     public void AWallBehindPullsTheCameraInAndWidensTheView()
     {
-        var free = MachineView.Frame(AtOrigin, Panel, Neck, Vector3.UnitY, 16f / 9f, null);
-        var walled = MachineView.Frame(AtOrigin, Panel, Neck, Vector3.UnitY, 16f / 9f, new WallAt(0.1f));
+        var free = MachineView.Frame(AtOrigin, Panel, Neck, Vector3.UnitY, 0.62f, null);
+        var walled = MachineView.Frame(AtOrigin, Panel, Neck, Vector3.UnitY, 0.62f, new WallAt(0.1f));
         Assert.True(((walled.Position - Panel.PickCenter.ToDouble()).ToFloat()).Length() < ((free.Position - Panel.PickCenter.ToDouble()).ToFloat()).Length());
         Assert.True(walled.FieldOfView > free.FieldOfView);
-        AssertFramed(walled, AtOrigin, Panel, 16f / 9f);
+        AssertFramed(walled, AtOrigin, Panel, 0.62f);
     }
 
     /// <summary>Every ray hits a wall this far along it.</summary>

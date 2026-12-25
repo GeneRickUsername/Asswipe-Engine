@@ -11,6 +11,8 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Components.Economy;
+using Asswipe.Shared.Systems.Economy;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.Components.UI;
@@ -38,6 +40,7 @@ public sealed class BuildInputSystem : EntitySystem
     [Dependency] private AltClickSystem _clicks = default!;
     [Dependency] private BuildingSystem _building = default!;
     [Dependency] private BuildStockSystem _stock = default!;
+    [Dependency] private CoinStackSystem _coins = default!;
     [Dependency] private HandReachSystem _reach = default!;
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private LooseBodySystem _bodies = default!;
@@ -220,7 +223,20 @@ public sealed class BuildInputSystem : EntitySystem
     public void OnUse(Entity<BuildMaterialComponent> target, ref ItemInteractionEvent ev)
     {
         if (ev.Handled || target.Owner != ev.Target || !ev.Tool.Has<BuildMaterialComponent>() || !_stock.Loose(ev.Target)) return;
-        if (!_network.IsConnected) { ev.Handled = _stock.Merge(ev.Actor, ev.Tool, ev.Target); return; }
+        if (_network.IsConnected) AskToMerge(ref ev);
+        else ev.Handled = _stock.Merge(ev.Actor, ev.Tool, ev.Target);
+    }
+
+    [Event]
+    public void OnUseCoins(Entity<CoinComponent> target, ref ItemInteractionEvent ev)
+    {
+        if (ev.Handled || target.Owner != ev.Target || !CoinStackSystem.Same(ev.Tool, ev.Target) || !_stock.Loose(ev.Target)) return;
+        if (_network.IsConnected) AskToMerge(ref ev);
+        else ev.Handled = _coins.Merge(ev.Actor, ev.Tool, ev.Target) > 0;
+    }
+
+    private void AskToMerge(ref ItemInteractionEvent ev)
+    {
         if (_network.Connection.ServerPeer is not { } server || !Id(ev.Tool, out uint held) || !Id(ev.Target, out uint into)) return;
         Core.NetworkMessageManager.SendMessage(server, new StackMergeMessage { Held = held, Into = into }, DeliveryMethod.ReliableOrdered);
         ev.Handled = true;

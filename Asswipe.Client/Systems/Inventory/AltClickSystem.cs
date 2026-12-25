@@ -13,6 +13,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Economy;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
@@ -51,6 +52,7 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private HandReachSystem _reach = default!;
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private MachineApproachSystem _approach = default!;
     [Dependency] private BoardToolSystem _boards = default!;
     [Dependency] private DoorSystem _doors = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
@@ -73,7 +75,7 @@ public sealed class AltClickSystem : EntitySystem
     public const float WornBagReach = 1.5f;
     /// <summary>How close (m) the cursor must pass to a body's centre line to pick it.</summary>
     public const float BodyClickRadius = 0.5f;
-    private static readonly QueryDescription Bags = new QueryDescription().WithAll<InventoryGridComponent, TransformComponent>();
+    private static readonly QueryDescription Bags = new QueryDescription().WithAll<InventoryGridComponent, TransformComponent>().WithNone<CashBoxComponent>();
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
 
     public bool Inspect;
@@ -104,6 +106,7 @@ public sealed class AltClickSystem : EntitySystem
         if (switchHand && player != Entity.Null) _hands.SwitchHand(player);
         if (!click && !Inspect) return;
 
+        if (click && player != Entity.Null) _approach.Stop(player);
         if (_pending != Entity.Null && (player == Entity.Null || !HandReachSystem.Busy(player)))
         {
             Last = Last.Replace("   started", "   cancelled");
@@ -157,13 +160,13 @@ public sealed class AltClickSystem : EntitySystem
         }
 
         var tool = HandsSystem.Held(HandsSystem.Active(player));
-        string Use(Entity item, string label, PickupSource? source = null)
+        string Use(Entity item, string label, PickupSource? source = null, int slot = -1)
         {
             label += $"   use #{tool.Id}";
             if (!InRange) return label + "   too far";
             if (HandReachSystem.Busy(player)) return label + "   busy";
             if (!click) return label;
-            if (!_reach.Interact(player, item, source)) return label + "   refused";
+            if (!_reach.Interact(player, item, source, slot)) return label + "   refused";
             _pending = item;
             return label + "   started";
         }
@@ -171,11 +174,14 @@ public sealed class AltClickSystem : EntitySystem
         // Holding a board tool or part, a machine's board takes the click.
         if (_boards.Use(player, origin, dir, click, out var board)) return board;
 
-        if (!player.Has<AdminGhostComponent>() && MachineUnderCursor(player, origin, dir, out var machine))
+        bool picked = _attached.Pick(player, origin, dir, out var source, out var worn, out var pos, out float miss, out float depth);
+        // A machine behind a body doesn't take the click from the belt that is in front of it.
+        if (!player.Has<AdminGhostComponent>() && MachineUnderCursor(player, origin, dir, out var machine, out float far) &&
+            !(picked && miss <= AttachedPickupSystem.SlotRadius && depth < far))
         {
             string label = Describe($"Machine #{machine.Id}", MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
             if (!click) return label;
-            return label + (MachineInteraction.TryEnter(Core.World, player, machine, out var reason) ? "   entered" : $"   {reason}");
+            return label + (_approach.Begin(player, machine, out var reason) ? "   walking to it" : $"   {reason}");
         }
 
         Entity target = Entity.Null;
@@ -189,8 +195,7 @@ public sealed class AltClickSystem : EntitySystem
             best = miss;
             target = it;
         });
-        if (_attached.Pick(player, origin, dir, out var source, out var worn, out var pos) &&
-            (target == Entity.Null || Vector3.Cross(dir, (pos - origin).ToFloat()).Length() <= best))
+        if (picked && (target == Entity.Null || miss <= best))
         {
             Marker = pos;
             double distance = HandReachSystem.AttachedDistance(player, pos);
@@ -199,6 +204,7 @@ public sealed class AltClickSystem : EntitySystem
             if (source.Action == PickupAction.Wear)
                 return Use(player, $"Wear on {tool.Get<ArmorPieceComponent>().Socket}   {XYZ(pos)}", source);
             if (worn.Has<ArmorPieceComponent>()) name = worn.Has<InventoryGridComponent>() ? "Bag" : worn.Get<ArmorPieceComponent>().Name;
+            if (source is { Action: PickupAction.UseWorn, Slot: { } into }) name += $" / {into.Name}";
             if (tool != Entity.Null) return Use(worn, $"{name} #{worn.Id}   {XYZ(pos)}", source);
             string action = source.Action switch
             {
@@ -223,7 +229,7 @@ public sealed class AltClickSystem : EntitySystem
             var point = target.Get<TransformComponent>().Position;
             string name = target.Has<WeaponItemComponent>() ? target.Get<WeaponItemComponent>().Weapon : "Item";
             string label = Describe($"{name} #{target.Id}", point);
-            if (tool != Entity.Null) return Use(target, label);
+            if (tool != Entity.Null) return Use(target, label, slot: _attached.FreeSlot(target, tool, origin, dir));
             if ((point - feet).Length > radius) return label + "   out of reach";
             if (HandReachSystem.Busy(player)) return label + "   reaching already";
             int free = _hands.FreeHands(player);
@@ -285,18 +291,19 @@ public sealed class AltClickSystem : EntitySystem
     private static readonly QueryDescription MachineQuery = new QueryDescription().WithAll<MachineComponent, TransformComponent>();
 
     /// <summary>The machine whose panel the cursor's line passes closest to (within its pick radius) and that the player may operate.</summary>
-    private bool MachineUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Entity machine)
+    private bool MachineUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Entity machine, out float distance)
     {
         Entity found = Entity.Null;
-        float best = float.MaxValue;
+        float best = float.MaxValue, depth = float.MaxValue;
         Core.World.Query(in MachineQuery, (Entity e, ref MachineComponent m, ref TransformComponent t) =>
         {
             Vector3 rel = (MachineInteraction.PickPoint(in t, in m) - origin).ToFloat();
             if (Vector3.Dot(rel, dir) < 0f) return;
             float miss = Vector3.Cross(dir, rel).Length();
-            if (miss <= m.PickRadius && miss < best) { best = miss; found = e; }
+            if (miss <= m.PickRadius && miss < best) { best = miss; found = e; depth = Vector3.Dot(rel, dir); }
         });
         machine = found;
+        distance = depth;
         return found != Entity.Null;
     }
 

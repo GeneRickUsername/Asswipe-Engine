@@ -4,6 +4,9 @@
 - type: entity
   id: LeatherBelt
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1.92
   - type: Transform
   - type: ArmorPiece
     name: "Leather belt"

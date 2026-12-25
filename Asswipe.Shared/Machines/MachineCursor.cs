@@ -44,11 +44,9 @@ public static class MachineCursor
     /// <summary>Takes hold of a control where the cursor is.</summary>
     public static void Begin(ref MachineOperatorComponent op, Entity control, ref MachineControlComponent c, in TransformComponent t, in MachineComponent m)
     {
-        op.Grab = control;
-        op.GrabCursor = op.Cursor;
-        op.GrabValue = c.Value;
-        op.GrabTurn = 0f;
-        op.GrabAngle = Angle(op.Cursor, PanelPoint(in t, in m, c.Pivot));
+        // Taken over from the other hand.
+        if (control != Entity.Null && op.Held == control) (op.Held, op.HeldHand) = (Entity.Null, Entity.Null);
+        Attach(ref op, control, in c, c.Value, in t, in m);
         c.Grabbed = true;
         // A button goes down as soon as it is taken; a switch flips to its other end.
         c.Target = c.Kind switch
@@ -57,6 +55,35 @@ public static class MachineCursor
             ControlKind.Switch => c.Latching || c.Value < (c.Min + c.Max) * 0.5f ? c.Max : c.Min,
             _ => c.Value,
         };
+    }
+
+    /// <summary>Measures the drag from where the cursor is now, with the control at a value.</summary>
+    private static void Attach(ref MachineOperatorComponent op, Entity control, in MachineControlComponent c, float value, in TransformComponent t, in MachineComponent m)
+    {
+        op.Grab = control;
+        op.GrabCursor = op.Cursor;
+        op.GrabValue = value;
+        op.GrabTurn = 0f;
+        op.GrabAngle = Angle(op.Cursor, PanelPoint(in t, in m, c.Pivot));
+    }
+
+    /// <summary>
+    /// The active hand changed: the hand that was active keeps what it holds, held as it is, and one that was left holding
+    /// something has it under the cursor again.
+    /// </summary>
+    public static void SwitchHand(ref MachineOperatorComponent op, Entity from, Entity to, in TransformComponent t, in MachineComponent m)
+    {
+        var (grab, held, heldHand) = (op.Grab, op.Held, op.HeldHand);
+        op.Grab = Entity.Null;
+        if (grab != Entity.Null) (op.Held, op.HeldHand) = (grab, from);
+        if (held == Entity.Null) return;
+        if (heldHand == to && held.IsAlive() && held.Has<MachineControlComponent>())
+        {
+            if (grab == Entity.Null) (op.Held, op.HeldHand) = (Entity.Null, Entity.Null);
+            ref var c = ref held.Get<MachineControlComponent>();
+            Attach(ref op, held, in c, c.Target, in t, in m);
+        }
+        else if (grab != Entity.Null) LetGo(held); // a third hand: only one is remembered
     }
 
     /// <summary>Updates the held control's target from where the cursor is now.</summary>
@@ -94,12 +121,24 @@ public static class MachineCursor
         c.Target = MachineJoint.Clamp(in c, op.GrabValue + Vector2.Dot(op.Cursor - op.GrabCursor, across) / lengthSquared);
     }
 
-    /// <summary>Lets go of whatever is held.</summary>
+    /// <summary>The active hand lets go.</summary>
     public static void Release(ref MachineOperatorComponent op)
     {
-        if (op.Grab != Entity.Null && op.Grab.IsAlive() && op.Grab.Has<MachineControlComponent>())
-            op.Grab.Get<MachineControlComponent>().Grabbed = false;
+        LetGo(op.Grab);
         op.Grab = Entity.Null;
+    }
+
+    /// <summary>The hand that was left holding something lets go.</summary>
+    public static void ReleaseHeld(ref MachineOperatorComponent op)
+    {
+        LetGo(op.Held);
+        (op.Held, op.HeldHand) = (Entity.Null, Entity.Null);
+    }
+
+    private static void LetGo(Entity control)
+    {
+        if (control != Entity.Null && control.IsAlive() && control.Has<MachineControlComponent>())
+            control.Get<MachineControlComponent>().Grabbed = false;
     }
 
     /// <summary>A machine-space point in cursor coordinates.</summary>

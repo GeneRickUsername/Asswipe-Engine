@@ -1,10 +1,14 @@
 # A vending machine (machine-interaction/DESIGN.md sections 5, 18 and 30). The map puts its body and tray ledge there to look
 # at; what is solid is the machine's own box. Put coins in the coin holder, type a number and press OK. The numpad, coin holder
-# and screen are wired to one chip, which only knows the numbers: what is sold under each, for how much, is in the slots below.
+# and screen are wired to one chip, which only knows the numbers: what is sold under each is in the slots below.
+# An item costs what it is worth (its Worth), changed into the machine's money, unless its slot has a price in that money.
 # The machine's own space has +Z out of its front.
 - type: entity
   id: VendingMachine
   components:
+  - type: Worth
+    money: Dollar
+    amount: 1800
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -24,10 +28,11 @@
     sound: MachineHum
     height: 1.0
   - type: Vending
+    money: OldEnglish
     tray: [0.0, 0.5, 0.38]
     slots:
-    - { code: 1, item: VendedCanteen, price: 2, stock: 6 }
-    - { code: 2, item: VendedKnife, price: 5, stock: 3 }
+    - { code: 1, item: VendedCanteen, stock: 6 }
+    - { code: 2, item: VendedKnife, stock: 3 }
   # It tells its board the price and stock of the number on pick, and sells the one on vend.
   - type: MachineHooks
     gives: { price: 0, left: 0 }
@@ -128,8 +133,14 @@
   - type: CoinHolder
     pin: coins
     take: take
-    material: Coin
-    most: 50
+    money: OldEnglish
+  # Pulse unlock on the board and what is in it can be reached. Another pulse locks it.
+  - type: CashBox
+    unlock: unlock
+    float: { FarthingCoin: 12, HalfpennyCoin: 6, PennyCoin: 20, ThreepenceCoin: 6, GroatCoin: 4, SixpenceCoin: 6, ShillingCoin: 10, FlorinCoin: 3, HalfCrownCoin: 2 }
+  - type: InventoryGrid
+    width: 6
+    height: 4
 
 - type: entity
   id: VendPage

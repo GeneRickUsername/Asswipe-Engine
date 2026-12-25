@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Items;
 using Asswipe.Shared.Prototypes.Inventory;
 using Asswipe.Shared.YAML;
 using static Asswipe.Shared.YAML.PrototypeFileWriter;
@@ -89,6 +90,7 @@ public static class InventoryAuthoring
                 .Append(", rotation: ").Append(Rot(s.Rotation));
             if (s.Accepts.Count > 0) line.Append(", accepts: [").Append(string.Join(", ", s.Accepts)).Append(']');
             if (!s.OneHandedOnly) line.Append(", oneHandedOnly: false");
+            if (s.MaxSize != ItemSize.Huge) line.Append(", maxSize: ").Append(s.MaxSize);
             if (s.Hand != "hand.R") line.Append(", hand: ").Append(Quote(s.Hand));
             o.Add(line.Append(" }").ToString());
         }
@@ -112,6 +114,7 @@ public static class InventoryAuthoring
         Rotation = s.Rotation,
         Accepts = s.Accepts.ToList(),
         OneHandedOnly = s.OneHandedOnly,
+        MaxSize = s.MaxSize,
         Hand = s.Hand
     };
 

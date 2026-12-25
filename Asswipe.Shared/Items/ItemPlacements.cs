@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Items;
@@ -120,6 +121,7 @@ public static class ItemPlacements
             PlacementKind.Slot => InHandOf(actor, item) && ToSlot(world, actor, to, drawn) ? "" : "That can't go there.",
             PlacementKind.Holster => InHandOf(actor, item) && to.Holder == actor && Free(world, to, drawn) ? "" : "That can't go there.",
             PlacementKind.Grid => InHandOf(actor, item) && ToGrid(world, actor, item, to) ? "" : "It doesn't fit there.",
+            PlacementKind.Worn => InHandOf(actor, item) && ToBody(world, actor, item, to) ? "" : "You can't wear that.",
             PlacementKind.Gone => InHandOf(actor, item) ? "" : "You aren't holding that.",
             _ => "That can't go there."
         };
@@ -144,13 +146,27 @@ public static class ItemPlacements
         int count = Math.Min(HandCount(actor), 32);
         if (to.Holder != actor || BitOperations.PopCount(to.Hands) != handsNeeded || count < 32 && to.Hands >> count != 0) return "That takes other hands.";
         if ((HandsUsed(world, actor, item) & to.Hands) != 0) return "Your hands are full.";
-        // Worn things come off empty, as on the client.
-        return item.Get<ItemPlacementComponent>().Kind == PlacementKind.Worn && item.Has<ContainerComponent>() &&
+        // Your own belt comes off with all that is on it. Someone else's has to be empty, as on the client.
+        return item.Get<ItemPlacementComponent>().Kind == PlacementKind.Worn && Carrier(item) != actor && item.Has<ContainerComponent>() &&
             In(world, item).Any(content => content.Get<ItemPlacementComponent>().Kind == PlacementKind.Slot) ? "It isn't empty." : "";
     }
 
+    /// <summary>A container the actor has, or one lying within reach.</summary>
     private static bool ToSlot(World world, Entity actor, in ItemPlacementComponent to, Entity drawn) =>
-        SkeletonHierarchy.IsAlive(to.Holder) && to.Holder.Has<ContainerComponent>() && Carrier(to.Holder) == actor && Free(world, to, drawn);
+        SkeletonHierarchy.IsAlive(to.Holder) && to.Holder.Has<ContainerComponent>() && Free(world, to, drawn) &&
+        (Carrier(to.Holder) is var carrier && carrier == actor ||
+         carrier == Entity.Null && Root(to.Holder) == to.Holder && Within(actor, to.Holder.Get<TransformComponent>().Position));
+
+    /// <summary>The actor's body has the socket the piece is made for, with nothing worn there.</summary>
+    private static bool ToBody(World world, Entity actor, Entity item, ItemPlacementComponent to) =>
+        to.Holder == actor && item.Has<ArmorPieceComponent>() && item.Get<ArmorPieceComponent>().Socket == to.Slot &&
+        actor.Has<ArmorSocketsComponent>() && actor.Get<ArmorSocketsComponent>().Find(to.Slot) != null &&
+        !In(world, actor).Any(other => other.Get<ItemPlacementComponent>().Kind == PlacementKind.Worn &&
+            other.Has<ArmorPieceComponent>() && other.Get<ArmorPieceComponent>().Socket == to.Slot);
+
+    /// <summary>The first slot that takes the item and isn't <paramref name="taken"/>, or null.</summary>
+    public static ContainerSlot? FreeSlot(Entity container, Entity item, CombatWeaponPrototype? weapon, Func<ContainerSlot, bool> taken) =>
+        container.Has<ContainerComponent>() ? container.Get<ContainerComponent>().Slots?.FirstOrDefault(slot => !taken(slot) && slot.Takes(item, weapon)) : null;
 
     /// <summary>The holder has a slot of that name and it is free.</summary>
     private static bool Free(World world, ItemPlacementComponent to, Entity drawn)

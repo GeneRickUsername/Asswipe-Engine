@@ -9,11 +9,6 @@ namespace Asswipe.Client.Systems.Machines;
 /// <summary>Moves stacks from someone's hands into a machine.</summary>
 internal static class HandFeed
 {
-    /// <summary>Whether they have any of it in a hand.</summary>
-    public static bool Holds(Entity who, string material) =>
-        who != Entity.Null && who.IsAlive() && who.Has<HandsComponent>() && HandsSystem.All(who).Any(hand =>
-            HandsSystem.Held(hand) is var held && held != Entity.Null && held.IsAlive() && held.Has<BuildMaterialComponent>() && held.Get<BuildMaterialComponent>().Material == material);
-
     /// <summary>Takes up to <paramref name="most"/> of a build material out of all their hands. Returns how many it took.</summary>
     public static int Take(EntitySystem owner, HandsSystem hands, Entity who, string material, int most)
     {

@@ -98,7 +98,7 @@ public sealed class HolsterSystem : EntitySystem
             if (!_states.TryGetValue(e, out var st)) _states[e] = st = new State();
             Drive(e, st, Math.Clamp(ev.DeltaTime, 0f, 0.05f));
         }
-        _machineHand.PoseRig(e); // at a machine the active hand leaves its weapon pose for the panel
+        _machineHand.PoseRig(e, ev.DeltaTime); // at a machine the active hand leaves its weapon pose for the panel
         _nerve.PlacePressHands(in ev);
     }
 

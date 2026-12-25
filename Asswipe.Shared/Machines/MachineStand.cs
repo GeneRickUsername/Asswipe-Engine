@@ -1,0 +1,121 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Machines;
+using Silk.NET.Maths;
+
+namespace Asswipe.Shared.Machines;
+
+/// <summary>
+/// Where someone stands to operate a machine: in front of the middle of its controls and lamps, facing it. Also the way
+/// there, round the machine's own box.
+/// </summary>
+public static class MachineStand
+{
+    /// <summary>How far (m) from the panel the operator stands, where the machine's box leaves room for that.</summary>
+    public const float Distance = 0.5f;
+    /// <summary>How near (m) the box a standing body's middle comes, and a walking one's at a corner.</summary>
+    private const float Clearance = 0.35f, Corner = 0.45f;
+    /// <summary>A way that passes the box nearer than this (m) is blocked.</summary>
+    private const float Blocked = 0.3f;
+
+    private static readonly QueryDescription Controls = new QueryDescription().WithAll<MachineControlComponent>();
+    private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
+
+    /// <summary>The spot, level with the machine's origin, and the way its panel faces along the ground.</summary>
+    public static (Vector3D<double> At, Vector3 Front) Spot(World world, Entity machine)
+    {
+        var t = machine.Get<TransformComponent>();
+        var m = machine.Get<MachineComponent>();
+        var front = m.PanelNormal with { Y = 0f };
+        front = front.LengthSquared() > 1e-4f ? Vector3.Normalize(front) : Vector3.UnitZ;
+        var side = Vector3.Cross(Vector3.UnitY, front);
+
+        var panel = m.PickCenter * t.Scale;
+        float across = Vector3.Dot(panel, side) + Middle(world, machine, in t, in m);
+        float distance = Vector3.Dot(panel, front) + Distance;
+        if (MachineSolid.TryBox(in t, in m, out _, out var half))
+            distance = MathF.Max(distance, Vector3.Dot(m.SolidCenter, front) + MathF.Abs(front.X) * half.X + MathF.Abs(front.Z) * half.Z + Clearance);
+
+        var at = t.Position + Vector3.Transform(side * across + front * distance, t.Rotation).ToDouble();
+        return (at, Vector3.Transform(front, t.Rotation));
+    }
+
+    /// <summary>How far right of the panel's middle the middle of what is on it is (m).</summary>
+    private static float Middle(World world, Entity machine, in TransformComponent t, in MachineComponent m)
+    {
+        var (transform, info) = (t, m);
+        var half = MachineView.Panel(in t, in m).HalfSize;
+        float least = float.MaxValue, most = float.MinValue;
+        void Add(Vector3 local)
+        {
+            var at = MachineCursor.PanelPoint(in transform, in info, local);
+            if (MathF.Abs(at.X) > half.X || MathF.Abs(at.Y) > half.Y) return; // on another part of the machine
+            (least, most) = (MathF.Min(least, at.X), MathF.Max(most, at.X));
+        }
+        world.Query(in Controls, (ref MachineControlComponent c) => { if (c.Machine == machine) Add(c.Pivot); });
+        world.Query(in Indicators, (ref MachineIndicatorComponent i) => { if (i.Machine == machine) Add(i.Pivot); });
+        return least <= most ? (least + most) * 0.5f : 0f;
+    }
+
+    /// <summary>The next point to walk to from here, and how long the whole way to the spot is (m, along the ground).</summary>
+    /// <param name="avoid">The side of the machine (-1 or 1 along its X) not to go round by, or 0.</param>
+    public static (Vector3D<double> Next, float Left) Way(World world, Entity machine, Vector3D<double> from, int avoid = 0)
+    {
+        var t = machine.Get<TransformComponent>();
+        var m = machine.Get<MachineComponent>();
+        var spot = Spot(world, machine).At;
+        if (!MachineSolid.TryBox(in t, in m, out var center, out var half)) center = t.Position;
+        var turn = Quaternion.Inverse(t.Rotation);
+        Vector2 Flat(Vector3D<double> p) { var v = Vector3.Transform((p - center).ToFloat(), turn); return new(v.X, v.Z); }
+
+        Vector2 here = Flat(from), there = Flat(spot), box = new(half.X, half.Z), corner = box + new Vector2(Corner);
+        float Leg(Vector2 a, Vector2 b) => Vector2.Distance(a, b) + (half.X > 0f ? 100f * Inside(a, b, box + new Vector2(Blocked)) : 0f);
+
+        Vector2 next = there;
+        float best = Leg(here, there);
+        Span<Vector2> corners = [corner, corner * new Vector2(1, -1), corner * new Vector2(-1, 1), -corner];
+        bool clear = best <= Vector2.Distance(here, there) + 1e-3f;
+        if (!clear && here.X * avoid > 0f)
+        {
+            // Out of the blocked side: back to its corner behind the machine, along the back, and up the other side.
+            float behind = there.Y > 0f ? -corner.Y : corner.Y;
+            Vector2 near = new(corner.X * avoid, behind), far = near * new Vector2(-1, 1), front = -near;
+            bool back = (here.Y - behind) * -MathF.Sign(behind) > 0.1f;
+            next = back ? near : far;
+            best = (back ? Vector2.Distance(here, near) + Vector2.Distance(near, far) : Vector2.Distance(here, far)) +
+                Vector2.Distance(far, front) + Vector2.Distance(front, there);
+        }
+        else if (!clear)
+            foreach (var a in corners)
+                foreach (var b in corners)
+                {
+                    if (a.X * avoid > 0f || b.X * avoid > 0f) continue;
+                    float length = Leg(here, a) + Leg(a, b) + Leg(b, there);
+                    // On reaching a corner, on to the one after it.
+                    if (length < best) (best, next) = (length, Vector2.Distance(here, a) > 0.1f ? a : b);
+                }
+
+        var to = center + Vector3.Transform(new Vector3(next.X, 0f, next.Y), t.Rotation).ToDouble();
+        return (next == there ? spot : to, best);
+    }
+
+    /// <summary>How much of a line (m) is inside a box about the origin.</summary>
+    private static float Inside(Vector2 a, Vector2 b, Vector2 half)
+    {
+        Vector2 d = b - a;
+        float from = 0f, to = 1f;
+        for (int i = 0; i < 2; i++)
+        {
+            if (MathF.Abs(d[i]) < 1e-6f)
+            {
+                if (MathF.Abs(a[i]) >= half[i]) return 0f;
+                continue;
+            }
+            float p = (-half[i] - a[i]) / d[i], q = (half[i] - a[i]) / d[i];
+            (from, to) = (MathF.Max(from, MathF.Min(p, q)), MathF.Min(to, MathF.Max(p, q)));
+        }
+        return MathF.Max(0f, to - from) * d.Length();
+    }
+}

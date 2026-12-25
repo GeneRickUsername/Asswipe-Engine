@@ -5,6 +5,9 @@
 - type: entity
   id: MagneticBootLeft
   components:
+  - type: Worth
+    money: Dollar
+    amount: 90
   - type: Transform
   - type: Item
     size: Small
@@ -34,6 +37,9 @@
 - type: entity
   id: MagneticBootRight
   components:
+  - type: Worth
+    money: Dollar
+    amount: 90
   - type: Transform
   - type: Item
     size: Small

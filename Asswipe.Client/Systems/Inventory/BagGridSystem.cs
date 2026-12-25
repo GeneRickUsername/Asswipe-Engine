@@ -6,9 +6,11 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Economy;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Mesh;
@@ -16,6 +18,7 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Hands;
+using Asswipe.Shared.Systems.Economy;
 
 namespace Asswipe.Client.Systems.Inventory;
 
@@ -24,10 +27,13 @@ public sealed class BagGridSystem : EntitySystem
 {
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private HandReachSystem _reach = default!;
+    [Dependency] private WorthSystem _worth = default!;
     private readonly QueryDescription _players = new QueryDescription().WithAll<HandsComponent, CombatMovementComponent>();
     private readonly QueryDescription _bags = new QueryDescription().WithAll<InventoryGridComponent, ArmorPieceComponent>();
     private Entity _panel = Entity.Null, _bag = Entity.Null, _pending = Entity.Null;
     private readonly List<Entity> _cells = [];
+    /// <summary>What is open is a cash box: there is no Alt-click at a machine.</summary>
+    private bool _box;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => -101;
@@ -61,6 +67,18 @@ public sealed class BagGridSystem : EntitySystem
             _reach.Interact(actor, bag, new PickupSource(owner, Entity.Null, null, PickupAction.GridStore), x, y);
     }
 
+    /// <summary>Takes something out of the open cash box of the machine someone is at, or puts what they hold in it.</summary>
+    public bool UseBox(Entity actor, Entity box, int x, int y)
+    {
+        if (!ActRules.CanAct(actor) || HandReachSystem.Busy(actor) || CashBoxSystem.OpenFor(Core.World, actor) != box) return false;
+        var held = HandsSystem.Held(HandsSystem.Active(actor));
+        if (box.Get<InventoryGridComponent>().At(x, y) is not { } stored) return held != Entity.Null && Store(actor, box, held, x, y);
+        if (held != Entity.Null || !SkeletonHierarchy.IsAlive(stored.Item) || !_hands.Grip(actor, stored.Item, HandsSystem.SelectFree(actor, stored.Item))) return false;
+        box.Get<InventoryGridComponent>().Remove(stored.Item);
+        Show(stored.Item);
+        return true;
+    }
+
     [Event]
     public void OnUse(Entity<InventoryGridComponent> target, ref ItemInteractionEvent ev)
     {
@@ -69,7 +87,8 @@ public sealed class BagGridSystem : EntitySystem
         ev.Handled = Store(ev.Actor, target.Owner, ev.Tool, ev.X, ev.Y);
     }
 
-    private bool Store(Entity actor, Entity bag, Entity item, int x, int y)
+    /// <summary>Puts what someone holds in a cell, or with none given in the first where it fits.</summary>
+    public bool Store(Entity actor, Entity bag, Entity item, int x = -1, int y = -1)
     {
         if (item == bag || item.Has<ArmorPieceComponent>() || item.Has<InventoryGridComponent>() || item.Has<ContainerComponent>()) return false;
         ref var grid = ref bag.Get<InventoryGridComponent>();
@@ -113,13 +132,14 @@ public sealed class BagGridSystem : EntitySystem
     [Event]
     public void OnClick(ref WidgetClickedEvent ev)
     {
-        if (ev.Action == "bag:cell" && InputActions.IsDown(GameAction.Interact)) _pending = ev.Widget;
+        if (ev.Action == "bag:cell" && (_box || InputActions.IsDown(GameAction.Interact))) _pending = ev.Widget;
     }
 
     public override void Update(float deltaTime)
     {
         var clicked = _pending;
         _pending = Entity.Null;
+        _box = false;
         if (_panel.IsAlive()) _panel.Get<WidgetComponent>().Visible = false;
         if (Input.IsGameplayBlockedByUi) return;
         var actor = Entity.Null;
@@ -140,6 +160,7 @@ public sealed class BagGridSystem : EntitySystem
             if ((bag == Entity.Null || wearer != actor) && MayView(actor, wearer, candidate))
                 (bag, owner) = (candidate, wearer);
         });
+        if (CashBoxSystem.OpenFor(Core.World, actor) is var box && box != Entity.Null) (bag, owner, _box) = (box, actor, true);
         if (bag == Entity.Null) return;
         var data = bag.Get<InventoryGridComponent>();
         if (_bag != bag || !_panel.IsAlive())
@@ -149,6 +170,7 @@ public sealed class BagGridSystem : EntitySystem
             _cells.Clear();
             _panel = Proto.SpawnWidget("BagGrid", layer: 6);
             if (!_panel.IsAlive()) return;
+            if (_box && _panel.Get<WidgetComponent>().Children is { Count: > 0 } parts) parts[0].Get<WidgetTextComponent>().Text = "CASH BOX    Click to store or take";
             _panel.Get<WidgetRectComponent>().Size = new Vector2(16 + 76 * data.Width, 44 + 50 * data.Height);
             for (int i = 0; i < data.Width * data.Height; i++)
             {
@@ -161,7 +183,8 @@ public sealed class BagGridSystem : EntitySystem
         }
         _panel.Get<WidgetComponent>().Visible = true;
         int index = _cells.IndexOf(clicked);
-        if (index >= 0) UseCell(actor, owner, bag, index % data.Width, index / data.Width);
+        if (index >= 0 && _box) UseBox(actor, bag, index % data.Width, index / data.Width);
+        else if (index >= 0) UseCell(actor, owner, bag, index % data.Width, index / data.Width);
         for (int i = 0; i < _cells.Count; i++)
         {
             var entry = data.At(i % data.Width, i / data.Width);
@@ -171,6 +194,12 @@ public sealed class BagGridSystem : EntitySystem
             // An item with an icon is shown by it instead of by name.
             string icon = entry is { } held && SkeletonHierarchy.IsAlive(held.Item) && held.Item.Has<SpawnedFromComponent>()
                 ? held.Item.Get<SpawnedFromComponent>().Prototype : string.Empty;
+            // Coins look alike: how many there are and what one is worth says more.
+            if (entry is { } money && CoinStackSystem.IsCoin(money.Item))
+            {
+                var worth = money.Item.Get<WorthComponent>();
+                (icon, label) = (string.Empty, $"{money.Item.Get<CoinComponent>().Count} x {_worth.Write(worth.Amount, worth.Money)}");
+            }
             if (!_cells[i].Has<WidgetImageComponent>()) _cells[i].Add(new WidgetImageComponent { Inset = 2 });
             _cells[i].Get<WidgetImageComponent>().Icon = icon;
             _cells[i].Get<WidgetTextComponent>().Text = icon.Length > 0 ? string.Empty : label;

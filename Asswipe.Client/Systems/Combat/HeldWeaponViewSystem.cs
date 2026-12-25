@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Silk.NET.Maths;
+using Asswipe.Client.Systems.Inventory;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -27,6 +28,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
 {
     [Dependency] private MapBrushSystem _brushes = default!;
     [Dependency] private HolsterSystem _holsters = default!;
+    [Dependency] private InventorySystem _inventory = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 40;
@@ -58,6 +60,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     private readonly QueryDescription _floorQuery = new QueryDescription().WithAll<FloorItemComponent, WeaponItemComponent, TransformComponent>();
     private readonly List<Entity> _floor = new();
     private readonly List<Placement> _floorPlaced = new();
+    private readonly List<(Entity Container, int Slot, Entity Item)> _stored = new();
 
     public IReadOnlyList<Placement> Placed(Entity rig) => _placed.TryGetValue(rig, out var l) ? l : Array.Empty<Placement>();
 
@@ -92,6 +95,15 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             Quaternion lies = up.LengthSquared() > 0.5f ? Upright.Tilt(up) : Quaternion.Identity;
             var at = it.Get<TransformComponent>().Position + Vector3.Transform(Vector3.UnitY * 0.03f + (grip?.Position ?? Vector3.Zero), lies).ToDouble();
             Place(it, 0, def, at, Quaternion.Normalize(Quaternion.Concatenate(gripRot, lies)), Where.Holstered, _floorPlaced);
+        }
+        // So are weapons on a belt that nobody wears.
+        LooseContainerSystem.Collect(Core.World, _stored);
+        foreach (var (container, slot, it) in _stored)
+        {
+            if (!it.Has<WeaponItemComponent>() || Proto.TryIndex<WeaponDefinitionPrototype>(it.Get<WeaponItemComponent>().Weapon) is not { } def ||
+                !_inventory.TryContentWorld(container, slot, out var at, out var turn)) continue;
+            floorSet.Add(it);
+            Place(it, 0, def, at, turn, Where.Holstered, _floorPlaced);
         }
         _floorPlaced.Clear();
 

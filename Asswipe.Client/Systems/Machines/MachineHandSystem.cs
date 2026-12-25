@@ -16,8 +16,8 @@ namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
 /// The operator's active hand: hovers over the panel where the cursor is, and takes hold of (and rides) the held control.
-/// Switching hands passes the panel, and any control being held, to the other hand. Also puts the hands on a board bay's
-/// mount and board (<see cref="BayGripComponent"/>).
+/// A hand that was left holding a control when the active hand was switched stays on it. Hands go to and from the panel
+/// over <see cref="BlendSeconds"/>. Also puts the hands on a board bay's mount and board (<see cref="BayGripComponent"/>).
 /// Runs at the IkPriority pose stage, called by <see cref="HolsterSystem"/> after the weapon hand layers.
 /// </summary>
 public sealed class MachineHandSystem : EntitySystem
@@ -27,9 +27,23 @@ public sealed class MachineHandSystem : EntitySystem
     /// <summary>How far the hand stays off the panel, and off a control it has not taken (m).</summary>
     public const float HoverPanel = 0.06f, HoverControl = 0.035f;
 
-    /// <summary>The hand bones this put somewhere last frame.</summary>
-    private readonly Dictionary<Entity, List<string>> _driving = new();
-    private readonly List<(Entity Hand, string Bone, Vector3D<double> Target, Quaternion Rotation)> _hands = new();
+    /// <summary>How long a hand takes to its new place when the active hand is switched, or the panel taken or left (s).</summary>
+    public const float BlendSeconds = 0.5f;
+
+    private enum Job : byte { None, Panel, Hold, Bay }
+
+    /// <summary>One hand on its way: where it set off from and where it is now (in the character's space), and how far along (0..1).</summary>
+    private struct Arm
+    {
+        public Job Job;
+        public Vector3 From, Now;
+        public Quaternion FromTurn, NowTurn;
+        public float Done;
+    }
+
+    /// <summary>The hand bones this puts somewhere, or is taking back.</summary>
+    private readonly Dictionary<Entity, Dictionary<string, Arm>> _driving = new();
+    private readonly List<(Entity Hand, string Bone, Job Job, Vector3D<double> Target, Quaternion Rotation)> _hands = new();
 
     public override void Update(float deltaTime)
     {
@@ -37,20 +51,22 @@ public sealed class MachineHandSystem : EntitySystem
             if (!SkeletonHierarchy.IsAlive(e)) _driving.Remove(e);
     }
 
-    public void PoseRig(Entity e)
+    public void PoseRig(Entity e, float dt)
     {
         if (!e.Has<FabrikChainSourceComponent>()) return;
         _hands.Clear();
         AtPanel(e);
         AtBay(e);
 
-        if (_driving.TryGetValue(e, out var before))
-            foreach (var bone in before)
-                if (!_hands.Any(h => h.Bone == bone)) Release(e, bone);
-        if (_hands.Count == 0) { _driving.Remove(e); return; }
-        _driving[e] = _hands.Select(h => h.Bone).ToList();
+        if (!_driving.TryGetValue(e, out var arms))
+        {
+            if (_hands.Count == 0) return;
+            _driving[e] = arms = new(StringComparer.Ordinal);
+        }
+        foreach (var bone in arms.Keys.ToList())
+            if (!_hands.Any(h => h.Bone == bone)) Place(e, arms, bone, Job.None, default, default, dt);
 
-        foreach (var (hand, bone, wanted, rotation) in _hands)
+        foreach (var (hand, bone, job, wanted, rotation) in _hands)
         {
             var target = wanted;
             // Never past the arm: something far gets a straight arm toward it.
@@ -59,14 +75,63 @@ public sealed class MachineHandSystem : EntitySystem
                 Vector3 to = (target - shoulder).ToFloat();
                 if (to.Length() > reach) target = shoulder + (Vector3.Normalize(to) * reach).ToDouble();
             }
-            SetHand(e, bone, target, rotation);
+            Place(e, arms, bone, job, target, rotation, dt);
         }
+        if (arms.Count == 0) _driving.Remove(e);
     }
 
-    private void Put(Entity hand, Vector3D<double> target, Vector3 normal, Vector3 up)
+    /// <summary>Moves a hand on toward its place, or, with no job, back to where the animation has it.</summary>
+    private static void Place(Entity e, Dictionary<string, Arm> arms, string bone, Job job, Vector3D<double> target, Quaternion turn, float dt)
+    {
+        var body = e.Get<TransformComponent>();
+        var toBody = Quaternion.Inverse(body.Rotation);
+        bool known = arms.TryGetValue(bone, out var arm);
+        bool animated = Animated(e, bone, out var pose, out var poseTurn);
+        if (job == Job.None) (target, turn) = (pose, poseTurn);
+        if (!known) (arm.Now, arm.NowTurn) = (Vector3.Transform((pose - body.Position).ToFloat(), toBody), Quaternion.Concatenate(poseTurn, toBody));
+        if (arm.Job != job)
+        {
+            // On the bay the hand rides what the mouse is swinging, so it is there at once.
+            bool jump = !animated || job == Job.Bay || arm.Job == Job.Bay;
+            (arm.Job, arm.From, arm.FromTurn, arm.Done) = (job, arm.Now, arm.NowTurn, jump ? 1f : 0f);
+        }
+        else arm.Done = MathF.Min(1f, arm.Done + dt / BlendSeconds);
+
+        if (job == Job.None && arm.Done >= 1f)
+        {
+            arms.Remove(bone);
+            Release(e, bone);
+            return;
+        }
+        if (arm.Done < 1f)
+        {
+            float w = arm.Done * arm.Done * (3f - 2f * arm.Done);
+            var from = body.Position + Vector3.Transform(arm.From, body.Rotation).ToDouble();
+            target = Vector3D.Lerp(from, target, (double)w);
+            turn = Quaternion.Slerp(Quaternion.Concatenate(arm.FromTurn, body.Rotation), turn, w);
+        }
+        (arm.Now, arm.NowTurn) = (Vector3.Transform((target - body.Position).ToFloat(), toBody), Quaternion.Concatenate(turn, toBody));
+        arms[bone] = arm;
+        SetHand(e, bone, target, turn);
+    }
+
+    /// <summary>Where a hand would be without this system: where another layer has put it this frame, else as animated.</summary>
+    private static bool Animated(Entity e, string bone, out Vector3D<double> position, out Quaternion rotation)
+    {
+        if (e.Get<FabrikChainSourceComponent>().Chains is { } chains)
+            foreach (var chain in chains)
+                if (chain.Claimed && chain.HasTargetRotation && chain.TargetIsSocket == chain.HasEffectorSocket && chain.EndEffectorBone == bone)
+                {
+                    (position, rotation) = (chain.TargetPosition, chain.TargetRotation);
+                    return true;
+                }
+        return HolsterSystem.TryHandSocket(e, bone, out position, out rotation);
+    }
+
+    private void Put(Entity hand, Job job, Vector3D<double> target, Vector3 normal, Vector3 up)
     {
         if (HandsSystem.Valid(hand) && hand.Has<BoneComponent>())
-            _hands.Add((hand, hand.Get<BoneComponent>().BoneName, target, HolsterSystem.LookRotation(-normal, up)));
+            _hands.Add((hand, hand.Get<BoneComponent>().BoneName, job, target, HolsterSystem.LookRotation(-normal, up)));
     }
 
     private void AtPanel(Entity e)
@@ -78,16 +143,29 @@ public sealed class MachineHandSystem : EntitySystem
         var op = e.Get<MachineOperatorComponent>();
         var (_, normal, _, up, _) = MachineView.Panel(in t, in m);
 
+        Vector3D<double> Handle(Entity control)
+        {
+            var c = control.Get<MachineControlComponent>();
+            return MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, c.Value));
+        }
+
+        var active = HandsSystem.Active(e);
+        if (op.Held != Entity.Null && op.Held.IsAlive() && op.Held.Has<MachineControlComponent>())
+        {
+            // Other players' hands are not named: theirs is the one that is not active.
+            var other = op.HeldHand != Entity.Null ? op.HeldHand : HandsSystem.All(e).FirstOrDefault(h => h != active && HandsSystem.Valid(h), Entity.Null);
+            if (other != active) Put(other, Job.Hold, Handle(op.Held), normal, up);
+        }
+
         Vector3D<double> target;
         var control = op.Grab != Entity.Null ? op.Grab : op.Hover;
         if (control != Entity.Null && control.IsAlive() && control.Has<MachineControlComponent>())
         {
-            var c = control.Get<MachineControlComponent>();
-            target = MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, c.Value));
+            target = Handle(control);
             if (op.Grab == Entity.Null) target += (normal * HoverControl).ToDouble();
         }
         else target = MachineCursor.SurfacePoint(in t, in m, op.Cursor) + (normal * HoverPanel).ToDouble();
-        Put(HandsSystem.Active(e), target, normal, up);
+        Put(active, Job.Panel, target, normal, up);
     }
 
     private void AtBay(Entity e)
@@ -98,10 +176,10 @@ public sealed class MachineHandSystem : EntitySystem
         var bay = grip.Machine.Get<BoardBayComponent>();
         var frame = BoardBays.MountFrame(BoardBays.FrameOf(in grip.Machine.Get<TransformComponent>(), in bay), in bay);
         if (grip.MountHand != Entity.Null)
-            Put(grip.MountHand, frame.World(new Vector2(grip.MountAt, BoardBays.MountTop), 0.06f),
+            Put(grip.MountHand, Job.Bay, frame.World(new Vector2(grip.MountAt, BoardBays.MountTop), 0.06f),
                 frame.Normal, frame.Up);
         if (grip.BoardHand != Entity.Null)
-            Put(grip.BoardHand, frame.World(grip.BoardAt), frame.Normal, frame.Up);
+            Put(grip.BoardHand, Job.Bay, frame.World(grip.BoardAt), frame.Normal, frame.Up);
     }
 
     private static bool TryArm(Entity hand, out Vector3D<double> shoulder, out float reach)

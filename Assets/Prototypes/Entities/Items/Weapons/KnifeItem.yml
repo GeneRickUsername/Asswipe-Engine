@@ -2,6 +2,9 @@
 - type: entity
   id: KnifeItem
   components:
+  - type: Worth
+    money: Dollar
+    amount: 5
   - type: Transform
     position: [0.0, 0.0, 0.0]
   - type: Item

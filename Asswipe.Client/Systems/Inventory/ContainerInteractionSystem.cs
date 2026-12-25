@@ -5,15 +5,17 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Hands;
-using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Client.Systems.Inventory;
 
-/// <summary>Default use of a held item on an exposed container. Grids handle their own cell placement.</summary>
+/// <summary>Default use of a held item on an exposed container: it goes in the slot that was clicked, or without one in the first that takes it. Grids handle their own cell placement.</summary>
 public sealed class ContainerInteractionSystem : EntitySystem
 {
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private InventorySystem _inventory = default!;
+
+    /// <summary>Worn pieces and containers don't go in slots.</summary>
+    public static bool Storable(Entity item) => !item.Has<ArmorPieceComponent>() && !item.Has<ContainerComponent>() && !item.Has<InventoryGridComponent>();
 
     [Event]
     public void OnUse(Entity<ContainerComponent> target, ref ItemInteractionEvent ev)
@@ -22,19 +24,19 @@ public sealed class ContainerInteractionSystem : EntitySystem
         if (ev.Handled || container != ev.Target || container.Has<InventoryGridComponent>() ||
             ev.Source is { } source && source.Owner != ev.Actor) return;
         var item = ev.Tool;
-        if (item.Has<ArmorPieceComponent>() || item.Has<ContainerComponent>() || item.Has<InventoryGridComponent>()) return;
-        string id = item.Has<WeaponItemComponent>() ? item.Get<WeaponItemComponent>().Weapon : "Item";
-        var weapon = item.Has<WeaponItemComponent>() ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
+        if (!Storable(item)) return;
+        var weapon = _inventory.WeaponOf(item);
         var slots = target.Comp.Slots;
+        int clicked = ev.Source?.Slot is { } aimed ? slots.IndexOf(aimed) : ev.X;
         for (int i = 0; i < slots.Count; i++)
         {
             var slot = slots[i];
-            if (SkeletonHierarchy.IsAlive(slot.Item) || !slot.Takes(id, weapon)) continue;
+            if (clicked >= 0 && i != clicked || SkeletonHierarchy.IsAlive(slot.Item) || !slot.Takes(item, weapon)) continue;
             if (!_hands.LetGo(ev.Actor, item)) return;
             slot.Item = item;
             if (container.Has<ArmorPieceComponent>() && container.Get<ArmorPieceComponent>().Wearer == ev.Actor)
                 _inventory.TrackSlot(ev.Actor, container, i, item, weapon);
-            if (_inventory.TrySlotWorld(container, i, out var pos, out var rot))
+            if (_inventory.TryContentWorld(container, i, out var pos, out var rot))
             {
                 ref var transform = ref item.Get<TransformComponent>();
                 transform.Position = pos;

@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Maps;
+using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Inventory;
 using Silk.NET.Maths;
@@ -184,11 +185,12 @@ public sealed class InventorySystem : EntitySystem
             int slot = slots.FindIndex(s => s.Name == item.Slot);
             if (slot < 0) { a.Problems.Add($"'{item.Item}': container at '{item.Container}' has no slot '{item.Slot}'"); continue; }
             var weapon = ItemFactory.WeaponOf(Proto, item.Item);
-            if (!slots[slot].Takes(item.Item, weapon)) a.Problems.Add($"slot '{item.Slot}' does not take '{item.Item}' (stored anyway)");
-            if (weapon != null) AttachWeapon(e, a, ItemFactory.SpawnWeapon(Proto, Core.World, weapon, item.Count), weapon, container, slot);
-            else if (Proto.TryGetEntityPrototype(item.Item) == null) a.Problems.Add($"'{item.Item}' is neither a weapon nor an entity");
-            else if (Proto.SpawnFromPrototype(item.Item) is var stored && SkeletonHierarchy.IsAlive(stored)) AttachItem(a, stored, container, slot);
-            else a.Problems.Add($"'{item.Item}' did not spawn");
+            if (weapon == null && Proto.TryGetEntityPrototype(item.Item) == null) { a.Problems.Add($"'{item.Item}' is neither a weapon nor an entity"); continue; }
+            var stored = weapon != null ? ItemFactory.SpawnWeapon(Proto, Core.World, weapon, item.Count) : Proto.SpawnFromPrototype(item.Item);
+            if (!SkeletonHierarchy.IsAlive(stored)) { a.Problems.Add($"'{item.Item}' did not spawn"); continue; }
+            if (!slots[slot].Takes(stored, weapon) && !slots[slot].Takes(item.Item, weapon)) a.Problems.Add($"slot '{item.Slot}' does not take '{item.Item}' (stored anyway)");
+            if (weapon != null) AttachWeapon(e, a, stored, weapon, container, slot);
+            else AttachItem(a, stored, container, slot);
         }
 
         Follow(e, a);
@@ -205,8 +207,22 @@ public sealed class InventorySystem : EntitySystem
         if (socket != null) _pieces.Wear(body, piece, socket.Bone, socket.Offset, socket.SafeRotation, socket.SafeScale);
         else _pieces.Wear(body, piece);
         a.PiecesBySocket[socketName] = piece;
+        TrackContents(body, piece);
         return true;
     }
+
+    /// <summary>What a container already holds when it is put on goes along with its wearer from now on.</summary>
+    internal void TrackContents(Entity owner, Entity container)
+    {
+        if (!container.Has<ContainerComponent>()) return;
+        var slots = container.Get<ContainerComponent>().Slots;
+        for (int i = 0; i < slots.Count; i++)
+            if (SkeletonHierarchy.IsAlive(slots[i].Item)) TrackSlot(owner, container, i, slots[i].Item, WeaponOf(slots[i].Item));
+    }
+
+    /// <summary>The weapon an item is, or null.</summary>
+    public CombatWeaponPrototype? WeaponOf(Entity item) =>
+        item.Has<WeaponItemComponent>() ? Proto.TryIndex<CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon) : null;
 
     /// <summary>Puts an existing item in a slot of a piece the body wears. False when it can't go there (yet).</summary>
     public bool StoreInSlot(Entity body, Entity container, string slotName, Entity item)
@@ -357,12 +373,47 @@ public sealed class InventorySystem : EntitySystem
             piecePos = t.Position;
             pieceRot = t.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(t.Rotation) : Quaternion.Identity;
             pieceScale = ArmorSocket.SafeScaleOf(t.Scale);
+            if (container.Has<ParentComponent>())
+            {
+                // In a hand its transform is relative to the hand.
+                var world = SkeletonHierarchy.ComputeWorldMatrix(container);
+                piecePos = world.GetTranslation();
+                pieceRot = BoneColliderMath.ExtractRotation(world);
+            }
         }
         else return false;
         var s = slots[slot];
         // Slots scale with the piece (a belt on a bigger body puts its pouches further out); their rotation does not.
         position = piecePos + Vector3.Transform(s.Position * pieceScale, pieceRot).ToDouble();
         rotation = Quaternion.Normalize(Quaternion.Concatenate(s.SafeRotation, pieceRot));
+        return true;
+    }
+
+    /// <summary>Height (m) items lie at beside a container on the ground.</summary>
+    private const float LyingHeight = 0.03f;
+
+    /// <summary>
+    /// Where the item in a slot is shown. As <see cref="TrySlotWorld"/>, except that what hangs down from a container lying
+    /// on the ground lies flat instead, pointing away from it: hanging, it would be under the floor.
+    /// </summary>
+    public bool TryContentWorld(Entity container, int slot, out Vector3D<double> position, out Quaternion rotation)
+    {
+        if (!TrySlotWorld(container, slot, out position, out rotation)) return false;
+        if (container.Has<ParentComponent>() || !container.Has<TransformComponent>() ||
+            container.Has<ArmorPieceComponent>() && SkeletonHierarchy.IsAlive(container.Get<ArmorPieceComponent>().Wearer)) return true;
+        var lying = container.Get<TransformComponent>();
+        var turn = lying.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(lying.Rotation) : Quaternion.Identity;
+        var at = container.Get<ContainerComponent>().Slots[slot];
+        var place = at.Position * ArmorSocket.SafeScaleOf(lying.Scale);
+        var points = Vector3.Transform(Vector3.UnitZ, at.SafeRotation);
+        if (points.Y >= -0.1f) return true;
+        // The way it leans already, or else straight out.
+        var flat = points with { Y = 0f };
+        if (flat.LengthSquared() < 0.01f) flat = place with { Y = 0f };
+        flat = flat.LengthSquared() > 1e-6f ? Vector3.Normalize(flat) : Vector3.UnitZ;
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(points, flat)), MathF.Acos(Math.Clamp(Vector3.Dot(points, flat), -1f, 1f)));
+        position = lying.Position + Vector3.Transform(place with { Y = LyingHeight }, turn).ToDouble();
+        rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(at.SafeRotation, tilt), turn));
         return true;
     }
 
