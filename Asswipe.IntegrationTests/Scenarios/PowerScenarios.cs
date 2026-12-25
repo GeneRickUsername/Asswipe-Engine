@@ -17,6 +17,7 @@ using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Builds a heat generator in the Station map and has two consoles use what it makes.</summary>
+[Scenario("power")]
 public static class PowerScenarios
 {
     static IEnumerable Wait(float seconds)

@@ -15,6 +15,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// The Combat Pose Graph editor with the Sword: the posing characters hold the sword (drawn at the hand's grip socket) and
 /// the stage faces a dummy opponent. Fists, which have no model, show no weapon. Every check prints a RESULT line.
 /// </summary>
+[Scenario("pose-graph-weapon")]
 public static class PoseGraphWeaponScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

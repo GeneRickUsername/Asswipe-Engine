@@ -28,6 +28,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// The active-ragdoll balance in the Arena: a foe is hit and the Capture Point stepping, impact compliance and
 /// fall/recovery systems have to deal with it. Every check prints a RESULT line (see <see cref="BalanceTests"/>).
 /// </summary>
+[Scenario("balance")]
 public static class BalanceScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

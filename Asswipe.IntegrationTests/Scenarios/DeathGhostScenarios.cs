@@ -13,6 +13,7 @@ using Asswipe.Shared.Components.Movement;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>A player who dies becomes a ghost, as if by the ghost command, until they respawn (see <see cref="DeathGhostTests"/>).</summary>
+[Scenario("death-ghost", Small = true)]
 public static class DeathGhostScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

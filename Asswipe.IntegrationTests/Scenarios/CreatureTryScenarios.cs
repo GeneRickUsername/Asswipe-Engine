@@ -17,6 +17,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>"Try it" in the body part editor: a creature that isn't saved walks, bends, bleeds, falls and gets up.</summary>
+[Scenario("creature-try", Small = true)]
 public static class CreatureTryScenarios
 {
     private const string Start = "ClayCrawler";

@@ -19,6 +19,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// Belts by the click: on the band the belt comes off with what is on it, on an item that item, and with a tool in hand it
 /// goes in the loop that was clicked. What is on a belt shows wherever the belt is.
 /// </summary>
+[Scenario("tool-belt")]
 public static class ToolBeltScenarios
 {
     public static IEnumerator Run()

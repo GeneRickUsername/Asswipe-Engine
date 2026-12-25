@@ -17,6 +17,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>A creature on six legs in the Arena: it walks up to the player and bites. Every check prints a RESULT line.</summary>
+[Scenario("creature-walk", Small = true)]
 public static class CreatureWalkScenarios
 {
     private static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

@@ -19,6 +19,7 @@ using Asswipe.Shared.Systems.Body;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Has the player breathe in the Station map: good air, stale air and none.</summary>
+[Scenario("breath")]
 public static class BreathScenarios
 {
     static Entity Find(QueryDescription query, Func<Entity, bool> fits)

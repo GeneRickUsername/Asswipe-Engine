@@ -25,6 +25,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// arms and back thud, and a limp body reports parts landing too softly to hurt. Every check prints a RESULT line (see
 /// <see cref="ImpactSoundTests"/>).
 /// </summary>
+[Scenario("impact-sounds")]
 public static class ImpactSoundScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

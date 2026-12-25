@@ -33,6 +33,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// sheathed on the right hip, drawn from sword.obj (its three objects loaded as one mesh), while they still fight with
 /// their fists; the bug wears none. Every check prints a RESULT line (see <see cref="SwordBeltTests"/>).
 /// </summary>
+[Scenario("sword-belt")]
 public static class SwordBeltScenarios
 {
     public const string SwordModel = "Assets/Models/sword.obj";

@@ -32,6 +32,7 @@ using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Writes notes on a PDA, moves its chip to another one, and prints a new chip.</summary>
+[Scenario("chips", Small = true)]
 public static class ChipScenarios
 {
     static IEnumerable Wait(float seconds)

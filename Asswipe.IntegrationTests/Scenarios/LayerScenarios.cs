@@ -23,6 +23,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// Blows and shots on a real body in the Arena: what the layers take becomes wounds, organs behind them are reached or not,
 /// and a broken bone takes the limb. See <see cref="LayerPlayTests"/>. The rules on their own are in <see cref="LayerTests"/>.
 /// </summary>
+[Scenario("layers", Small = true)]
 public static class LayerScenarios
 {
     private static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

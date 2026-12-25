@@ -35,6 +35,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// riposte window opens, nobody is staggered. The foe's strike locks the spot it goes for in the world. Last, both with
 /// swords. Every check prints a RESULT line (see <see cref="ParryTests"/>).
 /// </summary>
+[Scenario("parry")]
 public static class ParryScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

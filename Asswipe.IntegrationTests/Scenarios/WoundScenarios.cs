@@ -29,6 +29,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// stays tucked in against the chest, whatever the guard and the punches want. Every check prints a RESULT line (see
 /// <see cref="WoundTests"/>).
 /// </summary>
+[Scenario("wounds")]
 public static class WoundScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

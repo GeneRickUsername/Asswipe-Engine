@@ -23,6 +23,7 @@ using Asswipe.Shared.Systems.Wormholes;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Reads the light bounced about in the Station map: in a closed room, with a hole in its wall, and with its lamp out.</summary>
+[Scenario("light")]
 public static class LightScenarios
 {
     public static IEnumerator Run()

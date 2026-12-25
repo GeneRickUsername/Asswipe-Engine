@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Graphics;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Hangs a lamp in front of the camera in the Sky map, and then under the ground.</summary>
+[Scenario("glare")]
 public static class GlareScenarios
 {
     public static IEnumerator Run()

@@ -21,6 +21,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Plays the Station map, opens the Arena beside it as a space, and sends the player there and back.</summary>
+[Scenario("spaces")]
 public static class SpaceScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

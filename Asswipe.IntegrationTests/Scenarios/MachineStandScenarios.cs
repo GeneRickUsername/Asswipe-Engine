@@ -23,6 +23,7 @@ using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Alt-clicks a console from behind it, walks round to its front, and works it with both hands.</summary>
+[Scenario("machine-stand", Small = true)]
 public static class MachineStandScenarios
 {
     static IEnumerable Wait(float seconds)

@@ -29,6 +29,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// turn of the head and chest stays on top of the head look instead of being turned straight back to the foe. Every check
 /// prints a RESULT line (see <see cref="CombatPoseTests"/>).
 /// </summary>
+[Scenario("combat-pose")]
 public static class CombatPoseScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

@@ -25,6 +25,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// guard and its return gives it back; two swords meet and bind, stay in touch, and are fought over; a free hand takes the
 /// foe's sword wrist. Then all three at once. Every check prints a RESULT line (see <see cref="CloseQuartersTests"/>).
 /// </summary>
+[Scenario("close-quarters", Small = true)]
 public static class CloseQuartersScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

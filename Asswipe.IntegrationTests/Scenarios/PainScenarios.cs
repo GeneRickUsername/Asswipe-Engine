@@ -22,6 +22,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// the wanted result). In pain it can't act and its muscle fades to 80% and it goes down; knocked out it goes into balancing on fading muscle, falls,
 /// and stays down until it wakes; low oxygen rolls every 10 s. Every check prints a RESULT line (see <see cref="PainTests"/>).
 /// </summary>
+[Scenario("pain")]
 public static class PainScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

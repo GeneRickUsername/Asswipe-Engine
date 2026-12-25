@@ -18,6 +18,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Goes limp with the ragdoll key and gets up again: on the floor, crouched, on the move, after a fall, in the air and without gravity.</summary>
+[Scenario("ragdoll-key", Small = true)]
 public static class RagdollKeyScenarios
 {
     static IEnumerable Wait(float seconds)

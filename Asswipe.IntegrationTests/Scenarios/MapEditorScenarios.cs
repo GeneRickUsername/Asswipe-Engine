@@ -25,6 +25,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Edits the Solar map: stamped levels, going into one, and the ghost's hands taking things out of the map and putting them back.</summary>
+[Scenario("map-editor", Small = true)]
 public static class MapEditorScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

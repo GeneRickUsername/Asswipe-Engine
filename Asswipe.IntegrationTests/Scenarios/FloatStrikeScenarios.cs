@@ -22,6 +22,7 @@ using Silk.NET.Input;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Blocks, punches, kicks and swings a sword at someone while both float in a cargo hold without gravity.</summary>
+[Scenario("float-strikes", Small = true)]
 public static class FloatStrikeScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

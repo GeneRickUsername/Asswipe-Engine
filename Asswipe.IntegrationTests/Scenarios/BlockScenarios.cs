@@ -25,6 +25,7 @@ using Asswipe.Engine.Extensions;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Plays the Station map: its rooms, its airlock, standing on blocks and breaking them.</summary>
+[Scenario("blocks")]
 public static class BlockScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

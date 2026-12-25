@@ -12,6 +12,7 @@ using Silk.NET.Input;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Opens the character panel with its key, points at an entry, and closes it again.</summary>
+[Scenario("panel")]
 public static class PanelScenarios
 {
     static List<Entity> Named(string name)

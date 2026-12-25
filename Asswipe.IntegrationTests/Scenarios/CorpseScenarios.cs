@@ -25,6 +25,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// Dead bodies fall asleep where they come to rest, keep their pose, and wake when hit, when their floor goes and when
 /// gravity changes. Every check prints a RESULT line (see <see cref="CorpseTests"/>).
 /// </summary>
+[Scenario("corpses")]
 public static class CorpseScenarios
 {
     const float Step = 1f / 60f;
