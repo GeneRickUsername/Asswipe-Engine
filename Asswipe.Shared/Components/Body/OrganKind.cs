@@ -11,6 +11,10 @@ public enum OrganKind : byte
     /// <summary>Oxygenates the blood; each lung carries half.</summary>
     Lung,
     Liver,
-    Stomach
+    Stomach,
+    /// <summary>Sees, for the side it is on (<see cref="Systems.Body.BodySenses"/>).</summary>
+    Eye,
+    /// <summary>Hears, for the side it is on.</summary>
+    Ear
 }
 

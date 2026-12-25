@@ -293,7 +293,7 @@ public static class ConditionReadout
 
     private static readonly (Limb, string)[] Limbs = { (Limb.ArmL, "L arm"), (Limb.ArmR, "R arm"), (Limb.LegL, "L leg"), (Limb.LegR, "R leg") };
 
-    /// <summary>Every vital organ's integrity (health / max), in body-plan order, two lines at most.</summary>
+    /// <summary>Every vital organ's integrity (health / max), in body-plan order, three on a line.</summary>
     private static void AddOrgans(Entity rig, BodySystem? body, List<ConditionLine> lines)
     {
         if (body == null) return;
@@ -308,6 +308,8 @@ public static class ConditionReadout
             if (!o.IsAlive() || !o.Has<OrganComponent>()) continue;
             var organ = o.Get<OrganComponent>();
             float f = organ.Function;
+            // Whole eyes and ears go without saying.
+            if (organ.Kind is OrganKind.Eye or OrganKind.Ear && f >= SenseShown) continue;
             worst = MathF.Min(worst, f);
             if (onLine > 0) sb.Append("  ");
             sb.Append(OrganName(organ)).Append(' ').Append(Pct(f));
@@ -319,6 +321,9 @@ public static class ConditionReadout
         }
         if (onLine > 0) lines.Add(new($"organs{line}", sb.ToString(), OrganSeverity(worst)));
     }
+
+    /// <summary>Eyes and ears are listed when they work less well than this.</summary>
+    private const float SenseShown = 0.95f;
 
     private static ConditionSeverity OrganSeverity(float worst) =>
         worst <= 0f ? ConditionSeverity.Critical : worst < 0.5f ? ConditionSeverity.Serious : worst < 0.95f ? ConditionSeverity.Mild : ConditionSeverity.Info;

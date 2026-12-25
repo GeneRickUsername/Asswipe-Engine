@@ -24,8 +24,8 @@
   # Put together from a head, a torso, arms and legs (Creatures/Human.yml).
   - type: LoadMesh
     meshPath: "creature:Human"
-  # Skin (see Materials/MaterialSamples.yml for the slot fields). One Flesh slot, so the whole body is skin. UV1.x, the
-  # second UV map, goes from 0 to 1 over the slots: the body has 0 to 0.5, so with a second slot here it stays skin.
+  # Skin (see Materials/MaterialSamples.yml for the slot fields). UV1.x, the second UV map, goes from 0 to 1 over the
+  # slots: the skin has 0 to 0.5, and the eye sockets, which are seen when an eye is out, the second half.
   # colorA is the base skin tone, colorB shows through the detail texture's red mask (flush, veins), colorC through its
   # green mask (freckles, blemishes). Linear RGB 0..1.
   - type: Material
@@ -37,6 +37,10 @@
       dirty: 0.0
       damage: 0.0
       dirt: 0.0
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
   # - type: RigidBody
   # Bone colliders (hit zones) and ragdoll joints, authored in Editor Selector > Skeleton Collider Editor.
   # Bodies only exist while a hit reaction or knockdown simulates part or all of the skeleton.
@@ -92,7 +96,14 @@
   # Organs (BodySystem): one entity per organ, parented to its bone, with an ellipsoid hitbox in the bone's frame
   # (offset and halfExtents in metres; +X is the character's left, +Z its front on the spine bones).
   - type: Body
+    # The eyes are seen: shows is the loose part that is in the socket, showsAt how far its middle is from the hitbox's.
+    # Turned to look ahead, as the head bone leans.
+    # Eyes and ears (Body/Senses.yml) come before the brain, so that a wound that reached both says the brain.
     organs:
+    - { id: EyeL, kind: Eye, bone: head, offset: [0.0477, 0.1315, 0.0779], halfExtents: [0.014, 0.014, 0.014], rotation: [-0.19795, 0, 0, 0.98021], shows: EyePart, showsAt: [0, 0, -0.0288], maxHealth: 40, pain: 1.0, bleed: 0.0005 }
+    - { id: EyeR, kind: Eye, bone: head, offset: [-0.0477, 0.1315, 0.0779], halfExtents: [0.014, 0.014, 0.014], rotation: [-0.19795, 0, 0, 0.98021], shows: EyePart, showsAt: [0, 0, -0.0288], maxHealth: 40, pain: 1.0, bleed: 0.0005 }
+    - { id: EarL, kind: Ear, bone: head, offset: [0.078, 0.068, -0.031], halfExtents: [0.012, 0.028, 0.02], maxHealth: 40, pain: 0.6, bleed: 0.0005 }
+    - { id: EarR, kind: Ear, bone: head, offset: [-0.078, 0.068, -0.031], halfExtents: [0.012, 0.028, 0.02], maxHealth: 40, pain: 0.6, bleed: 0.0005 }
     - { id: Brain, kind: Brain, bone: head, offset: [0, 0.12, 0.0], halfExtents: [0.07, 0.065, 0.085], maxHealth: 30, pain: 1.0, bleed: 0.002 }
     - { id: Heart, kind: Heart, bone: chest, offset: [0.03, 0.11, 0.04], halfExtents: [0.05, 0.06, 0.045], maxHealth: 35, pain: 0.8, bleed: 0.012 }
     - { id: LungL, kind: Lung, bone: chest, offset: [0.09, 0.14, 0.0], halfExtents: [0.06, 0.09, 0.07], maxHealth: 45, pain: 0.5, bleed: 0.004 }

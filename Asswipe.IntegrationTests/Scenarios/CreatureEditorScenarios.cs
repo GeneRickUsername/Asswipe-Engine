@@ -38,7 +38,7 @@ public static class CreatureEditorScenarios
         for (int i = 0; i < 600 && !(ed.Ready && ed.SkinReady); i++) yield return null;
         for (int i = 0; i < 3; i++) yield return null;
         var organs = ed.Organs;
-        Report.Check("organs.loaded", ed.Ready && ed.SkinReady && organs.All.Count == 6 && organs.Clips.Count == 6 && !organs.Clips.Any(c => c.Outside),
+        Report.Check("organs.loaded", ed.Ready && ed.SkinReady && organs.All.Count == 10 && organs.Clips.Count == 10 && !organs.Clips.Any(c => c.Outside),
             string.Join("; ", organs.All.Zip(organs.Clips, (o, c) => $"{o.Id} {c}")));
         var panel = Sys<PrototypeManager>().FindWidget(Sys<UiScreenSystem>().CurrentRoot, "Panel").Get<WidgetRectComponent>().ComputedSize;
         Report.Check("panel.fits", panel.Y is > 300f and < 700f, $"{panel}");
@@ -75,7 +75,7 @@ public static class CreatureEditorScenarios
         ColliderPose left = default, right = default;
         if (both) { organs.TryPose(Organ("LungL"), out left); organs.TryPose(Organ("LungR"), out right); }
         double middle = ed.PreviewEntity.Get<Asswipe.Shared.Components.TransformComponent>().Position.X;
-        Report.Check("place.pair", put && both && organs.All.Count == 6 && Math.Abs(left.Center.X + right.Center.X - 2 * middle) < 0.002 && left.Center.X - middle > 0.03, $"{left.Center.X - middle} {right.Center.X - middle}");
+        Report.Check("place.pair", put && both && organs.All.Count == 10 && Math.Abs(left.Center.X + right.Center.X - 2 * middle) < 0.002 && left.Center.X - middle > 0.03, $"{left.Center.X - middle} {right.Center.X - middle}");
         if (!both) yield break;
 
         // Small it fits, and big it comes out of the skin. The other side does the same.
@@ -111,7 +111,7 @@ public static class CreatureEditorScenarios
         var targets = new Dictionary<string, Entity>();
         foreach (string id in new[] { CreatureEditorSystem.DefaultPrototype, Made })
             targets[id] = ed.View.SpawnStripped(id, ed.View.Origin + new Vector3D<double>(targets.Count * 4 + 4, 0, 0), Quaternion.Identity, out _);
-        for (int i = 0; i < 600 && targets.Values.Any(t => Sys<BodySystem>().Organs(t).Count < 6); i++) yield return null;
+        for (int i = 0; i < 600 && targets.Values.Any(t => Sys<BodySystem>().Organs(t).Count < 10); i++) yield return null;
         for (int i = 0; i < 3; i++) yield return null;
         var lost = targets.ToDictionary(t => t.Key, t => Shot(t.Value));
         Report.Check("shot.game", lost[CreatureEditorSystem.DefaultPrototype] >= 0f && lost[Made] > 2f * lost[CreatureEditorSystem.DefaultPrototype], string.Join(", ", lost.Select(l => $"{l.Key} lost {l.Value}")));

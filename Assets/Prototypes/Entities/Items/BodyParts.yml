@@ -1,6 +1,7 @@
 # Arms, legs, organs and the rest of a body, when they are not in one. All can be spawned. Their models (Assets/Models/Body)
 # are at their real size; the arm, leg, hand, foot, head and torso are cut from character.fbx, and an arm or leg fits either side.
-# What Body/Surgery.yml can put into someone is the arm, leg, heart, lung, liver and stomach. An organ in a body has no model.
+# What Body/Surgery.yml can put into someone is the arm, leg, heart, lung, liver, stomach, eye and ear. An organ in a body
+# has no model, but for the eyes: they are seen as their loose part (shows in HumanBody.yml).
 # Flesh ones that come out of someone are filled in then; what is here is for one that is spawned, and is as in HumanBody.yml:
 #   bleeds, pain               as the organ's bleed and pain
 #   oxygen, shock, pressure    as its oxygenDemand, shockSensitivity and pressureSensitivity
@@ -35,9 +36,17 @@
       colorB: [0.62, 0.58, 0.46]
       colorC: [0.47, 0.43, 0.35]
     - type: Plastic
-      colorA: [0.82, 0.80, 0.76]
-      colorB: [0.66, 0.64, 0.61]
-      colorC: [0.49, 0.48, 0.46]
+      colorA: [0.86, 0.82, 0.78]
+      colorB: [0.69, 0.66, 0.62]
+      colorC: [0.52, 0.49, 0.47]
+    - type: Plastic
+      colorA: [0.20, 0.34, 0.42]
+      colorB: [0.16, 0.27, 0.34]
+      colorC: [0.12, 0.20, 0.25]
+    - type: Plastic
+      colorA: [0.02, 0.02, 0.02]
+      colorB: [0.02, 0.02, 0.02]
+      colorC: [0.01, 0.01, 0.01]
   - type: Item
     size: Medium
   - type: BodyPart
@@ -362,6 +371,80 @@
     oxygen: 0.3
     shock: 0.3
     pressure: 1.2
+
+- type: entity
+  id: EyePart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/eye.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.86, 0.82, 0.78]
+      colorB: [0.69, 0.66, 0.62]
+      colorC: [0.52, 0.49, 0.47]
+    - type: Plastic
+      colorA: [0.20, 0.34, 0.42]
+      colorB: [0.16, 0.27, 0.34]
+      colorC: [0.12, 0.20, 0.25]
+    - type: Plastic
+      colorA: [0.02, 0.02, 0.02]
+      colorB: [0.02, 0.02, 0.02]
+      colorC: [0.01, 0.01, 0.01]
+    - type: Flesh
+      colorA: [0.66, 0.30, 0.24]
+      colorB: [0.53, 0.24, 0.19]
+      colorC: [0.40, 0.18, 0.14]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Eye
+    health: 40
+    maxHealth: 40
+    bleeds: 0.0005
+    pain: 1.0
+    oxygen: 0.3
+    shock: 0
+    pressure: 0.5
+
+- type: entity
+  id: EarPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/ear.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.50, 0.34, 0.26]
+      colorC: [0.37, 0.25, 0.20]
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Ear
+    health: 40
+    maxHealth: 40
+    bleeds: 0.0005
+    pain: 0.6
+    oxygen: 0.2
+    shock: 0
+    pressure: 0.5
 
 - type: entity
   id: MachineArm

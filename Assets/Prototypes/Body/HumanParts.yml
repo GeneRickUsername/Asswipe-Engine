@@ -10,7 +10,7 @@
   layers:
   - { material: Skin,       mm: 2, integrity: 20 }
   - { material: Connective, mm: 3, integrity: 15 }
-  - { material: Bone,       mm: 7, integrity: 30, holds: [Brain] }
+  - { material: Bone,       mm: 7, integrity: 30, holds: [Brain, EyeL, EyeR, EarL, EarR] }
   inside: Viscera
   insideHarm: 4
 
