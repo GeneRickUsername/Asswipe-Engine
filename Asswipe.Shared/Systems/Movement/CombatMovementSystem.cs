@@ -1218,7 +1218,7 @@ public sealed class CombatMovementSystem : EntitySystem
         bool upright = move.Maneuver == Maneuver.None;
         bool onWall = move.Mode == MovementMode.WallRun;
         bool fight = move.InCombat || move.SquaredUp;
-        if (move.VelocityFacing && upright && !onWall && !move.HoldFacing && !move.SquaredUp)
+        if (move.VelocityFacing && upright && !onWall && !move.HoldFacing && !move.SquaredUp && !move.Intent.FaceLook)
         {
             Vector3 toward = groundSpeed > move.FacingMinSpeed ? hVel : move.GroundPush;
             if (toward.LengthSquared() > 1e-4f)

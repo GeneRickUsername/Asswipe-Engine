@@ -10,12 +10,13 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Machines;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems;
 
 /// <summary>
-/// While a character operates a machine it turns to face the panel and its hands and feet are on the machine: movement and combat intents are cleared
+/// While a character operates a machine it turns to face the panel, keeps its place there (<see cref="MachineStationSystem"/>) and its hands and feet are on the machine: movement and combat intents are cleared
 /// (after the input systems at Main / -75 wrote them, before combat reads them), and the operator is released when they die,
 /// go limp or leave the machine's range. Also frees machines whose operator was removed from the world.
 /// </summary>
@@ -26,6 +27,7 @@ public sealed class MachineInteractionSystem : EntitySystem
 
     private static readonly QueryDescription Operators = new QueryDescription().WithAll<MachineOperatorComponent>();
     private static readonly QueryDescription Machines = new QueryDescription().WithAll<MachineComponent>();
+    [Dependency] private MachineStationSystem _stations = default!;
     private readonly List<Entity> _scratch = new();
 
     public override void RegisterSystem() { }
@@ -43,8 +45,11 @@ public sealed class MachineInteractionSystem : EntitySystem
             if (e.Has<HeldInPlaceComponent>()) continue;
             Face(e, deltaTime);
             var machine = e.Get<MachineOperatorComponent>().Machine;
-            if (e.Has<CombatMovementComponent>())
-                e.Get<CombatMovementComponent>().Intent.Stoop = WorkStance.StoopFor(e, MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
+            _stations.Keep(e, machine, false, deltaTime);
+            if (!e.Has<CombatMovementComponent>()) continue;
+            ref var intent = ref e.Get<CombatMovementComponent>().Intent;
+            intent.FaceLook = true;
+            intent.Stoop = WorkStance.StoopFor(e, MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
         }
 
         _scratch.Clear();
@@ -74,7 +79,7 @@ public sealed class MachineInteractionSystem : EntitySystem
     {
         if (!e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>()) return;
         ref var move = ref e.Get<CombatMovementComponent>();
-        if (!move.Initialized) return;
+        if (!move.Initialized || move.Mode == MovementMode.Float) return; // floating, the whole body turns
         var up = CombatMovementSystem.UpOf(e);
         var to = (point - e.Get<TransformComponent>().Position).ToFloat() - up * EyeHeight;
         float height = Vector3.Dot(to, up), away = (to - up * height).Length();
@@ -98,7 +103,7 @@ public sealed class MachineInteractionSystem : EntitySystem
         if (e.Has<CombatMovementComponent>())
         {
             ref var i = ref e.Get<CombatMovementComponent>().Intent;
-            i.Move = default; i.Run = false; i.Jump = false; i.Duck = false; i.Roll = false; i.Grip = false; i.Stoop = 0f;
+            i.Move = default; i.Run = false; i.Jump = false; i.Duck = false; i.Roll = false; i.Grip = false; i.Stoop = 0f; i.FaceLook = false;
         }
         if (e.Has<CombatActionComponent>())
         {

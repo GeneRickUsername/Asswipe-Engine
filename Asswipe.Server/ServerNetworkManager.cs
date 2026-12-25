@@ -195,6 +195,8 @@ public class ServerNetworkManager : EngineClass
         if (input.Sequence != 0 && input.Sequence <= session.LastInputSequence) return; // stale / duplicate
         session.LastInputSequence = input.Sequence;
         PlayerInputApplier.Apply(e, input);
+        var station = input.Station != 0 && _net.TryGetEntity(new NetEntity(input.Station), out var machine) ? machine : Entity.Null;
+        _core.SystemRegistry.GetSystem<Asswipe.Shared.Systems.Machines.MachineStationSystem>().Asked(e, station, input.StationBoard);
         if (e.Has<InputAckComponent>())
             e.Get<InputAckComponent>().Received = input.Sequence; // acked after the tick simulates it
     }

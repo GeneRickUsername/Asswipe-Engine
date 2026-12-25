@@ -6,6 +6,7 @@ using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
@@ -176,6 +177,8 @@ public sealed class NetworkPlayerSystem : EntitySystem
         if (peer == null) return;
 
         var msg = PlayerInputApplier.Capture(LocalPlayer, ++InputSequence);
+        if (LocalPlayer.Has<MachineStationComponent>() && LocalPlayer.Get<MachineStationComponent>() is var station && _registry.TryGetNetId(station.Machine, out var at))
+            (msg.Station, msg.StationBoard) = (at.Id, station.Board);
         // Where we were when this input went out: the server's position once it has applied input N should match the
         // position we had when we sent N + 1 (one simulation step later).
         _history[InputSequence % HistorySize] = (InputSequence, LocalPlayer.Get<TransformComponent>().Position);
