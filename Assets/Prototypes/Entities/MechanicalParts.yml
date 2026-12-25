@@ -1,0 +1,227 @@
+# Mechanical parts for machine boards (machine-interaction/DESIGN.md section 20): items to look at, which do nothing until boards
+# have shafts. Mechanical things are blue and steel; wires are orange with copper ends.
+- type: entity
+  id: MechanicalAxle
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.03, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/axle.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+  - type: Item
+    size: Medium
+
+- type: entity
+  id: MechanicalGear
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.06, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/gear.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+
+- type: entity
+  id: MechanicalClutch
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.08, 0.08]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/clutch.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+
+- type: entity
+  id: MechanicalSpring
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.12, 0.05, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/spring.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+
+- type: entity
+  id: MechanicalFlywheel
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.08, 0.18, 0.18]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/flywheel.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium
+
+- type: entity
+  id: MechanicalCam
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.06, 0.1, 0.06]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/cam.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+
+- type: entity
+  id: MechanicalPiston
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.2, 0.05, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/piston.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium
+
+- type: entity
+  id: MechanicalMotor
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.16, 0.09, 0.09]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/motor.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Medium
+
+- type: entity
+  id: MechanicalDynamo
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.16, 0.09, 0.09]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/dynamo.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Medium
+
+- type: entity
+  id: MechanicalPositionSensor
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.05, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/position_sensor.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small

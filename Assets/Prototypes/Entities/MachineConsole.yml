@@ -100,7 +100,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.03]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineControl
     id: button_1
     kind: Button
@@ -125,7 +135,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.03]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineControl
     id: button_2
     kind: Button
@@ -150,7 +170,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.03]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineControl
     id: button_3
     kind: Button
@@ -175,7 +205,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.03]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineControl
     id: button_4
     kind: Button
@@ -200,7 +240,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.08, 0.08, 0.04]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/knob.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
   - type: MachineControl
     id: knob
     kind: Rotary
@@ -233,13 +283,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.035, 0.035, 0.02]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/lamp.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.04, 0.04, 0.04]
       colorB: [0.04, 0.04, 0.04]
       colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Lamp
     net: armed
@@ -254,13 +308,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.008, 0.07, 0.004]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/gauge_needle.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.9, 0.9, 0.85]
       colorB: [0.9, 0.9, 0.85]
       colorC: [0.9, 0.9, 0.85]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Needle
     net: boosted
@@ -281,7 +339,7 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.1, 0.02, 0.02]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/card_reader.glb"
   - type: Material
     slots:
     - type: Plastic
@@ -312,13 +370,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.085, 0.006, 0.054]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/key_card.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.9, 0.7, 0.05]
       colorB: [0.9, 0.7, 0.05]
       colorC: [0.9, 0.7, 0.05]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: FloorItem

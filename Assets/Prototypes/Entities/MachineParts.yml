@@ -26,7 +26,7 @@
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/machine_shell.glb"
     offset: [0.0, 0.5, 0.0]
   - type: Material
     slots:
@@ -34,6 +34,10 @@
       colorA: [0.42, 0.44, 0.48]
       colorB: [0.42, 0.44, 0.48]
       colorC: [0.42, 0.44, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
 
 - type: entity
   id: MachineShell
@@ -45,7 +49,7 @@
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/machine_shell.glb"
     offset: [0.0, 0.5, 0.0]
   - type: Material
     slots:
@@ -53,6 +57,10 @@
       colorA: [0.55, 0.57, 0.6]
       colorB: [0.55, 0.57, 0.6]
       colorC: [0.55, 0.57, 0.6]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
   - type: Machine
     solidSize: [1.0, 1.0, 1.0]
     solidCenter: [0.0, 0.5, 0.0]
@@ -69,13 +77,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.8, 0.05, 0.04]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/board_mount.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.35, 0.36, 0.4]
       colorB: [0.35, 0.36, 0.4]
       colorC: [0.35, 0.36, 0.4]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Medium
   - type: BuildMaterial
@@ -89,13 +101,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.06, 0.06, 0.05]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/button_loose.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.6, 0.05, 0.04]
       colorB: [0.6, 0.05, 0.04]
       colorC: [0.6, 0.05, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: DoodadItem
@@ -109,13 +125,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.06, 0.06, 0.05]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/switch_loose.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.05, 0.25, 0.6]
       colorB: [0.05, 0.25, 0.6]
       colorC: [0.05, 0.25, 0.6]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: DoodadItem
@@ -129,13 +149,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.25]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/lever_loose.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.55, 0.03, 0.02]
       colorB: [0.55, 0.03, 0.02]
       colorC: [0.55, 0.03, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: DoodadItem
@@ -149,13 +173,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.04]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/lamp.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.1, 0.5, 0.15]
       colorB: [0.1, 0.5, 0.15]
       colorC: [0.1, 0.5, 0.15]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: DoodadItem
@@ -170,13 +198,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.06, 0.06, 0.03]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.6, 0.05, 0.04]
       colorB: [0.6, 0.05, 0.04]
       colorC: [0.6, 0.05, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineControl
     id: button
     kind: Button
@@ -200,13 +232,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.06, 0.06, 0.03]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/switch.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.05, 0.25, 0.6]
       colorB: [0.05, 0.25, 0.6]
       colorC: [0.05, 0.25, 0.6]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineControl
     id: switch
     kind: Button
@@ -261,13 +297,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.03]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/lamp.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.04, 0.04, 0.04]
       colorB: [0.04, 0.04, 0.04]
       colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Lamp
     net: lamp
@@ -281,13 +321,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.3, 0.2, 0.04]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/screen_page.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.05, 0.06, 0.08]
       colorB: [0.04, 0.048, 0.064]
       colorC: [0.03, 0.036, 0.048]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Medium
   - type: DoodadItem

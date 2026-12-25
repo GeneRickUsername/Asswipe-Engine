@@ -75,13 +75,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.05, 0.05, 0.03]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/gravity_coil.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.04, 0.04, 0.04]
       colorB: [0.04, 0.04, 0.04]
       colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: MachineIndicator
     kind: Lamp
     net: pull
@@ -100,13 +104,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.09, 0.09, 0.12]
   - type: LoadMesh
-    meshPath: "Assets/Models/sphere.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/gravity_part.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.35, 0.1, 0.6]
       colorB: [0.35, 0.1, 0.6]
       colorC: [0.35, 0.1, 0.6]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: DoodadItem
@@ -121,13 +129,17 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.09, 0.09, 0.05]
   - type: LoadMesh
-    meshPath: "Assets/Models/sphere.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/gravity_part_fitted.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.05, 0.015, 0.09]
       colorB: [0.05, 0.015, 0.09]
       colorC: [0.05, 0.015, 0.09]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: MachineIndicator
     kind: Lamp
     net: gravity

@@ -29,7 +29,7 @@ public sealed unsafe class EntityIconSystem : EntitySystem
     private const string Cube = "Assets/Models/cube.obj";
     private static readonly Vector3 Plain = new(0.3f);
 
-    private sealed record Model(Vector3[] Positions, int[] Indices, int[] Slots);
+    private sealed record Model(Vector3[] Positions, int[] Indices, float[] Slots);
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
 
@@ -130,7 +130,7 @@ public sealed unsafe class EntityIconSystem : EntitySystem
         for (int i = 0; i + 2 < model.Indices.Length; i += 3)
         {
             int a = model.Indices[i], b = model.Indices[i + 1], c = model.Indices[i + 2];
-            var colour = slots is { Count: > 0 } ? slots[Math.Clamp(model.Slots[a], 0, slots.Count - 1)].ColorA : Plain;
+            var colour = slots is { Count: > 0 } ? slots[Math.Clamp((int)(model.Slots[a] * slots.Count), 0, slots.Count - 1)].ColorA : Plain;
             into.Add(new IconTriangle(Vector3.Transform(model.Positions[a], place), Vector3.Transform(model.Positions[b], place),
                 Vector3.Transform(model.Positions[c], place), colour));
         }
@@ -154,7 +154,7 @@ public sealed unsafe class EntityIconSystem : EntitySystem
         float unit = SceneUnits.MetresPerUnit(scene);
         var positions = new List<Vector3>();
         var indices = new List<int>();
-        var slots = new List<int>();
+        var slots = new List<float>();
         bool skinned = false;
         for (uint m = 0; m < scene->MNumMeshes; m++) skinned |= scene->MMeshes[m]->MNumBones > 0;
         for (uint m = 0; m < scene->MNumMeshes; m++)
@@ -165,8 +165,8 @@ public sealed unsafe class EntityIconSystem : EntitySystem
             for (uint v = 0; v < mesh->MNumVertices; v++)
             {
                 positions.Add(Vector3.Transform(mesh->MVertices[v], node) * unit);
-                // The second UV map's U is the material slot (V was flipped on import, U was not).
-                slots.Add(mesh->MTextureCoords[1] != null ? (int)MathF.Round(mesh->MTextureCoords[1][v].X) : 0);
+                // The second UV map's U picks the material slot, 0 to 1 over them all (V was flipped on import, U was not).
+                slots.Add(mesh->MTextureCoords[1] != null ? mesh->MTextureCoords[1][v].X : 0f);
             }
             for (uint f = 0; f < mesh->MNumFaces; f++)
                 if (mesh->MFaces[f].MNumIndices == 3)
