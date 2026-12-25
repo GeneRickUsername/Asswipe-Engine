@@ -19,10 +19,13 @@ public struct BoardBayComponent : IComponent
     /// <summary>One bit for each screw that is out.</summary>
     [YamlIgnore] public int ScrewsOut;
     [YamlIgnore] public bool CoverOff, BoardOut;
+    /// <summary>Which end the mount is at, for clients of a server: they swing <see cref="Mount"/> there.</summary>
+    [YamlIgnore] public bool MountOpen;
+    // Properties, not fields: replication sends every public field, and on the way each side moves these by itself.
     /// <summary>The mount: 0 = shut, holding the board and connecting it to the hooks; 1 = tilted open, letting it go.</summary>
-    [YamlIgnore] public float Mount;
+    [YamlIgnore] public float Mount { get; set; }
     /// <summary>How far a crowbar has worked the board out (0 to 1).</summary>
-    [YamlIgnore] public float Pry;
+    [YamlIgnore] public float Pry { get; set; }
 
     public BoardBayComponent()
     {

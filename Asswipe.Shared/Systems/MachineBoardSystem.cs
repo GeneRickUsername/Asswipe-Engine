@@ -1,5 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Power;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
@@ -10,7 +11,7 @@ namespace Asswipe.Shared.Systems;
 
 /// <summary>
 /// Ticks every machine's <see cref="BoardComponent"/> at a fixed rate from its controls' levels, and raises
-/// <see cref="PinChangedEvent"/> / <see cref="ActuatorFiredEvent"/> on the machine.
+/// <see cref="PinChangedEvent"/> / <see cref="ActuatorFiredEvent"/> on the machine. A server's machines tick only there.
 /// </summary>
 public sealed class MachineBoardSystem : EntitySystem
 {
@@ -114,7 +115,7 @@ public sealed class MachineBoardSystem : EntitySystem
         });
 
         _scratch.Clear();
-        Core.World.Query(in Boards, (Entity e) => _scratch.Add(e));
+        Core.World.Query(in Boards, (Entity e) => { if (Core.IsServer || !e.Has<ReplicatedTag>()) _scratch.Add(e); });
         _chips.Begin();
         foreach (var machine in _scratch)
         {

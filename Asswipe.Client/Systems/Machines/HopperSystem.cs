@@ -9,7 +9,7 @@ using Asswipe.Shared.Events.Machines;
 
 namespace Asswipe.Client.Systems.Machines;
 
-/// <summary>Feeds the metal in the operator's hands to a chip printer when its hopper is pressed, as much as fits. Offline only, like boards.</summary>
+/// <summary>Feeds the metal in the operator's hands to a chip printer when its hopper is pressed, as much as fits. Offline only.</summary>
 public sealed class HopperSystem : EntitySystem
 {
     [Dependency] private HandsSystem _hands = default!;

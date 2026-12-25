@@ -62,15 +62,8 @@ public sealed class BuildServerSystem : EntitySystem
         actor = session?.PlayerEntity ?? Entity.Null;
         held = Find(heldId);
         if (!SkeletonHierarchy.IsAlive(actor) || !actor.Has<TransformComponent>() || !ActRules.CanAct(actor)) return false;
-        uint active = 1u << ItemPlacements.ActiveHand(actor);
-        if (heldId != 0) return InHand(actor, held) is { } hands && (hands & active) != 0;
-        return !ItemPlacements.In(Core.World, actor).Any(i => (InHand(i, i) ?? 0u) is var hands && (hands & active) != 0);
+        return (heldId == 0 || held != Entity.Null) && ItemPlacements.InActiveHand(Core.World, actor, held);
     }
-
-    /// <summary>The hands an item is in, or null when it is in none of this actor's.</summary>
-    private static uint? InHand(Entity actor, Entity item) =>
-        item != Entity.Null && item.Has<ItemPlacementComponent>() && item.Get<ItemPlacementComponent>() is { Kind: PlacementKind.Hand } at && (actor == item || at.Holder == actor)
-            ? at.Hands : null;
 
     private void OnWork(NetPeer? peer, BuildWorkMessage message)
     {

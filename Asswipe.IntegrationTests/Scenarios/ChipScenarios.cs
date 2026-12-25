@@ -13,6 +13,7 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Machines;
 using Silk.NET.Input;
 using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;
 
