@@ -1,4 +1,4 @@
-# Temporary belt panels until the bag has its own model.
+# A satchel on a belt.
 - type: entity
   id: Bag
   parent: SwordBelt
@@ -7,6 +7,15 @@
     money: OldEnglish
     amount: 2.88
   - type: Transform
+  # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Placeholders/bag_belt.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.3, 0.2, 0.12], colorB: [0.24, 0.16, 0.096], colorC: [0.18, 0.12, 0.072] }
+    - { type: Leather, colorA: [0.16, 0.1, 0.06], colorB: [0.128, 0.08, 0.048], colorC: [0.096, 0.06, 0.036] }
+    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
   - type: Item
     size: Medium
   - type: Container

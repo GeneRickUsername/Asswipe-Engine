@@ -1,0 +1,12 @@
+# Every gun with somewhere to carry it: the M1911 and the Colt Python on a gun belt, the AR on a sling over the shoulder. To start with
+# it, give PlayerCharacter's LoadKit this inventory.
+- type: inventory
+  id: GunBeltKit
+  user: PlayerEntity
+  armor:
+  - { socket: "Waist", item: "GunBelt" }
+  - { socket: "Back", item: "RifleSling" }
+  items:
+  - { container: "Waist", slot: "Holster", item: "M1911Item" }
+  - { container: "Waist", slot: "Cross holster", item: "ColtPythonItem" }
+  - { container: "Back", slot: "Rifle", item: "AR15Item" }

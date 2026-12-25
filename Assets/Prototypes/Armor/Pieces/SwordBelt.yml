@@ -1,4 +1,4 @@
-# A sword belt worn on the hips: four leather panels around the waist and a scabbard on the right hip (Container). Piece
+# A sword belt worn on the hips: a leather band around the waist and a scabbard on the right hip (Container). Piece
 # frame = the hips bone's (+X left, +Y up, +Z forward on this rig). The scabbard slot's rotation is the sword's own frame
 # (its +Z is the blade): tipped 127 deg about X, so the blade hangs down and back with the grip forward, where the right
 # hand draws it from without twisting the body (the same hang as PlayerEntity's "Hip.R" holster).
@@ -9,6 +9,15 @@
     money: OldEnglish
     amount: 2.4
   - type: Transform
+  # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Placeholders/sword_belt.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.3, 0.2, 0.12], colorB: [0.24, 0.16, 0.096], colorC: [0.18, 0.12, 0.072] }
+    - { type: Leather, colorA: [0.16, 0.1, 0.06], colorB: [0.128, 0.08, 0.048], colorC: [0.096, 0.06, 0.036] }
+    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
   - type: ArmorPiece
     name: "Sword belt"
     socket: "Waist"
@@ -54,4 +63,4 @@
         thicknessMm: 4
   - type: Container
     slots:
-    - { name: "Scabbard", position: [-0.19, 0.0, 0.05], rotation: [0.8949344, 0.0, 0.0, 0.4461978], accepts: [Blade] }
+    - { name: "Scabbard", position: [-0.21, 0.0, 0.05], rotation: [0.8949344, 0.0, 0.0, 0.4461978], accepts: [Blade] }

@@ -1,0 +1,27 @@
+# A sling over the right shoulder that carries a rifle across the back, muzzle down to the left and the grip out to the right hand.
+# Piece frame = the chest bone's (+X left, +Y up, +Z forward).
+- type: entity
+  id: RifleSling
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 40
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Placeholders/rifle_sling.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.07, 0.075, 0.05], colorB: [0.056, 0.06, 0.04], colorC: [0.042, 0.045, 0.03] }
+    - { type: Leather, colorA: [0.03, 0.03, 0.028], colorB: [0.024, 0.024, 0.0224], colorC: [0.018, 0.018, 0.0168] }
+    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+  - type: ArmorPiece
+    name: "Rifle sling"
+    socket: "Back"
+    bone: "chest"
+    offset: [0.0, 0.0, 0.0]
+    rotation: [0.0, 0.0, 0.0, 1.0]
+    panels: []
+  - type: Container
+    slots:
+    - { name: "Rifle", position: [-0.075, 0.06, -0.2347], rotation: [0.38079, 0.59582, -0.38079, 0.59582], accepts: [Firearm], oneHandedOnly: false }

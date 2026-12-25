@@ -1,4 +1,4 @@
-# A belt worn on the hips: four leather panels around the waist and item slots (Container). Piece frame = the hips
+# A belt worn on the hips: a leather band with a knife sheath, a holster and two pouches (Container). Piece frame = the hips
 # bone's (+X left, +Y up, +Z forward on this rig). A slot's rotation is the stored item's own frame (a weapon's +Z is
 # its blade / barrel), so the knife and pistol slots point down.
 - type: entity
@@ -8,6 +8,15 @@
     money: OldEnglish
     amount: 1.92
   - type: Transform
+  # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Placeholders/leather_belt.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.36, 0.24, 0.15], colorB: [0.288, 0.192, 0.12], colorC: [0.216, 0.144, 0.09] }
+    - { type: Leather, colorA: [0.2, 0.13, 0.08], colorB: [0.16, 0.104, 0.064], colorC: [0.12, 0.078, 0.048] }
+    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
   - type: ArmorPiece
     name: "Leather belt"
     socket: "Waist"
@@ -53,7 +62,7 @@
         thicknessMm: 5
   - type: Container
     slots:
-    - { name: "Knife sheath", position: [-0.1, 0.03, 0.16], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Throwable, Blade] }
-    - { name: "Holster", position: [-0.2, -0.04, -0.03], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Firearm] }
-    - { name: "Pouch.L", position: [0.19, 0.0, 0.06], rotation: [0.0, 0.0, 0.0, 1.0], accepts: [Item] }
-    - { name: "Pouch.Back", position: [0.08, 0.0, -0.16], rotation: [0.0, 0.0, 0.0, 1.0], accepts: [Item] }
+    - { name: "Knife sheath", position: [-0.1, 0.03, 0.165], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Throwable, Blade] }
+    - { name: "Holster", position: [-0.205, -0.04, -0.03], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Firearm] }
+    - { name: "Pouch.L", position: [0.1705, 0.01, 0.0606], rotation: [0.0, 0.0, 0.0, 1.0], accepts: [Item] }
+    - { name: "Pouch.Back", position: [0.0793, 0.01, -0.1202], rotation: [0.0, 0.0, 0.0, 1.0], accepts: [Item] }

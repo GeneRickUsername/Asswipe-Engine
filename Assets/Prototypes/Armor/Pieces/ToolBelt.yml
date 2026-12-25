@@ -5,6 +5,15 @@
   id: ToolBelt
   components:
   - type: Transform
+  # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Placeholders/tool_belt.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.45, 0.3, 0.16], colorB: [0.36, 0.24, 0.128], colorC: [0.27, 0.18, 0.096] }
+    - { type: Leather, colorA: [0.25, 0.16, 0.09], colorB: [0.2, 0.128, 0.072], colorC: [0.15, 0.096, 0.054] }
+    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
   - type: ArmorPiece
     name: "Toolbelt"
     socket: "Waist"
