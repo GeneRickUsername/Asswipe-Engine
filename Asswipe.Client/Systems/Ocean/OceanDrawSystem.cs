@@ -63,6 +63,11 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
     /// <summary>Whether a planet's sea is drawn. Until it is ready the ground is painted blue.</summary>
     public bool Drawn(Entity planet) => _seas.TryGetValue(planet, out var sea) && sea.Surface != null;
 
+    /// <summary>The planet whose sea may be seen through, the one the camera is at (LensWaterSystem). The others are painted.</summary>
+    public Entity Clear { get; set; } = Entity.Null;
+    /// <summary>Something of that sea may be in the picture.</summary>
+    public bool ClearInSight => Clear != Entity.Null && _drawn.Trees.TryGetValue(Clear, out var tree) && tree.Visible.Count > 0 && Drawn(Clear);
+
     /// <summary>The waves of a planet, once its sea is drawn.</summary>
     public OceanWaves? WavesOf(Entity planet) => _seas.TryGetValue(planet, out var sea) ? sea.Surface?.Waves : null;
 
@@ -129,7 +134,8 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
     /// <summary>Draws the seas that are seen from a point into the g-buffer that is bound, after the ground.</summary>
     /// <param name="fromEye">View and projection for places measured from there.</param>
     /// <param name="fine">For the camera itself. Other views are small.</param>
-    public unsafe void Draw(CommandBuffer cmd, int slot, in Vector3D<double> from, in Matrix4X4<double> fromEye, bool fine)
+    /// <param name="clear">What is behind <see cref="Clear"/> gets added later (SeaThroughPass).</param>
+    public unsafe void Draw(CommandBuffer cmd, int slot, in Vector3D<double> from, in Matrix4X4<double> fromEye, bool fine, bool clear = false)
     {
         var vk = _vulkan.Vk;
         foreach (var (planet, tree) in _drawn.Trees)
@@ -139,7 +145,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
             double level = SeaSystem.Level(settings);
             var grid = fine && Math.Abs(eye.Length - level) < sea.Settings.WaveReach ? _fine! : _coarse!;
             var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + _ground.Of(settings).Lowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)));
-            (view.Rings, view.Spokes) = (grid.Rings, grid.Spokes);
+            (view.Rings, view.Spokes, view.Clear) = (grid.Rings, grid.Spokes, clear && planet == Clear ? 1u : 0u);
             uint at = (uint)(_region + _used++);
             _views!.GetMappedSpan<GpuSea>()[(int)at] = view;
 

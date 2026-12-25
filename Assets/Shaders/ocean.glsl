@@ -10,7 +10,7 @@ struct Sea {
     vec4 look;       // x choppiness, y how far waves are drawn (m), z roughness without waves, w depth that hides most of the bottom (m)
     vec4 deep;       // rgb, w squeezed to this share it begins to foam
     vec4 shallow;    // rgb, w and here it is all foam
-    uvec4 grid;      // rings and spokes
+    uvec4 grid;      // rings and spokes, z 1 when it is seen through (sea.comp)
 };
 layout(std430, set = 0, binding = 0) readonly buffer Seas { Sea seas[]; };
 layout(set = 0, binding = 1) uniform sampler2DArray u_Shift; // ocean_fft.comp

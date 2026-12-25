@@ -14,12 +14,8 @@ namespace Asswipe.Client.Graphics.Effects;
 public sealed unsafe class GlassPass : EngineClass, IDisposable
 {
     [Dependency] private VulkanContext _vulkan = default!;
-    [Dependency] private VulkanBufferManager _buffers = default!;
     [Dependency] private SceneRayTracingManager _ray = default!;
-    [Dependency] private BounceLightPass _light = default!;
-    [Dependency] private AtmospherePass _atmosphere = default!;
-    [Dependency] private SurfaceLightingLut _lut = default!;
-    [Dependency] private EffectViewBuffer _view = default!;
+    [Dependency] private LitScene _scene = default!;
     [Dependency] private DeferredRenderPass _deferred = default!;
 
     private const string LookShader = "Assets/Shaders/glass.comp", ShowShader = "Assets/Shaders/glass_show.comp";
@@ -73,7 +69,7 @@ public sealed unsafe class GlassPass : EngineClass, IDisposable
     /// <summary>Makes what only glass needs the first time there is some, and pictures of another size when the window has one.</summary>
     private void Prepare(CommandBuffer cmd)
     {
-        if (_program == null) MakeProgram();
+        _program ??= _scene.Program(_frames, DescriptorType.CombinedImageSampler, DescriptorType.CombinedImageSampler, DescriptorType.CombinedImageSampler);
         if (_sceneDepth.Handle == _deferred.DepthTarget.ImageView.Handle) return;
         // Nothing that was drawn with the old ones may still be under way.
         _vulkan.Vk.DeviceWaitIdle(_vulkan.Device);
@@ -85,11 +81,8 @@ public sealed unsafe class GlassPass : EngineClass, IDisposable
         _depth = new VulkanDepthTarget(_vulkan.Vk, _vulkan.Device, _vulkan.PhysicalDevice, size, _vulkan.FindDepthFormat());
         _seen = new StorageImage(_vulkan, size, DeferredRenderPass.HdrFormat);
         _seen.Clear(cmd);
-        (uint Binding, ImageView View)[] read =
-        [
-            (8, _sceneDepth), (9, _deferred.GBufferRT0.ImageView), (10, _deferred.GBufferRT1.ImageView), (11, _deferred.GBufferRT2.ImageView),
-            (20, _normal.ImageView), (21, _color.ImageView), (22, _depth.ImageView)
-        ];
+        LitScene.Watch(_program, _deferred);
+        (uint Binding, ImageView View)[] read = [(20, _normal.ImageView), (21, _color.ImageView), (22, _depth.ImageView)];
         foreach (var (binding, view) in read) _program!.Bind(binding, view, _deferred.GBufferSampler);
         for (uint set = 0; set < _frames; set++)
         {
@@ -97,23 +90,6 @@ public sealed unsafe class GlassPass : EngineClass, IDisposable
             _program.Bind(set, 15, _seen, _deferred.GBufferSampler);
             _program.Bind(set, 16, _seen);
         }
-    }
-
-    /// <summary>The first 20 bindings are those of <see cref="ReflectionPass"/>.</summary>
-    private void MakeProgram()
-    {
-        const DescriptorType storage = DescriptorType.StorageBuffer, uniform = DescriptorType.UniformBuffer, read = DescriptorType.CombinedImageSampler, write = DescriptorType.StorageImage;
-        _program = new ComputeProgram(_vulkan, _frames, (uint)sizeof(Vector4D<int>), DescriptorType.AccelerationStructureKhr, storage, uniform, storage, storage, storage, storage, storage,
-            read, read, read, read, uniform, storage, write, read, write, storage, storage, storage, read, read, read);
-        _program.Bind(1, _buffers.LightBuffer, _buffers.LightBufferSize);
-        _program.Bind(2, _buffers.CountsBuffer, _buffers.CountsBufferSize > 0 ? _buffers.CountsBufferSize : (ulong)sizeof(LightCounts));
-        VulkanBuffer[] rest = [_light.Probes, _light.Entries, _light.Places, _light.Trust, _ray.Hits.Buffer];
-        for (uint i = 0; i < rest.Length; i++) _program.Bind(3 + i, rest[i].Handle);
-        _program.Bind(12, _lut.Buffer.Handle, SurfaceLightingLut.Size);
-        _program.Bind(13, _view.Buffer.Handle);
-        _program.Bind(17, _atmosphere.Params.Handle);
-        _program.Bind(18, _atmosphere.Transmittance.Handle);
-        _program.Bind(19, _atmosphere.Sky.Handle);
     }
 
     private void DropPictures()

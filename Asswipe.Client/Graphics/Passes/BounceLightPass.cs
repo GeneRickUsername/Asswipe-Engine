@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Lights;
+using Asswipe.Client.Graphics.Ocean;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
@@ -34,6 +35,8 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     private const string TraceShader = "Assets/Shaders/probe_trace.comp", MarkShader = "Assets/Shaders/probe_mark.comp";
     private const int ProbeBytes = 64, ChunkBytes = ProbeKey.Probes * ProbeBytes, RaysPerProbe = 64;
     private const int MostJobs = 1024, MarkTile = 8;
+    /// <summary>Bytes before the frames in probes.glsl's ProbePlaces.</summary>
+    private static readonly int PlacesHead = 32 + sizeof(SeaLight);
     /// <summary>Room for what pixels ask for in a frame, and for what the light thrown at them does.</summary>
     private const int PixelMarks = 8192, LightMarks = 4096, Marks = 2 * PixelMarks + LightMarks;
 
@@ -84,6 +87,8 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     public float Effort { get; set; } = 1f;
     /// <summary>How often light bounces (<see cref="GraphicsSettings.LightBounces"/>), and how many pieces of glass it gets through.</summary>
     public (int Bounces, int GlassPasses) Limits { get; private set; } = (GraphicsSettings.Unlimited, GraphicsSettings.UsualGlassPasses);
+    /// <summary>What the sea does to light from above, set by LensWaterSystem.</summary>
+    public SeaLight Sea { get; set; }
     public ProbeCache Cache { get; private set; } = null!;
     public ProbeTable Table { get; } = new();
     private readonly MouthTable _mouths = new();
@@ -127,7 +132,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         Probes = _buffers.CreateBuffer((ulong)chunks * ChunkBytes, usage, MemoryPropertyFlags.DeviceLocalBit);
         Trust = _buffers.CreateBuffer((ulong)chunks * sizeof(float), usage, MemoryPropertyFlags.DeviceLocalBit);
         Entries = _buffers.CreateBuffer(ProbeTable.Size * sizeof(uint), usage, MemoryPropertyFlags.DeviceLocalBit);
-        Places = _buffers.CreateBuffer((ulong)(32 + ProbeTable.Frames * sizeof(GpuFrame)), usage, MemoryPropertyFlags.DeviceLocalBit);
+        Places = _buffers.CreateBuffer((ulong)(PlacesHead + ProbeTable.Frames * sizeof(GpuFrame)), usage, MemoryPropertyFlags.DeviceLocalBit);
         _entriesStaging = _buffers.CreateBuffer(frames * ProbeTable.Size * sizeof(uint), BufferUsageFlags.TransferSrcBit, host);
         _marks = _buffers.CreateReadBuffer(frames * Marks * sizeof(uint), BufferUsageFlags.StorageBufferBit);
         _jobs = _buffers.CreateBuffer((ulong)(frames * MostJobs * sizeof(Job)), BufferUsageFlags.StorageBufferBit, host);
@@ -327,10 +332,11 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
 
     private void SendPlaces(CommandBuffer cmd, uint region, in SkyLight sky, bool openSky)
     {
-        byte* data = stackalloc byte[32 + ProbeTable.Frames * sizeof(GpuFrame)];
+        byte* data = stackalloc byte[PlacesHead + ProbeTable.Frames * sizeof(GpuFrame)];
         ((Vector4*)data)[0] = new Vector4(sky.Radiance, openSky ? 1f : 0f);
         ((Vector4*)data)[1] = new Vector4(MathF.Max(Rules.Near, 1f), Enabled ? _sights.Count : 0, region, 0f);
-        var frames = (GpuFrame*)(data + 32);
+        *(SeaLight*)(data + 32) = Sea;
+        var frames = (GpuFrame*)(data + PlacesHead);
         for (int i = 0; i < ProbeTable.Frames; i++)
         {
             frames[i] = default;
@@ -361,7 +367,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
                 (frames[i].Bases[level * 4], frames[i].Bases[level * 4 + 1], frames[i].Bases[level * 4 + 2]) = (first.X, first.Y, first.Z);
             }
         }
-        _vulkan.Vk.CmdUpdateBuffer(cmd, Places.Handle, 0, (ulong)(32 + ProbeTable.Frames * sizeof(GpuFrame)), data);
+        _vulkan.Vk.CmdUpdateBuffer(cmd, Places.Handle, 0, (ulong)(PlacesHead + ProbeTable.Frames * sizeof(GpuFrame)), data);
     }
 
     private void Trace(CommandBuffer cmd, uint region, in SkyLight sky)

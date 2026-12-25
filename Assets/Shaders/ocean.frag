@@ -53,7 +53,9 @@ void main() {
     float foam = max(smoothstep(sea.deep.w, sea.shallow.w, squeezed), SHORE_FOAM * (1.0 - smoothstep(0.0, SHORE, abs(depth))) * smoothstep(1.15, 0.85, squeezed));
     vec3 color = mix(sea.shallow.rgb, sea.deep.rgb, 1.0 - exp(-max(depth, 0.0) / sea.look.w));
     float smooth_ = sea.look.z * sea.look.z, roughness = pow(smooth_ * smooth_ + lost, 0.25);
-    outAlbedo = vec4(mix(color, FOAM, foam), 1.0);
+    bool clear = sea.grid.z == 1u;
+    outAlbedo = vec4(mix(clear ? vec3(0.0) : color, FOAM, foam), 1.0);
     outNormal = vec4(Turn(sea.turn, normal) * 0.5 + 0.5, 0.0);
-    outMaterial = vec4(clamp(mix(roughness, 0.9, foam), 0.04, 1.0), 0.5, WATER, 0.0);
+    // The last says that sea.comp adds what is behind it. From below that has what is mirrored, too.
+    outMaterial = vec4(clamp(mix(roughness, 0.9, foam), 0.04, 1.0), clear && sea.up.w < 0.0 ? 0.0 : 0.5, WATER, clear ? 1.0 : 0.0);
 }

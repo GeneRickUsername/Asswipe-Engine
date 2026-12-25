@@ -14,12 +14,8 @@ namespace Asswipe.Client.Graphics.Effects;
 public sealed unsafe class ReflectionPass : EngineClass, IDisposable
 {
     [Dependency] private VulkanContext _vulkan = default!;
-    [Dependency] private VulkanBufferManager _buffers = default!;
     [Dependency] private SceneRayTracingManager _ray = default!;
-    [Dependency] private BounceLightPass _light = default!;
-    [Dependency] private AtmospherePass _atmosphere = default!;
-    [Dependency] private SurfaceLightingLut _lut = default!;
-    [Dependency] private EffectViewBuffer _view = default!;
+    [Dependency] private LitScene _scene = default!;
 
     private const string Folder = "Assets/Shaders/";
     private enum Step : uint { Trace, Blur, BlurAgain, Halo, Apply }
@@ -38,18 +34,7 @@ public sealed unsafe class ReflectionPass : EngineClass, IDisposable
     public void Initialize(uint framesInFlight)
     {
         _frames = Math.Max(1u, framesInFlight);
-        const DescriptorType storage = DescriptorType.StorageBuffer, uniform = DescriptorType.UniformBuffer, read = DescriptorType.CombinedImageSampler, write = DescriptorType.StorageImage;
-        _program = new ComputeProgram(_vulkan, _frames * Steps, (uint)sizeof(Vector4D<int>), DescriptorType.AccelerationStructureKhr, storage, uniform, storage, storage, storage, storage, storage,
-            read, read, read, read, uniform, storage, write, read, write, storage, storage, storage, read);
-        _program.Bind(1, _buffers.LightBuffer, _buffers.LightBufferSize);
-        _program.Bind(2, _buffers.CountsBuffer, _buffers.CountsBufferSize > 0 ? _buffers.CountsBufferSize : (ulong)sizeof(LightCounts));
-        VulkanBuffer[] rest = [_light.Probes, _light.Entries, _light.Places, _light.Trust, _ray.Hits.Buffer];
-        for (uint i = 0; i < rest.Length; i++) _program.Bind(3 + i, rest[i].Handle);
-        _program.Bind(12, _lut.Buffer.Handle, SurfaceLightingLut.Size);
-        _program.Bind(13, _view.Buffer.Handle);
-        _program.Bind(17, _atmosphere.Params.Handle);
-        _program.Bind(18, _atmosphere.Transmittance.Handle);
-        _program.Bind(19, _atmosphere.Sky.Handle);
+        _program = _scene.Program(_frames * Steps, DescriptorType.CombinedImageSampler);
         _linear = Samplers.Linear(_vulkan);
         foreach (string shader in new[] { "reflect_trace", "reflect_blur", "lamp_halo", "reflect_apply" }) _program.Load(Path(shader));
     }
@@ -63,8 +48,7 @@ public sealed unsafe class ReflectionPass : EngineClass, IDisposable
         var half = new Extent2D((deferred.HdrTarget.Width + 1) / 2, (deferred.HdrTarget.Height + 1) / 2);
         (_first, _second, _halo) = (new StorageImage(_vulkan, half, DeferredRenderPass.HdrFormat), new StorageImage(_vulkan, half, DeferredRenderPass.HdrFormat), new StorageImage(_vulkan, half, DeferredRenderPass.HdrFormat));
         _fresh = true;
-        VulkanRenderTarget[] inputs = [deferred.DepthTarget, deferred.GBufferRT0, deferred.GBufferRT1, deferred.GBufferRT2];
-        for (uint i = 0; i < inputs.Length; i++) _program.Bind(8 + i, inputs[i].ImageView, deferred.GBufferSampler);
+        LitScene.Watch(_program, deferred);
         for (uint set = 0; set < _frames * Steps; set++)
         {
             var step = (Step)(set % Steps);

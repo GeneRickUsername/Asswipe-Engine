@@ -15,7 +15,7 @@ public struct GpuSea
     public Vector4 Tile0, Tile1, Tile2;
     public Vector4 Cascade0, Cascade1, Cascade2;
     public Vector4 Look, Deep, Shallow;
-    public uint Rings, Spokes, Unused0, Unused1;
+    public uint Rings, Spokes, Clear, Unused;
 
     /// <param name="eye">From the middle of the planet, along its axes (m).</param>
     /// <param name="turn">From the planet's axes to those of the view.</param>

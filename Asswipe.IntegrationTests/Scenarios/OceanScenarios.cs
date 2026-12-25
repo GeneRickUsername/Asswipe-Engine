@@ -143,9 +143,47 @@ public static class OceanScenarios
         var floor = Seen();
         Report.Check("floor", floor.Share == 0f, $"{floor.Share:P0} of the floor is painted as water");
 
+        // The lit picture with water that takes light, and as it would be if it took none. The murk isn't in either.
+        Vector3 Mean()
+        {
+            var lit = EffectScenarios.Take(IoCManager.Resolve<DeferredRenderPass>().HdrTarget, ImageLayout.ShaderReadOnlyOptimal);
+            var sum = lit.All.Aggregate(Vector4.Zero, (a, b) => a + b) / (lit.Width * lit.Height);
+            return new Vector3(sum.X, sum.Y, sum.Z);
+        }
+        IEnumerable Both(List<Vector3> into)
+        {
+            var real = planet.Get<OceanComponent>();
+            foreach (var takes in new[] { real.Absorbs, Vector3.Zero })
+            {
+                (planet.Get<OceanComponent>().Absorbs, planet.Get<OceanComponent>().Murk) = (takes, 0f);
+                for (int i = 0; i < 4; i++) yield return null;
+                into.Add(Mean());
+            }
+            planet.Get<OceanComponent>() = real;
+        }
+        var sunken = new List<Vector3>();
+        foreach (var _ in Both(sunken)) yield return null;
+        var left = sunken[0] / sunken[1];
+        Report.Check("sunken", sunken[1].X > 1e-4f && left.X < 0.3f && left.Y > left.X * 2f && left.Z > left.Y && left.Z < 1f, $"of the light on the floor {left} is left, {sunken[1]} without water");
+
         foreach (var _ in Look(-6, 1.2f)) yield return null;
         var below = Seen();
         Report.Check("below", below.Share > 0.8f, $"{below.Share:P0} of the picture is water");
+
+        var above_ = new List<Vector3>();
+        foreach (var _ in Both(above_)) yield return null;
+        Report.Check("window", above_[1].Z > 1e-3f, $"{above_[1]} comes in from above");
+
+        // The bottom is seen through shallow water.
+        var deep = up;
+        up = Enumerable.Range(0, 20000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
+            .Where(d => level - shape.Radius - shape.At(d).Height is > 1.5 and < 4).MaxBy(d => Vector3D.Dot(d, here));
+        foreach (var _ in Look(6, -1.3f)) yield return null;
+        var shallow = new List<Vector3>();
+        foreach (var _ in Both(shallow)) yield return null;
+        left = shallow[0] / shallow[1];
+        Report.Check("clear", shallow[1].X > 1e-3f && left.X < 0.8f && left.Z > left.X + 0.1f && left.Z < 1f, $"of the light of the bottom, {level - shape.Radius - shape.At(up).Height:0.0} m deep, {left} is left, {shallow[1]} without water");
+        up = deep;
 
         // Under water the lens is murky, and the wet lens dries.
         var (effects, lens) = (IoCManager.Resolve<PictureEffectsPass>(), ScenarioApp.Sys<LensWaterSystem>());
@@ -153,7 +191,7 @@ public static class OceanScenarios
         ScenarioApp.Sys<GraphicsSettingsSystem>().Current.DepthOfField = false;
         foreach (var _ in Look(-3, 0f)) yield return null;
         float murk = Changed();
-        Report.Check("murk", lens.Over < -1f && murk > 0.5f && lens.Lens.Wet == 0f, $"{lens.Over:0.0} m over the water, {murk:P0} of the picture is changed");
+        Report.Check("murk", lens.Over < -1f && murk > 0.5f && lens.Lens.Wet == 0f, $"{lens.Over:0.0} m over the water, {murk:P0} of the picture is changed, lit by {ScenarioApp.Sys<BounceLightSystem>().Pass.Sea.Murk}");
         camera.Get<TransformComponent>().Position = frame.Out(up * (level + 3));
         camera.Get<TransformComponent>().WorldMatrix = camera.Get<TransformComponent>().LocalMatrix;
         for (int i = 0; i < 2; i++) yield return null;

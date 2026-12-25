@@ -172,6 +172,9 @@ public sealed class OceanTests(OceanRun fixture) : IClassFixture<OceanRun>
     [Fact] public void TheGraphicsCardAddsTheWavesUpRight() => fixture.Run.Assert("waves");
     [Fact] public void ItIsSeenFromAbove() => fixture.Run.Assert("above");
     [Fact] public void ItsFloorIsRockAndNotPaint() => fixture.Run.Assert("floor");
+    [Fact] public void LightLosesItsRedOnTheWayDown() => fixture.Run.Assert("sunken");
+    [Fact] public void TheSkyIsSeenFromBelow() => fixture.Run.Assert("window");
+    [Fact] public void TheBottomIsSeenThroughShallowWater() => fixture.Run.Assert("clear");
     [Fact] public void ItIsSeenFromBelow() => fixture.Run.Assert("below");
     [Fact] public void UnderWaterTheViewIsMurky() => fixture.Run.Assert("murk");
     [Fact] public void DropsRunDownTheLensUntilItIsDry() => fixture.Run.Assert("drops");

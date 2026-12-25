@@ -19,6 +19,7 @@ layout(set = 0, binding = 3) uniform sampler2D u_DepthMap; // 32-bit float, reve
 #define PROBE_PLACES 10
 #define PROBE_TRUST 14
 #include "probes.glsl"
+#include "sea_light.glsl"
 
 struct DirectLight {
     vec4 position;      // xyz: position, w: type (0=Dir, 1=Point, 2=Spot)
@@ -82,6 +83,8 @@ layout(push_constant) uniform PushConstants {
 } pc;
 
 layout(location = 0) out vec4 out_Color;
+
+const uint WATER = 14u; // SurfaceLighting.yml: the surface of the sea, whose troughs are not under water
 
 #define HIT_THINGS 15
 #include "hit.glsl"
@@ -286,6 +289,7 @@ void main() {
             float r = length(fromCentre);
             radiance *= SunThroughAir(r, dot(fromCentre / r, L));
         }
+        if (lightType == 0 && materialId != WATER) radiance *= SeaLeavesSun(worldPos, L);
         // Diffuse, plus the scattered light past the plain N.L, tinted by the LUT's scatter colour.
         vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
         directAccumulation += albedo * radiance * diffuse * shadowFactor * diffuseWeight;
@@ -327,6 +331,7 @@ void main() {
         // Far ground has the sky over it, and is as dark as it is. Near by there may be a roof that isn't known yet, so that gets no
         // more than the sky would give.
         ambient = mix(min(ambient, open), open, smoothstep(0.7, 1.0, distToCam / (u_ProbePlaces.look.x * float(1 << PROBE_LEVELS))));
+        if (materialId != WATER) ambient *= SeaLeavesSky(worldPos);
     }
     if (pc.clusterParams.z > 0.5) {
         float known = ProbeLight(worldPos, N, bounced);

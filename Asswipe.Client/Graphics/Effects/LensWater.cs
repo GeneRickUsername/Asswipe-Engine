@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Asswipe.Client.Graphics.Effects;
 
 /// <summary>The water the camera is in, and what is left of it on the lens (the end of EffectView in view.glsl).</summary>
-/// <param name="Murk">The light that deep water throws at the camera, w how much of it a metre adds.</param>
+/// <param name="Murk">The light of the murk right under the surface, w how much of it a metre adds.</param>
 /// <param name="Absorbs">What a metre of water takes of each colour, w how wet the lens is.</param>
 /// <param name="Up">Away from the planet, w how high the camera is over the water (m).</param>
 /// <param name="Drops">x seconds since it came out, y how much drops bend light (share of the picture's height), z drops across the picture's height.</param>

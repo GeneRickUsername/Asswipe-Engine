@@ -26,6 +26,11 @@ layout(std430, set = 0, binding = PROBE_TABLE) readonly buffer ProbeTableBuffer 
 layout(std430, set = 0, binding = PROBE_PLACES) readonly buffer ProbePlaces {
     vec4 skyLight; // rgb the sky's radiance, a = 1 when open ground is lit by it
     vec4 look;     // x up to where probes are 1 m apart, y how many frames the camera sees into (0: off), z which set of mouths is this frame's (mouths.glsl)
+    // The sea of the planet the camera is at (sea_light.glsl).
+    vec4 seaFrom;  // xyz the camera, w the radius of the sea (m), 0: there is none
+    vec4 seaUp;    // xyz away from the planet's middle there, w how high the camera is over the still water (m)
+    vec4 seaTakes; // rgb the share of each colour a metre takes, w how much murk a metre adds
+    vec4 seaMurk;  // rgb the light of the murk right under the surface
     ProbeFrame frames[PROBE_FRAMES];
 } u_ProbePlaces;
 layout(std430, set = 0, binding = PROBE_TRUST) PROBE_ACCESS buffer ProbeTrust { float u_ProbeTrust[]; }; // how far a chunk is shown yet

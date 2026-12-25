@@ -1,4 +1,5 @@
 // Water around the camera and on its lens (LensWater.cs).
+#include "water.glsl"
 
 float DropHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -43,6 +44,8 @@ vec3 ThroughWater(vec3 light, vec2 uv, float depth) {
     const float LENS = 0.2;
     vec3 way = ViewPlace(uv, max(depth, 1e-6)) - u_View.camera.xyz;
     float far = length(way);
-    if (u_View.up.w + dot(way / max(far, 1e-4), u_View.up.xyz) * LENS >= 0.0) return light;
-    return light * exp(-far * (u_View.absorbs.rgb + u_View.murk.w)) + u_View.murk.rgb * u_View.camera.w * (1.0 - exp(-far * u_View.murk.w));
+    way /= max(far, 1e-4);
+    float up = dot(way, u_View.up.xyz);
+    if (u_View.up.w + up * LENS >= 0.0) return light;
+    return WaterBetween(light, u_View.absorbs.rgb, vec4(u_View.murk.rgb * u_View.camera.w, u_View.murk.w), max(-u_View.up.w, 0.0), -up, far);
 }
