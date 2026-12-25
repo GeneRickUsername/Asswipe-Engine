@@ -21,7 +21,7 @@
     kind: Screen
     size: [0.35, 0.1, 0.03]
     net: armed
-    pivot: [0.0, 1.68, -0.1]
+    pivot: [0.0, 1.65, 0.175] # on the ridge of the housing
     onText: ARMED
     offText: SAFE
 

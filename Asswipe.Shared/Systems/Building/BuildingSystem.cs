@@ -1,3 +1,5 @@
+using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Systems.Movement;
 using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -54,7 +56,7 @@ public sealed class BuildingSystem : EntitySystem
     public BuildCatalog Catalog => _catalog ??= new BuildCatalog(Proto.EnumeratePrototypes<BuildStepPrototype>());
     public BuildRulesPrototype Rules => _rules ??= Proto.TryIndex<BuildRulesPrototype>(BuildRulesPrototype.DefaultId) ?? new BuildRulesPrototype();
 
-    public static Vector3D<double> Shoulders(Entity actor, BuildRulesPrototype rules) => actor.Get<TransformComponent>().Position + Vector3D<double>.UnitY * rules.Shoulders;
+    public static Vector3D<double> Shoulders(Entity actor, BuildRulesPrototype rules) => CombatMovementSystem.Above(actor, rules.Shoulders);
 
     // ------------------------------------------------------------------ what can be done
 
@@ -359,7 +361,7 @@ public sealed class BuildingSystem : EntitySystem
             {
                 // Something that stands there faces whoever made it, and stays the way it was put.
                 Vector3 to = (Shoulders(actor, Rules) - at).ToFloat();
-                made.Get<TransformComponent>().Rotation = stood ?? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(to.X, to.Z));
+                made.Get<TransformComponent>().Rotation = stood ?? Upright.Facing(CombatMovementSystem.UpOf(actor), to);
             }
             if (!made.Has<BuildPartComponent>()) return;
             ref var part = ref made.Get<BuildPartComponent>();

@@ -1082,6 +1082,9 @@ public sealed class CombatMovementSystem : EntitySystem
     public static Vector3 UpOf(Entity e) => e.Has<BodyUpComponent>() && e.Get<BodyUpComponent>().Up is var up && up.LengthSquared() > 0.5f ? up
         : e.Has<CombatMovementComponent>() ? Vector3.Normalize(Vector3.Transform(Vector3.UnitY, e.Get<TransformComponent>().Rotation)) : Vector3.UnitY;
 
+    /// <summary>The point this far (m) over an entity's feet, whichever way is up for it.</summary>
+    public static Vector3D<double> Above(Entity e, float height) => e.Get<TransformComponent>().Position + (UpOf(e) * height).ToDouble();
+
     /// <summary>Rotation taking +Y to <paramref name="up"/>, then yawing about it.</summary>
     public static Quaternion Orientation(Vector3 up, float yaw)
     {
