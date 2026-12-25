@@ -32,6 +32,41 @@ public sealed class CarRulesPrototype : IPrototype
     /// <summary>Degrees the front wheels turn when it stands, when it is fast, and how fast that is (m/s).</summary>
     public float SteerSlow = 32f, SteerFast = 7f, Fast = 25f;
 
+    // ---- treads
+    /// <summary>Radius of a tread's rollers, how far (m) under the middle of their block they hang with no weight on them, and how far they can be pushed up.</summary>
+    public float TreadRadius = 0.35f, TreadDrop = 0.4f, TreadTravel = 0.25f;
+    public float TreadBounce = 2.2f, TreadDamping = 0.6f;
+    /// <summary>As <see cref="Grip"/> and <see cref="Rolling"/> are for wheels.</summary>
+    public float TreadGrip = 1.5f, TreadRolling = 0.03f;
+
+    // ---- legs
+    /// <summary>How far (m) under the middle of its block a leg's foot is with the engine off, and on.</summary>
+    public float LegKneels = 0.55f, LegStands = 1.5f;
+    public float LegBounce = 1.6f, LegDamping = 0.7f;
+    /// <summary>What one leg can carry (kg).</summary>
+    public float LegLifts = 900f;
+    /// <summary>How fast it walks (m/s), how hard its legs push for that (m/s^2), and how much of the weight on a foot holds it.</summary>
+    public float LegSpeed = 5f, LegPush = 7f, LegGrip = 1.3f;
+    /// <summary>How fast legs right it (radians a second).</summary>
+    public float LegBalance = 6f;
+
+    // ---- hover pads
+    /// <summary>How far (m) under the middle of a pad's block the ground or the water is when it hovers, when it lies on the ground, and when it floats with the engine off.</summary>
+    public float PadHovers = 1.4f, PadLies = 0.5f, PadFloats = 0.15f;
+    public float PadBounce = 0.9f, PadDamping = 0.6f;
+    /// <summary>What one pad can carry (kg).</summary>
+    public float PadLifts = 600f;
+    /// <summary>How hard pads push ahead (m/s^2), and how fast they get it at most (m/s).</summary>
+    public float PadPush = 6f, PadSpeed = 28f;
+    /// <summary>How hard they hold it from sliding aside and brake, how hard they slow it with no gas (m/s^2), and how slow (m/s) it is held in its place.</summary>
+    public float PadGrip = 4f, PadCoasts = 0.6f, PadCreeps = 0.5f;
+
+    // ---- all of those
+    /// <summary>How fast each turns it (radians a second), and the speed (m/s) at which that is half as fast.</summary>
+    public float TreadTurns = 1.1f, LegTurns = 1.3f, PadTurns = 1.2f, TurnEases = 14f;
+    /// <summary>Seconds to get up when the engine starts, or down.</summary>
+    public float RaiseTime = 1.5f;
+
     // ---- body
     /// <summary>Force (N) of the air at 1 m/s. It grows with the square of the speed.</summary>
     public float Drag = 1.6f;
@@ -69,13 +104,25 @@ public sealed class CarRulesPrototype : IPrototype
     public string Tank = "CarTankFuel";
     /// <summary>What a wheel of a car looks like: an entity whose model turns about its X.</summary>
     public string WheelView = "CarWheelView";
+    /// <summary>What a tread's rollers, one plate of its track, a hover pad, and the thigh, shin and foot of a leg look like. The bones run along their Y.</summary>
+    public string TreadView = "CarTreadView", PlateView = "CarTrackPlateView", PadView = "CarPadView", ThighView = "CarThighView", ShinView = "CarShinView", FootView = "CarFootView";
+    /// <summary>Metres from one plate of a track to the next.</summary>
+    public float PlateEvery = 0.25f;
+    /// <summary>Length (m) of the thigh and shin, how far the hip is under the middle of its block, how far out the foot stands, and how high its ankle is.</summary>
+    public float Thigh = 0.9f, Shin = 0.95f, HipDrop = 0.2f, FootOut = 0.25f, Ankle = 0.1f;
+    /// <summary>A foot that is this far (m) from where it should stand takes a step, so many seconds long and so high (m).</summary>
+    public float Stride = 0.45f, StepTime = 0.22f, StepHeight = 0.3f;
+    /// <summary>Degrees pads lean at full gas.</summary>
+    public float PadLeans = 14f;
     /// <summary>What an engine sounds like at <see cref="SoundRevs"/>, and how loud (0..1) with no gas.</summary>
     public ProtoId<SoundPrototype> Sound = "CarEngine";
     public float SoundRevs = 1000f, SoundIdle = 0.45f;
 
     // ---- becoming a car
-    /// <summary>Fewest wheels, and most blocks, of something that drives.</summary>
+    /// <summary>Fewest wheels, treads, legs and hover pads together, and most blocks, of something that drives.</summary>
     public int LeastWheels = 3, MostBlocks = 600;
+    /// <summary>Two legs are enough.</summary>
+    public int LeastLegs = 2;
     /// <summary>How far (m) over the highest block someone still counts as aboard, and how far round the sides.</summary>
     public float Headroom = 1.6f, Side = 0.1f;
     /// <summary>Seconds it has to stand still, off and empty, before it is only blocks again.</summary>

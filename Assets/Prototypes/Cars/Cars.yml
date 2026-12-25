@@ -1,4 +1,5 @@
 # How what people build with wheels drives (Asswipe.Shared/Prototypes/Cars/CarRulesPrototype.cs, which says what each number is).
+# Treads turn it by going faster on one side, legs and hover pads by themselves: those need a running engine but no axle.
 # The wheels in front steer. An engine turns the axles that touch it, axles that touch those, and the wheels at their ends.
 - type: carRules
   id: Default
@@ -28,3 +29,19 @@
   idleBurn: 1.5
   workBurn: 0.6
   tank: CarTankFuel
+  treadGrip: 1.5
+  treadTurns: 1.1
+  legKneels: 0.55
+  legStands: 1.5
+  legLifts: 900
+  legSpeed: 5
+  legTurns: 1.3
+  padHovers: 1.4
+  padFloats: 0.15
+  padLifts: 600
+  padPush: 6
+  padSpeed: 28
+  padGrip: 4
+  padCoasts: 0.6
+  padTurns: 1.2
+  raiseTime: 1.5

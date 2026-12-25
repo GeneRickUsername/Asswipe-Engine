@@ -16,7 +16,7 @@
 #   color   a solid block without boxes is one box of this colour
 #   mounts  other blocks can be fixed to any side of it, though it isn't solid
 #   mass    kg on something that drives (default 50)
-#   part    what it does on a car (Engine, Axle, Suspension, Wheel, SprungWheel, Tank). Cars/Cars.yml says how that drives
+#   part    what it does on a car (Engine, Axle, Suspension, Wheel, SprungWheel, Tank, Tread, Leg, Pad). Cars/Cars.yml says how that drives
 - type: block
   id: Structure
   mass: 140
@@ -290,3 +290,38 @@
   - { min: [0.2, 0, 0.05], max: [0.27, 0.58, 0.95], color: [0.1, 0.1, 0.11, 1] }
   - { min: [0.73, 0, 0.05], max: [0.8, 0.58, 0.95], color: [0.1, 0.1, 0.11, 1] }
   - { min: [0.44, 0.55, 0.6], max: [0.56, 0.63, 0.72], color: [0.62, 0.64, 0.67, 1] }
+
+# One metre of a track. Treads in a row along the car share one. Rollers and track are drawn by CarGearViewSystem.
+- type: block
+  id: Tread
+  name: Tread
+  heatCapacity: 40
+  mass: 90
+  part: Tread
+  boxes:
+  - { min: [0.3, 0, 0.45], max: [0.7, 0.3, 0.7], color: [0.42, 0.44, 0.47, 1] }
+  - { min: [0, 0.15, 0.45], max: [1, 0.85, 0.95], color: [0.1, 0.1, 0.11, 1], visible: false }
+
+# The hip of a leg. The leg itself is drawn by CarGearViewSystem.
+- type: block
+  id: MechLeg
+  name: Mech leg
+  heatCapacity: 40
+  mounts: true
+  mass: 110
+  part: Leg
+  boxes:
+  - { min: [0.25, 0, 0.25], max: [0.75, 0.2, 0.75], color: [0.42, 0.44, 0.47, 1] }
+  - { min: [0.2, 0.2, 0.2], max: [0.8, 0.75, 0.8], color: [0.75, 0.55, 0.08, 1] }
+
+# The box is what stops people. The pad itself is drawn by CarGearViewSystem.
+- type: block
+  id: HoverPad
+  name: Hover pad
+  heatCapacity: 20
+  mounts: true
+  mass: 45
+  part: Pad
+  boxes:
+  - { min: [0.4, 0, 0.4], max: [0.6, 0.5, 0.6], color: [0.42, 0.44, 0.47, 1] }
+  - { min: [0.05, 0.2, 0.05], max: [0.95, 0.8, 0.95], color: [0.1, 0.1, 0.11, 1], visible: false }

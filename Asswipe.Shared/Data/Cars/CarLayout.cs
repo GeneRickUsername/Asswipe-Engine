@@ -12,15 +12,22 @@ public sealed class CarLayout
     /// <param name="Driven">An engine turns it.</param>
     public readonly record struct Wheel(BlockCell Cell, Vector3 At, Vector3 Axis, bool Sprung, bool Driven, bool Steers);
 
+    /// <summary>A tread, a leg or a hover pad.</summary>
+    /// <param name="Axis">For a tread the way its rollers turn about, out from the car. For the others the way out from what they hang on, or none.</param>
+    /// <param name="Driven">An engine turns it. Only for treads.</param>
+    public readonly record struct Runner(BlockCell Cell, CarPart Part, Vector3 At, Vector3 Axis, bool Driven);
+
     public float Mass { get; private init; }
     /// <summary>Its centre of mass.</summary>
     public Vector3 Center { get; private init; }
     /// <summary>Turns a push into how fast it starts to turn, about its centre of mass (1/(kg m^2)).</summary>
     public Matrix4x4 InverseInertia { get; private init; }
     public IReadOnlyList<Wheel> Wheels { get; private init; } = [];
+    public IReadOnlyList<Runner> Gear { get; private init; } = [];
     public int TankCount { get; private init; }
     public int Engines { get; private init; }
     public int DrivenWheels { get; private init; }
+    public int DrivenTreads { get; private init; }
     /// <summary>The way it drives.</summary>
     public BlockSide Forward { get; private init; }
     /// <summary>The box round all its blocks.</summary>
@@ -29,11 +36,19 @@ public sealed class CarLayout
     /// <summary>Points round its body that can hit something.</summary>
     public IReadOnlyList<Vector3> Corners { get; private init; } = [];
 
-    /// <summary>Whether a grid has what it takes to roll.</summary>
+    /// <summary>Whether a grid has what it takes to roll, walk or hover.</summary>
     public static bool Rolls(BlockGrid grid, BlockCatalog catalog, CarRulesPrototype rules)
     {
         int count = grid.BlockCount;
-        return count > 0 && count <= rules.MostBlocks && Blocks(grid).Count(b => PartOf(grid, catalog, b.Cell) is CarPart.Wheel or CarPart.SprungWheel) >= rules.LeastWheels;
+        if (count == 0 || count > rules.MostBlocks) return false;
+        int carries = 0, legs = 0;
+        foreach (var (cell, _) in Blocks(grid))
+        {
+            var part = PartOf(grid, catalog, cell);
+            if (part is CarPart.Wheel or CarPart.SprungWheel or CarPart.Tread or CarPart.Leg or CarPart.Pad) carries++;
+            if (part == CarPart.Leg) legs++;
+        }
+        return carries >= rules.LeastWheels || legs >= rules.LeastLegs;
     }
 
     public static CarLayout Of(BlockGrid grid, BlockCatalog catalog, BlockSide forward)
@@ -43,6 +58,7 @@ public sealed class CarLayout
         Vector3 center = Vector3.Zero, min = new(float.PositiveInfinity), max = new(float.NegativeInfinity), low = min, high = max;
         int tanks = 0;
         var (wheels, engines) = (new List<(BlockCell Cell, BlockSide Facing, bool Sprung)>(), new List<BlockCell>());
+        var gear = new List<(BlockCell Cell, BlockSide Facing, CarPart Part)>();
         foreach (var (cell, block) in blocks)
         {
             var kind = catalog.Find(grid.IdOf(block));
@@ -56,6 +72,7 @@ public sealed class CarLayout
                 case CarPart.Wheel or CarPart.SprungWheel: wheels.Add((cell, block.Facing, kind.Part == CarPart.SprungWheel)); continue;
                 case CarPart.Tank: tanks++; break;
                 case CarPart.Engine: engines.Add(cell); break;
+                case CarPart.Tread or CarPart.Leg or CarPart.Pad: gear.Add((cell, block.Facing, kind.Part)); break;
             }
             foreach (var box in catalog.ShapeAt(grid, cell).Boxes)
             {
@@ -90,6 +107,10 @@ public sealed class CarLayout
         var rolling = wheels.Where(w => w.Facing.Normal().Y == 0f).Select(w => new Wheel(w.Cell, w.Cell.Center, -w.Facing.Normal(), w.Sprung, driven.Contains(w.Cell),
             Vector3.Dot(w.Cell.Center, ahead) > (front + rear) * 0.5f + 0.1f)).ToList();
 
+        // A tread that lies on its side carries nothing.
+        var runners = gear.Where(g => g.Part != CarPart.Tread || g.Facing.Normal().Y == 0f)
+            .Select(g => new Runner(g.Cell, g.Part, g.Cell.Center, -g.Facing.Normal() with { Y = 0f }, driven.Contains(g.Cell))).ToList();
+
         // The wheels count for how wide it is, but not for how low.
         if (low.X > high.X) (low, high) = (min, max);
         foreach (var wheel in rolling)
@@ -107,11 +128,14 @@ public sealed class CarLayout
         return new CarLayout
         {
             Mass = mass, Center = center, InverseInertia = inverse, Wheels = rolling, TankCount = tanks, Engines = engines.Count,
-            DrivenWheels = rolling.Count(w => w.Driven), Forward = forward, Min = min, Max = max, Corners = corners,
+            DrivenWheels = rolling.Count(w => w.Driven), Gear = runners, DrivenTreads = runners.Count(r => r.Driven), Forward = forward, Min = min, Max = max, Corners = corners,
         };
     }
 
     public static bool HasWheels(BlockGrid grid, BlockCatalog catalog) => Blocks(grid).Any(b => PartOf(grid, catalog, b.Cell) is CarPart.Wheel or CarPart.SprungWheel);
+
+    /// <summary>It has treads, legs or hover pads.</summary>
+    public static bool HasGear(BlockGrid grid, BlockCatalog catalog) => Blocks(grid).Any(b => PartOf(grid, catalog, b.Cell) is CarPart.Tread or CarPart.Leg or CarPart.Pad);
 
     public static IEnumerable<BlockCell> Tanks(BlockGrid grid, BlockCatalog catalog) => Blocks(grid).Where(b => PartOf(grid, catalog, b.Cell) == CarPart.Tank).Select(b => b.Cell);
 
@@ -119,8 +143,9 @@ public sealed class CarLayout
         grid[cell] is { IsEmpty: false } block ? catalog.Find(grid.IdOf(block))?.Part ?? CarPart.None : CarPart.None;
 
     /// <summary>
-    /// The wheels that turn with an engine: axles join it where one end of them touches it, and each other where an end of the one
-    /// touches the other. A wheel hangs on whatever it sits against.
+    /// The wheels and treads that turn with an engine: axles join it where one end of them touches it, and each other where an end of the one
+    /// touches the other. A wheel hangs on whatever it sits against, and so does a tread, which
+    /// takes along those before and behind it.
     /// </summary>
     private static HashSet<BlockCell> Driven(BlockGrid grid, BlockCatalog catalog, List<BlockCell> engines)
     {
@@ -133,6 +158,10 @@ public sealed class CarLayout
                 bool out_ = PartOf(grid, catalog, cell) == CarPart.Engine || Along(grid[cell].Facing, side);
                 switch (PartOf(grid, catalog, next))
                 {
+                    case CarPart.Tread when out_ && grid[next].Facing == side.Opposite() || SameTrack(cell, next, side):
+                        wheels.Add(next);
+                        if (seen.Add(next)) open.Enqueue(next);
+                        break;
                     case CarPart.Axle when out_ || Along(grid[next].Facing, side):
                         if (seen.Add(next)) open.Enqueue(next);
                         break;
@@ -143,6 +172,8 @@ public sealed class CarLayout
             }
         return wheels;
 
+        bool SameTrack(BlockCell a, BlockCell b, BlockSide side) => PartOf(grid, catalog, a) == CarPart.Tread
+            && grid[a].Facing == grid[b].Facing && side.Normal().Y == 0f && !Along(grid[a].Facing, side);
         static bool Along(BlockSide a, BlockSide b) => a == b || a == b.Opposite();
     }
 
