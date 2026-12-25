@@ -68,6 +68,7 @@ public sealed class MachineAuthority
         ref var op = ref character.Get<MachineOperatorComponent>();
         op.Cursor = Vector2.Clamp(cursor, -half, half);
         op.Hover = hover;
+        op.Away = msg.Away;
         op.Grab = hands.Active.Control;
         op.Held = hands.Held.Control;
         op.Foot = hands.Foot.Control;

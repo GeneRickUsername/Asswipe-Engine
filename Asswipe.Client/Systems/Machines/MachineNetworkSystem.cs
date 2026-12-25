@@ -77,11 +77,12 @@ public sealed class MachineNetworkSystem : EntitySystem
             msg.Held = MachineControls.IndexOf(op.Held);
             if (msg.Held >= 0) msg.HeldTarget = op.Held.Get<MachineControlComponent>().Target;
             msg.Foot = MachineControls.IndexOf(op.Foot);
+            msg.Away = op.Away;
             (msg.CursorU, msg.CursorV) = (op.Cursor.X, op.Cursor.Y);
         }
 
         // Entering, leaving, taking and letting go go at once; movement is paced.
-        bool edge = msg.MachineNetId != _sent.MachineNetId || msg.Grab != _sent.Grab || msg.Held != _sent.Held || msg.Foot != _sent.Foot;
+        bool edge = msg.MachineNetId != _sent.MachineNetId || msg.Grab != _sent.Grab || msg.Held != _sent.Held || msg.Foot != _sent.Foot || msg.Away != _sent.Away;
         bool moved = msg.Hover != _sent.Hover || msg.Target != _sent.Target || msg.CursorU != _sent.CursorU || msg.CursorV != _sent.CursorV;
         if (!edge && !((moved || msg.Grab >= 0 || msg.Held >= 0 || msg.Foot >= 0) && _time - _sentAt >= SendEvery)) return;
 

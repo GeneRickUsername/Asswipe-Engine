@@ -234,6 +234,7 @@ public sealed class CharacterRigSystem : EntitySystem
         bool board = machine == Entity.Null && e.Has<BoardWorkerComponent>();
         if (board) machine = e.Get<BoardWorkerComponent>().Machine;
         bool operating = SkeletonHierarchy.IsAlive(machine) && machine.Has<TransformComponent>() && (board ? machine.Has<BoardBayComponent>() : machine.Has<MachineComponent>());
+        operating = operating && (board || !e.Get<MachineOperatorComponent>().Away);
         bool looking = !operating && CloseLookView.Active(e) && e.Get<LookingCloselyComponent>().Item is var item && SkeletonHierarchy.IsAlive(item) && item.Has<CloseLookComponent>();
         if (looking)
         {
