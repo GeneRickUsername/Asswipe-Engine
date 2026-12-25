@@ -12,6 +12,7 @@ namespace Asswipe.Shared.Weapons;
 public static class FingerFit
 {
     public const int Steps = 24;
+    private const int Spreads = 9;
     /// <summary>A surface farther from the fingertip than this isn't held (m).</summary>
     public const float Near = 0.03f;
 
@@ -25,6 +26,36 @@ public static class FingerFit
         Span<bool> stopped = stackalloc bool[n];
         stopped.Clear();
         float radius = finger.Radius + gap;
+        if (finger.Target is { } pad)
+        {
+            // It goes past the surface on its way (into the trigger guard), so it starts from the bend that brings it nearest.
+            float nearest = float.MaxValue;
+            for (int step = 0; step < Steps * Steps * Spreads; step++)
+            {
+                // The knuckle bends by itself, the joints after it together.
+                var bent = new Quaternion[n];
+                for (int i = 0; i < n; i++) bent[i] = Quaternion.Slerp(finger.Open[i], finger.Shut[i], (i == 0 ? step / Steps % Steps : step % Steps) / (Steps - 1f));
+                bent[0] = Quaternion.Normalize(Quaternion.Concatenate(bent[0], Spread(finger, step / (Steps * Steps) / (Spreads - 1f))));
+                Place(finger, bent, joints, worlds);
+                float off = Vector3.Distance(joints[n], pad);
+                if (off >= nearest) continue;
+                nearest = off;
+                turns = bent;
+            }
+            Place(finger, turns, joints, worlds);
+            Reach(finger, turns, joints, worlds, pad);
+            return turns;
+        }
+
+        // Only what the finger can get to counts.
+        float length = radius + Near;
+        foreach (var bone in finger.Bones) length += bone.Length();
+        Vector3 far = new(length);
+        var within = new List<Vector3>();
+        for (int i = 0; i + 2 < triangles.Length; i += 3)
+            if (Overlaps(finger.Knuckle - far, finger.Knuckle + far, triangles[i], triangles[i + 1], triangles[i + 2]))
+                within.AddRange([triangles[i], triangles[i + 1], triangles[i + 2]]);
+        triangles = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(within);
 
         for (int step = 1; step <= Steps; step++)
         {
@@ -46,13 +77,17 @@ public static class FingerFit
         }
 
         Place(finger, turns, joints, worlds);
-        Vector3 target;
-        if (finger.Target is { } pad) target = pad;
-        else if (Nearest(joints[n], triangles, out var surface, out var normal) && Vector3.Distance(surface, joints[n]) < Near + radius)
-            target = surface + normal * radius;
-        else return turns;
-        Reach(finger, turns, joints, worlds, target);
+        if (Nearest(joints[n], triangles, out var surface, out var normal) && Vector3.Distance(surface, joints[n]) < Near + radius)
+            Reach(finger, turns, joints, worlds, surface + normal * radius);
         return turns;
+    }
+
+    /// <summary>The knuckle's turn to the side: from one end of its limit (0) to the other (1).</summary>
+    private static Quaternion Spread(Finger finger, float at)
+    {
+        if (finger.Limits.Length == 0 || finger.Limits[0].Type == IKConstraintType.None) return Quaternion.Identity;
+        float degrees = finger.Limits[0].SwingZMinDegrees + (finger.Limits[0].SwingZMaxDegrees - finger.Limits[0].SwingZMinDegrees) * at;
+        return Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Transform(Vector3.UnitZ, finger.Rest[0])), degrees * MathF.PI / 180f);
     }
 
     /// <summary>Where the joints and the fingertip are for these turns.</summary>
@@ -97,10 +132,18 @@ public static class FingerFit
         for (int s = 1; s <= samples; s++)
         {
             var p = Vector3.Lerp(from, to, s / (float)samples);
+            Vector3 low = p - new Vector3(radius), high = p + new Vector3(radius);
             for (int i = 0; i + 2 < triangles.Length; i += 3)
-                if (Vector3.DistanceSquared(p, ClosestPoint(p, triangles[i], triangles[i + 1], triangles[i + 2])) < radius * radius) return true;
+                if (Overlaps(low, high, triangles[i], triangles[i + 1], triangles[i + 2]) &&
+                    Vector3.DistanceSquared(p, ClosestPoint(p, triangles[i], triangles[i + 1], triangles[i + 2])) < radius * radius) return true;
         }
         return false;
+    }
+
+    private static bool Overlaps(Vector3 low, Vector3 high, Vector3 a, Vector3 b, Vector3 c)
+    {
+        Vector3 min = Vector3.Min(a, Vector3.Min(b, c)), max = Vector3.Max(a, Vector3.Max(b, c));
+        return min.X <= high.X && min.Y <= high.Y && min.Z <= high.Z && max.X >= low.X && max.Y >= low.Y && max.Z >= low.Z;
     }
 
     /// <summary>The nearest point of the surface, and the way out of it toward <paramref name="p"/>.</summary>

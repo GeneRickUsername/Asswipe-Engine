@@ -22,7 +22,7 @@
     kick: [0, 0.3, -1.9]
     rise: 10
   sockets:
-  - { name: "Grip", kind: Grip, position: [-0.013, -0.03, -0.034], rotation: [0.48674, 0.31551, 0.63281, 0.51292], hand: "Palm" }
+  - { name: "Grip", kind: Grip, position: [-0.013, -0.023, -0.034], rotation: [0.48674, 0.31551, 0.63281, 0.51292], hand: "Palm" }
   - { name: "SupportHand", kind: SupportHand, position: [0.03, -0.034, -0.002], rotation: [0.63281, -0.51292, -0.48674, 0.31551], hand: "Palm", fingerGap: 0.016 }
   - { name: "Trigger", kind: Trigger, position: [0, -0.004, 0.0245], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
   - { name: "Muzzle", kind: Muzzle, position: [0, 0.053, 0.176], rotation: [0, 0, 0, 1] }

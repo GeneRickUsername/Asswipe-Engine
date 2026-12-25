@@ -473,7 +473,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     }
 
     /// <summary>Per-bone <see cref="IKJointConstraintComponent"/> first, then the rig's name-keyed list.</summary>
-    private static bool TryGetConstraint(Entity rigEntity, Entity bone, out IKJointConstraintComponent constraint)
+    internal static bool TryGetConstraint(Entity rigEntity, Entity bone, out IKJointConstraintComponent constraint)
     {
         if (bone.Has<IKJointConstraintComponent>())
         {

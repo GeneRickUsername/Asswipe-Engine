@@ -11,6 +11,10 @@ public struct HandSocketsComponent : IComponent
     public string OpenPose;
     public string FistPose;
     public List<FingerChain> Fingers;
+    /// <summary>The fingers start to close when the hand is this near to where it takes hold (m).</summary>
+    public float CloseWithin = 0.06f;
+    /// <summary>How fast they go to a new grip (1/s).</summary>
+    public float CloseSpeed = 18f;
 
     public HandSocketsComponent()
     {
