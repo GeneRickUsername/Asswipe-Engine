@@ -21,5 +21,7 @@ public sealed class ActiveSound
     /// <summary>Where on that entity (world axes).</summary>
     public Vector3 Offset { get; internal set; }
     public SourceAcoustics Acoustics { get; } = new();
+    /// <summary>How loud it is now against how it was started. For sounds that swell while they go on.</summary>
+    public float Level { get; internal set; } = 1f;
     internal double StartedAt, SolvedAt;
 }

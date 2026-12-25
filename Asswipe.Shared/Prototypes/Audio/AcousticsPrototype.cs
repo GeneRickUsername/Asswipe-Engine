@@ -58,6 +58,19 @@ public sealed class AcousticsPrototype : IPrototype
     /// <summary>dB lost per metre [low, mid, high].</summary>
     public Vector3 AirLoss = new(0.001f, 0.005f, 0.05f);
 
+    // ---- water
+    public float WaterSpeed = 1480f;
+    /// <summary>dB [low, mid, high] a sound loses going through the surface, either way.</summary>
+    public Vector3 SurfaceLoss = new(14f, 26f, 45f);
+    /// <summary>dB [low, mid, high] an ear full of water loses of everything.</summary>
+    public Vector3 WaterHearing = new(0f, 3f, 10f);
+    /// <summary>How many times as far sounds in the water are heard in it.</summary>
+    public float WaterCarry = 3f;
+    /// <summary>How much of its side a sound keeps for someone under water, where it gets to both ears at almost the same time.</summary>
+    public float WaterSides = 0.2f;
+    /// <summary>Metres over and under the surface within which one is partly in it.</summary>
+    public float SurfaceEdge = 0.08f;
+
     // ---- reverb
     public float ReverbGain = 0.7f;
     /// <summary>The most reverb a sound may make, against its loudness at its reference distance.</summary>

@@ -1,3 +1,5 @@
+using Asswipe.Client.Audio;
+using Asswipe.Shared.Systems.Body;
 using Asswipe.Engine.Extensions;
 using Arch.Core.Extensions;
 using Asswipe.Client.Audio.Voice;
@@ -22,6 +24,7 @@ public sealed class VoiceSendSystem : EntitySystem, IDisposable
     [Dependency] private NetworkPlayerSystem _player = default!;
     [Dependency] private VoicePlaybackSystem _playback = default!;
     [Dependency] private SoundSystem _sound = default!;
+    [Dependency] private SoundWaterSystem _water = default!;
     [Dependency] private AudioSettingsSystem _options = default!;
 
     /// <summary>How far ahead (m) one's own voice comes from in the echo test.</summary>
@@ -61,18 +64,25 @@ public sealed class VoiceSendSystem : EntitySystem, IDisposable
 
     private void Send(VoiceFrame frame)
     {
+        bool wet = MouthUnder(_player.LocalPlayer);
+        // Without a breath left there is nothing to talk with.
+        if (wet && !Breath.Speak(ref _player.LocalPlayer.Get<BreathingComponent>(), VoiceFrame.Samples / (float)AudioFormat.SampleRate)) return;
         ushort sequence = _sequence++;
         if (Echo)
         {
-            _playback.Hear(VoicePlaybackSystem.Self, 0, _sound.Listener + (_sound.Forward * EchoDistance).ToDouble(), sequence, frame);
+            _playback.Hear(VoicePlaybackSystem.Self, 0, _sound.Listener + (_sound.Forward * EchoDistance).ToDouble(), sequence, frame, wet: wet);
             return;
         }
         if (_network.Connection.ServerPeer is not { } server) return;
         Core.NetworkMessageManager.SendMessage(server, new VoiceMessage
         {
-            Sequence = sequence, Last = frame.Last, Ghost = IsGhost, Position = _sound.Listener, Data = frame.Data,
+            Sequence = sequence, Last = frame.Last, Ghost = IsGhost, Wet = wet, Position = _sound.Listener, Data = frame.Data,
         }, DeliveryMethod.Unreliable);
     }
+
+    /// <summary>Whether someone's bare mouth is under water. Whoever has air there breathes, and talks as ever.</summary>
+    private bool MouthUnder(Entity body) => SkeletonHierarchy.IsAlive(body) && !body.Has<DeadComponent>() && body.Has<BreathingComponent>()
+        && body.Get<BreathingComponent>() is var breath && breath.AirShare < breath.HoldsBelow && _water.Under(Breath.HeadOf(body, breath)) > 0.5f;
 
     private void Close()
     {

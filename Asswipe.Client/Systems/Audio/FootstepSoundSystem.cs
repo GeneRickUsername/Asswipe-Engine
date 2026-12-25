@@ -17,6 +17,7 @@ namespace Asswipe.Client.Systems.Audio;
 public sealed class FootstepSoundSystem : EntitySystem
 {
     [Dependency] private SoundSystem _sound = default!;
+    [Dependency] private WaterSoundSystem _water = default!;
     [Dependency] private SoundCueSystem _cues = default!;
     [Dependency] private AcousticSurfaceSystem _surfaces = default!;
 
@@ -85,6 +86,7 @@ public sealed class FootstepSoundSystem : EntitySystem
             Vector3 into = onWall ? -wall : -up;
             var from = SoundSystem.PositionOf(walker) + (up * (onWall ? WallProbeHeight : ProbeUp)).ToDouble();
             if (_surfaces.Trace(from, into, onWall ? WallProbeLength : ProbeLength, out var ground) && ground.Material.Footstep.IsValid) step = ground.Material.Footstep;
+            if (!onWall && _water.StepAt(t.Position) is { } wades) step = wades;
             if (onWall) WallSteps++;
             _sound.PlayAt(t.Position, step, volume);
             if (landed) _sound.PlayAt(t.Position, cues.Land, volume);

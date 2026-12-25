@@ -101,6 +101,14 @@ public static class Breath
         return b.Holding = b.Held > 0f;
     }
 
+    /// <summary>Talks for some seconds on a held breath. False when none is left.</summary>
+    public static bool Speak(ref BreathingComponent b, float seconds)
+    {
+        if (b.Held <= 0f) return false;
+        b.Held = MathF.Max(0f, b.Held - seconds * b.SpeakUse / MathF.Max(0.1f, b.HoldSeconds));
+        return true;
+    }
+
     /// <summary>How much higher than its head it breathes (m, in the world).</summary>
     private static Vector3D<double> Lift(Entity body, in BreathingComponent breathing)
     {

@@ -5,6 +5,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.Audio;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine;
@@ -97,8 +98,10 @@ public static class SwimScenarios
         for (int i = 0; i < 3; i++) yield return null;
         Play(3);
         float low = float.MaxValue, high = float.MinValue;
-        Play(3, () => (low, high) = (MathF.Min(low, -Sea().Over), MathF.Max(high, -Sea().Over)));
-        Report.Check("treads", Mode() == MovementMode.Swim && low > 1.2f && high < 1.7f && Way("hips", "head").Y > 0.9f, $"{Mode()}, its feet {low:0.00} to {high:0.00} m deep, upright {Way("hips", "head").Y:0.00}");
+        // A steep wave washes over it now and then, but most of the time its head is out.
+        int all = 0, dry = 0;
+        Play(3, () => { float now = -Sea().Over; (low, high) = (MathF.Min(low, now), MathF.Max(high, now)); all++; if (now < 1.7f) dry++; });
+        Report.Check("treads", Mode() == MovementMode.Swim && low > 1.2f && dry > all * 0.7f && Way("hips", "head").Y > 0.9f, $"{Mode()}, its feet {low:0.00} to {high:0.00} m deep, its head out {dry * 100 / all}% of the time, upright {Way("hips", "head").Y:0.00}");
 
         void Hold(Key key, double seconds) { Input.InjectKey(key, true); Play(seconds); }
         Hold(Key.W, 3);
@@ -129,6 +132,18 @@ public static class SwimScenarios
         Play(2, () => { highest = MathF.Max(highest, Sea().Over); flew |= Mode() == MovementMode.Airborne; });
         Report.Check("leaps", flew && highest > -1.2f && Mode() == MovementMode.Swim, $"its feet got to {-highest:0.00} m deep, then {Mode()}");
 
+        var (heard, ears, surf) = (ScenarioApp.Sys<WaterSoundSystem>().Heard, ScenarioApp.Sys<SoundWaterSystem>(), ScenarioApp.Sys<SurfSoundSystem>());
+        int Times(string sound) => heard.GetValueOrDefault(sound);
+        Report.Check("strokes-heard", Times("SwimStroke") > 5 && Times("SwimUnder") > 0, $"{string.Join(", ", heard.Select(h => $"{h.Key} {h.Value}"))}; ear {ears.Ear:0.00} under");
+        Report.Check("open-sea", surf.Open > 0.05f && surf.Crests > 0, $"{surf.Open:0.00} loud, {surf.Crests} crests, {surf.Shores.Count} shores");
+        Put(deep, level - shape.Radius + 1.2);
+        Play(1.5);
+        var stone = ScenarioApp.Sys<BuoyancySystem>().Splashes;
+        int splashes = Times("SplashBig");
+        stone.Add((player.Get<TransformComponent>().Position, 6f, 500f));
+        Play(0.1);
+        Report.Check("splashes", Times("Splash") > 0 && Times("SplashBig") == splashes + 1, $"{Times("Splash")} small");
+
         // What it wears weighs it down.
         var weights = ScenarioApp.Sys<WeightSystem>();
         var armor = ScenarioApp.Sys<ArmorPieceSystem>();
@@ -157,6 +172,8 @@ public static class SwimScenarios
         float oxygen = player.Get<CirculationComponent>().Oxygen, depth = -Sea().Over;
         var arm = Way("chest", "hand.L");
         Play(0.4);
+        float under = ears.Ear;
+        int bubbles = Times("Bubbles"), gasps = Times("Gasp");
         bool flails = Vector3.Distance(arm, Way("chest", "hand.L")) > 0.2f;
         Report.Check("sinks", Mode() == MovementMode.Swim && depth > 3f && flails, $"{depth:0.0} m deep, flails {flails}");
         Report.Check("holds", breath is { Holding: true, AirShare: 0f, Held: < 0.97f and > 0.5f } && oxygen > 0.7f, $"{breath.Held:0.00} left for {breath.HeldSeconds:0} s, breathing {breath.Wants:0.0} L a minute, oxygen {oxygen:0.00}");
@@ -175,11 +192,24 @@ public static class SwimScenarios
         breath = player.Get<BreathingComponent>();
         Report.Check("breathes", !player.Get<SwimmingComponent>().Sinking && breath is { Holding: false, Share: > 0.9f, Held: > 0.4f }, $"{-Sea().Over:0.00} m deep, share {breath.Share:0.00}, {breath.Held:0.00} in its lungs");
 
+        Report.Check("breath-heard", under > 0.9f && bubbles > 3 && Times("Gasp") > gasps, $"ear {under:0.00} under, bubbles {bubbles}, gasps {gasps} then {Times("Gasp")}");
+
         var shore = Find(0.8, 0.9);
         Put(shore, shape.Underfoot(shore) + 0.05);
         for (int i = 0; i < 3; i++) yield return null;
         Play(1);
         Report.Check("stands", player.Get<CombatMovementComponent>().Grounded && Mode() != MovementMode.Swim, $"{Mode()}, {-Sea().Over:0.00} m deep");
+        Input.InjectKey(Key.W, true);
+        Play(2);
+        Input.InjectKey(Key.W, false);
+        var (quiet, loud) = (float.MaxValue, 0f);
+        int broke = surf.Shores.Values.Sum(s => s.Broke);
+        Play(12, () => { foreach (var s in surf.Shores.Values.Take(1)) (quiet, loud) = (MathF.Min(quiet, s.Level), MathF.Max(loud, s.Level)); });
+        double nearest = surf.Shores.Count == 0 ? double.MaxValue : surf.Shores.Values.Min(s => s.Far);
+        var feet = player.Get<TransformComponent>().Position;
+        var wade = ScenarioApp.Sys<WaterSoundSystem>();
+        Report.Check("wades", wade.StepAt(feet) is { Id: "StepWater" } && wade.StepAt(feet + (Sea().Up * 5f).ToDouble()) == null, $"{-Sea().Over:0.00} m deep");
+        Report.Check("surf", nearest < 60 && loud > quiet * 1.3f && surf.Shores.Values.Sum(s => s.Broke) > broke, $"{surf.Shores.Count} shores, the nearest {nearest:0} m away, {quiet:0.00} to {loud:0.00} loud, {surf.Shores.Values.Sum(s => s.Broke) - broke} waves broke");
         sp.Leave();
     }
 }

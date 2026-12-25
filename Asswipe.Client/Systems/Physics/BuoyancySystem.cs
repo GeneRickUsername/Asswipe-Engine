@@ -7,6 +7,7 @@ using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Ocean;
 using Asswipe.Shared.Systems.Ocean;
 using BepuPhysics;
+using Silk.NET.Maths;
 
 namespace Asswipe.Systems.Physics;
 
@@ -25,6 +26,11 @@ public sealed class BuoyancySystem : EntitySystem
     private readonly List<FloatPart> _parts = [];
     private readonly HashSet<BodyHandle> _afloat = [], _wet = [];
     private float _rested;
+
+    /// <summary>What went into the water since these were last cleared: where, how fast (m/s, against the water) and how heavy (kg). WaterSoundSystem clears them.</summary>
+    public List<(Vector3D<double> Place, float Speed, float Mass)> Splashes { get; } = [];
+    /// <summary>More of them than this in a frame would sound the same.</summary>
+    private const int MostSplashes = 32;
 
     /// <summary>Bodies that were in the water in the last step.</summary>
     public int InWater => _wet.Count;
@@ -62,7 +68,11 @@ public sealed class BuoyancySystem : EntitySystem
             if (body.Kinematic || _physics.CollisionGroups.IsProxy(handle) || !Float(body, handle, rules, dt)) _afloat.Remove(handle);
             else
             {
-                _afloat.Add(handle);
+                if (_afloat.Add(handle) && Splashes.Count < MostSplashes)
+                {
+                    var place = _physics.Places.Out(body.Pose.Position);
+                    if (_sea.At(place, Waves(rules, body.Pose.Position)) is { } sea) Splashes.Add((place, -Vector3.Dot(body.Velocity.Linear - sea.Speed, sea.Up), 1f / body.LocalInertia.InverseMass));
+                }
                 _wet.Add(handle);
             }
         }

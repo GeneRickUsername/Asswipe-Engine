@@ -50,7 +50,11 @@ public sealed class SoundPrototypeTests
         Assert.NotEmpty(cues.Wounds);
         Assert.NotEmpty(cues.StepDone);
 
-        foreach (string id in SoundsIn(cues).Concat(materials.SelectMany(SoundsIn)))
+        var water = protos.Index<WaterSoundsPrototype>(WaterSoundsPrototype.DefaultId);
+        Assert.Equal(13, SoundsIn(water).Count());
+        foreach (var loop in new[] { water.Rumble, water.OpenSea, water.Surf }) Assert.True(protos.Index<SoundPrototype>(loop.Id!).Loop);
+
+        foreach (string id in SoundsIn(cues).Concat(SoundsIn(water)).Concat(materials.SelectMany(SoundsIn)))
             Assert.True(protos.TryIndex<SoundPrototype>(id) != null, $"No sound '{id}'.");
         foreach (var id in acoustics.BrushSurfaces.Values.Concat(acoustics.MaterialSurfaces.Values).Append(acoustics.DefaultSurface))
             Assert.True(protos.TryIndex<AcousticMaterialPrototype>(id.Id) != null, $"No acoustic material '{id}'.");

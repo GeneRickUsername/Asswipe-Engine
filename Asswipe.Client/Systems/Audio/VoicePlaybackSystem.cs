@@ -56,18 +56,20 @@ public sealed class VoicePlaybackSystem : EntitySystem
     public override void RegisterSystem()
     {
         Core.NetworkMessageManager.Subscribe<HeardVoiceMessage>((_, m) =>
-            Hear(m.Speaker, m.BodyNetId, m.Position, m.Sequence, new VoiceFrame(m.Data, m.Last), m.Comm));
+            Hear(m.Speaker, m.BodyNetId, m.Position, m.Sequence, new VoiceFrame(m.Data, m.Last), m.Comm, m.Wet));
         _network.Disconnected += _ => _speakers.Clear();
     }
 
     /// <param name="body">The net id of the body it comes from, or of what holds the comm unit, or 0 for just a place.</param>
     /// <param name="comm">How far (m) the comm unit it comes from carries. 0 without one.</param>
-    public void Hear(int speaker, uint body, Vector3D<double> position, ushort sequence, VoiceFrame frame, float comm = 0f)
+    /// <param name="wet">The mouth is under water, which is heard over a comm unit too.</param>
+    public void Hear(int speaker, uint body, Vector3D<double> position, ushort sequence, VoiceFrame frame, float comm = 0f, bool wet = false)
     {
         if (!_speakers.TryGetValue((speaker, comm), out var s)) _speakers[(speaker, comm)] = s = new Speaker { Stream = new VoiceStream(Tuning), As = Voice(comm) };
         s.Body = body;
         s.Position = position;
         s.HeardAt = _time;
+        s.Stream.Wet = wet;
         s.Stream.Push(sequence, frame);
     }
 

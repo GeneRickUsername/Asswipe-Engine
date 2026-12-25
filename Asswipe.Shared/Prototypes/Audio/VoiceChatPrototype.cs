@@ -27,6 +27,11 @@ public sealed class VoiceChatPrototype : IPrototype
     public string MouthBone = "head";
     public float BonelessHeight = 0.8f;
 
+    // ---- under water
+    /// <summary>Above this (Hz) a voice under water is lost, which opens and closes this often a second, by up to this share.</summary>
+    public float GurgleCutoff = 700f, GurgleRate = 14f, GurgleDepth = 0.8f;
+    public GrainLayer GurgleBubbles = new() { Rate = 45f, MinFrequency = 180f, MaxFrequency = 800f, Slide = 1.7f, GrainLength = 0.035f };
+
     // ---- hearing when someone talks (open microphone)
     /// <summary>Never opens below this level.</summary>
     public float MinLevel = -55f;

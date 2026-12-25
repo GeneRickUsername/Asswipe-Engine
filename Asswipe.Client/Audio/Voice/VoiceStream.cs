@@ -18,9 +18,13 @@ public sealed class VoiceStream : ISoundGenerator
     private readonly Dictionary<ushort, VoiceFrame> _waiting = new();
     private readonly float[] _pcm = new float[VoiceFrame.Samples];
     private readonly int _delay, _maxWaiting, _maxGuesses, _idleLimit;
+    private readonly Gurgle _gurgle;
     private int _at = VoiceFrame.Samples, _waited, _idle, _guesses;
     private ushort _next;
     private bool _started, _playing;
+
+    /// <summary>The mouth it comes from is under water.</summary>
+    public volatile bool Wet;
 
     /// <summary>It has gone quiet and left the mixer; <see cref="Resume"/> and play it again when there is more.</summary>
     public bool Finished { get; private set; } = true;
@@ -31,6 +35,7 @@ public sealed class VoiceStream : ISoundGenerator
     public VoiceStream(VoiceChatPrototype tuning)
     {
         _opus = OpusCodecFactory.CreateDecoder(AudioFormat.SampleRate, 1);
+        _gurgle = new Gurgle(tuning);
         _delay = (int)(tuning.Delay * AudioFormat.SampleRate);
         _maxWaiting = Math.Clamp((int)(tuning.MaxDelay * AudioFormat.SampleRate) / VoiceFrame.Samples, 2, Horizon);
         _maxGuesses = tuning.MaxGuesses;
@@ -79,7 +84,7 @@ public sealed class VoiceStream : ISoundGenerator
                     return !Finished;
                 }
                 int count = Math.Min(output.Length, VoiceFrame.Samples - _at);
-                for (int i = 0; i < count; i++) output[i] += _pcm[_at + i];
+                for (int i = 0; i < count; i++) output[i] += _gurgle.Next(_pcm[_at + i], Wet);
                 _at += count;
                 output = output[count..];
             }
