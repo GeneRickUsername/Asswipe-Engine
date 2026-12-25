@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Asswipe.IntegrationTests;
 
-/// <summary>The machines' and tools' stand-in models, as the client reads them, and the materials their entities give them.</summary>
+/// <summary>The machines', tools' and body parts' models, as the client reads them, and the materials their entities give them.</summary>
 [Collection("Game")]
 public sealed class MachineModelTests
 {
@@ -59,6 +59,7 @@ public sealed class MachineModelTests
     [InlineData(Folder)]
     [InlineData("Assets/Models/Tools/Placeholders/")]
     [InlineData("Assets/Models/Furniture/Placeholders/")]
+    [InlineData("Assets/Models/Body/")]
     public void EveryModelHasItsRealSizeAndUsesAllItsMaterials(string folder)
     {
         var used = new HashSet<string>();
