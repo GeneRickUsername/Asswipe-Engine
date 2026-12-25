@@ -11,6 +11,9 @@ public sealed class CreaturePrototype : IPrototype
 {
     [YamlMember(Alias = "id")] public string ID { get; set; } = string.Empty;
 
+    /// <summary>It moves by poses made for its skeleton, and its entity says all about it. Its parts only bring the skin and bones.</summary>
+    public bool Posed { get; set; }
+
     /// <summary>The part that the others are put on.</summary>
     public ProtoId<CreaturePartPrototype> Body { get; set; }
     /// <summary>The body's clay as it was shaped for this creature, with the same bones. Empty: as the part has it.</summary>

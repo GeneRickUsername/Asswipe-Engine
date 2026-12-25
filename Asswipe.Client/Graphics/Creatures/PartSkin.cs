@@ -79,6 +79,27 @@ public sealed class PartSkin
         return rings;
     }
 
+    /// <summary>Adds a skin whose edge lies on the edge of this one, as one skin. False: no two edges lie on each other.</summary>
+    public bool Sew(PartSkin other)
+    {
+        const float near = 1e-4f;
+        var edge = Rings().SelectMany(r => r).ToList();
+        var at = new int[other.Points.Count];
+        Array.Fill(at, -1);
+        bool sewn = false;
+        foreach (int p in other.Rings().SelectMany(r => r))
+        {
+            int same = edge.FindIndex(e => Vector3.DistanceSquared(Points[e], other.Points[p]) < near * near);
+            if (same < 0) continue;
+            at[p] = edge[same];
+            sewn = true;
+        }
+        if (!sewn) return false;
+        for (int i = 0; i < at.Length; i++) if (at[i] < 0) at[i] = Add(other.Points[i], other.Bones[i]);
+        foreach (var c in other.Corners) Corners.Add(c with { Point = at[c.Point] });
+        return true;
+    }
+
     /// <summary>The skin with every hole closed by a flat lid, to measure distances to.</summary>
     public (PartSurface Surface, Func<int, (int A, int B, int C)> Corner) Closed(out List<BoneShares> bones)
     {
