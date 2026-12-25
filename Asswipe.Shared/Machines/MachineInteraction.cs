@@ -4,6 +4,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Events.Machines;
 using Silk.NET.Maths;
@@ -59,6 +60,7 @@ public static class MachineInteraction
         MachineCursor.Release(ref character.Get<MachineOperatorComponent>());
         MachineCursor.ReleaseHeld(ref character.Get<MachineOperatorComponent>());
         world.Remove<MachineOperatorComponent>(character);
+        if (character.Has<CombatMovementComponent>()) character.Get<CombatMovementComponent>().Intent.Stoop = 0f;
         if (machine.IsAlive() && machine.Has<MachineComponent>())
         {
             ref var m = ref machine.Get<MachineComponent>();

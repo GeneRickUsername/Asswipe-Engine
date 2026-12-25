@@ -231,12 +231,12 @@ public static class MovementManeuvers
         intent.Duck = true;
     }
 
-    /// <summary>The crouch spring's target: the held crouch, a ground roll (tucked low), an air flip (half way).</summary>
-    public static float CrouchTarget(in CombatMovementComponent move, bool duckHeld) => move.Maneuver switch
+    /// <summary>The crouch spring's target: the held crouch or the height of the work, a ground roll (tucked low), an air flip (half way).</summary>
+    public static float CrouchTarget(in CombatMovementComponent move, in MovementIntent intent) => move.Maneuver switch
     {
         Maneuver.Roll => 1f,
         Maneuver.AirFlip => 0.6f,
-        _ => MathF.Min(1f, (duckHeld ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f) + MathF.Max(0f, move.WoozyCrouch) + MathF.Max(0f, move.BodyCrouch)),
+        _ => MathF.Min(1f, MathF.Max(intent.Stoop, intent.Duck ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f) + MathF.Max(0f, move.WoozyCrouch) + MathF.Max(0f, move.BodyCrouch)),
     };
 
     /// <summary>
@@ -259,7 +259,7 @@ public static class MovementManeuvers
             if (move.LandingPending < 1e-3f) move.LandingPending = 0f;
         }
 
-        float target = CrouchTarget(move, intent.Duck);
+        float target = CrouchTarget(move, in intent);
         if (move.CrouchHold > 0f)
         {
             move.CrouchHold = MathF.Max(0f, move.CrouchHold - dt);
@@ -269,7 +269,7 @@ public static class MovementManeuvers
             {
                 move.CrouchVelocity = -move.GetUpSpringKick;
                 move.GetUpStanding = 0.9f;
-                target = CrouchTarget(move, intent.Duck);
+                target = CrouchTarget(move, in intent);
             }
         }
         if (move.CrouchHold <= 0f) move.GetUpSpring = false;

@@ -895,6 +895,11 @@ public sealed class CombatMovementSystem : EntitySystem
                 move.TurningInPlace = false;
             }
         }
+        else if (intent.FaceLook && move.Maneuver == Maneuver.None && entity.Has<AimComponent>())
+        {
+            move.Yaw += Math.Clamp(LaneMath.WrapAngle(entity.Get<AimComponent>().Yaw - move.Yaw), -10f * dt, 10f * dt);
+            move.TurningInPlace = false;
+        }
         StepFacingAndTilt(ref move, hVel, up, dt);
         transform.Rotation = Orientation(up, move.Yaw);
 

@@ -10,6 +10,7 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
+using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems;
 
@@ -38,7 +39,12 @@ public sealed class MachineInteractionSystem : EntitySystem
             if (!e.IsAlive()) continue;
             if (MachineInteraction.MustStop(e)) { MachineInteraction.Exit(Core.World, e); continue; }
             Hold(e);
+            // In a seat the character stays as it sits.
+            if (e.Has<HeldInPlaceComponent>()) continue;
             Face(e, deltaTime);
+            var machine = e.Get<MachineOperatorComponent>().Machine;
+            if (e.Has<CombatMovementComponent>())
+                e.Get<CombatMovementComponent>().Intent.Stoop = WorkStance.StoopFor(e, MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
         }
 
         _scratch.Clear();
@@ -58,18 +64,23 @@ public sealed class MachineInteractionSystem : EntitySystem
     /// <summary>Turns the operator's body and look to the machine.</summary>
     private void Face(Entity e, float dt)
     {
-        if (!e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>()) return;
         var machine = e.Get<MachineOperatorComponent>().Machine;
         var t = machine.Get<TransformComponent>();
+        Face(e, MachineInteraction.PickPoint(in t, machine.Get<MachineComponent>()), MachineStand.Spot(Core.World, machine).Front, dt);
+    }
+
+    /// <summary>Turns a character's body and look to a point on something that faces <paramref name="front"/>.</summary>
+    public static void Face(Entity e, Vector3D<double> point, Vector3 front, float dt)
+    {
+        if (!e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>()) return;
         ref var move = ref e.Get<CombatMovementComponent>();
         if (!move.Initialized) return;
         var up = CombatMovementSystem.UpOf(e);
-        var to = (MachineInteraction.PickPoint(in t, machine.Get<MachineComponent>()) - e.Get<TransformComponent>().Position).ToFloat() - up * EyeHeight;
+        var to = (point - e.Get<TransformComponent>().Position).ToFloat() - up * EyeHeight;
         float height = Vector3.Dot(to, up), away = (to - up * height).Length();
         if (away < 0.05f) return;
 
         // Standing at its place it looks straight at the machine; stopped short of it, toward the panel.
-        var front = MachineStand.Spot(Core.World, machine).Front;
         bool before = Vector3.Dot(to - up * height, -front) > 0.8f * away;
         float step = TurnRate * MathF.PI / 180f * dt;
         float yaw = CombatMovementSystem.YawOf(up, before ? -front : to);
@@ -81,18 +92,18 @@ public sealed class MachineInteractionSystem : EntitySystem
         aim.Pitch += Math.Clamp(MathF.Atan2(height, away) - aim.Pitch, -step, step);
     }
 
-    /// <summary>The operator stands at the panel: no walking, no swinging, no guard.</summary>
-    private static void Hold(Entity e)
+    /// <summary>Working at a machine: no walking, no swinging, no guard.</summary>
+    public static void Hold(Entity e)
     {
         if (e.Has<CombatMovementComponent>())
         {
             ref var i = ref e.Get<CombatMovementComponent>().Intent;
-            i.Move = default; i.Run = false; i.Jump = false; i.Duck = false; i.Roll = false; i.Grip = false;
+            i.Move = default; i.Run = false; i.Jump = false; i.Duck = false; i.Roll = false; i.Grip = false; i.Stoop = 0f;
         }
         if (e.Has<CombatActionComponent>())
         {
             ref var c = ref e.Get<CombatActionComponent>().Intent;
-            c.Attack = false; c.AttackHeld = false; c.Heavy = false; c.Throw = false; c.Block = false; c.Reload = false;
+            c.Attack = false; c.AttackHeld = false; c.Heavy = false; c.Throw = false; c.Block = false; c.Reload = false; c.Grab = false;
             c.SwapTo = null; c.SwapStep = 0;
         }
     }

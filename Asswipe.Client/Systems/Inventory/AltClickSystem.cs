@@ -54,6 +54,7 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private MachineApproachSystem _approach = default!;
     [Dependency] private BoardToolSystem _boards = default!;
+    [Dependency] private BoardWorkerSystem _workers = default!;
     [Dependency] private DoorSystem _doors = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
     [Dependency] private ClientNetworkManager _network = default!;
@@ -101,9 +102,12 @@ public sealed class AltClickSystem : EntitySystem
         bool switchHand = InputActions.IsPressed(GameAction.SwitchHand);
         bool alt = InputActions.IsDown(GameAction.Interact);
         bool click = alt && InputActions.IsPressed(GameAction.Attack);
-        if (!switchHand && !click && !Inspect) return;
+        if (!switchHand && !InputActions.IsPressed(GameAction.Attack) && !Inspect) return;
         var player = LocalPlayer();
         if (switchHand && player != Entity.Null) _hands.SwitchHand(player);
+        // At a machine's board the pointer is free: a click there needs no Alt.
+        bool atBoard = player != Entity.Null && player.Has<BoardWorkerComponent>();
+        click |= atBoard && InputActions.IsPressed(GameAction.Attack);
         if (!click && !Inspect) return;
 
         if (click && player != Entity.Null) _approach.Stop(player);
@@ -130,7 +134,16 @@ public sealed class AltClickSystem : EntitySystem
                 Hover = $"Exit machine #{machine.Id}";
                 if (click) MachineInteraction.Exit(Core.World, player);
             }
-            else if (EditorViewport.TryMouseRay(out var origin, out var dir))
+            else if (EditorViewport.TryMouseRay(out var origin, out var dir) && atBoard)
+            {
+                if (_boards.Use(player, origin, dir, click, out var work)) Hover = work;
+                else
+                {
+                    Hover = "Step back from the board";
+                    if (click && alt) _workers.Leave(player);
+                }
+            }
+            else if (EditorViewport.TryMouseRay(out origin, out dir))
             {
                 Hover = Resolve(player, origin, dir, click);
                 if (Marker is { } hit)
@@ -171,17 +184,27 @@ public sealed class AltClickSystem : EntitySystem
             return label + "   started";
         }
 
-        // Holding a board tool or part, a machine's board takes the click.
-        if (_boards.Use(player, origin, dir, click, out var board)) return board;
+        bool ghost = player.Has<AdminGhostComponent>();
+        // The ghost works on a board from where it is.
+        if (ghost && _boards.Use(player, origin, dir, click, out var board)) return board;
 
         bool picked = _attached.Pick(player, origin, dir, out var source, out var worn, out var pos, out float miss, out float depth);
+        bool machined = MachineUnderCursor(player, origin, dir, out var machine, out float far);
+        // A character steps up to it first. With a tool in hand it goes before what is worn.
+        if (!ghost && _boards.UnderCursor(origin, dir, out var bay, out _, out float bayFar) && !(machined && machine != bay && far < bayFar) &&
+            !(picked && tool == Entity.Null && miss <= AttachedPickupSystem.SlotRadius && depth < bayFar))
+        {
+            string label = Describe($"Board of machine #{bay.Id}", BoardBays.FrameOf(bay.Get<TransformComponent>(), bay.Get<BoardBayComponent>()).Center);
+            if (!click) return label;
+            return label + (_approach.Begin(player, bay, true, out var why) ? "   going to it" : $"   {why}");
+        }
         // A machine behind a body doesn't take the click from the belt that is in front of it.
-        if (!player.Has<AdminGhostComponent>() && MachineUnderCursor(player, origin, dir, out var machine, out float far) &&
+        if (!ghost && machined &&
             !(picked && miss <= AttachedPickupSystem.SlotRadius && depth < far))
         {
             string label = Describe($"Machine #{machine.Id}", MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
             if (!click) return label;
-            return label + (_approach.Begin(player, machine, out var reason) ? "   walking to it" : $"   {reason}");
+            return label + (_approach.Begin(player, machine, false, out var reason) ? "   walking to it" : $"   {reason}");
         }
 
         Entity target = Entity.Null;
