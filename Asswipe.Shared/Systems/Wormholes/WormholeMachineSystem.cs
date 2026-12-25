@@ -13,6 +13,7 @@ using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Prototypes.Wormholes;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
 
@@ -27,6 +28,8 @@ public sealed class WormholeMachineSystem : EntitySystem
 {
     [Dependency] private WormholeSystem _wormholes = default!;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private WormholeCarSystem _cars = default!;
+    [Dependency] private MapSystem _maps = default!;
 
     private const string Throat = "WormholeThroat", ThroatLight = "WormholeThroatLight";
 
@@ -66,6 +69,7 @@ public sealed class WormholeMachineSystem : EntitySystem
             var (hole, parts) = _throats[i];
             if (_held.Any(e => e.Get<WormholeMouthComponent>().Hole() == hole)) continue;
             _wormholes.Clear(hole);
+            _cars.Clear(hole);
             foreach (var e in parts) if (e.IsAlive()) DespawnEntity(e);
             _throats.RemoveAt(i);
         }
@@ -132,6 +136,8 @@ public sealed class WormholeMachineSystem : EntitySystem
             Put(light, WormholeThroat.PointAt(led, new ThroatPlace(0.0, Rules.ThroatLightHeight, depth)));
             parts.Add(light);
         }
+        // On a server, players have to hear of it, or they would find no floor and no space there.
+        foreach (var e in parts) _maps.EntitySpawned?.Invoke(e);
         _spaces.Look();
         _throats.Add((led, parts));
         return led;

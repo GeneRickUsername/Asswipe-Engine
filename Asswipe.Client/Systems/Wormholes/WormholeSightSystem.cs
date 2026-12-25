@@ -5,6 +5,7 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Space;
@@ -14,11 +15,13 @@ using Asswipe.Shared.Components.Mesh;
 
 namespace Asswipe.Client.Systems.Wormholes;
 
-/// <summary>Picks the mouth that is seen through this frame, the biggest one in the picture, or both mouths of the throat the camera is in.</summary>
+/// <summary>Picks the mouth that is seen through this frame, the biggest one in the picture, or both mouths of the throat the camera is in.
+/// Aboard a ship or a car the camera is in a space of its own, so all of this is worked out in the space of the mouth or the throat.</summary>
 public sealed class WormholeSightSystem : EntitySystem
 {
     [Dependency] private WormholeSystem _wormholes = default!;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
     [Dependency] private PlaceLightSystem _light = default!;
     [Dependency] private WormholePass _pass = default!;
 
@@ -31,38 +34,41 @@ public sealed class WormholeSightSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _pass.Sight = null;
-        var camera = RenderFrameContext.Eye;
-        if (_wormholes.ThroatAt(camera) is { } around)
+        var own = RenderFrameContext.Eye;
+        if (_wormholes.ThroatAround(own, out var into) is { } around)
         {
+            var camera = into.Of(own);
             var eye = WormholeThroat.At(around, camera);
             // Light that has been all the way around meets the player from behind, so that is where they have to be looked at from.
             double aside = WormholeThroat.AroundLength(around) / 4.0;
             List<WormholeViews> both = [ViewsFrom(CaptureInside(around, camera)), ViewsFrom(CaptureInside(around.Back, camera))];
             if (Peopled(around)) both.AddRange([Throat(around, eye with { Side = eye.Side - aside }), Throat(around, eye with { Side = eye.Side + aside })]);
-            _pass.Sight = new WormholeSight(around, SizeOf(1.0), true, eye, aside, Lens, both);
+            _pass.Sight = new WormholeSight(around, camera, into.TurnFloat, into != SpacePose.Same, SizeOf(1.0), true, eye, aside, Lens, both);
             return;
         }
         Wormhole? seen = null;
+        SpacePose way = SpacePose.Same;
         double widest = 0.0;
         foreach (var hole in _wormholes.Open)
         {
-            if (_spaces.SlotAt(hole.Near.Center) != _spaces.SlotAt(camera)) continue;
-            var to = hole.Near.Center - camera;
+            if (_wormholes.PoseTo(own, hole.Near.Center) is not { } pose || _spaces.SlotAt(pose.Of(own)) != _spaces.SlotAt(hole.Near.Center)) continue;
+            var to = hole.Near.Center - pose.Of(own);
             double wide = hole.Radius / Math.Max(to.Length, 1e-3);
             // Not too far out of the picture to bend anything in it, nor too small to make anything out, nor from inside.
-            if (wide * _wormholes.Rules.SeenRadii < 1.0 || wide >= 1.0 || wide <= widest || !InPicture(to / to.Length, Math.Min(1.0, wide * Math.Max(1f, _wormholes.Rules.LensRadii)))) continue;
-            (seen, widest) = (hole, wide);
+            if (wide * _wormholes.Rules.SeenRadii < 1.0 || wide >= 1.0 || wide <= widest || !InPicture(Vector3D.Transform(to / to.Length, pose.Back.Turn), Math.Min(1.0, wide * Math.Max(1f, _wormholes.Rules.LensRadii)))) continue;
+            (seen, way, widest) = (hole, pose, wide);
         }
         if (seen is not { } through) return;
-        List<WormholeViews> views = [ViewsFrom(CaptureOf(through, camera, _wormholes.Rules.CaptureHeight)), ViewsFrom(camera)];
+        var eyes = way.Of(own);
+        List<WormholeViews> views = [ViewsFrom(CaptureOf(through, eyes, _wormholes.Rules.CaptureHeight)), ViewsFrom(eyes)];
         ThroatPlace from = default;
         if (through.HasThroat && Peopled(through))
         {
             // From before its near end, on the camera's side of it, so that everyone in it is ahead.
-            from = WormholeThroat.At(through, WormholeThroat.Into(through, camera, out _)) with { Up = _wormholes.Rules.CameraHeight, Depth = -1.0 };
+            from = WormholeThroat.At(through, WormholeThroat.Into(through, eyes, out _)) with { Up = _wormholes.Rules.CameraHeight, Depth = -1.0 };
             views.Add(Throat(through, from));
         }
-        _pass.Sight = new WormholeSight(through, SizeOf(widest), false, from, 0.0, Lens, views);
+        _pass.Sight = new WormholeSight(through, eyes, way.TurnFloat, way != SpacePose.Same, SizeOf(widest), false, from, 0.0, Lens, views);
     }
 
     private WormholeLens Lens => _wormholes.Rules is var rules ? new WormholeLens(rules.Bend, rules.LensFall, rules.LensRadii, rules.FadeAfter, rules.LensBehind) : default;
@@ -85,7 +91,10 @@ public sealed class WormholeSightSystem : EntitySystem
     /// <summary>Whether there is anything to see in a throat but the throat.</summary>
     private bool Peopled(Wormhole hole)
     {
-        bool any = false;
+        // A car in it holds its people in a space of its own.
+        int throat = _spaces.SlotAt(hole.Throat);
+        bool any = hole.HasThroat && _ships.Slots.Any(s => _ships.Around(s) == throat);
+        if (any) return true;
         Core.World.Query(in Things, (Entity e, ref TransformComponent at) => any = any || WormholeThroat.Holds(hole, at.WorldMatrix.GetTranslation()) && !e.Has<MapBrushComponent>());
         return any;
     }

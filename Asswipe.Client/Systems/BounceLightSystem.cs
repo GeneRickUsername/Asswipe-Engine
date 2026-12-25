@@ -109,7 +109,7 @@ public sealed class BounceLightSystem : EntitySystem
         int camera = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(RenderFrameContext.Eye);
         FindSights(camera);
         FindBeyond();
-        FindMouths(camera);
+        FindMouths();
         LookAtLights();
         LookAtGround();
     }
@@ -165,7 +165,7 @@ public sealed class BounceLightSystem : EntitySystem
     }
 
     /// <summary>The wormholes that are nearest, and those that opened or closed.</summary>
-    private void FindMouths(int camera)
+    private void FindMouths()
     {
         foreach (var hole in _open) if (!_wormholes.Open.Contains(hole)) DisturbMouth(hole, false);
         foreach (var hole in _wormholes.Open) if (!_open.Contains(hole)) DisturbMouth(hole, false);
@@ -173,8 +173,10 @@ public sealed class BounceLightSystem : EntitySystem
 
         var eye = RenderFrameContext.Eye;
         _mouths.Clear();
-        foreach (var hole in _open.Where(h => _spaces.SlotAt(h.Near.Center) == camera).OrderBy(h => (h.Near.Center - eye).LengthSquared).Take(MouthTable.Most))
-            _mouths.Add(new MouthLight(hole, _light.At(hole.Far.Center), _wormhole.Sight is { Inside: false } sight && sight.Hole == hole ? ProbeSide.Beyond : ProbeSide.None));
+        // Where they lie from the camera's space, which may be a ship's or a car's.
+        foreach (var (hole, seen) in _open.Select(h => (Hole: h, Seen: _wormholes.From(eye, h))).Where(h => h.Seen != null)
+                     .OrderBy(h => (h.Seen!.Value.Near.Center - eye).LengthSquared).Take(MouthTable.Most))
+            _mouths.Add(new MouthLight(seen!.Value, _light.At(hole.Far.Center), _wormhole.Sight is { Inside: false } sight && sight.Hole == hole ? ProbeSide.Beyond : ProbeSide.None));
         var rules = _wormholes.Rules;
         _pass.Bend(_mouths, _seen, new WormholeLens(rules.Bend, rules.LensFall, rules.LensRadii, rules.FadeAfter, rules.LensBehind), rules.LightRadii);
     }

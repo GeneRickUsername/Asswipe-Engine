@@ -13,6 +13,7 @@ using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Components.Wormholes;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Cars;
 using Asswipe.Shared.Data.Space;
@@ -99,6 +100,8 @@ public sealed class CarSpaceSystem : EntitySystem
     {
         if (BuildOf(car) == null) return true;
         if (car.Get<CarStateComponent>() is var state && (state.Still < Rules.ParkAfter || state.Engine.Running)) return false;
+        // What lies in a wormhole goes when that closes, but a car is put outside.
+        if (_spaces.EntityOf(car.Get<ShipComponent>().Around) is var around && around != Entity.Null && around.Has<WormholeThroatComponent>()) return false;
         int slot = car.Get<SpaceComponent>().Slot;
         bool someone = false;
         Core.World.Query(in Sitting, (Entity e) => someone |= _spaces.SlotOf(e) == slot);
