@@ -197,6 +197,16 @@
     handOffFace: 0.05
     footOffFace: 0.08
   - type: ClimbPoseState
+  # Swimming (SwimAnimationSystem): the strokes, and the springs that go from one to the other. Every value is the default.
+  - type: SwimPoseConfig
+    tread: Tread
+    breast: Breast
+    side: Side
+    frequency: 1.6
+    turnFrequency: 1.2
+    still: 0.25
+    swims: 0.8
+  - type: SwimPoseState
   # Wall-run pose (WallRunAnimationSystem): the wall's push (which leans the body off it) and the feet's wheel. Every value is the default.
   - type: WallRunPoseConfig
     sidePush: 9.5

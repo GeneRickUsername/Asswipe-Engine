@@ -1,0 +1,130 @@
+using System.Collections;
+using System.Diagnostics;
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Engine;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Animation;
+using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Ocean;
+using Asswipe.Shared.Systems.Space;
+using Asswipe.Systems.Physics;
+using Silk.NET.Input;
+using Silk.NET.Maths;
+
+namespace Asswipe.IntegrationTests.Scenarios;
+
+/// <summary>Swims in the sea of the Sky map with every stroke, dives, leaps out, and stands up at the shore.</summary>
+[Scenario("swim", Small = true)]
+public static class SwimScenarios
+{
+    /// <summary>Plays on without drawing, as <see cref="BuoyancyScenarios"/> does.</summary>
+    static void Play(double seconds, Action? each = null)
+    {
+        var systems = ScenarioApp.C.SystemRegistry;
+        const float step = BepuPhysicsSystem.FixedStep;
+        var watch = Stopwatch.StartNew();
+        for (int i = 0; i < seconds / step; i++)
+        {
+            while (watch.Elapsed.TotalSeconds < i * step) Thread.Sleep(1);
+            systems.RunMain(step);
+            systems.RunPhysics(step);
+            systems.RunPostPhysics(step);
+            each?.Invoke();
+        }
+    }
+
+    public static IEnumerator Run()
+    {
+        for (int i = 0; i < 5; i++) yield return null;
+        var (sp, ground, seas) = (ScenarioApp.Sys<SinglePlayerSystem>(), ScenarioApp.Sys<GroundSystem>(), ScenarioApp.Sys<SeaSystem>());
+        IoCManager.Resolve<BounceLightPass>().Enabled = false; // as in OceanScenarios
+        sp.Play("Sky");
+        for (int i = 0; i < 10; i++) yield return null;
+        var planet = ground.Nearest(default, out var frame);
+        var shape = ground.Of(planet.Get<PlanetComponent>());
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>());
+        var here = Vector3D.Normalize(frame.In(default));
+        var random = new Random(3);
+        double Depth(Vector3D<double> way) => level - shape.Radius - shape.At(way).Height;
+        Vector3D<double> Find(double from, double to) => Enumerable.Range(0, 40000).Select(_ => Vector3D.Normalize(here + new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
+            .Where(d => Depth(d) > from && Depth(d) < to).MaxBy(d => Vector3D.Dot(d, here));
+        var player = sp.PlayerEntity;
+        void Put(Vector3D<double> way, double height)
+        {
+            var stands = Quaternion.Normalize(QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, Vector3.Normalize(frame.OutWay(way).ToFloat())));
+            ScenarioApp.Sys<SpaceSystem>().Cross(player, frame.Out(way * (shape.Radius + height)), Quaternion.Concatenate(Quaternion.Conjugate(player.Get<TransformComponent>().Rotation), stands));
+            player.Get<CombatMovementComponent>().Velocity = Vector3.Zero;
+        }
+        MovementMode Mode() => player.Get<CombatMovementComponent>().Mode;
+        SeaPoint Sea() => seas.At(player.Get<TransformComponent>().Position, true) ?? default;
+        // Where a part of the body points, as the body sees it: +Y is up, +Z ahead and +X left.
+        Vector3 Way(string from, string to)
+        {
+            var bones = SkeletonHierarchy.BoneMap(player);
+            Vector3D<double> At(string bone) => SkeletonHierarchy.ComputeWorldMatrix(bones[bone]).GetTranslation();
+            return Vector3.Transform(Vector3.Normalize((At(to) - At(from)).ToFloat()), Quaternion.Conjugate(player.Get<TransformComponent>().Rotation));
+        }
+        Vector3 Through() => Vector3.Transform(player.Get<CombatMovementComponent>().Velocity - Sea().Speed, Quaternion.Conjugate(player.Get<TransformComponent>().Rotation));
+
+        // Every key of every stroke, and how far its hands and feet end up from where they should.
+        var baked = ScenarioApp.Sys<AnimationEvaluationSystem>().GetBakedPoses(player);
+        var poses = new[] { "Tread", "Breast", "Side" }.SelectMany(id => ScenarioApp.C.PrototypeManager.TryIndex<SwimStrokePrototype>(id)!.Keys).Select(k => k.Pose).Distinct().ToList();
+        var reach = poses.Select(id => (Id: id.Id, Baked: baked?.Get(id))).ToList();
+        Report.Check("poses", poses.Count == 7 && reach.All(p => p.Baked is { SolvedEffectors: 4, EffectorError: < 0.05f }), string.Join(", ", reach.Select(p => $"{p.Id} {p.Baked?.SolvedEffectors} within {p.Baked?.EffectorError:0.00} m")));
+
+        var deep = Find(15, 100);
+        Put(deep, level - shape.Radius - 1);
+        for (int i = 0; i < 3; i++) yield return null;
+        Play(3);
+        float low = float.MaxValue, high = float.MinValue;
+        Play(3, () => (low, high) = (MathF.Min(low, -Sea().Over), MathF.Max(high, -Sea().Over)));
+        Report.Check("treads", Mode() == MovementMode.Swim && low > 1.2f && high < 1.7f && Way("hips", "head").Y > 0.9f, $"{Mode()}, its feet {low:0.00} to {high:0.00} m deep, upright {Way("hips", "head").Y:0.00}");
+
+        void Hold(Key key, double seconds) { Input.InjectKey(key, true); Play(seconds); }
+        Hold(Key.W, 3);
+        Vector3 through = Through(), head = Way("hips", "head"), chest = Way("shoulder.R", "shoulder.L");
+        Report.Check("breast", through.Z > 1f && head.Z > 0.85f && MathF.Abs(chest.X) > 0.8f, $"{through:0.00} m/s, its head points {head:0.00}, its shoulders {chest:0.00}, {-Sea().Over:0.00} m deep");
+        Input.InjectKey(Key.W, false);
+        Hold(Key.D, 3);
+        (through, head, chest) = (Through(), Way("hips", "head"), Way("shoulder.R", "shoulder.L"));
+        bool right = through.X < -0.8f && head.X < -0.8f && chest.Y > 0.8f;
+        string how = $"right: {through:0.00} m/s, its head points {head:0.00}, its shoulders {chest:0.00}";
+        Input.InjectKey(Key.D, false);
+        Hold(Key.A, 3);
+        (through, head, chest) = (Through(), Way("hips", "head"), Way("shoulder.R", "shoulder.L"));
+        Report.Check("side", right && through.X > 0.8f && head.X > 0.8f && chest.Y < -0.8f, $"{how}; left: {through:0.00} m/s, {head:0.00}, {chest:0.00}");
+        Input.InjectKey(Key.A, false);
+
+        player.Get<AimComponent>().Pitch = -1.1f;
+        Hold(Key.W, 4);
+        float dived = -Sea().Over;
+        Report.Check("dives", dived > 4f && Way("hips", "head").Y < -0.4f, $"{dived:0.0} m deep, its head points {Way("hips", "head"):0.00}");
+        Input.InjectKey(Key.W, false);
+        player.Get<AimComponent>().Pitch = 0f;
+        Play(12);
+        Report.Check("rises", Mode() == MovementMode.Swim && MathF.Abs(-Sea().Over - 1.5f) < 0.3f, $"{-Sea().Over:0.00} m deep");
+        player.Get<CombatMovementComponent>().Intent.Jump = true;
+        float highest = float.MinValue;
+        bool flew = false;
+        Play(2, () => { highest = MathF.Max(highest, Sea().Over); flew |= Mode() == MovementMode.Airborne; });
+        Report.Check("leaps", flew && highest > -1.2f && Mode() == MovementMode.Swim, $"its feet got to {-highest:0.00} m deep, then {Mode()}");
+
+        var shore = Find(0.8, 0.9);
+        Put(shore, shape.Underfoot(shore) + 0.05);
+        for (int i = 0; i < 3; i++) yield return null;
+        Play(1);
+        Report.Check("stands", player.Get<CombatMovementComponent>().Grounded && Mode() != MovementMode.Swim, $"{Mode()}, {-Sea().Over:0.00} m deep");
+        sp.Leave();
+    }
+}

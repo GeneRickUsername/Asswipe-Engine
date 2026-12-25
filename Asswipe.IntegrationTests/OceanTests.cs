@@ -262,3 +262,21 @@ public sealed class BuoyancyRun
 {
     public readonly ScenarioRun Run = new("buoyancy", ScenarioRun.Timeout(4));
 }
+
+/// <summary>Someone who swims in the sea of the Sky map.</summary>
+public sealed class SwimTests(SwimRun fixture) : IClassFixture<SwimRun>
+{
+    [Fact] public void ThePosesReachWhatTheyReachFor() => fixture.Run.Assert("poses");
+    [Fact] public void TheyTreadWaterWithTheirHeadOut() => fixture.Run.Assert("treads");
+    [Fact] public void AheadIsABreaststroke() => fixture.Run.Assert("breast");
+    [Fact] public void SidewaysIsASidestroke() => fixture.Run.Assert("side");
+    [Fact] public void LookingDownDives() => fixture.Run.Assert("dives");
+    [Fact] public void TheyComeUpAgain() => fixture.Run.Assert("rises");
+    [Fact] public void AJumpLeavesTheWater() => fixture.Run.Assert("leaps");
+    [Fact] public void InShallowWaterTheyStand() => fixture.Run.Assert("stands");
+}
+
+public sealed class SwimRun
+{
+    public readonly ScenarioRun Run = new("swim", ScenarioRun.Timeout(4));
+}

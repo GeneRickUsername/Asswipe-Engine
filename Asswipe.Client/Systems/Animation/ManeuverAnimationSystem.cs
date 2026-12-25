@@ -108,6 +108,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     [Dependency] private RigGroundingSystem _grounding = default!;
     [Dependency] private GuardAnimationSystem _guards = default!;
     [Dependency] private LedgeAnimationSystem _ledges = default!;
+    [Dependency] private SwimAnimationSystem _swims = default!;
     [Dependency] private JumpLeanAnimationSystem _jumps = default!;
     [Dependency] private WallAvoidAnimationSystem _avoid = default!;
 
@@ -149,6 +150,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             if (_ledges.PoseLedge(rig, in move, ev, air, record)) return;
         }
+        if (_swims.PoseSwim(rig, in move, ev)) return;
         float wallLean = _walls.StepLean(rig, in move, ev.DeltaTime);
         _guards.PoseGuard(rig, in move, ev, record);
         _defense.PoseDefense(rig, ev, record);
@@ -494,6 +496,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             // Running on a wall or hanging from a ledge, the feet belong to the keys (the ground placement would pull them
             // down to the floor); on a ledge the feet and hands are claimed below while they are on the wall or the edge.
             if (foot && (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb)) want = 1f;
+            if (limb && move.Mode == MovementMode.Swim) want = 1f;
             var spec = chains[i];
 
             var key = (rig, name);

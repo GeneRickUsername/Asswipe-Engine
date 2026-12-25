@@ -57,6 +57,7 @@ public sealed class CombatMovementSystem : EntitySystem
     [Dependency] private LaneTrackSystem _lanes = default!;
     [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private FloatMovementSystem _floating = default!;
+    [Dependency] private SwimMovementSystem _swimming = default!;
     [Dependency] private WindSystem _wind = default!;
 
     /// <summary>Marks the character as having left its lane (a jump rides off it) or not.</summary>
@@ -242,7 +243,7 @@ public sealed class CombatMovementSystem : EntitySystem
             _leftLane[entity] = !move.InFreeZone; // like a wall jump: fly on, land back on the nearest lane
         }
 
-        if (_floating.Step(entity, ref move, ref transform, dt))
+        if (_floating.Step(entity, ref move, ref transform, dt) || _swimming.Step(entity, ref move, ref transform, up, dt))
         {
             if (hasLoco) entity.Get<ProceduralLocomotionComponent>().MoveSpeed = 0f;
             _rollWasHeld[entity] = move.Intent.Roll;

@@ -1,0 +1,18 @@
+using System.Numerics;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Components.Animation;
+
+/// <summary>A rig's swimming pose at runtime (SwimAnimationSystem).</summary>
+public struct SwimPoseStateComponent : IComponent
+{
+    /// <summary>How much of the pose is swimming (0..1), how much of that is a stroke and not treading water, and how much the body lies on its
+    /// side (1 is the right, -1 the left). Each with its rate.</summary>
+    [YamlIgnore] public Vector2 Weight, Stroking, Aside;
+    /// <summary>How far under the horizon the stroke points (radians), with its rate.</summary>
+    [YamlIgnore] public Vector2 Down;
+    /// <summary>How far round (0..1) treading water and the stroke are.</summary>
+    [YamlIgnore] public float Tread, Stroke;
+
+    public SwimPoseStateComponent() { }
+}
