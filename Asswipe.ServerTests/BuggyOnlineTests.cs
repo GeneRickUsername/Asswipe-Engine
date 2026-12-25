@@ -299,6 +299,59 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         }
     }
 
+    /// <summary>Driven off a ship that moves and turns, a car goes on as fast in the space around that, and can be touched where it is parked. Driven in again, it is aboard.</summary>
+    [Fact]
+    public void DrivenOffAShipItIsInTheSpaceAround()
+    {
+        var (spaces, ships, cars) = (online.System<SpaceSystem>(), online.System<ShipSystem>(), online.System<CarSpaceSystem>());
+        int ship = spaces.Open("Shuttle", mapInit: true, out string error);
+        Assert.True(ship > 0, error);
+        Entity made = Entity.Null, car = Entity.Null;
+        try
+        {
+            ships.Set(ship, new ShipMotion(new(0, 200, 0), Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitY, 0.6), new(2, 0, 0), new Vector3(0, 0.1f, 0), default));
+            made = online.Spawn("Buggy", (spaces.Map.Middle(ship) + new Vector3D<double>(-0.5, 0.02, -2) - online.Player.Get<TransformComponent>().Position).ToFloat());
+            Assert.True(online.Until(() => !made.Has<AssemblyComponent>()));
+            car = cars.Start(made, Near(made).First(e => e.Has<ChairComponent>()));
+            online.Run(2);
+            Assert.Equal(ship, car.Get<ShipComponent>().Around);
+
+            // Out at the back, at 3 m/s.
+            int own = car.Get<SpaceComponent>().Slot;
+            Vector3D<double> Real(int slot) => ships.Between(own, slot, out var way) ? way.Of(spaces.Map.Middle(own)) : default;
+            ships.Keep(car, car.Get<ShipComponent>().Motion with { Position = new(0, 0.6, 9), Velocity = new(0, 0, 3) });
+            ships.Look();
+            var (was, expected) = (Real(0), ships.VelocityAt(ship, spaces.Map.Middle(ship) + new Vector3D<double>(0, 0.6, 9)) + Vector3.Transform(new Vector3(0, 0, 3), ships.MotionOf(ship)!.Value.Rotation.ToFloat()));
+            online.Run(1);
+            Assert.Equal(0, car.Get<ShipComponent>().Around);
+            Assert.InRange((Real(0) - was).Length, 0, 0.3);
+            Assert.InRange((car.Get<ShipComponent>().Motion.Velocity.ToFloat() - expected).Length(), 0f, 0.5f);
+
+            // Back in.
+            Assert.True(ships.Between(ship, 0, out var pose));
+            ships.Set(own, new ShipMotion(pose.Of(spaces.Map.Middle(ship) + new Vector3D<double>(0, 0.8, 0)), pose.Turn, ships.MotionOf(ship)!.Value.Velocity, default, default));
+            online.Run(1);
+            Assert.Equal(ship, car.Get<ShipComponent>().Around);
+            Assert.InRange(car.Get<ShipComponent>().Motion.Velocity.Length, 0, 0.5);
+
+            // Out for good, and parked.
+            ships.Keep(car, car.Get<ShipComponent>().Motion with { Position = new(0, 0.6, 9) });
+            online.Run(1);
+            cars.Park(car);
+            Assert.Equal(0, spaces.SlotOf(made));
+            var stands = made.Get<TransformComponent>();
+            var layout = CarLayout.Of(made.Get<BlockGridComponent>().Grid, online.Core.Blocks, BlockSide.North);
+            Assert.True(online.Core.WorldQuery.RaycastWorld(BlockGridSystem.ToWorld(stands, layout.Center with { Y = layout.Max.Y + 3f }), Vector3.Transform(-Vector3.UnitY, stands.Rotation), 3f + layout.Max.Y - layout.Min.Y, out _), "a line from outside goes through it");
+        }
+        finally
+        {
+            if (car.IsAlive()) cars.Park(car);
+            if (made != Entity.Null) foreach (var e in Near(made)) online.Core.World.Destroy(e);
+            spaces.Close(ship);
+            online.Run(2);
+        }
+    }
+
     /// <summary>A vehicle and what came with it.</summary>
     private List<Entity> Near(Entity made)
     {
