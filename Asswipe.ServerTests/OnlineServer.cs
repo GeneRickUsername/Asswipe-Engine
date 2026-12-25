@@ -103,6 +103,14 @@ public sealed class OnlineServer : IDisposable
             case PacketType.WorldStateSync:
                 for (int left = reader.GetUShort(); left > 0; left--) ReadParts(reader.GetUInt(), reader);
                 break;
+            case PacketType.ComponentRemoveSync:
+                for (int left = reader.GetUShort(); left > 0; left--)
+                {
+                    uint id = reader.GetUInt();
+                    foreach (string name in Enumerable.Range(0, reader.GetUShort()).Select(_ => reader.GetString()).ToList())
+                        if (_seen.TryGetValue(id, out var parts) && typeof(INetworkMessage).Assembly.GetType(name) is { } type) parts.Remove(type);
+                }
+                break;
             case PacketType.EntityDespawnSync:
                 for (int left = reader.GetUShort(); left > 0; left--) _seen.Remove(reader.GetUInt());
                 break;

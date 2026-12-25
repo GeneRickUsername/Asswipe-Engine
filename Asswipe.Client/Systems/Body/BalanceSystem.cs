@@ -172,7 +172,7 @@ public sealed class BalanceSystem : EntitySystem
         var mode = rig.Get<RagdollComponent>().Mode;
         if (mode is RagdollMode.Active or RagdollMode.Limp) return false;
         var move = rig.Get<CombatMovementComponent>();
-        if (move.Mode is MovementMode.Disabled or MovementMode.Float or MovementMode.Swim or MovementMode.WallRun or MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb) return false;
+        if (move.Mode is MovementMode.Disabled or MovementMode.Float or MovementMode.Swim or MovementMode.Sit or MovementMode.WallRun or MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb) return false;
         if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown) return false;
         return true;
     }

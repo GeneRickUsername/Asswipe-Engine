@@ -58,8 +58,8 @@ public sealed class CombatInputSystem : EntitySystem
             if (e.Has<CombatActionComponent>())
             {
                 ReadCombat(ref e.Get<CombatActionComponent>());
-                // The hands are on the wall, or busy in the water: no swing while climbing or swimming.
-                if (move.Mode is MovementMode.Swim or MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb)
+                // The hands are on the wall, or busy in the water: no swing while climbing or swimming. Nor from a chair.
+                if (move.Mode is MovementMode.Swim or MovementMode.Sit or MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb)
                 {
                     ref var ci = ref e.Get<CombatActionComponent>().Intent;
                     ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;

@@ -56,6 +56,10 @@ public struct RagdollComponent : IComponent
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> RootBodyPosition;
     [YamlIgnore] public bool HasRootBody;
 
+    /// <summary>Something holds the pelvis (a chair's belt): it follows the character instead of the physics, and the rest of the
+    /// body hangs from it. A property, so each side keeps it for itself.</summary>
+    [YamlIgnore] public bool HoldRoot { get; set; }
+
     /// <summary>A limp body that came to rest: physics has put it to sleep, and its bones stay as they are until something wakes it.</summary>
     [YamlIgnore] public bool Asleep;
 

@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Systems.Furniture;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Engine;
@@ -45,6 +46,7 @@ public sealed class MapSystem : EntitySystem
     private readonly List<Entity> _scratch = new();
     private int _nextPlayerSpawn;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ChairSystem _chairs = default!;
 
     public string CurrentMapId { get; private set; } = string.Empty;
     public string CurrentPath { get; private set; } = string.Empty;
@@ -270,6 +272,7 @@ public sealed class MapSystem : EntitySystem
         });
         foreach (var e in _scratch)
         {
+            _chairs.GetUp(e);
             bool player = e.Get<CombatMovementComponent>().PlayerControlled;
             var site = FindSpawn(player ? SpawnKind.Player : SpawnKind.Enemy, _spaces.SlotAt(e.Get<TransformComponent>().Position));
             Place(e, site.Position.ToFloat(), MapMath.Yaw(site.YawDegrees), null);

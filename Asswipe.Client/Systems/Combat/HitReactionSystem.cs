@@ -3,6 +3,7 @@ using System.Numerics;
 using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.Furniture;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
@@ -10,10 +11,12 @@ using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Furniture;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Furniture;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Events.Combat;
@@ -47,6 +50,7 @@ public sealed class HitReactionSystem : EntitySystem
     [Dependency] private RagdollSystem _ragdolls = default!;
     [Dependency] private StumbleSystem _stumble = default!;
     [Dependency] private GetUpSystem _getUp = default!;
+    [Dependency] private ChairBuckleSystem _buckle = default!;
     [Dependency] private FlinchSystem _flinch = default!;
     [Dependency] private FallPoseSystem _fall = default!;
 
@@ -271,6 +275,7 @@ public sealed class HitReactionSystem : EntitySystem
             if (rc.KnockedDown || rc.Stumbling || rc.Dead || rc.Dying) return false;
         }
         if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
+        if (target.Has<SeatedComponent>()) return KnockDown(target, StumbleSystem.Config(target).StumbleMuscle); // it slumps where it sits
         var bones = SkeletonHierarchy.BoneMap(target);
         if (!bones.TryGetValue("hips", out var hipsBone)) return false;
         var hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation();
@@ -403,7 +408,8 @@ public sealed class HitReactionSystem : EntitySystem
             return;
         }
 
-        _getUp.StepDown(entity, ref reaction, ref ragdoll, dt);
+        if (Chairs.Buckled(entity)) _buckle.StepDown(entity, ref reaction, ref ragdoll, dt);
+        else _getUp.StepDown(entity, ref reaction, ref ragdoll, dt);
     }
 
     /// <summary>
@@ -418,7 +424,8 @@ public sealed class HitReactionSystem : EntitySystem
             ref var r = ref entity.Get<HitReactionComponent>();
             if (r.Dead) return;
             if (!r.SelfRagdoll) return; // knocked down by something else: the usual get-up rules apply
-            _getUp.GetUpFromLimp(entity, ref r);
+            if (Chairs.Buckled(entity)) _buckle.SitUpFromLimp(entity, ref r);
+            else _getUp.GetUpFromLimp(entity, ref r);
             return;
         }
         if (!KnockDown(entity, 0f)) return;

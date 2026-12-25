@@ -36,7 +36,7 @@ public sealed partial class RagdollSystem
     {
         bool wasAsleep = ragdoll.Asleep;
         ragdoll.Asleep = false;
-        if (!Sleeping || ragdoll.Mode != RagdollMode.Limp || ragdoll.PhysicsWeight < 1f || instance.RootSlot < 0) return false;
+        if (!Sleeping || ragdoll.HoldRoot || ragdoll.Mode != RagdollMode.Limp || ragdoll.PhysicsWeight < 1f || instance.RootSlot < 0) return false;
         var root = instance.Slots[instance.RootSlot];
         if (!root.Exists || _bepu.IsAwake(root.Body.Handle))
         {
@@ -61,7 +61,7 @@ public sealed partial class RagdollSystem
 
     private bool LiesStill(RagdollInstance instance, in RagdollComponent ragdoll, float dt)
     {
-        bool still = Sleeping && ragdoll.Mode == RagdollMode.Limp && ragdoll.PhysicsWeight >= 1f && instance.RootSlot >= 0;
+        bool still = Sleeping && !ragdoll.HoldRoot && ragdoll.Mode == RagdollMode.Limp && ragdoll.PhysicsWeight >= 1f && instance.RootSlot >= 0;
         if (still)
         {
             foreach (var slot in instance.Slots)

@@ -1160,8 +1160,9 @@ public sealed partial class RagdollSystem : EntitySystem
         for (int i = 0; i < instance.Slots.Count; i++)
         {
             var slot = instance.Slots[i];
-            bool dynamic = full || instance.PartialSet.Contains(i);
-            bool anchor = !full && !dynamic && IsAnchor(instance, i);
+            bool held = full && ragdoll.HoldRoot && i == instance.RootSlot;
+            bool dynamic = !held && (full || instance.PartialSet.Contains(i));
+            bool anchor = held || !full && !dynamic && IsAnchor(instance, i);
             bool wanted = dynamic || anchor;
 
             if (wanted && !slot.Exists)
@@ -1214,7 +1215,7 @@ public sealed partial class RagdollSystem : EntitySystem
         }
 
         // Balance servo on the root body (Active only).
-        bool wantBalance = ragdoll.Mode == RagdollMode.Active && instance.RootSlot >= 0 && instance.Slots[instance.RootSlot].Exists;
+        bool wantBalance = ragdoll.Mode == RagdollMode.Active && !ragdoll.HoldRoot && instance.RootSlot >= 0 && instance.Slots[instance.RootSlot].Exists;
         if (wantBalance && instance.Balance == null)
             instance.Balance = _bepu.AddBalanceServo(instance.Slots[instance.RootSlot].Body.Handle, instance.Slots[instance.RootSlot].Animated.Rotation, 0f);
         else if (!wantBalance && instance.Balance is { } b)
