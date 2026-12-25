@@ -62,7 +62,7 @@ public sealed class VoiceServerSystem : EntitySystem
         {
             Speaker = peer.Id,
             BodyNetId = placed && body.Has<NetworkIdComponent>() ? body.Get<NetworkIdComponent>().NetId.Id : 0,
-            Position = from, Sequence = voice.Sequence, Last = voice.Last, Data = voice.Data,
+            Position = from, Sequence = voice.Sequence, Last = voice.Last, Wet = voice.Wet, Data = voice.Data,
         };
 
         float range = _settings.MaxDistance + _settings.RelayMargin;

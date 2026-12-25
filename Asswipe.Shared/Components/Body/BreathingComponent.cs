@@ -21,6 +21,8 @@ public struct BreathingComponent : IComponent
 
     /// <summary>How long (s) a full breath lasts a body at rest that holds it, and how long it takes to fill the lungs again.</summary>
     public float HoldSeconds = 180f, RefillSeconds = 4f;
+    /// <summary>Talking uses up a held breath this many times as fast as resting does.</summary>
+    public float SpeakUse = 5f;
     /// <summary>It holds its breath when the air gives less than this share of a full one.</summary>
     public float HoldsBelow = 0.25f;
     /// <summary>Under this pressure (kPa) the breath is sucked out of a mouth that nothing covers.</summary>
