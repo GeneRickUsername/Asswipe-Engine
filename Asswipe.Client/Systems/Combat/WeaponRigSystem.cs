@@ -28,19 +28,20 @@ public sealed class WeaponRigSystem : EntitySystem
     /// <summary>A weapon's model: its bones, and its triangles at rest (for the fingers).</summary>
     public sealed record Model(WeaponSkeleton Skeleton, Vertex[] Vertices, uint[] Indices, IReadOnlyDictionary<string, uint> Bones);
 
-    private sealed class Loose
-    {
-        public float Pull, Speed;
-    }
-
     private static readonly QueryDescription Drawn = new QueryDescription().WithAll<WeaponModelComponent, SkeletonComponent>();
     private readonly Dictionary<string, Model?> _models = new(StringComparer.Ordinal);
-    private readonly Dictionary<Entity, Loose> _strings = new();
+    private readonly Dictionary<Entity, BowString> _strings = new();
     private readonly Dictionary<string, BonePose> _pose = new(StringComparer.Ordinal);
     private readonly List<Entity> _scratch = new();
 
-    /// <summary>The Weapon Editor's own working weapon: what its model shows in place of a carried one's state.</summary>
-    public WeaponPreview? Preview;
+    /// <summary>The weapon the Weapon Editor works on, and the model it is seen in.</summary>
+    public (Entity Item, WeaponActionSimulator Weapon)? Preview;
+
+    private WeaponActionSimulator? PreviewOf(Entity item) => Preview is { } preview && preview.Item == item ? preview.Weapon : null;
+
+    /// <summary>What a drawn weapon is: the saved definition, or the one being edited.</summary>
+    public WeaponDefinitionPrototype? DefinitionOf(in WeaponModelComponent drawn) =>
+        PreviewOf(drawn.Item)?.Definition ?? Proto.TryIndex<WeaponDefinitionPrototype>(drawn.Weapon);
 
     public Model? ModelOf(WeaponDefinitionPrototype def)
     {
@@ -62,7 +63,7 @@ public sealed class WeaponRigSystem : EntitySystem
         _pose.Clear();
         if (def.Mechanism is { } mechanism)
         {
-            if (Preview is { } preview && preview.Item == item) WeaponPose.Gun(mechanism, preview.Firearm, _pose);
+            if (PreviewOf(item) is { } preview) WeaponPose.Gun(mechanism, preview.Firearm, _pose);
             else if (SkeletonHierarchy.IsAlive(owner) && owner.Has<HeldFirearmComponent>() && owner.Get<HeldFirearmComponent>().Item == item && owner.Has<FirearmComponent>())
                 WeaponPose.Gun(mechanism, owner.Get<FirearmComponent>(), _pose);
             else if (SkeletonHierarchy.IsAlive(item) && item.Has<StoredFirearmComponent>()) WeaponPose.Gun(mechanism, item.Get<StoredFirearmComponent>().State, _pose);
@@ -74,14 +75,14 @@ public sealed class WeaponRigSystem : EntitySystem
     /// <summary>How far the string is back (m).</summary>
     public float Pull(Entity owner, Entity item, WeaponDefinitionPrototype def)
     {
-        if (Preview is { } preview && preview.Item == item) return preview.Pull;
+        if (PreviewOf(item) is { } preview) return preview.String.Pull;
         if (InHand(owner, item) && owner.Has<CombatActionComponent>() && owner.Get<CombatActionComponent>() is { State: CombatActionState.Drawing } a)
             return a.DrawAmount * def.Function.DrawLength;
         return _strings.TryGetValue(item, out var loose) ? loose.Pull : 0f;
     }
 
     private bool Nocked(Entity owner, Entity item) =>
-        Preview is { } preview && preview.Item == item ? preview.Arrow : InHand(owner, item) && item.Get<WeaponItemComponent>().Ammo > 0;
+        PreviewOf(item) is { } preview ? preview.ArrowNocked : InHand(owner, item) && item.Get<WeaponItemComponent>().Ammo > 0;
 
     private static bool InHand(Entity owner, Entity item) =>
         SkeletonHierarchy.IsAlive(owner) && SkeletonHierarchy.IsAlive(item) && item.Has<WeaponItemComponent>() && new WeaponView(owner).Held == item;
@@ -93,7 +94,7 @@ public sealed class WeaponRigSystem : EntitySystem
         foreach (var e in _scratch)
         {
             var drawn = e.Get<WeaponModelComponent>();
-            if (Proto.TryIndex<WeaponDefinitionPrototype>(drawn.Weapon) is not { } def || ModelOf(def) is not { } model) continue;
+            if (DefinitionOf(drawn) is not { } def || ModelOf(def) is not { } model) continue;
             if (def.Bow is { } bow) Snap(drawn, def, bow, Math.Clamp(deltaTime, 0f, 0.05f));
             var pose = PoseOf(drawn.Owner, drawn.Item, def, model);
             foreach (var (name, bone) in SkeletonHierarchy.BoneMap(e))
@@ -109,24 +110,13 @@ public sealed class WeaponRigSystem : EntitySystem
             foreach (var gone in _strings.Keys.Where(k => !SkeletonHierarchy.IsAlive(k)).ToList()) _strings.Remove(gone);
     }
 
-    /// <summary>A string that was let go springs back past its place and hums until it is still.</summary>
+    /// <summary>A string that is let go snaps back by itself.</summary>
     private void Snap(in WeaponModelComponent drawn, WeaponDefinitionPrototype def, WeaponBow bow, float dt)
     {
-        if (drawn.Item == Entity.Null) return;
-        if (!_strings.TryGetValue(drawn.Item, out var s)) _strings[drawn.Item] = s = new Loose();
+        if (drawn.Item == Entity.Null || PreviewOf(drawn.Item) != null) return;
+        if (!_strings.TryGetValue(drawn.Item, out var s)) _strings[drawn.Item] = s = new BowString();
         float held = Pull(drawn.Owner, drawn.Item, def);
-        if (held != s.Pull)
-        {
-            s.Pull = held;
-            s.Speed = 0f;
-            return;
-        }
-        float w = MathF.Tau * bow.SnapFrequency;
-        for (int i = 0; i < 4; i++)
-        {
-            s.Speed += (-w * w * s.Pull - 2f * bow.SnapDamping * w * s.Speed) * dt * 0.25f;
-            s.Pull += s.Speed * dt * 0.25f;
-        }
-        if (MathF.Abs(s.Pull) < 1e-4f && MathF.Abs(s.Speed) < 1e-3f) s.Pull = s.Speed = 0f;
+        if (held != s.Pull) s.Hold(held);
+        else s.Relax(bow, dt);
     }
 }

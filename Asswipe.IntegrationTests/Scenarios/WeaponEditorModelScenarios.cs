@@ -34,7 +34,7 @@ public static class WeaponEditorModelScenarios
 
         // Every weapon definition names a model that exists on disk, and the model list offers them.
         var missing = proto.EnumeratePrototypes<WeaponDefinitionPrototype>()
-            .Where(d => d.Model.Length == 0 || !File.Exists(d.Model)).Select(d => d.ID).ToList();
+            .Where(d => !File.Exists(d.Skeleton.Length > 0 ? d.Skeleton : d.Model)).Select(d => d.ID).ToList();
         Report.Check("weapons.all-have-models", missing.Count == 0, string.Join(",", missing));
         Report.Check("models.listed", ed.ModelFiles.Count > 1 && ed.ModelFiles[0] == WeaponEditorSystem.NoModel && ed.ModelFiles.Contains("Assets/Models/sword.obj"), string.Join(",", ed.ModelFiles));
 

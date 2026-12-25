@@ -6,9 +6,10 @@
 # Actions:
 #   wpn:*-dropdown                    searchable lists (SearchMenu.yml): weapon, skel (preview skeleton), model (the saved .obj),
 #                                     sock, part, action, key
+#   wpn:pull / wpn:trigger            one pull of the trigger, or the finger stays on it
 #   wpn:revert / wpn:template         template = restart from its kind's defaults
 #   wpn:hold / wpn:hands              low ready vs sights, hand IK on/off
-#   wpn:tab:Function|Melee|Ranged|Socket|Part|Action|Key    which item the property list edits
+#   wpn:tab:Function|Melee|Ranged|Works|Links|Socket|Part|Action|Key    which item the property list edits
 #   wpn:sock-add / wpn:sock-remove / wpn:part-add / wpn:part-remove / wpn:rename (text)
 #   wpn:gizmo-space / wpn:snap        gizmo local/world, snap off/5mm 5deg/1cm 15deg
 #   wpn:prop-*                        the property table of the current tab (PropertyTable.cs)
@@ -104,7 +105,7 @@
           name: TabFunction
           components:
           - type: WidgetRect
-            size: [48, 26]
+            size: [64, 26]
           - type: WidgetText
             text: "Weapon"
             fontSize: 12
@@ -115,7 +116,7 @@
           name: TabMelee
           components:
           - type: WidgetRect
-            size: [48, 26]
+            size: [64, 26]
           - type: WidgetText
             text: "Melee"
             fontSize: 12
@@ -126,7 +127,7 @@
           name: TabRanged
           components:
           - type: WidgetRect
-            size: [48, 26]
+            size: [64, 26]
           - type: WidgetText
             text: "Ranged"
             fontSize: 12
@@ -134,10 +135,34 @@
           - type: WidgetClickAction
             action: wpn:tab:Ranged
         - widget: SmallButton
+          name: TabWorks
+          components:
+          - type: WidgetRect
+            size: [64, 26]
+          - type: WidgetText
+            text: "Works"
+            fontSize: 12
+            padding: [2, 4, 2, 4]
+          - type: WidgetClickAction
+            action: wpn:tab:Works
+        - widget: SmallButton
+          name: TabLinks
+          components:
+          - type: WidgetRect
+            size: [64, 26]
+          - type: WidgetText
+            text: "Links"
+            fontSize: 12
+            padding: [2, 4, 2, 4]
+          - type: WidgetClickAction
+            action: wpn:tab:Links
+      - widget: HRow
+        children:
+        - widget: SmallButton
           name: TabSocket
           components:
           - type: WidgetRect
-            size: [48, 26]
+            size: [64, 26]
           - type: WidgetText
             text: "Socket"
             fontSize: 12
@@ -148,7 +173,7 @@
           name: TabPart
           components:
           - type: WidgetRect
-            size: [48, 26]
+            size: [64, 26]
           - type: WidgetText
             text: "Part"
             fontSize: 12
@@ -159,7 +184,7 @@
           name: TabAction
           components:
           - type: WidgetRect
-            size: [48, 26]
+            size: [64, 26]
           - type: WidgetText
             text: "Action"
             fontSize: 12
@@ -170,7 +195,7 @@
           name: TabKey
           components:
           - type: WidgetRect
-            size: [48, 26]
+            size: [64, 26]
           - type: WidgetText
             text: "Key"
             fontSize: 12
@@ -361,7 +386,7 @@
       - widget: AnimEditorSection
         components:
         - type: WidgetText
-          text: "Model (saved .obj)"
+          text: "Model (.obj, or .glb with bones)"
       - widget: HRow
         children:
         - widget: AnimEditorDropButton
@@ -532,12 +557,12 @@
       - widget: AnimEditorSection
         components:
         - type: WidgetText
-          text: "Weapon state (runs the action events)"
+          text: "Weapon state (it works as in game)"
       - widget: DimMonoLabel
         name: StateLabel
         components:
         - type: WidgetRect
-          size: [300, 92]
+          size: [300, 176]
           clipChildren: true
         - type: WidgetText
           text: ""
@@ -546,9 +571,29 @@
         - widget: SmallButton
           components:
           - type: WidgetRect
-            size: [300, 26]
+            size: [98, 26]
           - type: WidgetText
-            text: "Reset state"
+            text: "Pull trigger"
+            fontSize: 13
+          - type: WidgetClickAction
+            action: wpn:pull
+        - widget: SmallButton
+          name: TriggerButton
+          components:
+          - type: WidgetRect
+            size: [98, 26]
+          - type: WidgetText
+            text: "Hold trigger"
+            fontSize: 13
+          - type: WidgetClickAction
+            action: wpn:trigger
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [98, 26]
+          - type: WidgetText
+            text: "Reset"
+            fontSize: 13
           - type: WidgetClickAction
             action: wpn:sim-reset
       - widget: AnimEditorSection
@@ -598,5 +643,5 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick socket/part, drag gizmo   red = muzzle line   cyan = off-hand path   yellow = sockets"
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick socket/part, drag gizmo   red = muzzle line   cyan = off-hand path   yellow = sockets   Works tab: drag a green point to move a part or the string"
 

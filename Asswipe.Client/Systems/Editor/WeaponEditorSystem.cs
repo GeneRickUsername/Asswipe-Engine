@@ -3,12 +3,15 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.UI;
@@ -41,6 +44,8 @@ namespace Asswipe.Client.Systems.Editor;
 /// play / loop / go to a time or a key, and tune its keys (time, slide, hammer, cant, magazine drop, draw, off-hand target,
 /// event). Events run the weapon's real mechanics (<see cref="WeaponActionSimulator"/>: a firearm through
 /// FirearmMechanics), so the state panel shows what a reload or a press check actually does.</item>
+/// <item><b>Works and Links</b> (skeletal weapons): the moving parts of the action and what they do to each other. They are simulated
+/// all the time, as in game: hold the trigger, play a handling step, or drag a part or a bowstring in the viewport.</item>
 /// </list>
 ///
 /// Save writes <c>Assets/Prototypes/Weapons/&lt;id&gt;.yml</c> and registers it: FirearmSystem and FirearmViewSystem use
@@ -52,12 +57,13 @@ public sealed class WeaponEditorSystem : EntitySystem
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
     [Dependency] private MapBrushSystem _brushes = default!;
     [Dependency] private WidgetInteractionSystem _interaction = default!;
+    [Dependency] private WeaponRigSystem _rigs = default!;
+    [Dependency] private FingerGripSystem _fingers = default!;
 
     public const string ScreenId = "WeaponEditor";
     public static readonly Vector3D<double> PreviewOrigin = new(0.0, 5400.0, 0.0);
 
-    public enum Tab { Function, Melee, Ranged, Socket, Part, Action, Key }
-
+    public enum Tab { Function, Melee, Ranged, Works, Links, Socket, Part, Action, Key }
 
     private static readonly Vector4 SocketColor = new(0.95f, 0.85f, 0.3f, 1f);
     private static readonly Vector4 SupportColor = new(0.4f, 0.9f, 1f, 1f);
@@ -68,11 +74,13 @@ public sealed class WeaponEditorSystem : EntitySystem
     private EditorViewport _view = null!;
     public TransformGizmo Gizmo { get; } = new();
     public WeaponActionSimulator Sim { get; } = new();
+    /// <summary>The working parts of a skeletal weapon, and the mouse on them.</summary>
+    public WeaponBench Bench { get; private set; } = null!;
 
     private PropertyTable? _table;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private Entity _status, _weaponLabel, _skeletonLabel, _holdButton, _handsButton, _socketLabel, _partLabel, _spaceButton, _snapButton,
-        _propTable, _timeInput, _nameInput, _actionLabel, _playButton, _loopButton, _timeLabel, _keyLabel, _stateLabel, _idInput, _modelLabel;
+        _propTable, _timeInput, _nameInput, _actionLabel, _playButton, _loopButton, _timeLabel, _keyLabel, _stateLabel, _idInput, _modelLabel, _triggerButton;
     private readonly Dictionary<Tab, Entity> _tabButtons = new();
 
     private readonly List<string> _weaponIds = new();
@@ -131,6 +139,8 @@ public sealed class WeaponEditorSystem : EntitySystem
     public WeaponActionDefinition? CurrentAction => _action >= 0 && _action < _def.Actions.Count ? _def.Actions[_action] : null;
     public WeaponActionKey? CurrentKey => CurrentAction is { } a && _key >= 0 && _key < a.Keys.Count ? a.Keys[_key] : null;
     public string StatusText => _statusText;
+    private bool Works => _def.Mechanism != null;
+    private bool OnBench => _tab is Tab.Works or Tab.Links;
     public string PropName => _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Name : string.Empty;
     public Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
     public Vector3D<double> CameraPosition => SkeletonHierarchy.IsAlive(_view.Camera) ? _view.Camera.Get<TransformComponent>().Position : PreviewOrigin;
@@ -138,6 +148,7 @@ public sealed class WeaponEditorSystem : EntitySystem
     public override void RegisterSystem()
     {
         _view = new EditorViewport(this, Proto, PreviewOrigin, "EditorOverlayDot");
+        Bench = new WeaponBench(_rigs, Sim);
     }
 
     public override void Update(float deltaTime)
@@ -160,6 +171,11 @@ public sealed class WeaponEditorSystem : EntitySystem
 
         _view.UpdateCamera(blockMouse: Gizmo.Dragging || _drops.Contains(Input.MousePosition));
         if (_playing) Advance(deltaTime * _speed);
+        if (Works || _def.Bow != null)
+        {
+            Sim.Advance(deltaTime * _speed);
+            _uiDirty = true;
+        }
         if (_rigReady)
         {
             UpdateGizmoAndPicking();
@@ -184,7 +200,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         _handsButton = W("HandsButton"); _socketLabel = W("SocketLabel"); _partLabel = W("PartLabel"); _spaceButton = W("GizmoSpaceButton");
         _snapButton = W("SnapButton"); _propTable = W("PropTable"); (_table ??= new PropertyTable(Proto, _interaction, "wpn", visibleRows: 16)).Detach(); _timeInput = W("TimeInput");
         _nameInput = W("NameInput"); _actionLabel = W("ActionLabel"); _playButton = W("PlayButton"); _loopButton = W("LoopButton");
-        _timeLabel = W("TimeLabel"); _keyLabel = W("KeyLabel"); _stateLabel = W("StateLabel"); _idInput = W("IdInput"); _modelLabel = W("ModelLabel");
+        _timeLabel = W("TimeLabel"); _keyLabel = W("KeyLabel"); _stateLabel = W("StateLabel"); _idInput = W("IdInput"); _modelLabel = W("ModelLabel"); _triggerButton = W("TriggerButton");
         _tabButtons.Clear();
         foreach (Tab t in Enum.GetValues<Tab>()) _tabButtons[t] = W("Tab" + t);
 
@@ -275,19 +291,24 @@ public sealed class WeaponEditorSystem : EntitySystem
         _modelFiles.Add(NoModel);
         string dir = Path.GetFullPath(Path.Combine("Assets", "Models"));
         if (Directory.Exists(dir))
-            _modelFiles.AddRange(Directory.EnumerateFiles(dir, "*.obj").Select(f => "Assets/Models/" + Path.GetFileName(f))
-                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase));
-        if (_def.Model.Length > 0 && !_modelFiles.Contains(_def.Model)) _modelFiles.Add(_def.Model);
+            _modelFiles.AddRange(Directory.EnumerateFiles(dir, "*.obj").Concat(Directory.Exists(Path.Combine(dir, "Weapons")) ? Directory.EnumerateFiles(Path.Combine(dir, "Weapons"), "*.glb", SearchOption.AllDirectories) : [])
+                .Select(f => "Assets/Models/" + Path.GetRelativePath(dir, f).Replace('\\', '/')).OrderBy(f => f, StringComparer.OrdinalIgnoreCase));
+        if (ModelFile.Length > 0 && !_modelFiles.Contains(ModelFile)) _modelFiles.Add(ModelFile);
     }
 
-    private int ModelIndex() => _def.Model.Length == 0 ? 0 : Math.Max(0, _modelFiles.IndexOf(_def.Model));
+    private string ModelFile => _def.Skeleton.Length > 0 ? _def.Skeleton : _def.Model;
+    private int ModelIndex() => ModelFile.Length == 0 ? 0 : Math.Max(0, _modelFiles.IndexOf(ModelFile));
 
-    /// <summary>Draws the weapon from <paramref name="file"/> (an Assets/Models .obj; "(none: boxes)" or empty for the box parts).</summary>
+    /// <summary>Draws the weapon from <paramref name="file"/> (an Assets/Models .obj, or a .glb with bones; "(none: boxes)" or empty for the box parts).</summary>
     public void SetModel(string file)
     {
         if (file == NoModel) file = string.Empty;
-        _def.Model = file;
+        // A model with bones can have moving parts; the others are drawn as they are.
+        _def.Skeleton = file.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) ? file : string.Empty;
+        if (_def.Skeleton.Length > 0 && _rigs.ModelOf(_def) == null) _def.Skeleton = string.Empty;
+        _def.Model = _def.Skeleton.Length > 0 ? string.Empty : file;
         _dirty = true;
+        Refit();
         RebuildProps();
         SetStatus(file.Length == 0 ? "Drawing the box parts." : $"Model {file}: set its position, rotation and scale under Properties > Function.");
     }
@@ -295,21 +316,29 @@ public sealed class WeaponEditorSystem : EntitySystem
     private void DespawnModel()
     {
         if (SkeletonHierarchy.IsAlive(_modelEntity)) DespawnEntity(_modelEntity);
-        _modelEntity = Entity.Null;
+        _modelEntity = Bench.Model = Entity.Null;
+        _rigs.Preview = null;
         _modelLoaded = string.Empty;
     }
 
     /// <summary>Spawns the model's entity (MeshLoadSystem loads the file) and places it with the weapon; hides it when there is no model.</summary>
     private bool PoseModel(Vector3D<double> origin, Quaternion rot)
     {
-        if (_def.Model.Length == 0) { DespawnModel(); return false; }
-        if (_modelLoaded != _def.Model || !SkeletonHierarchy.IsAlive(_modelEntity))
+        if (ModelFile.Length == 0) { DespawnModel(); return false; }
+        if (_modelLoaded != ModelFile || !SkeletonHierarchy.IsAlive(_modelEntity))
         {
             DespawnModel();
             _modelEntity = SpawnEntity();
             AddComponent(_modelEntity, new TransformComponent { Scale = Vector3.Zero });
-            AddComponent(_modelEntity, new LoadMeshComponent { MeshPath = _def.Model });
-            _modelLoaded = _def.Model;
+            AddComponent(_modelEntity, new LoadMeshComponent { MeshPath = ModelFile });
+            if (_def.Materials.Count > 0) AddComponent(_modelEntity, new MaterialComponent { Slots = _def.Materials.ToList() });
+            if (_def.Skeleton.Length > 0)
+            {
+                AddComponent(_modelEntity, new WeaponModelComponent { Weapon = _def.ID, Owner = _view.Preview, Item = _modelEntity });
+                _rigs.Preview = (_modelEntity, Sim);
+            }
+            Bench.Model = _modelEntity;
+            _modelLoaded = ModelFile;
         }
         Quaternion modelRot = _def.ModelRotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(_def.ModelRotation) : Quaternion.Identity;
         ref var t = ref _modelEntity.Get<TransformComponent>();
@@ -328,6 +357,7 @@ public sealed class WeaponEditorSystem : EntitySystem
             else { SetStatus(error); return; }
         }
         _def.Preview = proto;
+        DespawnModel(); // it is in the hands of the last skeleton
         _rigReady = false;
         _bones.Clear();
     }
@@ -341,7 +371,14 @@ public sealed class WeaponEditorSystem : EntitySystem
     }
 
     /// <summary>The weapon is placed so its grip socket sits in the hand; re-seated when the grip socket is not being dragged.</summary>
-    private void Reseat() => _seatGrip = _def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
+    private void Reseat()
+    {
+        _seatGrip = _def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
+        Refit();
+    }
+
+    /// <summary>The fingers find their way around the weapon again.</summary>
+    private void Refit() => _fingers.Refit(_def.ID);
 
     // =====================================================================================================
     // Actions
@@ -373,7 +410,13 @@ public sealed class WeaponEditorSystem : EntitySystem
             _propIndex = row;
             if (changed)
             {
-                if (name != HitShapeRow) _dirty = true;
+                if (name != HitShapeRow && !MechanismRows.Picks(name))
+                {
+                    _dirty = true;
+                    Refit();
+                    // Its state is made for the parts as they were.
+                    if ((Works || _def.Bow != null) && _tab is Tab.Works or Tab.Links or Tab.Ranged or Tab.Action) Sim.Reset(_def);
+                }
                 RebuildProps(); // the kind (or a key's time order) changes the property list
                 _propIndex = Math.Max(0, _props.FindIndex(p => p.Name == name));
             }
@@ -400,6 +443,8 @@ public sealed class WeaponEditorSystem : EntitySystem
                 break;
             }
 
+            case "wpn:trigger": Sim.TriggerHeld = !Sim.TriggerHeld; break;
+            case "wpn:pull": SetStatus(Sim.Apply("TriggerPull")); break;
             case "wpn:hold": _sights = !_sights; break;
             case "wpn:hands": _hands = !_hands; break;
 
@@ -473,6 +518,7 @@ public sealed class WeaponEditorSystem : EntitySystem
                 if (CurrentAction is not { } pa) break;
                 if (!_playing && _time >= pa.Duration - 1e-4f) _time = 0f;
                 _playing = !_playing;
+                if (_playing && Works && pa.Step != FirearmStep.None && _time <= 0f) SetStatus($"{pa.Name}: {Sim.Apply(pa.Step.ToString())}");
                 if (_playing && _time <= 0f) FireEvents(pa, -1f, 0f);
                 break;
             case "wpn:rewind": _time = 0f; _playing = false; break;
@@ -481,7 +527,7 @@ public sealed class WeaponEditorSystem : EntitySystem
                 if (float.TryParse(text.Trim().TrimEnd('s', 'S', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds) && float.IsFinite(seconds)) GoToTime(seconds);
                 else SetStatus($"'{text}' isn't a time in seconds.");
                 break;
-            case "wpn:speed": _speed = _speed >= 1f ? 0.5f : _speed >= 0.5f ? 0.25f : 1f; break;
+            case "wpn:speed": _speed = _speed >= 1f ? 0.5f : _speed >= 0.5f ? 0.25f : _speed >= 0.25f ? 0.05f : _speed >= 0.05f ? 0.01f : 1f; break;
             case "wpn:key-add":
             {
                 if (CurrentAction is not { } ka) break;
@@ -644,6 +690,7 @@ public sealed class WeaponEditorSystem : EntitySystem
             if (a.Loop)
             {
                 _time = MathF.Min(to - a.Duration, a.Duration);
+                if (Works && a.Step != FirearmStep.None) Sim.Apply(a.Step.ToString());
                 FireEvents(a, -1f, _time);
             }
             else { _time = a.Duration; _playing = false; }
@@ -685,12 +732,15 @@ public sealed class WeaponEditorSystem : EntitySystem
         // Rig frame: +Z forward, +X the body's left. Low ready at the right hip, or up at the eye line.
         Vector3 hold = _sights ? new Vector3(-0.02f, 1.5f, 0.5f) : new Vector3(-0.17f, 1.26f, 0.42f);
         var sample = CurrentAction is { } a ? WeaponActions.Sample(a, _time) : default;
-        Quaternion cant = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, sample.Cant * MathF.PI / 180f);
+        Quaternion cant = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (sample.Cant + Lean) * MathF.PI / 180f);
         rotation = Quaternion.Normalize(Quaternion.Concatenate(cant, frame.Rotation));
         // Grip sits at the hold point.
         origin = frame.ToWorld(hold) - Vector3.Transform(_seatGrip, rotation).ToDouble();
         return true;
     }
+
+    /// <summary>How far a gun leans over while the hands work it (degrees), as in game.</summary>
+    private float Lean => _def.Mechanism is { } m && Sim.Firearm.Busy ? m.HandlingCant * MathF.Sin(MathF.PI * Sim.Firearm.StepProgress) : 0f;
 
     public Vector3D<double> WeaponToWorld(Vector3 local)
     {
@@ -704,8 +754,9 @@ public sealed class WeaponEditorSystem : EntitySystem
         pos = default; rot = Quaternion.Identity;
         if (index < 0 || index >= _def.Sockets.Count || !TryGetWeaponPose(out var o, out var w)) return false;
         var s = _def.Sockets[index];
-        pos = o + Vector3.Transform(SocketLocal(s), w).ToDouble();
-        rot = Quaternion.Normalize(Quaternion.Concatenate(s.Rotation, w));
+        var (at, turn) = Bench.Socket(s);
+        pos = o + Vector3.Transform(_def.Skeleton.Length > 0 ? at : SocketLocal(s), w).ToDouble();
+        rot = Quaternion.Normalize(Quaternion.Concatenate(turn, w));
         return true;
     }
 
@@ -713,9 +764,13 @@ public sealed class WeaponEditorSystem : EntitySystem
     private Vector3 SocketLocal(WeaponSocketDefinition s)
     {
         Vector3 p = s.Position;
+        if (_def.Skeleton.Length > 0) return Bench.Socket(s).Position;
         if (s.Kind == WeaponSocketKind.ActionHandle && CurrentAction is { } a) p.Z -= WeaponActions.Sample(a, _time).Slide;
         return p;
     }
+
+    /// <summary>Where the off hand gets a magazine, in the rig's frame.</summary>
+    private static readonly Vector3 Pouch = new(0.22f, 1.0f, 0.05f);
 
     /// <summary>Where the off hand is right now (the action's support target, blended between keys).</summary>
     public Vector3D<double> SupportTarget()
@@ -723,7 +778,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         var frame = PoseAuthoring.GetRigFrame(_view.Preview);
         Vector3D<double> Target(string name)
         {
-            if (string.Equals(name, "Pouch", StringComparison.OrdinalIgnoreCase)) return frame.ToWorld(new Vector3(0.22f, 1.0f, 0.05f));
+            if (string.Equals(name, "Pouch", StringComparison.OrdinalIgnoreCase)) return frame.ToWorld(Pouch);
             var s = name.Length > 0 ? _def.FindSocket(name) : _def.FindSocket(WeaponSocketKind.SupportHand);
             s ??= _def.FindSocket(WeaponSocketKind.SupportHand);
             return s != null ? WeaponToWorld(SocketLocal(s)) : WeaponToWorld(new Vector3(-0.035f, -0.03f, 0f));
@@ -742,6 +797,7 @@ public sealed class WeaponEditorSystem : EntitySystem
 
         // The saved model draws the weapon when it has one; the box parts then stay as editing guides (outlined, not drawn).
         bool modelDrawn = PoseModel(origin, rot);
+        if (_def.Bow != null && sample.Draw > 0f) Sim.String.Hold(sample.Draw * _def.Function.DrawLength);
 
         // Part entities (one cube each; rebuilt when a colour changes).
         while (_partEntities.Count > _def.Parts.Count)
@@ -794,8 +850,24 @@ public sealed class WeaponEditorSystem : EntitySystem
         if (gripIdx >= 0 && TryGetSocketWorld(gripIdx, out var gp, out var gr)) { gripPos = gp; gripRot = gr; }
         int supportIdx = _def.Sockets.FindIndex(s => s.Kind == WeaponSocketKind.SupportHand);
         Quaternion supportRot = supportIdx >= 0 && TryGetSocketWorld(supportIdx, out _, out var sr) ? sr : gripRot;
+        HandSockets.ToEffector(_view.Preview, _def.HandBone, gripIdx >= 0 ? _def.Sockets[gripIdx].Hand : string.Empty, ref gripPos, ref gripRot);
         SetHandChain(ref source, _def.HandBone, gripPos, gripRot);
-        SetHandChain(ref source, _def.SupportBone, SupportTarget(), supportRot);
+
+        var supportPos = SupportTarget();
+        var pouch = Vector3.Transform((PoseAuthoring.GetRigFrame(_view.Preview).ToWorld(Pouch) - origin).ToFloat(), Quaternion.Inverse(rot));
+        if (_def.Bow != null && _def.FindSocket(WeaponSocketKind.Nock) is { } nock)
+        {
+            var (at, turn) = Bench.Socket(nock);
+            supportPos = WeaponToWorld(at);
+            supportRot = Quaternion.Normalize(Quaternion.Concatenate(turn, rot));
+            HandSockets.ToEffector(_view.Preview, _def.SupportBone, nock.Hand, ref supportPos, ref supportRot);
+        }
+        else if (Bench.TryOffHand(_view.Preview, _seatGrip, Quaternion.Identity, pouch, out var hand, out var handTurn))
+        {
+            supportPos = WeaponToWorld(hand);
+            supportRot = Quaternion.Normalize(Quaternion.Concatenate(handTurn, rot));
+        }
+        SetHandChain(ref source, _def.SupportBone, supportPos, supportRot);
     }
 
     /// <summary>
@@ -842,12 +914,16 @@ public sealed class WeaponEditorSystem : EntitySystem
         var eye = CameraPosition;
         bool allow = !Input.IsMouseCapturedByUi;
         bool editingPart = _tab == Tab.Part && _part >= 0 && _part < _def.Parts.Count;
+        if (OnBench)
+        {
+            Bench.Update(origin, wrot, allow);
+            return;
+        }
         bool editingSocket = !editingPart && _socket >= 0 && _socket < _def.Sockets.Count;
 
         if (editingPart || editingSocket)
         {
-            Vector3 local = editingPart ? _def.Parts[_part].Position : _def.Sockets[_socket].Position;
-            Quaternion lrot = editingPart ? _def.Parts[_part].Rotation : _def.Sockets[_socket].Rotation;
+            var (local, lrot) = editingPart ? (_def.Parts[_part].Position, _def.Parts[_part].Rotation) : Bench.Socket(_def.Sockets[_socket]);
             var pos = origin + Vector3.Transform(local, wrot).ToDouble();
             var rot = Quaternion.Normalize(Quaternion.Concatenate(lrot, wrot));
             bool wasDragging = Gizmo.Dragging;
@@ -856,7 +932,7 @@ public sealed class WeaponEditorSystem : EntitySystem
                 Vector3 newLocal = Vector3.Transform((pos - origin).ToFloat(), Quaternion.Inverse(wrot));
                 Quaternion newRot = Quaternion.Normalize(Quaternion.Concatenate(rot, Quaternion.Inverse(wrot)));
                 if (editingPart) { _def.Parts[_part].Position = newLocal; _def.Parts[_part].Rotation = newRot; }
-                else { _def.Sockets[_socket].Position = newLocal; _def.Sockets[_socket].Rotation = newRot; }
+                else Bench.MoveSocket(_def.Sockets[_socket], newLocal, newRot);
                 _dirty = true;
                 _uiDirty = true;
             }
@@ -903,7 +979,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         for (int i = 0; i < _def.Sockets.Count; i++)
         {
             if (!TryGetSocketWorld(i, out var p, out var r)) continue;
-            bool sel = i == _socket && _tab != Tab.Part;
+            bool sel = i == _socket && _tab != Tab.Part && !OnBench;
             float len = Gizmo.WorldSize(p, eye) * (sel ? 0.35f : 0.22f);
             pen.Axes(p, r, len, sel ? 2.5f : 1.5f);
             pen.Point(p, _def.Sockets[i].Kind == WeaponSocketKind.SupportHand ? SupportColor : SocketColor, sel ? 8f : 6f);
@@ -925,7 +1001,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         }
 
         // Melee tab: every hit shape (a point or the capsule of an edge between two sockets), the selected one lit.
-        if (_tab == Tab.Melee) DrawHitShapes(pen);
+        if (_tab == Tab.Melee) HitShapeOverlay.Draw(pen, _def, _shape, TryGetSocketWorld);
 
         // Off-hand path of the current action (the support target sampled across it).
         if (CurrentAction is { } a && a.Keys.Count > 1)
@@ -943,6 +1019,11 @@ public sealed class WeaponEditorSystem : EntitySystem
             pen.Point(SupportTarget(), SupportColor, 7f);
         }
 
+        if (OnBench)
+        {
+            Bench.Draw(pen, origin, wrot, _tab == Tab.Links);
+            return;
+        }
         bool editingPart = _tab == Tab.Part && _part >= 0 && _part < _def.Parts.Count;
         if (editingPart)
         {
@@ -951,50 +1032,8 @@ public sealed class WeaponEditorSystem : EntitySystem
         }
         else if (_socket >= 0 && _socket < _def.Sockets.Count)
         {
-            var s = _def.Sockets[_socket];
-            Gizmo.Draw(pen, origin + Vector3.Transform(s.Position, wrot).ToDouble(), Quaternion.Normalize(Quaternion.Concatenate(s.Rotation, wrot)), eye);
-        }
-    }
-
-    private static readonly Vector4 ShapeColor = new(1f, 0.55f, 0.15f, 0.6f);
-    private static readonly Vector4 ShapeActiveColor = new(1f, 0.95f, 0.2f, 1f);
-
-    /// <summary>The weapon's hit shapes in the viewport: the swing's capsules and points, the selected one bright and thick.</summary>
-    private void DrawHitShapes(OverlayPen pen)
-    {
-        for (int i = 0; i < _def.HitShapes.Count; i++)
-        {
-            var h = _def.HitShapes[i];
-            int a = _def.Sockets.FindIndex(s => string.Equals(s.Name, h.From, StringComparison.OrdinalIgnoreCase));
-            if (a < 0 || !TryGetSocketWorld(a, out var pa, out _)) continue;
-            var pb = pa;
-            if (!h.IsPoint)
-            {
-                int b = _def.Sockets.FindIndex(s => string.Equals(s.Name, h.To, StringComparison.OrdinalIgnoreCase));
-                if (b < 0 || !TryGetSocketWorld(b, out pb, out _)) continue;
-            }
-            bool active = i == _shape;
-            var color = active ? ShapeActiveColor : ShapeColor;
-            float width = active ? 3f : 1.5f;
-            Vector3 axis = (pb - pa).ToFloat();
-            axis = axis.LengthSquared() > 1e-8f ? Vector3.Normalize(axis) : Vector3.UnitY;
-            Vector3 u = Vector3.Normalize(Vector3.Cross(axis, MathF.Abs(axis.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
-            Vector3 v = Vector3.Cross(axis, u);
-            float r = h.Radius;
-            if (!h.IsPoint)
-            {
-                // The sides of the capsule and rings at both ends and the middle.
-                foreach (var d in new[] { u, -u, v, -v })
-                    pen.Line(pa + (d * r).ToDouble(), pb + (d * r).ToDouble(), color, width);
-            }
-            foreach (var c in h.IsPoint ? new[] { pa } : new[] { pa, pb, pa + (pb - pa) * 0.5 })
-                for (int k = 0; k < 16; k++)
-                {
-                    float a0 = k * MathF.Tau / 16f, a1 = (k + 1) * MathF.Tau / 16f;
-                    pen.Line(c + ((u * MathF.Cos(a0) + v * MathF.Sin(a0)) * r).ToDouble(), c + ((u * MathF.Cos(a1) + v * MathF.Sin(a1)) * r).ToDouble(), color, width);
-                }
-            pen.Point(pa, color, active ? 8f : 5f);
-            if (!h.IsPoint) pen.Point(pb, color, active ? 8f : 5f);
+            var (at, turn) = Bench.Socket(_def.Sockets[_socket]);
+            Gizmo.Draw(pen, origin + Vector3.Transform(at, wrot).ToDouble(), Quaternion.Normalize(Quaternion.Concatenate(turn, wrot)), eye);
         }
     }
 
@@ -1143,17 +1182,17 @@ public sealed class WeaponEditorSystem : EntitySystem
                 else if (f.Kind == WeaponKind.Throwable)
                     _props.Add(new Prop("Throw speed", () => $"{f.ThrowSpeed:0.0} m/s", v => f.ThrowSpeed = MathF.Max(1f, v)));
                 else _props.Add(new Prop("(not a ranged weapon)", () => "set the Kind on the Weapon tab"));
-                // Skeletal ranged weapons: the moving parts (slide, hammer, magazine) and the sockets follow bones of the mesh.
-                foreach (var part in _def.Parts)
-                    _props.Add(new Prop($"Bone: {part.Name}", () => string.IsNullOrEmpty(part.Bone) ? "(by role)" : part.Bone));
-                foreach (var sk in _def.Sockets)
-                    _props.Add(new Prop($"Bone: {sk.Name}", () => string.IsNullOrEmpty(sk.Bone) ? "(root)" : sk.Bone));
                 break;
             }
+            case Tab.Works: MechanismRows.Parts(_props, _def, Bench); break;
+            case Tab.Links: MechanismRows.Links(_props, _def, Bench); break;
             case Tab.Socket when _socket >= 0 && _socket < _def.Sockets.Count:
             {
                 var s = _def.Sockets[_socket];
                 _props.Add(Prop.Of("Kind", () => s.Kind, v => s.Kind = v));
+                _props.Add(MechanismRows.Pick("On bone", () => s.Bone, () => Bench.Bones, v => s.Bone = v));
+                _props.Add(MechanismRows.Pick("Hand holds with", () => s.Hand, HandSocketNames, v => s.Hand = v));
+                if (s.Hand.Length > 0) _props.Add(new Prop("Fingers stay off", () => Mm(s.FingerGap), v => s.FingerGap = Math.Clamp(v, 0f, 0.1f)));
                 AddVector("Position", () => s.Position, v => s.Position = v, Mm);
                 AddTurns("Rotation", () => s.Rotation, q => s.Rotation = q);
                 break;
@@ -1212,6 +1251,10 @@ public sealed class WeaponEditorSystem : EntitySystem
         _uiDirty = true;
     }
 
+    /// <summary>The places the preview body's hands can hold things with.</summary>
+    private IReadOnlyList<string> HandSocketNames() => SkeletonHierarchy.IsAlive(_view.Preview) && _view.Preview.Has<HandSocketsComponent>()
+        ? _view.Preview.Get<HandSocketsComponent>().Sockets.Select(s => s.Name).Distinct().ToList() : [];
+
     private static Vector3 EulerDegrees(Quaternion q)
     {
         q = Quaternion.Normalize(q);
@@ -1253,8 +1296,9 @@ public sealed class WeaponEditorSystem : EntitySystem
         SetText(_status, _statusText);
         SetText(_weaponLabel, _def.ID + (_dirty ? " *" : "") + $"  ({_def.Function.Kind})");
         SetText(_skeletonLabel, _def.Preview);
-        SetText(_modelLabel, (_def.Model.Length == 0 ? NoModel : Path.GetFileName(_def.Model)));
+        SetText(_modelLabel, ModelFile.Length == 0 ? NoModel : Path.GetFileName(ModelFile));
         SetText(_holdButton, _sights ? "At sights" : "Low ready");
+        SetText(_triggerButton, Sim.TriggerHeld ? "Trigger held" : "Hold trigger");
         SetText(_handsButton, _hands ? "Hands on" : "Hands off");
         SetText(_socketLabel, _socket >= 0 && _socket < _def.Sockets.Count ? $"{_socket + 1}/{_def.Sockets.Count} {_def.Sockets[_socket].Name} ({_def.Sockets[_socket].Kind})" : $"- /{_def.Sockets.Count}");
         SetText(_partLabel, _part >= 0 && _part < _def.Parts.Count ? $"{_part + 1}/{_def.Parts.Count} {_def.Parts[_part].Name} ({_def.Parts[_part].Role})" : $"- /{_def.Parts.Count}");

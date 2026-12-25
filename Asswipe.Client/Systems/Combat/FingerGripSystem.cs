@@ -67,7 +67,7 @@ public sealed class FingerGripSystem : EntitySystem
         var drawn = e.Get<WeaponModelComponent>();
         var rig = drawn.Owner;
         if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<HandSocketsComponent>() ||
-            Proto.TryIndex<WeaponDefinitionPrototype>(drawn.Weapon) is not { } def || _rigs.ModelOf(def) is not { } model) return;
+            _rigs.DefinitionOf(drawn) is not { } def || _rigs.ModelOf(def) is not { } model) return;
         var at = e.Get<TransformComponent>();
         if (at.Scale == Vector3.Zero) return; // put away
         float within = rig.Get<HandSocketsComponent>().CloseWithin;

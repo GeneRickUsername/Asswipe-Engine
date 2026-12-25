@@ -193,7 +193,8 @@ public sealed class FirearmViewSystem : EntitySystem
             int bolt = mechanism.IndexOf(mechanism.Bolt);
             slideBack = bolt >= 0 && f.Mechanism is { } state && bolt < state.X.Length ? state.X[bolt] : 0f;
             supportHand = string.Empty;
-            (support, supportTurn) = OffHand(e, def, mechanism, model, f, grip, look0, pouch);
+            (support, supportTurn) = OffHand(e, def, mechanism, model,
+                _rigs.PoseOf(e, e.Has<HeldFirearmComponent>() ? e.Get<HeldFirearmComponent>().Item : Entity.Null, def, model), f, grip, look0, pouch);
         }
         else if (def != null)
         {
@@ -283,10 +284,9 @@ public sealed class FirearmViewSystem : EntitySystem
     /// Where the off hand is on a gun with working parts: on its way between two of the gun's sockets, which go with the parts they are on.
     /// It is where the arm's effector goes, whichever socket of the hand is on the gun; the turn is in the gun's frame.
     /// </summary>
-    private (Vector3 At, Quaternion Turn) OffHand(Entity e, WeaponDefinitionPrototype def, WeaponMechanism mechanism, WeaponRigSystem.Model model, in FirearmComponent f,
-        Vector3 grip, Quaternion look, Vector3 pouch)
+    internal static (Vector3 At, Quaternion Turn) OffHand(Entity e, WeaponDefinitionPrototype def, WeaponMechanism mechanism, WeaponRigSystem.Model model,
+        IReadOnlyDictionary<string, BonePose> pose, in FirearmComponent f, Vector3 grip, Quaternion look, Vector3 pouch)
     {
-        var pose = _rigs.PoseOf(e, e.Has<HeldFirearmComponent>() ? e.Get<HeldFirearmComponent>().Item : Entity.Null, def, model);
         Vector3 gripLocal = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
         var rest = def.FindSocket(WeaponSocketKind.SupportHand);
         (Vector3 At, Quaternion Turn) Place(WeaponSocketKind kind)

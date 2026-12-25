@@ -160,6 +160,12 @@ public static class MechanismHandling
     public static void Cancel(ref FirearmComponent f, WeaponMechanism m)
     {
         FirearmMechanics.Cancel(ref f);
+        Settle(ref f, m);
+    }
+
+    /// <summary>Puts the magazine or the crane where it belongs with nobody's hand on it.</summary>
+    public static void Settle(ref FirearmComponent f, WeaponMechanism m)
+    {
         if (f.Mechanism is not { } s) return;
         int magazine = m.IndexOf(m.Magazine);
         if (magazine >= 0) Place(s, magazine, f.MagazineInserted ? 0f : m.Parts[magazine].Travel);

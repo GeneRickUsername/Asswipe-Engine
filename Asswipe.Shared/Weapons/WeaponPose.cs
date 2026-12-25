@@ -17,7 +17,7 @@ public static class WeaponPose
         {
             var part = m.Parts[i];
             if (part.Bone.Length == 0) continue;
-            into[part.Bone] = Moved(part, s.X[i]) with { Hidden = i == magazine && !m.HasCylinder && !MechanismHandling.MagazineShown(f) };
+            into[part.Bone] = Moved(part, s.X[i]) with { Hidden = i == magazine && !m.HasCylinder && s.X[i] >= part.Travel * 0.999f && !MechanismHandling.MagazineShown(f) };
         }
 
         if (m.MagazineRound.Length > 0) into[m.MagazineRound] = BonePose.Rest with { Hidden = f.MagazineRounds <= 0 && f.Step != FirearmStep.InsertMagazine };

@@ -122,13 +122,18 @@ public sealed unsafe class EntityIconSystem : EntitySystem
     {
         var mesh = Get<LoadMeshComponent>(bp);
         string? path = mesh?.MeshPath;
+        List<MaterialSlot>? materials = null;
         if (mesh is { } own) place = Matrix4x4.CreateTranslation(own.Offset) * place;
         // A weapon item carries no mesh of its own: its combat weapon has the model. A plain item is a box.
         if (string.IsNullOrEmpty(path) && Get<WeaponItemComponent>(bp) is { } weapon)
-            path = Proto.TryIndex<Shared.Prototypes.Combat.WeaponDefinitionPrototype>(weapon.Weapon)?.Model;
+        {
+            var def = Proto.TryIndex<Shared.Prototypes.Combat.WeaponDefinitionPrototype>(weapon.Weapon);
+            path = def?.Skeleton is { Length: > 0 } skeletal ? skeletal : def?.Model;
+            if (def?.Materials.Count > 0) materials = def.Materials;
+        }
         if (string.IsNullOrEmpty(path) && Get<ItemComponent>(bp) != null) path = Cube;
         if (string.IsNullOrEmpty(path)) return;
-        var slots = Get<MaterialComponent>(bp)?.Slots;
+        var slots = Get<MaterialComponent>(bp)?.Slots ?? materials;
         foreach (string file in FilesOf(path)) Add(into, file, slots, place);
     }
 

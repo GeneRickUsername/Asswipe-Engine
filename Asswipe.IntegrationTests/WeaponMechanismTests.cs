@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Systems.Editor;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Prototypes.Combat;
@@ -238,5 +239,76 @@ public sealed class WeaponMechanismTests
         Assert.Equal(def.Mechanism?.Parts.Sum(p => p.Travel + p.Mass) ?? 0f, back.Mechanism?.Parts.Sum(p => p.Travel + p.Mass) ?? 0f, 3);
         Assert.Equal(def.Skeleton, back.Skeleton);
         Assert.Equal(def.Bow?.Limbs.Count, back.Bow?.Limbs.Count);
+    }
+
+    private static WeaponActionSimulator Bench(string id)
+    {
+        var sim = new WeaponActionSimulator();
+        sim.Reset(WeaponActions.Clone(Loaded.Value.TryIndex<WeaponDefinitionPrototype>(id)!));
+        return sim;
+    }
+
+    private static void Wait(WeaponActionSimulator sim, float seconds)
+    {
+        for (float t = 0f; t < seconds; t += Frame) sim.Advance(Frame);
+    }
+
+    /// <summary>In the Weapon Editor the mouse takes the slide and the magazine, and the gun works on.</summary>
+    [Fact]
+    public void AGunIsWorkedByDraggingItsParts()
+    {
+        var sim = Bench("M1911");
+        int slide = sim.Mechanism!.IndexOf(sim.Mechanism.Handle), magazine = sim.Mechanism.IndexOf(sim.Mechanism.Magazine);
+        float travel = sim.Mechanism.Parts[slide].Travel;
+        for (float x = 0f; x < travel; x += 0.004f) { sim.Hold(slide, x); sim.Advance(Frame); }
+        sim.Hold(slide, travel);
+        Wait(sim, 0.2f);
+        Assert.True(sim.Firearm.Mechanism!.X[slide] > travel * 0.95f);
+        sim.LetGo();
+        Wait(sim, 0.3f);
+        Assert.Equal(ChamberState.Live, sim.Firearm.Chamber);
+        int left = sim.Firearm.MagazineRounds;
+
+        sim.Apply("TriggerPull");
+        Wait(sim, 0.5f);
+        Assert.Contains("bang", sim.Log);
+        Assert.Equal(left - 1, sim.Firearm.MagazineRounds);
+
+        sim.Hold(magazine, 1f);
+        Wait(sim, 0.2f);
+        sim.LetGo();
+        Assert.False(sim.Firearm.MagazineInserted);
+        sim.Hold(magazine, 0f);
+        Wait(sim, 0.2f);
+        sim.LetGo();
+        Assert.True(sim.Firearm.MagazineInserted);
+        Assert.Contains("magazine in", sim.Describe() + string.Join('\n', sim.Log));
+    }
+
+    [Fact]
+    public void AStringThatIsLetGoSnapsBackAndThrowsTheArrow()
+    {
+        var sim = Bench("Bow");
+        sim.HoldString(9f);
+        sim.Advance(Frame);
+        Assert.Equal(sim.Definition!.Function.DrawLength, sim.String.Pull);
+        Assert.True(sim.ArrowNocked);
+        sim.Loose();
+        Assert.Equal(1, sim.ArrowsLoosed);
+        float past = 0f;
+        for (int i = 0; i < 240; i++) { sim.Advance(Frame); past = MathF.Min(past, sim.String.Pull); }
+        Assert.True(past < 0f);
+        Assert.Equal(0f, sim.String.Pull, 2);
+    }
+
+    [Fact]
+    public void ARenamedPartKeepsItsLinks()
+    {
+        var m = WeaponActions.Clone(Loaded.Value.TryIndex<WeaponDefinitionPrototype>("M1911")!).Mechanism!;
+        int links = m.Links.Count(l => l.Part == "Slide" || l.By == "Slide" || l.Cut == "Slide" || l.Needs == "Slide");
+        Assert.True(MechanismRows.Rename(m, m.Parts[m.IndexOf("Slide")], "Bolt carrier"));
+        Assert.Equal(links, m.Links.Count(l => l.Part == "Bolt carrier" || l.By == "Bolt carrier" || l.Cut == "Bolt carrier" || l.Needs == "Bolt carrier"));
+        Assert.Equal("Bolt carrier", m.Handle);
+        Assert.False(MechanismRows.Rename(m, m.Parts[0], "Bolt carrier"));
     }
 }
