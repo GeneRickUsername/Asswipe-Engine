@@ -13,6 +13,7 @@ using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
@@ -186,16 +187,38 @@ public static class MachineStandScenarios
         var first = HandsSystem.Active(player);
         var control = lever.Get<MachineControlComponent>();
         var handle = MachineCursor.PanelPoint(in t, in m, MachineControlGeometry.LocalHandle(in control, control.Value));
-        // The camera looks at an angle: find where on the panel the lever is seen.
-        for (int i = 0; i < 60 && player.Get<MachineOperatorComponent>().Hover != lever; i++)
+        // Sticking out, it is seen off its place on the panel: find where.
+        IEnumerable OverLever()
         {
-            player.Get<MachineOperatorComponent>().Cursor = handle + new Vector2((i % 10 - 5) * 0.03f, (i / 10 - 3) * 0.04f);
-            yield return null;
+            for (int i = 0; i < 100 && player.Get<MachineOperatorComponent>().Hover != lever; i++)
+            {
+                player.Get<MachineOperatorComponent>().Cursor = handle * (1f + i / 10 * 0.15f) + new Vector2(0f, (i % 10 - 5) * 0.04f);
+                yield return null;
+            }
         }
+        foreach (var _ in OverLever()) yield return null;
         Input.InjectKey(Key.J, true);
         foreach (var _ in Wait(0.7f)) yield return null;
         bool took1 = player.Get<MachineOperatorComponent>().Grab == lever;
-        // Alt zooms out: the view turns with the mouse, and the hand and the body stay. Alt again zooms back in.
+        // Close up, nothing of the body but the arms is in view.
+        List<string> InView()
+        {
+            var lens = player.Get<CharacterRigComponent>().Camera;
+            var (eye, open) = (lens.Get<TransformComponent>(), lens.Get<CameraComponent>());
+            float tan = MathF.Tan(open.FieldOfView * MathF.PI / 360f), wide = tan * Input.FramebufferSize.X / Input.FramebufferSize.Y;
+            var seen = new List<string>();
+            foreach (var (name, bone) in SkeletonHierarchy.BoneMap(player))
+            {
+                var p = Vector3.Transform((SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation() - eye.Position).ToFloat(), Quaternion.Inverse(eye.Rotation));
+                if (-p.Z > open.NearClip && MathF.Abs(p.X) < -p.Z * wide && MathF.Abs(p.Y) < -p.Z * tan) seen.Add($"{name} {p.X:0.00},{p.Y:0.00},{-p.Z:0.00}");
+            }
+            return seen;
+        }
+        var inView = InView();
+        var body = inView.Where(n => !new[] { "arm", "hand", "palm", "f_", "thumb" }.Any(w => n.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+        Report.Check("view.clear", body.Count == 0 && inView.Count > 0, string.Join("; ", body.Count > 0 ? body : inView));
+
+        // Alt zooms out: the view turns with the mouse, and the hand and the body stay, without the button too. Alt again lets go.
         IEnumerable Alt()
         {
             Input.InjectKey(Key.AltLeft, true);
@@ -206,6 +229,7 @@ public static class MachineStandScenarios
         bool Keeps() => player.Has<MachineOperatorComponent>() && player.Get<MachineOperatorComponent>().Grab == lever && lever.Get<MachineControlComponent>().Grabbed;
         float LooksFrom() => Vector3.Dot(CombatMovementSystem.Forward(Vector3.UnitY, player.Get<AimComponent>().Yaw), -front);
         foreach (var _ in Alt()) yield return null;
+        Input.InjectKey(Key.J, false);
         Sys<AimCameraSystem>().InjectedLook = new Vector2(1.2f / player.Get<CharacterRigComponent>().LookSensitivity, 0f);
         foreach (var _ in Wait(1f)) yield return null;
         float zoom = player.Get<CharacterRigComponent>().MachineBlend, looks = LooksFrom();
@@ -215,7 +239,16 @@ public static class MachineStandScenarios
         Report.Check("hands.alt-zooms-out", took1 && Keeps() && zoom < 0.01f && looks < 0.6f && facing > 0.99f && gripped < 0.12,
             $"holds it {Keeps()}, zoom {zoom:0.00}, looks {looks:0.00}, body {facing:0.00}, the hand is {gripped:0.00} m from it");
         foreach (var _ in Alt()) yield return null;
-        Report.Check("hands.alt-zooms-in", Keeps() && player.Get<CharacterRigComponent>().MachineBlend > 0.99f && LooksFrom() > 0.99f, $"holds it {Keeps()}, zoom {player.Get<CharacterRigComponent>().MachineBlend:0.00}");
+        Report.Check("hands.alt-lets-go", !player.Has<MachineOperatorComponent>() && !lever.Get<MachineControlComponent>().Grabbed, $"at it {player.Has<MachineOperatorComponent>()}");
+
+        // Back at it, with the lever in hand again.
+        foreach (var _ in Click()) yield return null;
+        for (float w = 0; w < 4f && player.Has<MachineApproachComponent>(); w += LastDelta) yield return null;
+        foreach (var _ in Wait(0.8f)) yield return null;
+        foreach (var _ in OverLever()) yield return null;
+        Input.InjectKey(Key.J, true);
+        foreach (var _ in Wait(0.7f)) yield return null;
+        took1 = Keeps();
         var second = HandsSystem.All(player).First(h => h != first && HandsSystem.Valid(h));
         var before = HandAt(player, second);
         Input.InjectKey(Key.X, true);

@@ -69,13 +69,14 @@ public sealed class MachineInteractionSystem : EntitySystem
         var op = e.Get<MachineOperatorComponent>();
         var t = machine.Get<TransformComponent>();
         var control = op.Grab != Entity.Null ? op.Grab : op.Hover;
-        var at = control != Entity.Null && control.IsAlive() && control.Has<MachineControlComponent>() && control.Get<MachineControlComponent>() is var c
+        bool reaches = control != Entity.Null && control.IsAlive() && control.Has<MachineControlComponent>();
+        var at = reaches && control.Get<MachineControlComponent>() is var c
             ? MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, c.Value))
             : MachineCursor.SurfacePoint(in t, machine.Get<MachineComponent>(), op.Cursor);
         var body = e.Get<TransformComponent>();
         var to = Vector3.Transform((at - body.Position).ToFloat(), Quaternion.Inverse(body.Rotation));
         float shoulders = e.Has<CharacterRigComponent>() ? e.Get<CharacterRigComponent>().ShoulderHeight : WorkStance.Shoulders;
-        return WorkStance.Lean(to, shoulders - stoop * WorkStance.Drop);
+        return WorkStance.Lean(to, shoulders - stoop * WorkStance.Drop, reaches ? WorkStance.MostLean : WorkStance.IdleLean);
     }
 
     /// <summary>How fast the operator turns to the panel (degrees per second).</summary>

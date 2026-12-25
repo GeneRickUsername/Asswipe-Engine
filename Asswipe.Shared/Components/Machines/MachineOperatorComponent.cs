@@ -27,7 +27,7 @@ public struct MachineOperatorComponent : IComponent
     /// pressing one means to leave (<see cref="Asswipe.Shared.Machines.MachineKeys"/>).</summary>
     public bool SideUp, AheadUp;
 
-    /// <summary>They look around as usual, zoomed out, while a hand keeps holding a control (<see cref="Asswipe.Shared.Machines.MachineKeys"/>).</summary>
+    /// <summary>They look around as usual, zoomed out, while a hand keeps holding a control, with or without the button (<see cref="Asswipe.Shared.Machines.MachineKeys"/>).</summary>
     public bool Away;
 
     public MachineOperatorComponent() { Hover = Entity.Null; Grab = Entity.Null; Held = Entity.Null; HeldHand = Entity.Null; Foot = Entity.Null; }
