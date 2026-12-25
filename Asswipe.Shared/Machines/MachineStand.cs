@@ -13,12 +13,17 @@ namespace Asswipe.Shared.Machines;
 /// </summary>
 public static class MachineStand
 {
-    /// <summary>How far (m) from the panel the operator stands, where the machine's box leaves room for that.</summary>
-    public const float Distance = 0.5f;
+    /// <summary>
+    /// How far (m) from the panel the operator stands: change this to stand nearer or farther. In front of a machine that
+    /// sticks out under its panel it is somewhat more. What the arms then don't reach, the operator leans over to (<see cref="WorkStance.Lean"/>).
+    /// </summary>
+    public const float Distance = 0.7f;
+    /// <summary>Floating, there is no floor to lean from: it comes this much (m) nearer.</summary>
+    public const float FloatNearer = 0.2f;
     /// <summary>How far (m) from the back of a board bay to crouch: the knees go in between.</summary>
     public const float BoardDistance = 0.95f;
-    /// <summary>How near (m) the box a standing body's middle comes, and a walking one's at a corner.</summary>
-    private const float Clearance = 0.35f, Corner = 0.45f;
+    /// <summary>How near (m) the box the operator stands, and a walking body's middle comes at a corner.</summary>
+    private const float Clearance = Distance - 0.15f, Corner = 0.45f;
     /// <summary>A way that passes the box nearer than this (m) is blocked.</summary>
     private const float Blocked = 0.3f;
 
@@ -39,7 +44,7 @@ public static class MachineStand
         float across = Vector3.Dot(panel, side) + (board ? 0f : Middle(world, machine, in t, in m));
         float distance = Vector3.Dot(panel, front) + (board ? BoardDistance : Distance);
         if (MachineSolid.TryBox(in t, in m, out _, out var half))
-            distance = MathF.Max(distance, Vector3.Dot(m.SolidCenter, front) + MathF.Abs(front.X) * half.X + MathF.Abs(front.Z) * half.Z + Clearance);
+            distance = MathF.Max(distance, Vector3.Dot(m.SolidCenter, front) + MathF.Abs(front.X) * half.X + MathF.Abs(front.Z) * half.Z + (board ? 0.35f : Clearance));
 
         var at = t.Position + Vector3.Transform(side * across + front * distance, t.Rotation).ToDouble();
         return (at, Vector3.Transform(front, t.Rotation));

@@ -70,6 +70,8 @@ public enum GameAction
     CharacterPanel,
     /// <summary>Looks at the screen of the device in one's hand, and stops looking.</summary>
     UseDevice,
+    /// <summary>Brings the item in one's hand up to one's eyes, and lowers it.</summary>
+    LookClosely,
 }
 
 

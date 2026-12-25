@@ -47,9 +47,11 @@ public sealed class MachineInteractionSystem : EntitySystem
             var machine = e.Get<MachineOperatorComponent>().Machine;
             _stations.Keep(e, machine, false, deltaTime);
             if (!e.Has<CombatMovementComponent>()) continue;
-            ref var intent = ref e.Get<CombatMovementComponent>().Intent;
+            ref var move = ref e.Get<CombatMovementComponent>();
+            ref var intent = ref move.Intent;
             intent.FaceLook = true;
             intent.Stoop = WorkStance.StoopFor(e, MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
+            move.WorkLean = LeanTo(e, machine, intent.Stoop);
         }
 
         _scratch.Clear();
@@ -59,6 +61,21 @@ public sealed class MachineInteractionSystem : EntitySystem
             if (op != Entity.Null && (!op.IsAlive() || !op.Has<MachineOperatorComponent>())) _scratch.Add(e);
         });
         foreach (var e in _scratch) e.Get<MachineComponent>().Operator = Entity.Null;
+    }
+
+    /// <summary>The lean toward the control in hand or under the cursor, or else toward the cursor.</summary>
+    private static Vector2 LeanTo(Entity e, Entity machine, float stoop)
+    {
+        var op = e.Get<MachineOperatorComponent>();
+        var t = machine.Get<TransformComponent>();
+        var control = op.Grab != Entity.Null ? op.Grab : op.Hover;
+        var at = control != Entity.Null && control.IsAlive() && control.Has<MachineControlComponent>() && control.Get<MachineControlComponent>() is var c
+            ? MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, c.Value))
+            : MachineCursor.SurfacePoint(in t, machine.Get<MachineComponent>(), op.Cursor);
+        var body = e.Get<TransformComponent>();
+        var to = Vector3.Transform((at - body.Position).ToFloat(), Quaternion.Inverse(body.Rotation));
+        float shoulders = e.Has<CharacterRigComponent>() ? e.Get<CharacterRigComponent>().ShoulderHeight : WorkStance.Shoulders;
+        return WorkStance.Lean(to, shoulders - stoop * WorkStance.Drop);
     }
 
     /// <summary>How fast the operator turns to the panel (degrees per second).</summary>

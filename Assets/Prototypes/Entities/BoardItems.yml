@@ -29,6 +29,9 @@
       colorA: [0.80, 0.36, 0.18]
       colorB: [0.64, 0.29, 0.14]
       colorC: [0.48, 0.22, 0.11]
+  - type: CloseLook
+    size: [0.14, 0.03]
+    turnDegrees: [0, 90, 0]
   - type: Item
     size: Small
   - type: Tool
@@ -55,6 +58,9 @@
       colorA: [0.50, 0.52, 0.55]
       colorB: [0.40, 0.42, 0.44]
       colorC: [0.30, 0.31, 0.33]
+  - type: CloseLook
+    size: [0.14, 0.05]
+    turnDegrees: [0, 90, 0]
   - type: Item
     size: Small
   - type: Tool
@@ -89,6 +95,9 @@
       colorA: [0.80, 0.36, 0.18]
       colorB: [0.64, 0.29, 0.14]
       colorC: [0.48, 0.22, 0.11]
+  - type: CloseLook
+    size: [0.14, 0.03]
+    turnDegrees: [0, 90, 0]
   - type: Item
     size: Small
   - type: BoardTool
@@ -496,6 +505,9 @@
       colorA: [0.50, 0.52, 0.55]
       colorB: [0.40, 0.42, 0.44]
       colorC: [0.30, 0.31, 0.33]
+  - type: CloseLook
+    size: [0.2, 0.03]
+    turnDegrees: [0, 90, 0]
   - type: Item
     size: Small
   - type: Tool
@@ -522,6 +534,9 @@
       colorA: [0.50, 0.52, 0.55]
       colorB: [0.40, 0.42, 0.44]
       colorC: [0.30, 0.31, 0.33]
+  - type: CloseLook
+    size: [0.6, 0.04]
+    turnDegrees: [0, 90, 0]
   - type: Item
     size: Medium
   - type: Tool

@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Items;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
@@ -153,8 +154,8 @@ public sealed class AimCameraSystem : EntitySystem
             return;
         }
 
-        // At a machine's board the pointer is free to work on it.
-        if (Player.Has<BoardWorkerComponent>())
+        // At a machine's board, or with an item up to the eyes, the pointer is free to work on it.
+        if (Player.Has<BoardWorkerComponent>() || CloseLookView.Active(Player))
         {
             aim.Aiming = false;
             if (inGame && Input.CursorMode == EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Normal);

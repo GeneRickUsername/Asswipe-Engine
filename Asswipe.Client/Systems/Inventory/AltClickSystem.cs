@@ -58,7 +58,6 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private MachineApproachSystem _approach = default!;
     [Dependency] private BoardToolSystem _boards = default!;
-    [Dependency] private BoardWorkerSystem _workers = default!;
     [Dependency] private DoorSystem _doors = default!;
     [Dependency] private ChairUseSystem _chairs = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
@@ -111,6 +110,8 @@ public sealed class AltClickSystem : EntitySystem
         bool click = alt && InputActions.IsPressed(GameAction.Attack);
         if (!switchHand && !InputActions.IsPressed(GameAction.Attack) && !Inspect) return;
         var player = LocalPlayer();
+        // With an item up to the eyes, the mouse is for that alone.
+        if (player != Entity.Null && CloseLookView.Active(player)) return;
         if (switchHand && player != Entity.Null) _hands.SwitchHand(player);
         // At a machine's board the pointer is free: a click there needs no Alt.
         bool atBoard = player != Entity.Null && player.Has<BoardWorkerComponent>();
@@ -143,12 +144,8 @@ public sealed class AltClickSystem : EntitySystem
             }
             else if (EditorViewport.TryMouseRay(out var origin, out var dir) && atBoard)
             {
-                if (_boards.Use(player, origin, dir, click, out var work)) Hover = work;
-                else
-                {
-                    Hover = "Step back from the board";
-                    if (click && alt) _workers.Leave(player);
-                }
+                // With Alt or without, a click is for the board, and one that misses it does nothing: moving is what leaves.
+                Hover = _boards.Use(player, origin, dir, click, out var work) ? work : "Not on the board: move to step back";
             }
             else if (EditorViewport.TryMouseRay(out origin, out dir))
             {

@@ -36,6 +36,11 @@ public struct CharacterRigComponent : IComponent
     /// <summary>Height of the weapon shoulder above the feet (m): aim rays leave from there toward the crosshair target.</summary>
     public float ShoulderHeight;
 
+    /// <summary>The bone the eyes are on, the eyes from it (m: right, up, forward, as the body faces), and how far down they look at an item held up to them (degrees).</summary>
+    public string HeadBone;
+    public Vector3 Eyes;
+    public float CloseLookTilt;
+
     /// <summary>
     /// Arena framing (free movement off the lanes): the camera sits centred above and behind the head instead of over the
     /// shoulder. Shoulder offset, lift above the pivot and boom length there (aiming still goes over the shoulder).
@@ -49,7 +54,7 @@ public struct CharacterRigComponent : IComponent
     public float SitDrop;
     [YamlIgnore] public float SitBlend;
 
-    /// <summary>0 = normal framing .. 1 = framing the panel of the machine being operated (see <see cref="Asswipe.Shared.Machines.MachineView"/>).</summary>
+    /// <summary>0 = normal framing .. 1 = framing the panel of the machine being operated (see <see cref="Asswipe.Shared.Machines.MachineView"/>), or the item looked at closely.</summary>
     [YamlIgnore] public float MachineBlend;
     /// <summary>The last machine framing, kept so the camera can ease back out after leaving.</summary>
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> MachineCameraPosition;
@@ -66,6 +71,7 @@ public struct CharacterRigComponent : IComponent
         PoleHeight = 1.55f; PoleLength = 2.6f; AdsPoleLength = 1.0f; ShoulderOffset = 0.5f; CameraLift = 0.15f;
         FieldOfView = 70f; AdsFieldOfView = 48f; MinPitch = -70f; MaxPitch = 75f; AimRange = 300f; LookSensitivity = 0.0025f;
         ShoulderHeight = 1.42f;
+        HeadBone = "head"; Eyes = new Vector3(0f, 0.09f, 0.13f); CloseLookTilt = 20f;
         ArenaShoulderOffset = 0f; ArenaCameraLift = 0.6f; ArenaPoleLength = 3.1f; ArenaBlend = 0f;
         SitDrop = 0.4f; SitBlend = 0f;
         MachineBlend = 0f; MachineCameraPosition = default; MachineCameraRotation = Quaternion.Identity; MachineCameraFov = 0f; ViewAspect = 16f / 9f;

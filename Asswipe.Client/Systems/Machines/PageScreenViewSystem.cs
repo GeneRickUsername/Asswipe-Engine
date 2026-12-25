@@ -48,6 +48,9 @@ public sealed class PageScreenViewSystem : EntitySystem
     /// <summary>The screen whose picture is out of its glass, or none.</summary>
     public Entity Lifted { get; set; } = Entity.Null;
 
+    /// <summary>The screen the mouse can click, on its glass or out of it, or none.</summary>
+    public Entity Worked { get; set; } = Entity.Null;
+
     /// <summary>The widget a screen is drawn with, or none.</summary>
     public Entity PanelOf(Entity screen) => _drawings.TryGetValue(screen, out var drawing) ? drawing.Root : Entity.Null;
 
@@ -103,7 +106,7 @@ public sealed class PageScreenViewSystem : EntitySystem
         var face = frame with { Center = frame.World(Vector2.Zero, Thick / 2f) };
         ScreenPanels.Move(drawing.Root, face);
         ScreenPanels.Cover(drawing.Pane, drawing.Root, face, screen.Size);
-        Lift(drawing, face, e == Lifted, deltaTime);
+        Lift(drawing, face, e == Lifted, e == Worked, deltaTime);
     }
 
     private static void Fill(Drawing drawing, in PageScreenComponent screen)
@@ -125,12 +128,12 @@ public sealed class PageScreenViewSystem : EntitySystem
     }
 
     /// <summary>Moves the picture between the glass and a place over it that faces the camera.</summary>
-    private void Lift(Drawing drawing, BoardFrame face, bool lifted, float deltaTime)
+    private void Lift(Drawing drawing, BoardFrame face, bool lifted, bool worked, float deltaTime)
     {
         var how = drawing.Root.Get<ScreenLiftComponent>();
         drawing.Lift = Math.Clamp(drawing.Lift + (lifted ? 1f : -1f) * deltaTime / MathF.Max(how.Seconds, 1e-3f), 0f, 1f);
         ref var panel = ref drawing.Root.Get<WorldPanelComponent>();
-        panel.Clickable = lifted;
+        panel.Clickable = worked;
         panel.InFront = drawing.Lift > 0f;
         // One that is out is over the glass of the others.
         drawing.Root.Get<WidgetRootComponent>().Layer = panel.InFront ? 1 : 0;
