@@ -1,6 +1,7 @@
-# A vending machine (machine-interaction/DESIGN.md sections 5 and 18). There is no model yet: the map builds its body and
-# tray ledge from stand-in boxes to look at; what is solid is the machine's own box. Pull the coin lever all the way down (no money is asked for yet), then press a button:
-# the left one drops a canteen, the right one a knife. The machine's own space has +Z out of its front.
+# A vending machine (machine-interaction/DESIGN.md sections 5, 18 and 30). The map puts its body and tray ledge there to look
+# at; what is solid is the machine's own box. Put coins in the coin holder, type a number and press OK. The numpad, coin holder
+# and screen are wired to one chip, which only knows the numbers: what is sold under each, for how much, is in the slots below.
+# The machine's own space has +Z out of its front.
 - type: entity
   id: VendingMachine
   components:
@@ -17,132 +18,134 @@
     pickRadius: 0.5
     panelNormal: [0.0, 0.0, 1.0]
     panelHalfSize: [0.4, 0.25]
-    controls: [VendKeyA, VendKeyB, VendCoinLever]
-    indicators: [VendPaidLamp, VendScreen]
+    controls: [VendNumpad, VendCoinHolder]
+    indicators: [VendPage, VendScreen]
   - type: SoundEmitter
     sound: MachineHum
     height: 1.0
   - type: Vending
     tray: [0.0, 0.5, 0.38]
     slots:
-    - { actuator: vend_a, item: VendedCanteen, stock: 6 }
-    - { actuator: vend_b, item: VendedKnife, stock: 3 }
+    - { code: 1, item: VendedCanteen, price: 2, stock: 6 }
+    - { code: 2, item: VendedKnife, price: 5, stock: 3 }
+  # It tells its board the price and stock of the number on pick, and sells the one on vend.
+  - type: MachineHooks
+    gives: { price: 0, left: 0 }
+    takes: [pick, vend]
   # Its board, behind a screwed-on cover between the keys and the tray.
   - type: BoardBay
     center: [0.0, 0.76, 0.301]
     normal: [0.0, 0.0, 1.0]
     eject: 0.3
-  # A coin pulls in "paid", which lets one button sell one item and then clears.
   - type: Board
     parts:
-    - { id: down, kind: Comparator, in: [coin_lever], value: 1.0, out: coin_down }
-    - { id: edge, kind: Pulse, in: [coin_down], out: coin }
-    - { id: paid, kind: Latch, in: [coin, sold], out: paid }
-    - { id: gate_a, kind: And, in: [paid, key_a], out: go_a }
-    - { id: not_a, kind: Not, in: [go_a], out: only_b }
-    - { id: gate_b, kind: And, in: [paid, key_b, only_b], out: go_b }
-    - { id: sold, kind: Or, in: [go_a, go_b], out: sold }
-    - { id: vend_a, kind: Actuator, in: [go_a] }
-    - { id: vend_b, kind: Actuator, in: [go_b] }
+    - { id: battery, kind: Source, value: 1.2, out: power }
+    - { id: chip, kind: Chip, chip: VendingChip, pins: { power: power, coins: coins, price: price, left: left, keys: keys, screen: screen, pick: pick, take: take, vend: vend } }
 
 - type: entity
-  id: VendKeyA
+  id: VendNumpad
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/Machines/Placeholders/key.glb"
+    meshPath: "Assets/Models/Machines/Placeholders/numpad.glb"
   - type: Material
     slots:
-    - type: Plastic
-      colorA: [0.05, 0.25, 0.6]
-      colorB: [0.05, 0.25, 0.6]
-      colorC: [0.05, 0.25, 0.6]
     - type: Plastic
       colorA: [0.05, 0.05, 0.06]
       colorB: [0.04, 0.04, 0.05]
       colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineControl
-    id: key_a
+    id: numpad
     kind: Button
-    pivot: [-0.14, 1.25, 0.31]
+    pivot: [0.2, 1.28, 0.31]
     axis: [0.0, 0.0, -1.0]
-    handle: [-0.14, 1.25, 0.325]
-    radius: 0.045
+    handle: [0.2, 1.28, 0.32]
+    radius: 0.125
     min: 0
-    max: 0.012
+    max: 0.004
     spring: 900
     damping: 45
     grabStiffness: 8000
-  - type: DoodadOutput
-    pin: key_a
-    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
+  - type: Keyboard
+    pin: keys
+    size: [0.15, 0.2]
+  - type: Numpad
+    columns: 3
+    keys:
+    - { label: "1", code: 49 }
+    - { label: "2", code: 50 }
+    - { label: "3", code: 51 }
+    - { label: "4", code: 52 }
+    - { label: "5", code: 53 }
+    - { label: "6", code: 54 }
+    - { label: "7", code: 55 }
+    - { label: "8", code: 56 }
+    - { label: "9", code: 57 }
+    - { label: "<", code: 8 }
+    - { label: "0", code: 48 }
+    - { label: OK, code: 13 }
 
 - type: entity
-  id: VendKeyB
+  id: VendCoinHolder
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/Machines/Placeholders/key.glb"
+    meshPath: "Assets/Models/Machines/Placeholders/coin_holder.glb"
   - type: Material
     slots:
-    - type: Plastic
-      colorA: [0.6, 0.45, 0.03]
-      colorB: [0.6, 0.45, 0.03]
-      colorC: [0.6, 0.45, 0.03]
+    - type: Metal
+      colorA: [0.45, 0.34, 0.08]
+      colorB: [0.36, 0.27, 0.06]
+      colorC: [0.27, 0.20, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
     - type: Plastic
       colorA: [0.05, 0.05, 0.06]
       colorB: [0.04, 0.04, 0.05]
       colorC: [0.03, 0.03, 0.04]
   - type: MachineControl
-    id: key_b
+    id: coin_holder
     kind: Button
-    pivot: [0.0, 1.25, 0.31]
+    pivot: [0.39, 1.28, 0.32]
     axis: [0.0, 0.0, -1.0]
-    handle: [0.0, 1.25, 0.325]
-    radius: 0.045
+    handle: [0.39, 1.28, 0.34]
+    radius: 0.06
     min: 0
-    max: 0.012
+    max: 0.004
     spring: 900
     damping: 45
     grabStiffness: 8000
-  - type: DoodadOutput
-    pin: key_b
-    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
+  - type: CoinHolder
+    pin: coins
+    take: take
+    material: Coin
+    most: 50
 
 - type: entity
-  id: VendCoinLever
+  id: VendPage
   components:
+  - type: NotPossessable
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.1, 0.1, 0.1]
-  - type: LoadMesh
-    meshPath: "Assets/Models/Machines/lever_handle.fbx"
-  - type: Material
-    slots:
-    - type: Plastic
-      colorA: [0.55, 0.03, 0.02]
-      colorB: [0.45, 0.02, 0.02]
-      colorC: [0.35, 0.02, 0.01]
-  - type: MachineControl
-    id: coin_lever
-    kind: Lever
-    pivot: [0.25, 1.2, 0.3]
-    axis: [1.0, 0.0, 0.0]
-    handle: [0.25, 1.35, 0.5]
-    mountDegrees: [53.13, 0.0, 0.0]
-    radius: 0.09
-    min: 0
-    max: 35
-    spring: 60
-    damping: 30
-    grabStiffness: 800
-  - type: DoodadOutput
-    pin: coin_lever
-    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+    scale: [1.0, 1.0, 1.0]
+  - type: MachineIndicator
+    kind: Page
+    net: screen
+    pivot: [-0.14, 1.28, 0.303]
+  - type: PageScreen
+    size: [0.4, 0.26]
+    columns: 22
+    rows: 6
 
 - type: entity
   id: VendingBody
@@ -207,29 +210,3 @@
   - type: LoadMesh
     meshPath: "Assets/Models/cube.obj"
   - type: FloorItem
-
-# Lit while a coin is in.
-- type: entity
-  id: VendPaidLamp
-  components:
-  - type: Transform
-    position: [0.0, 0.0, 0.0]
-    scale: [1.0, 1.0, 1.0]
-  - type: LoadMesh
-    meshPath: "Assets/Models/Machines/Placeholders/lamp_small.glb"
-  - type: Material
-    slots:
-    - type: Plastic
-      colorA: [0.04, 0.04, 0.04]
-      colorB: [0.04, 0.04, 0.04]
-      colorC: [0.04, 0.04, 0.04]
-    - type: Metal
-      colorA: [0.50, 0.52, 0.55]
-      colorB: [0.40, 0.42, 0.44]
-      colorC: [0.30, 0.31, 0.33]
-  - type: MachineIndicator
-    kind: Lamp
-    net: paid
-    pivot: [-0.07, 1.35, 0.31]
-    mountDegrees: [0.0, 0.0, 0.0]
-    onColor: [0.1, 1.0, 0.15]

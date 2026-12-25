@@ -12,4 +12,10 @@ public sealed class ChipPlayTests(ChipRun fixture) : IClassFixture<ChipRun>
     [Fact] public void APrinterMakesChips() { fixture.Run.Assert("printer.short"); fixture.Run.Assert("printer.prints"); fixture.Run.Assert("printer.done"); fixture.Run.Assert("printer.touch"); }
 
     [Fact] public void AKeyboardTypesOverItsWire() { fixture.Run.Assert("keyboard.types"); fixture.Run.Assert("keyboard.stops"); }
+
+    [Fact] public void AVendingMachineWantsEnoughMoney() { fixture.Run.Assert("vending.starts"); fixture.Run.Assert("vending.wrong"); fixture.Run.Assert("vending.short"); }
+
+    [Fact] public void AVendingMachineSellsForMoney() { fixture.Run.Assert("vending.coins"); fixture.Run.Assert("vending.sells"); fixture.Run.Assert("vending.empty"); fixture.Run.Assert("vending.change"); }
+
+    [Fact] public void ANumpadAndACoinHolderFitAMachinePeopleBuilt() => fixture.Run.Assert("vending.built");
 }

@@ -405,3 +405,147 @@
   - type: Keyboard
     pin: keys
     size: [0.3, 0.1]
+
+# Number keys that are pressed one by one with the hand. They send what a keyboard would, to a chip's keys pin.
+- type: entity
+  id: NumpadDoodad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/numpad.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: NumpadDoodad
+    fits: FittedNumpad
+
+- type: entity
+  id: FittedNumpad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/numpad.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: numpad
+    kind: Button
+    pivot: [0.0, 0.0, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.52]
+    radius: 0.125
+    min: 0
+    max: 0.004
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: Keyboard
+    pin: keys
+    size: [0.15, 0.2]
+  - type: Numpad
+    columns: 3
+    keys:
+    - { label: "1", code: 49 }
+    - { label: "2", code: 50 }
+    - { label: "3", code: 51 }
+    - { label: "4", code: 52 }
+    - { label: "5", code: 53 }
+    - { label: "6", code: 54 }
+    - { label: "7", code: 55 }
+    - { label: "8", code: 56 }
+    - { label: "9", code: 57 }
+    - { label: "<", code: 8 }
+    - { label: "0", code: 48 }
+    - { label: OK, code: 13 }
+
+# Click it with coins in hand to put them in, and with none to get back what is in it. It says how much it holds on its
+# coins wire, and a number that comes up on its take wire is taken out of it.
+- type: entity
+  id: CoinHolderDoodad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coin_holder.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.45, 0.34, 0.08]
+      colorB: [0.36, 0.27, 0.06]
+      colorC: [0.27, 0.20, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: CoinHolderDoodad
+    fits: FittedCoinHolder
+
+- type: entity
+  id: FittedCoinHolder
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coin_holder.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.45, 0.34, 0.08]
+      colorB: [0.36, 0.27, 0.06]
+      colorC: [0.27, 0.20, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: MachineControl
+    id: coin_holder
+    kind: Button
+    pivot: [0.0, 0.0, 0.52]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.54]
+    radius: 0.06
+    min: 0
+    max: 0.004
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: CoinHolder
+    pin: coins
+    take: take
+    material: Coin
+    most: 50
