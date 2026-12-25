@@ -51,6 +51,37 @@ public sealed class BounceLightTests
         Assert.InRange(changes, 4, 6);
     }
 
+    [Fact]
+    public void ACarThatTurnsInTheSunKeepsItsLight()
+    {
+        // Its sun turns round it, after it stood still for long.
+        var lights = new LightChanges<string>(1f, 1f);
+        var cache = new ProbeCache(100, Rules);
+        var key = ProbeKey.At(0, 0, Vector3.One);
+        cache.See(key, pixel: true, 0);
+        while (Trace(cache, 10, 0).Count > 0) { }
+        Look(lights, 0, ("sun", Sun(30)));
+        int changes = 0;
+        for (int i = 1; i <= 90; i++)
+        {
+            double now = 10 + i / 60.0;
+            foreach (var change in Look(lights, now, ("sun", Sun(30 + i * 1.5f))))
+            {
+                changes++;
+                Assert.True(change.Everywhere && change.Gradual);
+                cache.DisturbAll(change.Space, change.Gradual);
+            }
+            cache.See(key, pixel: true, now);
+            // It is worked out again all the time, a little each, and always shown in full.
+            var chunk = Trace(cache, 10, now).Single();
+            Assert.Equal(1f, ProbeCache.Trust(chunk.Passes));
+            Assert.InRange(ProbeCache.Share(chunk.Passes - 1), 0.01f, 0.25f);
+        }
+        Assert.Equal(90, changes);
+        // A sun that jumps is another one.
+        Assert.False(Look(lights, 100, ("sun", Sun(30 + 135 + 60))).Single().Gradual);
+    }
+
     private static readonly BounceLightPrototype Rules = new();
 
     private static List<ProbeChunk> Trace(ProbeCache cache, int count, double now, Func<int, Vector3?>? eye = null)
