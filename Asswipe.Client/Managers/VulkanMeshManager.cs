@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Shared.Models;
 using Silk.NET.Assimp;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
@@ -211,7 +212,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
         else
         {
             PlaceParts(scene, parts, vertices);
-            SceneUnits.ScaleVertices(vertices, SceneUnits.MetresPerUnit(scene));
+            SceneUnits.ScaleVertices(vertices, SceneScale.MetresPerUnit(scene));
             if (offset != default)
                 for (int i = 0; i < vertices.Length; i++) vertices[i].Position += offset;
         }
@@ -356,7 +357,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
         }
 
         // Last, once everything is in skeleton space: scene units -> metres for vertices, bind matrices and node tree.
-        float metresPerUnit = SceneUnits.MetresPerUnit(scene);
+        float metresPerUnit = SceneScale.MetresPerUnit(scene);
         SceneUnits.ScaleVertices(vertices, metresPerUnit);
         SceneUnits.ScaleSkeleton(skeletonData, metresPerUnit);
 

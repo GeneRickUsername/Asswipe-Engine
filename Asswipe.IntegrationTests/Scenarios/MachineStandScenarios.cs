@@ -40,7 +40,7 @@ public static class MachineStandScenarios
     }
 
     /// <summary>Where on the screen a point is seen.</summary>
-    static Vector2 Pixel(Vector3D<double> point)
+    internal static Vector2 Pixel(Vector3D<double> point)
     {
         var size = Input.FramebufferSize;
         Vector2 best = default;
