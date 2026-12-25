@@ -59,7 +59,7 @@ public struct CharacterRigComponent : IComponent
     /// <summary>The last machine framing, kept so the camera can ease back out after leaving.</summary>
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> MachineCameraPosition;
     [YamlIgnore] public Quaternion MachineCameraRotation;
-    [YamlIgnore] public float MachineCameraFov;
+    [YamlIgnore] public float MachineCameraFov, MachineCameraNear;
     /// <summary>Width over height of the screen, set by the client so a panel is framed to fit it.</summary>
     [YamlIgnore] public float ViewAspect;
 

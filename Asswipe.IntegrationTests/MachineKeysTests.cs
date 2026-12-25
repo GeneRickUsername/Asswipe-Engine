@@ -76,7 +76,7 @@ public sealed class MachineKeysTests : IDisposable
 
     [Theory]
     [InlineData(false), InlineData(true)]
-    public void AltZoomsOutAndInWhileEitherHandHoldsAndLettingGoOutThereLeaves(bool other)
+    public void AltZoomsOutWhileEitherHandHoldsAndAgainLetsGo(bool other)
     {
         Assert.True(MachineKeys.Look(ref Op, true));
         Assert.False(Op.Away); // nothing in hand
@@ -86,9 +86,7 @@ public sealed class MachineKeysTests : IDisposable
         Assert.True(Op.Away);
         Assert.True(MachineKeys.Look(ref Op, false));
         Assert.True(Op.Away);
-        Assert.True(MachineKeys.Look(ref Op, true));
-        Assert.False(Op.Away);
-        MachineKeys.Look(ref Op, true);
+        Assert.False(MachineKeys.Look(ref Op, true));
         (Op.Grab, Op.Held) = (Entity.Null, Entity.Null);
         Assert.False(MachineKeys.Look(ref Op, false));
     }

@@ -51,8 +51,7 @@ public sealed class MachineCursorSystem : EntitySystem
         if (op.Held != Entity.Null && !HandsSystem.Valid(op.HeldHand)) MachineCursor.ReleaseHeld(ref op);
         if (op.Away)
         {
-            // Zoomed out, the mouse looks around, and only the button still matters: it keeps the hand on.
-            if (Input.IsGameplayBlockedByUi || !InputActions.IsDown(GameAction.Attack)) MachineCursor.Release(ref op);
+            // Zoomed out, the mouse looks around and the hands stay on without the button, until Alt lets go (MachineLeaveSystem).
             op.Hover = Entity.Null;
             ShowMarker(null, Idle);
             Point(Entity.Null, default);
