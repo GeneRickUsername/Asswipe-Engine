@@ -5,6 +5,7 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Systems.Audio;
 using Asswipe.Client.Systems.Ocean;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine;
@@ -93,6 +94,32 @@ public static class BuoyancyScenarios
         float sunk = seas.At(At(heavy), false)?.Over ?? 0f;
         Report.Check("sinks", sunk < -10f, $"{sunk:0.0} m");
 
+        var profiler = ScenarioApp.C.SystemRegistry.Profiler;
+        // Prints what the systems cost since it was last called.
+        void Costs(string? of = null)
+        {
+            if (of != null)
+            {
+                profiler.ComputeAggregates();
+                Report.Info($"{of}:");
+                foreach (var stats in profiler.Systems.OrderByDescending(s => s.AverageMs).Take(8)) Report.Info($"{stats.Name,-34} {stats.AverageMs,7:0.000} ms  most {stats.MaxMs,7:0.00}");
+            }
+            profiler.Reset();
+        }
+
+        // Far from any water nobody works out waves.
+        var surf = ScenarioApp.Sys<SurfSoundSystem>();
+        var dry = Find(-1000, -40);
+        Put(dry, shape.Underfoot(dry) + 0.05);
+        for (int i = 0; i < 3; i++) yield return null;
+        foreach (int _ in Tick(1)) { }
+        int moves = seas.WavesOf(planet).Moves;
+        Costs();
+        foreach (int _ in Tick(2)) profiler.EndFrame(0);
+        moves = seas.WavesOf(planet).Moves - moves;
+        Report.Check("dry", surf.Shores.Count == 0 && moves == 0, $"{-Depth(dry):0} m over the sea, {surf.Shores.Count} shores in reach, waves of {moves} times");
+        Costs("on dry land");
+
         // Someone who wades on a usual day, and then stands up to the chest in a storm.
         var shoves = ScenarioApp.Sys<WaveShoveSystem>();
         var wades = Find(0.4, 0.5);
@@ -113,6 +140,11 @@ public static class BuoyancyScenarios
         var from = player.Get<TransformComponent>().Position;
         foreach (int _ in Tick(1)) { }
         Report.Check("knocks", shoves.Knocked > 0 && player.Get<RagdollComponent>().Mode == RagdollMode.Active, $"after {waited:0.0} s, {player.Get<RagdollComponent>().Mode}, at most {shoves.Strongest:0.00} of what it takes, carried {(player.Get<TransformComponent>().Position - from).Length:0.0} m in a second");
+
+        // What one limp body in the waves costs.
+        Costs();
+        foreach (int _ in Tick(4)) profiler.EndFrame(0);
+        Costs($"limp in the sea, {ScenarioApp.Sys<BuoyancySystem>().InWater} parts afloat");
         sp.Leave();
     }
 }

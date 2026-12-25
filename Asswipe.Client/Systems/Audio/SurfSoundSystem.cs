@@ -25,6 +25,8 @@ public sealed class SurfSoundSystem : EntitySystem
     private const int Halvings = 7;
     /// <summary>How high over the water its sounds are made (m), and how long (s) a loop takes to fade out.</summary>
     private const float Lift = 0.4f, Fade = 1.5f;
+    /// <summary>Shores stay where they are, so they are only looked for again once the listener went this far (m).</summary>
+    private const double Moved = 2;
 
     /// <summary>A place on a shore where waves break.</summary>
     public sealed class Shore
@@ -46,6 +48,8 @@ public sealed class SurfSoundSystem : EntitySystem
     private WaveSwell _under;
     private float _since = float.MaxValue, _looked;
     private Entity _planet = Entity.Null;
+    /// <summary>Where the listener was, and how high the waves were, when shores were last looked for.</summary>
+    private (Vector3D<double> Ear, float Waves) _from;
 
     /// <summary>The shores that are heard now, by the direction they were found in.</summary>
     public IReadOnlyDictionary<int, Shore> Shores => _shores;
@@ -63,22 +67,27 @@ public sealed class SurfSoundSystem : EntitySystem
         var rules = _rules.Rules;
         var ear = _sound.Listener;
         Loop(ref _rumble, rules.Rumble, ear, _water.Ear);
-        if (_sea.ShapeAt(ear) is not { } sea || Math.Abs((ear - sea.Place(sea.WayTo(ear), 0)).Length) > rules.SurfReach)
+        if (_sea.ShapeAt(ear, rules.SurfReach) is not { } sea)
         {
             foreach (var shore in _shores.Values) Silence(ref shore.Sound);
             _shores.Clear();
             Silence(ref _open);
             (_since, Open) = (float.MaxValue, 0f);
+            _from = default;
             return;
         }
-        if (sea.Planet != _planet) (_planet, _since) = (sea.Planet, float.MaxValue);
+        if (sea.Planet != _planet) (_planet, _since, _from) = (sea.Planet, float.MaxValue, default);
         float waves = sea.Waves.Spectrum.SignificantHeight, loud = rules.Loudness(waves), half = MathF.Max(waves * 0.5f, 0.01f);
         var under = sea.WayTo(ear);
         _since += deltaTime;
         if (_since >= rules.SurfEvery)
         {
             _since = 0f;
-            Look(sea, rules, ear, under, waves);
+            if (_from.Waves != waves || Vector3D.Distance(_from.Ear, ear) > Moved)
+            {
+                _from = (ear, waves);
+                Look(sea, rules, ear, under, waves);
+            }
         }
 
         foreach (var shore in _shores.Values)

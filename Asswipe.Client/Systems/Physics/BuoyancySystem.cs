@@ -83,14 +83,13 @@ public sealed class BuoyancySystem : EntitySystem
     {
         Vector3 middle = body.Pose.Position;
         var place = _physics.Places.Out(middle);
-        if (_sea.At(place, false) is not { } sea) return false;
         var box = body.BoundingBox;
-        float size = (box.Max - box.Min).Length();
         bool waves = Waves(rules, middle);
-        if (sea.Over > size + (waves ? _sea.WavesOf(sea.Planet).Spectrum.SignificantHeight : 0f)) return false;
+        if (_sea.NearTo(place, (box.Max - box.Min).Length(), waves) is not { } sea) return false;
+        var up = sea.At(place, false).Up;
 
         _parts.Clear();
-        FloatShapes.Cut(_physics.Simulation.Shapes, body.Collidable.Shape, Vector3.Zero, body.Pose.Orientation, sea.Up, _parts);
+        FloatShapes.Cut(_physics.Simulation.Shapes, body.Collidable.Shape, Vector3.Zero, body.Pose.Orientation, up, _parts);
         float whole = 0f, mass = 1f / body.LocalInertia.InverseMass;
         foreach (var part in _parts) whole += part.Volume;
         if (whole <= 0f) return false;
@@ -102,7 +101,8 @@ public sealed class BuoyancySystem : EntitySystem
         Vector3 push = default, twist = default;
         foreach (var part in _parts)
         {
-            if (_sea.At(place + part.At.ToDouble(), waves) is not { } here || here.Over >= part.Reach) continue;
+            var here = sea.At(place + part.At.ToDouble(), waves);
+            if (here.Over >= part.Reach) continue;
             wet = true;
             Vector3 moves = linear + Vector3.Cross(angular, part.At) - here.Speed;
             var by = Buoyancy.Push(rules, here.Over, moves, pull, mass * part.Volume / whole, part.Volume * bigger, part.Reach, dt);

@@ -95,7 +95,8 @@ public sealed class PlanetGround
         return new GroundPoint(height, Math.Clamp(rain, 0f, 1f), warmth);
     }
 
-    private float HeightOf(in Vector3D<double> direction) => HeightOf(direction, out _);
+    /// <summary>Only the height of <see cref="At"/> (m over the radius), which is quicker.</summary>
+    public float HeightOf(in Vector3D<double> direction) => HeightOf(direction, out _);
 
     private float HeightOf(in Vector3D<double> direction, out float rugged, double smallest = 0)
     {

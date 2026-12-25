@@ -19,6 +19,26 @@ namespace Asswipe.Shared.Systems.Ocean;
 /// <param name="Speed">How fast the water goes there (m/s).</param>
 public readonly record struct SeaPoint(Entity Planet, Vector3 Up, float Over, Vector3 Speed);
 
+/// <summary>The sea around something, for who asks for many places close together: the depth and the current are those of the middle. Only the waves are looked up for each place.</summary>
+/// <param name="Level">From the middle of the planet to the still water (m).</param>
+/// <param name="Flow">How fast the current goes (m/s).</param>
+public readonly record struct SeaNear(Entity Planet, PlanetFrame Frame, WaveGrid Waves, double Level, float Depth, float Choppiness, Vector3 Flow)
+{
+    /// <summary>The sea at a place close to the middle.</summary>
+    /// <param name="waves">Otherwise the sea is flat.</param>
+    public SeaPoint At(in Vector3D<double> at, bool waves)
+    {
+        var from = Frame.In(at);
+        double far = from.Length;
+        var up = from / far;
+        float over = (float)(far - Level);
+        var facing = Frame.OutWay(up).ToFloat();
+        if (!waves || !SeaSystem.Wavy(Waves, over)) return new SeaPoint(Planet, facing, over, Flow);
+        float height = SeaHeight.At(Waves, up, Level, Depth, Choppiness, out var speed);
+        return new SeaPoint(Planet, facing, over - height, Frame.OutWay(speed).ToFloat() + Flow);
+    }
+}
+
 /// <summary>Has the waves of every sea, and says how high the water is anywhere. It is the water that is drawn, but for the ripples.</summary>
 public sealed class SeaSystem : EntitySystem
 {
@@ -83,8 +103,8 @@ public sealed class SeaSystem : EntitySystem
         return sea.Frame.OutWay((currents.At(up) * left).ToDouble()).ToFloat();
     }
 
-    /// <summary>The sea around a place with the ground under it, for who looks for shores. Over land there is one too. Null while it isn't worked out yet.</summary>
-    public SeaShape? ShapeAt(in Vector3D<double> at)
+    /// <summary>The sea around a place with the ground under it, for who looks for shores. Over land there is one too. Null while it isn't worked out yet, and higher over the sea or deeper under it than <paramref name="reach"/> (m).</summary>
+    public SeaShape? ShapeAt(in Vector3D<double> at, float reach)
     {
         if (_seas.Count == 0) return null;
         int slot = _spaces.SlotAt(at);
@@ -93,11 +113,10 @@ public sealed class SeaSystem : EntitySystem
             if (sea.Slot != slot || !Core.World.IsAlive(sea.Planet)) continue;
             double far = sea.Frame.In(at).Length;
             if (far < sea.Level * 0.5 || far > sea.Level * 2) continue;
+            if (Math.Abs(far - sea.Level) > reach) return null;
             var settings = sea.Planet.Get<PlanetComponent>();
             if (_ground.Soon(settings) is not { } ground) return null;
-            var grid = WavesOf(sea.Planet);
-            grid.MoveTo(Core.NetworkMessageManager.Clock.Now.TotalSeconds);
-            return new SeaShape(sea.Planet, sea.Frame, ground, grid, sea.Level, settings.Radius, sea.Planet.Get<OceanComponent>().Choppiness);
+            return new SeaShape(sea.Planet, sea.Frame, ground, WavesOf(sea.Planet), sea.Level, settings.Radius, sea.Planet.Get<OceanComponent>().Choppiness, Core.NetworkMessageManager.Clock.Now.TotalSeconds);
         }
         return null;
     }
@@ -119,18 +138,42 @@ public sealed class SeaSystem : EntitySystem
             float over = (float)(far - sea.Level);
             var facing = sea.Frame.OutWay(up).ToFloat();
             var grid = WavesOf(sea.Planet);
-            bool close = MathF.Abs(over) < grid.Spectrum.SignificantHeight * Near;
-            if (over > 0f && !close) return new SeaPoint(sea.Planet, facing, over, Vector3.Zero);
-            var settings = sea.Planet.Get<PlanetComponent>();
-            if (_ground.Soon(settings) is not { } ground) return null;
-            float depth = (float)(sea.Level - settings.Radius - ground.At(up).Height);
-            if (depth <= 0f) return null;
-            var flow = Flow(sea, up, over, depth);
-            if (!waves || !close) return new SeaPoint(sea.Planet, facing, over, flow);
-            grid.MoveTo(Core.NetworkMessageManager.Clock.Now.TotalSeconds);
-            float height = SeaHeight.At(grid, up, sea.Level, depth, sea.Planet.Get<OceanComponent>().Choppiness, out var speed);
-            return new SeaPoint(sea.Planet, facing, over - height, sea.Frame.OutWay(speed).ToFloat() + flow);
+            if (over > 0f && !Wavy(grid, over)) return new SeaPoint(sea.Planet, facing, over, Vector3.Zero);
+            return NearOf(sea, grid, up, over, waves && Wavy(grid, over))?.At(at, waves);
         }
         return null;
     }
+
+    /// <summary>The sea around a place. Null where <see cref="At"/> is, and where the place is too high over the sea for waves.</summary>
+    /// <param name="spare">How much farther up than the waves go it is still wanted (m).</param>
+    /// <param name="waves">Its waves will be asked for. Otherwise the sea is flat.</param>
+    public SeaNear? NearTo(in Vector3D<double> at, float spare, bool waves)
+    {
+        if (_seas.Count == 0) return null;
+        int slot = _spaces.SlotAt(at);
+        foreach (var sea in _seas)
+        {
+            if (sea.Slot != slot || !Core.World.IsAlive(sea.Planet)) continue;
+            var from = sea.Frame.In(at);
+            double far = from.Length;
+            if (far < sea.Level * 0.5 || far > sea.Level * 2) continue;
+            var (over, grid) = ((float)(far - sea.Level), WavesOf(sea.Planet));
+            return over > spare + (waves ? grid.Spectrum.SignificantHeight : 0f) ? null : NearOf(sea, grid, from / far, over, waves && Wavy(grid, MathF.Min(over + spare, 0f)));
+        }
+        return null;
+    }
+
+    /// <param name="waves">Someone will ask for the waves too.</param>
+    private SeaNear? NearOf(in Sea sea, WaveGrid grid, in Vector3D<double> up, float over, bool waves)
+    {
+        var settings = sea.Planet.Get<PlanetComponent>();
+        if (_ground.Soon(settings) is not { } ground) return null;
+        float depth = (float)(sea.Level - settings.Radius - ground.HeightOf(up));
+        if (depth <= 0f) return null;
+        if (waves) grid.MoveTo(Core.NetworkMessageManager.Clock.Now.TotalSeconds);
+        return new SeaNear(sea.Planet, sea.Frame, grid, sea.Level, depth, sea.Planet.Get<OceanComponent>().Choppiness, Flow(sea, up, over, depth));
+    }
+
+    /// <summary>Whether a place that far over the still sea (m) is close enough to it for waves to matter.</summary>
+    internal static bool Wavy(WaveGrid grid, float over) => MathF.Abs(over) < grid.Spectrum.SignificantHeight * Near;
 }
