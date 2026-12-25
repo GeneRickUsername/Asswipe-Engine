@@ -1,0 +1,427 @@
+# The mechanical side of machine boards (machine-interaction/DESIGN.md sections 20 to 22): axles are its wires, blue, and carry
+# newtons. A motor turns volts into newtons; a dynamo and a position sensor turn them back.
+
+# Click two mechanical pins to run an axle between them (BoardToolSystem). It needs no solder.
+- type: entity
+  id: AxleRod
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/axle.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium
+  - type: BoardTool
+    tool: Axle
+
+# Loose parts, taken up and put down like the electrical ones (BoardItems.yml).
+- type: entity
+  id: BoardMotor
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/motor.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Motor
+    value: 1.0   # newtons for each volt
+
+- type: entity
+  id: BoardDynamo
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/dynamo.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Dynamo
+    value: 0.9   # volts for each newton
+
+- type: entity
+  id: BoardPositionSensor
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/position_sensor.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: PositionSensor
+
+- type: entity
+  id: BoardGear
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/gear.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Gear
+    value: 2.0   # twice the force
+
+- type: entity
+  id: BoardClutch
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/clutch.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Clutch
+    max: 3.0     # slips above this
+
+- type: entity
+  id: BoardSpring
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/spring.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Spring
+    min: 1.0     # passes nothing below this
+
+# The same on a board, and what joins them (BoardViewSystem).
+- type: entity
+  id: BoardBlockMotor
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_block_motor.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+
+- type: entity
+  id: BoardBlockDynamo
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_block_dynamo.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+
+- type: entity
+  id: BoardBlockPositionSensor
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_block_position_sensor.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+
+- type: entity
+  id: BoardBlockGear
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_block_gear.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+
+- type: entity
+  id: BoardBlockClutch
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_block_clutch.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+
+- type: entity
+  id: BoardBlockSpring
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_block_spring.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+
+- type: entity
+  id: BoardAxle
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_axle.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+
+- type: entity
+  id: BoardPinAxle
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/axle_pin.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+
+# Items to look at: boards have no use for these yet.
+- type: entity
+  id: MechanicalFlywheel
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/flywheel.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium
+
+- type: entity
+  id: MechanicalCam
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/cam.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+
+- type: entity
+  id: MechanicalPiston
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/piston.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.30, 0.80]
+      colorB: [0.08, 0.24, 0.64]
+      colorC: [0.06, 0.18, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium

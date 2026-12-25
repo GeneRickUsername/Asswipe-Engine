@@ -10,9 +10,9 @@ public enum BoardPinKind : byte { In, Power, Out, Source, Sink }
 /// <summary>
 /// One pin. <see cref="Part"/> is the part's id (empty for a terminal); <see cref="Index"/> the input number, or a chip's pin number (for And and
 /// Or, one past the last is "add an input"); <see cref="Net"/> the terminal's net, or the name of a chip's pin. <see cref="At"/> is on the board's
-/// plane: metres right and up of its middle.
+/// plane: metres right and up of its middle. A <see cref="Mechanical"/> one takes axles, any other takes wires.
 /// </summary>
-public readonly record struct BoardPin(BoardPinKind Kind, string Part, int Index, string Net, Vector2 At);
+public readonly record struct BoardPin(BoardPinKind Kind, string Part, int Index, string Net, Vector2 At, bool Mechanical = false);
 
 /// <summary>
 /// Changes to a logic board made with hands and tools. Every change returns a new list and leaves the old one alone.
@@ -41,6 +41,18 @@ public static class BoardEditing
     public const float WireRadius = 0.008f;
 
     private static bool Takes(BoardPartKind kind) => kind != BoardPartKind.Source;
+    /// <summary>Whether a part's input, and its output, turns an axle. A motor takes a wire and turns one; a dynamo and a sensor the other way round.</summary>
+    private static (bool In, bool Out) Mechanical(BoardPartKind kind) => kind switch
+    {
+        BoardPartKind.Motor => (false, true),
+        BoardPartKind.Dynamo or BoardPartKind.PositionSensor => (true, false),
+        BoardPartKind.Gear or BoardPartKind.Clutch or BoardPartKind.Spring => (true, true),
+        _ => (false, false)
+    };
+
+    /// <summary>Whether a part has a power pin. Mechanical ones need none, and a dynamo makes its own.</summary>
+    private static bool Powered(BoardPartKind kind) => kind is not (BoardPartKind.Dynamo or BoardPartKind.Gear or BoardPartKind.Clutch or BoardPartKind.Spring);
+
     private static bool Many(BoardPartKind kind) => kind is BoardPartKind.And or BoardPartKind.Or;
 
     /// <summary>How many cells a part takes, across and down. Its own place is the top left one.</summary>
@@ -125,11 +137,12 @@ public static class BoardEditing
             if (Many(p.Kind))
                 for (int i = 0; i < 4; i++)
                     if (used.Contains(In(p, i))) inputs = Math.Min(4, i + 2);
+            var (turnsIn, turnsOut) = Mechanical(p.Kind);
             for (int i = 0; i < inputs; i++)
                 pins.Add(new BoardPin(BoardPinKind.In, p.Id, i, "",
-                    c + new Vector2(-0.048f, ((inputs - 1) / 2f - i) * Math.Min(0.028f, 0.07f / inputs))));
-            pins.Add(new BoardPin(BoardPinKind.Power, p.Id, 0, "", c + new Vector2(0f, 0.04f)));
-            if (p.Kind != BoardPartKind.Actuator) pins.Add(new BoardPin(BoardPinKind.Out, p.Id, 0, "", c + new Vector2(0.048f, 0f)));
+                    c + new Vector2(-0.048f, ((inputs - 1) / 2f - i) * Math.Min(0.028f, 0.07f / inputs)), turnsIn));
+            if (Powered(p.Kind)) pins.Add(new BoardPin(BoardPinKind.Power, p.Id, 0, "", c + new Vector2(0f, 0.04f)));
+            if (p.Kind != BoardPartKind.Actuator) pins.Add(new BoardPin(BoardPinKind.Out, p.Id, 0, "", c + new Vector2(0.048f, 0f), turnsOut));
         }
         return pins;
     }
@@ -269,13 +282,14 @@ public static class BoardEditing
     /// <summary>Whether a wire joins its two pins: no end is loose.</summary>
     public static bool Carries(BoardWire wire) => !wire.LooseA && !wire.LooseB;
 
-    /// <summary>A wire end on this pin has to be soldered. A machine's terminals are hooks, which hold a wire by themselves.</summary>
-    public static bool NeedsSolder(in BoardPin pin) => pin.Kind is not (BoardPinKind.Source or BoardPinKind.Sink);
+    /// <summary>A wire end on this pin has to be soldered. A machine's terminals are hooks, which hold a wire by themselves, and an axle slots in.</summary>
+    public static bool NeedsSolder(in BoardPin pin) => !pin.Mechanical && pin.Kind is not (BoardPinKind.Source or BoardPinKind.Sink);
 
-    /// <summary>Lays a wire between two pins, loose until its ends are soldered. False if it is already there.</summary>
+    /// <summary>Lays a wire between two pins, loose until its ends are soldered, or an axle between two mechanical ones. False if it is already there, or if only one of them is mechanical.</summary>
     public static bool Lay(ref List<BoardWire> wires, BoardPin a, BoardPin b)
     {
         string from = Point(in a), to = Point(in b);
+        if (a.Mechanical != b.Mechanical) return false;
         if (from == to || wires.Any(w => w.A == from && w.B == to || w.A == to && w.B == from)) return false;
         wires = new List<BoardWire>(wires) 
         {

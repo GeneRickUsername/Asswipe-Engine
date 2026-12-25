@@ -2,7 +2,7 @@ using Asswipe.Shared.Network;
 
 namespace Asswipe.Shared.Components.Machines;
 
-public enum BoardTool : byte { Pulser, Wire }
+public enum BoardTool : byte { Pulser, Wire, Axle }
 
 /// <summary>On an item: something made for a machine's board and nothing else (<c>- type: BoardTool</c>). The rest of the
 /// work there goes by tool ratings (<see cref="Tools.ToolComponent"/>), and taking parts needs only a hand.</summary>

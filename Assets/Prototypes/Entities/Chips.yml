@@ -27,15 +27,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.1, 0.02, 0.075]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/chip_4x3.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.08, 0.08, 0.1]
       colorB: [0.064, 0.064, 0.08]
       colorC: [0.048, 0.048, 0.06]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -48,15 +52,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.15, 0.02, 0.1]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/chip_6x4.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.08, 0.08, 0.1]
       colorB: [0.064, 0.064, 0.08]
       colorC: [0.048, 0.048, 0.06]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
   - type: Item
     size: Small
   - type: BoardPartItem
@@ -70,15 +78,27 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.16, 0.015]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/pda.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.16, 0.18, 0.22]
       colorB: [0.128, 0.144, 0.176]
       colorC: [0.096, 0.108, 0.132]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.95, 0.40, 0.00]
+      colorB: [0.76, 0.32, 0.00]
+      colorC: [0.57, 0.24, 0.00]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: Machine

@@ -6,15 +6,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.12]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/sphere.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/wormhole_part.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.1, 0.3, 0.9]
       colorB: [0.1, 0.3, 0.9]
       colorC: [0.1, 0.3, 0.9]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: DoodadItem
@@ -26,15 +30,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/sphere.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/wormhole_part_fitted.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.015, 0.045, 0.135]
       colorB: [0.015, 0.045, 0.135]
       colorC: [0.015, 0.045, 0.135]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Lamp
     net: wormhole
@@ -51,15 +59,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.12]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/sphere.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/wormhole_part.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.9, 0.5, 0.05]
       colorB: [0.9, 0.5, 0.05]
       colorC: [0.9, 0.5, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: Item
     size: Small
   - type: DoodadItem
@@ -71,15 +83,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.09, 0.09, 0.05]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/sphere.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/wormhole_part_fitted.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.135, 0.075, 0.007]
       colorB: [0.135, 0.075, 0.007]
       colorC: [0.135, 0.075, 0.007]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Lamp
     net: wormhole

@@ -132,15 +132,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.05, 0.05, 0.03]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/lamp.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.04, 0.04, 0.04]
       colorB: [0.04, 0.04, 0.04]
       colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Lamp
     net: ahead
@@ -155,15 +159,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.05, 0.05, 0.03]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/lamp.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.04, 0.04, 0.04]
       colorB: [0.04, 0.04, 0.04]
       colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Lamp
     net: up
@@ -178,15 +186,19 @@
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
-    scale: [0.05, 0.05, 0.03]
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/cube.obj"
+    meshPath: "Assets/Models/Machines/Placeholders/lamp.glb"
   - type: Material
     slots:
     - type: Plastic
       colorA: [0.04, 0.04, 0.04]
       colorB: [0.04, 0.04, 0.04]
       colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
   - type: MachineIndicator
     kind: Lamp
     net: turn
