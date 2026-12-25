@@ -21,6 +21,7 @@ using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Ocean;
 using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Ocean;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 
@@ -92,7 +93,7 @@ public static class OceanScenarios
 
         // The deep sea nearest to where the map begins.
         var shape = ground.Of(planet.Get<PlanetComponent>());
-        double level = OceanDrawSystem.Level(planet.Get<PlanetComponent>());
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>());
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
         var up = Enumerable.Range(0, 20000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))

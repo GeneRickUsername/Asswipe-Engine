@@ -1,0 +1,112 @@
+using System.Collections;
+using System.Diagnostics;
+using System.Numerics;
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Client.Context;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Systems.Ocean;
+using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Ocean;
+using Asswipe.Shared.Systems.Space;
+using Asswipe.Systems.Physics;
+using Silk.NET.Maths;
+
+namespace Asswipe.IntegrationTests.Scenarios;
+
+/// <summary>Drops crates into the sea of the Sky map, and has someone stand in it in a storm.</summary>
+[Scenario("buoyancy", Small = true)]
+public static class BuoyancyScenarios
+{
+    /// <summary>Plays on as fast as the clock goes, which the waves go by, without drawing: that is slow on a machine with no graphics card.</summary>
+    static IEnumerable<int> Tick(double seconds)
+    {
+        var systems = ScenarioApp.C.SystemRegistry;
+        const float step = BepuPhysicsSystem.FixedStep;
+        var watch = Stopwatch.StartNew();
+        for (int i = 0; i < seconds / step; i++)
+        {
+            while (watch.Elapsed.TotalSeconds < i * step) Thread.Sleep(1);
+            systems.RunMain(step);
+            systems.RunPhysics(step);
+            systems.RunPostPhysics(step);
+            yield return i;
+        }
+    }
+
+    public static IEnumerator Run()
+    {
+        for (int i = 0; i < 5; i++) yield return null;
+        var (sp, ground, seas) = (ScenarioApp.Sys<SinglePlayerSystem>(), ScenarioApp.Sys<GroundSystem>(), ScenarioApp.Sys<SeaSystem>());
+        IoCManager.Resolve<BounceLightPass>().Enabled = false; // as in OceanScenarios
+        bool playing = sp.Play("Sky");
+        for (int i = 0; i < 10; i++) yield return null;
+        var planet = ground.Nearest(default, out var frame);
+        var shape = ground.Of(planet.Get<PlanetComponent>());
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>());
+        var here = Vector3D.Normalize(frame.In(default));
+        var random = new Random(3);
+        double Depth(Vector3D<double> way) => level - shape.Radius - shape.At(way).Height;
+        Vector3D<double> Find(double from, double to) => Enumerable.Range(0, 40000).Select(_ => Vector3D.Normalize(here + new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
+            .Where(d => Depth(d) > from && Depth(d) < to).MaxBy(d => Vector3D.Dot(d, here));
+        var player = sp.PlayerEntity;
+        void Put(Vector3D<double> way, double height)
+        {
+            var stands = Quaternion.Normalize(QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, Vector3.Normalize(frame.OutWay(way).ToFloat())));
+            ScenarioApp.Sys<SpaceSystem>().Cross(player, frame.Out(way * (shape.Radius + height)), Quaternion.Concatenate(Quaternion.Conjugate(player.Get<TransformComponent>().Rotation), stands));
+            player.Get<CombatMovementComponent>().Velocity = Vector3.Zero;
+        }
+
+        // Two crates let go of over the deep sea, with the camera near.
+        var deep = Find(15, 100);
+        Put(deep, shape.Underfoot(deep) + 0.05);
+        for (int i = 0; i < 5; i++) yield return null;
+        var (physics, world) = (ScenarioApp.C.PhysicsContext, ScenarioApp.C.World);
+        Entity Crate(float density, float aside) => world.Create(
+            new TransformComponent { Position = frame.Out(deep * (level + 1)) + (RenderFrameContext.CameraRight * aside).ToDouble(), Rotation = Quaternion.Identity, Scale = Vector3.One },
+            new RigidBodyComponent { ShapeKind = RigidBodyShapeKind.Box, MotionKind = RigidBodyMotionKind.Dynamic, Dimensions = new Vector3(0.6f), Mass = density * 0.216f });
+        Entity light = Crate(400f, -2f), heavy = Crate(2500f, 2f);
+        Vector3D<double> At(Entity crate) => physics.Places.Out(physics.Simulation.Bodies[crate.Get<RigidBodyComponent>().Handle].Pose.Position);
+        float low = float.MaxValue, high = float.MinValue;
+        double lowest = double.MaxValue, highest = double.MinValue;
+        foreach (int step in Tick(10))
+        {
+            if (step < 60 * 4) continue;
+            float over = seas.At(At(light), true)?.Over ?? float.NaN;
+            double still = frame.In(At(light)).Length - level;
+            (low, high, lowest, highest) = (MathF.Min(low, over), MathF.Max(high, over), Math.Min(lowest, still), Math.Max(highest, still));
+        }
+        Report.Check("floats", playing && low > -0.3f && high < 0.4f && highest - lowest > 0.1, $"its middle is {low:0.00} to {high:0.00} m over the water, and went up and down by {highest - lowest:0.00} m");
+        float sunk = seas.At(At(heavy), false)?.Over ?? 0f;
+        Report.Check("sinks", sunk < -10f, $"{sunk:0.0} m");
+
+        // Someone who wades on a usual day, and then stands up to the chest in a storm.
+        var shoves = ScenarioApp.Sys<WaveShoveSystem>();
+        var wades = Find(0.4, 0.5);
+        Put(wades, shape.Underfoot(wades) + 0.05);
+        for (int i = 0; i < 3; i++) yield return null;
+        foreach (int _ in Tick(5)) { }
+        Report.Check("wades", shoves.Knocked == 0 && shoves.Strongest > 0f && player.Get<RagdollComponent>().Mode == RagdollMode.Animated, $"at most {shoves.Strongest:0.00} of what it takes");
+        var shore = Find(1.1, 1.3);
+        Put(shore, shape.Underfoot(shore) + 0.05);
+        planet.Get<OceanComponent>().WindSpeed = 20f;
+        double waited = 0;
+        foreach (int step in Tick(30))
+        {
+            waited = step * BepuPhysicsSystem.FixedStep;
+            if (shoves.Knocked > 0) break;
+        }
+        // It carries them off.
+        var from = player.Get<TransformComponent>().Position;
+        foreach (int _ in Tick(1)) { }
+        Report.Check("knocks", shoves.Knocked > 0 && player.Get<RagdollComponent>().Mode == RagdollMode.Active, $"after {waited:0.0} s, {player.Get<RagdollComponent>().Mode}, at most {shoves.Strongest:0.00} of what it takes, carried {(player.Get<TransformComponent>().Position - from).Length:0.0} m in a second");
+        sp.Leave();
+    }
+}

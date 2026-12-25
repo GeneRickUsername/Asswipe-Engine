@@ -3,53 +3,61 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Data.Ocean;
 
-/// <summary>How high the waves are at a place of the ball that a planet's sea is, without a graphics card. The tiles lie on the ball as in ocean.glsl.
-/// The ripples of the last cascade are left out: they are too small to matter to a camera or a boat.</summary>
+/// <summary>How the waves lie on the ball that a planet's sea is, without a graphics card. The tiles are put on it as in ocean.glsl.</summary>
 public static class SeaHeight
 {
-    private const int Cascades = WaveSpectrum.Cascades - 1;
     /// <summary>The water that is at a place comes from beside it. This often it is looked for again.</summary>
     private const int Tries = 2;
+    /// <summary>In water shallower than this (m) waves break and stop.</summary>
+    private const double Breaks = 0.5;
 
-    /// <summary>Metres over the still sea.</summary>
+    /// <summary>How high the water is over the still sea at a place (m), and how fast it goes there (m/s, along the planet's axes).</summary>
     /// <param name="up">From the middle of the planet to the place, one long.</param>
     /// <param name="radius">Of the sea (m).</param>
     /// <param name="depth">Of the water there (m).</param>
     /// <param name="choppiness">As in <c>OceanComponent</c>.</param>
-    public static float At(WaveSpectrum waves, in Vector3D<double> up, double radius, float depth, float choppiness, double time)
+    public static float At(WaveGrid waves, in Vector3D<double> up, double radius, float depth, float choppiness, out Vector3D<double> speed)
     {
+        speed = default;
         if (depth <= 0f) return 0f;
         var from = up;
         for (int i = 0; ; i++)
         {
-            var moved = Moved(waves, from, radius, depth, choppiness, time);
+            var (moved, goes) = Moved(waves, from, radius, depth, choppiness);
             double height = Vector3D.Dot(moved, up);
+            speed = goes;
             if (i == Tries) return (float)height;
             from = Vector3D.Normalize(up * radius - (moved - up * height));
         }
     }
 
-    /// <summary>How far a point of the still sea is moved, along the planet's axes (m).</summary>
-    public static Vector3D<double> Moved(WaveSpectrum waves, in Vector3D<double> n, double radius, float depth, float choppiness, double time)
+    /// <summary>How far a point of the still sea is moved (m), and how fast it goes (m/s), along the planet's axes.</summary>
+    public static (Vector3D<double> Shift, Vector3D<double> Speed) Moved(WaveGrid waves, in Vector3D<double> n, double radius, float depth, float choppiness)
     {
         var weights = Sides(n);
-        var place = n * radius;
-        Vector3D<double> sum = default;
+        var (place, away) = (n * radius, n);
+        Vector3D<double> shift = default, speed = default;
         for (int side = 0; side < 3; side++)
         {
             if (weights[side] <= 0.0) continue;
             var (u, v) = Axes(side, n);
-            for (int cascade = 0; cascade < Cascades; cascade++)
+            for (int cascade = 0; cascade < WaveGrid.Cascades; cascade++)
             {
-                double wide = waves.Tile(cascade);
+                double wide = waves.Spectrum.Tile(cascade);
                 double x = Vector3D.Dot(place, u) + 0.37 * side * wide, y = Vector3D.Dot(place, v) + 0.61 * side * wide;
-                var wave = waves.At(cascade, new Vector2((float)(x - Math.Floor(x / wide) * wide), (float)(y - Math.Floor(y / wide) * wide)), time);
-                double kept = weights[side] * Math.Tanh(waves.MainWave[cascade] * depth);
-                var along = (u * wave.Shift.X + v * wave.Shift.Y) * choppiness;
-                sum += (along - n * Vector3D.Dot(along, n) + n * wave.Height) * kept;
+                var (went, goes) = waves.At(cascade, new Vector2((float)(x - Math.Floor(x / wide) * wide), (float)(y - Math.Floor(y / wide) * wide)));
+                double kept = weights[side] * Math.Tanh(waves.Spectrum.MainWave[cascade] * depth);
+                Vector3D<double> OnBall(Vector3 wave, double level)
+                {
+                    var along = (u * wave.X + v * wave.Z) * choppiness;
+                    return (along - away * Vector3D.Dot(along, away)) * level + away * (wave.Y * kept);
+                }
+                shift += OnBall(went, kept);
+                // Shallow water goes to and fro as far as deep water does, though it hardly rises.
+                speed += OnBall(goes, weights[side] * Math.Min(depth / Breaks, 1.0));
             }
         }
-        return sum;
+        return (shift, speed);
     }
 
     private static Vector3D<double> Sides(in Vector3D<double> n)
