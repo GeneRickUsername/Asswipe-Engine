@@ -55,6 +55,19 @@ public sealed class ImpactRulesPrototype : IPrototype
     /// <summary>How far (m) into the room from the wall that passes a crash on it is heard from.</summary>
     public float WallInset = 0.3f;
 
+    // ---- hulls that slide along something
+    /// <summary>What that sounds like outside along something without a <see cref="AcousticMaterialPrototype.Scrape"/> of its own, and aboard. Both loop.</summary>
+    public ProtoId<SoundPrototype> ScrapeOutside, ScrapeAboard;
+    /// <summary>Slowest slide (m/s) that is heard, that of a full-volume one, and the volume of the softest.</summary>
+    public float ScrapeMinSpeed = 0.3f, ScrapeFullSpeed = 20f, ScrapeMinVolume = 0.15f;
+    /// <summary>Seconds between two looks at what a hull touches, and over which the loudness follows the speed.</summary>
+    public float ScrapeLook = 0.1f, ScrapeSmooth = 0.12f;
+    /// <summary>How much farther (m) than a ship keeps from solid things still counts as touching.</summary>
+    public float ScrapeReach = 0.15f;
+
+    /// <param name="speed">Along the surface (m/s).</param>
+    public float ScrapeLevel(float speed) => speed < ScrapeMinSpeed ? 0f : Between(speed, ScrapeFullSpeed, ScrapeMinVolume);
+
     /// <summary>How loud something of this weight (kg) is at this speed (m/s), 0..1.</summary>
     public float Volume(float speed, float mass) =>
         Between(speed, FullSpeed, MinVolume) * MathF.Min(1f, MathF.Pow(MathF.Max(mass, 1e-3f) / MathF.Max(FullMass, 1e-3f), MassVolume));

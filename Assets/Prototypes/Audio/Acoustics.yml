@@ -45,6 +45,7 @@
   footstep: StepMetal
   impact: ImpactMetal
   knock: KnockMetal
+  scrape: ScrapeMetal
 
 - type: acousticMaterial
   id: Wood
@@ -75,6 +76,7 @@
   thickness: 0.3
   footstep: StepSoil
   knock: KnockSoil
+  scrape: ScrapeSoil
   softness: 0.75
 
 - type: acousticMaterial

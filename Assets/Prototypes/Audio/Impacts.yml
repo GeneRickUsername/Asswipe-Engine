@@ -4,6 +4,9 @@
   id: Default
   defaultObject: Metal
   body: Flesh
+  # A hull that slides along something. Outside, a material's own `scrape` in Acoustics.yml comes first.
+  scrapeOutside: ScrapeStone
+  scrapeAboard: HullScrape
   # From this speed (m/s) on. outside: through the air. aboard: through the hull, which needs none.
   ship:
   - { from: 0, outside: ShipBump, aboard: HullBump }
@@ -234,3 +237,52 @@
     - { frequency: 109, gain: 0.6, decay: 2.5 }
     - { frequency: 223, gain: 0.4, decay: 1.7 }
     - { frequency: 468, gain: 0.2, decay: 1 }
+
+# ---- hulls that slide along something; these go on for as long as it does
+- type: sound
+  id: ScrapeStone
+  volume: 0.55
+  loop: true
+  referenceDistance: 6
+  maxDistance: 250
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 420, resonance: 0.7, attack: 0.05, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 110, attack: 0.05, gain: 1.2 }
+  - { type: GrainLayer, rate: 90, minFrequency: 350, maxFrequency: 2600, slide: 0.8, grainLength: 0.014, attack: 0.05, gain: 0.35 }
+
+- type: sound
+  id: ScrapeMetal
+  volume: 0.55
+  loop: true
+  referenceDistance: 7
+  maxDistance: 300
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 760, resonance: 2.5, attack: 0.05, gain: 0.7 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2150, resonance: 5, attack: 0.05, gain: 0.35 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 130, attack: 0.05, gain: 1 }
+  - { type: GrainLayer, rate: 55, minFrequency: 600, maxFrequency: 3400, slide: 1.15, grainLength: 0.04, attack: 0.05, gain: 0.3 }
+
+- type: sound
+  id: ScrapeSoil
+  volume: 0.5
+  loop: true
+  referenceDistance: 5
+  maxDistance: 180
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 380, attack: 0.08, gain: 1.2 }
+  - { type: GrainLayer, rate: 160, minFrequency: 500, maxFrequency: 2800, slide: 0.7, grainLength: 0.006, attack: 0.08, gain: 0.2 }
+
+- type: sound
+  id: HullScrape
+  volume: 0.5
+  loop: true
+  referenceDistance: 8
+  maxDistance: 200
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 150, attack: 0.05, gain: 1.4 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 290, resonance: 3, attack: 0.05, gain: 0.7 }
+  - { type: GrainLayer, rate: 40, minFrequency: 130, maxFrequency: 700, slide: 0.85, grainLength: 0.05, attack: 0.05, gain: 0.3 }

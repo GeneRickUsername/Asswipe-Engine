@@ -102,6 +102,18 @@ public static class CrashSoundScenarios
         Play(2);
         Report.Check("ship.outside", MathF.Abs(crashes.Last.Speed - 20f) < 1f && !crashes.Last.Aboard && crashes.Last.Sound?.Outside.Id == "ShipWreck", $"{crashes.Last}");
 
+        // Sliding along the pad, away from its step, until it lies still, and flying over it.
+        var scrapes = ScenarioApp.Sys<ShipScrapeSoundSystem>().Scrapes;
+        string Scraping() => string.Join(", ", scrapes.Values.Select(s => $"{s.Sound} {s.Level:0.00} aboard {s.Aboard}")) + $" at {ships.MotionOf(ship)!.Value.Velocity.Length:0.0} m/s";
+        ships.Set(ship, At(0.42, -8, new(8, 0, 0)));
+        Play(0.4);
+        Report.Check("scrape.outside", scrapes.TryGetValue(ship, out var scrape) && scrape.Level > 0.2f && scrape.Sound.Id == "ScrapeStone", Scraping());
+        Play(3);
+        Report.Check("scrape.stops", scrapes.Count == 0, Scraping());
+        ships.Set(ship, At(4, 0, new(8, 0, 0)));
+        Play(0.4);
+        Report.Check("scrape.flying", scrapes.Count == 0, Scraping());
+
         // From near the tower, since the pad pulls it down on the way.
         ships.Set(ship, At(12, -48, default));
         spaces.Cross(player, spaces.Map.Middle(ship) + new Vector3D<double>(0, 0.05, 1), Quaternion.Identity);
@@ -109,6 +121,9 @@ public static class CrashSoundScenarios
         ships.Set(ship, At(12, -48, new(0, 0, -8)));
         Play(1.5);
         Report.Check("ship.aboard", MathF.Abs(crashes.Last.Speed - 8f) < 1f && crashes.Last.Aboard && crashes.Last.Sound?.Aboard.Id == "HullCrash", $"{crashes.Last}, player in space {spaces.SlotOf(player)}");
+        ships.Set(ship, At(0.42, -8, new(8, 0, 0)));
+        Play(0.4);
+        Report.Check("scrape.aboard", scrapes.TryGetValue(ship, out scrape) && scrape.Aboard && scrape.Sound.Id == "HullScrape" && scrape.Level > 0.2f, Scraping());
         sp.Leave();
     }
 }

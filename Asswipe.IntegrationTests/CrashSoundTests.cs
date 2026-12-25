@@ -34,6 +34,8 @@ public sealed class CrashSoundTests
             Assert.NotNull(protos.TryIndex<SoundPrototype>(ship.Outside.Id));
             Assert.NotNull(protos.TryIndex<SoundPrototype>(ship.Aboard.Id));
         }
+        foreach (var scrape in protos.EnumeratePrototypes<AcousticMaterialPrototype>().Select(m => m.Scrape).Where(s => s.IsValid).Append(rules.ScrapeOutside).Append(rules.ScrapeAboard))
+            Assert.True(protos.TryIndex<SoundPrototype>(scrape.Id) is { Loop: true }, $"'{scrape}' doesn't go on.");
         Assert.NotNull(protos.TryIndex<AcousticMaterialPrototype>(rules.DefaultObject.Id));
         Assert.NotNull(protos.TryIndex<AcousticMaterialPrototype>(rules.Body.Id));
         Assert.All(protos.EnumeratePrototypes<AcousticMaterialPrototype>(), m => Assert.True(m.Knock.IsValid, $"{m.ID} makes no sound when something hits it."));
@@ -48,6 +50,15 @@ public sealed class CrashSoundTests
         Assert.Equal(1f, rules.Volume(50f, 500f), 1e-3f);
         Assert.True(rules.Pitch(50f) < 1f && rules.Pitch(0.1f) > 1f);
         Assert.True(rules.ShipVolume(20f) > rules.ShipVolume(1f) && rules.ShipPitch(5000f) < 1f);
+    }
+
+    [Fact]
+    public void AFasterScrapeIsLouder()
+    {
+        var rules = new ImpactRulesPrototype();
+        Assert.Equal(0f, rules.ScrapeLevel(0.1f));
+        Assert.True(rules.ScrapeLevel(1f) > 0f && rules.ScrapeLevel(10f) > rules.ScrapeLevel(1f));
+        Assert.Equal(1f, rules.ScrapeLevel(100f), 1e-3f);
     }
 
     [Fact]
@@ -127,6 +138,8 @@ public sealed class CrashSoundPlayTests(CrashSoundRun fixture) : IClassFixture<C
     [Fact] public void ADroppedItemIsHeardWhenItLands() => fixture.Run.Assert("item");
 
     [Fact] public void AShipIsHeardLandingAndCrashing() { fixture.Run.Assert("ship.lands"); fixture.Run.Assert("ship.outside"); fixture.Run.Assert("ship.aboard"); }
+
+    [Fact] public void ASlidingShipScrapesUntilItStops() { fixture.Run.Assert("scrape.outside"); fixture.Run.Assert("scrape.stops"); fixture.Run.Assert("scrape.flying"); fixture.Run.Assert("scrape.aboard"); }
 
     [Fact] public void LiftingOffIsNoCrash() => fixture.Run.Assert("ship.lift");
 }
