@@ -14,6 +14,7 @@ using Asswipe.Shared.Prototypes.Ocean;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Ocean;
+using Asswipe.Shared.Systems.Space;
 
 namespace Asswipe.Client.Systems.Ocean;
 
@@ -22,6 +23,7 @@ namespace Asswipe.Client.Systems.Ocean;
 public sealed class WaveShoveSystem : EntitySystem
 {
     [Dependency] private SeaSystem _sea = default!;
+    [Dependency] private ShipSystem _ships = default!;
     [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
 
@@ -48,8 +50,8 @@ public sealed class WaveShoveSystem : EntitySystem
         {
             // Everyone looks after their own body.
             if (ragdoll.Mode != RagdollMode.Animated || !move.Grounded || e.Has<NetworkIdComponent>() && !e.Has<PredictedLocallyComponent>()) return;
-            bool waves = (transform.Position - RenderFrameContext.Eye).LengthSquared < rules.WaveReach * rules.WaveReach;
-            if (!waves || _sea.At(transform.Position, true) is not { Over: < 0f } sea) return;
+            bool waves = (transform.Position - _ships.SameSide(RenderFrameContext.Eye, transform.Position)).LengthSquared < rules.WaveReach * rules.WaveReach;
+            if (!waves || _sea.Into(transform.Position, true) is not { Over: < 0f } sea) return;
             if (_safe.TryGetValue(e, out float left)) _safe[e] = left - deltaTime;
             Vector3 Level(Vector3 v) => v - sea.Up * Vector3.Dot(v, sea.Up);
             Vector3 water = Level(sea.Speed - move.Velocity);

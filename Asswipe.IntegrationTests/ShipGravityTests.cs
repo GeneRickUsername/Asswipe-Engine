@@ -4,12 +4,19 @@ using Arch.Core.Extensions;
 using Asswipe.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Blocks;
 using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Maps;
@@ -328,12 +335,127 @@ public sealed class ShipGravityTests
         var seen = sea.SeenFrom(aboard, true);
         Assert.NotNull(outside);
         Assert.NotNull(seen);
-        Assert.Null(sea.At(aboard, true)); // nobody swims in there
+        Assert.Null(sea.At(aboard, true)); // it is in another space
         Assert.Equal(outside.Value.Planet, seen.Value.Planet);
         Assert.Equal(outside.Value.Over, seen.Value.Over, 0.01f);
         // The ship lies on its side, so up is to its side.
         Assert.True((seen.Value.Up - Vector3.UnitX).Length() < 0.01f, $"{seen.Value.Up}");
         Assert.Equal(outside, sea.SeenFrom(pose.Of(aboard), true));
+    }
+
+    /// <summary>A shuttle upright this far (m) under the still water of the deep sea.</summary>
+    private int Sunken(float under, Vector3 velocity = default)
+    {
+        var planet = Get<GroundSystem>().Nearest(default, out var frame);
+        var settings = planet.Get<PlanetComponent>();
+        var ground = Get<GroundSystem>().Of(settings);
+        double level = SeaSystem.Level(settings);
+        var random = new Random(3);
+        var deep = Enumerable.Range(0, 2000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5))).MinBy(way => ground.HeightOf(way));
+        Assert.True(level - settings.Radius - ground.HeightOf(deep) > under + 10, "the sea isn't deep");
+        int slot = Shuttle(500);
+        var turn = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, Vector3.Normalize(frame.OutWay(deep).ToFloat())).ToDouble();
+        Get<ShipSystem>().Set(slot, new ShipMotion(frame.Out(deep * (level - under)), turn, Vector3D.Transform(velocity.ToDouble(), turn), default, default));
+        return slot;
+    }
+
+    private Vector3D<double> In(int slot, double x, double y, double z) => Get<SpaceSystem>().Map.Middle(slot) + new Vector3D<double>(x, y, z);
+
+    private Entity Closed(int slot, out BlockGrid grid)
+    {
+        grid = Blocks.Grid(Blocks.Box(2, 2, 2));
+        return _core.World.Create(new TransformComponent { Position = In(slot, -2, 0.2, -2), Rotation = Quaternion.Identity, Scale = Vector3.One }, new BlockGridComponent { Grid = grid });
+    }
+
+    [Fact]
+    public void WaterComesInWhereAShipIsOpen()
+    {
+        var (sea, air) = (Get<SeaSystem>(), Get<AirSystem>());
+        int slot = Sunken(8, new Vector3(0, 0, -6));
+        Assert.True(Get<ShipSystem>().Between(slot, 0, out var pose));
+        var at = In(slot, 0, 1.5, 0);
+        var (outside, aboard) = (sea.At(pose.Of(at), false)!.Value, sea.Into(at, false)!.Value);
+        Assert.Equal(-6.5f, aboard.Over, 0.05f);
+        Assert.True((aboard.Up - Vector3.UnitY).Length() < 0.01f, $"{aboard.Up}");
+        // It goes by as fast as the ship moves through it.
+        var flow = Vector3.Transform(outside.Speed, Quaternion.Conjugate(pose.TurnFloat));
+        Assert.True((aboard.Speed - flow - new Vector3(0, 0, 6)).Length() < 0.01f, $"{aboard.Speed}, a current of {flow}");
+        Assert.Contains(FluidContainersComponent.Water, air.AirAt(at).Gases!.Keys);
+        // Things there float as they do outside.
+        var near = sea.NearInto(at, 1f, false)!.Value.At(at, false);
+        Assert.Equal(aboard.Over, near.Over, 0.01f);
+        Assert.True((aboard.Speed - near.Speed).Length() < 0.01f);
+    }
+
+    [Fact]
+    public void AClosedRoomStaysDryUntilItIsHoled()
+    {
+        var sea = Get<SeaSystem>();
+        int slot = Sunken(8);
+        var room = Closed(slot, out _);
+        var inside = In(slot, 0, 1.7, 0);
+        Assert.Null(sea.Into(inside, true));
+        Assert.Null(sea.NearInto(inside, 1f, true));
+        Assert.NotNull(sea.Into(In(slot, 0, 1.7, 3.5), true));
+        // Feet that are a little in the floor count as on it.
+        Assert.Null(sea.Into(In(slot, 0, 1.19, 0), true));
+        Assert.True(Get<BlockGridSystem>().Break(room, new BlockCell(0, 1, 1)));
+        // Nobody passes events on in this world.
+        var changed = new BlockChangedEvent();
+        Get<ShelterSystem>().OnBlockChanged(new Entity<BlockGridComponent>(room), ref changed);
+        Assert.NotNull(sea.Into(inside, true));
+    }
+
+    [Fact]
+    public void WhoIsLooseAboardSwimsAndIsLeftBehind()
+    {
+        var ships = Get<ShipSystem>();
+        int slot = Sunken(12);
+        var motion = ships.MotionOf(slot)!.Value;
+        Entity Someone() => _core.World.Create(new TransformComponent { Position = In(slot, 0, 0.01, 1), Rotation = Quaternion.Identity, Scale = Vector3.One }, new CombatMovementComponent { Grounded = true, Mode = MovementMode.Free });
+        var swims = Someone();
+        Run(0.3f, () => ships.Set(slot, motion));
+        Assert.Equal(MovementMode.Swim, swims.Get<CombatMovementComponent>().Mode);
+        Assert.Equal(slot, Get<SpaceSystem>().SlotOf(swims));
+
+        // The ship drives on, and the water in it stays where it is.
+        var ahead = Vector3D.Transform(new Vector3D<double>(0, 0, -6), motion.Rotation);
+        Run(3f, () => ships.Set(slot, motion = motion with { Velocity = ahead, Position = motion.Position + ahead * Step }));
+        var left = swims.Get<CombatMovementComponent>();
+        Assert.Equal(0, Get<SpaceSystem>().SlotOf(swims));
+        Assert.Equal(MovementMode.Swim, left.Mode);
+        Assert.True(left.Velocity.Length() < 3f, $"{left.Velocity}");
+
+        // In a closed room they walk.
+        Closed(slot, out _);
+        var walks = _core.World.Create(new TransformComponent { Position = In(slot, 0, 1.21, 0), Rotation = Quaternion.Identity, Scale = Vector3.One }, new CombatMovementComponent { Grounded = true, Mode = MovementMode.Free });
+        motion = motion with { Velocity = default };
+        Run(0.3f, () => ships.Set(slot, motion));
+        Assert.NotEqual(MovementMode.Swim, walks.Get<CombatMovementComponent>().Mode);
+    }
+
+    [Fact]
+    public void AnOpenShipDrivesThroughTheAir()
+    {
+        var (ships, stream) = (Get<ShipSystem>(), Get<AirstreamSystem>());
+        int slot = Shuttle(60);
+        void Fly(double height, float speed) { ships.Set(slot, new ShipMotion(new(0, height, 0), Quaternion<double>.Identity, new(0, 0, -speed), default, default)); stream.Update(1f); }
+        Fly(60, 30);
+        // Through the open window of the front it blows from ahead, and not behind the nose.
+        Vector3 push = stream.PushAt(In(slot, 0, 1.7, 0), Vector3.Zero);
+        Assert.InRange(push.Z, 2f, 8f);
+        Assert.True(MathF.Abs(push.X) + MathF.Abs(push.Y) < 0.01f, $"{push}");
+        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 0.5, 0), Vector3.Zero));
+        // Whoever goes along with the air already feels none, and neither does anyone outside.
+        Assert.True(stream.PushAt(In(slot, 0, 1.7, 0), new Vector3(0, 0, 30)).Length() < 0.01f);
+        Assert.Equal(Vector3.Zero, stream.PushAt(new Vector3D<double>(0, 60, 0), Vector3.Zero));
+        Fly(60, 0);
+        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 1.7, 0), Vector3.Zero));
+        Fly(200000, 30);
+        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 1.7, 0), Vector3.Zero));
+        // Under water it is the water that does it.
+        int sunken = Sunken(8, new Vector3(0, 0, -30));
+        Assert.Equal(Vector3.Zero, stream.PushAt(In(sunken, 0, 1.7, 0), Vector3.Zero));
     }
 
     [Fact]

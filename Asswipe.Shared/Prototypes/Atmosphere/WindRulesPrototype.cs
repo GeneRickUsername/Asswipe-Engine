@@ -12,6 +12,8 @@ public sealed class WindRulesPrototype : IPrototype
 
     /// <summary>How hard air takes hold of bodies and things: m^2 for each kg. A real person is 0.009.</summary>
     public float Grip = 0.035f;
+    /// <summary>The same for the air that a ship or a car moves through, which goes by as fast as it really does.</summary>
+    public float Ride = 0.009f;
     /// <summary>Slower air than this isn't a wind (m/s).</summary>
     public float Least = 0.3f;
     /// <summary>How far a push moves the feet of someone who stands: metres a second for each m/s^2.</summary>

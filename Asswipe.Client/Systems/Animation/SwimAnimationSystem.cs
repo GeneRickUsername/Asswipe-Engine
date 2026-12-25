@@ -36,7 +36,7 @@ public sealed class SwimAnimationSystem : EntitySystem
 
         // The way through the water as the body sees it: +X is its left.
         ref readonly var transform = ref rig.Get<TransformComponent>();
-        Vector3 through = move.Velocity - (_sea.At(transform.Position, true)?.Speed ?? Vector3.Zero);
+        Vector3 through = move.Velocity - (_sea.Into(transform.Position, true)?.Speed ?? Vector3.Zero);
         through = swims ? Vector3.Transform(through, Quaternion.Conjugate(transform.Rotation)) : Vector3.Zero;
         float level = MathF.Sqrt(through.X * through.X + through.Z * through.Z), speed = through.Length(), dt = MathF.Max(0f, ev.DeltaTime);
         bool sinks = swims && rig.Has<SwimmingComponent>() && rig.Get<SwimmingComponent>().Sinking;

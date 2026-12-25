@@ -50,7 +50,7 @@ public sealed class WaterSoundSystem : EntitySystem
     /// <summary>The step to hear for feet at a place, if they are in water.</summary>
     public ProtoId<SoundPrototype>? StepAt(in Vector3D<double> feet)
     {
-        if (!_sea.Any || !Rules.Wade.IsValid || _sea.At(feet, true) is not { } sea || sea.Over > -Rules.WadeDepth || _water.Under(feet) <= 0f) return null;
+        if (!_sea.Any || !Rules.Wade.IsValid || _sea.Into(feet, true) is not { } sea || sea.Over > -Rules.WadeDepth || _water.Under(feet) <= 0f) return null;
         Count(Rules.Wade);
         return Rules.Wade;
     }
@@ -75,7 +75,7 @@ public sealed class WaterSoundSystem : EntitySystem
     {
         ref readonly var move = ref body.Get<CombatMovementComponent>();
         var at = body.Get<TransformComponent>().Position;
-        if (_sea.At(at, true) is not { } sea) { _wet.Remove(body); return; }
+        if (_sea.Into(at, true) is not { } sea) { _wet.Remove(body); return; }
         bool known = _wet.TryGetValue(body, out var was);
         var now = was with { Over = sea.Over };
         float rises = Vector3.Dot(move.Velocity - sea.Speed, sea.Up);
