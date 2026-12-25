@@ -25,6 +25,7 @@
     onText: ARMED
     offText: SAFE
 
+# What a vending machine sells. It isn't wired, so it always says the same.
 - type: entity
   id: VendScreen
   components:
@@ -46,10 +47,8 @@
   - type: MachineIndicator
     kind: Screen
     size: [0.5, 0.09, 0.02]
-    net: paid
     pivot: [0.05, 1.56, 0.31]
-    onText: PICK A OR B
-    offText: INSERT COIN
+    offText: 1 CANTEEN  2 KNIFE
 
 # The glass of a page screen, which PageScreenViewSystem puts its picture on.
 - type: entity

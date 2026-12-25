@@ -38,3 +38,25 @@
   - { id: progress, way: In }
   - { id: screen, way: Out }
   - { id: print, way: Out }
+
+# Its keys come from a numpad or a keyboard. The keys pin is last of the inputs, so that an OK is judged by the newest money.
+- type: chip
+  id: VendingChip
+  number: 3
+  name: Vending chip
+  width: 6
+  height: 4
+  mind: VendingChipMind
+  item: VendingChipItem
+  metal: 6
+  seconds: 20
+  pins:
+  - { id: power, way: Power }
+  - { id: coins, way: In }
+  - { id: price, way: In }
+  - { id: left, way: In }
+  - { id: keys, way: In }
+  - { id: screen, way: Out }
+  - { id: pick, way: Out }
+  - { id: take, way: Out }
+  - { id: vend, way: Out }

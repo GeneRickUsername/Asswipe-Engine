@@ -25,6 +25,23 @@
     shortPage: 202
 
 - type: entity
+  id: VendingChipMind
+  components:
+  - type: NotPossessable
+  - type: Chip
+    kind: VendingChip
+  - type: ChipDisplay
+  - type: VendingChip
+    idlePage: 300
+    typePage: 301
+    pickPage: 302
+    soldPage: 303
+    wrongPage: 304
+    emptyPage: 305
+    shortPage: 306
+    mostDigits: 2
+
+- type: entity
   id: PdaChipItem
   components:
   - type: Transform
@@ -73,6 +90,31 @@
     id: chip
     kind: Chip
     chip: PrinterChip
+
+- type: entity
+  id: VendingChipItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/chip_6x4.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.08, 0.08, 0.1]
+      colorB: [0.064, 0.064, 0.08]
+      colorC: [0.048, 0.048, 0.06]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    id: chip
+    kind: Chip
+    chip: VendingChip
 
 # A small computer to carry. I looks at its screen; a screwdriver takes its chip out, and any 4 x 3 chip goes in.
 - type: entity

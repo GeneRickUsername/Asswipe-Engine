@@ -107,6 +107,46 @@
     fontSize: 26
     color: [0.85, 0.87, 0.92, 1.0]
 
+# The keys on a numpad (NumpadSystem), which fills it with a row of keys for each row it has.
+- type: widget
+  id: NumpadPanel
+  components:
+  - type: WidgetRect
+    anchorMax: [1, 1]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 0
+  - type: WidgetPanel
+    color: [0.05, 0.05, 0.06, 1.0]
+  - type: ScreenPanel
+    columnWidth: 60
+    rowHeight: 60
+    margin: 0
+    textColor: [0.85, 0.87, 0.92, 1.0]
+    pointedColor: [1.0, 0.95, 0.7, 1.0]
+    buttonBack: [0.17, 0.18, 0.21, 1.0]
+    pointedBack: [0.34, 0.27, 0.09, 1.0]
+
+- type: widget
+  id: NumpadRow
+  components:
+  - type: WidgetRect
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 0
+
+- type: widget
+  id: NumpadKey
+  components:
+  - type: WidgetRect
+  - type: WidgetPanel
+    cornerRadius: 10
+    borderColor: [0.05, 0.05, 0.06, 1.0]
+    borderThickness: 4
+  - type: WidgetText
+    font: mono
+    fontSize: 34
+
 # While a device is looked at or a machine's keyboard is in use: takes the letters, and says what to do.
 - type: widget
   id: TypingBar
