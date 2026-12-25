@@ -307,5 +307,37 @@ public static class MovementManeuvers
             : move.GetUpKind != GetUpKind.None ? move.GetUpHold + move.GetUpRise * Math.Clamp(move.GetUpSpringAt, 0f, 1f)
             : MathF.Max(0f, settle) + 0.35f;
         move.GetUpSpring = !quick;
+        move.CarryFlight = false;
+        move.CarryVelocity = Vector3.Zero;
+    }
+
+    /// <summary>
+    /// A get-up on the floor (after a quick <see cref="BeginGetUp"/>) that is no more than a crouch: held for <paramref name="hold"/>
+    /// seconds while the ragdoll blends out, then up on the crouch's own spring. The keys work all the while, and it keeps the
+    /// speed it slid at.
+    /// </summary>
+    public static void IntoCrouch(ref CombatMovementComponent move, float hold, Vector3 velocity)
+    {
+        move.CrouchHold = hold;
+        move.CarryVelocity = velocity;
+    }
+
+    /// <summary>Nothing to stand up on any more: drops a get-up that was going on. The crouch spring lets go by itself.</summary>
+    public static void DropGetUp(ref CombatMovementComponent move)
+    {
+        move.GetUpKind = GetUpKind.None;
+        move.GetUpSpring = move.PendingRoll = false;
+        move.CrouchHold = move.GetUpStanding = 0f;
+    }
+
+    /// <summary>A get-up in mid-air (after <see cref="BeginGetUp"/>): CombatMovementSystem takes the body back flying at
+    /// <paramref name="velocity"/> instead of standing still.</summary>
+    public static void CarryFlight(ref CombatMovementComponent move, Vector3 velocity)
+    {
+        move.CarryFlight = true;
+        move.CarryVelocity = velocity;
+        move.Crouch = 0f;
+        move.FallTime = 0f;
+        move.PendingRoll = false; // nothing to roll on up here
     }
 }

@@ -8,6 +8,7 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
@@ -25,6 +26,7 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed class GetUpSystem : EntitySystem
 {
     [Dependency] private RagdollSystem _ragdolls = default!;
+    [Dependency] private FloatMovementSystem _floating = default!;
 
     public static GetUpConfigComponent Config(Entity e) =>
         SkeletonHierarchy.IsAlive(e) && e.Has<GetUpConfigComponent>() ? e.Get<GetUpConfigComponent>() : new GetUpConfigComponent();
@@ -203,12 +205,38 @@ public sealed class GetUpSystem : EntitySystem
     /// <summary>Legs × motor gain (LimbConditionComponent) needed for the quick get-up; weaker, it waits for the slow one.</summary>
     /// <summary>Blend back to animation for a quick get-up (a normal get-up takes 0.7 s).</summary>
 
-    /// <summary>Moves the character to where its pelvis landed (along the ground plane) and blends back to animation.</summary>
+    /// <summary>
+    /// Up out of a ragdoll it went into on purpose: straight into the crouch that the crouch key uses, which then stands up, stays
+    /// down or moves off as the keys say. In the air or without gravity it goes on flying instead. A body that can't spring up
+    /// (out cold, held down by pain, too weak) stops being limp and gets up the way any other downed body does.
+    /// </summary>
     /// <remarks>Do not use <paramref name="reaction"/> after this returns: the entity may have moved storage.</remarks>
-    public void GetUp(Entity entity, ref HitReactionComponent reaction, float recoverySeconds = GetUpConfigComponent.DefaultRecoverySeconds)
+    public void GetUpFromLimp(Entity entity, ref HitReactionComponent reaction)
+    {
+        reaction.SelfRagdoll = false;
+        var cfg = Config(entity);
+        if (reaction.HeldDown || !InTheAir(entity) && StandingStrength(entity) < cfg.QuickGetUpMinStrength) return;
+        GetUp(entity, ref reaction, cfg.LimpRecoverySeconds, intoCrouch: true);
+    }
+
+    /// <summary>Its pelvis is too far over the floor for it to lie there, or nothing pulls on it.</summary>
+    private bool InTheAir(Entity entity) => _ragdolls.TryGetRootBodyPose(entity, out var pelvis, out _) && InTheAir(entity, pelvis, CombatMovementSystem.UpOf(entity), out _);
+
+    /// <summary><paramref name="below"/> is how far under the pelvis the character's root belongs: on the floor, if that is near.</summary>
+    private bool InTheAir(Entity entity, in Vector3D<double> pelvis, Vector3 up, out float below)
+    {
+        bool floorBelow = Core.WorldQuery.RaycastWorld(pelvis, -up, RootBelowPelvis + 0.3f, out var floor);
+        below = floorBelow ? MathF.Min(RootBelowPelvis, floor.Distance) : RootBelowPelvis;
+        return !floorBelow || floor.Distance > LyingPelvisHeight || _floating.Weightless(entity, pelvis);
+    }
+
+    /// <summary>Moves the character to where its pelvis landed and blends back to animation. <paramref name="intoCrouch"/>: without
+    /// the face-down or face-up get-up, and keeping its speed.</summary>
+    /// <remarks>Do not use <paramref name="reaction"/> after this returns: the entity may have moved storage.</remarks>
+    public void GetUp(Entity entity, ref HitReactionComponent reaction, float recoverySeconds = GetUpConfigComponent.DefaultRecoverySeconds, bool intoCrouch = false)
     {
         var cfg = Config(entity);
-        bool quick = recoverySeconds <= cfg.QuickRecoverySeconds + 1e-3f;
+        bool quick = !intoCrouch && recoverySeconds <= cfg.QuickRecoverySeconds + 1e-3f;
         GetUpKind kind = GetUpKind.None;
         reaction.KnockedDown = false;
         reaction.RightingTime = 0f;
@@ -218,6 +246,10 @@ public sealed class GetUpSystem : EntitySystem
         _rightingBase.Remove(entity);
         reaction.SelfRagdoll = false;
         reaction.StillTime = 0f;
+
+        // Ragdolled in mid-air, it gets up in mid-air: the flight carries on instead of stopping dead.
+        bool airborne = false;
+        Vector3 flight = Vector3.Zero;
 
         if (_ragdolls.TryGetRootBodyPose(entity, out var pelvis, out _) &&
             _ragdolls.Instances.TryGetValue(entity, out var instance) && instance.RootSlot >= 0 && entity.Has<TransformComponent>())
@@ -231,12 +263,13 @@ public sealed class GetUpSystem : EntitySystem
             ref var transform = ref entity.Get<TransformComponent>();
             var rootWorld = SkeletonHierarchy.ComputeWorldMatrix(entity);
             Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, BoneColliderMath.ExtractRotation(rootWorld)));
-            Vector3 delta = (pelvis - rootWorld.GetTranslation()).ToFloat();
-            Vector3 along = delta - up * Vector3.Dot(delta, up);
-            transform.Position += along.ToDouble();
+            airborne = InTheAir(entity, pelvis, up, out float below);
+            flight = _ragdolls.RootBodyVelocity(entity);
+            // The root has to follow the body up (or down) too, not only along the ground.
+            transform.Position += (pelvis - rootWorld.GetTranslation()) - (up * below).ToDouble();
             // Which way it lies picks the get-up key, and the body turns to line up with it: face down it faces the way its
             // head points (up from hands and knees), face up the way its feet point (sitting up toward them).
-            if (!quick && TryLyingFacing(entity, up, out kind, out Vector3 heading))
+            if (!quick && !airborne && TryLyingFacing(entity, up, out kind, out Vector3 heading))
             {
                 Quaternion parentRot = Quaternion.Normalize(BoneColliderMath.ExtractRotation(rootWorld) * Quaternion.Inverse(Quaternion.Normalize(transform.Rotation)));
                 float yaw = CombatMovementSystem.YawOf(up, heading);
@@ -254,7 +287,12 @@ public sealed class GetUpSystem : EntitySystem
         // Not a glide back to idle: the snapshot of where the body lies blends into the crouch, which holds until the snapshot
         // has blended in, then the crouch spring stands the body up (the 13-keyframe set has no prone or duck stage).
         if (entity.Has<CombatMovementComponent>())
-            MovementManeuvers.BeginGetUp(ref entity.Get<CombatMovementComponent>(), quick, recoverySeconds, kind);
+        {
+            ref var move = ref entity.Get<CombatMovementComponent>();
+            MovementManeuvers.BeginGetUp(ref move, quick || intoCrouch || airborne, recoverySeconds, kind);
+            if (airborne) MovementManeuvers.CarryFlight(ref move, flight);
+            else if (intoCrouch) MovementManeuvers.IntoCrouch(ref move, recoverySeconds * cfg.LimpCrouchShare, Upright.Level(flight, CombatMovementSystem.UpOf(entity)));
+        }
         if (entity.Has<RagdollComponent>())
         {
             ref var ragdoll = ref entity.Get<RagdollComponent>();
@@ -263,6 +301,11 @@ public sealed class GetUpSystem : EntitySystem
             ragdoll.PoseMatch = poseMatch;
         }
     }
+
+    /// <summary>A pelvis this far (m) over the floor or less is lying, sitting or kneeling on it; higher, the body is in the air.</summary>
+    private const float LyingPelvisHeight = 0.6f;
+    /// <summary>Pelvis height above the root of a body getting up in the air (m).</summary>
+    private const float RootBelowPelvis = 0.95f;
 
     /// <summary>The get-up picked last (tests, debug).</summary>
     public GetUpKind LastGetUpKind { get; private set; }

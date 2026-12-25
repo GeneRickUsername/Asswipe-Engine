@@ -408,7 +408,7 @@ public sealed class HitReactionSystem : EntitySystem
 
     /// <summary>
     /// The ragdoll key: goes limp on the spot (an active ragdoll with no muscle that stays down), and a second press gets
-    /// up again through the face-down or face-up get-up.
+    /// up again (<see cref="GetUpSystem.GetUpFromLimp"/>).
     /// </summary>
     public void ToggleRagdoll(Entity entity)
     {
@@ -418,8 +418,7 @@ public sealed class HitReactionSystem : EntitySystem
             ref var r = ref entity.Get<HitReactionComponent>();
             if (r.Dead) return;
             if (!r.SelfRagdoll) return; // knocked down by something else: the usual get-up rules apply
-            r.SelfRagdoll = false;
-            _getUp.GetUp(entity, ref r);
+            _getUp.GetUpFromLimp(entity, ref r);
             return;
         }
         if (!KnockDown(entity, 0f)) return;

@@ -8,7 +8,7 @@ namespace Asswipe.Shared.Components.Combat;
 public struct GetUpConfigComponent : IComponent
 {
     /// <summary>The blend back to animation for a normal get-up (s), also the default of GetUp's argument.</summary>
-    public const float DefaultRecoverySeconds = 0.7f;
+    public const float DefaultRecoverySeconds = 0.5f;
 
     /// <summary>Legs x motor gain a body needs to try getting up (above BalanceSystem's collapse line, with a margin).</summary>
     public float GetUpMinStrength = 0.28f;
@@ -25,7 +25,7 @@ public struct GetUpConfigComponent : IComponent
     /// <summary>Self-righting before a get-up is on.</summary>
     public bool SelfRighting = true;
     /// <summary>How long self-righting takes (s).</summary>
-    public float RightingSeconds = 1.0f;
+    public float RightingSeconds = 0.7f;
     /// <summary>The muscle it rights itself with.</summary>
     public float RightingMuscle = 0.8f;
     /// <summary>The roll's spin (rad/s).</summary>
@@ -37,13 +37,17 @@ public struct GetUpConfigComponent : IComponent
     /// <summary>The share of face-up bodies that roll onto their front first.</summary>
     public float RollOverChance = 0.5f;
     /// <summary>Blend into the get-up after self-righting (s; shorter: the body is already in the get-up's pose).</summary>
-    public float RightedRecoverySeconds = 0.45f;
+    public float RightedRecoverySeconds = 0.35f;
     /// <summary>Root body speed (m/s) under which a quick get-up is allowed.</summary>
     public float QuickGetUpMaxSpeed = 4f;
     /// <summary>Legs x motor gain needed for the quick get-up; weaker, it waits for the slow one.</summary>
     public float QuickGetUpMinStrength = 0.45f;
     /// <summary>Blend back to animation for a quick get-up (s).</summary>
     public float QuickRecoverySeconds = 0.3f;
+    /// <summary>Blend from a ragdoll gone limp on purpose into the crouch (s).</summary>
+    public float LimpRecoverySeconds = 0.4f;
+    /// <summary>The share of that blend it stays down in the crouch for, before it may stand.</summary>
+    public float LimpCrouchShare = 0.8f;
     /// <summary>Muscle a downed body relaxes to while it lies there and nothing else asks for more.</summary>
     public float DownRestingMuscle = 0.22f;
     /// <summary>Blend back to animation for a normal get-up (s).</summary>
