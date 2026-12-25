@@ -23,8 +23,8 @@ public sealed class DroppedItemSystem : EntitySystem
             double pull = floor.Gravity * _gravity.At(transform.Position).Length();
             double down = (floor.Speed + pull * deltaTime * 0.5) * deltaTime, above = floor.To.Above(transform.Position);
             floor.Speed += pull * deltaTime;
-            floor.Falling = above > down;
-            transform.Position = floor.Falling ? transform.Position - floor.To.Up.ToDouble() * down : floor.To.Rest;
+            floor.Falling = floor.Speed < 0.0 || above > down;
+            transform.Position = floor.Falling ? transform.Position - floor.To.Up.ToDouble() * down + floor.Along * deltaTime : floor.To.Rest;
             transform.WorldMatrix = transform.LocalMatrix;
             if (!floor.Falling) _landed.Add((item, new ItemLandedEvent(floor.To.Up, (float)floor.Speed)));
         });

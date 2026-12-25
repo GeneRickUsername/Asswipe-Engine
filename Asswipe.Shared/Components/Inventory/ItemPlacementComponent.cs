@@ -38,6 +38,8 @@ public struct ItemPlacementComponent : IComponent
     /// <summary>Floor: where it was let go, where it comes to lie, and which way is up there.</summary>
     [YamlIgnore] public Vector3D<double> Position, Rest;
     [YamlIgnore] public Vector3 Up;
+    /// <summary>Floor: how fast it went up at first (m/s), when it was knocked there and didn't just drop.</summary>
+    [YamlIgnore] public float Rise;
     /// <summary>Goes up by one with every change the server makes.</summary>
     [YamlIgnore] public uint Revision;
 
