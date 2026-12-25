@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Hands;
+using Asswipe.Shared.Maps;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Inventory;
@@ -37,8 +38,14 @@ public sealed class AttachedPickupSystem : EntitySystem
             piece.Has<ParentComponent>() || !owner.Has<WornArmorComponent>() ||
             !owner.Get<WornArmorComponent>().Pieces.Contains(piece)) return null;
         if (piece.Has<InventoryGridComponent>() && !piece.Get<InventoryGridComponent>().IsOpen) return PickupAction.Open;
-        return piece.Has<ContainerComponent>() && piece.Get<ContainerComponent>().Slots.Any(s => SkeletonHierarchy.IsAlive(s.Item)) ? null : PickupAction.RemoveWear;
+        return PickupAction.RemoveWear;
     }
+
+    private static bool Holds(Entity piece) =>
+        piece.Has<ContainerComponent>() && piece.Get<ContainerComponent>().Slots.Any(s => SkeletonHierarchy.IsAlive(s.Item));
+
+    /// <summary>Your own belt comes off with all that is on it. Someone else's has to be empty.</summary>
+    private static bool MayRemove(Entity actor, Entity owner, Entity piece) => actor == owner || !Holds(piece);
 
     public bool Locate(PickupSource source, Entity item, out Vector3D<double> point)
     {
@@ -47,6 +54,8 @@ public sealed class AttachedPickupSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(owner) || !SkeletonHierarchy.IsAlive(item) || !owner.Has<TransformComponent>()) return false;
         if (source.Action == PickupAction.Wear)
             return item == owner && _wear.WearPoint(owner, HandsSystem.Held(HandsSystem.Active(owner)), out point);
+        if (source.Action == PickupAction.UseWorn && source.Slot is { } free)
+            return Find(owner, free, out var into, out int index) && into == item && _inventory.TrySlotWorld(into, index, out point, out _);
         if (source.Action == PickupAction.UseWorn)
             return item.Has<ArmorPieceComponent>() && item.Get<ArmorPieceComponent>().Wearer == owner &&
                 _armor.TryWornPose(in item.Get<ArmorPieceComponent>(), out point, out _);
@@ -95,56 +104,167 @@ public sealed class AttachedPickupSystem : EntitySystem
         return index >= 0 && index < slots.Count ? slots[index] : null;
     }
 
-    public bool Pick(Entity actor, Vector3D<double> origin, Vector3 dir, out PickupSource source, out Entity target, out Vector3D<double> point)
+    /// <summary>The worn container a slot belongs to, and which of its slots it is.</summary>
+    private static bool Find(Entity owner, ContainerSlot slot, out Entity container, out int index)
+    {
+        container = Entity.Null;
+        index = -1;
+        if (!owner.Has<WornArmorComponent>() || owner.Get<WornArmorComponent>().Pieces is not { } pieces) return false;
+        foreach (var piece in pieces)
+        {
+            if (!SkeletonHierarchy.IsAlive(piece) || !piece.Has<ContainerComponent>()) continue;
+            index = piece.Get<ContainerComponent>().Slots.IndexOf(slot);
+            if (index < 0) continue;
+            container = piece;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// How far (m) the cursor passes from a slot's item, which is taken as a short stretch along its own length. A slot
+    /// round the far side of the body counts as further, so the one in front wins.
+    /// </summary>
+    private float Miss(Entity container, int index, Vector3D<double> origin, Vector3 dir)
+    {
+        if (!_inventory.TrySlotWorld(container, index, out var at, out var turn)) return float.MaxValue;
+        Vector3 half = Vector3.Transform(Vector3.UnitZ, turn) * SlotHalfLength;
+        float behind = _armor.TryWornPose(in container.Get<ArmorPieceComponent>(), out var middle, out _)
+            ? Math.Max(0f, Vector3.Dot((at - middle).ToFloat(), dir) - FarSide) : 0f;
+        return LineToSegment((at - origin).ToFloat() - half, half * 2f, dir) + behind;
+    }
+
+    /// <summary>Distance between the line through zero along <paramref name="dir"/> (unit) and a segment.</summary>
+    private static float LineToSegment(Vector3 start, Vector3 along, Vector3 dir)
+    {
+        // Seen along the line, it is a point and a segment in a plane.
+        start -= dir * Vector3.Dot(start, dir);
+        along -= dir * Vector3.Dot(along, dir);
+        float t = along.LengthSquared() > 1e-10f ? Math.Clamp(-Vector3.Dot(start, along) / along.LengthSquared(), 0f, 1f) : 0f;
+        return (start + along * t).Length();
+    }
+
+    /// <summary>The cursor is on one of the bands of a worn piece.</summary>
+    private bool OnBand(Entity piece, Vector3D<double> origin, Vector3 dir, out float distance)
+    {
+        distance = float.MaxValue;
+        ref var armor = ref piece.Get<ArmorPieceComponent>();
+        if (!_armor.TryWornPose(in armor, out var at, out var turn)) return false;
+        foreach (var panel in armor.Panels)
+        {
+            ArmorPieceSystem.PanelWorld(panel, at, turn, armor.WornScale, out var centre, out var facing, out var size);
+            var half = new Vector3(size.X * 0.5f + BandMargin, size.Y * 0.5f + BandMargin, panel.ThicknessM * 0.5f);
+            if (MapMath.RayBox(Vector3.Zero, dir, (centre - origin).ToFloat(), facing, half, BandRay, out float hit, out _)) distance = Math.Min(distance, hit);
+        }
+        return distance < float.MaxValue;
+    }
+
+    /// <summary>The free slot nearest the cursor that takes the item, in a container that lies about (-1: none does).</summary>
+    public int FreeSlot(Entity container, Entity item, Vector3D<double> origin, Vector3 dir)
+    {
+        if (!container.Has<ContainerComponent>()) return -1;
+        var slots = container.Get<ContainerComponent>().Slots;
+        var weapon = _inventory.WeaponOf(item);
+        int best = -1;
+        float miss = float.MaxValue;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (SkeletonHierarchy.IsAlive(slots[i].Item) || !slots[i].Takes(item, weapon) || !_inventory.TryContentWorld(container, i, out var at, out _)) continue;
+            float distance = Vector3.Cross(dir, (at - origin).ToFloat()).Length();
+            if (distance >= miss) continue;
+            best = i;
+            miss = distance;
+        }
+        return best;
+    }
+
+    /// <summary>How far (m) from its middle a stored item can be clicked, and how near the cursor has to be to mean it and not the belt.</summary>
+    public const float SlotHalfLength = 0.08f, SlotRadius = 0.03f;
+    /// <summary>A slot this far (m) behind the middle of its belt is on the far side.</summary>
+    private const float FarSide = 0.1f;
+    /// <summary>How far (m) beside a belt's band a click still counts, and how far away it is looked for.</summary>
+    private const float BandMargin = 0.015f, BandRay = 1000f;
+
+    private struct Best()
+    {
+        public PickupSource Source;
+        public Entity Target = Entity.Null;
+        public Vector3D<double> Point;
+        public float Miss = float.MaxValue, Depth = float.MaxValue;
+
+        public void Offer(PickupSource source, Entity target, Vector3D<double> point, float miss, float depth)
+        {
+            if (miss > Miss || miss == Miss && depth >= Depth) return;
+            (Source, Target, Point, Miss, Depth) = (source, target, point, miss, depth);
+        }
+    }
+
+    /// <summary>
+    /// What the cursor is on, of all that is held, stored or worn by anyone. An item it is right on comes first. Then, with an
+    /// empty hand, the band of a belt, which takes the belt off; with something in hand, the free slot nearest the cursor that
+    /// takes it. Then whatever is nearest.
+    /// </summary>
+    public bool Pick(Entity actor, Vector3D<double> origin, Vector3 dir, out PickupSource source, out Entity target, out Vector3D<double> point, out float miss, out float depth)
     {
         var active = HandsSystem.Active(actor);
         var tool = HandsSystem.Held(active);
         bool open = tool == Entity.Null;
-        PickupSource best = default;
-        Entity found = Entity.Null;
-        Vector3D<double> hit = default;
-        float miss = AltClickSystem.WornRadius;
-        float depth = float.MaxValue;
-        void Test(PickupSource candidate, Entity item)
+        var weapon = open ? null : _inventory.WeaponOf(tool);
+        var thing = new Best();
+        var belt = new Best();
+        bool banded = false; // on the band of a belt with a free slot for what is in hand
+        void Test(ref Best best, PickupSource candidate, Entity item)
         {
             if (item == Entity.Null || item == tool || !Locate(candidate, item, out var pos)) return;
             var rel = (pos - origin).ToFloat();
             float along = Vector3.Dot(rel, dir);
-            float distance = Vector3.Cross(dir, rel).Length();
-            if (along < 0 || distance > miss || distance == miss && along >= depth) return;
-            best = candidate;
-            found = item;
-            hit = pos;
-            miss = distance;
-            depth = along;
+            float distance = candidate.Slot is { } slot && Find(candidate.Owner, slot, out var container, out int index)
+                ? Miss(container, index, origin, dir) : Vector3.Cross(dir, rel).Length();
+            if (along >= 0 && distance <= AltClickSystem.WornRadius) best.Offer(candidate, item, pos, distance, along);
         }
         Core.World.Query(in _bodies, (Entity body) =>
         {
             foreach (var hand in HandsSystem.All(body))
                 if (body != actor || hand != active)
-                    Test(new(body, hand, null), HandsSystem.Held(hand));
+                    Test(ref thing, new(body, hand, null), HandsSystem.Held(hand));
             if (!open && body == actor && tool.Has<ArmorPieceComponent>())
-                Test(new(actor, Entity.Null, null, PickupAction.Wear), actor);
+                Test(ref thing, new(actor, Entity.Null, null, PickupAction.Wear), actor);
             if (body.Has<WornArmorComponent>() && body.Get<WornArmorComponent>().Pieces is { } pieces)
                 foreach (var piece in pieces)
-                    if ((!open ? PickupAction.UseWorn : WornAction(body, piece)) is { } action)
-                        Test(new(body, Entity.Null, null, action), piece);
+                {
+                    if ((!open ? PickupAction.UseWorn : WornAction(body, piece)) is not { } action) continue;
+                    var worn = new PickupSource(body, Entity.Null, null, action);
+                    bool remove = action == PickupAction.RemoveWear;
+                    if (!remove || !Holds(piece)) Test(ref thing, worn, piece);
+                    if (!SkeletonHierarchy.IsAlive(piece) || !piece.Has<ContainerComponent>() || piece.Get<ContainerComponent>().Slots is not { Count: > 0 } slots) continue;
+                    if (remove && MayRemove(actor, body, piece) && OnBand(piece, origin, dir, out float hit) && Locate(worn, piece, out var middle))
+                        belt.Offer(worn, piece, middle, 0f, hit);
+                    if (open || body != actor || !ContainerInteractionSystem.Storable(tool)) continue;
+                    banded |= OnBand(piece, origin, dir, out _);
+                    foreach (var slot in slots)
+                        if (!SkeletonHierarchy.IsAlive(slot.Item) && slot.Takes(tool, weapon))
+                            Test(ref belt, new(actor, Entity.Null, slot, PickupAction.UseWorn), piece);
+                }
             if (body.Has<HolsterComponent>())
                 foreach (var slot in body.Get<HolsterComponent>().Slots)
-                    Test(new(body, Entity.Null, slot.Storage), slot.Storage.Item);
+                    Test(ref thing, new(body, Entity.Null, slot.Storage), slot.Storage.Item);
             if (_inventory.AppliedTo(body) is { } applied)
                 foreach (var entry in applied.Attached)
                     if (Slot(entry.Container, entry.Slot) is { } slot)
-                        Test(new(body, Entity.Null, slot), entry.Item);
+                        Test(ref thing, new(body, Entity.Null, slot), entry.Item);
         });
-        source = best;
-        target = found;
-        point = hit;
-        return found != Entity.Null;
+        // Beside the belt's own things and its middle, a slot is what is meant.
+        bool own = thing.Source.Owner == actor && (thing.Source.Slot != null || thing.Source.Action == PickupAction.UseWorn && thing.Target == belt.Target);
+        if (belt.Target != Entity.Null && banded) belt.Miss = 0f;
+        bool exact = thing.Miss <= SlotRadius && thing.Source.Action != PickupAction.UseWorn;
+        var chosen = belt.Target != Entity.Null && !exact && (own || belt.Miss <= thing.Miss) ? belt : thing;
+        (source, target, point, miss, depth) = (chosen.Source, chosen.Target, chosen.Point, chosen.Miss, chosen.Depth);
+        return target != Entity.Null;
     }
 
     public bool Take(Entity actor, PickupSource source, Entity item, Entity[] grips)
     {
+        if (source.Action == PickupAction.RemoveWear && !MayRemove(actor, source.Owner, item)) return false;
         if (actor != source.Owner && !_rolls.Pickpocket(actor, source.Owner, InActiveHand(source, item), _sync.PickpocketRandom(actor, item)))
             return false;
         if (!Locate(source, item, out _)) return false;

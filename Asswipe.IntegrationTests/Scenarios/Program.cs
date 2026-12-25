@@ -27,6 +27,7 @@ public static class Program
             "crowd" => CrowdScenarios.Run(),
             "corpses" => CorpseScenarios.Run(),
             "sword-belt" => SwordBeltScenarios.Run(),
+            "tool-belt" => ToolBeltScenarios.Run(),
             "pose-graph-weapon" => PoseGraphWeaponScenarios.Run(),
             "animation-editor-weapon" => AnimationEditorWeaponScenarios.Run(),
             "weapon-editor-model" => WeaponEditorModelScenarios.Run(),

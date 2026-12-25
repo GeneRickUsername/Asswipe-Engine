@@ -1,6 +1,5 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Hands;
-using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Shared.Components.Combat;
@@ -54,18 +53,7 @@ public sealed class WearSystem : EntitySystem
         if (!_hands.LetGo(actor, ev.Tool)) return;
         _armor.Wear(actor, ev.Tool, socket.Bone, socket.Offset, socket.SafeRotation, socket.SafeScale);
         _inventory.Track(actor).PiecesBySocket[socket.Name] = ev.Tool;
-        if (ev.Tool.Has<ContainerComponent>())
-        {
-            var slots = ev.Tool.Get<ContainerComponent>().Slots;
-            for (int i = 0; i < slots.Count; i++)
-            {
-                var item = slots[i].Item;
-                if (!SkeletonHierarchy.IsAlive(item)) continue;
-                var weapon = item.Has<WeaponItemComponent>()
-                    ? Proto.TryIndex<CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon) : null;
-                _inventory.TrackSlot(actor, ev.Tool, i, item, weapon);
-            }
-        }
+        _inventory.TrackContents(actor, ev.Tool);
         ev.Handled = true;
     }
 }

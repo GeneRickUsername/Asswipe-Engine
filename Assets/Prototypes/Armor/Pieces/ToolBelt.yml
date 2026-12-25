@@ -1,0 +1,77 @@
+# A belt with a loop for every tool, all round the waist (the plain one is LeatherBelt). Piece frame = the hips bone's (+X
+# left, +Y up, +Z forward). A tool's working end is its +Z, so it hangs down, with its flat side to the body. The long
+# loops on the hips hang lower and take a crowbar. Mops, brooms, shovels and buckets are too big for it.
+- type: entity
+  id: ToolBelt
+  components:
+  - type: Transform
+  - type: ArmorPiece
+    name: "Toolbelt"
+    socket: "Waist"
+    bone: "hips"
+    offset: [0.0, 0.0, 0.0]
+    rotation: [0.0, 0.0, 0.0, 1.0]
+    panels:
+    - name: "Front"
+      position: [0.0, 0.05, 0.14]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.28, 0.06]
+      color: [0.45, 0.3, 0.16, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 5
+    - name: "Back"
+      position: [0.0, 0.05, -0.13]
+      rotation: [0.0, 1.0, 0.0, 0.0]
+      size: [0.28, 0.06]
+      color: [0.45, 0.3, 0.16, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 5
+    - name: "Left side"
+      position: [0.17, 0.05, 0.0]
+      rotation: [0.0, 0.7071, 0.0, 0.7071]
+      size: [0.26, 0.06]
+      color: [0.45, 0.3, 0.16, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 5
+    - name: "Right side"
+      position: [-0.17, 0.05, 0.0]
+      rotation: [0.0, -0.7071, 0.0, 0.7071]
+      size: [0.26, 0.06]
+      color: [0.45, 0.3, 0.16, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 5
+  - type: Item
+    size: Medium
+  - type: Container
+    slots:
+    - { name: "Front left 1", position: [0.05, -0.03, 0.165], rotation: [0.5000, -0.5000, 0.5000, 0.5000], accepts: [Tool], maxSize: Small }
+    - { name: "Front left 2", position: [0.11, -0.03, 0.165], rotation: [0.5000, -0.5000, 0.5000, 0.5000], accepts: [Tool], maxSize: Small }
+    - { name: "Front right 1", position: [-0.05, -0.03, 0.165], rotation: [0.5000, -0.5000, 0.5000, 0.5000], accepts: [Tool], maxSize: Small }
+    - { name: "Front right 2", position: [-0.11, -0.03, 0.165], rotation: [0.5000, -0.5000, 0.5000, 0.5000], accepts: [Tool], maxSize: Small }
+    - { name: "Left 1", position: [0.2, -0.03, 0.08], rotation: [0.7071, 0.0000, 0.0000, 0.7071], accepts: [Tool], maxSize: Small }
+    - { name: "Left 2", position: [0.2, -0.03, 0.02], rotation: [0.7071, 0.0000, 0.0000, 0.7071], accepts: [Tool], maxSize: Small }
+    - { name: "Left long", position: [0.2, -0.15, -0.06], rotation: [0.7071, 0.0000, 0.0000, 0.7071], accepts: [Tool], maxSize: Medium }
+    - { name: "Right 1", position: [-0.2, -0.03, 0.08], rotation: [0.0000, -0.7071, 0.7071, 0.0000], accepts: [Tool], maxSize: Small }
+    - { name: "Right 2", position: [-0.2, -0.03, 0.02], rotation: [0.0000, -0.7071, 0.7071, 0.0000], accepts: [Tool], maxSize: Small }
+    - { name: "Right long", position: [-0.2, -0.15, -0.06], rotation: [0.0000, -0.7071, 0.7071, 0.0000], accepts: [Tool], maxSize: Medium }
+    - { name: "Back left 1", position: [0.05, -0.03, -0.155], rotation: [0.5000, 0.5000, -0.5000, 0.5000], accepts: [Tool], maxSize: Small }
+    - { name: "Back left 2", position: [0.11, -0.03, -0.155], rotation: [0.5000, 0.5000, -0.5000, 0.5000], accepts: [Tool], maxSize: Small }
+    - { name: "Back right 1", position: [-0.05, -0.03, -0.155], rotation: [0.5000, 0.5000, -0.5000, 0.5000], accepts: [Tool], maxSize: Small }
+    - { name: "Back right 2", position: [-0.11, -0.03, -0.155], rotation: [0.5000, 0.5000, -0.5000, 0.5000], accepts: [Tool], maxSize: Small }
+
+# The same with one of each tool on it.
+- type: entity
+  id: FullToolBelt
+  parent: ToolBelt
+  components:
+  - type: Transform
+  - type: PopulateContainer
+    items: [Screwdriver, WireCutters, SolderingIron, Pulser, WeldingTorch, Scalpel, MetalSaw, BoneSaw, NeedleAndThread, Crowbar]
