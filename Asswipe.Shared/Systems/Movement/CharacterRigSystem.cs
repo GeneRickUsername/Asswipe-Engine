@@ -82,7 +82,7 @@ public sealed class CharacterRigSystem : EntitySystem
             AddComponent(rig.Camera, new TransformComponent());
             AddComponent(rig.Camera, new RigCameraComponent { Owner = e });
             AddComponent(rig.Camera, new SpeakerComponent { Voice = e });
-            AddComponent(rig.Camera, new CameraComponent { FieldOfView = rig.FieldOfView, NearClip = 0.05f, FarClip = 10000f, IsActive = false });
+            AddComponent(rig.Camera, new CameraComponent { FieldOfView = rig.FieldOfView, NearClip = NearClip, FarClip = 10000f, IsActive = false });
         }
         // Structural changes above moved e's archetype? No (only new entities), but re-fetch to be safe.
         ref var r = ref e.Get<CharacterRigComponent>();
@@ -190,14 +190,14 @@ public sealed class CharacterRigSystem : EntitySystem
         float fov = rig.FieldOfView + (rig.AdsFieldOfView - rig.FieldOfView) * aim.Zoom;
         // Only what is shown moves to a machine's panel; the aim below still traces from the normal camera position.
         Vector3 shown = cam;
-        BlendToMachine(e, ref rig, body.Position, InWorld(pivot), up, dt, ref shown, ref camRot, ref fov);
+        BlendToMachine(e, ref rig, body.Position, dt, ref shown, ref camRot, ref fov, out float near);
         ref var ct = ref rig.Camera.Get<TransformComponent>();
         ct.Position = body.Position + shown.ToDouble();
         ct.Rotation = camRot;
         ct.Scale = Vector3.One;
         ct.WorldMatrix = ct.LocalMatrix;
         if (rig.Camera.Has<CameraComponent>())
-            rig.Camera.Get<CameraComponent>().FieldOfView = fov;
+            (rig.Camera.Get<CameraComponent>().FieldOfView, rig.Camera.Get<CameraComponent>().NearClip) = (fov, near);
 
         // Aim trace: from the camera through the crosshair; the shot leaves the shoulder toward that point.
         var eye = InWorld(cam);
@@ -224,12 +224,16 @@ public sealed class CharacterRigSystem : EntitySystem
     /// <summary>Seconds the view takes to go down with someone who sits, and up again.</summary>
     private const float SitTime = 0.5f;
 
+    /// <summary>How near (m) the camera things are still shown, away from a machine.</summary>
+    private const float NearClip = 0.05f;
+
     /// <summary>Seconds to ease into and out of a machine's framing.</summary>
     public const float MachineBlendIn = 0.35f, MachineBlendOut = 0.25f;
 
-    private void BlendToMachine(Entity e, ref CharacterRigComponent rig, Vector3D<double> bodyPos, Vector3D<double> pivot, Vector3 up, float dt,
-        ref Vector3 cam, ref Quaternion rot, ref float fov)
+    private void BlendToMachine(Entity e, ref CharacterRigComponent rig, Vector3D<double> bodyPos, float dt,
+        ref Vector3 cam, ref Quaternion rot, ref float fov, out float near)
     {
+        near = NearClip;
         var machine = MachineInteraction.Operating(Core.World, e);
         bool board = machine == Entity.Null && e.Has<BoardWorkerComponent>();
         if (board) machine = e.Get<BoardWorkerComponent>().Machine;
@@ -245,7 +249,7 @@ public sealed class CharacterRigSystem : EntitySystem
         {
             var t = machine.Get<TransformComponent>();
             Frame(ref rig, board ? MachineView.FrameBoard(BoardBays.FrameOf(in t, in machine.Get<BoardBayComponent>()), rig.ViewAspect)
-                : MachineView.Frame(in t, machine.Get<MachineComponent>(), pivot, up, rig.ViewAspect, Core.WorldQuery));
+                : MachineView.Frame(in t, machine.Get<MachineComponent>(), rig.ViewAspect));
         }
         operating |= looking;
         rig.MachineBlend = LaneMath.MoveTowards(rig.MachineBlend, operating ? 1f : 0f,
@@ -255,10 +259,11 @@ public sealed class CharacterRigSystem : EntitySystem
         cam = Vector3.Lerp(cam, (rig.MachineCameraPosition - bodyPos).ToFloat(), w);
         rot = Quaternion.Slerp(rot, rig.MachineCameraRotation, w);
         fov += (rig.MachineCameraFov - fov) * w;
+        near = MathF.Max(NearClip, rig.MachineCameraNear * w);
     }
 
     private static void Frame(ref CharacterRigComponent rig, in MachineView.View view) =>
-        (rig.MachineCameraPosition, rig.MachineCameraRotation, rig.MachineCameraFov) = (view.Position, view.Rotation, view.FieldOfView);
+        (rig.MachineCameraPosition, rig.MachineCameraRotation, rig.MachineCameraFov, rig.MachineCameraNear) = (view.Position, view.Rotation, view.FieldOfView, view.Near);
 
     [Event]
     public void OnCharacterDeleted(ref EntityBeforeDeletedEvent ev)

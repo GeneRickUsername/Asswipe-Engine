@@ -19,18 +19,21 @@ public static class WorkStance
     public const float Shoulders = 1.42f;
     /// <summary>How far (m) from between the shoulders a hand works without leaning, and the farthest a lean goes (degrees).</summary>
     public const float Arm = 0.48f, MostLean = 22f;
+    /// <summary>The farthest it leans (degrees) over a panel with no control under the cursor: farther, the head gets into view.</summary>
+    public const float IdleLean = 12f;
 
     /// <summary>The crouch (0..1) for work at a height over the feet (m), for shoulders that are this high standing.</summary>
     public static float Stoop(float height, float shoulders = Shoulders) => Math.Clamp((shoulders - Over - height) / Drop, 0f, 1f);
 
     /// <summary>The lean (degrees forward, and to the left) that brings the shoulders within an arm of a point.</summary>
     /// <param name="to">From the feet to the point, in the body's space (m): X to its left, Y up, Z ahead.</param>
-    public static Vector2 Lean(Vector3 to, float shoulders)
+    /// <param name="most">The farthest it goes (degrees).</param>
+    public static Vector2 Lean(Vector3 to, float shoulders, float most = MostLean)
     {
         var level = new Vector2(to.Z, to.X);
         float far = level.Length(), high = to.Y - shoulders;
         float over = far - MathF.Sqrt(MathF.Max(0f, Arm * Arm - high * high));
-        return over <= 0f || far < 1e-3f ? Vector2.Zero : level / far * MathF.Min(MostLean, MathF.Atan(over / shoulders) * 180f / MathF.PI);
+        return over <= 0f || far < 1e-3f ? Vector2.Zero : level / far * MathF.Min(most, MathF.Atan(over / shoulders) * 180f / MathF.PI);
     }
 
     public static float StoopFor(Entity e, Vector3D<double> work)
