@@ -13,6 +13,7 @@ using Asswipe.Shared.Machines;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Machines;
 
 namespace Asswipe.Client.Systems.Movement;
 
@@ -149,6 +150,14 @@ public sealed class AimCameraSystem : EntitySystem
             var cursor = InputActions.IsDown(GameAction.Interact) ? EngineCursorMode.Normal : EngineCursorMode.Raw;
             // Only on a change: setting the mode drops the frame's mouse movement.
             if (inGame && Input.CursorMode != cursor) Input.SetCursorMode(cursor);
+            return;
+        }
+
+        // At a machine's board the pointer is free to work on it.
+        if (Player.Has<BoardWorkerComponent>())
+        {
+            aim.Aiming = false;
+            if (inGame && Input.CursorMode == EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Normal);
             return;
         }
 

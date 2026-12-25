@@ -7,6 +7,7 @@ using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Editor;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Inventory;
+using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -14,6 +15,7 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Systems.Movement;
 using Silk.NET.Input;
@@ -55,19 +57,25 @@ public static class MachineStandScenarios
 
         // A real Alt-click: the pointer over the panel, Alt down, the left button pressed.
         var clicks = Sys<AltClickSystem>();
-        IEnumerable Click()
+        Func<Vector3D<double>> controls = () => MachineInteraction.PickPoint(console.Get<TransformComponent>(), console.Get<MachineComponent>());
+        IEnumerable Click(Func<Vector3D<double>>? target = null, bool alt = true)
         {
-            player.Get<AimComponent>().Yaw = 0f;
-            Input.InjectKey(Key.AltLeft, true);
+            if (alt)
+            {
+                var to = console.Get<TransformComponent>().Position - player.Get<TransformComponent>().Position;
+                player.Get<AimComponent>().Yaw = CombatMovementSystem.YawOf(Vector3.UnitY, to.ToFloat());
+                player.Get<AimComponent>().Pitch = 0f;
+                Input.InjectKey(Key.AltLeft, true);
+            }
             foreach (var _ in Wait(0.3f)) yield return null;
-            var panel = MachineInteraction.PickPoint(console.Get<TransformComponent>(), console.Get<MachineComponent>());
+            var panel = (target ?? controls)();
             var size = Input.FramebufferSize;
             Vector2 best = default;
             float least = float.MaxValue;
-            for (int x = 0; x < 48; x++)
-                for (int y = 0; y < 27; y++)
+            for (int x = 0; x < 96; x++)
+                for (int y = 0; y < 54; y++)
                 {
-                    var at = new Vector2((x + 0.5f) / 48f * size.X, (y + 0.5f) / 27f * size.Y);
+                    var at = new Vector2((x + 0.5f) / 96f * size.X, (y + 0.5f) / 54f * size.Y);
                     Input.InjectCursor(at);
                     if (!EditorViewport.TryMouseRay(out var eye, out var dir)) continue;
                     var to = (panel - eye).ToFloat();
@@ -165,6 +173,87 @@ public static class MachineStandScenarios
         foreach (var _ in Wait(0.2f)) yield return null;
         op = player.Get<MachineOperatorComponent>();
         Report.Check("hands.lets-go", op.Held == Entity.Null && op.Grab == Entity.Null && !lever.Get<MachineControlComponent>().Grabbed && HandsSystem.Active(player) == first, "");
+
+        // ------------------------------------------------------------------ up to the board panel, tool in hand
+        foreach (var _ in Click()) yield return null; // an Alt-click leaves the machine
+        BoardFrame Bay() => BoardBays.FrameOf(console.Get<TransformComponent>(), console.Get<BoardBayComponent>());
+        double Off(bool board)
+        {
+            var d = player.Get<TransformComponent>().Position - MachineStand.Spot(C.World, console, board).At;
+            return new Vector2D<double>(d.X, d.Z).Length;
+        }
+        foreach (var _ in Back()) yield return null;
+        var driver = C.PrototypeManager.SpawnFromPrototype("Screwdriver");
+        driver.Get<TransformComponent>().Position = player.Get<TransformComponent>().Position + new Vector3D<double>(0, 1, 0);
+        Sys<HandReachSystem>().Grab(player, driver);
+        for (float w = 0; w < 4f && HandReachSystem.Busy(player); w += LastDelta) yield return null;
+        foreach (var _ in Click(() => Bay().Center)) yield return null;
+        said = clicks.Last;
+        for (float w = 0; w < 8f && player.Has<MachineApproachComponent>(); w += LastDelta) yield return null;
+        foreach (var _ in Wait(1.5f)) yield return null;
+        bool at = player.Has<BoardWorkerComponent>();
+        facing = Vector3.Dot(CombatMovementSystem.Forward(Vector3.UnitY, player.Get<CombatMovementComponent>().Yaw), -Bay().Normal);
+        Report.Check("board.arrives", at && Off(true) < 0.25 && facing > 0.99f, $"{said}; at it {at}, {Off(true):0.00} m off, facing {facing:0.000}");
+        float crouch = player.Get<CombatMovementComponent>().Crouch;
+        Report.Check("board.crouches", at && crouch > 0.85f, $"crouch {crouch:0.00}");
+        if (!at) yield break;
+
+        // Close up, and no part of the body but the arms between the camera and the board.
+        var camera = player.Get<CharacterRigComponent>().Camera.Get<TransformComponent>().Position;
+        double near = Vector3D.Dot(camera - Bay().Center, Bay().Normal.ToDouble());
+        var hiding = new List<string>();
+        var lines = new System.Text.StringBuilder();
+        foreach (var (name, bone) in SkeletonHierarchy.BoneMap(player))
+        {
+            var p = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation();
+            double depth = Vector3D.Dot(p - Bay().Center, Bay().Normal.ToDouble());
+            lines.Append($" {name} {depth:0.00}/{(p - player.Get<TransformComponent>().Position).Y:0.00}");
+            if (depth < near + 0.05 && !new[] { "arm", "hand", "palm", "f_", "thumb" }.Any(w => name.Contains(w, StringComparison.OrdinalIgnoreCase))) hiding.Add(name);
+        }
+        Report.Info(lines.ToString());
+        Report.Check("board.view", near < 0.6 && hiding.Count == 0, $"camera {near:0.00} m from the board; in front of it: {string.Join(", ", hiding)}");
+
+        // A plain click works.
+        foreach (var _ in Click(() => Bay().World(BoardBays.Screws[0], 0f), alt: false)) yield return null;
+        foreach (var _ in Wait(0.2f)) yield return null;
+        Report.Check("board.works", console.Get<BoardBayComponent>().ScrewsOut == 1 && player.Has<BoardWorkerComponent>(), $"screws out {console.Get<BoardBayComponent>().ScrewsOut}; {clicks.Last}");
+        foreach (var _ in Back()) yield return null;
+        foreach (var _ in Wait(0.8f)) yield return null;
+        crouch = player.Get<CombatMovementComponent>().Crouch;
+        Report.Check("board.leaves", !player.Has<BoardWorkerComponent>() && crouch < 0.15f, $"at it {player.Has<BoardWorkerComponent>()}, crouch {crouch:0.00}");
+
+        // ------------------------------------------------------------------ as if in a chair
+        var chair = MachineStand.Spot(C.World, console, board: true).At + new Vector3D<double>(0.2, 0, 0.1);
+        BalanceScenarios.Place(player, new Vector3((float)chair.X, (float)player.Get<TransformComponent>().Position.Y, (float)chair.Z), player.Get<CombatMovementComponent>().Yaw);
+        foreach (var _ in Wait(0.3f)) yield return null;
+        player.Add(new HeldInPlaceComponent());
+        var seat = player.Get<TransformComponent>().Position;
+        foreach (var _ in Click(() => Bay().Center)) yield return null;
+        foreach (var _ in Wait(0.8f)) yield return null;
+        double moved = (player.Get<TransformComponent>().Position - seat).Length;
+        crouch = player.Get<CombatMovementComponent>().Crouch;
+        Report.Check("held.board", player.Has<BoardWorkerComponent>() && moved < 0.05 && crouch < 0.15f, $"{clicks.Last}; moved {moved:0.00} m, crouch {crouch:0.00}");
+        Sys<BoardWorkerSystem>().Leave(player);
+        foreach (var _ in Wait(0.5f)) yield return null;
+        foreach (var _ in Click()) yield return null;
+        foreach (var _ in Wait(0.5f)) yield return null;
+        moved = (player.Get<TransformComponent>().Position - seat).Length;
+        Report.Check("held.controls", player.Has<MachineOperatorComponent>() && moved < 0.05, $"{clicks.Last}; moved {moved:0.00} m");
+        MachineInteraction.Exit(C.World, player);
+        console.Get<TransformComponent>().Position += new Vector3D<double>(0, 0, -3);
+        foreach (var _ in Wait(0.5f)) yield return null;
+        foreach (var _ in Click(() => Bay().Center)) yield return null;
+        foreach (var _ in Wait(0.3f)) yield return null;
+        Report.Check("held.too-far", !player.Has<BoardWorkerComponent>() && !player.Has<MachineApproachComponent>(), clicks.Last);
         sp.Leave();
+
+        // A tap on the back key.
+        IEnumerable Back()
+        {
+            Input.InjectKey(Key.S, true);
+            foreach (var _ in Wait(0.25f)) yield return null;
+            Input.InjectKey(Key.S, false);
+            foreach (var _ in Wait(0.3f)) yield return null;
+        }
     }
 }

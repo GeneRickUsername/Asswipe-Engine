@@ -27,6 +27,8 @@ public static class PlayerInputApplier
             if (m.CameraRelativeMove) msg.Buttons |= PlayerButtons.CameraRelative;
             msg.MoveX = i.Move.X;
             msg.MoveY = i.Move.Y;
+            msg.Stoop = i.Stoop;
+            if (i.FaceLook) msg.Buttons |= PlayerButtons.FaceLook;
             if (i.Run) msg.Buttons |= PlayerButtons.Run;
             if (i.Duck) msg.Buttons |= PlayerButtons.Duck;
             if (i.Roll) msg.Buttons |= PlayerButtons.Roll;
@@ -77,6 +79,8 @@ public static class PlayerInputApplier
             m.CameraRelativeMove = (b & PlayerButtons.CameraRelative) != 0;
             ref var i = ref m.Intent;
             i.Move = Vector2.Clamp(new Vector2(Finite(msg.MoveX), Finite(msg.MoveY)), -Vector2.One, Vector2.One);
+            i.Stoop = Math.Clamp(Finite(msg.Stoop), 0f, 1f);
+            i.FaceLook = (b & PlayerButtons.FaceLook) != 0;
             i.Run = (b & PlayerButtons.Run) != 0;
             i.Duck = (b & PlayerButtons.Duck) != 0;
             i.Roll = (b & PlayerButtons.Roll) != 0;

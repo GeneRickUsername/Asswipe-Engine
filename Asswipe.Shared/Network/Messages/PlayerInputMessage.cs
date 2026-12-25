@@ -15,6 +15,8 @@ public struct PlayerInputMessage : INetworkMessage
     public float MoveX;
     public float MoveY;
     public PlayerButtons Buttons;
+    /// <summary>How far down (0..1) to crouch for work at some height.</summary>
+    public float Stoop;
     public float AimYaw;
     public float AimPitch;
     /// <summary>Slot to swap to (-1 unarmed), or sbyte.MinValue for none.</summary>
@@ -30,6 +32,7 @@ public struct PlayerInputMessage : INetworkMessage
         writer.Put(MoveX);
         writer.Put(MoveY);
         writer.Put((uint)Buttons);
+        writer.Put(Stoop);
         writer.Put(AimYaw);
         writer.Put(AimPitch);
         writer.Put(SwapTo);
@@ -42,6 +45,7 @@ public struct PlayerInputMessage : INetworkMessage
         MoveX = reader.GetFloat();
         MoveY = reader.GetFloat();
         Buttons = (PlayerButtons)reader.GetUInt();
+        Stoop = reader.GetFloat();
         AimYaw = reader.GetFloat();
         AimPitch = reader.GetFloat();
         SwapTo = reader.GetSByte();

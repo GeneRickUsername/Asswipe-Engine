@@ -110,6 +110,18 @@ public static class MachineView
         }
     }
 
+    /// <summary>How far (m) in front of a board bay the camera is: nearer than the worker's head.</summary>
+    public const float BoardDistance = 0.5f;
+
+    /// <summary>The camera of someone working on a board: close up and straight on, the bay filling the screen.</summary>
+    public static View FrameBoard(in BoardFrame bay, float aspect)
+    {
+        aspect = aspect > 0.1f ? aspect : 16f / 9f;
+        float half = MathF.Max(BoardBays.HalfSize.Y, BoardBays.HalfSize.X / aspect) * 1.08f;
+        float fov = MathF.Min(MaxFov, 2f * MathF.Atan(half / (BoardDistance - BoardBays.CoverLift)) * 180f / MathF.PI);
+        return new View(bay.World(Vector2.Zero, BoardDistance), bay.Rotation, fov);
+    }
+
     /// <summary>The panel in world space: its middle, facing, right and up (as seen by someone facing it) and half size.</summary>
     public static (Vector3D<double> Anchor, Vector3 Normal, Vector3 Right, Vector3 Up, Vector2 HalfSize) Panel(in TransformComponent t, in MachineComponent m)
     {

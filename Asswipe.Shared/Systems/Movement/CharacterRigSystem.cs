@@ -224,11 +224,14 @@ public sealed class CharacterRigSystem : EntitySystem
         ref Vector3 cam, ref Quaternion rot, ref float fov)
     {
         var machine = MachineInteraction.Operating(Core.World, e);
-        bool operating = SkeletonHierarchy.IsAlive(machine) && machine.Has<MachineComponent>() && machine.Has<TransformComponent>();
+        bool board = machine == Entity.Null && e.Has<BoardWorkerComponent>();
+        if (board) machine = e.Get<BoardWorkerComponent>().Machine;
+        bool operating = SkeletonHierarchy.IsAlive(machine) && machine.Has<TransformComponent>() && (board ? machine.Has<BoardBayComponent>() : machine.Has<MachineComponent>());
         if (operating)
         {
-            var view = MachineView.Frame(machine.Get<TransformComponent>(), machine.Get<MachineComponent>(), pivot, up,
-                rig.ViewAspect, Core.WorldQuery);
+            var t = machine.Get<TransformComponent>();
+            var view = board ? MachineView.FrameBoard(BoardBays.FrameOf(in t, in machine.Get<BoardBayComponent>()), rig.ViewAspect)
+                : MachineView.Frame(in t, machine.Get<MachineComponent>(), pivot, up, rig.ViewAspect, Core.WorldQuery);
             rig.MachineCameraPosition = view.Position;
             rig.MachineCameraRotation = view.Rotation;
             rig.MachineCameraFov = view.FieldOfView;

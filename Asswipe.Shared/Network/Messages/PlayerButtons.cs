@@ -26,6 +26,7 @@ public enum PlayerButtons : uint
     Roll = 1 << 21,        // held: ball roll (starts on the press)
     StanceDown = 1 << 22,  // edge: one stance tier down (crawl, prone)
     Grip = 1 << 23,        // held: hold on to an edge, or to anything while floating
+    FaceLook = 1 << 24,    // held: standing still, the body turns to where it looks
     LaneControls = 1 << 19, // side-view lane controls (the camera frames the lane from the side); off = tank controls
 }
 

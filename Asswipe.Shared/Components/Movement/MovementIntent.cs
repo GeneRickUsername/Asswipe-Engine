@@ -19,5 +19,9 @@ public struct MovementIntent
     public bool Roll;
     /// <summary>Grab on, held: the hands catch a ledge, or hold on to what is in reach while floating.</summary>
     public bool Grip;
+    /// <summary>How far down (0..1) to crouch for work at some height: 0 = stand, 1 = a full crouch.</summary>
+    public float Stoop;
+    /// <summary>Standing still, the body turns to where it looks, as in front of a machine.</summary>
+    public bool FaceLook;
 }
 

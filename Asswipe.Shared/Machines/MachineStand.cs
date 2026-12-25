@@ -8,13 +8,15 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Machines;
 
 /// <summary>
-/// Where someone stands to operate a machine: in front of the middle of its controls and lamps, facing it. Also the way
-/// there, round the machine's own box.
+/// Where someone stands to operate a machine: in front of the middle of its controls and lamps, facing it; or in front of
+/// its board bay to work on that. Also the way there, round the machine's own box.
 /// </summary>
 public static class MachineStand
 {
     /// <summary>How far (m) from the panel the operator stands, where the machine's box leaves room for that.</summary>
     public const float Distance = 0.5f;
+    /// <summary>How far (m) from the back of a board bay to crouch: the knees go in between.</summary>
+    public const float BoardDistance = 0.9f;
     /// <summary>How near (m) the box a standing body's middle comes, and a walking one's at a corner.</summary>
     private const float Clearance = 0.35f, Corner = 0.45f;
     /// <summary>A way that passes the box nearer than this (m) is blocked.</summary>
@@ -23,18 +25,19 @@ public static class MachineStand
     private static readonly QueryDescription Controls = new QueryDescription().WithAll<MachineControlComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
 
-    /// <summary>The spot, level with the machine's origin, and the way its panel faces along the ground.</summary>
-    public static (Vector3D<double> At, Vector3 Front) Spot(World world, Entity machine)
+    /// <summary>The spot, level with the machine's origin, and the way its panel (or its board bay) faces along the ground.</summary>
+    public static (Vector3D<double> At, Vector3 Front) Spot(World world, Entity machine, bool board = false)
     {
         var t = machine.Get<TransformComponent>();
         var m = machine.Get<MachineComponent>();
-        var front = m.PanelNormal with { Y = 0f };
+        var bay = board ? machine.Get<BoardBayComponent>() : default;
+        var front = (board ? bay.Normal : m.PanelNormal) with { Y = 0f };
         front = front.LengthSquared() > 1e-4f ? Vector3.Normalize(front) : Vector3.UnitZ;
         var side = Vector3.Cross(Vector3.UnitY, front);
 
-        var panel = m.PickCenter * t.Scale;
-        float across = Vector3.Dot(panel, side) + Middle(world, machine, in t, in m);
-        float distance = Vector3.Dot(panel, front) + Distance;
+        var panel = (board ? bay.Center : m.PickCenter) * t.Scale;
+        float across = Vector3.Dot(panel, side) + (board ? 0f : Middle(world, machine, in t, in m));
+        float distance = Vector3.Dot(panel, front) + (board ? BoardDistance : Distance);
         if (MachineSolid.TryBox(in t, in m, out _, out var half))
             distance = MathF.Max(distance, Vector3.Dot(m.SolidCenter, front) + MathF.Abs(front.X) * half.X + MathF.Abs(front.Z) * half.Z + Clearance);
 
@@ -60,12 +63,13 @@ public static class MachineStand
     }
 
     /// <summary>The next point to walk to from here, and how long the whole way to the spot is (m, along the ground).</summary>
+    /// <param name="board">To its board bay, not its controls.</param>
     /// <param name="avoid">The side of the machine (-1 or 1 along its X) not to go round by, or 0.</param>
-    public static (Vector3D<double> Next, float Left) Way(World world, Entity machine, Vector3D<double> from, int avoid = 0)
+    public static (Vector3D<double> Next, float Left) Way(World world, Entity machine, Vector3D<double> from, int avoid = 0, bool board = false)
     {
         var t = machine.Get<TransformComponent>();
         var m = machine.Get<MachineComponent>();
-        var spot = Spot(world, machine).At;
+        var spot = Spot(world, machine, board).At;
         if (!MachineSolid.TryBox(in t, in m, out var center, out var half)) center = t.Position;
         var turn = Quaternion.Inverse(t.Rotation);
         Vector2 Flat(Vector3D<double> p) { var v = Vector3.Transform((p - center).ToFloat(), turn); return new(v.X, v.Z); }
