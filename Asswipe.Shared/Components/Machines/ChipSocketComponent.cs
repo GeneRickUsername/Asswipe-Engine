@@ -6,7 +6,6 @@ namespace Asswipe.Shared.Components.Machines;
 /// On a small device (<c>- type: ChipSocket</c>): a holder for one chip, wired pin by pin. Any chip of its size fits, and
 /// what its pins don't match stays dead.
 /// </summary>
-[NotReplicated]
 public struct ChipSocketComponent : IComponent
 {
     /// <summary>What the chip in it is called on the device's board.</summary>

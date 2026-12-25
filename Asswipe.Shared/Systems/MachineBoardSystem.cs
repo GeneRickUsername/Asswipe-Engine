@@ -1,5 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Power;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
@@ -10,7 +11,7 @@ namespace Asswipe.Shared.Systems;
 
 /// <summary>
 /// Ticks every machine's <see cref="BoardComponent"/> at a fixed rate from its controls' levels, and raises
-/// <see cref="PinChangedEvent"/> / <see cref="ActuatorFiredEvent"/> on the machine.
+/// <see cref="PinChangedEvent"/> / <see cref="ActuatorFiredEvent"/> on the machine. A server's machines tick only there.
 /// </summary>
 public sealed class MachineBoardSystem : EntitySystem
 {
@@ -32,6 +33,7 @@ public sealed class MachineBoardSystem : EntitySystem
     private static readonly QueryDescription Cables = new QueryDescription().WithAll<PowerCableComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Keyboards = new QueryDescription().WithAll<KeyboardComponent, MachineControlComponent>();
+    private static readonly QueryDescription Coins = new QueryDescription().WithAll<CoinHolderComponent, MachineControlComponent>();
     private static readonly QueryDescription Hooks = new QueryDescription().WithAll<MachineHooksComponent, BoardComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
     private readonly Dictionary<(Entity Machine, int Index), string> _nets = new();
@@ -96,6 +98,14 @@ public sealed class MachineBoardSystem : EntitySystem
             levels[keyboard.Pin] = MathF.Max(levels.GetValueOrDefault(keyboard.Pin), typed);
         });
 
+        // A coin holder says how much money is in it.
+        Core.World.Query(in Coins, (ref CoinHolderComponent holder, ref MachineControlComponent control) =>
+        {
+            if (control.Machine == Entity.Null || holder.On(holder.Pin) is not { Length: > 0 } net) return;
+            if (!_inputs.TryGetValue(control.Machine, out var levels)) _inputs[control.Machine] = levels = new();
+            levels[net] = MathF.Max(levels.GetValueOrDefault(net), holder.Coins);
+        });
+
         // The machine tells its board how it is doing.
         Core.World.Query(in Hooks, (Entity machine, ref MachineHooksComponent hooks) =>
         {
@@ -124,7 +134,7 @@ public sealed class MachineBoardSystem : EntitySystem
         });
 
         _scratch.Clear();
-        Core.World.Query(in Boards, (Entity e) => _scratch.Add(e));
+        Core.World.Query(in Boards, (Entity e) => { if (Core.IsServer || !e.Has<ReplicatedTag>()) _scratch.Add(e); });
         _chips.Begin();
         foreach (var machine in _scratch)
         {

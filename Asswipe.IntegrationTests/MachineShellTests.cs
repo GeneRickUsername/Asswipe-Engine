@@ -42,12 +42,12 @@ public sealed class MachineShellTests
     {
         var protos = new PrototypeManager(Arch.Core.World.Create(), new ComponentRegistry());
         protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities"));
-        foreach (string id in new[] { "ButtonDoodad", "SwitchDoodad", "LeverDoodad", "LampDoodad", "PageScreenDoodad", "KeyboardDoodad" })
+        foreach (string id in new[] { "ButtonDoodad", "SwitchDoodad", "LeverDoodad", "LampDoodad", "PageScreenDoodad", "KeyboardDoodad", "NumpadDoodad", "CoinHolderDoodad" })
         {
             var item = protos.SpawnFromPrototype(id).Get<DoodadItemComponent>();
             Assert.Equal(id, item.Id);
             var fitted = protos.SpawnFromPrototype(item.Fits);
-            Assert.True(fitted.Has<MachineControlComponent>() && (fitted.Has<DoodadOutputComponent>() || fitted.Has<KeyboardComponent>()) || fitted.Has<MachineIndicatorComponent>(), item.Fits);
+            Assert.True(fitted.Has<MachineControlComponent>() && (fitted.Has<DoodadOutputComponent>() || fitted.Has<KeyboardComponent>() || fitted.Has<CoinHolderComponent>()) || fitted.Has<MachineIndicatorComponent>(), item.Fits);
         }
     }
 

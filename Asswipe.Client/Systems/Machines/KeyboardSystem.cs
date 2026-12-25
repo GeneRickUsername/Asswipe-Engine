@@ -27,7 +27,7 @@ public sealed class KeyboardSystem : EntitySystem
     private const string Panel = "KeyboardPanel";
     private const int Columns = 19, Rows = 3;
 
-    private static readonly QueryDescription Keyboards = new QueryDescription().WithAll<KeyboardComponent, MachineControlComponent, TransformComponent>();
+    private static readonly QueryDescription Keyboards = new QueryDescription().WithAll<KeyboardComponent, MachineControlComponent, TransformComponent>().WithNone<NumpadComponent>();
     private readonly Dictionary<Entity, Entity> _panels = new();
     private readonly List<Entity> _found = new();
     private TypingBar? _bar;
@@ -38,7 +38,7 @@ public sealed class KeyboardSystem : EntitySystem
     [Event]
     public void OnPressed(Entity<KeyboardComponent> keyboard, ref ControlPressedEvent ev)
     {
-        if (_network.IsConnected || !keyboard.Owner.Has<MachineControlComponent>()) return;
+        if (_network.IsConnected || !keyboard.Owner.Has<MachineControlComponent>() || keyboard.Owner.Has<NumpadComponent>()) return;
         if (Used == keyboard.Owner) Stop();
         else if (AtHand(keyboard.Owner)) Start(keyboard.Owner);
     }

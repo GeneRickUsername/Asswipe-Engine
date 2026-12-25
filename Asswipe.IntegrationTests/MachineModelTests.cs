@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Asswipe.IntegrationTests;
 
-/// <summary>The machines' stand-in models, as the client reads them, and the materials their entities give them.</summary>
+/// <summary>The machines' and tools' stand-in models, as the client reads them, and the materials their entities give them.</summary>
 [Collection("Game")]
 public sealed class MachineModelTests
 {
@@ -55,8 +55,10 @@ public sealed class MachineModelTests
         Assert.Equal(1f, Size("board_axle.glb").X, 4);
     }
 
-    [Fact]
-    public void EveryMachineModelHasItsRealSizeAndUsesAllItsMaterials()
+    [Theory]
+    [InlineData(Folder)]
+    [InlineData("Assets/Models/Tools/Placeholders/")]
+    public void EveryModelHasItsRealSizeAndUsesAllItsMaterials(string folder)
     {
         var used = new HashSet<string>();
         foreach (var proto in Loaded.Value.EntityPrototypeIds.Select(id => Loaded.Value.TryGetEntityPrototype(id)!))
@@ -64,7 +66,7 @@ public sealed class MachineModelTests
             if (!proto.Components.TryGetValue("LoadMesh", out var fields)) continue;
             Assert.True(Loaded.Value.TryCreateComponent("LoadMesh", fields, proto.ID, out var built));
             string path = ((LoadMeshComponent)built!).MeshPath;
-            if (path?.StartsWith(Folder, StringComparison.Ordinal) != true) continue;
+            if (path?.StartsWith(folder, StringComparison.Ordinal) != true) continue;
             used.Add(Path.GetFileName(path));
 
             // A model is saved at its real size (m), about its middle. Only wires and axles on a board are stretched, from 1 m to their length.
@@ -81,7 +83,7 @@ public sealed class MachineModelTests
             var picked = mesh.Vertices.Select(v => (int)(v.UV1.X * count)).Distinct().Order();
             Assert.True(picked.SequenceEqual(Enumerable.Range(0, count)), $"{proto.ID} has {count} materials, its model picks {string.Join(", ", picked)}");
         }
-        var files = System.IO.Directory.GetFiles(Path.Combine(ScenarioRun.RepositoryRoot(), Folder)).Select(Path.GetFileName);
+        var files = System.IO.Directory.GetFiles(Path.Combine(ScenarioRun.RepositoryRoot(), folder)).Select(Path.GetFileName);
         Assert.Equal(files.Order(), used.Order());
     }
 

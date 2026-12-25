@@ -49,6 +49,26 @@ public static class ItemPlacements
         return used;
     }
 
+    /// <summary>Whether that (or nothing, for none) is what a body has in its active hand.</summary>
+    public static bool InActiveHand(World world, Entity body, Entity held)
+    {
+        uint active = 1u << ActiveHand(body);
+        return held == Entity.Null ? (HandsUsed(world, body) & active) == 0
+            : held.Has<ItemPlacementComponent>() && held.Get<ItemPlacementComponent>() is { Kind: PlacementKind.Hand } at && at.Holder == body && (at.Hands & active) != 0;
+    }
+
+    /// <summary>How far (m) a point is from a body's torso, where it reaches from, rather than from its feet.</summary>
+    public static double TorsoDistance(Entity body, Vector3D<double> point)
+    {
+        var delta = point - body.Get<TransformComponent>().Position;
+        var up = CombatMovementSystem.UpOf(body).ToDouble();
+        delta -= up * Math.Clamp(Vector3D.Dot(delta, up), 0, 1.4);
+        return delta.Length;
+    }
+
+    /// <summary>How far a body reaches (m), with what the server allows on top.</summary>
+    public static double ReachOf(Entity body) => Rig(body).Reach + ReachSlack;
+
     // ------------------------------------------------------------------ where things are
 
     /// <summary>What is directly in or on <paramref name="holder"/>.</summary>

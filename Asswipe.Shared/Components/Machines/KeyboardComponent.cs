@@ -6,7 +6,7 @@ namespace Asswipe.Shared.Components.Machines;
 
 /// <summary>
 /// On a control that is a button (<c>- type: Keyboard</c>): pressing it gives it the player's keyboard, and what is typed
-/// goes down the wire on its pin, one character code after another.
+/// goes down the wire on its pin, one character code after another. With a <see cref="NumpadComponent"/> it has a few keys of its own instead.
 /// </summary>
 [NotReplicated]
 public struct KeyboardComponent : IComponent
