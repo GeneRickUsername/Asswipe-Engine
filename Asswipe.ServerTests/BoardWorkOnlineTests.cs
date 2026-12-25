@@ -15,7 +15,8 @@ using Xunit;
 namespace Asswipe.ServerTests;
 
 /// <summary>Hooking up a machine on a server: what a player asks for over the network happens there, and comes back to everyone.</summary>
-public sealed class BoardWorkOnlineTests(OnlineServer online) : IClassFixture<OnlineServer>
+[Collection(OnlineCollection.Name)]
+public sealed class BoardWorkOnlineTests(OnlineServer online)
 {
     private void Ask(Entity machine, BoardDeed deed) =>
         online.Send(new BoardWorkMessage { Machine = online.IdOf(machine), Held = online.Held == Entity.Null ? 0 : online.IdOf(online.Held), Deed = deed });
