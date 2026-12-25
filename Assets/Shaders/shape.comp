@@ -1,6 +1,7 @@
 #version 460
-// Puts the picture together: sharp or out of focus, and seen through hot air that bends light.
+// Puts the picture together: sharp or out of focus, and seen through hot air and drops on the lens that bend light, and through water.
 #include "effect.glsl"
+#include "lens_water.glsl"
 
 struct HotAir {
     vec4 from;  // xyz where it rises from, w how wide it is (m)
@@ -58,10 +59,12 @@ void main() {
         // What stands in front of the hot air isn't bent into it.
         if (texelFetch(u_Depth, ivec2(clamp(uv + bent, vec2(0.0), vec2(0.9999)) * size), 0).r <= depth * 1.5 + 1e-5) uv = clamp(uv + bent, 0.5 / size, 1.0 - 0.5 / size);
     }
+    if (u_View.absorbs.w > 0.0) uv = clamp(uv + ThroughDrops(uv, size), 0.5 / size, 1.0 - 0.5 / size);
     vec3 light = textureLod(u_A, uv, 0.0).rgb;
     if (max(u_View.focus.z, u_View.focus.w) > 0.0) {
         vec4 soft = textureLod(u_B, uv, 0.0);
         light = mix(light, soft.rgb, soft.a);
     }
+    if (u_View.up.w < 1.0) light = ThroughWater(light, uv, texelFetch(u_Depth, ivec2(uv * size), 0).r);
     imageStore(u_To, At(), vec4(max(light, vec3(0.0)), 1.0));
 }

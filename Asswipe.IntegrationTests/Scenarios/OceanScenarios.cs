@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
+using Asswipe.Client.Graphics.Effects;
 using Asswipe.Client.Graphics.Ocean;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
@@ -144,6 +145,22 @@ public static class OceanScenarios
         foreach (var _ in Look(-6, 1.2f)) yield return null;
         var below = Seen();
         Report.Check("below", below.Share > 0.8f, $"{below.Share:P0} of the picture is water");
+
+        // Under water the lens is murky, and the wet lens dries.
+        var (effects, lens) = (IoCManager.Resolve<PictureEffectsPass>(), ScenarioApp.Sys<LensWaterSystem>());
+        float Changed() => EffectScenarios.Take(effects.Shaped).Off(EffectScenarios.Take(IoCManager.Resolve<DeferredRenderPass>().HdrTarget, ImageLayout.ShaderReadOnlyOptimal));
+        ScenarioApp.Sys<GraphicsSettingsSystem>().Current.DepthOfField = false;
+        foreach (var _ in Look(-3, 0f)) yield return null;
+        float murk = Changed();
+        Report.Check("murk", lens.Over < -1f && murk > 0.5f && lens.Lens.Wet == 0f, $"{lens.Over:0.0} m over the water, {murk:P0} of the picture is changed");
+        camera.Get<TransformComponent>().Position = frame.Out(up * (level + 3));
+        camera.Get<TransformComponent>().WorldMatrix = camera.Get<TransformComponent>().LocalMatrix;
+        for (int i = 0; i < 2; i++) yield return null;
+        float wet = lens.Lens.Wet, bent = Changed();
+        for (float t = 0; t < 12f && lens.Lens.Wet > 0f; t += ScenarioApp.LastDelta) yield return null;
+        yield return null;
+        float dry = Changed();
+        Report.Check("drops", wet > 0.8f && bent > 0.02f && dry < 0.001f, $"wet {wet:0.00}, {bent:P1} of the picture is bent, {dry:P1} once it is dry");
 
         foreach (var _ in Look(planet.Get<OceanComponent>().WaveReach + 200, -1.4f)) yield return null;
         int made = waves.Made;

@@ -40,6 +40,8 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     public List<Glare> Glares { get; } = [];
     /// <summary>x and y: sharp from here to there (m). z and w: most blur behind and in front, as a share of the picture's height.</summary>
     public Vector4 Focus { get; set; }
+    /// <summary>The water around the camera and on its lens.</summary>
+    public LensWater Water { get; set; } = LensWater.None;
 
     /// <summary>The steps' pictures (tests): the scene with depth of field and hot air, the bloom, and the finished picture before its edges are smoothed.</summary>
     public StorageImage Shaped => _shaped!;

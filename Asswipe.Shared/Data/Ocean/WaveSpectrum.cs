@@ -37,6 +37,9 @@ public sealed class WaveSpectrum
     /// <summary>Radians per metre along both axes, and per second.</summary>
     public Vector3[] Waves { get; } = new Vector3[Cascades * Size * Size];
 
+    /// <summary>For each cascade which waves aren't nothing.</summary>
+    private readonly int[][] _real = new int[Cascades][];
+
     /// <summary>For each cascade the variance of the height (m²) and of the slope, and what waves it mostly has (radians per metre).</summary>
     public float[] HeightVariance { get; } = new float[Cascades];
     public float[] SlopeVariance { get; } = new float[Cascades];
@@ -89,6 +92,7 @@ public sealed class WaveSpectrum
             var back = waves[(Size - row) % Size * Size + (Size - column) % Size];
             Amplitudes[first + row * Size + column] = new Vector4(waves[row * Size + column], back.X, -back.Y);
         }
+        _real[cascade] = Enumerable.Range(first, Size * Size).Where(i => Amplitudes[i] != Vector4.Zero).ToArray();
     }
 
     private static int Signed(int i) => i < Size / 2 ? i : i - Size;
@@ -112,15 +116,15 @@ public sealed class WaveSpectrum
         return energy * (gravity / (2f * speed)) / number * (2f / MathF.PI) * facing * facing;
     }
 
-    /// <summary>One cascade at a point of its tile (m), added up wave by wave. It is slow, and what the graphics card has to agree with.</summary>
+    /// <summary>One cascade at a point of its tile (m), added up wave by wave. The graphics card has to agree with it. The last
+    /// cascade has by far the most waves and is slow.</summary>
     public WavePoint At(int cascade, Vector2 place, double time)
     {
         float height = 0f;
         Vector2 shift = default, slope = default;
-        for (int i = cascade * Size * Size; i < (cascade + 1) * Size * Size; i++)
+        foreach (int i in _real[cascade])
         {
             var amplitude = Amplitudes[i];
-            if (amplitude == Vector4.Zero) continue;
             var wave = new Vector2(Waves[i].X, Waves[i].Y);
             float turned = (float)(Waves[i].Z * (time % Period) % Math.Tau), phase = Vector2.Dot(wave, place);
             var (sin, cos) = MathF.SinCos(turned);

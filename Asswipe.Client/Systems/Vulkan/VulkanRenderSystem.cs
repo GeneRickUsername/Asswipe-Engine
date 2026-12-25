@@ -288,7 +288,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         Sun = new Vector4(_bounce.Sky.SunShare, _bounceLight.Enabled ? 1f : 0f),
         Reflect = new Vector4(effects.MirrorRoughness, effects.MirrorReach, settings.Reflections ? effects.MirrorStrength : 0f, settings.TracedReflections ? 1f : 0f),
         Halo = new Vector4(effects.Halo, _seconds, settings.GlassPasses, 0f),
-        Focus = _pictureEffects.Focus
+        Focus = _pictureEffects.Focus,
+        Water = _pictureEffects.Water
     };
 
     private static RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)

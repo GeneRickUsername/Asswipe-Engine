@@ -13,6 +13,7 @@ public struct EffectView
     /// <summary>Between the picture and places measured from the camera.</summary>
     public Matrix4x4 InvViewProj, ViewProj;
     public Vector4 Camera, Forward, Ambient, Sun, Reflect, Halo, Focus;
+    public LensWater Water;
 }
 
 /// <summary>Holds it on the graphics card.</summary>

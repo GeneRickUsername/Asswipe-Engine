@@ -1,6 +1,8 @@
 using System.Numerics;
 using Asswipe.Client.Graphics.Ocean;
+using Asswipe.Client.Graphics.Effects;
 using Asswipe.Shared.Data.Ocean;
+using Silk.NET.Maths;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
@@ -35,6 +37,40 @@ public sealed class WaveSpectrumTests
         var (now, later) = (Sea.Value.At(0, new Vector2(20, 30), 0.0), Sea.Value.At(0, new Vector2(20, 30), WaveSpectrum.Period - 1e-4));
         Assert.InRange(MathF.Abs(now.Height - later.Height), 0f, 0.002f);
         Assert.NotEqual(now.Height, Sea.Value.At(0, new Vector2(20, 30), 2.0).Height);
+    }
+
+    /// <summary>A place on the sea is as high as the water that was moved there.</summary>
+    [Fact]
+    public void TheHeightIsThatOfTheWaterThatIsThere()
+    {
+        const double radius = 3040;
+        var from = Vector3D.Normalize(new Vector3D<double>(0.5, 0.6, 0.62));
+        for (int time = 0; time < 5; time++)
+        {
+            var moved = SeaHeight.Moved(Sea.Value, from, radius, 50f, 1f, time * 7.0);
+            var at = Vector3D.Normalize(from * radius + moved);
+            Assert.InRange(SeaHeight.At(Sea.Value, at, radius, 50f, 1f, time * 7.0) - (from * radius + moved).Length + radius, -0.08, 0.08);
+        }
+        Assert.Equal(0f, SeaHeight.At(Sea.Value, from, radius, 0f, 1f, 3.0));
+    }
+
+    [Fact]
+    public void OnlyALensThatCameOutOfTheWaterIsWet()
+    {
+        var lens = new WetLens();
+        lens.Step(0.1f, 1f, 0, 2f);
+        Assert.Equal(0f, lens.Wet);
+        lens.Step(0.1f, -1f, 0.1, 2f);
+        Assert.Equal(0f, lens.Wet);
+        lens.Step(0.1f, 0.1f, 0.1, 2f);
+        Assert.Equal(1f, lens.Wet);
+        for (int i = 0; i < 10; i++) lens.Step(0.1f, 1f, 0, 2f);
+        Assert.InRange(lens.Wet, 0.45f, 0.55f);
+        for (int i = 0; i < 15; i++) lens.Step(0.1f, 1f, 0, 2f);
+        Assert.Equal(0f, lens.Wet);
+        lens.Step(0.1f, -1f, 0, 2f);
+        lens.Step(0.1f, 50f, 500, 2f);
+        Assert.Equal(0f, lens.Wet);
     }
 
     [Fact]
@@ -84,10 +120,12 @@ public sealed class OceanTests(OceanRun fixture) : IClassFixture<OceanRun>
     [Fact] public void ItIsSeenFromAbove() => fixture.Run.Assert("above");
     [Fact] public void ItsFloorIsRockAndNotPaint() => fixture.Run.Assert("floor");
     [Fact] public void ItIsSeenFromBelow() => fixture.Run.Assert("below");
+    [Fact] public void UnderWaterTheViewIsMurky() => fixture.Run.Assert("murk");
+    [Fact] public void DropsRunDownTheLensUntilItIsDry() => fixture.Run.Assert("drops");
     [Fact] public void FarAwayItIsOnlyAHeight() => fixture.Run.Assert("far");
 }
 
 public sealed class OceanRun
 {
-    public readonly ScenarioRun Run = new("ocean", ScenarioRun.Timeout(4));
+    public readonly ScenarioRun Run = new("ocean", ScenarioRun.Timeout(6));
 }

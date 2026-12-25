@@ -27,5 +27,9 @@ public struct OceanComponent : IComponent
     /// <summary>Crests foam where the water is squeezed to less than this share of its width, and fully at <see cref="FoamFull"/>.</summary>
     public float FoamFrom = 0.55f, FoamFull = 0.15f;
 
+    /// <summary>Under water: the share of each colour that a metre takes, how much murk a metre adds, its color, and how much of the sun's light gets into it.</summary>
+    public Vector3 Absorbs = new(0.25f, 0.05f, 0.03f), MurkColor = new(0.05f, 0.22f, 0.28f);
+    public float Murk = 0.06f, MurkSun = 0.5f;
+
     public OceanComponent() { }
 }
