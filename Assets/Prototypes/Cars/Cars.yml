@@ -24,6 +24,7 @@
   gears: [13.5, 8, 5.4, 3.9]
   backwards: 13
   startTime: 0.8
+  crankTime: 4
   fuel: Gasoline
   idleBurn: 1.5
   workBurn: 0.6

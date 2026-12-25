@@ -29,7 +29,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Systems.Cars;
 
 /// <summary>
-/// Makes blocks with wheels a car as soon as someone sits down on them, and blocks again once it stands still, off and empty. A car is
+/// Makes blocks with wheels a car as soon as someone sits down on them or stands on them at their console, and blocks again once it stands still, off and empty. A car is
 /// a space of its own like a ship, so that all aboard stay where they are in it. Its middle is the centre of mass. Only whoever
 /// decides runs this.
 /// </summary>
@@ -42,6 +42,7 @@ public sealed class CarSpaceSystem : EntitySystem
 
     private static readonly QueryDescription Grids = new QueryDescription().WithAll<BuiltGridComponent, BlockGridComponent, TransformComponent>();
     private static readonly QueryDescription Sitting = new QueryDescription().WithAll<SeatedComponent, TransformComponent>();
+    private static readonly QueryDescription Driving = new QueryDescription().WithAll<MachineOperatorComponent, TransformComponent>();
     private static readonly QueryDescription Cars = new QueryDescription().WithAll<CarComponent, CarStateComponent, ShipComponent, SpaceComponent>();
     private static readonly QueryDescription Plugs = new QueryDescription().WithAll<CarPlugComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Loose = new QueryDescription().WithAll<TransformComponent>().WithNone<ParentComponent>()
@@ -93,6 +94,19 @@ public sealed class CarSpaceSystem : EntitySystem
         Core.World.Query(in Sitting, (ref SeatedComponent seated) => { if (Asswipe.Shared.Furniture.Chairs.IsChair(seated.Chair)) chairs.Add(seated.Chair); });
         foreach (var chair in chairs)
             if (Under(chair) is var grid && grid != Entity.Null) Start(grid, chair);
+
+        var standing = new List<(Entity Person, Entity Console)>();
+        Core.World.Query(in Driving, (Entity e, ref MachineOperatorComponent op) => { if (!e.Has<SeatedComponent>() && Plugged(op.Machine)) standing.Add((e, op.Machine)); });
+        foreach (var (person, console) in standing)
+            if (Under(person) is var grid && grid != Entity.Null && grid == Under(console)) Start(grid, console);
+    }
+
+    /// <summary>Whether a machine can drive the car it stands on.</summary>
+    private bool Plugged(Entity machine)
+    {
+        bool plugged = false;
+        if (SkeletonHierarchy.IsAlive(machine)) Core.World.Query(in Plugs, (ref MachineIndicatorComponent fitted) => plugged |= fitted.Machine == machine);
+        return plugged;
     }
 
     private bool Done(Entity car)
@@ -102,10 +116,11 @@ public sealed class CarSpaceSystem : EntitySystem
         int slot = car.Get<SpaceComponent>().Slot;
         bool someone = false;
         Core.World.Query(in Sitting, (Entity e) => someone |= _spaces.SlotOf(e) == slot);
+        Core.World.Query(in Driving, (Entity e, ref MachineOperatorComponent op) => someone |= _spaces.SlotOf(e) == slot && Plugged(op.Machine));
         return !someone;
     }
 
-    /// <summary>The grid with wheels a chair stands on, that isn't a car yet.</summary>
+    /// <summary>The grid with wheels something stands on, that isn't a car yet.</summary>
     private Entity Under(Entity chair)
     {
         var at = chair.Get<TransformComponent>().Position;

@@ -203,6 +203,17 @@ public sealed class CarTests
         Assert.Equal((0f, 0f), CarStrike.Split(-3f, 80f, 720f, 0.2f));
     }
 
+    /// <summary>Someone who turns it on with an empty tank hears it try.</summary>
+    [Fact]
+    public void ItCranksInVainWithoutFuel()
+    {
+        var drive = new Drive(Buggy()).Run(1.5f, new CarInput(Start: true), fuel: false);
+        Assert.False(drive.Engine.Running);
+        Assert.InRange(drive.Engine.Revs, 100, 500);
+        Assert.Equal(0f, drive.Run(6, new CarInput(Start: true), fuel: false).Engine.Revs);
+        Assert.True(drive.Run(0.1f, new CarInput(Start: true)).Engine.Running);
+    }
+
     [Fact]
     public void ADryTankStopsTheEngine()
     {

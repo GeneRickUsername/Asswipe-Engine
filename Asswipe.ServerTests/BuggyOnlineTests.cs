@@ -67,6 +67,34 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         finally { online.Core.World.Destroy(pull); }
     }
 
+    /// <summary>Nobody has to sit: standing on it at the console does too, and it starts on what is in it.</summary>
+    [Fact]
+    public void SomeoneStandingAtItsConsoleDrivesItToo()
+    {
+        var pull = online.Core.World.Create(new TransformComponent { Rotation = Quaternion.Identity, Scale = Vector3.One }, new GravityBoxComponent { Size = new Vector3(120f, 30f, 60f), Strength = 1f });
+        try
+        {
+            var buggy = online.Spawn("Buggy", new Vector3(14f, 0.1f, -1.5f));
+            Entity console = Entity.Null, car = Entity.Null;
+            Assert.True(online.Until(() => !buggy.Has<AssemblyComponent>() && online.System<CarTankSystem>().Of(buggy).Count == 1 && (console = On<BoardComponent>(buggy)) != Entity.Null), "no console");
+            online.Run(5);
+            online.Player.Get<TransformComponent>().Position = console.Get<TransformComponent>().Position + new Vector3D<double>(0.0, 0.05, 0.75);
+            for (int i = 0; i < 60 && car == Entity.Null; i++) { At(console, "start", 0.012f); online.Run(1); car = Only<CarComponent>(); }
+            Assert.True(car != Entity.Null, "it is no car");
+            Assert.False(online.Player.Has<SeatedComponent>());
+            for (int i = 0; i < 10; i++) { At(console); online.Run(1); }
+            Assert.True(online.Until(() => car.Get<CarComponent>().Revs > 500f), "the engine didn't start");
+            float most = 0f;
+            for (int i = 0; i < 60; i++) { At(console, null, 0f, "gas"); online.Run(1); most = MathF.Max(most, car.Get<CarComponent>().Speed); }
+            Assert.True(most > 1f, Told(car));
+
+            for (int i = 0; i < 30; i++) { At(console, "start", 0.012f); online.Run(1); }
+            online.Send(new MachineInputMessage { Sequence = ++_sequence, Grab = -1, Hover = -1, Held = -1, Foot = -1 });
+            Assert.True(online.Until(() => !car.IsAlive(), 30), "it wasn't parked");
+        }
+        finally { online.Core.World.Destroy(pull); }
+    }
+
     /// <summary>On the side of a planet it stands on the ground there, and so does what is on it.</summary>
     [Fact]
     public void ItStandsUprightWhereverItIsPut()
@@ -143,12 +171,14 @@ public sealed class BuggyOnlineTests(OnlineServer online)
 
         _floor = online.Player.Get<TransformComponent>().Position.Y;
 
-        // The jerry can goes into the tank.
+        // It comes with some, and the jerry can goes on top.
+        double comes = tank.Get<FluidVesselComponent>().Litres!.GetValueOrDefault("Gasoline");
+        Assert.True(comes > 20.0, $"{comes}");
         online.Player.Get<TransformComponent>().Position = tank.Get<TransformComponent>().Position + From(tank, 0f, -0.4f, -1f).ToDouble();
         var can = online.Hold("JerryCan");
         online.Run(3);
         online.Send(new VesselExchangeMessage { Tool = online.IdOf(can), Target = online.IdOf(tank) });
-        Assert.True(online.Until(() => tank.Get<FluidVesselComponent>().Total > 9.9), "nothing was poured");
+        Assert.True(online.Until(() => tank.Get<FluidVesselComponent>().Total > comes + 9.9), "nothing was poured");
         online.EmptyHands();
 
         online.Player.Get<TransformComponent>().Position = chair.Get<TransformComponent>().Position + From(buggy, 0f, 0f, 0.5f).ToDouble();
@@ -179,7 +209,7 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         Assert.True(most > 2f, Told(car));
         Assert.True(car.Get<CarComponent>().Steer > 3f, Told(car));
         Assert.True((car.Get<ShipComponent>().Motion.Position - from).Length > 1.0);
-        Assert.True(tank.Get<FluidVesselComponent>().Total < 10.0, "it burnt nothing");
+        Assert.True(tank.Get<FluidVesselComponent>().Total < comes + 10.0, "it burnt nothing");
         Assert.True(online.Seen<CarComponent>(online.IdOf(car))!.Value.Speed > 1f, Told(car));
 
         RunInto(car);
@@ -196,6 +226,6 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         Assert.True(online.Until(() => !online.Player.Has<SeatedComponent>()), "didn't get out");
         Assert.True(online.Until(() => !car.IsAlive() && buggy.IsAlive()), "it wasn't parked");
         Assert.Equal(0, online.System<SpaceSystem>().SlotOf(buggy));
-        Assert.True(tank.IsAlive() && tank.Get<FluidVesselComponent>().Total > 9.0, "parking lost the fuel");
+        Assert.True(tank.IsAlive() && tank.Get<FluidVesselComponent>().Total > comes + 9.0, "parking lost the fuel");
     }
 }
