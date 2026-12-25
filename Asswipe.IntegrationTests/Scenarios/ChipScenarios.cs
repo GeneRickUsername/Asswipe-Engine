@@ -24,6 +24,7 @@ using Asswipe.Shared.Systems;
 using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Building;
 using Asswipe.Shared.Systems.Economy;
+using Asswipe.Shared.Systems.Machines;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;

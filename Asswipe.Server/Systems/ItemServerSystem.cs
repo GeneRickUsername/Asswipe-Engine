@@ -10,6 +10,7 @@ using Asswipe.Shared.Components.Networking;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Machines;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
@@ -115,6 +116,27 @@ public sealed class ItemServerSystem : EntitySystem
         if (to.Above(at) > 0.0 && !item.Has<FloorItemComponent>()) item.Add(new FloorItemComponent { To = to });
     }
 
+    /// <summary>Something new, loose at its transform: into a hand of a body if that is free, else it falls.</summary>
+    [Event]
+    public void OnBoardItem(ref BoardItemMadeEvent ev)
+    {
+        if (!Core.IsServer) return;
+        var (item, actor) = (ev.Item, ev.Actor);
+        uint used = ItemPlacements.HandsUsed(Core.World, actor);
+        int count = ItemPlacements.HandCount(actor), hand = ev.Hand;
+        if (hand == BoardItemMadeEvent.AnyHand) hand = Enumerable.Range(0, count).FirstOrDefault(i => (used >> i & 1) == 0, BoardItemMadeEvent.NoHand);
+        ref var t = ref item.Get<TransformComponent>();
+        if (hand >= 0 && hand < count && (used >> hand & 1) == 0)
+        {
+            t.Rotation = Quaternion.Identity;
+            Register(item, new ItemPlacementComponent { Kind = PlacementKind.Hand, Holder = actor, Hands = 1u << hand });
+            return;
+        }
+        var (at, to) = (t.Position, _gravity.Land(t.Position));
+        Register(item, ItemPlacementComponent.OnFloor(at, to));
+        item.Get<TransformComponent>().Position = to.Rest;
+    }
+
     private Entity Register(Entity item, ItemPlacementComponent placement)
     {
         if (!item.Has<TransformComponent>()) item.Add(new TransformComponent { Rotation = Quaternion.Identity, Scale = Vector3.One });
@@ -209,7 +231,7 @@ public sealed class ItemServerSystem : EntitySystem
 
     private ClientSession? SessionOf(NetPeer? peer) => peer == null ? null : _network.ActiveSessions.FirstOrDefault(s => s.Peer == peer);
     /// <summary>What moves items for the player: its body, or its ghost if that has hands.</summary>
-    private static Entity ActorOf(ClientSession session) => SkeletonHierarchy.IsAlive(session.PlayerEntity) ? session.PlayerEntity
+    internal static Entity ActorOf(ClientSession session) => SkeletonHierarchy.IsAlive(session.PlayerEntity) ? session.PlayerEntity
         : SkeletonHierarchy.IsAlive(session.GhostEntity) && session.GhostEntity.Get<GhostBodyComponent>().Admin ? session.GhostEntity : Entity.Null;
     private uint IdOf(Entity e) => _registry.TryGetNetId(e, out var id) ? id.Id : 0u;
     private Entity Find(uint id) => id != 0 && _registry.TryGetEntity(new NetEntity(id), out var e) && e.IsAlive() ? e : Entity.Null;

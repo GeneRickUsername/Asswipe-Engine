@@ -14,3 +14,13 @@ public struct ActuatorFiredEvent
     /// <summary>Who was at the machine, or <see cref="Arch.Core.Entity.Null"/>.</summary>
     public Arch.Core.Entity Operator;
 }
+
+/// <summary>
+/// Sent when something came off a board or its bay: a loose item where it came off. Whoever runs the world puts it into the
+/// hand, or lets it fall when that is not free.
+/// </summary>
+/// <param name="Hand">The number of a hand, <see cref="NoHand"/> or <see cref="AnyHand"/>.</param>
+public record struct BoardItemMadeEvent(Arch.Core.Entity Actor, Arch.Core.Entity Item, int Hand)
+{
+    public const int NoHand = -1, AnyHand = -2;
+}

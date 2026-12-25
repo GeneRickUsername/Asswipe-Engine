@@ -19,7 +19,7 @@
   shaderType: Ui
 
 
-# Widgets drawn in the world (WorldPanelComponent), hidden by whatever is in front of them.
+# Widgets drawn in the world (WorldPanelComponent), over the finished picture.
 - type: shader
   id: uiPanel
   vertexShaderPath: Assets/Shaders/ui_panel.vert
@@ -35,6 +35,27 @@
   pushStages: VertexBit | FragmentBit
   colorFormats:
     - Swapchain
+  depthFormat: DeviceDefault
+  descriptorLayouts:
+    - uiTexture
+  shaderType: Ui
+
+# The same in the lit scene, before its glass and the tone curve. Those above are lifted out, in front of everything.
+- type: shader
+  id: uiScene
+  vertexShaderPath: Assets/Shaders/ui_panel.vert
+  fragmentShaderPath: Assets/Shaders/ui_panel.frag
+  vertexLayout: Ui
+  cullMode: None
+  depthTest: true
+  depthWrite: false
+  depthCompareOp: GreaterOrEqual # reversed Z (1 near, 0 far)
+  blendEnable: true
+  additiveBlend: false
+  pushConstantSize: 64
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R16G16B16A16Sfloat
   depthFormat: DeviceDefault
   descriptorLayouts:
     - uiTexture

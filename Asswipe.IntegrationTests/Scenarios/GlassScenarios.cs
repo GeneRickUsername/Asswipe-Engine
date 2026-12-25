@@ -2,6 +2,7 @@ using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.UI;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Effects;
 using Asswipe.Client.Graphics.Passes;
@@ -14,6 +15,9 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Machines;
+using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 
@@ -84,6 +88,24 @@ public static class GlassScenarios
         int covered = glass.Shown == null ? 0 : EffectScenarios.Take(glass.Shown).All.Count(p => p.W > 0.5f), same = red.All.Count(p => p.Y > 1f && p.Y > 1.5f * MathF.Max(p.X, p.Z));
         Vector4 tinted = Beside(red), plain = Beside(bare);
         Report.Check("tint", red.Fine && covered > 500 && tinted.Y < 0.5f * plain.Y && tinted.X > 0.8f * plain.X && Math.Abs(same - spot) < spot * 0.25f, $"{covered} pixels of glass; {plain} behind it is {tinted}, the spot {spot} and {same}");
+
+        // A widget on the board is behind the pane too: coloured by it, not drawn over it.
+        var widget = IoCManager.Resolve<PrototypeManager>().SpawnWidget("StatusScreenPanel");
+        widget.Get<WidgetPanelComponent>().Color = Vector4.One;
+        ScenarioApp.C.World.Add(widget, new WorldPanelComponent
+        {
+            Pixels = new Vector2(100f), Size = new Vector2(1f), At = BoardFrame.From(At(new Vector3(0f, 0f, 0.77f)).ToDouble(), turn)
+        });
+        foreach (var _ in Wait(3)) yield return null;
+        var screen = Beside(Lit());
+        pane.Get<MaterialComponent>().Slots![0] = Pane(Vector3.One);
+        foreach (var _ in Wait(3)) yield return null;
+        var clear = Beside(Lit());
+        ScenarioApp.C.World.Get<WorldPanelComponent>(widget).At = BoardFrame.From(At(new Vector3(0f, 0f, 0.85f)).ToDouble(), turn);
+        foreach (var _ in Wait(3)) yield return null;
+        var hidden = Beside(Lit());
+        IoCManager.Resolve<PrototypeManager>().DespawnWidget(widget);
+        Report.Check("screen", clear.X > 0.9f && clear.Y > 0.9f && screen.X > 0.9f && screen.Y < 0.5f * screen.X && Vector4.Distance(hidden, plain) < 0.15f * plain.Length(), $"a white widget is {clear} through clear glass, {screen} through red, and {hidden} behind the board, which is {plain}");
 
         // One bend: an index of 3 makes things three times as large, nine times the area. The bend starts at the glass, halfway to the spot.
         pane.Get<MaterialComponent>().Slots![0] = Pane(Vector3.One, 3f);
