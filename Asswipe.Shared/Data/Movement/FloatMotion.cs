@@ -29,7 +29,11 @@ public readonly record struct FloatMotion(Vector3 Velocity, Vector3 Spin)
 
     /// <summary>Hands that hold on to something, or push along it.</summary>
     /// <param name="wanted">The speed they bring it to (m/s).</param>
-    public FloatMotion Held(Vector3 wanted, float speedStep, float spinStep) => new(Toward(Velocity, wanted, speedStep), Toward(Spin, Vector3.Zero, spinStep));
+    public FloatMotion Held(Vector3 wanted, float speedStep, float spinStep) => Held(wanted, Vector3.Zero, speedStep, spinStep);
+
+    /// <summary>Hands that also turn the body.</summary>
+    /// <param name="spin">The spin they bring it to (radians a second).</param>
+    public FloatMotion Held(Vector3 wanted, Vector3 spin, float speedStep, float spinStep) => new(Toward(Velocity, wanted, speedStep), Toward(Spin, spin, spinStep));
 
     private static Vector3 Toward(Vector3 now, Vector3 wanted, float step)
     {

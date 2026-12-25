@@ -7,12 +7,14 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Machines;
 using Asswipe.Shared.Systems.Movement;
 
 namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
-/// Walks a character up to a machine and has it start operating it there, or working on its board. It walks by writing the move intent, as the
+/// Brings a character up to a machine and has it start operating it, or working on its board, as soon as that is in reach
+/// from the front; <see cref="MachineStationSystem"/> takes it the rest of the way and keeps it there. It walks by writing the move intent, as the
 /// keys do, so a server sees ordinary input. A move key, a jump or a roll calls it off. Someone held in place starts from
 /// where they are, or not at all.
 /// </summary>
@@ -23,14 +25,15 @@ public sealed class MachineApproachSystem : EntitySystem
 
     /// <summary>Farthest a machine can be to walk to it (m).</summary>
     public const float Farthest = 12f;
-    /// <summary>Close enough to the spot (m).</summary>
-    private const float Arrived = 0.1f;
+    /// <summary>This near its place (m), with nothing in between, it can start.</summary>
+    private const float Near = 1f;
     /// <summary>Getting no nearer for this long (s) means something is in the way.</summary>
-    private const float GiveUp = 1f;
+    private const float GiveUp = 1f, FloatGiveUp = 3f;
     /// <summary>It slows down over the last of the way, and does not run there (m).</summary>
     private const float SlowWithin = 0.6f, WalkWithin = 2.5f;
 
     private static readonly QueryDescription Walkers = new QueryDescription().WithAll<MachineApproachComponent>();
+    [Dependency] private MachineStationSystem _stations = default!;
     private readonly List<Entity> _scratch = new();
 
     /// <summary>Sets off for a machine, or for its board bay. Returns false (and the reason) when it can't be used or is too far.</summary>
@@ -39,11 +42,13 @@ public sealed class MachineApproachSystem : EntitySystem
         Stop(character);
         if (!character.Has<CombatMovementComponent>() || character.Has<HeldInPlaceComponent>()) return Start(character, machine, board, false, out reason);
         reason = Refusal(character, machine, board) ?? string.Empty;
-        if (reason.Length == 0 && MachineStand.Way(Core.World, machine, character.Get<TransformComponent>().Position, board: board).Left > Farthest) reason = "too far";
+        if (reason.Length == 0 && MachineStand.Way(Core.World, machine, character.Get<TransformComponent>().Position, board: board).Left > (Floats(character) ? FloatMovementSystem.StationReach : Farthest)) reason = "too far";
         if (reason.Length > 0) return false;
         AddComponent(character, new MachineApproachComponent { Machine = machine, Board = board });
         return true;
     }
+
+    private static bool Floats(Entity e) => e.Get<CombatMovementComponent>().Mode == MovementMode.Float;
 
     private static string? Refusal(Entity character, Entity machine, bool board) => !board ? MachineInteraction.Refusal(character, machine)
         : machine.IsAlive() && machine.Has<BoardBayComponent>() ? null : "no board";
@@ -85,8 +90,21 @@ public sealed class MachineApproachSystem : EntitySystem
 
         var here = e.Get<TransformComponent>().Position;
         var (next, left) = MachineStand.Way(Core.World, machine, here, approach.Avoid, board);
+        if (left < Near && next == MachineStand.Spot(Core.World, machine, board).At && Start(e, machine, board, approach.KeysUp, out _))
+        {
+            e.Get<CombatMovementComponent>().Intent.Move = Vector2.Zero;
+            return false;
+        }
         approach.Stuck += dt;
         if (left < approach.Nearest - 0.03f) (approach.Nearest, approach.Stuck) = (left, 0f);
+        if (Floats(e))
+        {
+            // Hands along the machine bring it there.
+            move.Intent.Move = Vector2.Zero;
+            bool stuck = approach.Stuck > FloatGiveUp;
+            _stations.Take(e, machine, board);
+            return !stuck;
+        }
         if (approach.Stuck > GiveUp && approach.Avoid == 0)
         {
             // Something beside the machine: round by its other side.
@@ -95,7 +113,7 @@ public sealed class MachineApproachSystem : EntitySystem
             (approach.Avoid, approach.Nearest, approach.Stuck) = (side < 0f ? -1 : 1, float.MaxValue, 0f);
             return true;
         }
-        if (left <= Arrived || approach.Stuck > GiveUp)
+        if (approach.Stuck > GiveUp)
         {
             // Stopped short, it can still be worked from here if it is in reach.
             move.Intent.Move = Vector2.Zero;

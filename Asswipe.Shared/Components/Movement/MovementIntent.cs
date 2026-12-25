@@ -21,7 +21,7 @@ public struct MovementIntent
     public bool Grip;
     /// <summary>How far down (0..1) to crouch for work at some height: 0 = stand, 1 = a full crouch.</summary>
     public float Stoop;
-    /// <summary>Standing still, the body turns to where it looks, as in front of a machine.</summary>
+    /// <summary>The body turns to where it looks, not where it goes, as in front of a machine.</summary>
     public bool FaceLook;
 }
 

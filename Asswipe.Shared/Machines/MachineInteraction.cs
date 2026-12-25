@@ -60,7 +60,11 @@ public static class MachineInteraction
         MachineCursor.Release(ref character.Get<MachineOperatorComponent>());
         MachineCursor.ReleaseHeld(ref character.Get<MachineOperatorComponent>());
         world.Remove<MachineOperatorComponent>(character);
-        if (character.Has<CombatMovementComponent>()) character.Get<CombatMovementComponent>().Intent.Stoop = 0f;
+        if (character.Has<CombatMovementComponent>())
+        {
+            ref var intent = ref character.Get<CombatMovementComponent>().Intent;
+            (intent.Stoop, intent.FaceLook) = (0f, false);
+        }
         if (machine.IsAlive() && machine.Has<MachineComponent>())
         {
             ref var m = ref machine.Get<MachineComponent>();
@@ -82,14 +86,19 @@ public static class MachineInteraction
     private static bool IsRagdolled(Entity character) =>
         character.Has<RagdollComponent>() && character.Get<RagdollComponent>().Mode is not RagdollMode.Animated;
 
+    /// <summary>How far (m) over or under the panel the feet can be: anyone who floats may be upside down.</summary>
+    private const float Above = 3f;
+
     private static bool TooFar(Entity character, Entity machine)
     {
         if (!character.Has<TransformComponent>() || !machine.Has<TransformComponent>()) return true;
         var m = machine.Get<MachineComponent>();
         var at = PickPoint(machine.Get<TransformComponent>(), in m);
-        // Measured on the ground plane: the pick point is at panel height, the character's origin at its feet.
-        var d = character.Get<TransformComponent>().Position - at;
-        return new Vector2((float)d.X, (float)d.Z).Length() > m.InteractRange;
+        // Measured on the machine's own ground plane: the pick point is at panel height, the character's origin at its feet.
+        var up = Vector3.Transform(Vector3.UnitY, machine.Get<TransformComponent>().Rotation);
+        var d = (character.Get<TransformComponent>().Position - at).ToFloat();
+        float over = Vector3.Dot(d, up);
+        return MathF.Abs(over) > Above || (d - up * over).Length() > m.InteractRange;
     }
 
     private static void Raise(Entity machine, Entity character, bool entered)

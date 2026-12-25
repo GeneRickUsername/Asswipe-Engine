@@ -39,6 +39,40 @@ public static class MachineStandScenarios
         return at;
     }
 
+    /// <summary>A real click on a point: with Alt held and looking to a machine, or as it is.</summary>
+    internal static IEnumerable ClickOn(Entity player, Func<Vector3D<double>> target, Entity faced)
+    {
+        if (faced != Entity.Null)
+        {
+            var to = faced.Get<TransformComponent>().Position - player.Get<TransformComponent>().Position;
+            player.Get<AimComponent>().Yaw = CombatMovementSystem.YawOf(Vector3.UnitY, to.ToFloat());
+            player.Get<AimComponent>().Pitch = 0f;
+            Input.InjectKey(Key.AltLeft, true);
+        }
+        foreach (var _ in Wait(0.3f)) yield return null;
+        var panel = target();
+        var size = Input.FramebufferSize;
+        Vector2 best = default;
+        float least = float.MaxValue;
+        for (int x = 0; x < 96; x++)
+            for (int y = 0; y < 54; y++)
+            {
+                var at = new Vector2((x + 0.5f) / 96f * size.X, (y + 0.5f) / 54f * size.Y);
+                Input.InjectCursor(at);
+                if (!EditorViewport.TryMouseRay(out var eye, out var dir)) continue;
+                var to = (panel - eye).ToFloat();
+                float miss = Vector3.Dot(to, dir) > 0f ? Vector3.Cross(dir, to).Length() : float.MaxValue;
+                if (miss < least) (least, best) = (miss, at);
+            }
+        Input.InjectCursor(best);
+        Input.InjectMouseButton(MouseButton.Left, true);
+        yield return null;
+        yield return null;
+        Input.InjectMouseButton(MouseButton.Left, false);
+        Input.InjectKey(Key.AltLeft, false);
+        yield return null;
+    }
+
     public static IEnumerator Run()
     {
         for (int i = 0; i < 5; i++) yield return null;
@@ -58,38 +92,7 @@ public static class MachineStandScenarios
         // A real Alt-click: the pointer over the panel, Alt down, the left button pressed.
         var clicks = Sys<AltClickSystem>();
         Func<Vector3D<double>> controls = () => MachineInteraction.PickPoint(console.Get<TransformComponent>(), console.Get<MachineComponent>());
-        IEnumerable Click(Func<Vector3D<double>>? target = null, bool alt = true)
-        {
-            if (alt)
-            {
-                var to = console.Get<TransformComponent>().Position - player.Get<TransformComponent>().Position;
-                player.Get<AimComponent>().Yaw = CombatMovementSystem.YawOf(Vector3.UnitY, to.ToFloat());
-                player.Get<AimComponent>().Pitch = 0f;
-                Input.InjectKey(Key.AltLeft, true);
-            }
-            foreach (var _ in Wait(0.3f)) yield return null;
-            var panel = (target ?? controls)();
-            var size = Input.FramebufferSize;
-            Vector2 best = default;
-            float least = float.MaxValue;
-            for (int x = 0; x < 96; x++)
-                for (int y = 0; y < 54; y++)
-                {
-                    var at = new Vector2((x + 0.5f) / 96f * size.X, (y + 0.5f) / 54f * size.Y);
-                    Input.InjectCursor(at);
-                    if (!EditorViewport.TryMouseRay(out var eye, out var dir)) continue;
-                    var to = (panel - eye).ToFloat();
-                    float miss = Vector3.Dot(to, dir) > 0f ? Vector3.Cross(dir, to).Length() : float.MaxValue;
-                    if (miss < least) (least, best) = (miss, at);
-                }
-            Input.InjectCursor(best);
-            Input.InjectMouseButton(MouseButton.Left, true);
-            yield return null;
-            yield return null;
-            Input.InjectMouseButton(MouseButton.Left, false);
-            Input.InjectKey(Key.AltLeft, false);
-            yield return null;
-        }
+        IEnumerable Click(Func<Vector3D<double>>? target = null, bool alt = true) => ClickOn(player, target ?? controls, alt ? console : Entity.Null);
 
         // ------------------------------------------------------------------ setting off, and changing one's mind
         foreach (var _ in Click()) yield return null;
@@ -127,6 +130,14 @@ public static class MachineStandScenarios
         float facing = Vector3.Dot(CombatMovementSystem.Forward(Vector3.UnitY, player.Get<CombatMovementComponent>().Yaw), -front);
         Report.Check("walk.faces", there && facing > 0.99f, $"facing {facing:0.000}");
         if (!there) yield break;
+
+        // ------------------------------------------------------------------ pushed off its place
+        player.Get<TransformComponent>().Position += new Vector3D<double>(0.45, 0, 0.3);
+        yield return null;
+        double pushed = Off(false);
+        foreach (var _ in Wait(2f)) yield return null;
+        facing = Vector3.Dot(CombatMovementSystem.Forward(Vector3.UnitY, player.Get<CombatMovementComponent>().Yaw), -front);
+        Report.Check("keeps.place", pushed > 0.4 && facing > 0.99f && Off(false) < 0.25 && player.Has<MachineOperatorComponent>(), $"pushed {pushed:0.00} m off, then {Off(false):0.00} m, facing {facing:0.000}");
 
         // ------------------------------------------------------------------ one hand keeps the lever, the other goes to the panel
         var lever = Entity.Null;

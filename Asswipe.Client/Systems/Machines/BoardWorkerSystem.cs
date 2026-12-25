@@ -7,12 +7,14 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Systems;
+using Asswipe.Shared.Systems.Machines;
+using Asswipe.Shared.Systems.Movement;
 
 namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
 /// Keeps a character at the board bay it works on: facing it, down at its height, not walking or fighting. A move key, a
-/// jump or a roll makes it leave. It is all input, so a server needs to know nothing of it.
+/// jump or a roll makes it leave. A server gets it all as input.
 /// </summary>
 public sealed class BoardWorkerSystem : EntitySystem
 {
@@ -20,6 +22,7 @@ public sealed class BoardWorkerSystem : EntitySystem
     public override int Order => -73; // like MachineApproachSystem
 
     private static readonly QueryDescription Workers = new QueryDescription().WithAll<BoardWorkerComponent>();
+    [Dependency] private MachineStationSystem _stations = default!;
     private readonly List<Entity> _scratch = new();
 
     public void Leave(Entity character)
@@ -35,12 +38,16 @@ public sealed class BoardWorkerSystem : EntitySystem
             if (!Work(e, deltaTime)) Leave(e);
     }
 
+    /// <summary>It is still on its way there: turning over, a floating body's reach comes and goes.</summary>
+    private bool Floats(Entity e, Entity machine) => e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().Mode == MovementMode.Float &&
+        !e.Has<HeldInPlaceComponent>() && (e.Get<TransformComponent>().Position - MachineStand.Spot(Core.World, machine, board: true).At).Length < FloatMovementSystem.StationReach;
+
     private bool Work(Entity e, float dt)
     {
         ref var worker = ref e.Get<BoardWorkerComponent>();
         var machine = worker.Machine;
         if (!machine.IsAlive() || !machine.Has<BoardBayComponent>() || e.Has<MachineOperatorComponent>() || !ActRules.CanAct(e) ||
-            !BoardToolSystem.InReach(e, machine, Vector2.Zero)) return false;
+            !BoardToolSystem.InReach(e, machine, Vector2.Zero) && !Floats(e, machine)) return false;
         if (!e.Has<CombatMovementComponent>()) return true;
 
         ref var intent = ref e.Get<CombatMovementComponent>().Intent;
@@ -52,6 +59,8 @@ public sealed class BoardWorkerSystem : EntitySystem
         if (e.Has<HeldInPlaceComponent>()) return true;
         var bay = BoardBays.FrameOf(machine.Get<TransformComponent>(), machine.Get<BoardBayComponent>());
         MachineInteractionSystem.Face(e, bay.Center, MachineStand.Spot(Core.World, machine, board: true).Front, dt);
+        _stations.Keep(e, machine, true, dt);
+        intent = ref e.Get<CombatMovementComponent>().Intent; // keeping its place can move its components
         intent.FaceLook = true;
         intent.Stoop = WorkStance.StoopFor(e, bay.Center);
         return true;

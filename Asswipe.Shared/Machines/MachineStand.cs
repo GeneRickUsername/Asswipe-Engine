@@ -16,7 +16,7 @@ public static class MachineStand
     /// <summary>How far (m) from the panel the operator stands, where the machine's box leaves room for that.</summary>
     public const float Distance = 0.5f;
     /// <summary>How far (m) from the back of a board bay to crouch: the knees go in between.</summary>
-    public const float BoardDistance = 0.9f;
+    public const float BoardDistance = 0.95f;
     /// <summary>How near (m) the box a standing body's middle comes, and a walking one's at a corner.</summary>
     private const float Clearance = 0.35f, Corner = 0.45f;
     /// <summary>A way that passes the box nearer than this (m) is blocked.</summary>

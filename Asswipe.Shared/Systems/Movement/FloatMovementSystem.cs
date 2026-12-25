@@ -3,11 +3,13 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Gravity;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Movement;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Prototypes.Movement;
 using Asswipe.Shared.Systems.Gravity;
@@ -18,7 +20,7 @@ namespace Asswipe.Shared.Systems.Movement;
 /// <summary>
 /// Moves a body where nothing pulls. It flies straight on and tumbles about its center of mass until it can reach something: then
 /// the keys move it along that, block holds on, and jump pushes off the way it looks. Without anything in reach it can only turn
-/// itself. <see cref="CombatMovementSystem"/> asks it first, and walks when it says no.
+/// itself. At a machine it uses, its hands bring it to its place there and turn it upright to the machine. <see cref="CombatMovementSystem"/> asks it first, and walks when it says no.
 /// </summary>
 public sealed class FloatMovementSystem : EntitySystem
 {
@@ -27,6 +29,10 @@ public sealed class FloatMovementSystem : EntitySystem
     private const float Degrees = MathF.PI / 180f;
     /// <summary>How fast a body that is stuck in something comes out of it (a share of the way, each second).</summary>
     private const float Unstick = 10f;
+    /// <summary>How far from its place at a machine a body can still pull itself there (m).</summary>
+    public const float StationReach = 3f;
+    /// <summary>How fast it goes there and turns upright (a share of what is left, each second), and the most it turns (radians a second).</summary>
+    private const float StationRate = 3f, StationTurn = 2.5f;
 
     private FloatRulesPrototype? _rules;
 
@@ -46,7 +52,9 @@ public sealed class FloatMovementSystem : EntitySystem
         }
         if (move.Mode != MovementMode.Float) Lift(body, ref move);
 
-        MovementManeuvers.StepCrouch(ref move, default, dt); // whatever it was crouched for, it straightens out
+        bool stationed = Station(body, center, height, out var place, out var stance);
+        // Whatever else it was crouched for, it straightens out.
+        MovementManeuvers.StepCrouch(ref move, new MovementIntent { Stoop = stationed ? move.Intent.Stoop : 0f }, dt);
         var rules = Rules;
         var motion = new FloatMotion(move.Velocity, body.Get<FloatingComponent>().Spin);
         motion = motion with { Velocity = motion.Velocity + (pull * TurningFrame.Gravity + _gravity.DriftAt(center, motion.Velocity)) * dt };
@@ -59,7 +67,18 @@ public sealed class FloatMovementSystem : EntitySystem
         Vector3 side = Vector3.Normalize(Vector3.Cross(CombatMovementSystem.Forward(up, looks ? body.Get<AimComponent>().Yaw : move.Yaw), up));
         Vector3 wish = look * intent.Move.Y + side * intent.Move.X;
         if (wish.LengthSquared() > 1f) wish = Vector3.Normalize(wish);
-        if (Nearest(center, transform.Rotation, motion.Velocity, rules.Reach, out Vector3 away))
+        if (stationed)
+        {
+            var off = stance * Quaternion.Inverse(transform.Rotation);
+            if (off.W < 0f) off = -off;
+            var axis = new Vector3(off.X, off.Y, off.Z);
+            float angle = 2f * MathF.Acos(MathF.Min(1f, off.W));
+            Vector3 spin = axis.LengthSquared() > 1e-10f ? Vector3.Normalize(axis) * MathF.Min(StationTurn, angle * StationRate) : Vector3.Zero;
+            Vector3 speed = place * StationRate;
+            if (speed.Length() > rules.PushSpeed) speed *= rules.PushSpeed / speed.Length();
+            motion = motion.Held(speed, spin, rules.Push * dt, rules.Steady * dt);
+        }
+        else if (Nearest(center, transform.Rotation, motion.Velocity, rules.Reach, out Vector3 away))
         {
             // Off with the legs, away from what they push on.
             if (intent.Jump) motion = new FloatMotion(Vector3.Normalize(Vector3.Dot(look, away) > -0.1f ? look : away) * rules.Leap, Vector3.Zero);
@@ -72,12 +91,41 @@ public sealed class FloatMovementSystem : EntitySystem
         float rate = motion.Spin.Length();
         var turn = rate > 1e-5f ? Quaternion.CreateFromAxisAngle(motion.Spin / rate, rate * dt) : Quaternion.Identity;
         // Only a body that isn't tumbling can turn where it wants.
-        if (looks && move.FollowLook && rate < rules.SelfTurn * Degrees) turn = Quaternion.Concatenate(turn, TowardLook(up, move.Yaw, ref body.Get<AimComponent>(), dt));
+        if (looks && !stationed && move.FollowLook && rate < rules.SelfTurn * Degrees) turn = Quaternion.Concatenate(turn, TowardLook(up, move.Yaw, ref body.Get<AimComponent>(), dt));
         _gravity.Turn(body, ref move, ref transform, center, turn, height);
+        if (looks && stationed)
+        {
+            // The mouse is on the panel, so the look goes with the body.
+            ref var aim = ref body.Get<AimComponent>();
+            (aim.Yaw, aim.Pitch) = (move.Yaw, 0f);
+        }
 
         body.Get<FloatingComponent>().Spin = motion.Spin;
         move.Velocity = motion.Velocity;
         move.Intent.Jump = false;
+        return true;
+    }
+
+    /// <summary>The way (m) from a body's middle to where it belongs at the machine it uses, and how it stands there.</summary>
+    private bool Station(Entity body, in Vector3D<double> center, float height, out Vector3 way, out Quaternion stance)
+    {
+        (way, stance) = (default, Quaternion.Identity);
+        if (!body.Has<MachineStationComponent>() || body.Has<HeldInPlaceComponent>()) return false;
+        var station = body.Get<MachineStationComponent>();
+        var machine = station.Machine;
+        if (!machine.IsAlive() || !machine.Has<MachineComponent>() || !machine.Has<TransformComponent>() || station.Board && !machine.Has<BoardBayComponent>()) return false;
+
+        Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, machine.Get<TransformComponent>().Rotation));
+        var (spot, front) = MachineStand.Spot(Core.World, machine, station.Board);
+        Vector3 Lifted(in Vector3D<double> to, in Vector3D<double> from) => (to - from).ToFloat() + up * height;
+        way = Lifted(spot, center);
+        if (way.Length() > StationReach) return false;
+        stance = CombatMovementSystem.Orientation(up, CombatMovementSystem.YawOf(up, -front));
+        var next = MachineStand.Way(Core.World, machine, center, board: station.Board).Next;
+        if (next == spot) return true;
+        // Round the machine first, at the height it is at.
+        way = Lifted(next, center);
+        way -= up * Vector3.Dot(way, up);
         return true;
     }
 
