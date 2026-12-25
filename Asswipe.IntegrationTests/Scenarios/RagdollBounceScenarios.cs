@@ -114,8 +114,10 @@ public static class RagdollBounceScenarios
             }
             else falls.StartFlail(player, new Vector3(3f, -speed, 0));
             foreach (var _ in Watch(1.6f, speed)) yield return null;
-            if (name == "air-roll") down = falls.LastCrashImpactSpeed; // its ragdoll only starts at the ground
-            bool ok = rolled && lowest > -0.1f && end > -0.1f && (speed == 0f ? back < 0.8f && rise < 0.15f : back > SurfaceRebound.Speed(down) * 0.7f && back < 8f && rise > 0.2f);
+            // An air roll's ragdoll only starts at the ground, already on its way up: how much of that is seen depends on the frame rate.
+            bool late = name == "air-roll";
+            if (late) down = falls.LastCrashImpactSpeed;
+            bool ok = rolled && lowest > -0.1f && end > -0.1f && (speed == 0f ? back < 0.8f && rise < 0.15f : back > SurfaceRebound.Speed(down) * (late ? 0.5f : 0.7f) && back < 8f && rise > (late ? 0.1f : 0.2f));
             Report.Check(name, ok, (rolled ? "" : "never rolled; ") + How());
             foreach (var _ in Back()) yield return null;
         }
