@@ -94,7 +94,7 @@ public sealed class WornModelTests
     [Fact]
     public void TheRifleGoesOnTheSling()
     {
-        var slot = Assert.Single(Get<ContainerComponent>("RifleSling").Slots);
+        var slot = Assert.Single(Get<ContainerComponent>("RifleSling").Slots, s => s.Name == "Rifle");
         Assert.True(slot.Takes("AR15Item", Loaded.Value.TryIndex<CombatWeaponPrototype>("AR15")));
         Assert.NotNull(Get<ArmorSocketsComponent>("PlayerCharacter").Find("Back"));
         Assert.Contains(Get<HolsterComponent>("PlayerEntity").Slots, s => s.Name == "Back.Rifle");

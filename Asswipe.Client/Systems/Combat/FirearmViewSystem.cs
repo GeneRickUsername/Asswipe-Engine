@@ -57,6 +57,8 @@ public sealed class FirearmViewSystem : EntitySystem
     public float Jump = 10f;
     public float RecoilStiffness = 260f;
     public float RecoilDamping = 22f;
+    /// <summary>The longest step of the recoil spring (s).</summary>
+    private const float RecoilStep = 1f / 60f;
     public Vector3 RecoilKick = new(0f, 0.25f, -1.6f);
     public float RiseKick = 9f;
 
@@ -142,10 +144,16 @@ public sealed class FirearmViewSystem : EntitySystem
         }
         v.SeenShots = f.ShotsFired;
         v.ShotsSeeded = true;
-        v.KickVelocity += (-RecoilStiffness * v.KickOffset - RecoilDamping * v.KickVelocity) * dt;
-        v.KickOffset += v.KickVelocity * dt;
-        v.RiseVelocity += (-RecoilStiffness * v.Rise - RecoilDamping * v.RiseVelocity) * dt;
-        v.Rise += v.RiseVelocity * dt;
+        // In short steps: over a long frame the spring would throw the gun further out each time instead of settling.
+        int steps = Math.Max(1, (int)MathF.Ceiling(dt / RecoilStep));
+        float h = dt / steps;
+        for (int i = 0; i < steps; i++)
+        {
+            v.KickVelocity += (-RecoilStiffness * v.KickOffset - RecoilDamping * v.KickVelocity) * h;
+            v.KickOffset += v.KickVelocity * h;
+            v.RiseVelocity += (-RecoilStiffness * v.Rise - RecoilDamping * v.RiseVelocity) * h;
+            v.Rise += v.RiseVelocity * h;
+        }
 
         // ------------------------------------------------------------------ base pose (low ready -> sights)
         Vector3 grip;

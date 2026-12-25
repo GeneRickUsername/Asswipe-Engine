@@ -220,6 +220,7 @@ public static class GunCloseLookScenarios
         }
         foreach (var _ in Wait(0.2f)) yield return null;
         Input.InjectMouseButton(MouseButton.Left, false);
+        for (int i = 0; i < 5; i++) yield return null; // a long frame could be all of the wait
         foreach (var _ in Wait(0.4f)) yield return null;
     }
 

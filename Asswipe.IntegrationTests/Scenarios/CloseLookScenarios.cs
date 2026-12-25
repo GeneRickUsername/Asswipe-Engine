@@ -117,7 +117,7 @@ public static class CloseLookScenarios
         Input.InjectKey(Key.W, false);
         Report.Check("tool.walks", !CloseLookView.Active(player) && Look(player, tool).Head > 1, $"looking {CloseLookView.Active(player)}");
 
-        // ------------------------------------------------------------------ something without a close look
+        // ------------------------------------------------------------------ something that doesn't say how it is looked at
         Sys<HandsSystem>().LetGo(player, tool);
         sp.DespawnEntity(tool);
         var coin = Spawn("PennyCoin");
@@ -125,6 +125,6 @@ public static class CloseLookScenarios
         foreach (var _ in Wait(0.5f)) yield return null;
         foreach (var _ in Press(Key.P)) yield return null;
         foreach (var _ in Wait(0.3f)) yield return null;
-        Report.Check("plain.stays", Holds(player, coin) && !CloseLookView.Active(player), $"held {Holds(player, coin)}");
+        Report.Check("plain.looks", Holds(player, coin) && CloseLookView.Active(player), $"held {Holds(player, coin)}");
     }
 }

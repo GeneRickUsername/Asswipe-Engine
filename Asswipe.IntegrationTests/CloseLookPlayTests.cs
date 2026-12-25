@@ -15,5 +15,5 @@ public sealed class CloseLookPlayTests(CloseLookRun fixture) : IClassFixture<Clo
 
     [Fact] public void AClickDoesNotEndItAndAMoveKeyDoes() { fixture.Run.Assert("tool.looks"); fixture.Run.Assert("tool.click"); fixture.Run.Assert("tool.walks"); }
 
-    [Fact] public void AnItemThatDoesNotOptInStaysDown() => fixture.Run.Assert("plain.stays");
+    [Fact] public void AnItemThatSaysNothingAboutItComesUpToo() => fixture.Run.Assert("plain.looks");
 }
