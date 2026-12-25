@@ -1,9 +1,11 @@
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Items;
 using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Skills;
 
@@ -17,6 +19,7 @@ public sealed class SwimCheckSystem : EntitySystem
 {
     [Dependency] private SeaSystem _sea = default!;
     [Dependency] private SkillSystem _skills = default!;
+    [Dependency] private WeightSystem _weights = default!;
     [Dependency] private SwimMovementSystem _swimming = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -49,7 +52,8 @@ public sealed class SwimCheckSystem : EntitySystem
     {
         var rules = _swimming.Rules;
         float waves = _sea.At(body.Get<TransformComponent>().Position, false) is { } sea ? _sea.WavesOf(sea.Planet).Spectrum.SignificantHeight : 0f;
-        int difficulty = (body.Get<SwimmingComponent>().Sinking ? rules.SinkDifficulty : rules.Difficulty) + (int)MathF.Round(waves * rules.WaveDifficulty);
+        int difficulty = (body.Get<SwimmingComponent>().Sinking ? rules.SinkDifficulty : rules.Difficulty)
+            + (int)MathF.Round(waves * rules.WaveDifficulty + rules.Burden(_weights.Carried(body), AttributesComponent.StrengthOf(body)));
         bool up = _skills.Check(body, rules.Skill, difficulty);
         Set(body, !up);
         return up;

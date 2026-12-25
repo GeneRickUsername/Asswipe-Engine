@@ -1,0 +1,7 @@
+# What an item weighs (kg) by its size, when it is no weapon, armor or loose body (Asswipe.Shared/Systems/Items/WeightSystem.cs).
+- type: weightRules
+  id: Default
+  small: 0.3
+  medium: 1.5
+  large: 4
+  huge: 10

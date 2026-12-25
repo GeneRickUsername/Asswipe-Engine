@@ -14,6 +14,8 @@
 #   checkSeconds, sinkSeconds    how long until the next roll while swimming, and while under (s)
 #   difficulty, sinkDifficulty   what moves those rolls in a flat sea (less is easier: -80 is easy, -40 average)
 #   waveDifficulty       how much harder each metre of waves makes it
+#   freeLoad             what a person of usual strength can have on them before it matters (kg)
+#   loadDifficulty       how much harder each kilogram over that makes it. Someone twice as strong feels half the weight
 #   sink                 how fast one goes down (m/s)
 #   strokeEffort, sinkEffort     the oxygen that swimming and flailing take, as many times what walking does
 - type: swimRules
@@ -43,6 +45,8 @@
   difficulty: -80
   sinkDifficulty: -60
   waveDifficulty: 5
+  freeLoad: 3
+  loadDifficulty: 2
   sink: 0.5
   strokeEffort: 1
   sinkEffort: 2.5

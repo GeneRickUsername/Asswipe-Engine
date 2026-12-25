@@ -274,6 +274,7 @@ public sealed class SwimTests(SwimRun fixture) : IClassFixture<SwimRun>
     [Fact] public void TheyComeUpAgain() => fixture.Run.Assert("rises");
     [Fact] public void AJumpLeavesTheWater() => fixture.Run.Assert("leaps");
     [Fact] public void TheSkillDecidesWhoStaysUp() => fixture.Run.Assert("skill");
+    [Fact] public void WhatTheyWearWeighsThemDown() => fixture.Run.Assert("weighs");
     [Fact] public void WhoGoesUnderFlails() => fixture.Run.Assert("sinks");
     [Fact] public void UnderWaterTheyHoldTheirBreath() => fixture.Run.Assert("holds");
     [Fact] public void OutOfBreathTheyDrown() => fixture.Run.Assert("drowns");

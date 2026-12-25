@@ -5,6 +5,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine;
 using Asswipe.Engine.Extensions;
@@ -18,6 +19,7 @@ using Asswipe.Shared.Components.Skills;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Items;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Skills;
@@ -126,6 +128,16 @@ public static class SwimScenarios
         bool flew = false;
         Play(2, () => { highest = MathF.Max(highest, Sea().Over); flew |= Mode() == MovementMode.Airborne; });
         Report.Check("leaps", flew && highest > -1.2f && Mode() == MovementMode.Swim, $"its feet got to {-highest:0.00} m deep, then {Mode()}");
+
+        // What it wears weighs it down.
+        var weights = ScenarioApp.Sys<WeightSystem>();
+        var armor = ScenarioApp.Sys<ArmorPieceSystem>();
+        float before = weights.Carried(player);
+        var plate = armor.Equip(player, "SteelBreastplate");
+        float steel = weights.Of(plate), with = weights.Carried(player);
+        armor.StripAll(player);
+        float sword = weights.Of(ScenarioApp.C.PrototypeManager.SpawnFromPrototype("SwordItem"));
+        Report.Check("weighs", steel > 1f && MathF.Abs(sword - 1.5f) < 0.01f && MathF.Abs(with - before - steel) < 0.01f && weights.Carried(player) <= before, $"a sword of {sword:0.0} kg, a breastplate of {steel:0.0} kg: {before:0.0} kg to {with:0.0} kg, {string.Join(", ", new[] { "SteelHelmet", "ChitinCuirass", "PressureSuit" }.Select(id => { var p = armor.Equip(player, id); float kg = weights.Of(p); armor.StripAll(player); return $"{id} {kg:0.0} kg"; }))}");
 
         // Rolls: a master stays up and learns from it, someone who never swam goes under sooner or later.
         var checks = ScenarioApp.Sys<SwimCheckSystem>();

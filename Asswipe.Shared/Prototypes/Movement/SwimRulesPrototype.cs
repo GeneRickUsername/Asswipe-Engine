@@ -38,8 +38,15 @@ public sealed class SwimRulesPrototype : IPrototype
     public float CheckSeconds = 20f, SinkSeconds = 5f;
     /// <summary>What moves those two rolls in a flat sea, and by how much more each metre of waves does.</summary>
     public int Difficulty = -80, SinkDifficulty = -60, WaveDifficulty = 5;
+    /// <summary>How much a person of usual strength swims with as if it were nothing (kg), and how much harder each kilogram over that makes
+    /// the rolls. Someone twice as strong feels half the weight.</summary>
+    public float FreeLoad = 3f, LoadDifficulty = 2f;
     /// <summary>How fast one goes down who can't stay up (m/s).</summary>
     public float Sink = 0.5f;
     /// <summary>The oxygen that a stroke and going under take, as many times what walking does.</summary>
     public float StrokeEffort = 1f, SinkEffort = 2.5f;
+
+    /// <summary>How much harder what someone has on them makes the rolls.</summary>
+    /// <param name="strength">As many times a usual person's.</param>
+    public float Burden(float kilograms, float strength) => MathF.Max(0f, kilograms / MathF.Max(0.01f, strength) - FreeLoad) * LoadDifficulty;
 }
