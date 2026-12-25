@@ -172,7 +172,7 @@ public sealed class ItemSyncSystem : EntitySystem
         });
         Core.World.Query(in Pieces, (Entity piece, ref ArmorPieceComponent armor) =>
         {
-            if (SkeletonHierarchy.IsAlive(armor.Wearer)) Found(piece, new ItemPlacementComponent { Kind = PlacementKind.Worn, Holder = armor.Wearer });
+            if (SkeletonHierarchy.IsAlive(armor.Wearer)) Found(piece, new ItemPlacementComponent { Kind = PlacementKind.Worn, Holder = armor.Wearer, Slot = armor.Socket });
         });
         Core.World.Query(in Items, (Entity item, ref TransformComponent transform) =>
         {

@@ -39,7 +39,8 @@ public sealed class ItemServerSystem : EntitySystem
         .WithAny<ItemComponent, WeaponItemComponent, FloorItemComponent, ArmorPieceComponent>().WithNone<ItemPlacementComponent, CombatMovementComponent>();
     private static readonly QueryDescription Undressed = new QueryDescription().WithAll<ReplicatedTag, CombatMovementComponent>()
         .WithAny<LoadKitComponent, StartingWeaponComponent>().WithNone<KitGivenComponent>();
-    private static readonly QueryDescription Unfilled = new QueryDescription().WithAll<ReplicatedTag, PopulateContainerComponent, InventoryGridComponent, ItemPlacementComponent>();
+    private static readonly QueryDescription Unfilled = new QueryDescription().WithAll<ReplicatedTag, PopulateContainerComponent, ItemPlacementComponent>()
+        .WithAny<InventoryGridComponent, ContainerComponent>();
     private static readonly QueryDescription Placed = new QueryDescription().WithAll<ItemPlacementComponent, TransformComponent>();
 
     private readonly List<Entity> _scratch = new();
@@ -176,7 +177,11 @@ public sealed class ItemServerSystem : EntitySystem
             var item = Proto.SpawnFromPrototype(id);
             if (!SkeletonHierarchy.IsAlive(item)) continue;
             var size = ItemPlacements.Size(item);
-            if (ItemPlacements.GridOf(Core.World, bag).TryPlace(size.CellsWide, size.CellsHigh, out int x, out int y))
+            var weapon = item.Has<WeaponItemComponent>() ? Proto.TryIndex<Asswipe.Shared.Prototypes.Combat.CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon) : null;
+            bool grid = bag.Has<InventoryGridComponent>();
+            if (!grid && ItemPlacements.FreeSlot(bag, item, weapon, slot => ItemPlacements.In(Core.World, bag).Any(other => other.Get<ItemPlacementComponent>().Slot == slot.Name)) is { } free)
+                Register(item, new ItemPlacementComponent { Kind = PlacementKind.Slot, Holder = bag, Slot = free.Name });
+            else if (grid && ItemPlacements.GridOf(Core.World, bag).TryPlace(size.CellsWide, size.CellsHigh, out int x, out int y))
                 Register(item, new ItemPlacementComponent { Kind = PlacementKind.Grid, Holder = bag, X = x, Y = y });
             else
             {

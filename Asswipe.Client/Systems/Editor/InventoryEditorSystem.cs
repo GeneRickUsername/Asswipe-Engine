@@ -576,7 +576,8 @@ public sealed class InventoryEditorSystem : EntitySystem
             if (weapon == null && Proto.TryGetEntityPrototype(itemId) == null) { SetStatus($"'{itemId}' is neither a weapon nor an entity."); return; }
             if (existing != null) existing.Item = itemId;
             else _working.Items.Add(new InventoryItemEntry { Container = a.Socket, Slot = s.Name, Item = itemId });
-            SetStatus(s.Takes(itemId, weapon) ? $"'{itemId}' goes in '{s.Name}'." : $"'{itemId}' put in '{s.Name}', but the slot accepts [{string.Join(", ", s.Accepts)}].");
+            bool tool = Proto.TryGetEntityPrototype(itemId)?.Components is { } parts && (parts.ContainsKey("Tool") || parts.ContainsKey("BoardTool"));
+            SetStatus(s.Takes(itemId, weapon, tool) ? $"'{itemId}' goes in '{s.Name}'." : $"'{itemId}' put in '{s.Name}', but the slot accepts [{string.Join(", ", s.Accepts)}].");
         }
         _dirty = true;
         _applyPending = true;
