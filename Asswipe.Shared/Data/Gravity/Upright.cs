@@ -21,6 +21,21 @@ public static class Upright
     /// <summary>The part of a direction that is along the floor.</summary>
     public static Vector3 Level(Vector3 v, Vector3 up) => v - up * Vector3.Dot(v, up);
 
+    /// <summary>Two directions along the floor, at right angles.</summary>
+    public static (Vector3 Side, Vector3 Along) Floor(Vector3 up)
+    {
+        var tilt = Tilt(up);
+        return (Vector3.Transform(Vector3.UnitX, tilt), Vector3.Transform(Vector3.UnitZ, tilt));
+    }
+
+    /// <summary>The turn of something that stands upright and faces a direction as well as it can.</summary>
+    public static Quaternion Facing(Vector3 up, Vector3 to)
+    {
+        var tilt = Tilt(up);
+        var flat = Vector3.Transform(to, Quaternion.Inverse(tilt));
+        return Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(flat.X, flat.Z)), tilt));
+    }
+
     /// <summary>The turn that brings <paramref name="up"/> closer to <paramref name="wanted"/>, by no more than <paramref name="most"/> radians.</summary>
     /// <param name="side">What to turn over when they are opposite.</param>
     public static Quaternion Toward(Vector3 up, Vector3 wanted, Vector3 side, float most)

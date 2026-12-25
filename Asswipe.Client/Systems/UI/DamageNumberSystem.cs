@@ -1,3 +1,4 @@
+using Asswipe.Shared.Systems.Movement;
 using static Asswipe.Client.Systems.Roll.ContestNumberSystem;
 using Asswipe.Shared.Events.Roll;
 using System.Globalization;
@@ -261,7 +262,7 @@ public sealed class DamageNumberSystem : EntitySystem
             point = b.Get<TransformComponent>().WorldMatrix.GetTranslation();
             return true;
         }
-        point = rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Position + new Vector3D<double>(0, 1.2, 0) : default;
+        point = rig.Has<TransformComponent>() ? CombatMovementSystem.Above(rig, 1.2f) : default;
         return rig.Has<TransformComponent>();
     }
 }

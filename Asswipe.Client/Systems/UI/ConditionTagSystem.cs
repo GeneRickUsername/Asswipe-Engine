@@ -1,4 +1,5 @@
-﻿using Arch.Core.Extensions;
+﻿using Asswipe.Shared.Systems.Movement;
+using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
@@ -170,10 +171,10 @@ public sealed class ConditionTagSystem : EntitySystem
             tag.Head = _bones.TryGetValue("head", out var head) ? head : Entity.Null;
             tag.HeadLooked = true;
         }
-        var up = new Vector3D<double>(0, HeadClearance, 0);
+        var up = (CombatMovementSystem.UpOf(rig) * HeadClearance).ToDouble();
         if (SkeletonHierarchy.IsAlive(tag.Head) && tag.Head.Has<TransformComponent>())
             return tag.Head.Get<TransformComponent>().WorldMatrix.GetTranslation() + up;
-        return rig.Get<TransformComponent>().Position + new Vector3D<double>(0, 1.75, 0) + up;
+        return CombatMovementSystem.Above(rig, 1.75f) + up;
     }
 }
 

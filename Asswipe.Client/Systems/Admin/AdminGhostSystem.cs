@@ -1,3 +1,4 @@
+using Asswipe.Shared.Systems.Movement;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -237,7 +238,7 @@ public sealed class AdminGhostSystem : EntitySystem
         Core.World.Query(in Targets, (Entity e, ref TransformComponent t) =>
         {
             if (online && !e.Has<NetworkIdComponent>()) return; // only what the server knows
-            var middle = e.Has<CombatMovementComponent>() ? t.Position + new Vector3D<double>(0, 0.9, 0) : t.Position;
+            var middle = e.Has<CombatMovementComponent>() ? CombatMovementSystem.Above(e, 0.9f) : t.Position;
             Vector3 rel = (middle - eye.Position).ToFloat();
             if (Vector3.Dot(rel, forward) <= 0f) return;
             float miss = Vector3.Cross(forward, rel).Length();

@@ -76,6 +76,8 @@ public sealed class AltClickSystem : EntitySystem
     public const float WornBagReach = 1.5f;
     /// <summary>How close (m) the cursor must pass to a body's centre line to pick it.</summary>
     public const float BodyClickRadius = 0.5f;
+    /// <summary>How far (m) over the feet that is.</summary>
+    private const float BodyMiddle = 0.9f;
     private static readonly QueryDescription Bags = new QueryDescription().WithAll<InventoryGridComponent, TransformComponent>().WithNone<CashBoxComponent>();
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
 
@@ -271,7 +273,7 @@ public sealed class AltClickSystem : EntitySystem
         if (BagUnderCursor(origin, dir, out var bag) && !(player.Has<AdminGhostComponent>() && player.Get<AdminGhostComponent>().Bag == bag))
             return Describe($"Bag #{bag.Id}", bag.Get<TransformComponent>().Position) + "   no visible item";
         if (BodyUnderCursor(player, origin, dir, out var body))
-            return Describe($"Body #{body.Id}", body.Get<TransformComponent>().Position + new Vector3D<double>(0, .9, 0)) + "   no visible item";
+            return Describe($"Body #{body.Id}", CombatMovementSystem.Above(body, BodyMiddle)) + "   no visible item";
         if (DoorUnderCursor(player, origin, dir, click, out var door)) return door;
         if (!GroundUnderCursor(player, origin, dir, out var ground)) return "No target or ground intersection";
         string floor = Describe("Ground", ground);
@@ -354,7 +356,7 @@ public sealed class AltClickSystem : EntitySystem
         Core.World.Query(in Bodies, (Entity b, ref TransformComponent t) =>
         {
             if (b == player || (t.Position - self).Length > WornBagReach) return;
-            Vector3 rel = (t.Position + new Vector3D<double>(0, 0.9, 0) - origin).ToFloat();
+            Vector3 rel = (CombatMovementSystem.Above(b, BodyMiddle) - origin).ToFloat();
             if (Vector3.Dot(rel, dir) < 0f) return;
             float miss = Vector3.Cross(dir, rel).Length();
             if (miss < best) { best = miss; found = b; }

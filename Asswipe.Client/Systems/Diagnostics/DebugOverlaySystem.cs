@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using Asswipe.Shared.Data.Gravity;
+using System.Numerics;
 using Asswipe.Client.Systems.Inventory;
 using Asswipe.Shared.Components.UI;
 using Arch.Core.Extensions;
@@ -70,13 +71,14 @@ public sealed class DebugOverlaySystem : EntitySystem
         Row("Input", split < 0 ? _click.Hover : _click.Hover[..split]);
         Row("Hover", "Aim    " + _click.Hover[(split + 1)..]);
         Row("Last", "Last   " + _click.Last);
+        var actor = _click.LocalPlayer();
+        var (side, along) = Upright.Floor(actor != Entity.Null && actor.Has<TransformComponent>() ? CombatMovementSystem.UpOf(actor) : Vector3.UnitY);
         if (_click.Feet is { } feet && _click.Radius > 0)
         {
-            var actor = _click.LocalPlayer();
             if (actor != Entity.Null && actor.Has<Asswipe.Shared.Components.Inventory.ArmorSocketsComponent>())
                 foreach (var socket in actor.Get<Asswipe.Shared.Components.Inventory.ArmorSocketsComponent>().Sockets)
                     if (_wear.SocketPoint(actor, socket, out var center)) Pen.Point(center, SkeletonColor, 7f);
-            Pen.Circle(feet, Vector3.UnitX, Vector3.UnitZ, _click.Radius, LaneColor, 48);
+            Pen.Circle(feet, side, along, _click.Radius, LaneColor, 48);
             if (_click.Marker is { } point)
             {
                 var color = _click.InRange ? SpringTargetColor : AimColor;
@@ -89,7 +91,7 @@ public sealed class DebugOverlaySystem : EntitySystem
                 }
             }
         }
-        if (_click.LastMarker is { } last) Pen.Circle(last, Vector3.UnitX, Vector3.UnitZ, 0.09f, IkColor);
+        if (_click.LastMarker is { } last) Pen.Circle(last, side, along, 0.09f, IkColor);
     }
 
     public OverlayPen Pen { get; } = new();
@@ -256,7 +258,7 @@ public sealed class DebugOverlaySystem : EntitySystem
             Pen.Line(point - new Vector3D<double>(0, r, 0), point + new Vector3D<double>(0, r, 0), color, 2f);
             Pen.Line(point - new Vector3D<double>(0, 0, r), point + new Vector3D<double>(0, 0, r), color, 2f);
             Pen.Point(point, color, 10f);
-            Pen.Line(e.Get<TransformComponent>().Position + new Vector3D<double>(0, 1.2, 0), point, color with { W = color.W * 0.4f }, 1f);
+            Pen.Line(CombatMovementSystem.Above(e, 1.2f), point, color with { W = color.W * 0.4f }, 1f);
         }
     }
 

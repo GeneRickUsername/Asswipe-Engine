@@ -1,3 +1,4 @@
+using Asswipe.Shared.Systems.Movement;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -77,7 +78,7 @@ public sealed class SurgeryInputSystem : EntitySystem
         var hand = HandsSystem.Active(player);
         if (!HandsSystem.Valid(hand)) return null;
         var held = HandsSystem.Held(hand);
-        var from = player.Get<TransformComponent>().Position + new Vector3D<double>(0, Shoulders, 0);
+        var from = CombatMovementSystem.Above(player, Shoulders);
         if (_damage.Raycast(eye, dir, Far, out var hit, player, boneFilter: Anything) && (hit.Point - from).Length <= _surgery.Rules.Reach) return At(player, held, hit);
         // An arm can't work on itself.
         return _damage.Raycast(eye, dir, Far, out hit, boneFilter: Anything) && hit.Target == player && WoundReach.HandsFor(player, hit.Bone) != ClutchHands.None ? At(player, held, hit) : null;

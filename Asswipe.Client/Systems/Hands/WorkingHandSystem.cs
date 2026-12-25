@@ -1,3 +1,4 @@
+using Asswipe.Shared.Systems.Movement;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components;
 using Asswipe.Engine.Extensions;
@@ -27,7 +28,7 @@ public sealed class WorkingHandSystem : EntitySystem
     public void Reach(Entity actor, Entity hand, Vector3D<double> point, float tool)
     {
         if (!actor.Has<TransformComponent>() || !HandsSystem.Valid(hand)) return;
-        var up = actor.Get<TransformComponent>().Position + new Vector3D<double>(0, Shoulders, 0) - point;
+        var up = CombatMovementSystem.Above(actor, Shoulders) - point;
         double far = up.Length;
         if (!actor.Has<WorkingHandComponent>()) AddComponent(actor, new WorkingHandComponent());
         ref var working = ref actor.Get<WorkingHandComponent>();

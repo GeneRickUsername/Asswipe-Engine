@@ -1,3 +1,4 @@
+using Asswipe.Shared.Systems.Movement;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -30,10 +31,10 @@ public sealed class ContestNumberSystem : EntitySystem
     {
         point = default;
         if (!first.Has<TransformComponent>()) return false;
-        var head = new Vector3D<double>(0, 2.1, 0);
-        point = first.Get<TransformComponent>().Position + head;
+        const float head = 2.1f;
+        point = CombatMovementSystem.Above(first, head);
         if (second != Entity.Null && SkeletonHierarchy.IsAlive(second) && second.Has<TransformComponent>())
-            point = (point + second.Get<TransformComponent>().Position + head) * 0.5;
+            point = (point + CombatMovementSystem.Above(second, head)) * 0.5;
         return true;
     }
 
