@@ -26,8 +26,14 @@ public sealed class CarLayout
     /// <summary>The box round all its blocks.</summary>
     public Vector3 Min { get; private init; }
     public Vector3 Max { get; private init; }
+    /// <summary>What is solid of each of its blocks but the wheels.</summary>
+    public IReadOnlyList<(Vector3 Min, Vector3 Max)> Boxes { get; private init; } = [];
     /// <summary>Points round its body that can hit something.</summary>
     public IReadOnlyList<Vector3> Corners { get; private init; } = [];
+
+    /// <summary>No post thicker than this (m) fits between two points of a side, on a car that isn't very big.</summary>
+    private const float Apart = 0.5f;
+    private const int MostAlong = 12;
 
     /// <summary>Whether a grid has what it takes to roll.</summary>
     public static bool Rolls(BlockGrid grid, BlockCatalog catalog, CarRulesPrototype rules)
@@ -42,6 +48,7 @@ public sealed class CarLayout
         float mass = 0f;
         Vector3 center = Vector3.Zero, min = new(float.PositiveInfinity), max = new(float.NegativeInfinity), low = min, high = max;
         int tanks = 0;
+        var solid = new List<(Vector3 Min, Vector3 Max)>();
         var (wheels, engines) = (new List<(BlockCell Cell, BlockSide Facing, bool Sprung)>(), new List<BlockCell>());
         foreach (var (cell, block) in blocks)
         {
@@ -57,12 +64,12 @@ public sealed class CarLayout
                 case CarPart.Tank: tanks++; break;
                 case CarPart.Engine: engines.Add(cell); break;
             }
+            var (least, most) = (new Vector3(float.PositiveInfinity), new Vector3(float.NegativeInfinity));
             foreach (var box in catalog.ShapeAt(grid, cell).Boxes)
-            {
-                if (!box.Collide) continue;
-                low = Vector3.Min(low, cell.Corner + box.Min);
-                high = Vector3.Max(high, cell.Corner + box.Max);
-            }
+                if (box.Collide) (least, most) = (Vector3.Min(least, cell.Corner + box.Min), Vector3.Max(most, cell.Corner + box.Max));
+            if (least.X > most.X) continue;
+            solid.Add((least, most));
+            (low, high) = (Vector3.Min(low, least), Vector3.Max(high, most));
         }
         if (mass <= 0f) return new CarLayout { Forward = forward };
         center /= mass;
@@ -99,15 +106,18 @@ public sealed class CarLayout
             high = Vector3.Max(high, (wheel.At + side) with { Y = high.Y });
         }
         var corners = new List<Vector3>();
-        for (int x = 0; x <= 2; x++)
-        for (int y = 0; y <= 2; y++)
-        for (int z = 0; z <= 2; z++)
-            if (x != 1 || y != 1 || z != 1) corners.Add(low + (high - low) * new Vector3(x, y, z) * 0.5f);
+        var size = high - low;
+        int nx = Along(size.X), ny = Along(size.Y), nz = Along(size.Z);
+        for (int x = 0; x <= nx; x++)
+        for (int y = 0; y <= ny; y++)
+        for (int z = 0; z <= nz; z++)
+            if (x == 0 || x == nx || y == 0 || y == ny || z == 0 || z == nz) corners.Add(low + size * new Vector3((float)x / nx, (float)y / ny, (float)z / nz));
+        static int Along(float length) => Math.Clamp((int)MathF.Ceiling(length / Apart), 2, MostAlong);
 
         return new CarLayout
         {
             Mass = mass, Center = center, InverseInertia = inverse, Wheels = rolling, TankCount = tanks, Engines = engines.Count,
-            DrivenWheels = rolling.Count(w => w.Driven), Forward = forward, Min = min, Max = max, Corners = corners,
+            DrivenWheels = rolling.Count(w => w.Driven), Forward = forward, Min = min, Max = max, Corners = corners, Boxes = solid,
         };
     }
 

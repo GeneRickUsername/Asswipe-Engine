@@ -370,7 +370,8 @@ public sealed class ItemSyncSystem : EntitySystem
         ref var transform = ref item.Get<TransformComponent>();
         transform.Position = fall ? to.Position : to.Rest;
         transform.WorldMatrix = transform.LocalMatrix;
-        AddComponent(item, new FloorItemComponent { Falling = fall && to.Landing.Above(to.Position) > 0.0, To = to.Landing, Gravity = Gravity });
+        if (fall && to.Rise > 0f) AddComponent(item, FloorItemComponent.Tossed(to.Position, to.Landing, to.Rise, Gravity, _gravity.At(to.Position).Length()));
+        else AddComponent(item, new FloorItemComponent { Falling = fall && to.Landing.Above(to.Position) > 0.0, To = to.Landing, Gravity = Gravity });
         return true;
     }
 

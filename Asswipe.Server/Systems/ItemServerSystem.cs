@@ -11,7 +11,9 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
+using Asswipe.Shared.Events.Cars;
 using Asswipe.Shared.Items;
+using Asswipe.Shared.Systems.Items;
 using Asswipe.Shared.Systems.Skills;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
@@ -34,6 +36,7 @@ public sealed class ItemServerSystem : EntitySystem
     [Dependency] private ServerNetworkManager _network = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
     [Dependency] private GravitySystem _gravity = default!;
+    [Dependency] private TossSystem _tosses = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 102;
@@ -117,6 +120,17 @@ public sealed class ItemServerSystem : EntitySystem
         // Clients make it fall; here it has already landed. Added quietly, so it isn't sent over a client's falling item.
         item.Get<TransformComponent>().Position = to.Rest;
         if (to.Above(at) > 0.0 && !item.Has<FloorItemComponent>()) item.Add(new FloorItemComponent { To = to });
+    }
+
+    /// <summary>A car knocked it away.</summary>
+    [Event]
+    public void OnCarStruck(Entity<ItemPlacementComponent> item, ref CarStruckItemEvent ev)
+    {
+        var from = item.Owner.Get<TransformComponent>().Position;
+        if (item.Owner.Get<ItemPlacementComponent>().Kind != PlacementKind.Floor || _tosses.Fly(from, ev.Flies, ev.Slot) is not var (to, rise)) return;
+        Place(item.Owner, ItemPlacementComponent.OnFloor(from, to) with { Rise = rise });
+        item.Owner.Get<TransformComponent>().Position = to.Rest;
+        if (item.Owner.Has<FloorItemComponent>()) item.Owner.Get<FloorItemComponent>().To = to;
     }
 
     /// <summary>Something new, loose at its transform: into a hand of a body if that is free, else it falls.</summary>
