@@ -93,6 +93,8 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         intent.Roll = InputActions.IsDown(GameAction.Roll);
         intent.Grip = InputActions.IsDown(GameAction.HoldOn);
+        intent.Stoop = 0f;
+        intent.FaceLook = false;
         if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
         move.Intent = intent;
     }

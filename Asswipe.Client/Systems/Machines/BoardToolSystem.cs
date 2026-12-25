@@ -28,7 +28,8 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
-/// Work on a machine's board bay with what is in your hands, by Alt-click, the same for a character and the admin ghost.
+/// Work on a machine's board bay with what is in your hands. An Alt-click on the bay takes a character up to it
+/// (<see cref="MachineApproachSystem"/>), where a click does the work; the admin ghost Alt-clicks from anywhere in reach.
 /// Any tool will do that is good enough for the step (Assets/Prototypes/Tools/Tools.yml).
 /// A screwdriver takes the cover's screws out; behind it parts are placed and lifted, and wires laid, soldered, cut and
 /// pulsed. An empty hand tilts the mount open by its bar, which frees the board; a crowbar then pries it out, into the
@@ -98,6 +99,11 @@ public sealed class BoardToolSystem : EntitySystem
 
     private bool Can(Entity item, string step) => _rules.Can(item, step);
 
+    /// <summary>The mouse is a pointer: at a bay always, elsewhere with Alt held.</summary>
+    private static bool Pointing(Entity actor) => InputActions.IsDown(GameAction.Interact) || AtBay(actor);
+
+    private static bool AtBay(Entity actor) => actor.IsAlive() && actor.Has<BoardWorkerComponent>();
+
     /// <summary>Does it, or adds what is in the way to the message.</summary>
     private bool Do(Entity actor, Entity item, Entity machine, BoardDeed deed, ref string message)
     {
@@ -131,7 +137,10 @@ public sealed class BoardToolSystem : EntitySystem
     }
 
     /// <summary>The nearest bay the cursor's line goes into.</summary>
-    private bool UnderCursor(Vector3D<double> origin, Vector3 dir, out Entity machine, out Vector2 at)
+    private bool UnderCursor(Vector3D<double> origin, Vector3 dir, out Entity machine, out Vector2 at) => UnderCursor(origin, dir, out machine, out at, out _);
+
+    /// <summary>Also says how far (m) along the line it is.</summary>
+    public bool UnderCursor(Vector3D<double> origin, Vector3 dir, out Entity machine, out Vector2 at, out float far)
     {
         var found = Entity.Null;
         Vector2 where = default;
@@ -141,11 +150,11 @@ public sealed class BoardToolSystem : EntitySystem
             if (!Meets(WorkFrame(e), origin, dir, out var hit, out float distance) || distance >= best || !BoardBays.Contains(hit)) return;
             (found, where, best) = (e, hit, distance);
         });
-        (machine, at) = (found, where);
+        (machine, at, far) = (found, where, best);
         return found != Entity.Null;
     }
 
-    private static bool InReach(Entity actor, Entity machine, Vector2 at) =>
+    public static bool InReach(Entity actor, Entity machine, Vector2 at) =>
         HandReachSystem.AttachedDistance(actor, FrameOf(machine).World(at)) <= HandReachSystem.Config(actor).Reach;
 
     /// <summary>Whether the actor can do something there now; says so when it is too far.</summary>
@@ -176,7 +185,7 @@ public sealed class BoardToolSystem : EntitySystem
     }
 
     /// <summary>
-    /// Alt-click (or hover, with <paramref name="click"/> false) on a board bay. False when there is nothing to do there
+    /// A click (or hover, with <paramref name="click"/> false) on a board bay. False when there is nothing to do there
     /// with what is in hand, so the click goes to whatever else is there.
     /// </summary>
     public bool Use(Entity actor, Vector3D<double> origin, Vector3 dir, bool click, out string message)
@@ -347,7 +356,7 @@ public sealed class BoardToolSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         var actor = Actor();
-        if (InputActions.IsDown(GameAction.Interact) && InputActions.IsPressed(GameAction.TurnPart)) Turn = (Turn + 1) % 4;
+        if (Pointing(actor) && InputActions.IsPressed(GameAction.TurnPart)) Turn = (Turn + 1) % 4;
         bool ray = EditorViewport.TryMouseRay(out var origin, out var dir);
         if (_work is { } work && !Continue(work, actor, ray, origin, dir, deltaTime))
         {
@@ -366,7 +375,7 @@ public sealed class BoardToolSystem : EntitySystem
     private bool Continue(Work work, Entity actor, bool ray, Vector3D<double> origin, Vector3 dir, float deltaTime)
     {
         if (!ray || actor == Entity.Null || !work.Machine.IsAlive() || !work.Machine.Has<BoardBayComponent>() || !ActRules.CanAct(actor) ||
-            !InputActions.IsDown(GameAction.Interact) || !InputActions.IsDown(GameAction.Attack) ||
+            !Pointing(actor) || !InputActions.IsDown(GameAction.Attack) ||
             !Meets(FrameOf(work.Machine), origin, dir, out var at, out _) || !InReach(actor, work.Machine, Vector2.Zero))
             return false;
         ref var bay = ref work.Machine.Get<BoardBayComponent>();
@@ -437,7 +446,7 @@ public sealed class BoardToolSystem : EntitySystem
         bool show = false;
         if (actor != Entity.Null && actor.Has<TransformComponent>())
         {
-            bool working = Working(actor);
+            bool working = Working(actor) || AtBay(actor);
             var from = actor.Get<TransformComponent>().Position;
             Core.World.Query(in Bays, (Entity e, ref BoardBayComponent bay, ref TransformComponent t) =>
             {
@@ -453,6 +462,7 @@ public sealed class BoardToolSystem : EntitySystem
         }
         if (!_hint.IsAlive()) _hint = Proto.SpawnWidget("BoardHint", layer: 6);
         if (_hint.IsAlive())
-            _hint.Get<WidgetTextComponent>().Text = ray && Use(actor, origin, dir, false, out var message) ? message : "Board: hold Alt and click";
+            _hint.Get<WidgetTextComponent>().Text = ray && Use(actor, origin, dir, false, out var message) ? message
+                : AtBay(actor) ? "Board: click to work on it, move to step back" : "Board: Alt-click to step up to it";
     }
 }

@@ -70,6 +70,37 @@ public sealed class MachineStandTests
         }
     }
 
+    [Theory]
+    [InlineData("MachineConsole"), InlineData("ShipHelm"), InlineData("VendingMachine"), InlineData("ChipPrinter")]
+    public void AtTheBoardAllOfItIsInReachAndInView(string id)
+    {
+        using var world = World.Create();
+        var machine = Spawn(world, id);
+        var bay = BoardBays.FrameOf(machine.Get<TransformComponent>(), machine.Get<BoardBayComponent>());
+        var (spot, front) = MachineStand.Spot(world, machine, board: true);
+        Assert.True(Vector3.Dot(front, bay.Normal) > 0.999f);
+        foreach (float aspect in new[] { 1.33f, 16f / 9f, 2.4f })
+        {
+            var view = MachineView.FrameBoard(in bay, aspect);
+            float tan = MathF.Tan(view.FieldOfView * MathF.PI / 360f);
+            foreach (var screw in BoardBays.Screws)
+            {
+                var to = Vector3.Transform((bay.World(screw, BoardBays.CoverLift) - view.Position).ToFloat(), Quaternion.Inverse(view.Rotation));
+                Assert.True(to.Z < 0f && MathF.Abs(to.X / to.Z) < tan * aspect && MathF.Abs(to.Y / to.Z) < tan, $"{screw} is out of view at {aspect}");
+                var flat = (bay.World(screw) - spot).ToFloat() with { Y = 0f };
+                Assert.True(flat.Length() < 1.15f, $"{screw} is {flat.Length():0.00} m away");
+            }
+        }
+    }
+
+    [Fact]
+    public void TheCrouchSuitsTheHeightOfTheWork()
+    {
+        Assert.Equal(0f, WorkStance.Stoop(1.4f));
+        Assert.InRange(WorkStance.Stoop(0.81f), 0.3f, 0.8f);
+        Assert.Equal(1f, WorkStance.Stoop(0.33f));
+    }
+
     [Theory, InlineData(0f, -3f), InlineData(-3f, -0.5f), InlineData(3f, 0f), InlineData(0.2f, 4f), InlineData(-1.7f, -1f), InlineData(0f, -0.95f)]
     [InlineData(1.8f, -0.6f, 1), InlineData(-1.8f, 0f, -1)]
     public void TheWayThereGoesRoundTheMachine(float x, float z, int avoid = 0)

@@ -12,8 +12,9 @@ using Asswipe.Shared.Systems.Movement;
 namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
-/// Walks a character up to a machine and has it start operating it there. It walks by writing the move intent, as the
-/// keys do, so a server sees ordinary input. A move key, a jump or a roll calls it off.
+/// Walks a character up to a machine and has it start operating it there, or working on its board. It walks by writing the move intent, as the
+/// keys do, so a server sees ordinary input. A move key, a jump or a roll calls it off. Someone held in place starts from
+/// where they are, or not at all.
 /// </summary>
 public sealed class MachineApproachSystem : EntitySystem
 {
@@ -32,15 +33,28 @@ public sealed class MachineApproachSystem : EntitySystem
     private static readonly QueryDescription Walkers = new QueryDescription().WithAll<MachineApproachComponent>();
     private readonly List<Entity> _scratch = new();
 
-    /// <summary>Sets off for a machine. Returns false (and the reason) when it can't be operated or is too far.</summary>
-    public bool Begin(Entity character, Entity machine, out string reason)
+    /// <summary>Sets off for a machine, or for its board bay. Returns false (and the reason) when it can't be used or is too far.</summary>
+    public bool Begin(Entity character, Entity machine, bool board, out string reason)
     {
         Stop(character);
-        if (!character.Has<CombatMovementComponent>()) return MachineInteraction.TryEnter(Core.World, character, machine, out reason);
-        reason = MachineInteraction.Refusal(character, machine) ?? string.Empty;
-        if (reason.Length == 0 && MachineStand.Way(Core.World, machine, character.Get<TransformComponent>().Position).Left > Farthest) reason = "too far";
+        if (!character.Has<CombatMovementComponent>() || character.Has<HeldInPlaceComponent>()) return Start(character, machine, board, false, out reason);
+        reason = Refusal(character, machine, board) ?? string.Empty;
+        if (reason.Length == 0 && MachineStand.Way(Core.World, machine, character.Get<TransformComponent>().Position, board: board).Left > Farthest) reason = "too far";
         if (reason.Length > 0) return false;
-        AddComponent(character, new MachineApproachComponent { Machine = machine });
+        AddComponent(character, new MachineApproachComponent { Machine = machine, Board = board });
+        return true;
+    }
+
+    private static string? Refusal(Entity character, Entity machine, bool board) => !board ? MachineInteraction.Refusal(character, machine)
+        : machine.IsAlive() && machine.Has<BoardBayComponent>() ? null : "no board";
+
+    /// <summary>Starts operating the machine, or working on its board, from where the character is.</summary>
+    private bool Start(Entity character, Entity machine, bool board, bool keysUp, out string reason)
+    {
+        if (!board) return MachineInteraction.TryEnter(Core.World, character, machine, out reason);
+        reason = Refusal(character, machine, board) ?? (BoardToolSystem.InReach(character, machine, Vector2.Zero) ? "" : "too far");
+        if (reason.Length > 0) return false;
+        AddComponent(character, new BoardWorkerComponent { Machine = machine, KeysUp = keysUp });
         return true;
     }
 
@@ -62,14 +76,15 @@ public sealed class MachineApproachSystem : EntitySystem
         ref var approach = ref e.Get<MachineApproachComponent>();
         ref var move = ref e.Get<CombatMovementComponent>();
         var machine = approach.Machine;
-        if (MachineInteraction.Refusal(e, machine) != null || !ActRules.CanAct(e)) return false;
+        bool board = approach.Board;
+        if (Refusal(e, machine, board) != null || e.Has<HeldInPlaceComponent>() || !ActRules.CanAct(e)) return false;
 
         bool keys = move.Intent.Move != Vector2.Zero;
         if (move.Intent.Jump || move.Intent.Roll || keys && approach.KeysUp) return false;
         approach.KeysUp |= !keys;
 
         var here = e.Get<TransformComponent>().Position;
-        var (next, left) = MachineStand.Way(Core.World, machine, here, approach.Avoid);
+        var (next, left) = MachineStand.Way(Core.World, machine, here, approach.Avoid, board);
         approach.Stuck += dt;
         if (left < approach.Nearest - 0.03f) (approach.Nearest, approach.Stuck) = (left, 0f);
         if (approach.Stuck > GiveUp && approach.Avoid == 0)
@@ -84,7 +99,7 @@ public sealed class MachineApproachSystem : EntitySystem
         {
             // Stopped short, it can still be worked from here if it is in reach.
             move.Intent.Move = Vector2.Zero;
-            MachineInteraction.TryEnter(Core.World, e, machine, out _);
+            Start(e, machine, board, approach.KeysUp, out _);
             return false;
         }
 
