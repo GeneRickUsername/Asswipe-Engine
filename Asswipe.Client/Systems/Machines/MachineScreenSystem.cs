@@ -20,11 +20,11 @@ public sealed class MachineScreenSystem : EntitySystem
 
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent, TransformComponent>();
 
-    private readonly Dictionary<Entity, Entity> _panels = new();
+    private readonly Dictionary<Entity, (Entity Root, Entity Pane)> _panels = new();
     private readonly List<Entity> _found = new();
 
     /// <summary>The widget a screen is drawn with, or none.</summary>
-    public Entity PanelOf(Entity screen) => _panels.GetValueOrDefault(screen, Entity.Null);
+    public Entity PanelOf(Entity screen) => _panels.TryGetValue(screen, out var shown) ? shown.Root : Entity.Null;
 
     public override void Update(float deltaTime)
     {
@@ -36,26 +36,38 @@ public sealed class MachineScreenSystem : EntitySystem
 
         foreach (var gone in _panels.Keys.Where(e => !_found.Contains(e)).ToArray())
         {
-            Proto.DespawnWidget(_panels[gone]);
+            Erase(_panels[gone]);
             _panels.Remove(gone);
         }
 
         foreach (var screen in _found)
         {
-            if (!_panels.TryGetValue(screen, out var root) || !root.IsAlive())
+            bool shown = _panels.TryGetValue(screen, out var parts);
+            var (root, pane) = parts;
+            if (!shown || !root.IsAlive())
             {
+                if (shown) Erase(parts);
                 root = ScreenPanels.Spawn(this, Proto, Panel);
                 if (!root.IsAlive()) continue;
-                _panels[screen] = root;
+                pane = ScreenPanels.SpawnPane(Proto, root);
+                _panels[screen] = (root, pane);
             }
             var indicator = screen.Get<MachineIndicatorComponent>();
             string text = TextOf(in indicator);
             root.Get<WidgetTextComponent>().Text = text;
-            var size = indicator.Size;
+            var (size, glass) = (indicator.Size, new Vector2(indicator.Size.X, indicator.Size.Y));
             var t = screen.Get<TransformComponent>();
-            ScreenPanels.Resize(root, new Vector2(size.X, size.Y), text.Length, 1);
-            ScreenPanels.Move(root, BoardFrame.From(t.Position + Vector3.Transform(new Vector3(0f, 0f, size.Z / 2f), t.Rotation).ToDouble(), t.Rotation));
+            ScreenPanels.Resize(root, glass, text.Length, 1);
+            var face = BoardFrame.From(t.Position + Vector3.Transform(new Vector3(0f, 0f, size.Z / 2f), t.Rotation).ToDouble(), t.Rotation);
+            ScreenPanels.Move(root, face);
+            ScreenPanels.Cover(pane, root, face, glass);
         }
+    }
+
+    private void Erase((Entity Root, Entity Pane) shown)
+    {
+        if (shown.Root.IsAlive()) Proto.DespawnWidget(shown.Root);
+        if (shown.Pane != Entity.Null && shown.Pane.IsAlive()) DespawnEntity(shown.Pane);
     }
 
     private static string TextOf(in MachineIndicatorComponent indicator)
