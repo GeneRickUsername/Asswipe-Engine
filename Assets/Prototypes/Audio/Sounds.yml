@@ -386,9 +386,10 @@
 # At 1000 turns a minute; it plays faster and slower with the engine (CarEngineSoundSystem).
 - type: sound
   id: CarEngine
-  volume: 0.4
+  volume: 0.6
   loop: true
-  maxDistance: 90
+  referenceDistance: 3
+  maxDistance: 220
   priority: 2
   layers:
   - { type: ToneLayer, wave: Saw, frequency: 33, vibratoRate: 7, vibratoDepth: 0.02, attack: 0.05, gain: 0.45 }

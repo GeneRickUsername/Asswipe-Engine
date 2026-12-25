@@ -126,7 +126,7 @@ public sealed class CarRulesPrototype : IPrototype
     public float PadLeans = 14f;
     /// <summary>What an engine sounds like at <see cref="SoundRevs"/>, and how loud (0..1) with no gas.</summary>
     public ProtoId<SoundPrototype> Sound = "CarEngine";
-    public float SoundRevs = 1000f, SoundIdle = 0.45f;
+    public float SoundRevs = 1000f, SoundIdle = 0.6f;
 
     // ---- becoming a car
     /// <summary>Fewest wheels, treads, legs and hover pads together, and most blocks, of something that drives.</summary>

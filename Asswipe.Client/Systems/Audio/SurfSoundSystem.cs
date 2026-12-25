@@ -1,6 +1,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Audio.Synth;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Audio;
 using Asswipe.Shared.Systems.Ocean;
@@ -12,6 +13,7 @@ namespace Asswipe.Client.Systems.Audio;
 /// <summary>
 /// The sea itself is heard. Every so often this looks for the nearest shores around the listener, and each sounds with the waves that really
 /// come in there. Out at sea there is the water below and the crests that break around, and under water a rumble.
+/// Aboard a ship or a car it is the sea around that: everything is looked for in the space of the sea, and heard from where that is seen from aboard.
 /// </summary>
 public sealed class SurfSoundSystem : EntitySystem
 {
@@ -32,6 +34,7 @@ public sealed class SurfSoundSystem : EntitySystem
     public sealed class Shore
     {
         public Vector3D<double> Way { get; internal set; }
+        /// <summary>In the space of the sea.</summary>
         public Vector3D<double> Place { get; internal set; }
         /// <summary>How far from the listener it is (m).</summary>
         public double Far { get; internal set; }
@@ -48,6 +51,8 @@ public sealed class SurfSoundSystem : EntitySystem
     private WaveSwell _under;
     private float _since = float.MaxValue, _looked;
     private Entity _planet = Entity.Null;
+    /// <summary>From the space of the sea to that of the listener, who may be aboard something.</summary>
+    private SpacePose _aboard = SpacePose.Same;
     /// <summary>Where the listener was, and how high the waves were, when shores were last looked for.</summary>
     private (Vector3D<double> Ear, float Waves) _from;
 
@@ -65,9 +70,8 @@ public sealed class SurfSoundSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         var rules = _rules.Rules;
-        var ear = _sound.Listener;
-        Loop(ref _rumble, rules.Rumble, ear, _water.Ear);
-        if (_sea.ShapeAt(ear, rules.SurfReach) is not { } sea)
+        Loop(ref _rumble, rules.Rumble, _sound.Listener, _water.Ear);
+        if (_sea.ShapeFrom(_sound.Listener, rules.SurfReach, out var toSea) is not { } sea)
         {
             foreach (var shore in _shores.Values) Silence(ref shore.Sound);
             _shores.Clear();
@@ -76,6 +80,8 @@ public sealed class SurfSoundSystem : EntitySystem
             _from = default;
             return;
         }
+        _aboard = toSea.Back;
+        var ear = toSea.Of(_sound.Listener);
         if (sea.Planet != _planet) (_planet, _since, _from) = (sea.Planet, float.MaxValue, default);
         float waves = sea.Waves.Spectrum.SignificantHeight, loud = rules.Loudness(waves), half = MathF.Max(waves * 0.5f, 0.01f);
         var under = sea.WayTo(ear);
@@ -94,10 +100,10 @@ public sealed class SurfSoundSystem : EntitySystem
         {
             float crest = shore.Swell.Step(rules, sea.Height(shore.Way, rules.SwellDepth) / half, deltaTime);
             shore.Level = shore.Swell.Level * loud;
-            Loop(ref shore.Sound, rules.Surf, shore.Place, shore.Level);
+            Loop(ref shore.Sound, rules.Surf, _aboard.Of(shore.Place), shore.Level);
             if (crest <= 0f) continue;
             shore.Broke++;
-            _sound.PlayAt(shore.Place, rules.Breaker, loud * MathF.Min(crest, 1.5f));
+            _sound.PlayAt(_aboard.Of(shore.Place), rules.Breaker, loud * MathF.Min(crest, 1.5f));
         }
         OpenSea(sea, rules, under, loud, half, deltaTime);
     }
@@ -109,7 +115,7 @@ public sealed class SurfSoundSystem : EntitySystem
         _under.Step(rules, height / half, dt);
         // It gets quieter toward the shore, where the surf takes over.
         Open = depth > 0f ? _under.Level * loud * Math.Clamp(depth / rules.SwellDepth, 0f, 1f) : 0f;
-        Loop(ref _open, rules.OpenSea, sea.Place(under, height + Lift), Open);
+        Loop(ref _open, rules.OpenSea, _aboard.Of(sea.Place(under, height + Lift)), Open);
 
         _looked += dt * rules.CrestLooks;
         if (_looked < 1f) return;
@@ -123,7 +129,7 @@ public sealed class SurfSoundSystem : EntitySystem
         height = sea.Height(way, depth);
         if (height < half * rules.CrestsAt) return;
         Crests++;
-        _sound.PlayAt(sea.Place(way, height + Lift), rules.Crest, loud * MathF.Min(height / half - rules.CrestsAt + 0.5f, 1f));
+        _sound.PlayAt(_aboard.Of(sea.Place(way, height + Lift)), rules.Crest, loud * MathF.Min(height / half - rules.CrestsAt + 0.5f, 1f));
     }
 
     /// <summary>Finds the nearest places around where the water is just deep enough for a wave to break.</summary>

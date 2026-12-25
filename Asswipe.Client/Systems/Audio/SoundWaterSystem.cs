@@ -20,9 +20,10 @@ public sealed class SoundWaterSystem : EntitySystem
     /// <summary>SoundSystem says where the listener is before it places the sounds.</summary>
     public void Listen(in Vector3D<double> at) => Ear = Under(at);
 
-    /// <summary>How much of a point is under water (0..1). It is soft at the surface, so that nothing clicks when waves go over it.</summary>
+    /// <summary>How much of a point is under water (0..1). It is soft at the surface, so that nothing clicks when waves go over it.
+    /// Aboard something the sea is that around it, and only a closed room keeps it out.</summary>
     public float Under(in Vector3D<double> at) =>
-        _sea.Any && _sea.At(at, true) is { } sea && sea.Over < Edge && _rooms.ZoneAt(at) == null ? Math.Clamp(0.5f - sea.Over / (2f * Edge), 0f, 1f) : 0f;
+        _sea.Any && _sea.SeenFrom(at, true) is { } sea && sea.Over < Edge && _rooms.ZoneAt(at) == null ? Math.Clamp(0.5f - sea.Over / (2f * Edge), 0f, 1f) : 0f;
 
     private float Edge => MathF.Max(_scene.Settings.SurfaceEdge, 1e-3f);
 
