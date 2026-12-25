@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Ground;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics;
@@ -50,6 +51,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private EffectViewBuffer _effectView = default!;
     [Dependency] private ReflectionPass _reflections = default!;
     [Dependency] private GlassPass _glass = default!;
+    [Dependency] private WidgetRenderSystem _widgets = default!;
     [Dependency] private PictureEffectsPass _pictureEffects = default!;
 
     private static readonly PictureEffectsPrototype DefaultEffects = new();
@@ -246,6 +248,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _effectView.Send(cmd, ViewOf(effects, settings, lightingPush));
             _reflections.Record(cmd, frameIndex, settings.Reflections, settings.LampHalos && _ray.HasSceneThisFrame);
             _timers.Mark(cmd, "Reflections");
+            _widgets.DrawInScene(cmd); // screens, which may be behind glass
+            _timers.Mark(cmd, "Screens");
             if (_geometry.HasGlass(slot)) _glass.Record(cmd, frameIndex, () => _geometry.DrawGlass(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye));
             _timers.Mark(cmd, "Glass");
             _deferred.HdrTarget.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);

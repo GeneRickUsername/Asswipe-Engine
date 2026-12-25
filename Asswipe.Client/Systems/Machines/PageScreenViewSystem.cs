@@ -26,15 +26,15 @@ public sealed class PageScreenViewSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 46; // after the hands have solved, for a device in one
 
-    private const string Glass = "PageScreenGlass", Panel = "PageScreenPanel", Row = "PageScreenRow", Rays = "ScreenRays", Press = "glass:press";
-    /// <summary>How thick the glass is (m).</summary>
+    private const string Back = "PageScreenBack", Panel = "PageScreenPanel", Row = "PageScreenRow", Rays = "ScreenRays", Press = "glass:press";
+    /// <summary>How thick the plate behind the picture is (m).</summary>
     private const float Thick = 0.004f;
 
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
 
     private sealed class Drawing
     {
-        public Entity Glass, Root;
+        public Entity Back, Pane, Root;
         public readonly List<Entity> Rows = new();
         /// <summary>How far its picture is out of the glass, 0 to 1.</summary>
         public float Lift;
@@ -92,21 +92,17 @@ public sealed class PageScreenViewSystem : EntitySystem
             if (drawing != null) Erase(drawing);
             var root = ScreenPanels.Spawn(this, Proto, Panel);
             if (!root.IsAlive()) return;
-            _drawings[e] = drawing = new Drawing { Root = root, Glass = Proto.SpawnFromPrototype(Glass) };
+            _drawings[e] = drawing = new Drawing { Root = root, Back = Proto.SpawnFromPrototype(Back), Pane = ScreenPanels.SpawnPane(Proto, root) };
             while (drawing.Rows.Count < screen.Rows) drawing.Rows.Add(Proto.SpawnWidget(Row, parent: root));
         }
         ScreenPanels.Resize(drawing.Root, screen.Size, screen.Columns, screen.Rows);
         Fill(drawing, in screen);
 
         var frame = FrameOf(e.Get<MachineIndicatorComponent>());
-        if (drawing.Glass.IsAlive())
-        {
-            ref var t = ref drawing.Glass.Get<TransformComponent>();
-            (t.Position, t.Rotation, t.Scale) = (frame.Center, frame.Rotation, new Vector3(screen.Size, Thick));
-            t.WorldMatrix = t.LocalMatrix;
-        }
+        if (drawing.Back.IsAlive()) ScreenPanels.Box(drawing.Back, frame, new Vector3(screen.Size, Thick));
         var face = frame with { Center = frame.World(Vector2.Zero, Thick / 2f) };
         ScreenPanels.Move(drawing.Root, face);
+        ScreenPanels.Cover(drawing.Pane, drawing.Root, face, screen.Size);
         Lift(drawing, face, e == Lifted, deltaTime);
     }
 
@@ -156,6 +152,7 @@ public sealed class PageScreenViewSystem : EntitySystem
     private void Erase(Drawing drawing)
     {
         if (drawing.Root.IsAlive()) Proto.DespawnWidget(drawing.Root);
-        if (drawing.Glass != Entity.Null && drawing.Glass.IsAlive()) DespawnEntity(drawing.Glass);
+        foreach (var part in (ReadOnlySpan<Entity>)[drawing.Back, drawing.Pane])
+            if (part != Entity.Null && part.IsAlive()) DespawnEntity(part);
     }
 }

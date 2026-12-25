@@ -8,13 +8,15 @@ using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Systems.UI;
 
 /// <summary>
 /// Overlay-phase system: walks widget trees in draw order and emits panels (<see cref="WidgetPanelComponent"/>)
 /// and text (<see cref="WidgetTextComponent"/>, via cached FontStashSharp fonts) into the <see cref="UiRenderer"/>,
-/// then records the UI pass on top of the swapchain image.
+/// then records the UI pass on top of the swapchain image. Panels in the world (<see cref="WorldPanelComponent"/>) are drawn
+/// earlier, into the lit scene, unless they are in front of it.
 /// </summary>
 public sealed class WidgetRenderSystem : EntitySystem
 {
@@ -41,7 +43,7 @@ public sealed class WidgetRenderSystem : EntitySystem
             else
             {
                 var panel = root.Get<WorldPanelComponent>();
-                if (!WorldPanels.Seen(in panel, in eye)) continue;
+                if (!panel.InFront || !WorldPanels.Seen(in panel, in eye)) continue;
                 _renderer.BeginPanel(WorldPanels.Place(in panel, in eye, in view), panel.Pixels);
             }
             DrawWidget(root);
@@ -49,6 +51,25 @@ public sealed class WidgetRenderSystem : EntitySystem
         _renderer.EndPanels();
 
         _renderer.Render(RenderFrameContext.CommandBuffer, swapchain);
+    }
+
+    /// <summary>Draws the panels that things in the world can hide into the lit scene (see <see cref="UiRenderer.RenderScene"/>), before its glass.</summary>
+    public void DrawInScene(CommandBuffer cmd)
+    {
+        var swapchain = _vulkan.PrimaryTarget.Swapchain;
+        _renderer.BeginScene(new Vector2(swapchain.Extent.Width, swapchain.Extent.Height));
+        WidgetTree.CollectRoots(Core.World, _roots);
+        var eye = RenderFrameContext.Eye;
+        var view = RenderFrameContext.ViewFromEye.ToFloat();
+        foreach (var root in _roots)
+        {
+            if (!root.Has<WorldPanelComponent>()) continue;
+            var panel = root.Get<WorldPanelComponent>();
+            if (panel.InFront || !WorldPanels.Seen(in panel, in eye)) continue;
+            _renderer.BeginPanel(WorldPanels.Place(in panel, in eye, in view), panel.Pixels);
+            DrawWidget(root);
+        }
+        _renderer.RenderScene(cmd, swapchain.CurrentFrame);
     }
 
     private void DrawWidget(Entity widget)

@@ -1,4 +1,4 @@
-# What machines and devices show on their screens. These widgets are drawn in the world, on the glass (WorldPanel).
+# What machines and devices show on their screens. These widgets are drawn in the world, behind a pane of glass (WorldPanel).
 
 # The page a chip draws (PageScreenViewSystem). When a held device is looked at, its picture comes out of the glass.
 - type: widget
@@ -21,6 +21,7 @@
     pointedColor: [1.0, 0.95, 0.7, 1.0]
     buttonBack: [0.16, 0.13, 0.05, 1.0]
     pointedBack: [0.34, 0.27, 0.09, 1.0]
+    pane: ScreenPane
   - type: ScreenLift
     seconds: 0.2
     mostHeight: 0.5
@@ -67,6 +68,10 @@
     columnWidth: 27
     rowHeight: 60
     margin: 30
+    lift: -0.001       # inside the rim
+    pane: ScreenPane
+    paneGap: 0.0005
+    paneThickness: 0.002
   - type: WidgetText
     text: ""
     font: mono

@@ -5,7 +5,7 @@ using YamlDotNet.Serialization.BufferedDeserialization.TypeDiscriminators;
 namespace Asswipe.Shared.YAML;
 
 /// <summary>
-/// Marks an abstract data class whose subclasses are picked in YAML by a <c>type</c> key naming the subclass, like SS14's
+/// Marks an abstract data class whose subclasses are picked in YAML by a <c>type</c> key naming the subclass,
 /// <c>!type:</c> tags (which don't survive the prototype loader's round trip, so a key is used instead):
 /// <code>
 /// effects:

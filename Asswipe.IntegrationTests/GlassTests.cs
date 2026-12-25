@@ -9,6 +9,7 @@ public sealed class GlassTests(GlassRun fixture) : IClassFixture<GlassRun>
     [Fact] public void TheBoardAndItsSpotAreInSight() => fixture.Run.Assert("scene");
     [Fact] public void TheSecondUvPicksTheSlot() => fixture.Run.Assert("slots");
     [Fact] public void APaneColoursWhatIsBehindIt() => fixture.Run.Assert("tint");
+    [Fact] public void AScreenIsSeenThroughItsGlass() => fixture.Run.Assert("screen");
     [Fact] public void APieceOfGlassBendsLightOnce() => fixture.Run.Assert("bend");
     [Fact] public void ARayGetsThroughOnlySoManyPieces() => fixture.Run.Assert("passes");
     [Fact] public void LampsShineThroughItInItsColour() => fixture.Run.Assert("light");
