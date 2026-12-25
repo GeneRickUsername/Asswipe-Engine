@@ -236,3 +236,23 @@
   - type: BuildMaterial
     material: Swab
     count: 10
+
+- type: entity
+  id: Coins
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coins.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.83, 0.62, 0.20]
+      colorB: [0.66, 0.50, 0.16]
+      colorC: [0.50, 0.37, 0.12]
+  - type: Item
+    size: Small
+  - type: BuildMaterial
+    material: Coin
+    count: 10

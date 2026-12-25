@@ -1,8 +1,8 @@
-# The pages chips can put on a screen (ScreenPagePrototype). A chip only sends the number, so no two may share one.
-#   lines   text, with {0}, {1}... for the numbers on the screen's value pins; button: what touching the line sends
+# The pages chips can put on a screen (ScreenPagePrototype). A chip knows them by number, so no two may share one.
+#   lines   text, with {0}, {1}... for the values the chip draws it with; button: what touching the line sends
 #   values  how each of those numbers is read: Plain, Money, Note (its text) or Chip (its name)
 #   typing  the page takes letters
-# 100 to 199: PDA. 200 to 299: chip printer.
+# 100 to 199: PDA. 200 to 299: chip printer. 300 to 399: vending machine.
 - type: screenPage
   id: PdaEmpty
   number: 100
@@ -71,3 +71,72 @@
   - { text: "FEED IT METAL SCRAP" }
   - { text: "< BEFORE", button: 1 }
   - { text: "> NEXT", button: 2 }
+
+- type: screenPage
+  id: VendIdle
+  number: 300
+  values: [Plain, Money, Money]
+  lines:
+  - { text: "TYPE A NUMBER" }
+  - { text: "" }
+  - { text: "MONEY {2}" }
+
+- type: screenPage
+  id: VendType
+  number: 301
+  values: [Plain, Money, Money]
+  lines:
+  - { text: "NUMBER {0}" }
+  - { text: "" }
+  - { text: "MONEY {2}" }
+
+- type: screenPage
+  id: VendPick
+  number: 302
+  values: [Plain, Money, Money]
+  lines:
+  - { text: "NUMBER {0}" }
+  - { text: "PRICE {1}" }
+  - { text: "MONEY {2}" }
+  - { text: "" }
+  - { text: "OK TO BUY" }
+
+- type: screenPage
+  id: VendSold
+  number: 303
+  values: [Plain, Money, Money]
+  lines:
+  - { text: "THANK YOU" }
+  - { text: "TAKE IT FROM THE TRAY" }
+  - { text: "" }
+  - { text: "MONEY LEFT {2}" }
+
+- type: screenPage
+  id: VendWrong
+  number: 304
+  values: [Plain, Money, Money]
+  lines:
+  - { text: "ERROR" }
+  - { text: "NOTHING IS NUMBER {0}" }
+  - { text: "" }
+  - { text: "MONEY {2}" }
+
+- type: screenPage
+  id: VendEmpty
+  number: 305
+  values: [Plain, Money, Money]
+  lines:
+  - { text: "ERROR" }
+  - { text: "NUMBER {0} IS SOLD OUT" }
+  - { text: "" }
+  - { text: "MONEY {2}" }
+
+- type: screenPage
+  id: VendShort
+  number: 306
+  values: [Plain, Money, Money]
+  lines:
+  - { text: "ERROR" }
+  - { text: "NOT ENOUGH MONEY" }
+  - { text: "PRICE {1}" }
+  - { text: "MONEY {2}" }

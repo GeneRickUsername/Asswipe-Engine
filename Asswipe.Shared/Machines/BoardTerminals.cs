@@ -9,6 +9,8 @@ public static class BoardTerminals
 {
     private static readonly QueryDescription Outputs = new QueryDescription().WithAll<MachineControlComponent, DoodadOutputComponent>();
     private static readonly QueryDescription Readers = new QueryDescription().WithAll<MachineControlComponent, MachineSlotComponent>();
+    private static readonly QueryDescription Keyboards = new QueryDescription().WithAll<MachineControlComponent, KeyboardComponent>();
+    private static readonly QueryDescription Coins = new QueryDescription().WithAll<MachineControlComponent, CoinHolderComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
 
     public static (List<string> Sources, List<string> Sinks) Of(World world, Entity machine)
@@ -23,13 +25,22 @@ public static class BoardTerminals
         {
             if (c.Machine == machine && !string.IsNullOrEmpty(s.Pin)) sources.Add(s.Pin);
         });
+        world.Query(in Keyboards, (ref MachineControlComponent c, ref KeyboardComponent k) =>
+        {
+            if (c.Machine == machine && !string.IsNullOrEmpty(k.Pin)) sources.Add(k.Pin);
+        });
+        world.Query(in Coins, (ref MachineControlComponent c, ref CoinHolderComponent h) =>
+        {
+            if (c.Machine != machine) return;
+            if (h.On(h.Pin) is { Length: > 0 } pin) sources.Add(pin);
+            if (h.On(h.Take) is { Length: > 0 } take) sinks.Add(take);
+        });
         world.Query(in Indicators, (Entity e, ref MachineIndicatorComponent i) =>
         {
             if (i.Machine == machine && !string.IsNullOrEmpty(i.Net)) (e.Has<PowerCableComponent>() ? sources : sinks).Add(i.Net);
             if (i.Machine != machine || !e.Has<PageScreenComponent>()) return;
             var screen = e.Get<PageScreenComponent>();
-            foreach (var net in screen.Values) if (screen.On(net) is { Length: > 0 } value) sinks.Add(value);
-            if (screen.On(screen.Touch) is { Length: > 0 } touch) sources.Add(touch);
+            if (screen.On(screen.Mouse) is { Length: > 0 } mouse) sources.Add(mouse);
             if (screen.On(screen.Keys) is { Length: > 0 } keys) sources.Add(keys);
         });
         if (machine.Has<MachineHooksComponent>())

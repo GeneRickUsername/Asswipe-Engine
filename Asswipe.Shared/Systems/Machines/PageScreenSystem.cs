@@ -7,10 +7,11 @@ using Asswipe.Shared.Prototypes.Machines;
 
 namespace Asswipe.Shared.Systems.Machines;
 
-/// <summary>Works out what each <see cref="PageScreenComponent"/> shows from the numbers on its nets.</summary>
+/// <summary>Works out what each <see cref="PageScreenComponent"/> shows from the picture on its in pin.</summary>
 public sealed class PageScreenSystem : EntitySystem
 {
     [Dependency] private ChipSystem _chips = default!;
+    [Dependency] private ChipDisplaySystem _displays = default!;
     [Dependency] private PdaChipSystem _notes = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
@@ -33,11 +34,9 @@ public sealed class PageScreenSystem : EntitySystem
             ref var screen = ref e.Get<PageScreenComponent>();
             var now = new List<ScreenRow>();
             screen.Typing = false;
-            if (logic != null && screen.Hook != null && _pages.TryGetValue((int)MathF.Round(logic.Level(on.Net)), out var page))
+            if (logic != null && screen.Hook != null && _displays.On(logic.Level(on.Net)) is { } picture && _pages.TryGetValue(picture.Page, out var page))
             {
-                var values = new List<float>();
-                foreach (string net in screen.Values) values.Add(logic.Level(screen.On(net)));
-                now = ScreenPages.Fill(page, values, screen.Columns, screen.Rows, Words);
+                now = ScreenPages.Fill(page, picture.Values, screen.Columns, screen.Rows, Words);
                 screen.Typing = page.Typing;
             }
             if (!now.SequenceEqual(screen.Shown)) screen.Shown = now; // a new list is how others see that it changed

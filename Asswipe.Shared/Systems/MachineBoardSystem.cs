@@ -32,6 +32,8 @@ public sealed class MachineBoardSystem : EntitySystem
     private static readonly QueryDescription Slots = new QueryDescription().WithAll<MachineControlComponent, MachineSlotComponent>();
     private static readonly QueryDescription Cables = new QueryDescription().WithAll<PowerCableComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
+    private static readonly QueryDescription Keyboards = new QueryDescription().WithAll<KeyboardComponent, MachineControlComponent>();
+    private static readonly QueryDescription Coins = new QueryDescription().WithAll<CoinHolderComponent, MachineControlComponent>();
     private static readonly QueryDescription Hooks = new QueryDescription().WithAll<MachineHooksComponent, BoardComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
     private readonly Dictionary<(Entity Machine, int Index), string> _nets = new();
@@ -83,8 +85,25 @@ public sealed class MachineBoardSystem : EntitySystem
             if (fitted.Machine == Entity.Null) return;
             if (!_inputs.TryGetValue(fitted.Machine, out var levels)) _inputs[fitted.Machine] = levels = new();
             float touched = screen.Touched.Next(), typed = screen.Typed.Next();
-            if (screen.On(screen.Touch) is { Length: > 0 } touch) levels[touch] = touched;
+            if (screen.On(screen.Mouse) is { Length: > 0 } mouse) levels[mouse] = touched;
             if (screen.On(screen.Keys) is { Length: > 0 } keys) levels[keys] = typed;
+        });
+
+        // So does a keyboard.
+        Core.World.Query(in Keyboards, (ref KeyboardComponent keyboard, ref MachineControlComponent control) =>
+        {
+            float typed = keyboard.Typed.Next();
+            if (control.Machine == Entity.Null || string.IsNullOrEmpty(keyboard.Pin)) return;
+            if (!_inputs.TryGetValue(control.Machine, out var levels)) _inputs[control.Machine] = levels = new();
+            levels[keyboard.Pin] = MathF.Max(levels.GetValueOrDefault(keyboard.Pin), typed);
+        });
+
+        // A coin holder says how much money is in it.
+        Core.World.Query(in Coins, (ref CoinHolderComponent holder, ref MachineControlComponent control) =>
+        {
+            if (control.Machine == Entity.Null || holder.On(holder.Pin) is not { Length: > 0 } net) return;
+            if (!_inputs.TryGetValue(control.Machine, out var levels)) _inputs[control.Machine] = levels = new();
+            levels[net] = MathF.Max(levels.GetValueOrDefault(net), holder.Coins);
         });
 
         // The machine tells its board how it is doing.

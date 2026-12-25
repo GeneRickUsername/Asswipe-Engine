@@ -88,6 +88,39 @@ public sealed class ChipTests
     }
 
     [Fact]
+    public void EveryKeyOfANumpadCanBePressedAndNothingBesideIt()
+    {
+        var prototypes = Prototypes();
+        Assert.True(prototypes.TryCreateComponent("Numpad", prototypes.TryGetEntityPrototype("FittedNumpad")!.Components["Numpad"], "test", out var built));
+        var numpad = (NumpadComponent)built!;
+        var size = new Vector2(0.15f, 0.2f);
+        Assert.Equal((12, 4), (numpad.Keys.Count, numpad.Rows));
+        for (int i = 0; i < numpad.Keys.Count; i++)
+        {
+            Assert.Equal(i, numpad.KeyAt(new Vector2((i % 3 - 1) * 0.05f, (1.5f - i / 3) * 0.05f), size));
+            if (int.TryParse(numpad.Keys[i].Label, out int digit)) Assert.Equal('0' + digit, numpad.Keys[i].Code);
+        }
+        Assert.Equal(-1, numpad.KeyAt(new Vector2(0.08f, 0f), size));
+        Assert.Equal(-1, numpad.KeyAt(new Vector2(0f, -0.11f), size));
+    }
+
+    [Fact]
+    public void TheVendingMachineIsWiredToItsChip()
+    {
+        var prototypes = Prototypes();
+        var machine = prototypes.TryGetEntityPrototype("VendingMachine")!;
+        T Of<T>(string name) { Assert.True(prototypes.TryCreateComponent(name, machine.Components[name], "test", out var built)); return (T)built!; }
+        var chip = Assert.Single(Of<BoardComponent>("Board").Parts, p => p.Kind == BoardPartKind.Chip);
+        Assert.Equal(prototypes.EnumeratePrototypes<ChipPrototype>().Single(c => c.ID == chip.Chip).Pins.Select(p => p.Id).Order(), chip.Pins.Keys.Order());
+        var hooks = Of<MachineHooksComponent>("MachineHooks");
+        var vending = Of<VendingComponent>("Vending");
+        Assert.Equal(new[] { vending.Left, vending.Price }.Order(), hooks.Gives.Keys.Order());
+        Assert.Equal(new[] { vending.Pick, vending.Vend }.Order(), hooks.Takes.Order());
+        Assert.All(vending.Slots!, s => Assert.True(s is { Code: > 0, Price: > 0 } && prototypes.TryGetEntityPrototype(s.Item) != null));
+        Assert.Equal(vending.Slots!.Count, vending.Slots.Select(s => s.Code).Distinct().Count());
+    }
+
+    [Fact]
     public void TheSameKeyTwiceIsTwoPresses()
     {
         var keys = new CodeQueue();
@@ -133,14 +166,14 @@ public sealed class ChipTests
             Assert.True(prototypes.TryGetEntityPrototype(chip.Mind)!.Components.ContainsKey("Chip"));
             Assert.True(prototypes.TryGetEntityPrototype(chip.Item)!.Components.ContainsKey("BoardPartItem"));
         }
-        // Everything a page says can be drawn.
-        foreach (char letter in pages.SelectMany(p => p.Lines).SelectMany(l => l.Text).Where(c => c is not (' ' or '{' or '}')).Distinct())
-            Assert.True(PixelFont.Lit(letter.ToString()).Any(), $"no glyph for '{letter}'");
+        // A chip that draws has a pin to send it on.
+        foreach (var chip in chips.Where(c => prototypes.TryGetEntityPrototype(c.Mind)!.Components.ContainsKey("ChipDisplay")))
+            Assert.Contains(chip.Pins, p => p.Id == new ChipDisplayComponent().Pin && p.Way == ChipPinWay.Out);
 
         // A board with a chip can be saved and loaded.
         Assert.True(prototypes.TryCreateComponent("Board", prototypes.TryGetEntityPrototype("Pda")!.Components["Board"], "test", out var built));
         string saved = BoardYaml.Write(((BoardComponent)built!).Parts);
         Assert.Contains("chip: PdaChip", saved);
-        Assert.Contains("touch: touch", saved);
+        Assert.Contains("screen: screen", saved);
     }
 }

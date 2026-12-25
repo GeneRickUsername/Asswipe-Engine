@@ -1,8 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Hands;
-using Asswipe.Shared.Components.Building;
-using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
@@ -25,18 +23,7 @@ public sealed class HopperSystem : EntitySystem
 
     public void Feed(Entity who, Entity machine)
     {
-        if (who == Entity.Null || !who.IsAlive() || !who.Has<HandsComponent>()) return;
         ref var printer = ref machine.Get<ChipPrinterComponent>();
-        foreach (var hand in HandsSystem.All(who))
-        {
-            var held = HandsSystem.Held(hand);
-            if (held == Entity.Null || !held.IsAlive() || !held.Has<BuildMaterialComponent>() || held.Get<BuildMaterialComponent>().Material != printer.Material) continue;
-            int count = held.Get<BuildMaterialComponent>().Count, fed = Math.Min(count, printer.Most - printer.Metal);
-            if (fed <= 0) continue;
-            if (fed < count) held.Get<BuildMaterialComponent>().Count = count - fed;
-            else if (_hands.LetGo(who, held)) DespawnEntity(held);
-            else continue;
-            printer.Metal += fed;
-        }
+        printer.Metal += HandFeed.Take(this, _hands, who, printer.Material, printer.Most - printer.Metal);
     }
 }

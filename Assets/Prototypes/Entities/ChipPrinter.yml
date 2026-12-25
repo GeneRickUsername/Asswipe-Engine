@@ -50,7 +50,7 @@
   - type: Board
     parts:
     - { id: battery, kind: Source, value: 1.2, out: power }
-    - { id: chip, kind: Chip, chip: PrinterChip, pins: { power: power, touch: touch, metal: metal, progress: progress, page: page, chip: chip, cost: cost, amount: amount, print: print } }
+    - { id: chip, kind: Chip, chip: PrinterChip, pins: { power: power, mouse: mouse, metal: metal, progress: progress, screen: screen, print: print } }
 
 - type: entity
   id: ChipPrinterScreen
@@ -61,11 +61,10 @@
     scale: [1.0, 1.0, 1.0]
   - type: MachineIndicator
     kind: Page
-    net: page
+    net: screen
     pivot: [-0.12, 0.81, 0.503]
   - type: PageScreen
-    values: [chip, cost, amount]
-    touch: touch
+    mouse: mouse
     size: [0.5, 0.28]
     columns: 26
     rows: 9
