@@ -17,7 +17,7 @@ layout(push_constant) uniform Push {
     vec4 curve;  // x P max display brightness, y a contrast, z m start of the linear section, w l its length
     vec4 curve2; // x c black tightness, y b pedestal, zw unused
     vec4 lens;   // how strong: x bloom, y dirt on the lens, z flares, w how much darker the corners are
-    vec4 eyes, body, how; // what the player's body does to the picture (body_view.glsl)
+    vec4 eyes, body, how, spot; // what the player's body does to the picture (body_view.glsl)
 } pc;
 
 layout(location = 0) in vec2 inUV;
@@ -56,5 +56,5 @@ void main() {
     hdr += bloom * pc.lens.x + (bloom + flare) * dirt * pc.lens.y + flare * pc.lens.z * (0.6 + dirt * 0.8);
     vec2 off = uv - 0.5;
     hdr *= 1.0 - pc.lens.w * smoothstep(0.1, 0.5, dot(off, off));
-    out_Color = vec4(LinearToSrgb(ThroughBody(clamp(GranTurismo(hdr), 0.0, 1.0), uv, size.x / size.y, pc.eyes, pc.body, pc.how)), 1.0);
+    out_Color = vec4(LinearToSrgb(ThroughBody(clamp(GranTurismo(hdr), 0.0, 1.0), uv, size.x / size.y, pc.eyes, pc.body, pc.how, pc.spot)), 1.0);
 }

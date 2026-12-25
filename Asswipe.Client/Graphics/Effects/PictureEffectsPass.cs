@@ -178,12 +178,13 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         var screen = swapchain.SwapchainImages[swapchain.ImageIndex];
         _shown!.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
         float lens = settings.LensFlares ? 1f : 0f;
-        Vector4* tones = stackalloc Vector4[6];
+        Vector4* tones = stackalloc Vector4[7];
         (tones[0], tones[1], tones[2]) = (curve.A, curve.B, new Vector4(settings.Bloom ? rules.Bloom : 0f, rules.LensDirt * lens, rules.Flare * lens, rules.DarkCorners));
         tones[3] = new Vector4(Body.Eyes.Left, Body.Eyes.Right, rules.OneEyeReach, rules.OneEyeSoftness);
         tones[4] = new Vector4(Body.BloodLost, Body.Out, Body.Pain, Body.Beat);
-        tones[5] = new Vector4(rules.BloodlessColor, rules.OutSpot, rules.OutLight, rules.PainRed);
-        Draw(cmd, "tonemap", _toneSet, _shown.ImageView, tones, 6);
+        tones[5] = new Vector4(rules.BloodlessColor, rules.PainRed, 0f, 0f);
+        tones[6] = new Vector4(rules.OutWidth, rules.OutHeight, rules.OutLight, 0f);
+        Draw(cmd, "tonemap", _toneSet, _shown.ImageView, tones, 7);
         _shown.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.General);
 
         VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, screen, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);

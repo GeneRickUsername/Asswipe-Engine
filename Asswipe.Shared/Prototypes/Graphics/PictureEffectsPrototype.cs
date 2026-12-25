@@ -49,8 +49,8 @@ public sealed class PictureEffectsPrototype : IPrototype
     public float BloodLowFrom = 0.92f, BloodLowTo = 0.55f;
     /// <summary>How much color is left then.</summary>
     public float BloodlessColor = 0.05f;
-    /// <summary>What one who is knocked out still sees: how big the spot in the middle is, as a share of the picture's height, how bright, and seconds until it is down to that.</summary>
-    public float OutSpot = 0.16f, OutLight = 0.35f, OutTime = 0.8f;
+    /// <summary>What one who is knocked out still sees: half the width and height of the spot in the middle, as shares of the picture's height, how much of the light is left there (0.21 looks half as bright), and seconds until it is down to that.</summary>
+    public float OutWidth = 0.18f, OutHeight = 0.09f, OutLight = 0.21f, OutTime = 0.8f;
     /// <summary>How strong the red at the edges is in pain, and seconds until it is there, and until it is gone.</summary>
     public float PainRed = 0.8f, PainComes = 0.3f, PainGoes = 1.5f;
     /// <summary>How much of <see cref="PainRed"/> there is at first. The rest comes as the pain wears the body down.</summary>
