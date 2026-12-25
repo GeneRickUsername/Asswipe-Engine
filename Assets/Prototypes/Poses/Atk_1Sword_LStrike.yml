@@ -1,13 +1,13 @@
 # Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
 - type: pose
-  id: "Atk_1Sword_DThrust"
+  id: "Atk_1Sword_LStrike"
   skeleton: "PlayerEntity"
   blendDuration: 0.15
   handL: "Hand_Fist"
   handR: "Hand_Fist"
   bones:
   - bone: "hips"
-    rotation: [0.719392, 0.024513, 0.027724, 0.693618]
+    rotation: [0.661936, 0.294344, 0.318767, 0.611221]
   effectors:
   - bone: "head"
     sourceBone: "hips"
@@ -26,9 +26,8 @@
     sourceBone: "chest"
     parentHops: 2
     holdSource: true
-    target: [0.01536, 1.156846, 0.443173]
-    rotation: [0.772109, -0.568738, 0.070005, 0.274743]
-    pole: [-0.424895, 1.363602, 0.364125]
+    target: [0.040613, 1.495013, 0.915528]
+    rotation: [-0.38469, -0.601568, -0.546028, 0.43816]
   - bone: "foot.L"
     sourceBone: "hips"
     parentHops: 2
@@ -40,11 +39,14 @@
     sourceBone: "hips"
     parentHops: 2
     holdSource: true
-    target: [0.023719, 0.384012, 0.157684]
+    target: [-0.232501, 0.350628, 0.45764]
     rotation: [0.896678, -0.128141, 0.077142, 0.41665]
     pole: [-0.231101, 0.781021, 0.908674]
   strike:
-    band: Low
-    distance: 1
+    band: High
+    distance: 1.680105
+    effectiveHeight: 1.287596
+    center: [0, 1.483797, 1.680105]
+    radius: 0.4
     effectors:
-    - { bone: "hand.R", offset: [0.0002, 0.0424, -0.0548], tip: [-0.0151, -0.7145, 0.502] }
+    - { bone: "hand.R", offset: [0.100342, -0.023461, 0.104537], tip: [0.060119, -0.034776, 0.870579] }
