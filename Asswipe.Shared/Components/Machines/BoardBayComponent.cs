@@ -22,6 +22,10 @@ public struct BoardBayComponent : IComponent
     /// <summary>How far in front of the bay (m) a loose cover or board starts falling: clear of the machine's collision.</summary>
     public float Eject;
 
+    /// <summary>The hook that tells the board how whole the machine is (<see cref="Asswipe.Shared.Components.Cars.BoltedComponent.Integrity"/>), and its level as good as new. Empty: it has none.</summary>
+    public string IntegrityHook;
+    public float IntegrityFull;
+
     // State. All zero = closed, with the board locked in.
     /// <summary>One bit for each screw that is out.</summary>
     [YamlIgnore] public int ScrewsOut;
@@ -39,5 +43,7 @@ public struct BoardBayComponent : IComponent
         Normal = Vector3.UnitZ;
         Socket = string.Empty;
         Eject = 0.3f;
+        IntegrityHook = "integrity";
+        IntegrityFull = 3f;
     }
 }

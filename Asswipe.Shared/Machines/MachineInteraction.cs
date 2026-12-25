@@ -7,6 +7,7 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Events.Machines;
+using Asswipe.Shared.Systems.Cars;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Machines;
@@ -81,7 +82,7 @@ public static class MachineInteraction
         if (!character.Has<MachineOperatorComponent>()) return false;
         var machine = character.Get<MachineOperatorComponent>().Machine;
         if (!machine.IsAlive() || !machine.Has<MachineComponent>()) return true;
-        if (character.Has<DeadComponent>() || IsRagdolled(character)) return true;
+        if (character.Has<DeadComponent>() || IsRagdolled(character) || CarFixtureSystem.Loose(machine)) return true;
         return TooFar(character, machine);
     }
 

@@ -514,6 +514,31 @@
     ratings: { Driving: 4, Prying: 2, Precision: 2 }
 
 - type: entity
+  id: Wrench
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 9
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/wrench.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.67]
+      colorB: [0.50, 0.52, 0.55]
+      colorC: [0.38, 0.39, 0.42]
+  - type: CloseLook
+    size: [0.26, 0.06]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Driving: 3, Gripping: 4, Striking: 2 }
+
+- type: entity
   id: Crowbar
   components:
   - type: Worth

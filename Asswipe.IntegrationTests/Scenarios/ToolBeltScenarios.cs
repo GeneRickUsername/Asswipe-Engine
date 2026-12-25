@@ -94,7 +94,7 @@ public static class ToolBeltScenarios
         var slots = tools.Get<ContainerComponent>().Slots;
         var held = slots.Where(s => SkeletonHierarchy.IsAlive(s.Item)).ToList();
         int asked = tools.Get<PopulateContainerComponent>().Items.Count;
-        Report.Check("toolbelt.filled", asked == 10 && held.Count == asked && slots.Count > asked, $"{held.Count} of {asked} tools in {slots.Count} loops");
+        Report.Check("toolbelt.filled", asked == 11 && held.Count == asked && slots.Count > asked, $"{held.Count} of {asked} tools in {slots.Count} loops");
         double floor = tools.Get<TransformComponent>().Position.Y;
         bool lying = held.All(s =>
         {

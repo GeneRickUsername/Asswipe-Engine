@@ -56,6 +56,7 @@ public static class BoardTerminals
             if (screen.On(screen.Mouse) is { Length: > 0 } mouse) sources.Add(mouse);
             if (screen.On(screen.Keys) is { Length: > 0 } keys) sources.Add(keys);
         });
+        if (machine.Has<BoardBayComponent>() && machine.Get<BoardBayComponent>().IntegrityHook is { Length: > 0 } integrity) sources.Add(integrity);
         if (machine.Has<MachineHooksComponent>())
         {
             sources.UnionWith(machine.Get<MachineHooksComponent>().Gives.Keys);

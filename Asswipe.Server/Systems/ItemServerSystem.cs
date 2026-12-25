@@ -140,7 +140,7 @@ public sealed class ItemServerSystem : EntitySystem
         if (!Core.IsServer) return;
         var (item, actor) = (ev.Item, ev.Actor);
         uint used = ItemPlacements.HandsUsed(Core.World, actor);
-        int count = ItemPlacements.HandCount(actor), hand = ev.Hand;
+        int count = actor == Entity.Null ? 0 : ItemPlacements.HandCount(actor), hand = ev.Hand;
         if (hand == BoardItemMadeEvent.AnyHand) hand = Enumerable.Range(0, count).FirstOrDefault(i => (used >> i & 1) == 0, BoardItemMadeEvent.NoHand);
         ref var t = ref item.Get<TransformComponent>();
         if (hand >= 0 && hand < count && (used >> hand & 1) == 0)

@@ -38,9 +38,24 @@ public sealed class CarLayout
     /// <summary>Points round its body that can hit something.</summary>
     public IReadOnlyList<Vector3> Corners { get; private init; } = [];
 
+    /// <summary>The block each of those points belongs to: that is what a hit there harms.</summary>
+    public IReadOnlyList<BlockCell> CornerCells { get; private init; } = [];
+
     /// <summary>No post thicker than this (m) fits between two points of a side, on a car that isn't very big.</summary>
     private const float Apart = 0.5f;
     private const int MostAlong = 12;
+
+    /// <summary>One solid box that weighs the same everywhere, such as something that came off a car. It has nothing to drive with.</summary>
+    /// <param name="points">What of it can hit something.</param>
+    public static CarLayout Lump(float mass, Vector3 center, Vector3 size, IReadOnlyList<Vector3> points)
+    {
+        Vector3 square = size * size, heavy = new Vector3(square.Y + square.Z, square.X + square.Z, square.X + square.Y) * (mass / 12f);
+        return new CarLayout
+        {
+            Mass = mass, Center = center, InverseInertia = Matrix4x4.CreateScale(Vector3.One / heavy), Forward = BlockSide.North,
+            Min = center - size * 0.5f, Max = center + size * 0.5f, Corners = points,
+        };
+    }
 
     /// <summary>Feet this little (m) under the top of a block still stand on it, and that many blocks under them is as far as anyone aboard is up.</summary>
     private const float Sole = 0.1f;
@@ -167,6 +182,7 @@ public sealed class CarLayout
             Mass = mass, Center = center, InverseInertia = inverse, Wheels = rolling, TankCount = tanks, Engines = engines.Count,
             DrivenWheels = rolling.Count(w => w.Driven), Gear = runners, DrivenTreads = runners.Count(r => r.Driven), Forward = forward, Min = min, Max = max,
             Corners = corners, Boxes = solid,
+            CornerCells = [.. corners.Select(c => blocks.MinBy(b => Vector3.DistanceSquared(c, Vector3.Clamp(c, b.Cell.Corner, b.Cell.Corner + Vector3.One)) * 4f + Vector3.DistanceSquared(c, b.Cell.Center)).Cell)],
         };
     }
 
@@ -215,7 +231,7 @@ public sealed class CarLayout
         static bool Along(BlockSide a, BlockSide b) => a == b || a == b.Opposite();
     }
 
-    private static IEnumerable<(BlockCell Cell, Block Block)> Blocks(BlockGrid grid)
+    public static IEnumerable<(BlockCell Cell, Block Block)> Blocks(BlockGrid grid)
     {
         foreach (var chunk in grid.Chunks)
             for (int x = 0; x < BlockChunk.Size; x++)

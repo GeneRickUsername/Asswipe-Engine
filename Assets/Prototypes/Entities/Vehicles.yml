@@ -760,6 +760,10 @@
     panelHalfSize: [0.45, 0.24]
     controls: [CarConsoleSteer, CarConsoleGas, CarConsoleBrake, CarConsoleStart, CarConsoleReverse]
     indicators: [CarConsolePlug, CarConsoleFuel]
+  - type: Bolted
+    holds: 18000
+    breaks: 50000
+    mass: 90
   - type: Board
     parts: []
 

@@ -2,17 +2,18 @@ using System.Numerics;
 using Silk.NET.Maths;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Furniture;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Furniture;
 
 namespace Asswipe.Shared.Machines;
 
-/// <summary>The box that makes a machine or a chair solid, wherever it is put.</summary>
+/// <summary>The box that makes a machine or a chair solid, wherever it is put. What tumbles about has none until it lies still.</summary>
 public static class MachineSolid
 {
-    private static readonly QueryDescription Machines = new QueryDescription().WithAll<MachineComponent, TransformComponent>();
-    private static readonly QueryDescription Seats = new QueryDescription().WithAll<ChairComponent, TransformComponent>();
+    private static readonly QueryDescription Machines = new QueryDescription().WithAll<MachineComponent, TransformComponent>().WithNone<TumblingComponent>();
+    private static readonly QueryDescription Seats = new QueryDescription().WithAll<ChairComponent, TransformComponent>().WithNone<TumblingComponent>();
 
     public delegate void Visitor(Entity entity, Vector3D<double> center, Quaternion rotation, Vector3 half);
 
