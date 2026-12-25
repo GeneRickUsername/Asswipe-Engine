@@ -76,7 +76,9 @@ public sealed class CarSpaceSystem : EntitySystem
         var layout = CarLayout.Of(blocks, Core.Blocks, car.Get<CarComponent>().Forward);
         var origin = known?.Origin ?? layout.Center;
         if (known != null) Fit(ref car.Get<ShipComponent>(), layout, origin);
-        return _builds[car] = new Build(layout, origin, new CarBody(layout, Rules), new CarStrike(layout, Rules));
+        var body = new CarBody(layout, Rules);
+        if (known != null) body.Gear.Lift = known.Body.Gear.Lift;
+        return _builds[car] = new Build(layout, origin, body, new CarStrike(layout, Rules));
     }
 
     [Event]
@@ -192,6 +194,7 @@ public sealed class CarSpaceSystem : EntitySystem
         AddComponent(car, ship);
         AddComponent(car, new CarComponent { Grid = grid, Forward = forward });
         AddComponent(car, new CarStateComponent());
+        _maps.Adopt(car);
         _spaces.Look();
         _ships.Look();
         _maps.EntitySpawned?.Invoke(car);

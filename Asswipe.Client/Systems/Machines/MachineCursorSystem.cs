@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Machines;
 
 namespace Asswipe.Client.Systems.Machines;
@@ -24,6 +25,7 @@ namespace Asswipe.Client.Systems.Machines;
 public sealed class MachineCursorSystem : EntitySystem
 {
     [Dependency] private MapBrushSystem _brushes = default!;
+    [Dependency] private MapSystem _maps = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -58;
@@ -47,7 +49,7 @@ public sealed class MachineCursorSystem : EntitySystem
         var m = machine.Get<MachineComponent>();
         ref var op = ref player.Get<MachineOperatorComponent>();
         if (op.Held != Entity.Null && !HandsSystem.Valid(op.HeldHand)) MachineCursor.ReleaseHeld(ref op);
-        // Alt frees the mouse (to leave), and menus take it: then the active hand lets go.
+        // Menus take the mouse: then the active hand lets go. Alt frees it only while that hand holds nothing (AimCameraSystem).
         bool active = Input.CursorMode == EngineCursorMode.Raw && !Input.IsGameplayBlockedByUi;
         if (active) op.Cursor = MachineCursor.Move(op.Cursor, Input.MouseDelta, MachineView.Panel(in t, in m).HalfSize);
         var surface = MachineCursor.SurfacePoint(in t, in m, op.Cursor);
@@ -118,6 +120,7 @@ public sealed class MachineCursorSystem : EntitySystem
             _marker = SpawnEntity();
             AddComponent(_marker, new TransformComponent { Scale = Vector3.Zero });
             AddComponent(_marker, new RenderMeshComponent { MeshId = mesh });
+            _maps.Adopt(_marker);
         }
         else _marker.Get<RenderMeshComponent>().MeshId = mesh;
         ref var mt = ref _marker.Get<TransformComponent>();

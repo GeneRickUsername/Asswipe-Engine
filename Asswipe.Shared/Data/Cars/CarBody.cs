@@ -17,6 +17,9 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
     /// <param name="from">From the middle of the car's space, in the axes of the space it drives in.</param>
     public delegate bool Look(Vector3 from, Vector3 direction, float most, out float distance, out Vector3 normal);
 
+    /// <summary>How high (m) a point is over water, and the way up there. False where there is none.</summary>
+    public delegate bool Water(Vector3 from, out float over, out Vector3 up);
+
     private readonly record struct Plane(Vector3 Point, Vector3 Normal);
 
     /// <summary>A wheel looks from this far (m) over its block's middle, so that a kerb it is already on still counts.</summary>
@@ -32,7 +35,10 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
     private readonly List<(Vector3 At, Plane On)> _touching = [];
     private readonly Plane?[] _under = new Plane?[car.Wheels.Count];
 
-    /// <summary>Driven wheels that touched the ground last time.</summary>
+    /// <summary>Its treads, legs and hover pads.</summary>
+    public CarGear Gear { get; } = new(car, rules);
+
+    /// <summary>Driven wheels and treads that touched the ground last time.</summary>
     public int Pulling { get; private set; }
     /// <summary>Anything touched.</summary>
     public bool Touches { get; private set; }
@@ -47,16 +53,20 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
 
     /// <param name="origin">Where the middle of the car's space is in its grid.</param>
     /// <param name="fall">What gravity does (m/s^2), in the space around it.</param>
-    /// <param name="torque">Nm on all driven wheels together.</param>
+    /// <param name="torque">Nm on all driven wheels and treads together.</param>
     /// <param name="brake">0..1.</param>
+    /// <param name="gas">What legs and pads get of it: -1 full backwards to 1 full ahead.</param>
+    /// <param name="powered">An engine runs.</param>
     /// <returns>The motion afterwards. Its push is all that isn't gravity, over this step.</returns>
-    public ShipMotion Step(in ShipMotion now, Vector3 origin, Vector3 fall, float steer, float torque, float brake, float dt, Look look)
+    public ShipMotion Step(in ShipMotion now, Vector3 origin, Vector3 fall, float steer, float torque, float brake, float dt, Look look, float gas = 0f, bool powered = false, Water? water = null)
     {
         var turn = now.Rotation;
         var q = Turn(turn);
         Vector3 center = car.Center - origin, arm = Vector3.Transform(center, q);
         Vector3 spin = Vector3.Transform(now.Turning, q), speed = now.Velocity.ToFloat() + Vector3.Cross(spin, arm), at = arm;
         LookAround(q, origin, speed, spin, arm, fall, dt, look);
+        var asks = new CarAsks(steer, gas, brake, powered);
+        Gear.Look(q, origin, speed, fall, asks, dt, look, water);
 
         float angle = SteerAngle(rules, steer, SpeedOf(now, car.Forward)) * MathF.PI / 180f;
         float h = dt / rules.Steps, weight = car.Mass * fall.Length();
@@ -68,6 +78,7 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
             speed -= speed * MathF.Min(1f, speed.Length() * rules.Drag / car.Mass * h);
             for (int i = 0; i < car.Wheels.Count; i++)
                 if (_under[i] is { } ground) Roll(car.Wheels[i], ground, step == 0);
+            Gear.Push(ref speed, ref spin, at, q, fall, asks, torque, h, step == 0);
             for (int again = 0; again < 3; again++)
                 foreach (var (corner, solid) in _touching) Stop(corner, solid);
 
@@ -77,6 +88,8 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
                 turn = Quaternion<double>.Normalize(Quaternion<double>.CreateFromAxisAngle((spin / turns).ToDouble(), turns * h) * turn);
         }
 
+        Pulling += Gear.Pulling;
+        Touches |= Gear.Touches;
         q = Turn(turn);
         arm = Vector3.Transform(center, q);
         var velocity = (speed - Vector3.Cross(spin, arm)).ToDouble();
@@ -84,17 +97,8 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
         Vector3 push = ((velocity - now.Velocity).ToFloat() / dt) - fall;
         return new ShipMotion(now.Position + (at - arm).ToDouble(), turn, velocity, Vector3.Transform(spin, back), Vector3.Transform(push, back), fall);
 
-        // Pushes it at a point, and says how hard a push it takes there for 1 m/s.
-        void Push(Vector3 from, Vector3 impulse)
-        {
-            speed += impulse / car.Mass;
-            spin += Loosely(Vector3.Cross(from, impulse), q);
-        }
-        float Heavy(Vector3 from, Vector3 way)
-        {
-            Vector3 about = Vector3.Cross(from, way);
-            return 1f / (1f / car.Mass + Vector3.Dot(about, Loosely(about, q)));
-        }
+        void Push(Vector3 from, Vector3 impulse) => CarBody.Push(car, ref speed, ref spin, q, from, impulse);
+        float Heavy(Vector3 from, Vector3 way) => CarBody.Heavy(car, q, from, way);
 
         void Roll(in CarLayout.Wheel wheel, in Plane ground, bool first)
         {
@@ -126,7 +130,7 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
             if (wheel.Driven)
             {
                 if (first) Pulling++;
-                along = torque / MathF.Max(1, car.DrivenWheels) / rules.WheelRadius * h;
+                along = torque / Math.Max(1, car.DrivenWheels + car.DrivenTreads) / rules.WheelRadius * h;
             }
             float slows = (brake * rules.Brake + rules.Rolling) * weight / car.Wheels.Count * h;
             along += Math.Clamp(-Vector3.Dot(moves, ahead) * Heavy(from, ahead) - along, -slows, slows);
@@ -153,7 +157,21 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
         }
     }
 
-    private Vector3 Loosely(Vector3 push, Quaternion q) => Vector3.Transform(Vector3.TransformNormal(Vector3.Transform(push, Quaternion.Conjugate(q)), car.InverseInertia), q);
+    /// <summary>Pushes a car at a point, from its centre of mass.</summary>
+    internal static void Push(CarLayout car, ref Vector3 speed, ref Vector3 spin, Quaternion q, Vector3 from, Vector3 impulse)
+    {
+        speed += impulse / car.Mass;
+        spin += Loosely(car, Vector3.Cross(from, impulse), q);
+    }
+
+    /// <summary>How hard a push it takes at a point to make that go 1 m/s faster.</summary>
+    internal static float Heavy(CarLayout car, Quaternion q, Vector3 from, Vector3 way)
+    {
+        Vector3 about = Vector3.Cross(from, way);
+        return 1f / (1f / car.Mass + Vector3.Dot(about, Loosely(car, about, q)));
+    }
+
+    private static Vector3 Loosely(CarLayout car, Vector3 push, Quaternion q) => Vector3.Transform(Vector3.TransformNormal(Vector3.Transform(push, Quaternion.Conjugate(q)), car.InverseInertia), q);
 
     /// <summary>Finds what each wheel stands on and what each corner is about to hit.</summary>
     private void LookAround(Quaternion q, Vector3 origin, Vector3 speed, Vector3 spin, Vector3 center, Vector3 fall, float dt, Look look)
