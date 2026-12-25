@@ -14,7 +14,7 @@ namespace Asswipe.Shared.Machines;
 public static class MachineView
 {
     /// <summary>How far right of and above the neck the camera looks past (m).</summary>
-    public const float ShoulderRight = 0.3f, ShoulderLift = 0.2f;
+    public const float ShoulderRight = 0.45f, ShoulderLift = 0.3f;
     /// <summary>Most the view leans away from facing the panel straight on (degrees), wherever the operator stands.</summary>
     public const float MaxLean = 40f;
     /// <summary>Widest the view opens (degrees) when a wall keeps the camera too close for the machine's own field of view.</summary>

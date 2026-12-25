@@ -1246,7 +1246,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 float size = push.Length();
                 if (size > 1e-4f) want = push / size * MathF.Min(move.MaxTilt, MathF.Atan(size / GravityOf(move)) / deg);
             }
-            if (move.Grounded) want += move.LeanOffset + move.BalanceLean;
+            if (move.Grounded) want += move.LeanOffset + move.BalanceLean + move.WorkLean;
         }
         float x = move.Tilt.X, vx = move.TiltVelocity.X, y = move.Tilt.Y, vy = move.TiltVelocity.Y;
         Asswipe.Shared.Animation.SpringDamper.Step(ref x, ref vx, want.X, move.TiltFrequency, move.TiltDamping, dt);

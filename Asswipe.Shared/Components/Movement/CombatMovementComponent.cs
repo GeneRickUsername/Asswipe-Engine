@@ -249,6 +249,8 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float WoozyCrouch;
     /// <summary>Extra body lean (degrees, body frame: X forward, Y left) on top of the acceleration tilt (the woozy sway).</summary>
     [YamlIgnore] public Vector2 LeanOffset;
+    /// <summary>The lean (degrees, like <see cref="LeanOffset"/>) of someone at a machine toward what the hand is on.</summary>
+    [YamlIgnore] public Vector2 WorkLean;
     /// <summary>Set each frame by the body (LimbConditionSystem): the share of the walk and run speed the legs and pain
     /// allow (1 = all of it).</summary>
     [YamlIgnore] public float SpeedFactor = 1f;

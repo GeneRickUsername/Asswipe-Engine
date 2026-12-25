@@ -136,6 +136,39 @@ public static class MachineStandScenarios
         Report.Check("walk.faces", there && facing > 0.99f, $"facing {facing:0.000}");
         if (!there) yield break;
 
+        // ------------------------------------------------------------------ either hand gets to the outermost controls
+        var outer = new List<(float X, Entity Control)>();
+        C.World.Query(new QueryDescription().WithAll<MachineControlComponent>(), (Entity e, ref MachineControlComponent c) => { if (c.Machine == console) outer.Add((c.Pivot.X, e)); });
+        outer.Sort((a, b) => a.X.CompareTo(b.X));
+        var gaps = new List<string>();
+        bool reached = true;
+        for (int hand = 0; hand < 2; hand++)
+        {
+            foreach (var want in new[] { outer[0].Control, outer[^1].Control })
+            {
+                var (place1, info1) = (console.Get<TransformComponent>(), console.Get<MachineComponent>());
+                var c1 = want.Get<MachineControlComponent>();
+                var grip1 = MachineControlGeometry.LocalHandle(in c1, c1.Value);
+                var on = MachineCursor.PanelPoint(in place1, in info1, grip1);
+                for (int i = 0; i < 60 && player.Get<MachineOperatorComponent>().Hover != want; i++)
+                {
+                    player.Get<MachineOperatorComponent>().Cursor = on + new Vector2((i % 10 - 5) * 0.03f, (i / 10 - 3) * 0.04f);
+                    yield return null;
+                }
+                bool over = player.Get<MachineOperatorComponent>().Hover == want;
+                foreach (var _ in Wait(1f)) yield return null;
+                double gap = (HandAt(player, HandsSystem.Active(player)) - MachineControlGeometry.ToWorld(in place1, grip1)).Length;
+                reached &= over && gap < 0.12;
+                gaps.Add($"{c1.Id} {(over ? "" : "not under the cursor ")}{gap:0.00} m, lean {player.Get<CombatMovementComponent>().Tilt}");
+            }
+            Input.InjectKey(Key.X, true);
+            yield return null;
+            yield return null;
+            Input.InjectKey(Key.X, false);
+            yield return null;
+        }
+        Report.Check("hands.reach", reached, string.Join("; ", gaps));
+
         // ------------------------------------------------------------------ pushed off its place
         player.Get<TransformComponent>().Position += new Vector3D<double>(0.45, 0, 0.3);
         yield return null;
