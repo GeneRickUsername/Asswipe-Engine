@@ -8,12 +8,12 @@ using Asswipe.Client.Systems.Ground;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Planet;
-using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Ocean;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
@@ -28,6 +28,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
 {
     [Dependency] private GroundDrawSystem _drawn = default!;
     [Dependency] private GroundSystem _ground = default!;
+    [Dependency] private SeaSystem _sea = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private VulkanContext _vulkan = default!;
@@ -65,9 +66,6 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
     /// <summary>The waves of a planet, once its sea is drawn.</summary>
     public OceanWaves? WavesOf(Entity planet) => _seas.TryGetValue(planet, out var sea) ? sea.Surface?.Waves : null;
 
-    /// <summary>How far the sea is from the middle of a planet (m).</summary>
-    public static double Level(in PlanetComponent planet) => planet.Radius + (double)planet.WaterLevelRatio * planet.MaxElevationInMeters;
-
     public override void Update(float deltaTime)
     {
         foreach (var planet in _seas.Keys.Where(e => !Core.World.IsAlive(e) || !e.Has<OceanComponent>()).ToList())
@@ -82,7 +80,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
             if (!_seas.TryGetValue(planet, out var sea))
             {
                 if (_ground.Soon(planet.Get<PlanetComponent>()) is not { } ground) continue;
-                _seas[planet] = sea = Begin(planet.Get<OceanComponent>(), planet.Get<PlanetComponent>(), ground);
+                _seas[planet] = sea = Begin(planet, ground);
             }
             if (sea.Surface != null || !sea.Depths.IsCompleted || !_pipeline.DescriptorSetLayouts.TryGetValue(Pipeline, out var layout)) continue;
             Prepare();
@@ -90,12 +88,10 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
         }
     }
 
-    private static Sea Begin(OceanComponent ocean, PlanetComponent planet, PlanetGround ground)
+    private Sea Begin(Entity planet, PlanetGround ground)
     {
-        float pull = (planet.Gravity > 0f ? planet.Gravity : 1f) * TurningFrame.Gravity;
-        var spectrum = new WaveSpectrum(new WaveSettings(ocean.WindSpeed, float.DegreesToRadians(ocean.WindAngle), ocean.Fetch, pull, ocean.Seed, ocean.Tiles));
-        double level = Level(planet) - planet.Radius;
-        return new Sea(ocean, spectrum, Task.Run(() => SeaDepth.Make(ground, level)));
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>()) - ground.Radius;
+        return new Sea(planet.Get<OceanComponent>(), _sea.WavesOf(planet).Spectrum, Task.Run(() => SeaDepth.Make(ground, level)));
     }
 
     private unsafe void Prepare()
@@ -114,7 +110,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
         foreach (var (planet, sea) in _seas)
         {
             if (sea.Surface == null || !_drawn.Trees.ContainsKey(planet)) continue;
-            double level = Level(planet.Get<PlanetComponent>());
+            double level = SeaSystem.Level(planet.Get<PlanetComponent>());
             bool near = from.Any(f => Seen(planet, f.Slot, f.Eye, out var eye, out _) && Math.Abs(eye.Length - level) < sea.Settings.WaveReach);
             sea.Surface.Record(cmd, Core.NetworkMessageManager.Clock.Now.TotalSeconds, near);
         }
@@ -140,7 +136,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
         {
             if (_used >= MostViews || tree.Visible.Count == 0 || !_seas.TryGetValue(planet, out var sea) || sea.Surface == null || !Seen(planet, slot, from, out var eye, out var turn)) continue;
             var settings = planet.Get<PlanetComponent>();
-            double level = Level(settings);
+            double level = SeaSystem.Level(settings);
             var grid = fine && Math.Abs(eye.Length - level) < sea.Settings.WaveReach ? _fine! : _coarse!;
             var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + _ground.Of(settings).Lowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)));
             (view.Rings, view.Spokes) = (grid.Rings, grid.Spokes);

@@ -1,0 +1,16 @@
+# How loose things float (BuoyancyRulesPrototype.cs says what each number does).
+- type: buoyancyRules
+  id: Default
+  water: 1025
+  body: 960
+  drag: 1
+  damping: 1.5
+  dragged: 0.5
+  waveReach: 200
+  # Someone who stands in it
+  standHeight: 1.75
+  standWidth: 0.42
+  stance: 0.35
+  footing: 0.35
+  knockedMuscle: 0.25
+  knockRest: 3

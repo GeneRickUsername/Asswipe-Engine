@@ -55,8 +55,12 @@ public sealed class PhysicsContext : EngineClass, IDisposable
         Places = new PhysicsPlaces(Simulation);
     }
 
+    /// <summary>Before each step, with its length (s): the time to push bodies.</summary>
+    public event Action<float>? Stepping;
+
     public void Update(float dt)
     {
+        Stepping?.Invoke(dt);
         GravityCallbacks.Origin = Places.Origin;
         // Sync our local GravityCallbacks struct state into Bepu's generic PoseIntegrator
         if (Simulation.PoseIntegrator is PoseIntegrator<PlanetGravityPoseIntegratorCallbacks> poseIntegrator)
