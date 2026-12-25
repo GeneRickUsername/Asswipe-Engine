@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Cars;
@@ -13,7 +14,6 @@ using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Systems.Space;
-using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems.Cars;
 
@@ -30,9 +30,6 @@ public sealed class AssemblySystem : EntitySystem
 
     private static readonly QueryDescription Fresh = new QueryDescription().WithAll<AssemblyComponent, BlockGridComponent, TransformComponent>();
     private readonly List<Entity> _scratch = [];
-
-    /// <summary>How far (m) out of a ship's box a part of a grid can be and still count as in it.</summary>
-    private const double Sole = 0.05;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => -144; // once BlockGridSystem has built it
@@ -72,20 +69,10 @@ public sealed class AssemblySystem : EntitySystem
         {
             var stands = e.Get<TransformComponent>();
             int slot = _spaces.SlotAt(stands.Position);
-            if (_ships.HullOf(slot) is not { } hull || Within(hull, _spaces.Map.Middle(slot), stands, layout) || !_ships.Between(slot, _ships.Around(slot), out var pose)) return;
+            if (_ships.HullOf(slot) is not { } hull || hull.HoldsBox(new SpacePose(stands.Position - _spaces.Map.Middle(slot), stands.Rotation.ToDouble()), layout.Min, layout.Max, ShipHull.Sole) || !_ships.Between(slot, _ships.Around(slot), out var pose)) return;
             _spaces.Cross(e, pose.Of(stands.Position), pose.TurnFloat);
             DirtyReliable<TransformComponent>(e);
         }
-    }
-
-    private static bool Within(in ShipHull hull, in Vector3D<double> middle, in TransformComponent stands, CarLayout layout)
-    {
-        for (int corner = 0; corner < 8; corner++)
-        {
-            var at = new Vector3((corner & 1) == 0 ? layout.Min.X : layout.Max.X, (corner & 2) == 0 ? layout.Min.Y : layout.Max.Y, (corner & 4) == 0 ? layout.Min.Z : layout.Max.Z);
-            if (!hull.Holds(BlockGridSystem.ToWorld(stands, at) - middle, Sole)) return false;
-        }
-        return true;
     }
 
     private TransformComponent Upright(Entity e)
