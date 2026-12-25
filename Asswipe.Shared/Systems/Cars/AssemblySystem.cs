@@ -41,6 +41,7 @@ public sealed class AssemblySystem : EntitySystem
                 t.Position = BlockGridSystem.ToWorld(stands, part.At);
                 t.Rotation = Quaternion.Normalize(stands.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, part.Turn * MathF.PI / 180f));
                 t.WorldMatrix = t.LocalMatrix;
+                _maps.Adopt(made, with: e);
                 _maps.EntitySpawned?.Invoke(made);
             }
         }

@@ -80,6 +80,7 @@ public sealed class CarTankSystem : EntitySystem
             ref var t = ref made.Get<TransformComponent>();
             (t.Position, t.Rotation) = (BlockGridSystem.ToWorld(stands, cell.Center), stands.Rotation);
             t.WorldMatrix = t.LocalMatrix;
+            _maps.Adopt(made, with: grid);
             _maps.EntitySpawned?.Invoke(made);
         }
     }
