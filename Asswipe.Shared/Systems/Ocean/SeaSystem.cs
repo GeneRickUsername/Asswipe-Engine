@@ -83,6 +83,25 @@ public sealed class SeaSystem : EntitySystem
         return sea.Frame.OutWay((currents.At(up) * left).ToDouble()).ToFloat();
     }
 
+    /// <summary>The sea around a place with the ground under it, for who looks for shores. Over land there is one too. Null while it isn't worked out yet.</summary>
+    public SeaShape? ShapeAt(in Vector3D<double> at)
+    {
+        if (_seas.Count == 0) return null;
+        int slot = _spaces.SlotAt(at);
+        foreach (var sea in _seas)
+        {
+            if (sea.Slot != slot || !Core.World.IsAlive(sea.Planet)) continue;
+            double far = sea.Frame.In(at).Length;
+            if (far < sea.Level * 0.5 || far > sea.Level * 2) continue;
+            var settings = sea.Planet.Get<PlanetComponent>();
+            if (_ground.Soon(settings) is not { } ground) return null;
+            var grid = WavesOf(sea.Planet);
+            grid.MoveTo(Core.NetworkMessageManager.Clock.Now.TotalSeconds);
+            return new SeaShape(sea.Planet, sea.Frame, ground, grid, sea.Level, settings.Radius, sea.Planet.Get<OceanComponent>().Choppiness);
+        }
+        return null;
+    }
+
     /// <summary>The sea at a place of the world. Null without one, and where the ground is over the sea, or cellars would be flooded.</summary>
     /// <param name="waves">Otherwise the sea is flat, which costs next to nothing.</param>
     public SeaPoint? At(in Vector3D<double> at, bool waves)

@@ -1,0 +1,163 @@
+# The sea and who is in it. What each field does, and its default: WaterSoundsPrototype.cs. What the water does to other sounds is in
+# Acoustics.yml.
+- type: waterSounds
+  id: Default
+  splash: Splash
+  bigSplash: SplashBig
+  wade: StepWater
+  stroke: SwimStroke
+  strokeUnder: SwimUnder
+  flail: SwimFlail
+  bubbles: Bubbles
+  gasp: Gasp
+  rumble: UnderwaterRumble
+  openSea: OpenSea
+  crest: WaveCrest
+  surf: Surf
+  breaker: WaveBreaker
+  # Waves this high (m) are at full volume. Shores are heard this far away (m).
+  fullWaves: 2.5
+  surfReach: 350
+
+# ---- falling in
+- type: sound
+  id: Splash
+  volume: 0.7
+  pitchVariance: 0.12
+  volumeVariance: 0.15
+  referenceDistance: 2
+  maxDistance: 90
+  minInterval: 0.25
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 5000, endCutoff: 700, sweepTime: 0.35, attack: 0.004, hold: 0.03, decay: 0.7, gain: 0.9 }
+  - { type: ToneLayer, frequency: 150, endFrequency: 65, sweepTime: 0.12, attack: 0.003, decay: 0.2, gain: 0.6 }
+  - { type: GrainLayer, rate: 130, minFrequency: 500, maxFrequency: 2600, slide: 1.6, grainLength: 0.018, attack: 0.08, decay: 1.1, gain: 0.25 }
+
+- type: sound
+  id: SplashBig
+  volume: 1
+  pitchVariance: 0.08
+  referenceDistance: 8
+  maxDistance: 400
+  minInterval: 0.4
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 3500, endCutoff: 350, sweepTime: 0.9, attack: 0.01, hold: 0.15, decay: 2.2, gain: 1.1 }
+  - { type: ToneLayer, frequency: 75, endFrequency: 30, sweepTime: 0.35, attack: 0.005, decay: 0.7, gain: 0.8 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2600, resonance: 0.6, delay: 0.5, attack: 0.4, decay: 2, gain: 0.35 }
+
+# ---- bodies
+- type: sound
+  id: StepWater
+  volume: 0.4
+  pitchVariance: 0.15
+  volumeVariance: 0.25
+  maxDistance: 40
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 900, endCutoff: 2200, sweepTime: 0.18, resonance: 0.8, attack: 0.02, decay: 0.3, gain: 1.1 }
+  - { type: GrainLayer, rate: 110, minFrequency: 500, maxFrequency: 2200, slide: 1.6, grainLength: 0.015, attack: 0.03, decay: 0.35, gain: 0.25 }
+
+- type: sound
+  id: SwimStroke
+  volume: 0.35
+  pitchVariance: 0.12
+  volumeVariance: 0.2
+  maxDistance: 45
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 600, endCutoff: 1600, sweepTime: 0.4, resonance: 0.8, attack: 0.15, decay: 0.55, gain: 1.1 }
+  - { type: GrainLayer, rate: 60, minFrequency: 400, maxFrequency: 1800, slide: 1.6, grainLength: 0.02, attack: 0.15, decay: 0.6, gain: 0.3 }
+
+- type: sound
+  id: SwimUnder
+  volume: 0.3
+  pitchVariance: 0.12
+  volumeVariance: 0.2
+  maxDistance: 30
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 260, endCutoff: 520, sweepTime: 0.35, attack: 0.15, decay: 0.5, gain: 1.8 }
+
+- type: sound
+  id: SwimFlail
+  volume: 0.55
+  pitchVariance: 0.18
+  volumeVariance: 0.25
+  referenceDistance: 1.5
+  maxDistance: 70
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 4500, endCutoff: 900, sweepTime: 0.2, attack: 0.01, decay: 0.4, gain: 0.9 }
+  - { type: GrainLayer, rate: 120, minFrequency: 500, maxFrequency: 2400, slide: 1.6, grainLength: 0.018, attack: 0.04, decay: 0.5, gain: 0.3 }
+
+- type: sound
+  id: Bubbles
+  volume: 0.35
+  pitchVariance: 0.15
+  volumeVariance: 0.2
+  maxDistance: 25
+  layers:
+  - { type: GrainLayer, rate: 32, minFrequency: 160, maxFrequency: 750, slide: 1.8, grainLength: 0.045, attack: 0.02, hold: 0.25, decay: 0.8, gain: 0.8 }
+
+- type: sound
+  id: Gasp
+  volume: 0.6
+  pitchVariance: 0.08
+  maxDistance: 35
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 900, endCutoff: 2300, sweepTime: 0.4, resonance: 2.2, attack: 0.12, hold: 0.22, decay: 0.2, gain: 1 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1500, endCutoff: 700, sweepTime: 0.5, resonance: 1.6, delay: 0.75, attack: 0.08, decay: 0.7, gain: 0.6 }
+
+# ---- the sea
+- type: sound
+  id: UnderwaterRumble
+  volume: 0.3
+  loop: true
+  priority: 5
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 110, attack: 0.4, gain: 2.2 }
+  - { type: ToneLayer, frequency: 48, vibratoRate: 0.13, vibratoDepth: 0.08, attack: 0.6, gain: 0.25 }
+  - { type: GrainLayer, rate: 1.2, minFrequency: 180, maxFrequency: 600, slide: 1.7, grainLength: 0.05, attack: 0.5, gain: 0.12 }
+
+- type: sound
+  id: OpenSea
+  volume: 0.35
+  loop: true
+  referenceDistance: 6
+  maxDistance: 250
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 420, attack: 0.8, gain: 1.1 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1500, resonance: 0.5, attack: 0.8, gain: 0.25 }
+
+- type: sound
+  id: WaveCrest
+  volume: 0.4
+  pitchVariance: 0.15
+  volumeVariance: 0.2
+  referenceDistance: 6
+  maxDistance: 150
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 700, endCutoff: 2400, sweepTime: 1.2, resonance: 0.6, attack: 0.5, hold: 0.2, decay: 2.2, gain: 1 }
+
+- type: sound
+  id: Surf
+  volume: 0.55
+  loop: true
+  referenceDistance: 10
+  maxDistance: 400
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 650, attack: 0.8, gain: 1 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2600, resonance: 0.5, attack: 0.8, gain: 0.35 }
+
+- type: sound
+  id: WaveBreaker
+  volume: 0.8
+  pitchVariance: 0.12
+  volumeVariance: 0.15
+  referenceDistance: 10
+  maxDistance: 400
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 260, endCutoff: 1800, sweepTime: 0.9, attack: 0.5, hold: 0.3, decay: 2.4, gain: 1 }
+  - { type: ToneLayer, frequency: 70, endFrequency: 38, sweepTime: 0.5, delay: 0.5, attack: 0.05, decay: 0.7, gain: 0.5 }
+  - { type: NoiseLayer, filter: Highpass, cutoff: 2800, delay: 1, attack: 0.8, decay: 2.8, gain: 0.22 }

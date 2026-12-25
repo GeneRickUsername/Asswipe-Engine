@@ -11,15 +11,17 @@ public static class EarPlacement
     private const float InsideHead = 0.5f;
 
     /// <param name="volume">Applied to everything (fading out near the sound's furthest distance).</param>
-    public static void Place(SourceAcoustics source, in RoomEstimate room, Vector3 forward, Vector3 right, float volume, AcousticsPrototype settings, EarMix mix)
+    /// <param name="medium">What water does to it on the way. Null is all air.</param>
+    public static void Place(SourceAcoustics source, in RoomEstimate room, Vector3 forward, Vector3 right, float volume, AcousticsPrototype settings, EarMix mix, SoundMedium? medium = null)
     {
+        var water = medium ?? SoundMedium.Air;
         mix.Taps.Clear();
-        float perMetre = AudioFormat.SampleRate / settings.SpeedOfSound;
+        float perMetre = AudioFormat.SampleRate / water.Speed(settings);
         foreach (var path in source.Paths)
         {
-            float side = Math.Clamp(Vector3.Dot(path.Direction, right), -1f, 1f) * MathF.Min(1f, path.Length / InsideHead);
-            float behind = MathF.Max(0f, -Vector3.Dot(path.Direction, forward));
-            Vector3 gain = path.Gain * volume;
+            float side = Math.Clamp(Vector3.Dot(path.Direction, right), -1f, 1f) * MathF.Min(1f, path.Length / InsideHead) * water.Sides;
+            float behind = MathF.Max(0f, -Vector3.Dot(path.Direction, forward)) * water.Sides;
+            Vector3 gain = water.Heard(settings, path.Gain, path.Length) * volume;
             gain.Z *= 1f - settings.BehindShadow * behind;
 
             // Equal power: the two ears' energy always sums to the path's.
@@ -39,7 +41,7 @@ public static class EarPlacement
             else { tap.Right *= Vector3.One - shadow; tap.RightDelay += late; }
             mix.Taps.Add(tap);
         }
-        mix.Reverb = source.Reverb * volume;
+        mix.Reverb = source.Reverb * water.Gain * volume;
         // Reverb is the third bounce on: it can't beat the direct sound, and trails it by about two crossings of the room.
         float direct = source.Paths.Count > 0 ? source.Paths[0].Length : 0f;
         mix.ReverbDelay = (direct + 2f * room.MeanFreePath) * perMetre;
