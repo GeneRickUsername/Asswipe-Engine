@@ -3,8 +3,11 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
@@ -16,9 +19,12 @@ public sealed class MovingLightBlockSystem : EntitySystem
 {
     [Dependency] private BounceLightSystem _light = default!;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
 
     /// <summary>Something that moves (m) or turns (of a unit vector) less than this since light was last traced round it stands still.</summary>
     private const double Moved = 0.05, Turned = 0.05;
+    /// <summary>The same for a car as a whole: metres, and the cosine of half of 2 degrees.</summary>
+    private const double CarMoved = 0.25, CarTurned = 0.99985;
 
     private struct Known
     {
@@ -30,6 +36,9 @@ public sealed class MovingLightBlockSystem : EntitySystem
 
     private readonly Dictionary<Entity, Known> _known = new();
     private readonly List<Entity> _gone = [];
+    /// <summary>Where the cars were when light was last traced round them, by the slots of their spaces.</summary>
+    private readonly Dictionary<int, (int Around, SpacePose Pose, Vector3 Middle, float Reach)> _cars = new();
+    private readonly List<int> _carsGone = [];
     private int _look;
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -38,6 +47,7 @@ public sealed class MovingLightBlockSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        LookAtCars();
         _look++;
         int seen = 0;
         float reach = _light.Pass.Rules.MoverReach;
@@ -65,5 +75,31 @@ public sealed class MovingLightBlockSystem : EntitySystem
             _light.Disturb(known.Space, known.At.ToFloat(), reach, gradual: false);
         }
         foreach (var e in _gone) _known.Remove(e);
+    }
+
+    /// <summary>What is aboard a car stays still in the car's own space, so nothing above sees it drive. Yet it stands in the way of other
+    /// light outside, and other light comes in.</summary>
+    private void LookAtCars()
+    {
+        foreach (int slot in _ships.Slots)
+        {
+            var car = _spaces.EntityOf(slot);
+            if (car == Entity.Null || !car.Has<CarComponent>() || !car.Has<ShipComponent>()) continue;
+            var ship = car.Get<ShipComponent>();
+            if (!_ships.Between(slot, ship.Around, out var pose)) continue;
+            var now = (ship.Around, pose, pose.Of(_spaces.Map.Middle(slot) + ship.Hull.Center.ToDouble()).ToFloat(), ship.Hull.Half.Length() + _light.Pass.Rules.MoverReach);
+            if (_cars.TryGetValue(slot, out var before))
+            {
+                if (before.Around == ship.Around && Vector3.Distance(before.Middle, now.Item3) < CarMoved && Math.Abs(Quaternion<double>.Dot(before.Pose.Turn, pose.Turn)) > CarTurned) continue;
+                // Where it was is free now.
+                _light.Disturb(before.Around, before.Middle, before.Reach, gradual: true);
+            }
+            _cars[slot] = now;
+            _light.Disturb(now.Around, now.Item3, now.Item4, gradual: true);
+            _light.Pass.Cache.DisturbAll(slot, gradual: true);
+        }
+        _carsGone.Clear();
+        foreach (var (slot, car) in _cars) if (_ships.HullOf(slot) == null) { _light.Disturb(car.Around, car.Middle, car.Reach, gradual: true); _carsGone.Add(slot); }
+        foreach (int slot in _carsGone) _cars.Remove(slot);
     }
 }

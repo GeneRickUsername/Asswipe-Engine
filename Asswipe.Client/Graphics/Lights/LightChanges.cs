@@ -7,7 +7,7 @@ public readonly record struct LightChange(int Space, Vector3 At, float Range, bo
 
 /// <summary>
 /// Tells which lights came, went or changed. One that changes all the time, such as a torch someone carries, does so gradually. A
-/// sun that creeps along counts as changed after every step.
+/// sun that creeps along, or turns round a ship that turns, counts as changed after every step. Each of those is a small one, so it is gradual too.
 /// </summary>
 /// <param name="steadyAfter">Seconds a light has to stay as it is for its next change to be a sudden one.</param>
 /// <param name="sunStep">How far (degrees) a sun turns before it is another one.</param>
@@ -15,6 +15,8 @@ public sealed class LightChanges<T>(float steadyAfter, float sunStep) where T : 
 {
     /// <summary>A light that moves less than this (m), or changes its strength by less than this share, is still the same.</summary>
     private const float SamePlace = 0.02f, SameStrength = 0.04f;
+    /// <summary>A sun that turns more steps than this at once has jumped.</summary>
+    private const float Jump = 10f;
 
     private sealed class Known
     {
@@ -25,7 +27,7 @@ public sealed class LightChanges<T>(float steadyAfter, float sunStep) where T : 
     }
 
     private readonly Dictionary<(T Id, int Space), Known> _known = new();
-    private readonly float _step = MathF.Cos(sunStep * MathF.PI / 180f);
+    private readonly float _step = MathF.Cos(sunStep * MathF.PI / 180f), _jump = MathF.Cos(MathF.Min(sunStep * Jump, 180f) * MathF.PI / 180f);
     private int _look;
 
     public List<LightChange> Changed { get; } = [];
@@ -47,8 +49,8 @@ public sealed class LightChanges<T>(float steadyAfter, float sunStep) where T : 
             return;
         }
         known.Look = _look;
-        if (Same(known.Light, light)) return;
-        bool gradual = now - known.At < steadyAfter;
+        if (Same(known.Light, light, _step)) return;
+        bool gradual = now - known.At < steadyAfter || light.Everywhere && Same(known.Light, light, _jump);
         // What it lit before gets darker, and what it lights now brighter.
         if (!light.Everywhere) Tell(space, known.Light, gradual);
         Tell(space, light, gradual);
@@ -69,12 +71,13 @@ public sealed class LightChanges<T>(float steadyAfter, float sunStep) where T : 
 
     private void Tell(int space, in LightKey light, bool gradual) => Changed.Add(new LightChange(space, light.At, light.Range, light.Everywhere, gradual));
 
-    private bool Same(in LightKey a, in LightKey b)
+    /// <param name="turned">The cosine of how far it may have turned.</param>
+    private static bool Same(in LightKey a, in LightKey b, float turned)
     {
         if (a.Everywhere != b.Everywhere || a.Position.W != b.Position.W) return false;
         Vector4 off = Vector4.Abs(a.Color - b.Color), whole = Vector4.Max(Vector4.Abs(a.Color), Vector4.Abs(b.Color));
         for (int i = 0; i < 4; i++) if (off[i] > whole[i] * SameStrength) return false;
-        bool faces = a.Way == b.Way || Vector3.Dot(Vector3.Normalize(a.Way), Vector3.Normalize(b.Way)) >= _step;
+        bool faces = a.Way == b.Way || Vector3.Dot(Vector3.Normalize(a.Way), Vector3.Normalize(b.Way)) >= turned;
         return a.Everywhere ? faces : (a.Position.W == 1f || faces) && Vector3.DistanceSquared(a.At, b.At) < SamePlace * SamePlace && a.Range == b.Range && a.Spot == b.Spot;
     }
 }
