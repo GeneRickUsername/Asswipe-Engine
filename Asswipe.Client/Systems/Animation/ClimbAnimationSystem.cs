@@ -13,7 +13,7 @@ using Asswipe.Shared.Events.Animation;
 namespace Asswipe.Client.Systems.Animation;
 
 /// <summary>
-/// Climbing a wall (block / climb held at a wall): the hang key under it (arms up, body close in), and all four limbs on
+/// Climbing a wall (grab on held at a wall): the hang key under it (arms up, body close in), and all four limbs on
 /// the face by IK. They step in diagonal pairs (left hand with right foot, then right hand with left foot), each a
 /// surveyor wheel along the way the body climbs: planted while the body moves past, then lifting off the face and reaching
 /// ahead. Up, down, sideways or diagonally, the same wheel turns in that direction.

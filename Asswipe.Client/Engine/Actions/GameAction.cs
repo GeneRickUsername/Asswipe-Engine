@@ -21,13 +21,13 @@ public enum GameAction
     // QuickDuck, (unarmed movement rework: no side/back leaps, duck or prone)
     // Backstep, (unarmed movement rework: no side/back leaps, duck or prone)
     Roll,
+    /// <summary>Hold: hang on to a ledge, or to anything in reach while floating. Blocking has no button: it is automatic.</summary>
+    HoldOn,
     // StanceDown, (unarmed movement rework: no side/back leaps, duck or prone)
 
     // Combat
     Attack,
-    HeavyAttack,
     Throw,
-    Block,
     /// <summary>Takes hold of the opponent with a free hand, or lets go; with back held, breaks free of a hold.</summary>
     Grab,
     Reload,

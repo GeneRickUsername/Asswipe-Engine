@@ -14,7 +14,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// <summary>
 /// Automatic defence (strike contact lives in StrikeContactSystem).
 ///
-/// <para><b>Procedural block</b> (<see cref="CombatActionComponent.AutoDefend"/>, and always while block is held). A character
+/// <para><b>Procedural block</b> (<see cref="CombatActionComponent.AutoDefend"/>, and always while <see cref="CombatActionIntent.Block"/> is set: AI, console). A character
 /// that is not attacking and sees a blow coming (an opponent in front, within that move's reach, winding up or striking at
 /// it) reacts after <see cref="CombatActionComponent.DefendReaction"/> (at its agility): it works out where the blow will
 /// land and sticks the limb on that side out into its line, the forearm against a high blow
@@ -81,7 +81,7 @@ public sealed class DefenseSystem : EntitySystem
     }
 
     /// <summary>
-    /// The procedural block. A fighter that sees a blow coming (or that holds the block button) asks where it will land: a
+    /// The procedural block. A fighter that sees a blow coming (or that is told to block) asks where it will land: a
     /// blow above BlockConfig.LegBlockHeight is met with the forearm on that side (<see cref="AutoDefense.Intercept"/>),
     /// a lower one with the shin (<see cref="AutoDefense.Check"/>). The limb goes forward into the blow's line, about
     /// <see cref="DefenseConfigComponent.BlockReach"/> in front, so the two limbs meet forearm on forearm (or shin on shin, shin on forearm). It

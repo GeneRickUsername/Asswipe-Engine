@@ -99,7 +99,7 @@ public static class FloatStrikeScenarios
             Report.Check(id + ".back", back < 0.05f && Act().State == CombatActionState.Idle, how);
         }
 
-        // The block button held: the body is in the guard's pose, and floats again once it is let go.
+        // Blocking puts the body in the guard's pose, and it floats again afterwards. Holding on keeps it floating.
         IEnumerable Block(string id)
         {
             apart = 6f;
@@ -119,15 +119,39 @@ public static class FloatStrikeScenarios
             }
             float floating = Off();
             Input.InjectKey(Key.F, true);
+            foreach (var _ in Float(1f)) yield return null;
+            bool grips = p.Get<CombatMovementComponent>().Intent.Grip, guards = Act().Blocking;
+            float held = Pose().Zip(rest, Vector3.Distance).Max();
+            Input.InjectKey(Key.F, false);
+            Report.Check(id + ".grab", grips && !guards && held < 0.05f, $"grab held: grips {grips}, blocks {guards}, {held:0.00} m from the floating pose");
+            p.Get<CombatActionComponent>().Intent.Block = true;
             foreach (var _ in Float(1.5f)) yield return null;
             float blocking = Off();
             bool blocks = Act().Blocking && p.Get<CombatMovementComponent>().Mode == MovementMode.Float;
-            Input.InjectKey(Key.F, false);
+            p.Get<CombatActionComponent>().Intent.Block = false;
             foreach (var _ in Float(1.5f)) yield return null;
             float back = Pose().Zip(rest, Vector3.Distance).Max();
             string how = $"{floating:0} degrees off the guard floating, {blocking:0} blocking, then {back:0.00} m from the floating pose";
             Report.Check(id, blocks && floating > 25f && blocking < 5f, how);
             Report.Check(id + ".back", !Act().Blocking && back < 0.05f, how);
+        }
+
+        // Nobody presses anything: a blow on its way is blocked.
+        IEnumerable Guarded(string id)
+        {
+            apart = 0.8f;
+            foreach (var _ in Float(1f)) yield return null;
+            bool blocked = false;
+            int blows = 0;
+            for (float t = 0; t < 8f && !blocked; t += ScenarioApp.LastDelta)
+            {
+                if (foe.Get<CombatActionComponent>().State == CombatActionState.Idle) { foe.Get<CombatActionComponent>().Intent.Heavy = true; blows++; }
+                foreach (var _ in Float(1e-6f)) yield return null;
+                blocked = Act().Blocking;
+            }
+            for (float t = 0; t < 3f && foe.Get<CombatActionComponent>().State != CombatActionState.Idle; t += ScenarioApp.LastDelta)
+                foreach (var _ in Float(1e-6f)) yield return null;
+            Report.Check(id, blocked && !Act().Intent.Block, $"blocked {blocked} after {blows} blow(s): {Act().Defense}");
         }
 
         // A press of the attack button at someone in reach lands.
@@ -150,6 +174,7 @@ public static class FloatStrikeScenarios
         foreach (var _ in Block("block")) yield return null;
         foreach (var _ in Strike("punch", "Jab")) yield return null;
         foreach (var _ in Strike("kick", "KickChamber")) yield return null;
+        foreach (var _ in Guarded("block.auto")) yield return null;
         foreach (var _ in Hit("punch.hits", 0.8f)) yield return null;
         Sys<WeaponGripSystem>().Give(p, "Sword");
         foreach (var _ in Block("sword.block")) yield return null;

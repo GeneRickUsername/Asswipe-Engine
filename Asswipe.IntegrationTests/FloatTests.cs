@@ -94,6 +94,10 @@ public sealed class FloatStrikeTests(FloatStrikeRun fixture) : IClassFixture<Flo
 
     [Fact] public void BlocksRaiseTheGuard() { fixture.Run.Assert("block"); fixture.Run.Assert("sword.block"); }
 
+    [Fact] public void BlockingIsAutomatic() => fixture.Run.Assert("block.auto");
+
+    [Fact] public void HoldingOnDoesntBlock() { fixture.Run.Assert("block.grab"); fixture.Run.Assert("sword.block.grab"); }
+
     [Fact] public void TheyLand() { fixture.Run.Assert("punch.hits"); fixture.Run.Assert("sword.hits"); }
 
     [Fact] public void TheBodyFloatsOnAfterwards() { foreach (string move in new[] { "block", "punch", "kick", "sword.block", "sword" }) fixture.Run.Assert(move + ".back"); }
