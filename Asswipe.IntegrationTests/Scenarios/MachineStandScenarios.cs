@@ -4,6 +4,7 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Systems.Editor;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Inventory;
 using Asswipe.Client.Systems.UI.Screens;
@@ -12,6 +13,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Systems.Movement;
 using Silk.NET.Input;
@@ -50,16 +52,39 @@ public static class MachineStandScenarios
         place.Position = player.Get<TransformComponent>().Position + new Vector3D<double>(0, 0, 2.2);
         foreach (var _ in Wait(0.5f)) yield return null;
 
+        // A real Alt-click: the pointer over the panel, Alt down, the left button pressed.
         var clicks = Sys<AltClickSystem>();
-        string Click()
+        IEnumerable Click()
         {
+            player.Get<AimComponent>().Yaw = 0f;
+            Input.InjectKey(Key.AltLeft, true);
+            foreach (var _ in Wait(0.3f)) yield return null;
             var panel = MachineInteraction.PickPoint(console.Get<TransformComponent>(), console.Get<MachineComponent>());
-            var eye = panel + new Vector3D<double>(0, 1, -4);
-            return clicks.Resolve(player, eye, Vector3.Normalize((panel - eye).ToFloat()), click: true);
+            var size = Input.FramebufferSize;
+            Vector2 best = default;
+            float least = float.MaxValue;
+            for (int x = 0; x < 48; x++)
+                for (int y = 0; y < 27; y++)
+                {
+                    var at = new Vector2((x + 0.5f) / 48f * size.X, (y + 0.5f) / 27f * size.Y);
+                    Input.InjectCursor(at);
+                    if (!EditorViewport.TryMouseRay(out var eye, out var dir)) continue;
+                    var to = (panel - eye).ToFloat();
+                    float miss = Vector3.Dot(to, dir) > 0f ? Vector3.Cross(dir, to).Length() : float.MaxValue;
+                    if (miss < least) (least, best) = (miss, at);
+                }
+            Input.InjectCursor(best);
+            Input.InjectMouseButton(MouseButton.Left, true);
+            yield return null;
+            yield return null;
+            Input.InjectMouseButton(MouseButton.Left, false);
+            Input.InjectKey(Key.AltLeft, false);
+            yield return null;
         }
 
         // ------------------------------------------------------------------ setting off, and changing one's mind
-        string said = Click();
+        foreach (var _ in Click()) yield return null;
+        string said = clicks.Last;
         foreach (var _ in Wait(0.3f)) yield return null;
         bool going = player.Has<MachineApproachComponent>();
         Input.InjectKey(Key.S, true);
@@ -70,7 +95,7 @@ public static class MachineStandScenarios
         Report.Check("walk.called-off", going && off, $"going {going}, off {off}");
 
         // ------------------------------------------------------------------ round to the front
-        Click();
+        foreach (var _ in Click()) yield return null;
         float took = 0f;
         var way = new System.Text.StringBuilder();
         float told = 0f;
