@@ -23,15 +23,15 @@
     rise: 3
   sockets:
   - { name: "Grip", kind: Grip, position: [-0.012, -0.022, -0.056], rotation: [0.47315, 0.33197, 0.62434, 0.52548], hand: "Palm" }
-  - { name: "Handguard", kind: SupportHand, position: [0.011, 0.0525, 0.3], rotation: [-0.43251, 0.55941, 0.701, 0.09273], hand: "Palm" }
+  - { name: "Handguard", kind: SupportHand, position: [0.011, 0.0525, 0.225], rotation: [-0.43251, 0.55941, 0.701, 0.09273], hand: "Palm" }
   - { name: "Shoulder", kind: Shoulder, position: [0, 0.045, -0.284], rotation: [0, 0, 0, 1] }
   - { name: "Trigger", kind: Trigger, position: [0, -0.001, 0.0305], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
   - { name: "Muzzle", kind: Muzzle, position: [0, 0.072, 0.546], rotation: [0, 0, 0, 1] }
   - { name: "Sight", kind: Sight, position: [0, 0.1275, -0.03], rotation: [0, 0, 0, 1] }
   - { name: "EjectionPort", kind: EjectionPort, position: [-0.0135, 0.072, 0.098], rotation: [0, 0, 0, 1] }
   - { name: "MagazineWell", kind: Magazine, position: [0, 0.002, 0.109], rotation: [0, 0, 0, 1] }
-  - { name: "ChargingHandle", kind: ActionHandle, position: [0.018, 0.0905, -0.052], rotation: [0.70711, -0.70711, 0, 0], bone: "handle", hand: "Fingers" }
-  - { name: "MagazineBody", kind: MagazineGrip, position: [0.0105, -0.055, 0.122], rotation: [0.42209, -0.56731, -0.42209, 0.56731], bone: "magazine", hand: "Palm" }
+  - { name: "ChargingHandle", kind: ActionHandle, position: [0.018, 0.0905, -0.052], rotation: [-0.73155, 0.58376, -0.30551, 0.17527], bone: "handle", hand: "Fingers" }
+  - { name: "MagazineBody", kind: MagazineGrip, position: [0.0105, -0.055, 0.122], rotation: [0.47121, -0.72751, -0.2711, 0.41856], bone: "magazine", hand: "Palm" }
   mechanism:
     trigger: "Trigger"
     handle: "ChargingHandle"

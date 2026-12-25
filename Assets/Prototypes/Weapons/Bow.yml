@@ -12,7 +12,7 @@
     drawSeconds: 0.6
     drawLength: 0.5
   sockets:
-  - { name: "Grip", kind: Grip, position: [-0.01, -0.014, -0.018], rotation: [0.24029, 0.24029, 0.66503, 0.66503], hand: "Palm" }
+  - { name: "Grip", kind: Grip, position: [-0.018, -0.014, 0], rotation: [0.5, 0.5, 0.5, 0.5], hand: "Palm" }
   - { name: "Nock", kind: Nock, position: [0, 0.02, -0.16], rotation: [0.70711, -0.70711, 0, 0], bone: "nock", hand: "Fingers" }
   - { name: "Rest", kind: Muzzle, position: [0, 0.02, 0.03], rotation: [0, 0, 0, 1] }
   - { name: "Sight", kind: Sight, position: [-0.02, 0.12, -0.02], rotation: [0, 0, 0, 1] }

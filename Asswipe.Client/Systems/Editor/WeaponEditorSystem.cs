@@ -730,9 +730,18 @@ public sealed class WeaponEditorSystem : EntitySystem
         if (!_rigReady || !SkeletonHierarchy.IsAlive(_view.Preview)) return false;
         var frame = PoseAuthoring.GetRigFrame(_view.Preview);
         // Rig frame: +Z forward, +X the body's left. Low ready at the right hip, or up at the eye line.
+        // A stock goes in the shoulder, and a bow is held out to the side so that its string comes back to the chest.
         Vector3 hold = _sights ? new Vector3(-0.02f, 1.5f, 0.5f) : new Vector3(-0.17f, 1.26f, 0.42f);
+        float yaw = 0f;
+        if (_def.Function.Kind == WeaponKind.Bow) (hold, yaw) = (new Vector3(-0.45f, 1.4f, 0.3f), -80f);
+        else if (_def.FindSocket(WeaponSocketKind.Shoulder) is { } stock)
+        {
+            yaw = 12f;
+            hold = new Vector3(-0.17f, _sights ? 1.56f : 1.5f, 0.1f) + Vector3.Transform(_seatGrip - stock.Position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw * MathF.PI / 180f));
+        }
         var sample = CurrentAction is { } a ? WeaponActions.Sample(a, _time) : default;
         Quaternion cant = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (sample.Cant + Lean) * MathF.PI / 180f);
+        cant = Quaternion.Concatenate(cant, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw * MathF.PI / 180f));
         rotation = Quaternion.Normalize(Quaternion.Concatenate(cant, frame.Rotation));
         // Grip sits at the hold point.
         origin = frame.ToWorld(hold) - Vector3.Transform(_seatGrip, rotation).ToDouble();
@@ -847,7 +856,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         int gripIdx = _def.Sockets.FindIndex(s => s.Kind == WeaponSocketKind.Grip);
         Quaternion gripRot = rot;
         var gripPos = origin;
-        if (gripIdx >= 0 && TryGetSocketWorld(gripIdx, out var gp, out var gr)) { gripPos = gp; gripRot = gr; }
+        if (gripIdx >= 0 && TryGetSocketWorld(gripIdx, out var gp, out var gr))  { gripPos = gp; gripRot = gr; }
         int supportIdx = _def.Sockets.FindIndex(s => s.Kind == WeaponSocketKind.SupportHand);
         Quaternion supportRot = supportIdx >= 0 && TryGetSocketWorld(supportIdx, out _, out var sr) ? sr : gripRot;
         HandSockets.ToEffector(_view.Preview, _def.HandBone, gripIdx >= 0 ? _def.Sockets[gripIdx].Hand : string.Empty, ref gripPos, ref gripRot);

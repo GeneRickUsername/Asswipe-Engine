@@ -1,8 +1,13 @@
 using System.Collections;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Editor;
 using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
 
@@ -63,5 +68,60 @@ public static class WeaponEditorModelScenarios
         ed.SetModel(WeaponEditorSystem.NoModel);
         for (int i = 0; i < 10; i++) yield return null;
         Report.Check("model.none", ed.Working.Model.Length == 0 && !ed.ModelEntity.IsAlive());
+
+        foreach (string id in new[] { "M1911", "AR15", "ColtPython", "Bow" })
+        {
+            ed.LoadWeapon(id);
+            for (int i = 0; i < 600 && !(ed.RigReady && ed.ModelPath == ed.Working.Skeleton && Drawn(ed) && ed.ModelEntity.Has<SkeletonComponent>()); i++) yield return null;
+            for (int i = 0; i < 90; i++) yield return null;
+            float off = Off(ed, WeaponSocketKind.Grip, ed.Working.HandBone);
+            // The body stands square to a bow here, so its wrist can't quite follow; in game the bow is in the hand.
+            float slack = ed.Working.Bow != null ? 0.07f : 0.02f;
+            Report.Check($"skeletal.{id}.grip", off < slack, $"palm {off * 1000f:0} mm from the grip");
+            if (ed.Working.Mechanism is { } m)
+            {
+                double finger = Between(ed, "f_index.03.R", WeaponSocketKind.Trigger);
+                Report.Check($"skeletal.{id}.finger", finger < 0.05, $"the last bone of the index finger {finger * 1000:0} mm from the trigger");
+                int part = m.IndexOf(m.Handle.Length > 0 ? m.Handle : m.Hammer);
+                var before = Bone(ed, m.Parts[part].Bone);
+                ed.Bench.Take(part, m.Parts[part].Travel);
+                for (int i = 0; i < 30; i++) yield return null;
+                var after = Bone(ed, m.Parts[part].Bone);
+                Report.Check($"skeletal.{id}.drag", ed.Sim.Firearm.Mechanism!.X[part] > m.Parts[part].Travel * 0.9f && before != after, $"{before} to {after}");
+                ed.Bench.Release();
+                for (int i = 0; i < 60; i++) yield return null;
+                ed.Handle("wpn:pull");
+                for (int i = 0; i < 60; i++) yield return null;
+                Report.Check($"skeletal.{id}.fires", ed.Sim.Log.Contains("bang"), string.Join(", ", ed.Sim.Log));
+            }
+            else
+            {
+                ed.Bench.Take(-1, 0.4f);
+                for (int i = 0; i < 90; i++) yield return null;
+                float held = Off(ed, WeaponSocketKind.Grip, ed.Working.HandBone);
+                float hand = Off(ed, WeaponSocketKind.Nock, ed.Working.SupportBone);
+                Report.Check($"skeletal.{id}.drag", hand < 0.03f && held < slack && ed.Sim.String.Pull > 0.39f, $"palm {held * 1000f:0} mm from the grip, fingers {hand * 1000f:0} mm from the drawn string");
+                ed.Bench.Release();
+                for (int i = 0; i < 120; i++) yield return null;
+                Report.Check($"skeletal.{id}.fires", ed.Sim.ArrowsLoosed == 1 && MathF.Abs(ed.Sim.String.Pull) < 0.02f, $"string {ed.Sim.String.Pull:0.000}");
+            }
+        }
+    }
+
+    /// <summary>How far the hand's own socket is from the weapon's.</summary>
+    static float Off(WeaponEditorSystem ed, WeaponSocketKind kind, string hand)
+    {
+        int i = ed.Working.Sockets.FindIndex(s => s.Kind == kind);
+        return ed.TryGetSocketWorld(i, out var at, out _) && HandSockets.TryWorld(ed.PreviewEntity, hand, ed.Working.Sockets[i].Hand, out var palm, out _) ? (float)(at - palm).Length : float.MaxValue;
+    }
+
+    static double Between(WeaponEditorSystem ed, string bone, WeaponSocketKind kind) =>
+        ed.TryGetSocketWorld(ed.Working.Sockets.FindIndex(s => s.Kind == kind), out var at, out _) && SkeletonHierarchy.BoneMap(ed.PreviewEntity).TryGetValue(bone, out var b)
+            ? (SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation() - at).Length : double.MaxValue;
+
+    static string Bone(WeaponEditorSystem ed, string bone)
+    {
+        var t = SkeletonHierarchy.BoneMap(ed.ModelEntity)[bone].Get<TransformComponent>();
+        return $"{t.Position.X:0.0000} {t.Position.Y:0.0000} {t.Position.Z:0.0000} {t.Rotation.X:0.000} {t.Rotation.W:0.000}";
     }
 }
