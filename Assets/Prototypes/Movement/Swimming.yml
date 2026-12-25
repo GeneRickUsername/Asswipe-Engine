@@ -10,6 +10,12 @@
 #   leap                 the speed of a leap out of the water (m/s)
 #   turn, aside          how fast one turns (degrees a second), and how much more sideways than forward a sidestroke goes
 #   radius, head         half the width of a body, and how high its head is over its feet (m)
+#   skill                the skill that is rolled to stay up. A failed roll takes one under, flailing, until a later one succeeds
+#   checkSeconds, sinkSeconds    how long until the next roll while swimming, and while under (s)
+#   difficulty, sinkDifficulty   what moves those rolls in a flat sea (less is easier: -80 is easy, -40 average)
+#   waveDifficulty       how much harder each metre of waves makes it
+#   sink                 how fast one goes down (m/s)
+#   strokeEffort, sinkEffort     the oxygen that swimming and flailing take, as many times what walking does
 - type: swimRules
   id: Default
   start: 1.4
@@ -31,6 +37,15 @@
   aside: 2
   radius: 0.35
   head: 1.65
+  skill: Swimming
+  checkSeconds: 20
+  sinkSeconds: 5
+  difficulty: -80
+  sinkDifficulty: -60
+  waveDifficulty: 5
+  sink: 0.5
+  strokeEffort: 1
+  sinkEffort: 2.5
 
 # The strokes (Asswipe.Client/Systems/Animation/SwimAnimationSystem.cs). A stroke goes round its keys, each reached at its
 # share of the way round.
@@ -43,6 +58,14 @@
   keys:
   - { pose: Swim_Tread_A, at: 0 }
   - { pose: Swim_Tread_B, at: 0.5 }
+# Going under, with the same keys as a long fall.
+- type: swimStroke
+  id: Flail
+  seconds: 0.96
+  keys:
+  - { pose: Fall_Flail_A, at: 0 }
+  - { pose: Fall_Flail_B, at: 0.333 }
+  - { pose: Fall_Flail_C, at: 0.667 }
 - type: swimStroke
   id: Breast
   metres: 2.2

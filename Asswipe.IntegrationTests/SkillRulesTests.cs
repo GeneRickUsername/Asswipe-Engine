@@ -111,6 +111,13 @@ public sealed class SkillRulesTests
         Assert.True(veryDifficultPasses < 700);
     }
 
+    [Theory]
+    [InlineData(TaskDifficulty.Trivial, 1)]
+    [InlineData(TaskDifficulty.Easy, 2)]
+    [InlineData(TaskDifficulty.Difficult, 10)]
+    [InlineData(TaskDifficulty.VeryDifficult, 11)]
+    public void HarderTasksTeachMore(TaskDifficulty difficulty, int experience) => Assert.Equal(experience, SkillRules.Experience((int)difficulty));
+
     [Fact]
     public void ExperienceIsSpentOnTheImprovementRollAndTheSurplusKept()
     {

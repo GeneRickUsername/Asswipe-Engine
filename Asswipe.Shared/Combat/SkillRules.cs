@@ -79,6 +79,9 @@ public static class SkillRules
         return gain;
     }
 
+    /// <summary>What using a skill teaches, whether it worked or not: 1 for a trivial task, 10 for a difficult one.</summary>
+    public static int Experience(int difficulty) => Math.Max(1, (100 + difficulty) / 10);
+
     /// <summary>A move's timer after a speed specialization: 0.10 s off per point, but never below the connection's minimum.</summary>
     public static float ShavedTime(float time, int speedPoints, float minimumTime) =>
         MathF.Max(MathF.Min(time, minimumTime), time - 0.10f * Math.Max(0, speedPoints));

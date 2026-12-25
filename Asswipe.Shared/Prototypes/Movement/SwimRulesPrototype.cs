@@ -1,3 +1,4 @@
+using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 
@@ -30,4 +31,15 @@ public sealed class SwimRulesPrototype : IPrototype
     public float Turn = 200f, Aside = 2f;
     /// <summary>Half the width of a body, and how high its head is over its feet (m).</summary>
     public float Radius = 0.35f, Head = 1.65f;
+
+    /// <summary>The skill that keeps a swimmer up.</summary>
+    public ProtoId<SkillPrototype> Skill = "Swimming";
+    /// <summary>How long (s) a swimmer stays up until it is rolled again, and how long one who went under does.</summary>
+    public float CheckSeconds = 20f, SinkSeconds = 5f;
+    /// <summary>What moves those two rolls in a flat sea, and by how much more each metre of waves does.</summary>
+    public int Difficulty = -80, SinkDifficulty = -60, WaveDifficulty = 5;
+    /// <summary>How fast one goes down who can't stay up (m/s).</summary>
+    public float Sink = 0.5f;
+    /// <summary>The oxygen that a stroke and going under take, as many times what walking does.</summary>
+    public float StrokeEffort = 1f, SinkEffort = 2.5f;
 }

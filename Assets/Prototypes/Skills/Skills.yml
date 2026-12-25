@@ -19,6 +19,13 @@
   abilities: [Strength, Agility]
   universal: false
   experienceCost: 100
+# Staying up in deep water (Movement/Swimming.yml says how often and how hard).
+- type: skill
+  id: Swimming
+  name: "Swimming"
+  abilities: [Strength, Agility]
+  universal: false
+  experienceCost: 100
 # Treating wounds (Body/Surgery.yml).
 - type: skill
   id: Medicine

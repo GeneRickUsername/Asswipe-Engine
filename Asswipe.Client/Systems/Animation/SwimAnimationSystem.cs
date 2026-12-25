@@ -14,7 +14,7 @@ namespace Asswipe.Client.Systems.Animation;
 
 /// <summary>
 /// The strokes of a swimmer: treading water upright, a breaststroke lying on the front, and a sidestroke lying on the side with the
-/// head the way it goes. Which one it is comes from how the body goes through the water, so that everyone sees the same.
+/// head the way it goes, and flailing when it goes under. Which one it is comes from how the body goes through the water, so that everyone sees the same.
 /// ManeuverAnimationSystem calls it, and leaves its other layers out while it says true.
 /// </summary>
 public sealed class SwimAnimationSystem : EntitySystem
@@ -32,18 +32,20 @@ public sealed class SwimAnimationSystem : EntitySystem
         bool swims = move.Mode == MovementMode.Swim;
         if (!swims && state.Weight.X < 1e-3f) { state = new SwimPoseStateComponent(); return false; }
         if (Proto.TryIndex<SwimStrokePrototype>(cfg.Tread) is not { } tread || Proto.TryIndex<SwimStrokePrototype>(cfg.Breast) is not { } breast
-            || Proto.TryIndex<SwimStrokePrototype>(cfg.Side) is not { } side) return false;
+            || Proto.TryIndex<SwimStrokePrototype>(cfg.Side) is not { } side || Proto.TryIndex<SwimStrokePrototype>(cfg.Flail) is not { } flail) return false;
 
         // The way through the water as the body sees it: +X is its left.
         ref readonly var transform = ref rig.Get<TransformComponent>();
         Vector3 through = move.Velocity - (_sea.At(transform.Position, true)?.Speed ?? Vector3.Zero);
         through = swims ? Vector3.Transform(through, Quaternion.Conjugate(transform.Rotation)) : Vector3.Zero;
         float level = MathF.Sqrt(through.X * through.X + through.Z * through.Z), speed = through.Length(), dt = MathF.Max(0f, ev.DeltaTime);
+        bool sinks = swims && rig.Has<SwimmingComponent>() && rig.Get<SwimmingComponent>().Sinking;
         // Straight up or down there is no stroke to it.
-        float stroking = level < cfg.Still ? 0f : Math.Clamp((speed - cfg.Still) / MathF.Max(cfg.Swims - cfg.Still, 0.01f), 0f, 1f);
+        float stroking = sinks || level < cfg.Still ? 0f : Math.Clamp((speed - cfg.Still) / MathF.Max(cfg.Swims - cfg.Still, 0.01f), 0f, 1f);
         bool aside = MathF.Abs(through.X) > MathF.Abs(through.Z);
         Follow(ref state.Weight, swims ? 1f : 0f, cfg.Frequency, dt);
         Follow(ref state.Stroking, stroking, cfg.Frequency, dt);
+        Follow(ref state.Flailing, sinks ? 1f : 0f, cfg.Frequency, dt);
         if (stroking > 0f)
         {
             Follow(ref state.Aside, aside ? -MathF.Sign(through.X) : 0f, cfg.Frequency, dt);
@@ -53,10 +55,12 @@ public sealed class SwimAnimationSystem : EntitySystem
         float turned = MathF.Abs(onSide);
         state.Tread = Round(state.Tread, tread, speed, dt);
         state.Stroke = Round(state.Stroke, turned > 0.5f ? side : breast, speed, dt);
+        state.Flail = Round(state.Flail, flail, speed, dt);
 
         Blend(ev, tread, state.Tread, swimming, false);
         Blend(ev, breast, state.Stroke, swimming * strokes, false);
         Blend(ev, side, state.Stroke, swimming * strokes * turned, onSide < 0f);
+        Blend(ev, flail, state.Flail, swimming * Math.Clamp(state.Flailing.X, 0f, 1f), false);
 
         // Lies down about the hips, the head the way it goes.
         float lies = swimming * strokes, slant = float.Lerp(breast.Short, side.Short, turned) * Degrees;

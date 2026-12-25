@@ -114,7 +114,10 @@ public sealed class LimbConditionSystem : EntitySystem
             c.PrevAction = now;
             if (a.Blocking) draw += c.GuardOxygen;
         }
-        if (rig.Has<CombatMovementComponent>())
+        // In deep water the sea carries it, so its speed says nothing.
+        if (rig.Has<SwimmingComponent>() && rig.Has<CombatMovementComponent>() && rig.Get<CombatMovementComponent>().Mode == MovementMode.Swim)
+            draw += c.WalkOxygen * rig.Get<SwimmingComponent>().Effort;
+        else if (rig.Has<CombatMovementComponent>())
         {
             var m = rig.Get<CombatMovementComponent>();
             float speed = Upright.Level(m.Velocity, CombatMovementSystem.UpOf(rig)).Length();

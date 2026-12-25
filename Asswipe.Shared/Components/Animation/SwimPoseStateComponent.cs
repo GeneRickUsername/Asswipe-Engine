@@ -11,8 +11,10 @@ public struct SwimPoseStateComponent : IComponent
     [YamlIgnore] public Vector2 Weight, Stroking, Aside;
     /// <summary>How far under the horizon the stroke points (radians), with its rate.</summary>
     [YamlIgnore] public Vector2 Down;
-    /// <summary>How far round (0..1) treading water and the stroke are.</summary>
-    [YamlIgnore] public float Tread, Stroke;
+    /// <summary>How much it flails, with its rate.</summary>
+    [YamlIgnore] public Vector2 Flailing;
+    /// <summary>How far round (0..1) treading water, the stroke and the flailing are.</summary>
+    [YamlIgnore] public float Tread, Stroke, Flail;
 
     public SwimPoseStateComponent() { }
 }

@@ -50,11 +50,16 @@ public sealed class SwimMovementSystem : EntitySystem
         move.PendingHitVelocity = Vector3.Zero;
         speed /= 1f + rules.Drag * speed.Length() * dt;
 
-        Vector3 wish = Wish(body, move, up, under, out bool aside);
+        bool sinking = body.Has<SwimmingComponent>() && body.Get<SwimmingComponent>().Sinking;
+        if (sinking) intent = default; // it only flails
+        Vector3 wish = Wish(body, intent.Move, move.Yaw, up, under, out bool aside);
         float effort = NerveComponent.MoveScaleOf(body) * Math.Clamp(move.SpeedFactor, 0.05f, 1f) * (intent.Run ? rules.Hurry : 1f);
         Vector3 wanted = wish * ((aside ? rules.Side : rules.Breast) * effort);
-        bool sinks = intent.Duck || intent.Roll;
-        if (sinks) wanted -= up * (rules.Dive * effort);
+        bool dives = intent.Duck || intent.Roll;
+        if (body.Has<SwimmingComponent>())
+            body.Get<SwimmingComponent>().Effort = sinking ? rules.SinkEffort : wish == Vector3.Zero && !dives ? 0f : rules.StrokeEffort * (intent.Run ? rules.Hurry : 1f);
+        if (sinking) wanted = -up * rules.Sink;
+        else if (dives) wanted -= up * (rules.Dive * effort);
         // Whoever isn't diving comes up, and stays there.
         else if (!under || Vector3.Dot(wish, up) == 0f) wanted += up * MathF.Min(deep * rules.Settle, rules.Rise);
         // As at the surface nothing holds it up any higher.
@@ -104,13 +109,12 @@ public sealed class SwimMovementSystem : EntitySystem
     }
 
     /// <summary>The way the keys say to swim (at most 1 long): level at the surface, and the way one looks under it.</summary>
-    private Vector3 Wish(Entity body, in CombatMovementComponent move, Vector3 up, bool under, out bool aside)
+    private Vector3 Wish(Entity body, Vector2 keys, float facing, Vector3 up, bool under, out bool aside)
     {
-        Vector2 keys = move.Intent.Move;
         aside = MathF.Abs(keys.X) > Rules.Aside * MathF.Abs(keys.Y);
         if (keys.LengthSquared() < 0.01f) { aside = false; return Vector3.Zero; }
         bool looks = body.Has<AimComponent>() && body.Get<AimComponent>().Initialized;
-        var (yaw, pitch) = looks ? (body.Get<AimComponent>().Yaw, body.Get<AimComponent>().Pitch) : (move.Yaw, 0f);
+        var (yaw, pitch) = looks ? (body.Get<AimComponent>().Yaw, body.Get<AimComponent>().Pitch) : (facing, 0f);
         Vector3 level = CombatMovementSystem.Forward(up, yaw), right = Vector3.Normalize(Vector3.Cross(level, up));
         if (!under && pitch > -Rules.DiveLook * Degrees) pitch = 0f;
         Vector3 wish = (level * MathF.Cos(pitch) + up * MathF.Sin(pitch)) * keys.Y + right * keys.X;
