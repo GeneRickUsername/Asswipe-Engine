@@ -1,5 +1,7 @@
 using System.Numerics;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Prototypes.Cars;
+using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Shared.Data.Cars;
 
@@ -13,6 +15,9 @@ public sealed class CarStrike
 
     /// <summary>How far apart (m) the points of a body are that are looked at.</summary>
     private const float Every = 0.3f;
+
+    /// <summary>A normal that is less level than this doesn't shove.</summary>
+    private const float Steepest = 0.3f;
 
     private readonly List<(Vector3 Min, Vector3 Max)> _boxes;
     private readonly Vector3 _min = new(float.PositiveInfinity), _max = new(float.NegativeInfinity);
@@ -78,6 +83,31 @@ public sealed class CarStrike
             if (MathF.Abs(way[i]) > 1e-5f) far = MathF.Min(far, ((way[i] > 0f ? max[i] : min[i]) - at[i]) / way[i]);
         return MathF.Max(0f, far);
     }
+
+    /// <summary>Which way a hit shoves someone over the ground: never into it. What drives over them, or down on them, doesn't shove.</summary>
+    /// <param name="normal">Out of the car.</param>
+    /// <returns>Level and of length 1, or zero.</returns>
+    public static Vector3 Shoves(Vector3 normal, Vector3 up)
+    {
+        Vector3 level = Upright.Level(normal, up);
+        return level.Length() > Steepest ? Vector3.Normalize(level) : Vector3.Zero;
+    }
+
+    /// <summary>How someone who lies there moves on after a hit (m/s): out of its way, and off the ground.</summary>
+    /// <param name="now">How they move.</param>
+    /// <param name="car">How the car moves there.</param>
+    public static Vector3 Shoved(Vector3 now, Vector3 car, Vector3 normal, Vector3 up, CarRulesPrototype rules)
+    {
+        Vector3 way = Shoves(normal, up);
+        float closing = Vector3.Dot(car - now, way);
+        if (closing <= 0f) return now;
+        float rises = Vector3.Dot(now, up);
+        return now + way * (closing * (1f + rules.Throws)) + up * (MathF.Max(rises, closing * rules.Rolls) - rises);
+    }
+
+    /// <summary>What it does to each part of a body it hits this fast (m/s).</summary>
+    public static (float Damage, string Harm) Hurts(float speed, CarRulesPrototype rules) =>
+        (MathF.Max(0f, speed - rules.HurtSpeed) * rules.HurtPerSpeed, (speed >= rules.MangleSpeed ? rules.Mangles : rules.Crushes).Id ?? DamagePrototype.Crushing);
 
     /// <summary>What a hit does to the speed (m/s) of both, along its normal.</summary>
     /// <param name="throws">How much of the speed they come apart with again.</param>

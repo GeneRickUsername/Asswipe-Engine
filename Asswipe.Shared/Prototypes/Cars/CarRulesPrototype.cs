@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Audio;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
@@ -108,6 +109,17 @@ public sealed class CarRulesPrototype : IPrototype
     public float KnockSpeed = 4f;
     /// <summary>How much faster than the car whoever it knocks over flies off, and how much of the speed also goes up, as shares of it.</summary>
     public float Throws = 0.15f, Lifts = 0.25f;
+    /// <summary>How much of the speed someone who already lies there is lifted with, as a share of it.</summary>
+    public float Rolls = 0.12f;
+    /// <summary>From this speed (m/s) on a hit hurts, and by this much for each m/s more, every part of the body that the car touches.</summary>
+    public float HurtSpeed = 4f, HurtPerSpeed = 4.5f;
+    /// <summary>From this speed (m/s) on it tears the body open and can take limbs off.</summary>
+    public float MangleSpeed = 14f;
+    /// <summary>The harm it does under and over that speed.</summary>
+    public ProtoId<DamagePrototype> Crushes = DamagePrototype.Crushing, Mangles = "Mangling";
+    /// <summary>How near (m) the middle of a body part has to be to be hit, and how many parts are at most.</summary>
+    public float HurtReach = 0.3f;
+    public int MostHurt = 6;
     /// <summary>How big (m) someone is for a car.</summary>
     public float PersonRadius = 0.3f, PersonHeight = 1.7f;
     /// <summary>From this speed (m/s) on things that lie about are knocked away, how big (m) they are for that, and how much of the speed goes up.</summary>

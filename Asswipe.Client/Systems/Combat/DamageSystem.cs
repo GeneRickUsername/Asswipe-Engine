@@ -279,7 +279,7 @@ public sealed class DamageSystem : EntitySystem
         return _stack;
     }
 
-    private Vector3 LocalNormal(Entity target, string bone, Vector3 worldNormal)
+    public Vector3 LocalNormal(Entity target, string bone, Vector3 worldNormal)
     {
         if (!BoneMap(target).TryGetValue(bone, out var b)) return worldNormal;
         var rot = BoneColliderMath.ExtractRotation(b.Get<TransformComponent>().WorldMatrix);
@@ -645,41 +645,11 @@ public sealed class DamageSystem : EntitySystem
         return true;
     }
 
-    [Event]
-    public void OnRagdollImpact(ref RagdollImpactEvent ev) => ApplyImpact(ev);
-
-    /// <summary>
-    /// Blunt damage from a ragdoll body smashing into a surface (falls, being thrown into walls). Armor is not consulted:
-    /// the body takes it as a blunt blow (bruised organs near the impact, a head knock concusses the brain). An impact that
-    /// destroys the brain sends a lethal <see cref="CharacterHitEvent"/> so the body goes limp.
-    /// </summary>
-    public float ApplyImpact(in RagdollImpactEvent impact)
-    {
-        Entity target = impact.Target;
-        if (impact.Damage <= 0f || !SkeletonHierarchy.IsAlive(target)) return 0f;
-        if (LimbSystem.Absorb(target, impact.Bone, impact.Damage) <= 0f) return 0f;
-
-        if (BodySystem.IsDead(target)) return 0f;
-        bool wasDying = _body.IsDeadOrDying(target);
-
-        var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>(), Wound = WoundKind.Crushing,
-            Harm = Proto.TryIndex<DamagePrototype>(DamagePrototype.Crushing) };
-        if (result.Harm != null && _layers.PartOf(target, impact.Bone) is { } part)
-        {
-            result.Layers = _layers.Blow(target, impact.Bone, part, result.Harm, impact.Damage, LocalNormal(target, impact.Bone, -impact.Direction));
-            result.BodyDamage = result.Layers.Total;
-        }
-        var dealt = new DamageDealtEvent(target, Entity.Null, impact.Bone, impact.Zone, DamageType.Blunt, result);
-        EventBus.Send(ref dealt);
-        if (!wasDying && _body.IsDeadOrDying(target)) SendLethal(target, impact.Bone, impact.Point, impact.Direction, result.BodyDamage);
-        return result.BodyDamage;
-    }
-
     /// <summary>
     /// The hit killed (BodySystem queued the death): the body goes limp now, with the hit's push already applied by the
     /// reaction that came before. BodySystem adds <see cref="DeadComponent"/> at its next update.
     /// </summary>
-    private void SendLethal(Entity target, string bone, Vector3D<double> point, Vector3 direction, float damage)
+    public static void SendLethal(Entity target, string bone, Vector3D<double> point, Vector3 direction, float damage)
     {
         var lethal = new CharacterHitEvent(target, bone, point, direction, 0f, damage, HitFlags.Lethal);
         EventBus.Send(ref lethal);
