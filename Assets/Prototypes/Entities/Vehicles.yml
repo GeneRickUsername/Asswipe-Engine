@@ -997,7 +997,7 @@
     minAngle: 60
     maxAngle: -60
 
-# A buggy that only needs a driver and something in its tank. Its front is north (-Z).
+# A buggy that only needs a driver. Its front is north (-Z).
 - type: entity
   id: Buggy
   components:
@@ -1020,6 +1020,8 @@
     floors:
     - [".f.", "lar", "ttt", "ttt", "ler"]
     - ["...", "ppp", "ppp", "ppp", "..."]
+  - type: Fuelled
+    litres: 30
   - type: Assembly
     parts:
     - { proto: CarConsole, at: [1.5, 1.1, 1.5] }
@@ -1048,6 +1050,8 @@
     floors:
     - [".....", "ltftr", "ltttr", "ltttr", "laear"]
     - [".....", ".ppp.", ".ppp.", ".ppp.", "....."]
+  - type: Fuelled
+    litres: 30
   - type: Assembly
     parts:
     - { proto: CarConsole, at: [2.5, 1.1, 1.5] }
@@ -1075,6 +1079,8 @@
     floors:
     - ["..f..", ".ttt.", "ltttr", "..e.."]
     - [".....", ".ppp.", ".ppp.", ".ppp."]
+  - type: Fuelled
+    litres: 30
   - type: Assembly
     parts:
     - { proto: CarConsole, at: [2.5, 1.1, 1.5] }
@@ -1102,6 +1108,8 @@
     floors:
     - ["lfr", "ttt", "ttt", "ler"]
     - ["...", "ppp", "ppp", "ppp"]
+  - type: Fuelled
+    litres: 30
   - type: Assembly
     parts:
     - { proto: CarConsole, at: [1.5, 1.1, 1.5] }

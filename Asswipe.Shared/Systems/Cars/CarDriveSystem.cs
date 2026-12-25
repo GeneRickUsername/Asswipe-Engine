@@ -87,6 +87,7 @@ public sealed class CarDriveSystem : EntitySystem
         int slot = e.Get<SpaceComponent>().Slot;
         var grid = e.Get<CarComponent>().Grid;
         var (now, input) = (ship.Motion, _asked.GetValueOrDefault(slot));
+        if (build.Layout.Engines == 0) input = input with { Start = false };
 
         var middle = _spaces.Map.Middle(ship.Around) + now.Position;
         Vector3 fall = _gravity.Field.On(ship.Around, middle) * TurningFrame.Gravity;

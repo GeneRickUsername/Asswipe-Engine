@@ -23,5 +23,9 @@ public struct MachineOperatorComponent : IComponent
     /// <summary>The pedal a foot is on (<see cref="PedalComponent"/>).</summary>
     public Entity Foot;
 
+    /// <summary>The keys to walk to the sides, and ahead and back, have been up since the machine last used them (or since it began), so
+    /// pressing one means to leave (<see cref="Asswipe.Shared.Machines.MachineKeys"/>).</summary>
+    public bool SideUp, AheadUp;
+
     public MachineOperatorComponent() { Hover = Entity.Null; Grab = Entity.Null; Held = Entity.Null; HeldHand = Entity.Null; Foot = Entity.Null; }
 }
