@@ -12,7 +12,9 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Cars;
 using Asswipe.Shared.Systems.Gravity;
+using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.Systems.Wormholes;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems.Cars;
@@ -28,12 +30,17 @@ public sealed class CarDriveSystem : EntitySystem
     [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private CarSpaceSystem _cars = default!;
     [Dependency] private CarTankSystem _tanks = default!;
+    [Dependency] private WormholeCarSystem _wormholes = default!;
+    [Dependency] private SeaSystem _sea = default!;
 
     private static readonly QueryDescription Cars = new QueryDescription().WithAll<CarComponent, CarStateComponent, ShipComponent, SpaceComponent>();
     private static readonly QueryDescription Plugs = new QueryDescription().WithAll<CarPlugComponent, MachineIndicatorComponent>();
 
     /// <summary>How level the ground has to be for a car to stay where it stands without a brake.</summary>
     private const float Level = 0.9998f;
+
+    /// <summary>Higher over the sea than this (m, and its waves), nothing hovers on it.</summary>
+    private const float NearSea = 8f;
 
     private readonly List<Entity> _scratch = [];
     private readonly Dictionary<int, CarInput> _asked = new();
@@ -94,20 +101,22 @@ public sealed class CarDriveSystem : EntitySystem
         // Nobody has to hold the brake of a car that is off.
         float brake = state.Engine.Running ? input.Brake : MathF.Max(input.Brake, input.Start ? 0f : 0.3f);
         var next = now;
-        bool waits = state.Still >= Rules.RestAfter && torque == 0f && (int)(state.Still / Rules.RestAfter) == (int)((state.Still + dt) / Rules.RestAfter);
+        var asks = new CarAsks(input.Steer, input.Reverse ? -input.Gas : input.Gas, brake, state.Engine.Running);
+        bool busy = build.Body.Gear.Busy(asks);
+        bool waits = !busy && state.Still >= Rules.RestAfter && torque == 0f && (int)(state.Still / Rules.RestAfter) == (int)((state.Still + dt) / Rules.RestAfter);
         if (!waits && Core.WorldQuery is ShipWorldQuery world)
         {
             next = build.Body.Step(now, build.Origin, fall, input.Steer, torque, brake, dt, (Vector3 from, Vector3 way, float most, out float far, out Vector3 normal) =>
             {
-                bool hits = world.RaycastFor(slot, middle + from.ToDouble(), way, most, out var hit);
+                bool hits = _wormholes.Raycast(world, slot, ship, middle + from.ToDouble(), way, most, out var hit);
                 (far, normal) = (hit.Distance, hit.Normal);
                 return hits;
-            });
+            }, asks.Gas, asks.Powered, WaterAt(build.Layout, middle));
             next = next with { Push = Vector3.Lerp(now.Push, next.Push, Math.Clamp(dt / Rules.FeelTime, 0f, 1f)) };
         }
 
         bool level = Vector3D.Dot(Vector3D.Transform(Vector3D<double>.UnitY, next.Rotation), -fall.ToDouble()) >= Level * fall.Length();
-        bool still = waits || build.Body.Touches && torque == 0f && next.Velocity.Length < Rules.RestSpeed && next.Turning.Length() < Rules.RestSpeed && (brake > 0f || level);
+        bool still = waits || !busy && build.Body.Touches && torque == 0f && next.Velocity.Length < Rules.RestSpeed && next.Turning.Length() < Rules.RestSpeed && (brake > 0f || level);
         bool rested = state.Still >= Rules.RestAfter;
         state.Still = still ? state.Still + dt : 0f;
         bool rests = state.Still >= Rules.RestAfter;
@@ -128,6 +137,18 @@ public sealed class CarDriveSystem : EntitySystem
             if (rests != rested || rests && changed) DirtyReliable<CarComponent>(e); else Dirty<CarComponent>(e);
             state.Reported = 0f;
         }
+    }
+
+    /// <summary>Asks for the sea under a car that can hover on it.</summary>
+    private CarBody.Water? WaterAt(CarLayout car, Vector3D<double> middle)
+    {
+        if (!_sea.Any || !car.Gear.Any(g => g.Part == CarPart.Pad) || _sea.NearTo(middle, NearSea, waves: true) is not { } near) return null;
+        return (Vector3 from, out float over, out Vector3 up) =>
+        {
+            var there = near.At(middle + from.ToDouble(), waves: true);
+            (over, up) = (there.Over, there.Up);
+            return true;
+        };
     }
 
     /// <summary>The gauges of a console.</summary>

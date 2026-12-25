@@ -86,6 +86,7 @@ public sealed class CarTankSystem : EntitySystem
                 ref var vessel = ref made.Get<FluidVesselComponent>();
                 vessel.Litres = new Dictionary<string, double>(StringComparer.Ordinal) { [Rules.Fuel] = Math.Min(comes, vessel.Capacity) };
             }
+            _maps.Adopt(made, with: grid);
             _maps.EntitySpawned?.Invoke(made);
         }
         if (comes > 0.0) RemoveComponent<FuelledComponent>(grid);

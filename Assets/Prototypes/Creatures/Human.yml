@@ -1,0 +1,43 @@
+# The human body, put together from its parts. They are cut from character.fbx where the loose ones (Items/BodyParts.yml) are,
+# and keep their place in the body, their edges, bones and spot on the skin's UV map, so together they are that model again.
+- type: creaturePart
+  id: HumanTorso
+  kind: Torso
+  mesh: Assets/Models/Body/Human/torso.glb
+
+- type: creaturePart
+  id: HumanHead
+  kind: Head
+  mesh: Assets/Models/Body/Human/head.glb
+
+- type: creaturePart
+  id: HumanArmLeft
+  kind: Arm
+  mesh: Assets/Models/Body/Human/arm_L.glb
+
+- type: creaturePart
+  id: HumanArmRight
+  kind: Arm
+  mesh: Assets/Models/Body/Human/arm_R.glb
+
+- type: creaturePart
+  id: HumanLegLeft
+  kind: Leg
+  mesh: Assets/Models/Body/Human/leg_L.glb
+
+- type: creaturePart
+  id: HumanLegRight
+  kind: Leg
+  mesh: Assets/Models/Body/Human/leg_R.glb
+
+# HumanBody has its hit shapes, layers, organs and poses.
+- type: creature
+  id: Human
+  posed: true
+  body: HumanTorso
+  parts:
+  - { part: HumanHead, bone: neck, fits: true }
+  - { part: HumanArmLeft, bone: shoulder.L, fits: true }
+  - { part: HumanArmRight, bone: shoulder.R, fits: true }
+  - { part: HumanLegLeft, bone: hips, fits: true }
+  - { part: HumanLegRight, bone: hips, fits: true }

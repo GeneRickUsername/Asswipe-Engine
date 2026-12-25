@@ -36,6 +36,9 @@ public readonly record struct BoneShares(Vector4D<uint> Bones, Vector4 Weights)
 
     public BoneShares From(uint first) => this with { Bones = Bones + new Vector4D<uint>(first) };
 
+    /// <summary>The same shares, of bones that are in other places now.</summary>
+    public BoneShares To(uint[] places) => this with { Bones = new(places[Bones.X], places[Bones.Y], places[Bones.Z], places[Bones.W]) };
+
     /// <summary>The bone that a triangle follows most.</summary>
     public static uint Main(Vertex[] vertices, uint[] corners, int triangle)
     {

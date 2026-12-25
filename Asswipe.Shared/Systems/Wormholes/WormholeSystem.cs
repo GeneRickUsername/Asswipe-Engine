@@ -2,10 +2,12 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Furniture;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Wormholes;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Wormholes;
@@ -21,6 +23,7 @@ namespace Asswipe.Shared.Systems.Wormholes;
 public sealed class WormholeSystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
 
     private static readonly QueryDescription Mouths = new QueryDescription().WithAll<WormholeMouthComponent>();
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
@@ -49,6 +52,8 @@ public sealed class WormholeSystem : EntitySystem
         {
             // The server moves the others.
             if (!Core.IsServer && e.Has<ReplicatedTag>() && !e.Has<PredictedLocallyComponent>()) return;
+            // Whoever sits goes where their seat goes.
+            if (e.Has<SeatedComponent>()) return;
             foreach (var hole in _open)
                 if (Passes(hole, transform.Position)) { _crossing.Add((e, hole)); return; }
         });
@@ -91,7 +96,39 @@ public sealed class WormholeSystem : EntitySystem
     }
 
     /// <summary>The straight pieces of a line that goes through every mouth in its way.</summary>
-    public List<LinePiece> Along(in Vector3D<double> origin, Vector3 direction, float length) => Wormhole.Along(_open, origin, direction, length, Rules.ShotCrossings);
+    public List<LinePiece> Along(in Vector3D<double> origin, Vector3 direction, float length)
+    {
+        // From aboard something, the mouths outside are where they lie from there.
+        var holes = new List<Wormhole>(_open);
+        foreach (var hole in _open)
+            if (From(origin, hole) is { } seen && seen != hole) holes.Add(seen);
+        return Wormhole.Along(holes, origin, direction, length, Rules.ShotCrossings);
+    }
+
+    /// <summary>The way from the space a point is in to that of a place at a wormhole: from aboard a ship or car, what is outside counts too. Null when there is none.</summary>
+    public SpacePose? PoseTo(in Vector3D<double> from, in Vector3D<double> place) => _ships.Between(_spaces.SlotAt(from), _spaces.SlotAt(place), out var pose) ? pose : null;
+
+    /// <summary>A wormhole with its near mouth where it lies from the space of a point. Null when that has nothing to do with it.</summary>
+    public Wormhole? From(in Vector3D<double> point, in Wormhole hole)
+    {
+        if (PoseTo(point, hole.Near.Center) is not { } pose) return null;
+        if (pose == SpacePose.Same) return hole;
+        var back = pose.Back;
+        return hole with { Near = new WormholeEnd(back.Of(hole.Near.Center), Quaternion.Normalize(back.TurnFloat * hole.Near.Facing)) };
+    }
+
+    /// <summary>The wormhole whose throat a point is in, aboard something or not, and the way from its space to the throat's.</summary>
+    public Wormhole? ThroatAround(in Vector3D<double> point, out SpacePose into)
+    {
+        into = SpacePose.Same;
+        foreach (var hole in _open)
+            if (hole.HasThroat && PoseTo(point, hole.Throat) is { } pose && WormholeThroat.Holds(hole, pose.Of(point)))
+            {
+                into = pose;
+                return hole;
+            }
+        return null;
+    }
 
     /// <summary>Where someone stands, seen from the side of a mouth that is nearest to <paramref name="reference"/>: someone who has just gone
     /// through for one of client and server, and not yet for the other, is still in almost the same place.</summary>

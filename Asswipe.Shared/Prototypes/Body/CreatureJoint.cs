@@ -14,6 +14,11 @@ public sealed class CreatureJoint
     public float Scale { get; set; } = 1f;
     /// <summary>How wide (m) the skins blend. The crease comes out by a quarter of it.</summary>
     public float Blend { get; set; } = 0.08f;
+    /// <summary>
+    /// The part was cut to go here: its model has the place, the edge and the bones that the body's model has, and the edges are
+    /// sewn together as they are. Bones that both have are the body's. It can't be moved, turned or sized, and nothing is blended.
+    /// </summary>
+    public bool Fits { get; set; }
     /// <summary>The other side gets one too, with .L and .R swapped in the bones' names.</summary>
     public bool Mirror { get; set; }
     /// <summary>The part's clay as it was shaped here, with the same bones. Empty: as the part has it.</summary>

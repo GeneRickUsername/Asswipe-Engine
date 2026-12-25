@@ -188,4 +188,18 @@ public sealed class BuildingTests
         var spot = Aim(grid, new Vector3(3f, 0.6f, 0.5f), new Vector3(0.9f, 0.5f, 0.5f), (_, block) => block.Length == 0)!.Value;
         Assert.Equal((new BlockCell(1, 0, 0), BlockSide.West), (spot.Cell, spot.Side));
     }
+
+    /// <summary>What carries a car goes on its sides, and turns its own top away from there.</summary>
+    [Theory]
+    [InlineData("Tread")]
+    [InlineData("MechLeg")]
+    [InlineData("HoverPad")]
+    public void TreadsLegsAndPadsGoOnAFrame(string part)
+    {
+        Assert.Contains(Steps, s => s.From.Length == 0 && s.To == part && s.Undo != null);
+        var grid = new BlockGrid();
+        grid[new BlockCell(0, 0, 0)] = new Block(grid.TypeOf("TubeFrame"), BlockSide.Down);
+        var spot = Aim(grid, new Vector3(3f, 0.6f, 0.5f), new Vector3(0.9f, 0.5f, 0.5f), (_, block) => block.Length == 0)!.Value;
+        Assert.Equal((new BlockCell(1, 0, 0), BlockSide.West), (spot.Cell, spot.Side));
+    }
 }
