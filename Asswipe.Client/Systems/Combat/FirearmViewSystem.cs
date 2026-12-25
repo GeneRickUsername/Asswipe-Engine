@@ -1,16 +1,20 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
+using Asswipe.Shared.Items;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Systems.Weapons;
 using Asswipe.Shared.Weapons;
@@ -40,6 +44,9 @@ public sealed class FirearmViewSystem : EntitySystem
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 20;
+
+    /// <summary>How long the off hand takes to a part that the mouse has taken (s).</summary>
+    private const float TakeSeconds = 0.15f;
 
     public float ShoulderHeight = 1.42f;
     public float ShoulderSide = 0.17f;
@@ -103,6 +110,7 @@ public sealed class FirearmViewSystem : EntitySystem
             Hide(v);
             if (v.HandsOverridden) { ReleaseHands(e); v.HandsOverridden = false; }
             v.FollowInitialized = false;
+            v.Close = 0f;
             return;
         }
 
@@ -153,6 +161,15 @@ public sealed class FirearmViewSystem : EntitySystem
             look0 = LookRotation(dir, gunUp);
         }
 
+        float close = RaiseToEyes(e, def, from, ref grip, ref look0);
+        v.Close = close;
+        if (close > 0f)
+        {
+            dir = Vector3.Transform(Vector3.UnitZ, look0);
+            gunUp = Vector3.Transform(Vector3.UnitY, look0);
+            right = Vector3.Normalize(Vector3.Cross(dir, gunUp));
+        }
+
         // ------------------------------------------------------------------ handling steps
         float p = f.StepProgress;
         float bell = MathF.Sin(MathF.PI * p); // 0 -> 1 -> 0 over the step
@@ -186,15 +203,19 @@ public sealed class FirearmViewSystem : EntitySystem
         }
         Quaternion? supportTurn = null;
         string supportHand = def?.FindSocket(WeaponSocketKind.SupportHand)?.Hand ?? string.Empty;
+        // An off hand with something in it, or that reaches for something, leaves the gun alone, except to put a magazine in while the gun is up to the eyes.
+        var other = InOffHand(e, def);
+        bool loads = close > 0f && def != null && other != Entity.Null && other.Has<MagazineItemComponent>() && other.Get<MagazineItemComponent>().Weapon == def.ID;
+        HeldPartComponent? dragged = e.Has<HeldPartComponent>() ? e.Get<HeldPartComponent>() : null;
         float magDrop = 0f, hammer = f.HammerCocked ? 1f : 0f;
         if (def?.Mechanism is { } mechanism && _rigs.ModelOf(def) is { } model)
         {
-            cant = mechanism.HandlingCant * MathF.PI / 180f * (f.Busy ? bell : 0f);
+            cant = mechanism.HandlingCant * MathF.PI / 180f * (f.Busy ? bell : 0f) * (1f - close);
             int bolt = mechanism.IndexOf(mechanism.Bolt);
             slideBack = bolt >= 0 && f.Mechanism is { } state && bolt < state.X.Length ? state.X[bolt] : 0f;
             supportHand = string.Empty;
             (support, supportTurn) = OffHand(e, def, mechanism, model,
-                _rigs.PoseOf(e, e.Has<HeldFirearmComponent>() ? e.Get<HeldFirearmComponent>().Item : Entity.Null, def, model), f, grip, look0, pouch);
+                _rigs.PoseOf(e, e.Has<HeldFirearmComponent>() ? e.Get<HeldFirearmComponent>().Item : Entity.Null, def, model), f, grip, look0, pouch, loads, dragged);
         }
         else if (def != null)
         {
@@ -276,8 +297,37 @@ public sealed class FirearmViewSystem : EntitySystem
         // ------------------------------------------------------------------ hands
         var gripSocket = def?.FindSocket(WeaponSocketKind.Grip);
         SetHand(e, def?.HandBone ?? "hand.R", v.GripPosition, gripSocket == null ? rot : Quaternion.Normalize(Quaternion.Concatenate(gripSocket.Rotation, rot)), gripSocket?.Hand ?? string.Empty);
+        if ((other != Entity.Null && !loads || HandReachSystem.Busy(e)) && !f.Busy && dragged == null) { v.HandsOverridden = true; return; }
+        if (loads && !f.Busy && HandSockets.TryWorld(e, def!.SupportBone, string.Empty, out var now, out _)) v.SupportHand = now + (v.SupportHand - now) * close;
         SetHand(e, def?.SupportBone ?? "hand.L", v.SupportHand, supportTurn is { } turned ? Quaternion.Normalize(Quaternion.Concatenate(turned, rot)) : SupportRotation(def, rot), supportHand);
         v.HandsOverridden = true;
+    }
+
+    /// <summary>Brings the grip of a gun that is looked at closely up to the eyes. Returns how far up it is (0 to 1).</summary>
+    private static float RaiseToEyes(Entity e, WeaponDefinitionPrototype? def, Vector3D<double> from, ref Vector3 grip, ref Quaternion look)
+    {
+        if (def == null || !e.Has<LookingCloselyComponent>() || !e.Has<CharacterRigComponent>()) return 0f;
+        var looking = e.Get<LookingCloselyComponent>();
+        if (looking.Weight <= 0f || !SkeletonHierarchy.IsAlive(looking.Item) || !looking.Item.Has<CloseLookComponent>() ||
+            !looking.Item.Has<WeaponItemComponent>() || looking.Item.Get<WeaponItemComponent>().Weapon != def.ID) return 0f;
+        var rig = e.Get<CharacterRigComponent>();
+        var view = looking.Item.Get<CloseLookComponent>();
+        var camera = CloseLookView.Camera(e.Get<TransformComponent>(), looking.Eyes, rig.CloseLookTilt, in view, rig.ViewAspect);
+        var (at, turn, _) = CloseLookView.Item(in camera, in view, Vector3.One);
+        Vector3 there = (at - from).ToFloat() + Vector3.Transform(def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero, turn);
+        grip = Vector3.Lerp(grip, there, looking.Weight);
+        look = Quaternion.Normalize(Quaternion.Slerp(look, turn, looking.Weight));
+        return looking.Weight;
+    }
+
+    /// <summary>What the off hand holds besides the gun.</summary>
+    private static Entity InOffHand(Entity e, WeaponDefinitionPrototype? def)
+    {
+        string bone = def?.SupportBone ?? "hand.L";
+        foreach (var hand in HandsSystem.All(e))
+            if (hand.Has<BoneComponent>() && hand.Get<BoneComponent>().BoneName == bone && HandsSystem.Held(hand) is var held && held != Entity.Null)
+                return held == new WeaponView(e).Held ? Entity.Null : held;
+        return Entity.Null;
     }
 
     /// <summary>
@@ -285,10 +335,12 @@ public sealed class FirearmViewSystem : EntitySystem
     /// It is where the arm's effector goes, whichever socket of the hand is on the gun; the turn is in the gun's frame.
     /// </summary>
     internal static (Vector3 At, Quaternion Turn) OffHand(Entity e, WeaponDefinitionPrototype def, WeaponMechanism mechanism, WeaponRigSystem.Model model,
-        IReadOnlyDictionary<string, BonePose> pose, in FirearmComponent f, Vector3 grip, Quaternion look, Vector3 pouch)
+        IReadOnlyDictionary<string, BonePose> pose, in FirearmComponent f, Vector3 grip, Quaternion look, Vector3 pouch, bool loads = false, HeldPartComponent? dragged = null)
     {
         Vector3 gripLocal = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
         var rest = def.FindSocket(WeaponSocketKind.SupportHand);
+        bool loading = loads || f.ByHand;
+        var state = f.Mechanism;
         (Vector3 At, Quaternion Turn) Place(WeaponSocketKind kind)
         {
             var socket = kind == WeaponSocketKind.Custom ? null : def.FindSocket(kind) ?? rest;
@@ -299,12 +351,33 @@ public sealed class FirearmViewSystem : EntitySystem
                 (at, turn) = model.Skeleton.Socket(socket, pose);
                 at = grip + Vector3.Transform(at - gripLocal, look);
             }
+            else if (loading && def.FindSocket(WeaponSocketKind.MagazineGrip) is { } magazine)
+            {
+                // It is held as it is on its way out of the well.
+                socket = magazine;
+                (at, turn) = model.Skeleton.Socket(magazine, pose);
+                at += mechanism.LoadFrom;
+                int part = mechanism.IndexOf(mechanism.Magazine);
+                if (part >= 0 && !mechanism.HasCylinder && state != null)
+                    at += Vector3.Normalize(mechanism.Parts[part].Axis) * (mechanism.Parts[part].Travel - state.X[part]);
+                at = grip + Vector3.Transform(at - gripLocal, look);
+            }
             var hand = at.ToDouble();
             turn = Quaternion.Concatenate(turn, look);
             HandSockets.ToEffector(e, def.SupportBone, (socket ?? rest)?.Hand ?? string.Empty, ref hand, ref turn);
             return (hand.ToFloat(), Quaternion.Normalize(Quaternion.Concatenate(turn, Quaternion.Inverse(look))));
         }
         var (from, to, blend) = MechanismHandling.OffHand(f, mechanism);
+        if (dragged is { } part && !f.Busy)
+        {
+            var was = Place(loads ? WeaponSocketKind.Custom : WeaponSocketKind.SupportHand);
+            var kind = part.Part == mechanism.IndexOf(mechanism.Handle) ? WeaponSocketKind.ActionHandle : part.Part == mechanism.IndexOf(mechanism.Magazine) ? WeaponSocketKind.MagazineGrip : WeaponSocketKind.Custom;
+            if (kind == WeaponSocketKind.Custom) return was; // the thumb of the other hand
+            var on = Place(kind);
+            float there = Math.Clamp(part.Seconds / TakeSeconds, 0f, 1f);
+            return (Vector3.Lerp(was.At, on.At, there), Quaternion.Slerp(was.Turn, on.Turn, there));
+        }
+        if (loads && !f.Busy) return Place(WeaponSocketKind.Custom);
         var a = Place(from);
         var b = Place(to);
         return (Vector3.Lerp(a.At, b.At, blend), Quaternion.Slerp(a.Turn, b.Turn, blend));

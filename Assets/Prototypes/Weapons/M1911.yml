@@ -37,6 +37,9 @@
     bolt: "Slide"
     hammer: "Hammer"
     magazine: "Magazine"
+    magazineItem: "M1911Magazine"
+    selectorPart: "Safety"
+    selector: [Semi, Safe]
     round: "round"
     magazineRound: "magazine.round"
     pressCheckTravel: 0.012
@@ -47,6 +50,8 @@
     - { name: "Barrel", bone: "barrel", axis: [0, -0.5, -0.866], travel: 0.004, mass: 0.1, spring: 500, preload: 3, damping: 2 }
     - { name: "Hammer", bone: "hammer", motion: Turn, arm: 0.02, axis: [-1, 0, 0], travel: 0.021, mass: 0.02, spring: 1700, preload: 15 }
     - { name: "Magazine", bone: "magazine", axis: [0, -0.9563, -0.29237], travel: 0.13, mass: 0.1 }
+    # Up is safe, halfway is off.
+    - { name: "Safety", bone: "safety", motion: Turn, arm: 0.01, axis: [1, 0, 0], travel: 0.0087, mass: 0.01 }
     links:
     # The sear holds the hammer until the trigger takes it off. The slide going back cuts the trigger off again (the disconnector).
     - { kind: Catch, part: "Hammer", at: 0.0175, by: "Trigger", release: 0.003, cut: "Slide", cutAt: 0.002, needs: "Slide" }

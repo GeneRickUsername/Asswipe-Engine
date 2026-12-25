@@ -77,6 +77,7 @@ public sealed class HeldFirearmSystem : EntitySystem
         if (!state.Initialized) return;
         state.Intent = default;
         state.Drawn = false;
+        state.ByHand = false;
         state.Step = FirearmStep.None;
         state.StepTime = state.StepLength = 0f;
         if (item.Has<StoredFirearmComponent>()) item.Get<StoredFirearmComponent>().State = state;

@@ -333,13 +333,6 @@ public static class InputActions
             new(GameAction.SwitchHand, "Switch the active hand", Cb, G, new[] { K(Key.X) }),
             new(GameAction.TurnPart, "Turn the part in hand flat or upright (with Interact held)", Cb, G, new[] { K(Key.Z) }),
 
-            new(GameAction.EjectMagazine, "Drop magazine", Fa, ActionContext.Firearm, new[] { K(Key.G) }),
-            new(GameAction.InsertMagazine, "Insert magazine", Fa, ActionContext.Firearm, new[] { K(Key.Z) }),
-            new(GameAction.RackSlide, "Rack slide", Fa, ActionContext.Firearm, new[] { K(Key.R) }),
-            new(GameAction.SlideStop, "Slide stop", Fa, ActionContext.Firearm, new[] { K(Key.B) }),
-            new(GameAction.ToggleSafety, "Safety", Fa, ActionContext.Firearm, new[] { K(Key.N) }),
-            new(GameAction.PressCheck, "Press check", Fa, ActionContext.Firearm, new[] { K(Key.H) }),
-            new(GameAction.CockHammer, "Cock hammer", Fa, ActionContext.Firearm, new[] { K(Key.Y) }),
 
             new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed). With Interact held: clean, build or take apart with what is in hand", Cam, G, new[] { M(MouseButton.Right) }),
             new(GameAction.ToggleCamera, "Switch aim / side camera", Cam, G, new[] { K(Key.V) }),

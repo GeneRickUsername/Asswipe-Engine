@@ -64,3 +64,6 @@
     slots:
     - { name: "Holster", position: [-0.2024, 0.046, -0.0231], rotation: [0.70711, 0.0, 0.0, 0.70711], accepts: [M1911, Pistol] }
     - { name: "Cross holster", position: [0.2055, 0.048, 0.06], rotation: [0.0, 0.70711, -0.70711, 0.0], accepts: [ColtPython] }
+    - { name: "Magazine 1", position: [0.1572, 0.068, -0.059], rotation: [-0.14598, 0.14774, 0.02206, 0.97784], accepts: [Item], maxSize: Small }
+    - { name: "Magazine 2", position: [0.1154, 0.068, -0.0989], rotation: [-0.1199, 0.57698, 0.08613, 0.80318], accepts: [Item], maxSize: Small }
+    - { name: "Speedloader", position: [-0.0927, 0.058, 0.1305], rotation: [0.69607, -0.12447, 0.12447, 0.69607], accepts: [Item], maxSize: Small }

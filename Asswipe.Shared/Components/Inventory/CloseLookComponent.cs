@@ -14,10 +14,14 @@ public struct CloseLookComponent : IComponent
     public float Distance = 0.3f;
     /// <summary>How it is turned for that (degrees about X, Y and Z).</summary>
     public Vector3 TurnDegrees;
+    /// <summary>How much further down than usual the eyes look at it (degrees).</summary>
+    public float TiltDegrees;
     /// <summary>The point of it that comes to the middle of the view, in its own space.</summary>
     public Vector3 Center;
     /// <summary>Where the hand has it, from that point, as the eyes see it: right, up, toward them.</summary>
     public Vector3 Hand = new(0f, -0.1f, -0.03f);
+    /// <summary>How near the cursor has to pass to one of its parts or its magazine well to take it (weapons).</summary>
+    public float SocketRadius = 0.05f;
 
     public CloseLookComponent() { }
 }

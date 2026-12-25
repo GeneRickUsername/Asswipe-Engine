@@ -45,8 +45,39 @@ public static class MechanismHandling
         return FirearmMechanics.TryStart(ref f, step);
     }
 
+    /// <summary>Whether a hand can take a part along by itself: what is pulled, cocked, set or swung out. The rest goes by its links.</summary>
+    public static bool CanTake(in FirearmComponent f, WeaponMechanism m, int part) =>
+        part >= 0 && (part == m.IndexOf(m.Handle) || part == m.IndexOf(m.Hammer) || part == m.IndexOf(m.Magazine) || part == m.IndexOf(m.SelectorPart) ||
+                      part == m.IndexOf(m.Ejector) && !f.MagazineInserted);
+
+    /// <summary>A hand lets go of a part it took along to <paramref name="at"/> metres. Returns the handling step that comes to, if any.</summary>
+    public static FirearmStep LetGo(ref FirearmComponent f, WeaponMechanism m, int part, float at)
+    {
+        if (f.Mechanism is not { } s || part < 0) return FirearmStep.None;
+        if (part == m.IndexOf(m.SelectorPart))
+        {
+            // It clicks to the nearest place it has.
+            float share = at / MathF.Max(1e-5f, m.Parts[part].Travel);
+            int was = s.Selector;
+            for (int i = 0; i < m.Selector.Count; i++)
+                if (MathF.Abs(Place(m.Selector[i]) - share) < MathF.Abs(Place(m.Selector[s.Selector]) - share)) s.Selector = i;
+            f.Safety = m.Selector[s.Selector] == AllowedFireModes.Safe;
+            ShowSelector(ref f, m);
+            return s.Selector == was ? FirearmStep.None : FirearmStep.ToggleSafety;
+        }
+        if (part == m.IndexOf(m.Handle)) return at > m.Parts[part].Travel * 0.5f ? FirearmStep.RackSlide : FirearmStep.None;
+        if (part != m.IndexOf(m.Magazine)) return FirearmStep.None;
+        bool taken = at > m.Parts[part].Travel * 0.5f;
+        var step = taken == f.MagazineInserted ? taken ? FirearmStep.EjectMagazine : FirearmStep.InsertMagazine : FirearmStep.None;
+        // The rounds stay in an open cylinder until the ejector is pushed.
+        if (m.HasCylinder) f.MagazineInserted = !taken;
+        else if (step != FirearmStep.None) FirearmMechanics.Complete(ref f, step);
+        Settle(ref f, m);
+        return step;
+    }
+
     /// <summary>One frame: the hands' part in it, then the action. Returns the step that ended.</summary>
-    public static FirearmStep Advance(ref FirearmComponent f, WeaponMechanism m, bool trigger, bool pull, float dt, List<MechanismEvent> events)
+    public static FirearmStep Advance(ref FirearmComponent f, WeaponMechanism m, bool trigger, bool pull, float dt, List<MechanismEvent> events, HeldPartComponent? taken = null)
     {
         if (f.Mechanism is not { } s) return FirearmStep.None;
         if (f.CheckedTimeLeft > 0f) f.CheckedTimeLeft = MathF.Max(0f, f.CheckedTimeLeft - dt);
@@ -61,6 +92,11 @@ public static class MechanismHandling
         {
             f.StepTime += dt;
             hand = Work(ref f, m, s, step, was, f.StepProgress);
+        }
+        else if (taken is { } held)
+        {
+            hand = new MechanismHand(false, held.Part, held.At);
+            if (held.Part == m.IndexOf(m.Ejector) && held.At > m.Parts[held.Part].Travel * 0.7f) Array.Fill(s.Chambers, ChamberState.Empty);
         }
         MechanismSimulation.Run(m, ref f, hand, dt, events);
         if (step == FirearmStep.None || f.StepTime < f.StepLength) return FirearmStep.None;
@@ -149,11 +185,13 @@ public static class MechanismHandling
         return MechanismHand.None;
     }
 
+    /// <summary>Where the selector stands for a mode, as a share of its travel.</summary>
+    private static float Place(AllowedFireModes mode) => mode switch { AllowedFireModes.Safe => 0f, AllowedFireModes.Semi => 0.5f, _ => 1f };
+
     private static void ShowSelector(ref FirearmComponent f, WeaponMechanism m)
     {
         if (f.Mechanism is not { } s || m.IndexOf(m.SelectorPart) is not (>= 0 and var part)) return;
-        float at = MechanismSimulation.Mode(m, f) switch { AllowedFireModes.Safe => 0f, AllowedFireModes.Semi => 0.5f, _ => 1f };
-        Place(s, part, at * m.Parts[part].Travel);
+        Place(s, part, Place(MechanismSimulation.Mode(m, f)) * m.Parts[part].Travel);
     }
 
     /// <summary>The weapon is put away in the middle of a step: the magazine is in or out, the cylinder open or shut.</summary>
@@ -174,13 +212,17 @@ public static class MechanismHandling
         s.Still = false;
     }
 
+    /// <summary>Whether the gun has no magazine to be seen: it is all the way out, and not on its way in a hand.</summary>
+    public static bool MagazineAway(in FirearmComponent f, WeaponMechanism m) =>
+        f.Mechanism is { } s && m.IndexOf(m.Magazine) is >= 0 and var i && s.X[i] >= m.Parts[i].Travel * 0.999f && !MagazineShown(f);
+
     /// <summary>Whether the magazine is to be seen: in the gun, or in the hand on its way.</summary>
     public static bool MagazineShown(in FirearmComponent f) =>
-        f.MagazineInserted || f.Step == FirearmStep.InsertMagazine && f.StepProgress >= 0.5f;
+        f.MagazineInserted || f.Step == FirearmStep.InsertMagazine && (f.ByHand || f.StepProgress >= 0.5f);
 
     /// <summary>
     /// Where the off hand is in a step: between two sockets. A hand on a part goes with it, as the socket is on the part's bone.
-    /// <see cref="WeaponSocketKind.Custom"/> is the pouch on the body.
+    /// <see cref="WeaponSocketKind.Custom"/> is the pouch on the body, or where a magazine that is already in the hand waits.
     /// </summary>
     public static (WeaponSocketKind From, WeaponSocketKind To, float Blend) OffHand(in FirearmComponent f, WeaponMechanism m)
     {
@@ -196,7 +238,7 @@ public static class MechanismHandling
             case FirearmStep.EjectMagazine:
                 return p < Pulled ? (rest, WeaponSocketKind.MagazineGrip, Ramp(p, 0f, Grab)) : (WeaponSocketKind.MagazineGrip, pouch, Ramp(p, 0.9f, 1f));
             case FirearmStep.InsertMagazine:
-                if (p < Grab) return (rest, pouch, Ramp(p, 0f, Grab));
+                if (p < Grab) return (f.ByHand ? pouch : rest, pouch, Ramp(p, 0f, Grab));
                 return p < 0.95f ? (pouch, WeaponSocketKind.MagazineGrip, Ramp(p, Grab, 0.5f)) : (WeaponSocketKind.MagazineGrip, rest, Ramp(p, 0.95f, 1f));
         }
         return (rest, rest, 0f);

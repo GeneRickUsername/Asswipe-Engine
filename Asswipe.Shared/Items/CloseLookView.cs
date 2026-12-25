@@ -35,7 +35,7 @@ public static class CloseLookView
     {
         aspect = aspect > 0.1f ? aspect : 16f / 9f;
         // A camera looks along -Z, a body faces +Z.
-        var local = Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitX, -tiltDegrees * MathF.PI / 180f),
+        var local = Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitX, -(tiltDegrees + look.TiltDegrees) * MathF.PI / 180f),
             Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI));
         float half = MathF.Max(look.Size.Y, look.Size.X / aspect) * Margin / 2f;
         float fov = Math.Clamp(2f * MathF.Atan(half / MathF.Max(look.Distance, 0.05f)) * 180f / MathF.PI, MinFov, MaxFov);

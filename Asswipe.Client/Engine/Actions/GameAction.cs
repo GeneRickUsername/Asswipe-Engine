@@ -39,13 +39,6 @@ public enum GameAction
     TurnPart,
 
     // Firearm handling (only while a firearm is in hand; the trigger is Attack)
-    EjectMagazine,
-    InsertMagazine,
-    RackSlide,
-    SlideStop,
-    ToggleSafety,
-    PressCheck,
-    CockHammer,
 
     // Camera
     AimDownSights,

@@ -37,6 +37,7 @@
     handle: "ChargingHandle"
     bolt: "Bolt"
     magazine: "Magazine"
+    magazineItem: "AR15Magazine"
     selectorPart: "Selector"
     selector: [Semi, Auto, Safe]
     round: "round"

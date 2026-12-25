@@ -9,4 +9,8 @@
   items:
   - { container: "Waist", slot: "Holster", item: "M1911Item" }
   - { container: "Waist", slot: "Cross holster", item: "ColtPythonItem" }
+  - { container: "Waist", slot: "Magazine 1", item: "M1911Magazine" }
+  - { container: "Waist", slot: "Magazine 2", item: "M1911Magazine" }
+  - { container: "Waist", slot: "Speedloader", item: "ColtPythonSpeedloader" }
   - { container: "Back", slot: "Rifle", item: "AR15Item" }
+  - { container: "Back", slot: "Magazine", item: "AR15Magazine" }

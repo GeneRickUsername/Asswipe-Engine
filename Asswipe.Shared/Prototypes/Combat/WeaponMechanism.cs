@@ -1,3 +1,4 @@
+using System.Numerics;
 using Asswipe.Shared.Components.Weapons;
 
 namespace Asswipe.Shared.Prototypes.Combat;
@@ -34,7 +35,12 @@ public sealed class WeaponMechanism
     /// <summary>Bone of the round on top of the magazine, gone when the magazine is empty.</summary>
     public string MagazineRound = string.Empty;
 
-    /// <summary>What the selector goes through (the safety is the weapon's manual safety).</summary>
+    /// <summary>The item a magazine is when it is out of the gun and in a hand (entity prototype); empty = magazines are only counted.</summary>
+    public string MagazineItem = string.Empty;
+    /// <summary>Where the off hand waits with a magazine, from where it has the magazine out of the gun (m, in the gun's frame).</summary>
+    public Vector3 LoadFrom;
+
+    /// <summary>What the selector goes through (a gun with none only has the weapon's manual safety).</summary>
     public List<AllowedFireModes> Selector = new();
     /// <summary>How far the press check opens the action (m).</summary>
     public float PressCheckTravel = 0.012f;

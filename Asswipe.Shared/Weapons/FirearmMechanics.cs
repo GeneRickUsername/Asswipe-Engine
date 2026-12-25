@@ -53,7 +53,7 @@ public static class FirearmMechanics
         {
             FirearmStep.EjectMagazine when !f.MagazineInserted => "no magazine in the gun",
             FirearmStep.InsertMagazine when f.MagazineInserted => "a magazine is already in",
-            FirearmStep.InsertMagazine when (f.Pouch?.Count ?? 0) == 0 => "no magazines in the pouch",
+            FirearmStep.InsertMagazine when !f.ByHand && (f.Pouch?.Count ?? 0) == 0 => "no magazines in the pouch",
             FirearmStep.RackSlide when f.Safety => "safety is on",
             FirearmStep.SlideStop when f.Safety => "safety is on",
             FirearmStep.PressCheck when f.SlideLocked => "slide is open",
@@ -107,13 +107,19 @@ public static class FirearmMechanics
         {
             case FirearmStep.EjectMagazine:
                 if (!f.MagazineInserted) break;
-                f.Pouch ??= new List<int>();
-                f.Pouch.Add(f.MagazineRounds);
+                if (f.ByHand) f.HandRounds = f.MagazineRounds;
+                else (f.Pouch ??= new List<int>()).Add(f.MagazineRounds);
                 f.MagazineInserted = false;
                 f.MagazineRounds = 0;
                 break;
 
             case FirearmStep.InsertMagazine:
+                if (f.ByHand && !f.MagazineInserted)
+                {
+                    f.MagazineRounds = Math.Min(f.HandRounds, f.MagazineCapacity);
+                    f.MagazineInserted = true;
+                    break;
+                }
                 if (f.MagazineInserted || f.Pouch == null || f.Pouch.Count == 0) break;
                 int best = 0;
                 for (int i = 1; i < f.Pouch.Count; i++) if (f.Pouch[i] > f.Pouch[best]) best = i;

@@ -1,4 +1,5 @@
-# A sling over the right shoulder that carries a rifle across the back, muzzle down to the left and the grip out to the right hand.
+# A sling over the right shoulder that carries a rifle across the back, muzzle down to the left and the grip out to the right hand,
+# with a pouch for a magazine on the chest.
 # Piece frame = the chest bone's (+X left, +Y up, +Z forward).
 - type: entity
   id: RifleSling
@@ -25,3 +26,4 @@
   - type: Container
     slots:
     - { name: "Rifle", position: [-0.075, 0.06, -0.2347], rotation: [0.38079, 0.59582, -0.38079, 0.59582], accepts: [Firearm], oneHandedOnly: false }
+    - { name: "Magazine", position: [0.0391, 0.0226, 0.1714], rotation: [-0.30113, -0.60828, -0.33642, 0.65289], accepts: [Item], maxSize: Small }

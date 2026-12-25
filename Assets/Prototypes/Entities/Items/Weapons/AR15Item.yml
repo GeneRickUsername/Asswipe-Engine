@@ -13,7 +13,6 @@
     weapon: AR15
   - type: CombatWeapon
     id: AR15
-    twoHanded: true
     kind: Firearm
     drawTime: 0.5
   - type: MeleeWeapon
@@ -27,3 +26,10 @@
     magazineSize: 30
     fireInterval: 0.08
     reloadTime: 2.0
+  # Seen from its left side and a little from behind, with room under it for the hand with the magazine.
+  - type: CloseLook
+    size: [0.86, 0.5]
+    distance: 0.5
+    turnDegrees: [0, -125, 0]
+    tiltDegrees: 25
+    center: [0, 0.0, 0.13]

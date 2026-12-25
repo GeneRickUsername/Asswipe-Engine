@@ -34,13 +34,13 @@ public sealed class WeaponSkeleton
         return Matrix4x4.Decompose(Local(b, bone, pose), out scale, out rotation, out position);
     }
 
-    /// <summary>The bone in the weapon's frame in a pose.</summary>
-    public Matrix4x4 World(string bone, IReadOnlyDictionary<string, BonePose> pose)
+    /// <summary>The bone in the weapon's frame in a pose; <paramref name="whole"/> for where it is even while it is hidden.</summary>
+    public Matrix4x4 World(string bone, IReadOnlyDictionary<string, BonePose> pose, bool whole = false)
     {
         var world = Matrix4x4.Identity;
         for (int i = 0; i < 64 && _bones.TryGetValue(bone, out var b); i++)
         {
-            world *= Local(b, bone, pose);
+            world *= Local(b, bone, pose, whole);
             bone = b.Parent;
         }
         return world;
@@ -51,11 +51,11 @@ public sealed class WeaponSkeleton
     {
         Quaternion turn = socket.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(socket.Rotation) : Quaternion.Identity;
         if (socket.Bone.Length == 0 || !_bones.TryGetValue(socket.Bone, out var b) || !Matrix4x4.Invert(b.World, out var toBone)) return (socket.Position, turn);
-        var moved = toBone * World(socket.Bone, pose);
+        var moved = toBone * World(socket.Bone, pose, true);
         return (Vector3.Transform(socket.Position, moved), Quaternion.Normalize(Quaternion.Concatenate(turn, Quaternion.CreateFromRotationMatrix(moved))));
     }
 
-    private static Matrix4x4 Local(Bone b, string name, IReadOnlyDictionary<string, BonePose> pose)
+    private static Matrix4x4 Local(Bone b, string name, IReadOnlyDictionary<string, BonePose> pose, bool whole = false)
     {
         if (!pose.TryGetValue(name, out var p)) return b.Local;
         // The pose is in the weapon's axes about the bone's own place; bring it into its parent's.
@@ -63,7 +63,7 @@ public sealed class WeaponSkeleton
         Matrix4x4.Decompose(b.Local, out var scale, out var turn, out var at);
         Quaternion parent = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(turn), worldTurn)), back = Quaternion.Inverse(parent);
         Quaternion inParent = Quaternion.Concatenate(Quaternion.Concatenate(parent, p.Turn), back);
-        return Matrix4x4.CreateScale(p.Hidden ? scale * 1e-4f : scale) *
+        return Matrix4x4.CreateScale(p.Hidden && !whole ? scale * 1e-4f : scale) *
                Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(Quaternion.Concatenate(turn, inParent))) *
                Matrix4x4.CreateTranslation(at + Vector3.Transform(p.Move, back));
     }

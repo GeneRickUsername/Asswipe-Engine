@@ -34,6 +34,8 @@
     trigger: "Trigger"
     hammer: "Hammer"
     magazine: "Crane"
+    magazineItem: "ColtPythonSpeedloader"
+    loadFrom: [0, 0, -0.1]
     cylinder: "Cylinder"
     ejector: "Ejector"
     round: "round.{0}"

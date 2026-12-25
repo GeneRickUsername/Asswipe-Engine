@@ -4,6 +4,7 @@ using Asswipe.Client.Systems.Hands;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Player;
@@ -39,11 +40,14 @@ public sealed class CloseLookItemSystem : EntitySystem
             // As long as the camera takes.
             looking.Raised = LaneMath.MoveTowards(looking.Raised, looking.Leaving ? 0f : 1f,
                 deltaTime / (looking.Leaving ? CharacterRigSystem.MachineBlendOut : CharacterRigSystem.MachineBlendIn));
-            if (InHand(in looking)) Place(e, in looking);
-            else if (looking.Item.IsAlive() && !looking.Item.Has<LooseBodyComponent>()) looking.Item.Get<TransformComponent>().Rotation = looking.HeldRotation; // it fell
+            if (InHand(in looking) && !Weapon(in looking)) Place(e, in looking);
+            else if (looking.Item.IsAlive() && !Weapon(in looking) && !looking.Item.Has<LooseBodyComponent>()) looking.Item.Get<TransformComponent>().Rotation = looking.HeldRotation; // it fell
             if (!InHand(in looking) || looking.Leaving && looking.Raised <= 0f) RemoveComponent<LookingCloselyComponent>(e);
         }
     }
+
+    /// <summary>A weapon goes with the pose of the hands that hold it (FirearmViewSystem).</summary>
+    private static bool Weapon(in LookingCloselyComponent looking) => looking.Item.Has<WeaponItemComponent>();
 
     private static bool InHand(in LookingCloselyComponent looking) =>
         looking.Item.IsAlive() && looking.Hand.IsAlive() && SkeletonHierarchy.TryGetParent(looking.Item, out var holder) && holder == looking.Hand;
@@ -79,7 +83,7 @@ public sealed class CloseLookItemSystem : EntitySystem
         var e = ev.RootEntity;
         if (ev.Stage != PoseEvaluationStage.IkPriority || !e.Has<LookingCloselyComponent>() || !e.Has<FabrikChainSourceComponent>()) return;
         var looking = e.Get<LookingCloselyComponent>();
-        if (looking.Weight <= 0f || !InHand(in looking) || !HandsSystem.Valid(looking.Hand) || !looking.Hand.Has<BoneComponent>() ||
+        if (looking.Weight <= 0f || !InHand(in looking) || Weapon(in looking) || !HandsSystem.Valid(looking.Hand) || !looking.Hand.Has<BoneComponent>() ||
             e.Get<FabrikChainSourceComponent>().Chains is not { } chains) return;
         string name = looking.Hand.Get<BoneComponent>().BoneName;
         for (int i = 0; i < chains.Count; i++)

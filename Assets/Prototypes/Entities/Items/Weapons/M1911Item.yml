@@ -26,3 +26,10 @@
     magazineSize: 7
     fireInterval: 0.2
     reloadTime: 1.4
+  # Seen from its left side and a little from behind, with room under it for the hand with the magazine.
+  - type: CloseLook
+    size: [0.3, 0.24]
+    distance: 0.45
+    turnDegrees: [0, -125, 0]
+    tiltDegrees: 25
+    center: [0, 0, 0.05]

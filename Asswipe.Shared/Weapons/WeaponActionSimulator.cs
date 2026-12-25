@@ -74,18 +74,8 @@ public sealed class WeaponActionSimulator
     /// <summary>Lets the part go. A magazine that was taken out is out, and one that was put back is in.</summary>
     public void LetGo()
     {
-        if (Mechanism is { } m && HeldPart >= 0 && HeldPart == m.IndexOf(m.Magazine))
-        {
-            bool taken = _heldAt > m.Parts[HeldPart].Travel * 0.5f;
-            if (m.HasCylinder) Firearm.MagazineInserted = !taken;
-            else if (taken == Firearm.MagazineInserted)
-            {
-                if (taken) FirearmMechanics.Complete(ref Firearm, FirearmStep.EjectMagazine);
-                else FirearmMechanics.Complete(ref Firearm, FirearmStep.InsertMagazine);
-            }
-            MechanismHandling.Settle(ref Firearm, m);
-            Note(taken ? "magazine out" : "magazine in");
-        }
+        if (Mechanism is { } m && HeldPart >= 0 && MechanismHandling.LetGo(ref Firearm, m, HeldPart, _heldAt) is var step && step is FirearmStep.EjectMagazine or FirearmStep.InsertMagazine)
+            Note(step == FirearmStep.EjectMagazine ? "magazine out" : "magazine in");
         HeldPart = -1;
     }
 

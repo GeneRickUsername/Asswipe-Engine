@@ -143,8 +143,6 @@ public sealed class FirearmEffectsSystem : EntitySystem
     public static string KeyHints()
     {
         static string S(GameAction a) => InputActions.Short(a);
-        return $"{S(GameAction.Attack)} fire | {S(GameAction.EjectMagazine)} drop mag | {S(GameAction.InsertMagazine)} insert mag | " +
-               $"{S(GameAction.RackSlide)} rack | {S(GameAction.SlideStop)} slide stop | {S(GameAction.ToggleSafety)} safety | " +
-               $"{S(GameAction.PressCheck)} press check | {S(GameAction.CockHammer)} cock | {S(GameAction.AimDownSights)} aim";
+        return $"{S(GameAction.AimDownSights)} aim | {S(GameAction.Attack)} fire | {S(GameAction.LookClosely)} look closely, then drag its parts with the mouse";
     }
 }

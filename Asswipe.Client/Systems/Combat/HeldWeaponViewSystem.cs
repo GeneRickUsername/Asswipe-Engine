@@ -169,6 +169,13 @@ public sealed class HeldWeaponViewSystem : EntitySystem
                 if (HandSockets.TryWorld(e, NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), GripHand(def), out var hp, out var hr))
                 {
                     bool lefty = NaturalWeaponsComponent.WieldsLeft(e);
+                    if (weapon.Kind == WeaponKind.Firearm && e.Has<FirearmViewComponent>() && e.Get<FirearmViewComponent>() is { Close: > 0f } view)
+                    {
+                        // Up to the eyes it is exactly where they want it, however far the wrist can turn.
+                        var turn = def.FindSocket(WeaponSocketKind.Grip) is { } on ? Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(on.Rotation), view.GripRotation)) : view.GripRotation;
+                        hp += (view.GripPosition - hp) * view.Close;
+                        hr = Quaternion.Normalize(Quaternion.Slerp(hr, turn, view.Close));
+                    }
                     Place(e, i, def, hp, hr, Where.InHand, placed, lefty);
                     AddRails(def, hp, hr, rails, lefty);
                     continue;

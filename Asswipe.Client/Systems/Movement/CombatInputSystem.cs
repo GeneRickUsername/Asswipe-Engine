@@ -111,10 +111,9 @@ public sealed class CombatInputSystem : EntitySystem
     }
 
     /// <summary>
-    /// Receiver-style handling while the firearm is in hand (default keys; all are actions): left mouse / J pulls the trigger (one press, one hammer fall),
-    /// G drops the magazine into the pouch, Z seats the fullest one, R racks the slide, B works the slide stop (release a
-    /// locked slide, or lock it open), N toggles the safety, H press-checks the chamber, Y thumbs the hammer back. The
-    /// combat layer's own attack and reload are taken off those inputs meanwhile.
+    /// While the firearm is in hand and the sights are up, left mouse / J pulls the trigger (one press, one hammer fall). There are no keys
+    /// for its parts: P brings it up to the eyes, and there the mouse drags them (WeaponPartDragSystem). The combat
+    /// layer's own attack and reload are taken off those inputs meanwhile.
     /// </summary>
     private void ReadFirearm(Entity e)
     {
@@ -125,11 +124,6 @@ public sealed class CombatInputSystem : EntitySystem
         bool zoomed = e.Has<AimComponent>() && e.Get<AimComponent>().Aiming;
         intent.Trigger = intent.Drawn && zoomed && InputActions.IsDown(GameAction.Attack);
         if (intent.Drawn && zoomed && InputActions.IsPressed(GameAction.Attack)) intent.Pull = true;
-        if (intent.Drawn)
-        {
-            foreach (var (action, step) in HandlingActions)
-                if (InputActions.IsPressed(action)) intent.Step = step;
-        }
         f.Intent = intent;
 
         if (intent.Drawn && e.Has<CombatActionComponent>())
@@ -139,20 +133,9 @@ public sealed class CombatInputSystem : EntitySystem
         }
     }
 
-    public static readonly (GameAction Action, FirearmStep Step)[] HandlingActions =
-    {
-        (GameAction.EjectMagazine, FirearmStep.EjectMagazine),
-        (GameAction.InsertMagazine, FirearmStep.InsertMagazine),
-        (GameAction.RackSlide, FirearmStep.RackSlide),
-        (GameAction.SlideStop, FirearmStep.SlideStop),
-        (GameAction.ToggleSafety, FirearmStep.ToggleSafety),
-        (GameAction.PressCheck, FirearmStep.PressCheck),
-        (GameAction.CockHammer, FirearmStep.CockHammer),
-    };
-
     /// <summary>J / left mouse attack (hold to strike and keep striking, let go early to feint; hold to draw a bow), T throw (during a swing's recovery: cut-to-throw),
     /// C duck, R reload,
-    /// G grab (with a firearm in hand G drops its magazine instead),
+    /// G grab,
     /// Alt opens the item menu (draw and stow). Default keys; all are actions. Blocking is automatic (DefenseSystem).</summary>
     private void ReadCombat(ref CombatActionComponent a)
     {

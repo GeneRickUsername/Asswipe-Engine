@@ -123,7 +123,7 @@ public sealed class FirearmSystem : EntitySystem
 
         bool started = intent.Step != FirearmStep.None && MechanismHandling.TryStart(ref f, mechanism, intent.Step);
         _happened.Clear();
-        var completed = MechanismHandling.Advance(ref f, mechanism, intent.Trigger, intent.Pull, dt, _happened);
+        var completed = MechanismHandling.Advance(ref f, mechanism, intent.Trigger, intent.Pull, dt, _happened, e.Has<HeldPartComponent>() ? e.Get<HeldPartComponent>() : null);
 
         // The listeners may add components, so the reference isn't used any more.
         if (started)

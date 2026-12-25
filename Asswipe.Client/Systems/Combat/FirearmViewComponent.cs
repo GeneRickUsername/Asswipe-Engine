@@ -28,6 +28,8 @@ public struct FirearmViewComponent : IComponent
     public Vector3D<double> GripPosition;
     public Quaternion GripRotation;
     public Vector3D<double> SupportHand;
+    /// <summary>How far up to the eyes the gun is (0 to 1).</summary>
+    public float Close;
     public float SlideBack;
     /// <summary>World pose of the Muzzle socket (Weapon Editor definitions), else the slide's front.</summary>
     public Vector3D<double> MuzzlePosition;
