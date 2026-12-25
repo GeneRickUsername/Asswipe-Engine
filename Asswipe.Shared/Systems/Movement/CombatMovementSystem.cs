@@ -806,11 +806,11 @@ public sealed class CombatMovementSystem : EntitySystem
             && move.RollAngle < 358f && move.CrashSpeed > 0f)
         {
             // An air roll into the ground: the body hits it as a ragdoll would (FallSystem takes the impact and ragdolls it),
-            // sliding on with most of its flight.
+            // sliding on with most of its flight and thrown back up by a hard landing.
             move.Crashed = true;
             move.CrashNormal = groundNormal;
             move.CrashImpactVelocity = hVel - up * fallSpeed;
-            move.CrashVelocity = hVel * 0.7f;
+            move.CrashVelocity = hVel * 0.7f + groundNormal * SurfaceRebound.Speed(-Vector3.Dot(move.CrashImpactVelocity, groundNormal));
             // The turn carries on below as a ground roll from its angle: the ragdoll is built from that turned pose (and if
             // it cannot ragdoll, the roll is the landing).
         }

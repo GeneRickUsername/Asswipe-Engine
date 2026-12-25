@@ -107,6 +107,11 @@ public sealed partial class RagdollSystem : EntitySystem
         public readonly WrittenPose Written = new();
         /// <summary>Physics time stepped since the last update (for gravity compensation in impact detection).</summary>
         public float LastStepTime;
+
+        /// <summary>A hit the surface is still stopping (see Rebound): its normal, the body's speed into it and the time left to stop.</summary>
+        public Vector3 ReboundNormal;
+        public float ReboundInto;
+        public float ReboundTimeLeft;
         /// <summary>Standing balance controller (SIMBICON stepping, capture point strategies); null until first used.</summary>
 
         public int DynamicBodyCount
@@ -129,6 +134,10 @@ public sealed partial class RagdollSystem : EntitySystem
 
     /// <summary>Head and neck impacts hurt this much more.</summary>
     public float HeadImpactMultiplier { get; set; } = 1.5f;
+
+    /// <summary>How far ahead (m) contacts look for what a part will reach within a step, which only a fast one uses: with
+    /// less, a fast body is inside the ground before anything touches it, and stays there.</summary>
+    public const float FastContactMargin = 10f;
 
     /// <summary>Seconds before the same body can register another impact.</summary>
     public float ImpactCooldown { get; set; } = 0.25f;
@@ -226,7 +235,9 @@ public sealed partial class RagdollSystem : EntitySystem
             BindActiveRig(rig, instance);
             bool dead = rig.Has<DeadComponent>();
             if (dead) ragdoll.Consciousness = 0f;
+            Vector3 rebound = TakeRebound(instance, ragdoll, deltaTime);
             DetectImpacts(instance, ragdoll, deltaTime);
+            if (rebound != Vector3.Zero) AddVelocity(instance, rebound);
             float step = _bepu.PeekStepTime(deltaTime);
             if (!LiesStill(instance, ragdoll, deltaTime)) DriveBodies(instance, ragdoll, step, dead);
             instance.LastStepTime = step;
@@ -592,6 +603,7 @@ public sealed partial class RagdollSystem : EntitySystem
     public void OnCrossed(Entity<RagdollComponent> rig, ref SpaceCrossedEvent ev)
     {
         if (!_instances.TryGetValue(rig.Owner, out var instance)) return;
+        instance.ReboundTimeLeft = 0f; // that surface is on the other side
         foreach (var slot in instance.Slots)
         {
             if (!slot.Exists) continue;
@@ -1152,7 +1164,7 @@ public sealed partial class RagdollSystem : EntitySystem
             if (wanted && !slot.Exists)
             {
                 var pose = new WorldPose(slot.Animated.Center, slot.Animated.Rotation);
-                slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: !dynamic, instance.Group,
+                slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: !dynamic, instance.Group, speculativeMargin: FastContactMargin,
                     collisionMember: SelfCollision && i < 64 ? i : -1, collisionIgnore: SelfCollision ? instance.IgnoreMasks[i] : 0UL);
                 slot.Exists = true;
                 slot.HasPrev = false;
@@ -1405,21 +1417,24 @@ public sealed partial class RagdollSystem : EntitySystem
     /// <summary>
     /// The surface a body at <paramref name="center"/> just hit: a ray against the push it got (into the surface) and one
     /// along the way it was going; the nearer static hit gives the normal and the contact point. Against something that is
-    /// not static geometry (another body, a prop) the push itself is the normal (its friction part is then counted too).
+    /// not static geometry (another body, a prop) the push itself is the normal (its friction part is then counted too),
+    /// and it returns false.
     /// </summary>
-    private void FindSurface(in Vector3D<double> center, Vector3 travel, Vector3 pushDir, out Vector3 normal, out Vector3D<double> point)
+    private bool FindSurface(in Vector3D<double> center, Vector3 travel, Vector3 pushDir, out Vector3 normal, out Vector3D<double> point)
     {
         normal = pushDir;
         point = center;
+        bool found = false;
         float best = float.MaxValue;
         if (_bepu.RaycastWorld(center, -pushDir, ImpactSurfaceSearch, out var a, includeKinematic: true) && a.Distance < best)
         {
-            best = a.Distance; normal = a.Normal; point = center - (pushDir * a.Distance).ToDouble();
+            found = true; best = a.Distance; normal = a.Normal; point = center - (pushDir * a.Distance).ToDouble();
         }
         if (_bepu.RaycastWorld(center, travel, ImpactSurfaceSearch, out var b, includeKinematic: true) && b.Distance < best)
         {
-            normal = b.Normal; point = center + (travel * b.Distance).ToDouble();
+            found = true; normal = b.Normal; point = center + (travel * b.Distance).ToDouble();
         }
+        return found;
     }
 
     /// <summary>Impact damage for a body that hit at <paramref name="normalSpeed"/> (m/s along the surface normal).</summary>
