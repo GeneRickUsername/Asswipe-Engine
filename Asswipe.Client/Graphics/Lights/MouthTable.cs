@@ -20,7 +20,7 @@ public enum ProbeSide
     Camera,
     /// <summary>The one that is seen through the mouth.</summary>
     Beyond,
-    /// <summary>From inside a throat, the one at its near end.</summary>
+    /// <summary>From inside a throat, the one at its near end. From aboard something, the one outside it that the mouth is on.</summary>
     Behind
 }
 

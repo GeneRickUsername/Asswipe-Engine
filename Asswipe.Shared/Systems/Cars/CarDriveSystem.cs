@@ -14,6 +14,7 @@ using Asswipe.Shared.Prototypes.Cars;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.Systems.Wormholes;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems.Cars;
@@ -29,6 +30,7 @@ public sealed class CarDriveSystem : EntitySystem
     [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private CarSpaceSystem _cars = default!;
     [Dependency] private CarTankSystem _tanks = default!;
+    [Dependency] private WormholeCarSystem _wormholes = default!;
     [Dependency] private SeaSystem _sea = default!;
 
     private static readonly QueryDescription Cars = new QueryDescription().WithAll<CarComponent, CarStateComponent, ShipComponent, SpaceComponent>();
@@ -106,7 +108,7 @@ public sealed class CarDriveSystem : EntitySystem
         {
             next = build.Body.Step(now, build.Origin, fall, input.Steer, torque, brake, dt, (Vector3 from, Vector3 way, float most, out float far, out Vector3 normal) =>
             {
-                bool hits = world.RaycastFor(slot, middle + from.ToDouble(), way, most, out var hit);
+                bool hits = _wormholes.Raycast(world, slot, ship, middle + from.ToDouble(), way, most, out var hit);
                 (far, normal) = (hit.Distance, hit.Normal);
                 return hits;
             }, asks.Gas, asks.Powered, WaterAt(build.Layout, middle));

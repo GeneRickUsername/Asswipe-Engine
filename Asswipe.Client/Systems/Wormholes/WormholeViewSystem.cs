@@ -76,25 +76,37 @@ public sealed class WormholeViewSystem : EntitySystem
         var feet = _aim.Player.Get<TransformComponent>().Position;
         // It comes closer on the way in, stays close in the throat, and goes back on the way out.
         double away = double.PositiveInfinity;
-        var throat = _wormholes.ThroatAt(feet);
-        if (throat is { } within) away = Math.Min(WormholeThroat.At(within, feet).Depth, within.Length - WormholeThroat.At(within, feet).Depth);
-        else foreach (var hole in _wormholes.Open) away = Math.Min(away, hole.Before(feet));
+        var throat = _wormholes.ThroatAround(feet, out var into);
+        if (throat is { } within)
+        {
+            double depth = WormholeThroat.At(within, into.Of(feet)).Depth;
+            away = Math.Min(depth, within.Length - depth);
+        }
+        else foreach (var hole in _wormholes.Open) if (_wormholes.From(feet, hole) is { } seen) away = Math.Min(away, seen.Before(feet));
         length = WormholeZoom.Length(length, away, throat != null, _wormholes.Rules.CameraClose, _wormholes.Rules.CameraNear, gap);
         if (throat is { } around)
         {
             // Between both ends of the throat. Near one it is right behind the player, who has just come in or is about to go out.
-            var place = WormholeThroat.At(around, from);
-            double goes = place.Depth - WormholeThroat.At(around, from + way).Depth;
+            var place = WormholeThroat.At(around, into.Of(from));
+            double goes = place.Depth - WormholeThroat.At(around, into.Of(from + way)).Depth;
             double least = Math.Min(gap, around.Length / 2.0), room = goes > 0.0 ? place.Depth - least : around.Length - least - place.Depth;
-            if (Math.Abs(goes) > 1e-6) length = Math.Clamp(room / Math.Abs(goes), 0.0, length);
+            if (Math.Abs(goes) > 1e-6) length = Math.Clamp(room / Math.Abs(goes), 0.0, Math.Max(length, 0.0));
         }
         foreach (var hole in _wormholes.Open)
         {
-            var wide = hole with { Radius = hole.Radius + gap };
+            if (_wormholes.From(from, hole) is not { } seen) continue;
+            var wide = seen with { Radius = hole.Radius + gap };
             if (!wide.Meets(from, way.ToFloat(), out double at) || at >= length) continue;
             length = at;
         }
         camera.Position = from + way * length;
+        // Whoever rides in front of the middle of a car is past the surface before the car is through: the camera waits outside.
+        foreach (var hole in _wormholes.Open)
+        {
+            if (_wormholes.From(from, hole) is not { } seen || seen == hole || !seen.Holds(camera.Position)) continue;
+            var off = camera.Position - seen.Near.Center;
+            if (off.Length > 1e-6) camera.Position = seen.Near.Center + off / off.Length * (seen.Radius + gap);
+        }
         camera.WorldMatrix = camera.LocalMatrix;
     }
 }
