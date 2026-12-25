@@ -41,12 +41,11 @@ public sealed class HumanPartsTests
         Assert.Equal(0, Open(Made.Value));
     }
 
-    /// <summary>The model's eyecaps are on no bone. The body has eye organs instead.</summary>
     [Fact]
     public void HasTheSameSkinOnTheSameBones()
     {
         var made = Made.Value.Vertices.ToLookup(v => Cell(v.Position));
-        foreach (var v in Model.Value.Vertices.Where(v => v.BoneWeights != default))
+        foreach (var v in Model.Value.Vertices)
             Assert.True(Near(v.Position).SelectMany(cell => made[cell]).Any(o => Alike(v, o)), $"the skin at {v.Position} is gone or has changed");
     }
 
