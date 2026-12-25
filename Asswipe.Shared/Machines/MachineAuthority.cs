@@ -22,9 +22,13 @@ public sealed class MachineAuthority
         public Entity Control;
         public double Since, Heard;
         public bool LettingGo;
+        public Hand() { Control = Entity.Null; }
     }
 
-    private readonly Dictionary<Entity, Hand> _hands = new();
+    /// <summary>A character's active hand, and the one left holding something.</summary>
+    private sealed class Pair { public Hand Active = new(), Held = new(); }
+
+    private readonly Dictionary<Entity, Pair> _hands = new();
     private readonly List<Entity> _scratch = new();
 
     public void Apply(World world, Entity character, Entity machine, in MachineInputMessage msg, double now)
@@ -45,16 +49,35 @@ public sealed class MachineAuthority
         var half = MachineView.Panel(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()).HalfSize;
         var cursor = new Vector2(Finite(msg.CursorU), Finite(msg.CursorV));
         Entity control = MachineControls.Find(world, machine, msg.Grab);
+        Entity held = MachineControls.Find(world, machine, msg.Held);
         Entity hover = MachineControls.Find(world, machine, msg.Hover);
+        if (held == control) held = Entity.Null;
 
-        _hands.TryGetValue(character, out var hand);
+        if (!_hands.TryGetValue(character, out var hands)) _hands[character] = hands = new Pair();
+        // The active hand was switched: what each hand holds stays in it.
+        if (held != Entity.Null && held == hands.Active.Control || control != Entity.Null && control == hands.Held.Control)
+            (hands.Active, hands.Held) = (hands.Held, hands.Active);
+        Move(character, hands, ref hands.Active, control, msg.Target, now);
+        Move(character, hands, ref hands.Held, held, msg.HeldTarget, now);
+
+        // TryEnter added the component, so take the reference only now.
+        ref var op = ref character.Get<MachineOperatorComponent>();
+        op.Cursor = Vector2.Clamp(cursor, -half, half);
+        op.Hover = hover;
+        op.Grab = hands.Active.Control;
+        op.Held = hands.Held.Control;
+    }
+
+    /// <summary>One hand takes hold of, moves or lets go of a control.</summary>
+    private void Move(Entity character, Pair hands, ref Hand hand, Entity control, float target, double now)
+    {
         float since = (float)Math.Clamp(now - hand.Heard, 0.0, 0.5);
         hand.Heard = now;
 
         if (control == Entity.Null || control != hand.Control) hand.LettingGo = hand.Control != Entity.Null;
         if (hand.LettingGo && now - hand.Since >= MinimumHold) LetGo(ref hand);
 
-        if (control != Entity.Null && !HeldByAnother(character, control))
+        if (control != Entity.Null && !HeldByAnother(character, hands, in hand, control))
         {
             ref var c = ref control.Get<MachineControlComponent>();
             if (control != hand.Control)
@@ -67,15 +90,8 @@ public sealed class MachineAuthority
                 since = 1f / 30f;
             }
             hand.LettingGo = false;
-            c.Target = Limit(in c, c.Target, msg.Target, since);
+            c.Target = Limit(in c, c.Target, target, since);
         }
-        _hands[character] = hand;
-
-        // TryEnter added the component, so take the reference only now.
-        ref var op = ref character.Get<MachineOperatorComponent>();
-        op.Cursor = Vector2.Clamp(cursor, -half, half);
-        op.Hover = hover;
-        op.Grab = hand.Control;
     }
 
     /// <summary>Call every tick: finishes short presses and lets go for characters that stopped operating or are gone.</summary>
@@ -90,13 +106,14 @@ public sealed class MachineAuthority
                 Drop(character);
                 continue;
             }
-            var hand = _hands[character];
-            if (!hand.LettingGo || now - hand.Since < MinimumHold) continue;
-            LetGo(ref hand);
-            _hands[character] = hand;
-            character.Get<MachineOperatorComponent>().Grab = Entity.Null;
+            var hands = _hands[character];
+            ref var op = ref character.Get<MachineOperatorComponent>();
+            if (Finished(in hands.Active, now)) { LetGo(ref hands.Active); op.Grab = Entity.Null; }
+            if (Finished(in hands.Held, now)) { LetGo(ref hands.Held); op.Held = Entity.Null; }
         }
     }
+
+    private static bool Finished(in Hand hand, double now) => hand.LettingGo && now - hand.Since >= MinimumHold;
 
     private static float Limit(in MachineControlComponent c, float from, float to, float seconds)
     {
@@ -107,17 +124,19 @@ public sealed class MachineAuthority
         return from + Math.Clamp(to - from, -most, most);
     }
 
-    private bool HeldByAnother(Entity character, Entity control)
+    private bool HeldByAnother(Entity character, Pair mine, in Hand hand, Entity control)
     {
-        foreach (var (other, hand) in _hands)
-            if (other != character && hand.Control == control) return true;
+        if (hand.Control != control && (mine.Active.Control == control || mine.Held.Control == control)) return true;
+        foreach (var (other, hands) in _hands)
+            if (other != character && (hands.Active.Control == control || hands.Held.Control == control)) return true;
         return false;
     }
 
     private void Drop(Entity character)
     {
-        if (!_hands.Remove(character, out var hand)) return;
-        LetGo(ref hand);
+        if (!_hands.Remove(character, out var hands)) return;
+        LetGo(ref hands.Active);
+        LetGo(ref hands.Held);
     }
 
     private static void LetGo(ref Hand hand)

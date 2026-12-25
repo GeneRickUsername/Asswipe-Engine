@@ -1,4 +1,10 @@
+using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Movement;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
@@ -8,7 +14,7 @@ using Asswipe.Shared.Machines;
 namespace Asswipe.Shared.Systems;
 
 /// <summary>
-/// While a character operates a machine its hands and feet are on the machine: movement and combat intents are cleared
+/// While a character operates a machine it turns to face the panel and its hands and feet are on the machine: movement and combat intents are cleared
 /// (after the input systems at Main / -75 wrote them, before combat reads them), and the operator is released when they die,
 /// go limp or leave the machine's range. Also frees machines whose operator was removed from the world.
 /// </summary>
@@ -32,6 +38,7 @@ public sealed class MachineInteractionSystem : EntitySystem
             if (!e.IsAlive()) continue;
             if (MachineInteraction.MustStop(e)) { MachineInteraction.Exit(Core.World, e); continue; }
             Hold(e);
+            Face(e, deltaTime);
         }
 
         _scratch.Clear();
@@ -41,6 +48,37 @@ public sealed class MachineInteractionSystem : EntitySystem
             if (op != Entity.Null && (!op.IsAlive() || !op.Has<MachineOperatorComponent>())) _scratch.Add(e);
         });
         foreach (var e in _scratch) e.Get<MachineComponent>().Operator = Entity.Null;
+    }
+
+    /// <summary>How fast the operator turns to the panel (degrees per second).</summary>
+    private const float TurnRate = 360f;
+    /// <summary>Where the operator looks from (m over the feet).</summary>
+    private const float EyeHeight = 1.6f;
+
+    /// <summary>Turns the operator's body and look to the machine.</summary>
+    private void Face(Entity e, float dt)
+    {
+        if (!e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>()) return;
+        var machine = e.Get<MachineOperatorComponent>().Machine;
+        var t = machine.Get<TransformComponent>();
+        ref var move = ref e.Get<CombatMovementComponent>();
+        if (!move.Initialized) return;
+        var up = CombatMovementSystem.UpOf(e);
+        var to = (MachineInteraction.PickPoint(in t, machine.Get<MachineComponent>()) - e.Get<TransformComponent>().Position).ToFloat() - up * EyeHeight;
+        float height = Vector3.Dot(to, up), away = (to - up * height).Length();
+        if (away < 0.05f) return;
+
+        // Standing at its place it looks straight at the machine; stopped short of it, toward the panel.
+        var front = MachineStand.Spot(Core.World, machine).Front;
+        bool before = Vector3.Dot(to - up * height, -front) > 0.8f * away;
+        float step = TurnRate * MathF.PI / 180f * dt;
+        float yaw = CombatMovementSystem.YawOf(up, before ? -front : to);
+        float Toward(float from, float turn) => LaneMath.WrapAngle(from + Math.Clamp(LaneMath.WrapAngle(turn - from), -step, step));
+        move.Yaw = Toward(move.Yaw, yaw);
+        if (!e.Has<AimComponent>()) return;
+        ref var aim = ref e.Get<AimComponent>();
+        aim.Yaw = Toward(aim.Yaw, yaw);
+        aim.Pitch += Math.Clamp(MathF.Atan2(height, away) - aim.Pitch, -step, step);
     }
 
     /// <summary>The operator stands at the panel: no walking, no swinging, no guard.</summary>

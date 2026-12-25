@@ -3,7 +3,9 @@ using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
+using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Maps;
+using Asswipe.Shared.Events.Hands;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
@@ -16,7 +18,8 @@ namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
 /// The local player's mouse at a machine: moves the cursor over the panel (a small box), hovers controls, and holds,
-/// drags and releases them with the attack button.
+/// drags and releases them with the attack button. Switching the active hand leaves what it holds held, until that hand is
+/// active again or the player leaves.
 /// </summary>
 public sealed class MachineCursorSystem : EntitySystem
 {
@@ -42,7 +45,8 @@ public sealed class MachineCursorSystem : EntitySystem
         var t = machine.Get<TransformComponent>();
         var m = machine.Get<MachineComponent>();
         ref var op = ref player.Get<MachineOperatorComponent>();
-        // Alt frees the mouse (to leave), and menus take it: then nothing is held.
+        if (op.Held != Entity.Null && !HandsSystem.Valid(op.HeldHand)) MachineCursor.ReleaseHeld(ref op);
+        // Alt frees the mouse (to leave), and menus take it: then the active hand lets go.
         bool active = Input.CursorMode == EngineCursorMode.Raw && !Input.IsGameplayBlockedByUi;
         if (active) op.Cursor = MachineCursor.Move(op.Cursor, Input.MouseDelta, MachineView.Panel(in t, in m).HalfSize);
         var surface = MachineCursor.SurfacePoint(in t, in m, op.Cursor);
@@ -57,6 +61,14 @@ public sealed class MachineCursorSystem : EntitySystem
             MachineCursor.Drag(ref op, ref op.Grab.Get<MachineControlComponent>(), in t, in m);
 
         ShowMarker(surface, op.Hover != Entity.Null || op.Grab != Entity.Null ? Over : Idle);
+    }
+
+    [Event]
+    public void OnHandSwitched(Entity<MachineOperatorComponent> ent, ref ActiveHandChangedEvent ev)
+    {
+        ref var op = ref ent.Owner.Get<MachineOperatorComponent>();
+        if (!op.Machine.IsAlive() || !op.Machine.Has<MachineComponent>()) return;
+        MachineCursor.SwitchHand(ref op, ev.Previous, ev.Current, in op.Machine.Get<TransformComponent>(), in op.Machine.Get<MachineComponent>());
     }
 
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
