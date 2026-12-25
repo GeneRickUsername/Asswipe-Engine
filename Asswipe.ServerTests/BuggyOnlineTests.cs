@@ -207,6 +207,58 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         }
     }
 
+    /// <summary>A buggy goes down in the sea with a player in its seat. Who unbuckles there swims, and doesn't walk about on it.</summary>
+    [Fact]
+    public void WhoUnbucklesUnderWaterSwims()
+    {
+        var stood = online.Player.Get<TransformComponent>();
+        var settings = new PlanetComponent { Radius = 3000f, MaxElevationInMeters = 100f, WaterLevelRatio = 0.6f, TectonicPointCount = 12, PlateCellCount = 500, Seed = 3 };
+        var ground = online.System<GroundSystem>().Of(settings);
+        double level = SeaSystem.Level(settings);
+        var random = new Random(3);
+        var deep = Enumerable.Range(0, 2000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5))).MinBy(way => ground.HeightOf(way));
+        var turn = FabrikSolver.FromToRotation(deep.ToFloat(), Vector3.UnitY);
+        Vector3 aside = new(400f, 0f, 0f);
+        // The water is 6 m over the buggy.
+        var planet = online.Core.World.Create(new TransformComponent { Position = stood.Position + new Vector3D<double>(400, 6, 0) - Vector3D.Transform(deep, turn.ToDouble()) * level, Rotation = turn, Scale = Vector3.One }, settings, new OceanComponent());
+        var made = new List<Entity> { planet };
+        try
+        {
+            online.Run(2);
+            var buggy = online.Spawn("Buggy", aside + new Vector3(-1.5f, 0f, -2f));
+            made.Add(buggy);
+            var tanks = online.System<CarTankSystem>();
+            Assert.True(online.Until(() => tanks.Of(buggy).Count == 1 && !buggy.Has<AssemblyComponent>()), "no tank");
+            var chair = On<ChairComponent>(buggy);
+            made.AddRange([tanks.Of(buggy)[0], chair, On<BoardComponent>(buggy)]);
+            online.Player.Get<TransformComponent>().Position = chair.Get<TransformComponent>().Position + new Vector3D<double>(0, 0, 0.5);
+            online.Run(1);
+            online.Send(new ChairUseMessage { Chair = online.IdOf(chair) });
+            Assert.True(online.Until(() => online.Player.Has<SeatedComponent>()), "didn't sit");
+            var car = Entity.Null;
+            Assert.True(online.Until(() => (car = Only<CarComponent>()) != Entity.Null), "it is no car");
+            made.Add(car);
+            online.Run(20);
+            Assert.Equal(MovementMode.Sit, online.Player.Get<CombatMovementComponent>().Mode);
+            var spaces = online.System<SpaceSystem>();
+            Assert.Equal(car.Get<SpaceComponent>().Slot, spaces.SlotOf(online.Player));
+            Assert.True(online.System<SeaSystem>().Into(online.Player.Get<TransformComponent>().Position, true) is { Over: < -2f }, "no water got in");
+
+            online.Send(new ChairUseMessage { Chair = 0 });
+            Assert.True(online.Until(() => !online.Player.Has<SeatedComponent>()), "didn't get out");
+            online.Run(10);
+            Assert.Equal(MovementMode.Swim, online.Player.Get<CombatMovementComponent>().Mode);
+        }
+        finally
+        {
+            online.Send(new ChairUseMessage { Chair = 0 });
+            online.Until(() => !online.Player.Has<SeatedComponent>());
+            foreach (var e in made) if (e != Entity.Null && e.IsAlive()) online.Core.World.Destroy(e);
+            online.Player.Set(stood);
+            online.Run(3);
+        }
+    }
+
     /// <summary>Nobody has to sit: standing on it at the console does too, and it starts on what is in it.</summary>
     [Fact]
     public void SomeoneStandingAtItsConsoleDrivesItToo()

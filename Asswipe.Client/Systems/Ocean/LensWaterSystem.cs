@@ -8,7 +8,6 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Graphics;
-using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
@@ -24,7 +23,6 @@ public sealed class LensWaterSystem : EntitySystem
     [Dependency] private SeaSystem _sea = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
-    [Dependency] private RoomAirSystem _rooms = default!;
     [Dependency] private BounceLightSystem _light = default!;
     [Dependency] private PictureEffectsPass _effects = default!;
     [Dependency] private BounceLightPass _bounce = default!;
@@ -69,7 +67,7 @@ public sealed class LensWaterSystem : EntitySystem
 
     /// <summary>The sea the camera is at, also from aboard something. A closed room of a ship under water stays dry.</summary>
     private SeaPoint? SeaFrom(in Vector3D<double> eye) =>
-        _sea.SeenFrom(eye, true) is { } sea && !(sea.Over < 0f && _ships.Around(_spaces.SlotAt(eye)) >= 0 && _rooms.ZoneAt(eye) != null) ? sea : null;
+        _sea.SeenFrom(eye, true) is { } sea && !(sea.Over < 0f && _ships.Around(_spaces.SlotAt(eye)) >= 0 && _sea.Dry(eye)) ? sea : null;
 
     private Vector3 MurkOf(in OceanComponent ocean, Vector3 up) => _atmosphere.View is { } air
         ? SeaLight.MurkOf(ocean, _light.Sky, air.SunLight / MathF.PI, Vector3.Dot(air.SunDirection, up))

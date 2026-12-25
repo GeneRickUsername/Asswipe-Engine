@@ -59,6 +59,7 @@ public sealed class CombatMovementSystem : EntitySystem
     [Dependency] private FloatMovementSystem _floating = default!;
     [Dependency] private SwimMovementSystem _swimming = default!;
     [Dependency] private WindSystem _wind = default!;
+    [Dependency] private AirstreamSystem _stream = default!;
     [Dependency] private SitMovementSystem _sitting = default!;
 
     /// <summary>Marks the character as having left its lane (a jump rides off it) or not.</summary>
@@ -251,7 +252,8 @@ public sealed class CombatMovementSystem : EntitySystem
             _leftLane[entity] = !move.InFreeZone; // like a wall jump: fly on, land back on the nearest lane
         }
 
-        if (_floating.Step(entity, ref move, ref transform, dt) || _swimming.Step(entity, ref move, ref transform, up, dt))
+        // Whoever is in water swims, even where nothing pulls because the car around them sinks.
+        if (_swimming.Step(entity, ref move, ref transform, up, dt) || _floating.Step(entity, ref move, ref transform, dt))
         {
             if (hasLoco) entity.Get<ProceduralLocomotionComponent>().MoveSpeed = 0f;
             _rollWasHeld[entity] = move.Intent.Roll;
@@ -770,6 +772,9 @@ public sealed class CombatMovementSystem : EntitySystem
         // The wind makes the feet slip. Magnetic boots don't.
         if (move.Grounded && _wind.Field.Any && !entity.Get<BodyUpComponent>().Held)
             pull += Upright.Level(_wind.Field.PushAt(pos + (up * _gravity.Rules.CenterHeight).ToDouble(), hVel), up) * _wind.Rules.Slip;
+        // So does the air that an open car or ship drives through.
+        if (move.Grounded && !entity.Get<BodyUpComponent>().Held)
+            pull += Upright.Level(_stream.PushAt(pos + (up * _gravity.Rules.CenterHeight).ToDouble(), hVel), up) * _wind.Rules.Slip;
         pos += ((hVel + pull) * dt + up * (vUp * dt)).ToDouble();
         if (move.Mode != MovementMode.WallRun) pos = Depenetrate(pos, up, move.WallClearance, ref hVel);
 
