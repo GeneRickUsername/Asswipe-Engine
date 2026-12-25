@@ -147,6 +147,8 @@ public sealed class CarRulesPrototype : IPrototype
     public int LeastLegs = 2;
     /// <summary>How far (m) over the highest block someone still counts as aboard, and how far round the sides.</summary>
     public float Headroom = 1.6f, Side = 0.1f;
+    /// <summary>How far (m) past the edge of its blocks someone aboard can be before they are off it, and how far under the top of one someone can lie to get on it.</summary>
+    public float Edge = 0.3f, LieGive = 0.3f;
     /// <summary>Seconds it has to stand still, off and empty, before it is only blocks again.</summary>
     public float ParkAfter = 2f;
     /// <summary>Seconds between two reports of a car that moves.</summary>

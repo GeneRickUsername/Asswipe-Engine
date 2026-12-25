@@ -207,6 +207,23 @@ public sealed class CarTests
         Assert.True(hit is { Normal.Y: > 0.9f }, $"{hit}");
     }
 
+    /// <summary>Whoever it runs into isn't aboard, and falls onto the ground instead of through it.</summary>
+    [Fact]
+    public void OnlyWhoIsOverItsBlocksIsAboard()
+    {
+        var grid = Buggy();
+        var car = CarLayout.Of(grid, Blocks, BlockSide.North);
+        Vector3 on = new(0.5f, 1f, 1.5f), ground = new(0.5f, -0.3f, 1.5f), ahead = new(0.5f, -0.3f, -1.05f);
+        Assert.True(CarLayout.Carries(grid, on, 0f));
+        Assert.True(CarLayout.Carries(grid, on + Vector3.UnitY, 0f), "jumping");
+        Assert.True(CarLayout.Carries(grid, on with { Y = 0.1f }, 0f), "in a frame");
+        Assert.False(CarLayout.Carries(grid, ground, 0.3f), "under it");
+        Assert.False(CarLayout.Carries(grid, ahead, 0.3f), "in front of it");
+        Assert.True(car.Tops(on, 0.3f));
+        Assert.False(car.Tops(ground, 0.3f));
+        Assert.False(car.Tops(on with { Y = 0.1f }, 0.3f));
+    }
+
     /// <summary>However it catches someone who lies there, they are never pushed into the ground.</summary>
     [Fact]
     public void NobodyIsShovedIntoTheGround()

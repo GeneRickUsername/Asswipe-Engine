@@ -264,6 +264,49 @@ public sealed class BuggyOnlineTests(OnlineServer online)
         }
     }
 
+    /// <summary>Someone who lies in front of it is in its box as it drives over them, but not aboard. On top of it they are.</summary>
+    [Fact]
+    public void WhoItDrivesOverStaysOnTheGround()
+    {
+        var pull = online.Core.World.Create(new TransformComponent { Rotation = Quaternion.Identity, Scale = Vector3.One }, new GravityBoxComponent { Size = new Vector3(120f, 30f, 60f), Strength = 1f });
+        var (person, car, made) = (Entity.Null, Entity.Null, new List<Entity>());
+        var stood = online.Player.Get<TransformComponent>();
+        try
+        {
+            var buggy = online.Spawn("Buggy", new Vector3(10f, 0.1f, -1.5f));
+            made.Add(buggy);
+            var chair = Entity.Null;
+            Assert.True(online.Until(() => !buggy.Has<AssemblyComponent>() && (chair = On<ChairComponent>(buggy)) != Entity.Null), "no seat");
+            made.AddRange([chair, On<BoardComponent>(buggy)]);
+            car = online.System<CarSpaceSystem>().Start(buggy, chair);
+            made.Add(car);
+            var (ships, spaces) = (online.System<ShipSystem>(), online.System<SpaceSystem>());
+            int slot = car.Get<SpaceComponent>().Slot;
+            online.Run(2);
+            person = online.System<MapSystem>().SpawnCharacter("ArmoredFoe", stood.Position, 0f, false);
+            Assert.True(ships.Between(slot, ships.Around(slot), out var pose));
+            var middle = pose.Of(spaces.Map.Middle(slot));
+            if (!person.Has<HitReactionComponent>()) person.Add(new HitReactionComponent());
+            person.Get<HitReactionComponent>().KnockedDown = true;
+
+            person.Get<TransformComponent>().Position = middle with { Y = stood.Position.Y };
+            online.Run(3);
+            Assert.NotEqual(slot, spaces.SlotOf(person));
+
+            person.Get<TransformComponent>().Position = pose.Of(chair.Get<TransformComponent>().Position + new Vector3D<double>(0, 0.1, 0));
+            online.Run(1);
+            Assert.Equal(slot, spaces.SlotOf(person));
+        }
+        finally
+        {
+            if (person != Entity.Null) online.Core.World.Destroy(person);
+            foreach (var e in made) if (e != Entity.Null && e.IsAlive()) online.Core.World.Destroy(e);
+            online.Core.World.Destroy(pull);
+            online.Player.Set(stood);
+            online.Run(3);
+        }
+    }
+
     /// <summary>Nobody has to sit: standing on it at the console does too, and it starts on what is in it.</summary>
     [Fact]
     public void SomeoneStandingAtItsConsoleDrivesItToo()
@@ -434,9 +477,12 @@ public sealed class BuggyOnlineTests(OnlineServer online)
             ships.Keep(car, car.Get<ShipComponent>().Motion with { Velocity = ahead * 9.0 });
             var stood = person.Get<TransformComponent>().Position;
             float fastest = 0f, slowest = 9f;
+            var spaces = online.System<SpaceSystem>();
             for (int i = 0; i < 60 && item.Get<ItemPlacementComponent>().Revision == lay.Revision; i++)
             {
                 online.Run(1);
+                // In the car's own space there is no ground.
+                Assert.NotEqual(slot, spaces.SlotOf(person));
                 fastest = MathF.Max(fastest, Vector3.Dot(person.Get<CombatMovementComponent>().Velocity, way));
                 slowest = MathF.Min(slowest, (float)car.Get<ShipComponent>().Motion.Velocity.Length);
             }
