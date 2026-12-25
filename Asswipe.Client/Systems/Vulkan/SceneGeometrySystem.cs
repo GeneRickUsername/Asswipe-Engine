@@ -9,6 +9,7 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.Ground;
+using Asswipe.Client.Systems.Ocean;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
@@ -35,6 +36,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private GroundDrawSystem _ground = default!;
+    [Dependency] private OceanDrawSystem _ocean = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private VulkanMaterialManager _material = default!;
     [Dependency] private VulkanMeshManager _mesh = default!;
@@ -218,7 +220,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 patches[region + _patches] = new TerrainInstanceData
                 {
                     Middle = new Vector4(middle, settings.WaterLevelRatio),
-                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), 0f),
+                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), _ocean.Drawn(planet) ? 1f : 0f),
                     Turn = new Vector4(turn.X, turn.Y, turn.Z, turn.W),
                     Up = Vector3.Normalize(at.ToFloat()),
                     BiomeBufferOffset = firstBiome,

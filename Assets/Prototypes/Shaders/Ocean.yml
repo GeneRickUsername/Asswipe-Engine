@@ -1,0 +1,23 @@
+# The surface of a planet's sea, drawn into the g-buffer after the ground by OceanDrawSystem. It is seen from below too.
+- type: shader
+  id: ocean
+  vertexShaderPath: Assets/Shaders/ocean.vert
+  fragmentShaderPath: Assets/Shaders/ocean.frag
+  vertexLayout: None
+  cullMode: None
+  polygonMode: Fill
+  depthTest: true
+  depthWrite: true
+  depthCompareOp: Greater # reversed Z (1 near, 0 far)
+  blendEnable: false
+  additiveBlend: false
+  pushConstantSize: 64
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+  depthFormat: DeviceDefault
+  descriptorLayouts:
+    - ocean
+  shaderType: GBuffer

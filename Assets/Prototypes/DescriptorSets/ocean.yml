@@ -1,0 +1,22 @@
+- type: descriptorSet
+  id: ocean
+  bindings:
+    # Seas and where they are seen from (GpuSea), filled each frame by OceanDrawSystem
+    - binding: 0
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: VertexBit | FragmentBit
+    # What ocean_fft.comp made of the waves: where the water goes, and how steep it is
+    - binding: 1
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: VertexBit | FragmentBit
+    - binding: 2
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: VertexBit | FragmentBit
+    # How deep the water is round the planet (SeaDepth)
+    - binding: 3
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: VertexBit | FragmentBit

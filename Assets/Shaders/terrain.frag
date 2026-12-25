@@ -8,6 +8,7 @@ layout(location = 4) flat in uint fragBiomeOffset;
 layout(location = 5) flat in uint fragBiomeCount;
 layout(location = 6) flat in float fragSeaLevel;
 layout(location = 7) flat in vec4 fragTurn; // everything else is along the planet's axes
+layout(location = 8) flat in float fragSeaDrawn; // 0: below the sea the ground is painted as water
 
 vec3 Turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
@@ -40,6 +41,7 @@ const uint ROCK_LAYER = 1u;              // GroundLayer.Rock
 const vec3 ROCK_COLOR = vec3(0.42, 0.39, 0.36);
 const vec3 ROCK_COLOR_B = vec3(0.55, 0.47, 0.38);
 const vec3 ROCK_COLOR_C = vec3(0.45, 0.50, 0.32);
+const float SHORE = 0.02;                // share of the height range over which the ground turns to rock below the sea
 
 struct Ground {
     vec3 albedo;
@@ -156,7 +158,7 @@ void main() {
     float temperature = fragClimate.z;
 
     float seaLevel = fragSeaLevel;
-    if (height < seaLevel) {
+    if (height < seaLevel && fragSeaDrawn == 0.0) {
         vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), clamp(height / max(seaLevel, 1e-5), 0.0, 1.0));
         outAlbedo = vec4(waterColor, 1.0);
         outNormal = vec4(Turn(fragTurn, normalize(fragUp)) * 0.5 + 0.5, 0.0);     // A: view-dependent roughness (none)
@@ -213,8 +215,8 @@ void main() {
         ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj), border);
     }
 
-    // Bare rock on steep ground.
-    float steep = smoothstep(0.12, 0.3, 1.0 - dot(up, normalize(fragUp)));
+    // Bare rock on steep ground and on the sea floor.
+    float steep = max(smoothstep(0.12, 0.3, 1.0 - dot(up, normalize(fragUp))), smoothstep(0.0, SHORE, seaLevel - height));
     if (steep > 0.0) {
         ground = heightBlend(ground, sampleGround(ROCK_LAYER, ROCK_COLOR, ROCK_COLOR_B, ROCK_COLOR_C, proj), steep);
     }
