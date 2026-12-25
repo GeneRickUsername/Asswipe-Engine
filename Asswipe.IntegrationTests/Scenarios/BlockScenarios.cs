@@ -144,6 +144,7 @@ public static class BlockScenarios
         On(Part("MachineFrame"), default, "MetalSheet");
         On(Part("LooseShell"), default, "Screwdriver");
         machine = Part("MachineShell");
+        for (int i = 0; i < 5; i++) yield return null; // it gets its panel sockets
         if (machine != Entity.Null)
         {
             var t = machine.Get<TransformComponent>();
