@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Machines;
 
 namespace Asswipe.Client.Systems.Machines;
@@ -24,6 +25,7 @@ namespace Asswipe.Client.Systems.Machines;
 public sealed class MachineCursorSystem : EntitySystem
 {
     [Dependency] private MapBrushSystem _brushes = default!;
+    [Dependency] private MapSystem _maps = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -58;
@@ -118,6 +120,7 @@ public sealed class MachineCursorSystem : EntitySystem
             _marker = SpawnEntity();
             AddComponent(_marker, new TransformComponent { Scale = Vector3.Zero });
             AddComponent(_marker, new RenderMeshComponent { MeshId = mesh });
+            _maps.Adopt(_marker);
         }
         else _marker.Get<RenderMeshComponent>().MeshId = mesh;
         ref var mt = ref _marker.Get<TransformComponent>();

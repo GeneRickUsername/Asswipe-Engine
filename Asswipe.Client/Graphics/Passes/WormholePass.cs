@@ -31,10 +31,13 @@ public readonly record struct WormholeLens(float Bend, float Fall, float Radii, 
 /// <param name="Views">First from the far mouth's middle, or closer to where the camera would come out. Then the near side: from the camera, or
 /// from inside the throat as for the far mouth. While someone is in the throat, that comes last: once from outside, and from inside from the
 /// left and from the right, for light that comes back around to where it was.</param>
-public readonly record struct WormholeSight(Wormhole Hole, int Size, bool Inside, ThroatPlace Eye, double Aside, WormholeLens Lens, IReadOnlyList<WormholeViews> Views)
+/// <param name="From">Where the camera is, in the space of the near mouth or the throat.</param>
+/// <param name="Turn">From the camera's own space to that one: not the same when the camera is aboard a ship or a car.</param>
+/// <param name="Aboard">The camera is in another space than the near mouth or the throat.</param>
+public readonly record struct WormholeSight(Wormhole Hole, Vector3D<double> From, Quaternion Turn, bool Aboard, int Size, bool Inside, ThroatPlace Eye, double Aside, WormholeLens Lens, IReadOnlyList<WormholeViews> Views)
 {
-    /// <summary>Whose bounced light there is in one of the views. The near side, seen from the camera, has the camera's. People in a throat have none.</summary>
-    public ProbeSide SideOf(int view) => view switch { 0 => ProbeSide.Beyond, 1 => Inside ? ProbeSide.Behind : ProbeSide.Camera, _ => ProbeSide.None };
+    /// <summary>Whose bounced light there is in one of the views. The near side, seen from the camera, has the camera's, unless that is aboard something. People in a throat have none.</summary>
+    public ProbeSide SideOf(int view) => view switch { 0 => ProbeSide.Beyond, 1 => Inside || Aboard ? ProbeSide.Behind : ProbeSide.Camera, _ => ProbeSide.None };
 }
 
 /// <summary>
@@ -242,13 +245,13 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         GpuHole gpu = default;
         for (int i = 0; i < sight.Views.Count; i++) gpu.Views[i] = Of(sight.Views[i], sight.SideOf(i), sight.Size, shadows, GlassPasses);
         float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f);
-        gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.Eye).ToFloat(), (float)hole.Radius);
+        gpu.Near = new Vector4((hole.Near.Center - sight.From).ToFloat(), (float)hole.Radius);
         gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), sight.Lens.Behind);
         gpu.NearFrom = new Vector4((hole.Near.Center - sight.Views[1].From).ToFloat(), (float)WormholeThroat.Sunk(hole));
         (gpu.NearFacing, gpu.FarFacing) = (Turned(hole.Near.Facing), Turned(hole.Far.Facing));
-        gpu.Forward = new Vector4(RenderFrameContext.CameraForward, RenderFrameContext.CameraNear);
-        gpu.Right = new Vector4(RenderFrameContext.CameraRight * high * RenderFrameContext.CameraAspect, RenderFrameContext.CameraFar);
-        gpu.Up = new Vector4(RenderFrameContext.CameraUp * high, exposure);
+        gpu.Forward = new Vector4(Vector3.Transform(RenderFrameContext.CameraForward, sight.Turn), RenderFrameContext.CameraNear);
+        gpu.Right = new Vector4(Vector3.Transform(RenderFrameContext.CameraRight, sight.Turn) * high * RenderFrameContext.CameraAspect, RenderFrameContext.CameraFar);
+        gpu.Up = new Vector4(Vector3.Transform(RenderFrameContext.CameraUp, sight.Turn) * high, exposure);
         gpu.Throat = new Vector4((float)hole.Length, sight.Inside ? 1f : 0f, sight.Views.Count > 2 ? (float)WormholeThroat.Sunk(hole) : -1f, (float)sight.Aside);
         gpu.Eye = new Vector4((float)sight.Eye.Side, (float)sight.Eye.Up, (float)sight.Eye.Depth, hole.Flipped ? -1f : 1f);
         gpu.Lens = new Vector4(sight.Lens.Bend, sight.Lens.Fall, sight.Lens.Radii, sight.Lens.FadeAfter);

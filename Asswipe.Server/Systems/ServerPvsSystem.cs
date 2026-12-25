@@ -94,6 +94,19 @@ public sealed class ServerPvsSystem : EntitySystem
                     }
                 }
             }
+            // From a place, and from the same place in every ship or car around it.
+            void SeeWithShips(Vector3D<double> place, Action<Vector3D<double>> look)
+            {
+                int around = slot = _spaces.SlotAt(place);
+                look(place);
+                if (!_ships.Slots.Any()) return;
+                foreach (int other in _spaces.Map.Open)
+                {
+                    if (other == around || !_ships.Between(around, other, out var into)) continue;
+                    slot = other;
+                    look(into.Of(place));
+                }
+            }
             slot = _spaces.SlotAt(camPos);
             _grid!.Around(camPos, See);
             // Aboard a ship and outside it, one sees the other.
@@ -109,23 +122,22 @@ public sealed class ServerPvsSystem : EntitySystem
                 slot = own;
             }
             // A mouth nearby is an eye at its other end, which sees less far the further away the mouth is.
-            var throat = _wormholes.ThroatAt(camPos);
+            var throat = _wormholes.ThroatAround(camPos, out _);
             foreach (var hole in _wormholes.Open)
             {
                 // From inside a throat both ends are seen.
                 bool inside = throat is { } own && (own == hole || own == hole.Back);
-                if (!inside && _spaces.SlotAt(hole.Near.Center) != slot) continue;
-                double before = inside ? 0.0 : Math.Max(0.0, (camPos - hole.Near.Center).Length - hole.Radius);
+                // Aboard something, the mouths outside count too.
+                var way = inside ? null : _wormholes.PoseTo(camPos, hole.Near.Center);
+                if (!inside && way == null) continue;
+                double before = way is not { } pose ? 0.0 : Math.Max(0.0, (pose.Of(camPos) - hole.Near.Center).Length - hole.Radius);
                 double people = hole.Reach(_wormholes.Rules.PeopleReach, before);
                 if (people <= 0.0) continue;
                 int here = slot;
-                slot = _spaces.SlotAt(hole.Far.Center);
-                _grid.Around(hole.Far.Center, hole.Radius + hole.Reach(_wormholes.Rules.ItemReach, before), hole.Radius + people, See);
-                if (hole.HasThroat && !inside)
-                {
-                    slot = _spaces.SlotAt(hole.Throat);
-                    _grid.Around(hole.Throat, See);
-                }
+                double items = hole.Radius + hole.Reach(_wormholes.Rules.ItemReach, before);
+                var far = hole.Far.Center;
+                SeeWithShips(far, at => _grid.Around(at, items, hole.Radius + people, See));
+                if (hole.HasThroat && !inside) SeeWithShips(hole.Throat, at => _grid.Around(at, See));
                 slot = here;
             }
 

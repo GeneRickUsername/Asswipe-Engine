@@ -13,6 +13,7 @@ using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Components.Wormholes;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Cars;
 using Asswipe.Shared.Data.Space;
@@ -75,7 +76,9 @@ public sealed class CarSpaceSystem : EntitySystem
         var layout = CarLayout.Of(blocks, Core.Blocks, car.Get<CarComponent>().Forward);
         var origin = known?.Origin ?? layout.Center;
         if (known != null) Fit(ref car.Get<ShipComponent>(), layout, origin);
-        return _builds[car] = new Build(layout, origin, new CarBody(layout, Rules), new CarStrike(layout, Rules));
+        var body = new CarBody(layout, Rules);
+        if (known != null) body.Gear.Lift = known.Body.Gear.Lift;
+        return _builds[car] = new Build(layout, origin, body, new CarStrike(layout, Rules));
     }
 
     [Event]
@@ -113,6 +116,8 @@ public sealed class CarSpaceSystem : EntitySystem
     {
         if (BuildOf(car) == null) return true;
         if (car.Get<CarStateComponent>() is var state && (state.Still < Rules.ParkAfter || state.Engine.Running)) return false;
+        // What lies in a wormhole goes when that closes, but a car is put outside.
+        if (_spaces.EntityOf(car.Get<ShipComponent>().Around) is var around && around != Entity.Null && around.Has<WormholeThroatComponent>()) return false;
         int slot = car.Get<SpaceComponent>().Slot;
         bool someone = false;
         Core.World.Query(in Sitting, (Entity e) => someone |= _spaces.SlotOf(e) == slot);
@@ -189,6 +194,7 @@ public sealed class CarSpaceSystem : EntitySystem
         AddComponent(car, ship);
         AddComponent(car, new CarComponent { Grid = grid, Forward = forward });
         AddComponent(car, new CarStateComponent());
+        _maps.Adopt(car);
         _spaces.Look();
         _ships.Look();
         _maps.EntitySpawned?.Invoke(car);
