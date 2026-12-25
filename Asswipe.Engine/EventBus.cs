@@ -19,7 +19,7 @@ public delegate void ComponentEventDelegate<TComp, TEvent>(Entity<TComp> ent, re
 /// <list type="bullet">
 /// <item><c>void On(ref TEvent ev)</c>: a broadcast handler, reached by <see cref="Send{T}"/> (and by
 /// <see cref="Raise{T}"/> with <c>broadcast: true</c>).</item>
-/// <item><c>void On(Entity&lt;TComp&gt; ent, ref TEvent ev)</c>: a directed handler, like SS14's
+/// <item><c>void On(Entity&lt;TComp&gt; ent, ref TEvent ev)</c>: a directed handler
 /// <c>SubscribeLocalEvent&lt;TComp, TEvent&gt;</c>. <see cref="Raise{T}"/> on an entity reaches it only when the entity has
 /// <c>TComp</c>, and hands it the (entity, component) pair.</item>
 /// <item><c>void On(Entity uid, ref TEvent ev)</c>: a directed handler for any entity the event is raised on.</item>

@@ -5,7 +5,7 @@ using Arch.Core.Extensions;
 namespace Asswipe.Engine;
 
 /// <summary>
-/// An entity together with one of its components, like SS14's <c>Entity&lt;T&gt;</c>: what a directed
+/// An entity together with one of its components: what a directed
 /// <see cref="EventAttribute">[Event]</see> handler receives, so it doesn't have to look the component up again.
 /// <code>
 /// [Event]
