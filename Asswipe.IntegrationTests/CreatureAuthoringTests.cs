@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Client.Systems.Editor;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
@@ -69,11 +70,11 @@ public sealed class CreatureAuthoringTests
         var joint = Grub().Parts[0];
         var rules = new CreatureEditorRulesPrototype();
         var numbers = PartProperty.Of(joint, rules).ToList();
-        foreach (var n in numbers) { float was = n.Get(); n.Set(was); Assert.Equal(was, n.Get(), 3); }
-        numbers[0].Set(-5f);
-        numbers[1].Set(0f);
+        foreach (var n in numbers) { string was = n.Show(); Assert.True(PropertyTable.Apply(n, was)); Assert.Equal(was, n.Show()); }
+        PropertyTable.Apply(numbers[0], "-5");
+        PropertyTable.Apply(numbers[1], "0");
         Assert.Equal((0f, rules.LeastPartSize), (joint.Blend, joint.Scale));
-        numbers[0].Set(500f);
+        PropertyTable.Apply(numbers[0], "500");
         Assert.Equal(rules.MostBlend, joint.Blend);
     }
 }

@@ -1,0 +1,76 @@
+# The list every editor picks from (SearchMenu.cs). It is spawned over the screen under the button that opens it.
+# Type part of a name to leave only the matches; Up/Down/wheel move, Enter or a click picks, Escape changes nothing.
+
+- type: widget
+  id: SearchMenu
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+    size: [280, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 2
+    padding: [4, 4, 4, 4]
+  - type: WidgetPanel
+    color: [0.04, 0.04, 0.05, 1.0]
+    cornerRadius: 4
+    borderThickness: 1
+    borderColor: [0.40, 0.40, 0.46, 1.0]
+  - type: WidgetInteractable
+  children:
+  - widget: TextField
+    name: MenuSearch
+    components:
+    - type: WidgetRect
+      size: [0, 26]
+    - type: WidgetText
+      fontSize: 13
+      padding: [8, 4, 8, 4]
+    - type: WidgetTextInput
+      placeholder: "type to search"
+      action: ""
+      maxLength: 96
+  - name: MenuRows
+    components:
+    - type: WidgetRect
+      size: [0, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 1
+  - widget: DimMonoLabel
+    name: MenuCount
+    components:
+    - type: WidgetRect
+      size: [0, 18]
+    - type: WidgetText
+      text: ""
+      fontSize: 12
+      horizontalAlignment: Start
+
+- type: widget
+  id: SearchMenuRow
+  components:
+  - type: WidgetRect
+    size: [0, 22]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [8, 0, 8, 0]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.10, 0.10, 0.11, 1.0]
+    hovered: [0.16, 0.16, 0.18, 1.0]
+    pressed: [0.08, 0.08, 0.09, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: ""
+  - type: ListRow
+    list: menu
+  children:
+  - widget: MonoLabel
+    name: MenuCell
+    components:
+    - type: WidgetRect
+      size: [600, 0]

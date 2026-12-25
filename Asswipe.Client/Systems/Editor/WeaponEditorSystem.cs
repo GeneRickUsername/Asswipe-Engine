@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -37,7 +38,7 @@ namespace Asswipe.Client.Systems.Editor;
 /// <item><b>Function</b>: kind (firearm, bow, blade, blunt, shield, unarmed, throwable) and its settings
 /// (Receiver-style action/feed/trigger, capacity, chambering, cycle time, recoil; bow draw; throw speed; reach).</item>
 /// <item><b>Action loop</b>: pick an action (fire, drop / seat magazine, rack, check ammo, reload, or a custom one),
-/// play / loop / step it key by key, and tune its keys (time, slide, hammer, cant, magazine drop, draw, off-hand target,
+/// play / loop / go to a time or a key, and tune its keys (time, slide, hammer, cant, magazine drop, draw, off-hand target,
 /// event). Events run the weapon's real mechanics (<see cref="WeaponActionSimulator"/>: a firearm through
 /// FirearmMechanics), so the state panel shows what a reload or a press check actually does.</item>
 /// </list>
@@ -71,7 +72,7 @@ public sealed class WeaponEditorSystem : EntitySystem
     private PropertyTable? _table;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private Entity _status, _weaponLabel, _skeletonLabel, _holdButton, _handsButton, _socketLabel, _partLabel, _spaceButton, _snapButton,
-        _propTable, _stepButton, _nameInput, _actionLabel, _playButton, _loopButton, _timeLabel, _keyLabel, _stateLabel, _idInput, _modelLabel;
+        _propTable, _timeInput, _nameInput, _actionLabel, _playButton, _loopButton, _timeLabel, _keyLabel, _stateLabel, _idInput, _modelLabel;
     private readonly Dictionary<Tab, Entity> _tabButtons = new();
 
     private readonly List<string> _weaponIds = new();
@@ -96,7 +97,6 @@ public sealed class WeaponEditorSystem : EntitySystem
     private Tab _tab = Tab.Function;
     private readonly List<Prop> _props = new();
     private int _propIndex;
-    private bool _coarse;
     private bool _sights;
     private bool _hands = true;
     private int _snap; // 0 off, 1 fine (5 mm / 5 deg), 2 coarse (1 cm / 15 deg)
@@ -158,7 +158,7 @@ public sealed class WeaponEditorSystem : EntitySystem
 
         if (SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
 
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _drops.All.Any(d => d.Open && d.List.IsAlive() && d.List.Has<WidgetRectComponent>() && d.List.Get<WidgetRectComponent>().Contains(Input.MousePosition)));
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _drops.Contains(Input.MousePosition));
         if (_playing) Advance(deltaTime * _speed);
         if (_rigReady)
         {
@@ -168,7 +168,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         DrawOverlay();
         if (_uiDirty) RefreshUi();
         _drops.Sync();
-        _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
+        _table?.Sync(_propTable, _props, _propIndex);
     }
 
     // =====================================================================================================
@@ -182,7 +182,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         Entity W(string name) => Proto.FindWidget(root, name);
         _status = W("StatusLabel"); _weaponLabel = W("WeaponLabel"); _skeletonLabel = W("SkeletonLabel"); _holdButton = W("HoldButton");
         _handsButton = W("HandsButton"); _socketLabel = W("SocketLabel"); _partLabel = W("PartLabel"); _spaceButton = W("GizmoSpaceButton");
-        _snapButton = W("SnapButton"); _propTable = W("PropTable"); (_table ??= new PropertyTable(Proto, "wpn", visibleRows: 16)).Detach(); _stepButton = W("StepButton");
+        _snapButton = W("SnapButton"); _propTable = W("PropTable"); (_table ??= new PropertyTable(Proto, _interaction, "wpn", visibleRows: 16)).Detach(); _timeInput = W("TimeInput");
         _nameInput = W("NameInput"); _actionLabel = W("ActionLabel"); _playButton = W("PlayButton"); _loopButton = W("LoopButton");
         _timeLabel = W("TimeLabel"); _keyLabel = W("KeyLabel"); _stateLabel = W("StateLabel"); _idInput = W("IdInput"); _modelLabel = W("ModelLabel");
         _tabButtons.Clear();
@@ -197,10 +197,14 @@ public sealed class WeaponEditorSystem : EntitySystem
         RefreshModelFiles();
         if (_drops == null)
         {
-            _drops = new EditorDropdowns(Proto, "WeaponEditorDropRow", SetText);
-            _weaponDrop = _drops.Add("weapon", "WeaponDropdown", () => _weaponIds, () => _weaponIndex, i => LoadWeapon(_weaponIds[i]));
-            _skelDrop = _drops.Add("skeleton", "SkeletonDropdown", () => _skeletons, () => _skeletons.IndexOf(_def.Preview), i => SetSkeleton(_skeletons[i]));
-            _modelDrop = _drops.Add("model", "ModelDropdown", () => _modelFiles, ModelIndex, i => SetModel(_modelFiles[i]));
+            _drops = new EditorDropdowns(Proto, _interaction, "wpn");
+            _weaponDrop = _drops.Add("weapon", "WeaponLabel", () => _weaponIds, () => _weaponIndex, i => LoadWeapon(_weaponIds[i]));
+            _skelDrop = _drops.Add("skel", "SkeletonLabel", () => _skeletons, () => _skeletons.IndexOf(_def.Preview), i => SetSkeleton(_skeletons[i]));
+            _modelDrop = _drops.Add("model", "ModelLabel", () => _modelFiles, ModelIndex, i => SetModel(_modelFiles[i]));
+            _drops.Add("sock", "SocketLabel", () => _def.Sockets.Select(s => $"{s.Name} ({s.Kind})").ToList(), () => _socket, SelectSocket);
+            _drops.Add("part", "PartLabel", () => _def.Parts.Select(p => $"{p.Name} ({p.Role})").ToList(), () => _part, SelectPart);
+            _drops.Add("action", "ActionLabel", () => _def.Actions.Select(a => a.Name).ToList(), () => _action, SelectAction);
+            _drops.Add("key", "KeyLabel", () => CurrentAction?.Keys.Select(KeyText).ToList() ?? new(), () => _key, GoToKey);
         }
         _drops.Attach(root);
 
@@ -251,6 +255,8 @@ public sealed class WeaponEditorSystem : EntitySystem
         SetStatus(saved != null ? $"'{id}': {_def.Sockets.Count} sockets, {_def.Parts.Count} parts, {_def.Actions.Count} actions."
             : $"'{id}' has no definition yet: started from the {_def.Function.Kind} template. Save to keep it.");
     }
+
+    private static string KeyText(WeaponActionKey k, int i) => $"{i + 1}  {k.Time:0.00} s{(string.IsNullOrEmpty(k.Event) ? "" : "  " + k.Event)}";
 
     private void SetSkeleton(string proto)
     {
@@ -353,9 +359,6 @@ public sealed class WeaponEditorSystem : EntitySystem
         if (ev.Action.StartsWith("wpn:", StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
     }
 
-    private static int Dir(string action) => action.EndsWith("next") || action.EndsWith("inc") ? 1 : -1;
-    private static int Wrap(int i, int n) => n <= 0 ? -1 : ((i % n) + n) % n;
-
     /// <summary>The property table (tests).</summary>
     public PropertyTable? Table => _table;
 
@@ -363,13 +366,14 @@ public sealed class WeaponEditorSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (_drops != null && _drops.TryHandle(action, widget, text)) return;
         if (_table != null && _table.TryHandle(action, widget, text, _props, out int row, out bool changed))
         {
             string name = _props[row].Name;
             _propIndex = row;
             if (changed)
             {
-                _dirty = true;
+                if (name != HitShapeRow) _dirty = true;
                 RebuildProps(); // the kind (or a key's time order) changes the property list
                 _propIndex = Math.Max(0, _props.FindIndex(p => p.Name == name));
             }
@@ -383,12 +387,6 @@ public sealed class WeaponEditorSystem : EntitySystem
 
         switch (action)
         {
-            case "wpn:weapon-prev":
-            case "wpn:weapon-next":
-                if (_weaponIds.Count == 0) break;
-                _weaponIndex = Wrap(_weaponIndex + Dir(action), _weaponIds.Count);
-                LoadWeapon(_weaponIds[_weaponIndex]);
-                break;
             case "wpn:revert": LoadWeapon(_def.ID); break;
             case "wpn:template":
             {
@@ -402,26 +400,9 @@ public sealed class WeaponEditorSystem : EntitySystem
                 break;
             }
 
-            case "wpn:skel-prev":
-            case "wpn:skel-next":
-                if (_skeletons.Count == 0) break;
-                SetSkeleton(_skeletons[Wrap(_skeletons.IndexOf(_def.Preview) + Dir(action), _skeletons.Count)]);
-                break;
-            case "wpn:weapon-dropdown": _drops.Toggle(_weaponDrop); break;
-            case "wpn:skel-dropdown": _drops.Toggle(_skelDrop); break;
-            case "wpn:model-dropdown": _drops.Toggle(_modelDrop); break;
-            case "wpn:drop-pick": _drops.PickFromRow(widget); break;
-            case "wpn:model-prev":
-            case "wpn:model-next":
-                SetModel(_modelFiles[Wrap(ModelIndex() + Dir(action), _modelFiles.Count)]);
-                break;
             case "wpn:hold": _sights = !_sights; break;
             case "wpn:hands": _hands = !_hands; break;
 
-            case "wpn:sock-prev":
-            case "wpn:sock-next":
-                SelectSocket(Wrap((_socket < 0 ? 0 : _socket) + Dir(action), _def.Sockets.Count));
-                break;
             case "wpn:sock-add":
             {
                 var at = _socket >= 0 && _socket < _def.Sockets.Count ? _def.Sockets[_socket].Position + new Vector3(0, 0.03f, 0) : Vector3.Zero;
@@ -439,10 +420,6 @@ public sealed class WeaponEditorSystem : EntitySystem
                 _dirty = true;
                 break;
 
-            case "wpn:part-prev":
-            case "wpn:part-next":
-                SelectPart(Wrap((_part < 0 ? 0 : _part) + Dir(action), _def.Parts.Count));
-                break;
             case "wpn:part-add":
             {
                 var src = _part >= 0 && _part < _def.Parts.Count ? _def.Parts[_part] : null;
@@ -471,25 +448,8 @@ public sealed class WeaponEditorSystem : EntitySystem
                 Gizmo.RotateSnapDegrees = _snap == 0 ? 0f : _snap == 1 ? 5f : 15f;
                 break;
 
-            case "wpn:prop-prev":
-            case "wpn:prop-next":
-                if (_props.Count == 0) break;
-                _propIndex = Wrap(_propIndex + Dir(action), _props.Count);
-                break;
-            case "wpn:val-dec":
-            case "wpn:val-inc":
-                if (_propIndex < 0 || _propIndex >= _props.Count) break;
-                _props[_propIndex].Step(Dir(action));
-                _dirty = true;
-                if (_tab == Tab.Function) RebuildProps(); // the kind changes which settings apply
-                break;
-            case "wpn:step": _coarse = !_coarse; break;
             case "wpn:rename": Rename((text.Length > 0 ? text : GetText(_nameInput)).Trim()); break;
 
-            case "wpn:action-prev":
-            case "wpn:action-next":
-                SelectAction(Wrap((_action < 0 ? 0 : _action) + Dir(action), _def.Actions.Count));
-                break;
             case "wpn:action-add":
             {
                 var a = new WeaponActionDefinition { Name = UniqueName("Custom", _def.Actions.Select(x => x.Name)), Duration = 0.5f };
@@ -517,16 +477,9 @@ public sealed class WeaponEditorSystem : EntitySystem
                 break;
             case "wpn:rewind": _time = 0f; _playing = false; break;
             case "wpn:loop": if (CurrentAction is { } la) { la.Loop = !la.Loop; _dirty = true; } break;
-            case "wpn:key-next": StepToKey(+1); break;
-            case "wpn:key-prev": StepToKey(-1); break;
-            case "wpn:time-dec":
-            case "wpn:time-inc":
-                if (CurrentAction is not { } ta) break;
-                {
-                    float to = Math.Clamp(_time + (action.EndsWith("inc") ? 1 : -1) * (_coarse ? 0.05f : 0.01f), 0f, ta.Duration);
-                    if (to > _time) FireEvents(ta, _time <= 0f ? -1f : _time, to);
-                    _time = to;
-                }
+            case "wpn:time-set":
+                if (float.TryParse(text.Trim().TrimEnd('s', 'S', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds) && float.IsFinite(seconds)) GoToTime(seconds);
+                else SetStatus($"'{text}' isn't a time in seconds.");
                 break;
             case "wpn:speed": _speed = _speed >= 1f ? 0.5f : _speed >= 0.5f ? 0.25f : 1f; break;
             case "wpn:key-add":
@@ -698,36 +651,24 @@ public sealed class WeaponEditorSystem : EntitySystem
         _uiDirty = true;
     }
 
-    /// <summary>Moves the playhead to the next / previous key. Forward runs the events passed; backward only moves the playhead.</summary>
-    public void StepToKey(int dir)
+    /// <summary>Moves the playhead. Forward runs the events that are passed; backward only moves it.</summary>
+    public void GoToTime(float to)
     {
-        if (CurrentAction is not { } a || a.Keys.Count == 0) return;
+        if (CurrentAction is not { } a) return;
         _playing = false;
-        if (dir > 0)
-        {
-            int next = a.Keys.FindIndex(k => k.Time > _time + 1e-4f);
-            if (next < 0)
-            {
-                // Past the last key: wrap to the start (and run the first key's event).
-                _time = 0f;
-                _key = 0;
-                FireEvents(a, -1f, 0f);
-            }
-            else
-            {
-                FireEvents(a, _time <= 0f && _key <= 0 ? (a.Keys[0].Time > 0f ? -1f : 0f) : _time, a.Keys[next].Time);
-                _time = a.Keys[next].Time;
-                _key = next;
-            }
-        }
-        else
-        {
-            int prev = a.Keys.FindLastIndex(k => k.Time < _time - 1e-4f);
-            _key = Math.Max(0, prev);
-            _time = prev >= 0 ? a.Keys[prev].Time : 0f;
-        }
-        if (_tab == Tab.Key) RebuildProps();
+        to = Math.Clamp(to, 0f, a.Duration);
+        if (to > _time) FireEvents(a, _time <= 0f ? -1f : _time, to);
+        _time = to;
         _uiDirty = true;
+    }
+
+    /// <summary>Selects a key and moves the playhead to it.</summary>
+    public void GoToKey(int index)
+    {
+        if (CurrentAction is not { } a || index < 0 || index >= a.Keys.Count) return;
+        _key = index;
+        GoToTime(a.Keys[index].Time);
+        if (_tab == Tab.Key) RebuildProps();
     }
 
     // =====================================================================================================
@@ -1061,21 +1002,13 @@ public sealed class WeaponEditorSystem : EntitySystem
     // Properties
     // =====================================================================================================
 
-    private float S(float fine, float coarse) => _coarse ? coarse : fine;
     private static string Mm(float m) => $"{m * 1000f:0} mm";
     private static string Deg(float d) => $"{d:0} deg";
 
-    private static T Cycle<T>(T value, int dir) where T : struct, Enum
-    {
-        var values = Enum.GetValues<T>();
-        int i = Array.IndexOf(values, value);
-        return values[Wrap(i + dir, values.Length)];
-    }
-
-    private void AddVector(string name, Func<Vector3> get, Action<Vector3> set, float fine, float coarse, Func<float, string> show)
+    private void AddVector(string name, Func<Vector3> get, Action<Vector3> set, Func<float, string> show)
     {
         foreach (var (axis, unit) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
-            _props.Add(new Prop($"{name} {axis}", () => show(Vector3.Dot(get(), unit)), d => set(get() + unit * d * S(fine, coarse)),
+            _props.Add(new Prop($"{name} {axis}", () => show(Vector3.Dot(get(), unit)),
                 x => set(get() + unit * (x - Vector3.Dot(get(), unit)))));
     }
 
@@ -1083,7 +1016,6 @@ public sealed class WeaponEditorSystem : EntitySystem
     {
         foreach (var (axis, unit) in new[] { ("pitch", Vector3.UnitX), ("yaw", Vector3.UnitY), ("roll", Vector3.UnitZ) })
             _props.Add(new Prop($"{name} {axis}", () => $"{Vector3.Dot(EulerDegrees(get()), unit):0.#} deg",
-                d => set(Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(unit, d * S(5f, 15f) * MathF.PI / 180f), get()))),
                 x =>
                 {
                     // Typed angle: rebuild from Euler degrees with this axis replaced (same convention EulerDegrees reads).
@@ -1098,58 +1030,61 @@ public sealed class WeaponEditorSystem : EntitySystem
     private void BuildMelee()
     {
         var m = _def.Melee ??= new WeaponMelee { Reach = _def.Function.Reach };
-        _props.Add(new Prop("Damage type", () => m.DamageType.ToString(), d => m.DamageType = Cycle(m.DamageType, d)));
-        _props.Add(new Prop("Mass", () => $"{m.MassKg:0.0#} kg", d => m.MassKg = MathF.Max(0.05f, m.MassKg + d * S(0.1f, 0.5f)), v => m.MassKg = MathF.Max(0.05f, v)));
-        _props.Add(new Prop("Swing speed", () => $"{m.SwingSpeed:0.0} m/s", d => m.SwingSpeed = MathF.Max(1f, m.SwingSpeed + d * S(0.5f, 2f)), v => m.SwingSpeed = MathF.Max(1f, v)));
-        _props.Add(new Prop("Damage x", () => $"{m.DamageMultiplier:0.00}", d => m.DamageMultiplier = MathF.Max(0f, m.DamageMultiplier + d * S(0.05f, 0.25f)), v => m.DamageMultiplier = MathF.Max(0f, v)));
-        _props.Add(new Prop("Sharpness", () => $"{m.Sharpness:0.00}", d => m.Sharpness = Math.Clamp(m.Sharpness + d * S(0.05f, 0.2f), 0f, 1f), v => m.Sharpness = Math.Clamp(v, 0f, 1f)));
-        _props.Add(new Prop("Reach", () => $"{m.Reach:0.00} m", d => m.Reach = MathF.Max(0.2f, m.Reach + d * S(0.05f, 0.2f)), v => m.Reach = MathF.Max(0.2f, v)));
-        _props.Add(new Prop("Guard arc", () => Deg(_def.Function.GuardArcDegrees), d => _def.Function.GuardArcDegrees = Math.Clamp(_def.Function.GuardArcDegrees + d * S(5f, 20f), 10f, 360f), v => _def.Function.GuardArcDegrees = Math.Clamp(v, 10f, 360f)));
+        _props.Add(Prop.Of("Damage type", () => m.DamageType, v => m.DamageType = v));
+        _props.Add(new Prop("Mass", () => $"{m.MassKg:0.0#} kg", v => m.MassKg = MathF.Max(0.05f, v)));
+        _props.Add(new Prop("Swing speed", () => $"{m.SwingSpeed:0.0} m/s", v => m.SwingSpeed = MathF.Max(1f, v)));
+        _props.Add(new Prop("Damage x", () => $"{m.DamageMultiplier:0.00}", v => m.DamageMultiplier = MathF.Max(0f, v)));
+        _props.Add(new Prop("Sharpness", () => $"{m.Sharpness:0.00}", v => m.Sharpness = Math.Clamp(v, 0f, 1f)));
+        _props.Add(new Prop("Reach", () => $"{m.Reach:0.00} m", v => m.Reach = MathF.Max(0.2f, v)));
+        _props.Add(new Prop("Guard arc", () => Deg(_def.Function.GuardArcDegrees), v => _def.Function.GuardArcDegrees = Math.Clamp(v, 10f, 360f)));
         ZoneKind Pair(int i) => i < m.SocketPair.Count ? m.SocketPair[i] : ZoneKind.Edge;
         void SetPair(int i, ZoneKind k) { while (m.SocketPair.Count <= i) m.SocketPair.Add(ZoneKind.Edge); m.SocketPair[i] = k; }
-        _props.Add(new Prop("Blow socket", () => m.SocketPair.Count > 0 ? Pair(0).ToString() : "(by kind)", d => SetPair(0, Cycle(Pair(0), d))));
-        _props.Add(new Prop("Thrust socket", () => m.SocketPair.Count > 1 ? Pair(1).ToString() : "(none)", d => SetPair(1, Cycle(Pair(1), d))));
-        _props.Add(new Prop("Point count", () => _def.HitShapes.Count(x => x.IsPoint).ToString(), d => StepShapes(false, d)));
-        _props.Add(new Prop("Edge count", () => _def.HitShapes.Count(x => !x.IsPoint).ToString(), d => StepShapes(true, d)));
+        _props.Add(new Prop("Blow socket", () => m.SocketPair.Count > 0 ? Pair(0).ToString() : "(by kind)", Choices: Enum.GetNames<ZoneKind>, Choose: i => SetPair(0, Enum.GetValues<ZoneKind>()[i])));
+        _props.Add(new Prop("Thrust socket", () => m.SocketPair.Count > 1 ? Pair(1).ToString() : "(none)", Choices: Enum.GetNames<ZoneKind>, Choose: i => SetPair(1, Enum.GetValues<ZoneKind>()[i])));
+        _props.Add(new Prop("Point count", () => _def.HitShapes.Count(x => x.IsPoint).ToString(), v => CountShapes(false, (int)MathF.Round(v))));
+        _props.Add(new Prop("Edge count", () => _def.HitShapes.Count(x => !x.IsPoint).ToString(), v => CountShapes(true, (int)MathF.Round(v))));
         var shapes = _def.HitShapes;
         if (shapes.Count == 0) return;
         _shape = Math.Clamp(_shape, 0, shapes.Count - 1);
-        _props.Add(new Prop("Hit shape", () => $"{shapes[_shape].Name} ({_shape + 1}/{shapes.Count})", d => { _shape = Wrap(_shape + d, shapes.Count); RebuildProps(); }));
+        _props.Add(new Prop(HitShapeRow, () => shapes[_shape].Name, Choices: () => shapes.Select(x => x.Name).ToList(), Choose: i => _shape = i));
         var h = shapes[_shape];
-        string[] names = _def.Sockets.Select(x => x.Name).ToArray();
-        string Next(string cur, int d, bool allowNone)
+        List<string> Names() => _def.Sockets.Select(x => x.Name).ToList();
+        _props.Add(Prop.Of("From socket", () => string.IsNullOrEmpty(h.From) ? "(none)" : h.From, Names, v => h.From = v));
+        const string point = "(point)";
+        _props.Add(Prop.Of("To socket", () => string.IsNullOrEmpty(h.To) ? point : h.To, () => Names().Prepend(point).ToList(), v => h.To = v == point ? string.Empty : v));
+        _props.Add(new Prop("Radius", () => Mm(h.Radius), v => h.Radius = MathF.Max(0.002f, v)));
+        _props.Add(Prop.Of("Shape damage", () => h.WoundOrDefault, wound =>
         {
-            if (names.Length == 0) return string.Empty;
-            int i = Array.FindIndex(names, n => string.Equals(n, cur, StringComparison.OrdinalIgnoreCase));
-            int span = names.Length + (allowNone ? 1 : 0);
-            int j = Wrap((allowNone ? i + 1 : i) + d, span);
-            return allowNone ? (j == 0 ? string.Empty : names[j - 1]) : names[j];
-        }
-        _props.Add(new Prop("From socket", () => string.IsNullOrEmpty(h.From) ? "(none)" : h.From, d => h.From = Next(h.From, d, false)));
-        _props.Add(new Prop("To socket", () => string.IsNullOrEmpty(h.To) ? "(point)" : h.To, d => h.To = Next(h.To, d, true)));
-        _props.Add(new Prop("Radius", () => Mm(h.Radius), d => h.Radius = MathF.Max(0.002f, h.Radius + d * S(0.002f, 0.01f)), v => h.Radius = MathF.Max(0.002f, v)));
-        _props.Add(new Prop("Shape damage", () => h.WoundOrDefault.ToString(), d =>
-        {
-            var wound = Cycle(h.WoundOrDefault, d);
             h.Wound = wound;
             h.Damage = WeaponHitShape.DamageOf(wound);
         }));
-        _props.Add(new Prop("Remove shape", () => "removes the selected shape", _ => { shapes.RemoveAt(_shape); _shape = Math.Min(_shape, shapes.Count - 1); RebuildProps(); }));
+        _props.Add(Prop.Flag("Remove shape", () => false, remove =>
+        {
+            if (!remove) return;
+            shapes.RemoveAt(_shape);
+            _shape = Math.Min(_shape, shapes.Count - 1);
+        }));
     }
 
-    /// <summary>Plus adds a point or an edge shape; minus removes the last one of that kind.</summary>
-    private void StepShapes(bool edge, int d)
+    private const string HitShapeRow = "Hit shape";
+    private const int MostShapes = 32;
+
+    /// <summary>Adds point or edge shapes, or removes the last ones of that kind, until there are <paramref name="count"/>.</summary>
+    private void CountShapes(bool edge, int count)
     {
-        if (d > 0) { AddShape(edge); return; }
-        int at = _def.HitShapes.FindLastIndex(x => x.IsPoint != edge);
-        if (at < 0) return;
-        _def.HitShapes.RemoveAt(at);
+        count = Math.Clamp(count, 0, MostShapes);
+        while (_def.HitShapes.Count(x => x.IsPoint != edge) is var have && have != count)
+        {
+            if (have > count) _def.HitShapes.RemoveAt(_def.HitShapes.FindLastIndex(x => x.IsPoint != edge));
+            else if (!AddShape(edge)) break;
+        }
         _shape = Math.Clamp(_shape, 0, Math.Max(0, _def.HitShapes.Count - 1));
-        RebuildProps();
     }
 
-    private void AddShape(bool edge)
+    /// <summary>False when there aren't the sockets for it: one for a point, two for an edge.</summary>
+    private bool AddShape(bool edge)
     {
+        if (_def.Sockets.Count < (edge ? 2 : 1)) { SetStatus(edge ? "An edge needs two sockets." : "A point needs a socket."); return false; }
         string first = _def.Sockets.Count > 0 ? _def.Sockets[Math.Max(0, _socket)].Name : string.Empty;
         string last = _def.Sockets.Count > 1 ? _def.Sockets[^1].Name : string.Empty;
         _def.HitShapes.Add(new WeaponHitShape
@@ -1160,7 +1095,7 @@ public sealed class WeaponEditorSystem : EntitySystem
             Damage = _def.Melee?.DamageType ?? Asswipe.Shared.Combat.DamageType.Blade,
         });
         _shape = _def.HitShapes.Count - 1;
-        RebuildProps();
+        return true;
     }
 
     private void RebuildProps()
@@ -1171,11 +1106,11 @@ public sealed class WeaponEditorSystem : EntitySystem
             case Tab.Function:
             {
                 var f = _def.Function;
-                _props.Add(new Prop("Kind", () => f.Kind.ToString(), d => f.Kind = Cycle(f.Kind, d)));
-                _props.Add(new Prop("Skeleton", () => string.IsNullOrEmpty(_def.Skeleton) ? "(box parts / model)" : _def.Skeleton, _ => { }));
-                AddVector("Model position", () => _def.ModelPosition, v => _def.ModelPosition = v, 0.002f, 0.01f, Mm);
+                _props.Add(Prop.Of("Kind", () => f.Kind, v => f.Kind = v));
+                _props.Add(new Prop("Skeleton", () => string.IsNullOrEmpty(_def.Skeleton) ? "(box parts / model)" : _def.Skeleton));
+                AddVector("Model position", () => _def.ModelPosition, v => _def.ModelPosition = v, Mm);
                 AddTurns("Model rotation", () => _def.ModelRotation, q => _def.ModelRotation = q);
-                AddVector("Model scale", () => _def.ModelScale, v => _def.ModelScale = Vector3.Max(v, new Vector3(0.01f)), 0.02f, 0.1f, x => $"{x:0.00}x");
+                AddVector("Model scale", () => _def.ModelScale, v => _def.ModelScale = Vector3.Max(v, new Vector3(0.01f)), x => $"{x:0.00}x");
                 break;
             }
             case Tab.Melee:
@@ -1186,52 +1121,52 @@ public sealed class WeaponEditorSystem : EntitySystem
                 var f = _def.Function;
                 if (f.Kind == WeaponKind.Firearm)
                 {
-                    _props.Add(new Prop("Action", () => f.Action.ToString(), d => f.Action = Cycle(f.Action, d)));
-                    _props.Add(new Prop("Feed", () => f.Feed.ToString(), d => f.Feed = Cycle(f.Feed, d)));
-                    _props.Add(new Prop("Trigger", () => f.Trigger.ToString(), d => f.Trigger = Cycle(f.Trigger, d)));
-                    _props.Add(new Prop("Capacity", () => $"{f.Capacity} rounds", d => f.Capacity = Math.Clamp(f.Capacity + d * (_coarse ? 5 : 1), 1, 200), v => f.Capacity = Math.Clamp((int)MathF.Round(v), 1, 200)));
-                    _props.Add(new Prop("Spare magazines", () => f.SpareMagazines.ToString(), d => f.SpareMagazines = Math.Clamp(f.SpareMagazines + d, 0, 20), v => f.SpareMagazines = Math.Clamp((int)MathF.Round(v), 0, 20)));
-                    _props.Add(new Prop("Manual safety", () => f.ManualSafety ? "yes" : "no", _ => f.ManualSafety = !f.ManualSafety));
-                    _props.Add(new Prop("Lock open on empty", () => f.LockOpenOnEmpty ? "yes" : "no", _ => f.LockOpenOnEmpty = !f.LockOpenOnEmpty));
-                    _props.Add(new Prop("Start chambered", () => f.StartChambered ? "yes" : "no", _ => f.StartChambered = !f.StartChambered));
-                    _props.Add(new Prop("Cycle time", () => $"{f.CycleTime:0.000} s", d => f.CycleTime = MathF.Max(0.01f, f.CycleTime + d * S(0.005f, 0.02f)), v => f.CycleTime = MathF.Max(0.01f, v)));
-                    _props.Add(new Prop("Recoil pitch", () => $"{f.RecoilPitch:0.000} rad", d => f.RecoilPitch = MathF.Max(0f, f.RecoilPitch + d * S(0.005f, 0.02f)), v => f.RecoilPitch = MathF.Max(0f, v)));
-                    _props.Add(new Prop("Recoil yaw", () => $"{f.RecoilYaw:0.000} rad", d => f.RecoilYaw = MathF.Max(0f, f.RecoilYaw + d * S(0.005f, 0.02f)), v => f.RecoilYaw = MathF.Max(0f, v)));
-                    AddVector("Kick", () => f.Kick, v => f.Kick = v, 0.05f, 0.25f, x => $"{x:0.00} m/s");
-                    _props.Add(new Prop("Muzzle rise", () => $"{f.Rise:0.0}", d => f.Rise = MathF.Max(0f, f.Rise + d * S(0.5f, 2f)), v => f.Rise = MathF.Max(0f, v)));
+                    _props.Add(Prop.Of("Action", () => f.Action, v => f.Action = v));
+                    _props.Add(Prop.Of("Feed", () => f.Feed, v => f.Feed = v));
+                    _props.Add(Prop.Of("Trigger", () => f.Trigger, v => f.Trigger = v));
+                    _props.Add(new Prop("Capacity", () => $"{f.Capacity} rounds", v => f.Capacity = Math.Clamp((int)MathF.Round(v), 1, 200)));
+                    _props.Add(new Prop("Spare magazines", () => f.SpareMagazines.ToString(), v => f.SpareMagazines = Math.Clamp((int)MathF.Round(v), 0, 20)));
+                    _props.Add(Prop.Flag("Manual safety", () => f.ManualSafety, v => f.ManualSafety = v));
+                    _props.Add(Prop.Flag("Lock open on empty", () => f.LockOpenOnEmpty, v => f.LockOpenOnEmpty = v));
+                    _props.Add(Prop.Flag("Start chambered", () => f.StartChambered, v => f.StartChambered = v));
+                    _props.Add(new Prop("Cycle time", () => $"{f.CycleTime:0.000} s", v => f.CycleTime = MathF.Max(0.01f, v)));
+                    _props.Add(new Prop("Recoil pitch", () => $"{f.RecoilPitch:0.000} rad", v => f.RecoilPitch = MathF.Max(0f, v)));
+                    _props.Add(new Prop("Recoil yaw", () => $"{f.RecoilYaw:0.000} rad", v => f.RecoilYaw = MathF.Max(0f, v)));
+                    AddVector("Kick", () => f.Kick, v => f.Kick = v, x => $"{x:0.00} m/s");
+                    _props.Add(new Prop("Muzzle rise", () => $"{f.Rise:0.0}", v => f.Rise = MathF.Max(0f, v)));
                 }
                 else if (f.Kind == WeaponKind.Bow)
                 {
-                    _props.Add(new Prop("Draw time", () => $"{f.DrawSeconds:0.00} s", d => f.DrawSeconds = MathF.Max(0.05f, f.DrawSeconds + d * S(0.05f, 0.2f)), v => f.DrawSeconds = MathF.Max(0.05f, v)));
-                    _props.Add(new Prop("Draw length", () => Mm(f.DrawLength), d => f.DrawLength = MathF.Max(0.1f, f.DrawLength + d * S(0.01f, 0.05f)), v => f.DrawLength = MathF.Max(0.1f, v)));
+                    _props.Add(new Prop("Draw time", () => $"{f.DrawSeconds:0.00} s", v => f.DrawSeconds = MathF.Max(0.05f, v)));
+                    _props.Add(new Prop("Draw length", () => Mm(f.DrawLength), v => f.DrawLength = MathF.Max(0.1f, v)));
                 }
                 else if (f.Kind == WeaponKind.Throwable)
-                    _props.Add(new Prop("Throw speed", () => $"{f.ThrowSpeed:0.0} m/s", d => f.ThrowSpeed = MathF.Max(1f, f.ThrowSpeed + d * S(0.5f, 2f)), v => f.ThrowSpeed = MathF.Max(1f, v)));
-                else _props.Add(new Prop("(not a ranged weapon)", () => "set the Kind on the Weapon tab", _ => { }));
+                    _props.Add(new Prop("Throw speed", () => $"{f.ThrowSpeed:0.0} m/s", v => f.ThrowSpeed = MathF.Max(1f, v)));
+                else _props.Add(new Prop("(not a ranged weapon)", () => "set the Kind on the Weapon tab"));
                 // Skeletal ranged weapons: the moving parts (slide, hammer, magazine) and the sockets follow bones of the mesh.
                 foreach (var part in _def.Parts)
-                    _props.Add(new Prop($"Bone: {part.Name}", () => string.IsNullOrEmpty(part.Bone) ? "(by role)" : part.Bone, _ => { }));
+                    _props.Add(new Prop($"Bone: {part.Name}", () => string.IsNullOrEmpty(part.Bone) ? "(by role)" : part.Bone));
                 foreach (var sk in _def.Sockets)
-                    _props.Add(new Prop($"Bone: {sk.Name}", () => string.IsNullOrEmpty(sk.Bone) ? "(root)" : sk.Bone, _ => { }));
+                    _props.Add(new Prop($"Bone: {sk.Name}", () => string.IsNullOrEmpty(sk.Bone) ? "(root)" : sk.Bone));
                 break;
             }
             case Tab.Socket when _socket >= 0 && _socket < _def.Sockets.Count:
             {
                 var s = _def.Sockets[_socket];
-                _props.Add(new Prop("Kind", () => s.Kind.ToString(), d => s.Kind = Cycle(s.Kind, d)));
-                AddVector("Position", () => s.Position, v => s.Position = v, 0.002f, 0.01f, Mm);
+                _props.Add(Prop.Of("Kind", () => s.Kind, v => s.Kind = v));
+                AddVector("Position", () => s.Position, v => s.Position = v, Mm);
                 AddTurns("Rotation", () => s.Rotation, q => s.Rotation = q);
                 break;
             }
             case Tab.Part when _part >= 0 && _part < _def.Parts.Count:
             {
                 var p = _def.Parts[_part];
-                _props.Add(new Prop("Role", () => p.Role.ToString(), d => p.Role = Cycle(p.Role, d)));
-                AddVector("Position", () => p.Position, v => p.Position = v, 0.002f, 0.01f, Mm);
-                AddVector("Size", () => p.Size, v => p.Size = Vector3.Max(v, new Vector3(0.002f)), 0.002f, 0.01f, Mm);
+                _props.Add(Prop.Of("Role", () => p.Role, v => p.Role = v));
+                AddVector("Position", () => p.Position, v => p.Position = v, Mm);
+                AddVector("Size", () => p.Size, v => p.Size = Vector3.Max(v, new Vector3(0.002f)), Mm);
                 AddTurns("Rotation", () => p.Rotation, q => p.Rotation = q);
                 foreach (var (ch, i) in new[] { ("red", 0), ("green", 1), ("blue", 2) })
-                    _props.Add(new Prop($"Colour {ch}", () => $"{p.Color[i]:0.00}", d => { var c = p.Color; c[i] = Math.Clamp(c[i] + d * S(0.05f, 0.2f), 0f, 1f); p.Color = c; },
+                    _props.Add(new Prop($"Colour {ch}", () => $"{p.Color[i]:0.00}",
                         v => { var c = p.Color; c[i] = Math.Clamp(v, 0f, 1f); p.Color = c; }));
                 break;
             }
@@ -1245,11 +1180,10 @@ public sealed class WeaponEditorSystem : EntitySystem
                     foreach (var key in a.Keys) key.Time *= k;
                     _time = MathF.Min(_time * k, a.Duration);
                 }
-                _props.Add(new Prop("Duration", () => $"{a.Duration:0.00} s", d => Stretch(a.Duration + d * S(0.05f, 0.2f)), Stretch));
-                _props.Add(new Prop("Plays during", () => a.Step == FirearmStep.None ? (a.OnFire ? "each shot" : "(editor only)") : a.Step.ToString(),
-                    d => a.Step = Cycle(a.Step, d)));
-                _props.Add(new Prop("On fire", () => a.OnFire ? "yes" : "no", _ => a.OnFire = !a.OnFire));
-                _props.Add(new Prop("Loop", () => a.Loop ? "yes" : "no", _ => a.Loop = !a.Loop));
+                _props.Add(new Prop("Duration", () => $"{a.Duration:0.00} s", Stretch));
+                _props.Add(Prop.Of("Plays during", () => a.Step, v => a.Step = v));
+                _props.Add(Prop.Flag("On fire", () => a.OnFire, v => a.OnFire = v));
+                _props.Add(Prop.Flag("Loop", () => a.Loop, v => a.Loop = v));
                 break;
             case Tab.Key when CurrentKey is { } k && CurrentAction is { } ka:
             {
@@ -1260,25 +1194,17 @@ public sealed class WeaponEditorSystem : EntitySystem
                     _key = ka.Keys.IndexOf(k);
                     _time = k.Time;
                 }
-                _props.Add(new Prop("Time", () => $"{k.Time:0.00} s", d => MoveKey(k.Time + d * S(0.01f, 0.05f)), MoveKey));
-                _props.Add(new Prop("Slide back", () => Mm(k.Slide), d => k.Slide = Math.Clamp(k.Slide + d * S(0.005f, 0.02f), 0f, 0.3f), v => k.Slide = Math.Clamp(v, 0f, 0.3f)));
-                _props.Add(new Prop("Hammer", () => $"{k.Hammer:0.0}", d => k.Hammer = Math.Clamp(k.Hammer + d * 0.25f, 0f, 1f), v => k.Hammer = Math.Clamp(v, 0f, 1f)));
-                _props.Add(new Prop("Cant", () => Deg(k.Cant), d => k.Cant = Math.Clamp(k.Cant + d * S(2f, 10f), -180f, 180f), v => k.Cant = Math.Clamp(v, -180f, 180f)));
-                _props.Add(new Prop("Magazine drop", () => Mm(k.Magazine), d => k.Magazine = Math.Clamp(k.Magazine + d * S(0.005f, 0.02f), 0f, 0.5f), v => k.Magazine = Math.Clamp(v, 0f, 0.5f)));
-                _props.Add(new Prop("Draw", () => $"{k.Draw:0.00}", d => k.Draw = Math.Clamp(k.Draw + d * 0.1f, 0f, 1f), v => k.Draw = Math.Clamp(v, 0f, 1f)));
-                _props.Add(new Prop("Off hand at", () => string.IsNullOrEmpty(k.Support) ? "(SupportHand)" : k.Support, d =>
-                {
-                    var options = new List<string> { string.Empty };
-                    options.AddRange(_def.Sockets.Select(s => s.Name));
-                    options.Add("Pouch");
-                    int i = options.FindIndex(o => string.Equals(o, k.Support ?? string.Empty, StringComparison.OrdinalIgnoreCase));
-                    k.Support = options[Wrap(i + d, options.Count)];
-                }));
-                _props.Add(new Prop("Event", () => string.IsNullOrEmpty(k.Event) ? "(none)" : k.Event, d =>
-                {
-                    int i = Array.FindIndex(KnownEvents, e => string.Equals(e, k.Event ?? string.Empty, StringComparison.OrdinalIgnoreCase));
-                    k.Event = KnownEvents[Wrap(i + d, KnownEvents.Length)];
-                }));
+                _props.Add(new Prop("Time", () => $"{k.Time:0.00} s", MoveKey));
+                _props.Add(new Prop("Slide back", () => Mm(k.Slide), v => k.Slide = Math.Clamp(v, 0f, 0.3f)));
+                _props.Add(new Prop("Hammer", () => $"{k.Hammer:0.0}", v => k.Hammer = Math.Clamp(v, 0f, 1f)));
+                _props.Add(new Prop("Cant", () => Deg(k.Cant), v => k.Cant = Math.Clamp(v, -180f, 180f)));
+                _props.Add(new Prop("Magazine drop", () => Mm(k.Magazine), v => k.Magazine = Math.Clamp(v, 0f, 0.5f)));
+                _props.Add(new Prop("Draw", () => $"{k.Draw:0.00}", v => k.Draw = Math.Clamp(v, 0f, 1f)));
+                const string support = "(SupportHand)", none = "(none)";
+                _props.Add(Prop.Of("Off hand at", () => string.IsNullOrEmpty(k.Support) ? support : k.Support,
+                    () => _def.Sockets.Select(s => s.Name).Prepend(support).Append("Pouch").ToList(), v => k.Support = v == support ? string.Empty : v));
+                _props.Add(Prop.Of("Event", () => string.IsNullOrEmpty(k.Event) ? none : k.Event,
+                    () => KnownEvents.Select(e => e.Length == 0 ? none : e).ToList(), v => k.Event = v == none ? string.Empty : v));
                 break;
             }
         }
@@ -1325,16 +1251,16 @@ public sealed class WeaponEditorSystem : EntitySystem
     {
         _uiDirty = false;
         SetText(_status, _statusText);
-        SetText(_weaponLabel, _def.ID + (_dirty ? " *" : "") + $"  ({_def.Function.Kind})" + EditorDropdowns.Arrow(_weaponDrop));
-        SetText(_skeletonLabel, _def.Preview + EditorDropdowns.Arrow(_skelDrop));
-        SetText(_modelLabel, (_def.Model.Length == 0 ? NoModel : Path.GetFileName(_def.Model)) + EditorDropdowns.Arrow(_modelDrop));
+        SetText(_weaponLabel, _def.ID + (_dirty ? " *" : "") + $"  ({_def.Function.Kind})");
+        SetText(_skeletonLabel, _def.Preview);
+        SetText(_modelLabel, (_def.Model.Length == 0 ? NoModel : Path.GetFileName(_def.Model)));
         SetText(_holdButton, _sights ? "At sights" : "Low ready");
         SetText(_handsButton, _hands ? "Hands on" : "Hands off");
         SetText(_socketLabel, _socket >= 0 && _socket < _def.Sockets.Count ? $"{_socket + 1}/{_def.Sockets.Count} {_def.Sockets[_socket].Name} ({_def.Sockets[_socket].Kind})" : $"- /{_def.Sockets.Count}");
         SetText(_partLabel, _part >= 0 && _part < _def.Parts.Count ? $"{_part + 1}/{_def.Parts.Count} {_def.Parts[_part].Name} ({_def.Parts[_part].Role})" : $"- /{_def.Parts.Count}");
         SetText(_spaceButton, Gizmo.Local ? "Local" : "World");
         SetText(_snapButton, _snap == 0 ? "Snap off" : _snap == 1 ? "5mm/5deg" : "1cm/15deg");
-        SetText(_stepButton, _coarse ? "coarse" : "fine");
+        if (_timeInput != _interaction.FocusedWidget) SetText(_timeInput, CurrentAction != null ? $"{_time:0.00} s" : string.Empty);
         foreach (var (tab, button) in _tabButtons)
             if (button.IsAlive() && button.Has<WidgetStateColorsComponent>())
                 button.Get<WidgetStateColorsComponent>().Normal = tab == _tab ? new Vector4(0.16f, 0.30f, 0.20f, 1f) : new Vector4(0.16f, 0.16f, 0.18f, 1f);

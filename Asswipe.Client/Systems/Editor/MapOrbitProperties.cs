@@ -13,12 +13,12 @@ internal sealed class MapOrbitProperties(SolarSystem system, SkyPlaceComponent s
     private readonly double _epoch = sky.Hours * 3600;
     private readonly List<SkyOrbit> _states = [.. sky.Orbits ?? []];
 
-    public IEnumerable<PropertyTable.Row> Rows(Func<int> step)
+    public IEnumerable<PropertyTable.Row> Rows()
     {
         var body = system.Bodies[index];
         int parent = system.Around(index);
-        yield return new("Relative to", () => parent < 0 ? "System origin" : system.Bodies[parent].Id, _ => { });
-        yield return new("Radius (km)", () => Format(body.Radius), _ => { });
+        yield return new("Relative to", () => parent < 0 ? "System origin" : system.Bodies[parent].Id);
+        yield return new("Radius (km)", () => Format(body.Radius));
         foreach (bool speed in new[] { false, true })
         foreach (int axis in new[] { 0, 1, 2 })
         {
@@ -61,8 +61,7 @@ internal sealed class MapOrbitProperties(SolarSystem system, SkyPlaceComponent s
                 settings.SetOverride("SkyPlace", "orbits", _states.Select(Encode).ToList());
                 return true;
             }
-            double increment = speed ? 1 : Math.Max(0.001, Math.Pow(10, Math.Floor(Math.Log10(Math.Max(0.001, body.Radius))) - 1));
-            yield return new(label, () => Format(Read()), n => Set(Read() + n * step() * increment),
+            yield return new(label, () => Format(Read()),
                 SetText: text => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && Set(v));
         }
     }

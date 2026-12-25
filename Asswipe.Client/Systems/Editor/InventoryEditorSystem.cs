@@ -67,12 +67,10 @@ public sealed class InventoryEditorSystem : EntitySystem
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private Entity _status, _protoLabel, _invLabel, _socketLabel, _armorLabel, _containerLabel, _slotLabel, _itemsLabel,
-        _invInput, _pieceInput, _itemInput, _stepButton, _socketTableWidget, _slotTableWidget;
+        _invInput, _pieceInput, _itemInput, _socketTableWidget, _slotTableWidget;
 
     private readonly List<string> _protoIds = new();
-    private int _protoIndex;
     private readonly List<string> _invIds = new();
-    private int _invIndex;
     private InventoryPrototype _working = new();
     /// <summary>The body's armor sockets being edited (the user entity's ArmorSockets).</summary>
     private List<ArmorSocket> _sockets = new();
@@ -80,7 +78,7 @@ public sealed class InventoryEditorSystem : EntitySystem
     private readonly Dictionary<string, ContainerComponent> _containers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _containerDirty = new(StringComparer.Ordinal);
     private int _socket = -1, _armor = -1, _slot = -1;
-    private bool _dirty, _coarse, _rigReady, _applyPending, _uiDirty = true;
+    private bool _dirty, _rigReady, _applyPending, _uiDirty = true;
     private string _statusText = string.Empty;
     private readonly Dictionary<string, Entity> _boneLookup = new(StringComparer.Ordinal);
     private (int Socket, int Slot) _hover = (-1, -1);
@@ -90,6 +88,7 @@ public sealed class InventoryEditorSystem : EntitySystem
     public TransformGizmo Gizmo { get; } = new() { ShowScale = true, ScaleSnap = 0.025f };
 
     private PropertyTable? _socketTable, _slotTable;
+    private EditorDropdowns? _drops;
     private readonly List<Row> _socketRows = new(), _slotRows = new();
     private int _socketRow, _slotRow;
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
@@ -139,6 +138,9 @@ public sealed class InventoryEditorSystem : EntitySystem
         if (_rigReady) UpdateHover();
         DrawOverlay();
         if (_uiDirty) RefreshUi();
+        _drops?.Sync();
+        _socketTable?.Sync(_socketTableWidget, _socketRows, _socketRow);
+        _slotTable?.Sync(_slotTableWidget, _slotRows, _slotRow);
     }
 
     // =====================================================================================================
@@ -152,10 +154,12 @@ public sealed class InventoryEditorSystem : EntitySystem
         _overlay = W("Overlay"); _status = W("StatusLabel"); _protoLabel = W("ProtoLabel"); _invLabel = W("InvLabel");
         _socketLabel = W("SocketLabel"); _armorLabel = W("ArmorLabel"); _containerLabel = W("ContainerLabel"); _slotLabel = W("SlotLabel");
         _itemsLabel = W("ItemsLabel"); _invInput = W("InvIdInput"); _pieceInput = W("PieceIdInput"); _itemInput = W("ItemIdInput");
-        _stepButton = W("StepButton"); _socketTableWidget = W("SocketTable"); _slotTableWidget = W("SlotTable");
+        _socketTableWidget = W("SocketTable"); _slotTableWidget = W("SlotTable");
         _gizmoSpaceButton = W("GizmoSpaceButton");
-        (_socketTable ??= new PropertyTable(Proto, "invp", visibleRows: 8, nameWidth: 110f, valueWidth: 112f)).Detach();
-        (_slotTable ??= new PropertyTable(Proto, "invs", visibleRows: 8, nameWidth: 110f, valueWidth: 112f)).Detach();
+        (_socketTable ??= new PropertyTable(Proto, _interaction, "invp", visibleRows: 8, nameWidth: 110f)).Detach();
+        (_slotTable ??= new PropertyTable(Proto, _interaction, "invs", visibleRows: 8, nameWidth: 110f)).Detach();
+
+        (_drops ??= MakeDropdowns()).Attach(root);
 
         _protoIds.Clear();
         _protoIds.AddRange(_view.MeshPrototypeIds().Where(id =>
@@ -171,14 +175,26 @@ public sealed class InventoryEditorSystem : EntitySystem
         _uiDirty = true;
     }
 
+    private EditorDropdowns MakeDropdowns()
+    {
+        var drops = new EditorDropdowns(Proto, _interaction, "inv");
+        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => LoadPrototype(_protoIds[i]));
+        drops.Add("inv", "InvLabel", () => _invIds, () => _invIds.IndexOf(_working.ID), i => LoadInventory(_invIds[i]));
+        drops.Add("socket", "SocketLabel", () => _sockets.Select(s => $"{s.Name} ({s.Bone})").ToList(), () => _socket, i => { _socket = i; SyncSelection(fromArmor: false); });
+        drops.Add("armor", "ArmorLabel", () => _working.Armor.Select(a => $"{a.Item} @ {a.Socket}").ToList(), () => _armor, SelectArmor);
+        drops.Add("slot", "SlotLabel", () => CurrentContainer?.Slots.Select(s => $"{s.Name}: {ItemIn(CurrentArmor!.Socket, s.Name)?.Item ?? "empty"}").ToList() ?? new(), () => _slot, SelectSlot);
+        return drops;
+    }
+
     private void Detach()
     {
+        _drops?.Detach();
         if (SkeletonHierarchy.IsAlive(_view.Preview)) _inventory.Clear(_view.Preview);
         _view.Close();
         _socketTable?.Detach();
         _slotTable?.Detach();
         _root = _overlay = _status = _protoLabel = _invLabel = _socketLabel = _armorLabel = _containerLabel = _slotLabel = _itemsLabel =
-            _invInput = _pieceInput = _itemInput = _stepButton = _socketTableWidget = _slotTableWidget = _gizmoSpaceButton = Entity.Null;
+            _invInput = _pieceInput = _itemInput = _socketTableWidget = _slotTableWidget = _gizmoSpaceButton = Entity.Null;
         _rigReady = false;
     }
 
@@ -200,7 +216,6 @@ public sealed class InventoryEditorSystem : EntitySystem
         _sockets = InventoryAuthoring.Clone(_view.Preview.Has<ArmorSocketsComponent>() ? _view.Preview.Get<ArmorSocketsComponent>().Sockets : null);
         _socketsDirty = false;
         _socket = _sockets.Count > 0 ? 0 : -1;
-        _protoIndex = Math.Max(0, _protoIds.IndexOf(id));
         _rigReady = false;
         _boneLookup.Clear();
 
@@ -217,7 +232,6 @@ public sealed class InventoryEditorSystem : EntitySystem
     {
         var saved = Proto.TryIndex<InventoryPrototype>(id);
         _working = saved != null ? InventoryAuthoring.Clone(saved) : new InventoryPrototype { ID = id, User = _view.PreviewPrototype };
-        _invIndex = Math.Max(0, _invIds.IndexOf(id));
         _containers.Clear();
         _containerDirty.Clear();
         _dirty = false;
@@ -302,12 +316,11 @@ public sealed class InventoryEditorSystem : EntitySystem
     private static bool IsMine(string action) =>
         action.StartsWith("inv:", StringComparison.Ordinal) || action.StartsWith("invp:", StringComparison.Ordinal) || action.StartsWith("invs:", StringComparison.Ordinal);
 
-    private static int Dir(string action) => action.EndsWith("next") ? 1 : -1;
-
     /// <summary>Runs an editor action by name (buttons, console and tests use the same path).</summary>
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (_drops != null && _drops.TryHandle(action, widget, text)) return;
         if (_socketTable != null && _socketTable.TryHandle(action, widget, text, _socketRows, out int row, out bool changed))
         {
             string name = _socketRows[row].Name;
@@ -337,30 +350,8 @@ public sealed class InventoryEditorSystem : EntitySystem
 
         switch (action)
         {
-            case "inv:proto-prev":
-            case "inv:proto-next":
-                if (_protoIds.Count == 0) break;
-                _protoIndex = (_protoIndex + Dir(action) + _protoIds.Count) % _protoIds.Count;
-                LoadPrototype(_protoIds[_protoIndex]);
-                break;
-            case "inv:inv-prev":
-            case "inv:inv-next":
-                if (_invIds.Count == 0) break;
-                _invIndex = (_invIndex + Dir(action) + _invIds.Count) % _invIds.Count;
-                LoadInventory(_invIds[_invIndex]);
-                break;
             case "inv:revert":
                 LoadInventory(_working.ID);
-                break;
-            case "inv:step":
-                _coarse = !_coarse;
-                break;
-
-            case "inv:socket-prev":
-            case "inv:socket-next":
-                if (_sockets.Count == 0) break;
-                _socket = ((_socket < 0 ? 0 : _socket) + Dir(action) + _sockets.Count) % _sockets.Count;
-                SyncSelection(fromArmor: false);
                 break;
             case "inv:socket-add":
                 AddSocket(null, null);
@@ -375,13 +366,6 @@ public sealed class InventoryEditorSystem : EntitySystem
                 Gizmo.Local = !Gizmo.Local;
                 break;
 
-            case "inv:armor-prev":
-            case "inv:armor-next":
-                if (_working.Armor.Count == 0) break;
-                _armor = ((_armor < 0 ? 0 : _armor) + Dir(action) + _working.Armor.Count) % _working.Armor.Count;
-                _slot = 0;
-                SyncSelection(fromArmor: true);
-                break;
             case "inv:armor-add":
                 AddArmor((text.Length > 0 ? text : GetText(_pieceInput)).Trim());
                 break;
@@ -389,12 +373,6 @@ public sealed class InventoryEditorSystem : EntitySystem
                 RemoveArmor();
                 break;
 
-            case "inv:slot-prev":
-            case "inv:slot-next":
-                if (CurrentContainer is not { Slots.Count: > 0 } sc) break;
-                _slot = ((_slot < 0 ? 0 : _slot) + Dir(action) + sc.Slots.Count) % sc.Slots.Count;
-                RebuildRows();
-                break;
             case "inv:slot-add":
                 AddSlot();
                 break;
@@ -595,7 +573,6 @@ public sealed class InventoryEditorSystem : EntitySystem
             string path = InventoryAuthoring.Save(_working);
             Proto.RegisterDataPrototype(InventoryAuthoring.Clone(_working));
             RefreshInventoryList(id);
-            _invIndex = Math.Max(0, _invIds.IndexOf(id));
             _dirty = false;
             SetText(_invInput, id);
             string sockets = _socketsDirty && SaveSocketsCore(out string sp) ? $" Sockets saved to {Path.GetFileName(sp)}." : string.Empty;
@@ -671,16 +648,14 @@ public sealed class InventoryEditorSystem : EntitySystem
     private static string Cm(float m) => (m * 100f).ToString("0.0", CultureInfo.InvariantCulture) + " cm";
 
     private void CmRow(List<Row> rows, string name, Func<float> get, Action<float> set) =>
-        rows.Add(new Row(name, () => Cm(get()), d => set(get() + d * (_coarse ? 0.05f : 0.005f)), set));
+        rows.Add(new Row(name, () => Cm(get()), set));
 
     /// <summary>
-    /// A scale row shown in percent: steps by 2.5% (coarse 10%), typed as a percentage ("110", "110%") or a factor
-    /// ("1.1"). A NaN value shows "mixed" (the uniform row of a non-uniform scale); <paramref name="stepFrom"/> is what it
-    /// steps from then.
+    /// A scale row shown in percent, typed as a percentage ("110", "110%") or a factor ("1.1"). A NaN value shows "mixed"
+    /// (the uniform row of a non-uniform scale).
     /// </summary>
-    private void ScaleRow(List<Row> rows, string name, Func<float> get, Action<float> set, Func<float>? stepFrom = null) =>
+    private void ScaleRow(List<Row> rows, string name, Func<float> get, Action<float> set) =>
         rows.Add(new Row(name, () => float.IsNaN(get()) ? "mixed" : $"{get() * 100f:0.#} %",
-            d => set(Math.Clamp((stepFrom ?? get)() + d * (_coarse ? 0.1f : 0.025f), 0.05f, 10f)),
             SetText: t =>
             {
                 t = t.Trim();
@@ -706,7 +681,7 @@ public sealed class InventoryEditorSystem : EntitySystem
                 const float k = MathF.PI / 180f;
                 set(Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(e.X * k, e.Y * k, e.Z * k)));
             }
-            rows.Add(new Row($"{prefix} {label}", () => $"{Get():0.0} deg", d => Set(Get() + d * (_coarse ? 15f : 2.5f)), Set));
+            rows.Add(new Row($"{prefix} {label}", () => $"{Get():0.0} deg", Set));
         }
     }
 
@@ -715,7 +690,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         _socketRows.Clear();
         if (CurrentSocket is { } s)
         {
-            _socketRows.Add(new Row("Socket name", () => s.Name, _ => { }, SetText: t =>
+            _socketRows.Add(new Row("Socket name", () => s.Name, SetText: t =>
             {
                 t = t.Trim();
                 if (t.Length == 0 || _sockets.Any(x => x != s && x.Name == t)) return false;
@@ -724,33 +699,24 @@ public sealed class InventoryEditorSystem : EntitySystem
                 s.Name = t;
                 return true;
             }));
-            _socketRows.Add(new Row("Bone", () => s.Bone, d =>
-            {
-                var bones = _boneLookup.Keys.OrderBy(b => b, StringComparer.Ordinal).ToList();
-                if (bones.Count == 0) return;
-                int i = bones.IndexOf(s.Bone);
-                s.Bone = bones[((i < 0 ? 0 : i) + d + bones.Count) % bones.Count];
-            }, SetText: t => { t = t.Trim(); if (!_boneLookup.ContainsKey(t)) return false; s.Bone = t; return true; }));
+            _socketRows.Add(Row.Of("Bone", () => s.Bone, () => _boneLookup.Keys.OrderBy(b => b, StringComparer.Ordinal).ToList(), bone => s.Bone = bone));
             CmRow(_socketRows, "Offset X", () => s.Offset.X, v => s.Offset.X = v);
             CmRow(_socketRows, "Offset Y", () => s.Offset.Y, v => s.Offset.Y = v);
             CmRow(_socketRows, "Offset Z", () => s.Offset.Z, v => s.Offset.Z = v);
             AngleRows(_socketRows, "Fit", () => s.Rotation, q => s.Rotation = q);
             // Scale of the body at this socket relative to the reference pieces are authored at.
             ScaleRow(_socketRows, "Scale", () => { var v = s.SafeScale; return MathF.Abs(v.X - v.Y) < 1e-4f && MathF.Abs(v.X - v.Z) < 1e-4f ? v.X : float.NaN; },
-                v => s.Scale = new Vector3(v), () => s.SafeScale.X);
+                v => s.Scale = new Vector3(v));
             ScaleRow(_socketRows, "Scale X", () => s.SafeScale.X, v => s.Scale = s.SafeScale with { X = v });
             ScaleRow(_socketRows, "Scale Y", () => s.SafeScale.Y, v => s.Scale = s.SafeScale with { Y = v });
             ScaleRow(_socketRows, "Scale Z", () => s.SafeScale.Z, v => s.Scale = s.SafeScale with { Z = v });
         }
         if (CurrentArmor is { } armor)
         {
-            _socketRows.Add(new Row("Armor socket", () => armor.Socket, d =>
+            _socketRows.Add(Row.Of("Armor socket", () => armor.Socket, () => _sockets.Select(x => x.Name).ToList(), socket =>
             {
-                if (_sockets.Count == 0) return;
-                int i = _sockets.FindIndex(x => x.Name == armor.Socket);
-                string old = armor.Socket;
-                armor.Socket = _sockets[((i < 0 ? 0 : i) + d + _sockets.Count) % _sockets.Count].Name;
-                foreach (var it in _working.Items.Where(it => it.Container == old)) it.Container = armor.Socket;
+                foreach (var it in _working.Items.Where(it => it.Container == armor.Socket)) it.Container = socket;
+                armor.Socket = socket;
             }));
         }
         _socketRow = Math.Clamp(_socketRow, 0, Math.Max(0, _socketRows.Count - 1));
@@ -758,7 +724,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         _slotRows.Clear();
         if (CurrentSlot is { } slot && CurrentArmor is { } owner)
         {
-            _slotRows.Add(new Row("Slot name", () => slot.Name, _ => { }, SetText: t =>
+            _slotRows.Add(new Row("Slot name", () => slot.Name, SetText: t =>
             {
                 t = t.Trim();
                 if (t.Length == 0) return false;
@@ -770,23 +736,16 @@ public sealed class InventoryEditorSystem : EntitySystem
             CmRow(_slotRows, "Slot Y", () => slot.Position.Y, v => slot.Position.Y = v);
             CmRow(_slotRows, "Slot Z", () => slot.Position.Z, v => slot.Position.Z = v);
             AngleRows(_slotRows, "Slot", () => slot.SafeRotation, q => slot.Rotation = q);
-            _slotRows.Add(new Row("Accepts", () => slot.Accepts.Count == 0 ? "anything" : string.Join(",", slot.Accepts), d =>
-            {
-                // Step through common filters; type a comma list for anything else.
-                string[] presets = { "", "Item", "Blade", "Firearm", "Throwable", "Blade,Throwable", "Bow", "Blunt" };
-                string cur = string.Join(",", slot.Accepts);
-                int i = Array.IndexOf(presets, cur);
-                string next = presets[((i < 0 ? 0 : i) + d + presets.Length) % presets.Length];
-                slot.Accepts = next.Length == 0 ? new List<string>() : next.Split(',').ToList();
-            }, SetText: t =>
+            // Kinds of item with commas between them, such as "Blade, Throwable".
+            _slotRows.Add(new Row("Accepts", () => slot.Accepts.Count == 0 ? "anything" : string.Join(",", slot.Accepts), SetText: t =>
             {
                 t = t.Trim();
                 slot.Accepts = t.Length == 0 || t == "anything" ? new List<string>()
                     : t.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
                 return true;
             }));
-            _slotRows.Add(new Row("One-handed only", () => slot.OneHandedOnly ? "yes" : "no", _ => slot.OneHandedOnly = !slot.OneHandedOnly));
-            _slotRows.Add(new Row("Draw hand", () => slot.Hand, _ => slot.Hand = slot.Hand == "hand.R" ? "hand.L" : "hand.R"));
+            _slotRows.Add(Row.Flag("One-handed only", () => slot.OneHandedOnly, on => slot.OneHandedOnly = on));
+            _slotRows.Add(Row.Of("Draw hand", () => slot.Hand, () => new[] { "hand.R", "hand.L" }, hand => slot.Hand = hand));
         }
         _slotRow = Math.Clamp(_slotRow, 0, Math.Max(0, _slotRows.Count - 1));
         _uiDirty = true;
@@ -975,9 +934,6 @@ public sealed class InventoryEditorSystem : EntitySystem
         else SetText(_slotLabel, c != null ? $"-/{c.Count}" : "-");
         SetText(_itemsLabel, _working.Items.Count == 0 ? "No items." :
             string.Join("\n", _working.Items.Take(4).Select(i => $"{i.Container}/{i.Slot}: {i.Item}")) + (_working.Items.Count > 4 ? $"\n+{_working.Items.Count - 4} more" : ""));
-        SetText(_stepButton, _coarse ? "coarse" : "fine");
-        _socketTable?.Sync(_socketTableWidget, _socketRows, _socketRow, _interaction.FocusedWidget);
-        _slotTable?.Sync(_slotTableWidget, _slotRows, _slotRow, _interaction.FocusedWidget);
     }
 
     private void SetStatus(string text)

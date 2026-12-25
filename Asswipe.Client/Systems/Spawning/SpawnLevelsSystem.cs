@@ -46,7 +46,7 @@ public sealed class SpawnLevelsSystem : EntitySystem
     public void Attach(Entity page)
     {
         (_page, _props, _note, _stampButton) = (page, Proto.FindWidget(page, "StampProps"), Proto.FindWidget(page, "StampNote"), Proto.FindWidget(page, "StampButton"));
-        (_table ??= new PropertyTable(Proto, "stamp", visibleRows: 12, nameWidth: 100f, valueWidth: 124f)).Detach();
+        (_table ??= new PropertyTable(Proto, _interaction, "stamp", visibleRows: 12, nameWidth: 100f, valueWidth: 124f)).Detach();
         _pending.Clear();
         Fill(_levelRows, "LevelRows", LevelRows, "stamp:level");
         Fill(_stampRows, "StampRows", StampRows, "stamp:pick");
@@ -99,7 +99,7 @@ public sealed class SpawnLevelsSystem : EntitySystem
         if (!_made.Contains(_moving)) _moving = Entity.Null;
         _levelAt = Rows(_levelRows, _levels, _levelAt, _levels.IndexOf(Form.What.Level));
         _stampAt = Rows(_stampRows, _made.Select(Describe).ToList(), _stampAt, _made.IndexOf(_chosen));
-        _table!.Sync(_props, Form.Rows, _row, _interaction.FocusedWidget);
+        _table!.Sync(_props, Form.Rows, _row);
         Text(_stampButton, _moving != Entity.Null ? "Move it" : Form.What.On.Length == 0 && Form.Spot == StampSpot.Mouse ? "Stamp: click where" : "Stamp");
         Text(_note, Note(target));
     }

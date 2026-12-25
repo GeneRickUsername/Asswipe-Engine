@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Mesh;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Machines;
@@ -20,6 +21,23 @@ public static class PanelSockets
 
     public static IReadOnlyList<PanelSocket> Of(Entity machine) =>
         machine.Has<PanelSocketsComponent>() && machine.Get<PanelSocketsComponent>().Sockets is { } sockets ? sockets : [];
+
+    /// <summary>
+    /// A machine's sockets: those written down (Collider Editor, YAML) first, then the model's. Where both have the same name
+    /// the one written down counts.
+    /// </summary>
+    public static List<PanelSocket> Together(IReadOnlyList<PanelSocket> written, IEnumerable<PanelSocket> model)
+    {
+        var all = new List<PanelSocket>(written);
+        all.AddRange(model.Where(m => !written.Any(w => SameName(w.Name, m.Name))));
+        return all;
+    }
+
+    public static bool SameName(string? a, string? b) => string.Equals(a ?? string.Empty, b ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The sockets in an entity's model, in the entity's space.</summary>
+    public static IEnumerable<PanelSocket> InModel(LoadMeshComponent model) => string.IsNullOrEmpty(model.MeshPath) ? []
+        : ModelPanelSockets.Of(model.MeshPath).Select(s => s with { Center = s.Center + model.Offset });
 
     /// <summary>Puts a bay at a socket.</summary>
     public static void Place(ref BoardBayComponent bay, in PanelSocket socket) =>

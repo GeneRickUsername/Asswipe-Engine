@@ -33,8 +33,6 @@ public sealed class CreatureEditorRulesPrototype : IPrototype
     public float LeastClay { get; set; } = 0.02f;
     public float MostClay { get; set; } = 1f;
     public float ClayStep { get; set; } = 0.06f;
-    /// <summary>How many times bigger a pattern gets with one press.</summary>
-    public float PatternStep { get; set; } = 1.25f;
     /// <summary>Trying a creature out: how fast it turns (degrees per second), how long each joint bends (s), and the cut of a click.</summary>
     public float TryTurn { get; set; } = 160f;
     /// <summary>The share of its speed it keeps while it faces away from where it is told to go.</summary>

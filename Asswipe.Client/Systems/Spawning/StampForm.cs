@@ -25,31 +25,30 @@ public sealed class StampForm
     {
         Rows.Clear();
         if (What.On.Length > 0 && !bodies.Contains(What.On)) What.On = string.Empty;
-        int Places() => bodies.Count + 2;
-        int Place() => What.On.Length > 0 ? 2 + bodies.ToList().IndexOf(What.On) : (int)Spot;
-        Rows.Add(new("Where", () => Place() switch { 0 => "Where I click", 1 => "In front of me", _ => "On " + What.On }, step =>
-        {
-            int next = ((Place() + step) % Places() + Places()) % Places();
-            What.On = next < 2 ? string.Empty : bodies[next - 2];
-            if (next < 2) Spot = (StampSpot)next;
-        }));
+        const string click = "Where I click", ahead = "In front of me", on = "On ";
+        Rows.Add(PropertyTable.Row.Of("Where", () => What.On.Length > 0 ? on + What.On : Spot == StampSpot.Mouse ? click : ahead,
+            () => new[] { click, ahead }.Concat(bodies.Select(b => on + b)).ToList(), where =>
+            {
+                What.On = where is click or ahead ? string.Empty : where[on.Length..];
+                if (What.On.Length == 0) Spot = where == click ? StampSpot.Mouse : StampSpot.Ahead;
+            }));
         if (What.On.Length > 0)
         {
-            Number("Latitude", () => What.Latitude, v => What.Latitude = Math.Clamp(v, -90.0, 90.0), 0.1, "0.####");
-            Number("Longitude", () => What.Longitude, v => What.Longitude = Math.IEEERemainder(v, 360.0), 0.1, "0.####");
+            Number("Latitude", () => What.Latitude, v => What.Latitude = Math.Clamp(v, -90.0, 90.0), "0.####");
+            Number("Longitude", () => What.Longitude, v => What.Longitude = Math.IEEERemainder(v, 360.0), "0.####");
         }
-        else if (Spot == StampSpot.Ahead) Number("Distance", () => Distance, v => Distance = MathF.Max(0f, (float)v), 10.0);
-        Number("Height", () => What.Height, v => What.Height = v, 1.0);
-        Number("Heading", () => What.Heading, v => What.Heading = Around(v), 15.0);
-        Number("Tilt up", () => What.Pitch, v => What.Pitch = Around(v), 5.0);
-        Number("Tilt over", () => What.Roll, v => What.Roll = Around(v), 5.0);
-        Number("Speed east", () => What.Velocity.X, v => What.Velocity.X = (float)v, 1.0);
-        Number("Speed up", () => What.Velocity.Y, v => What.Velocity.Y = (float)v, 1.0);
-        Number("Speed north", () => What.Velocity.Z, v => What.Velocity.Z = (float)v, 1.0);
+        else if (Spot == StampSpot.Ahead) Number("Distance", () => Distance, v => Distance = MathF.Max(0f, (float)v));
+        Number("Height", () => What.Height, v => What.Height = v);
+        Number("Heading", () => What.Heading, v => What.Heading = Around(v));
+        Number("Tilt up", () => What.Pitch, v => What.Pitch = Around(v));
+        Number("Tilt over", () => What.Roll, v => What.Roll = Around(v));
+        Number("Speed east", () => What.Velocity.X, v => What.Velocity.X = (float)v);
+        Number("Speed up", () => What.Velocity.Y, v => What.Velocity.Y = (float)v);
+        Number("Speed north", () => What.Velocity.Z, v => What.Velocity.Z = (float)v);
     }
 
-    private void Number(string name, Func<double> get, Action<double> set, double unit, string format = "0.##") =>
-        Rows.Add(new(name, () => get().ToString(format, CultureInfo.InvariantCulture), step => set(get() + step * unit), v => set(v)));
+    private void Number(string name, Func<double> get, Action<double> set, string format = "0.##") =>
+        Rows.Add(new(name, () => get().ToString(format, CultureInfo.InvariantCulture), v => set(v)));
 
     private static float Around(double degrees) => (float)Math.IEEERemainder(degrees, 360.0);
 

@@ -6,7 +6,7 @@ namespace Asswipe.Shared.Components.Machines;
 /// <summary>
 /// The places on a machine where its wiring panel (<see cref="BoardBayComponent"/>) can go (<c>- type: PanelSockets</c>). Machines
 /// get it by themselves, from the empties called <c>PanelSocket</c> in their model (<see cref="Asswipe.Shared.Machines.ModelPanelSockets"/>);
-/// sockets that are written down count instead of those.
+/// one that is written down (Collider Editor) counts instead of the model's of the same name.
 /// </summary>
 public struct PanelSocketsComponent : IComponent
 {

@@ -57,13 +57,6 @@ public sealed partial class AnimationEditorSystem
         return true;
     }
 
-    private void StepWeapon(int dir)
-    {
-        if (_weaponIds.Count == 0) return;
-        _weaponIndex = (_weaponIndex + dir + _weaponIds.Count) % _weaponIds.Count;
-        SetWeapon(_weaponIds[_weaponIndex]);
-    }
-
     /// <summary>Gives the preview only the picked weapon, drawn (a shield goes in the off hand), and keeps its grip sockets.</summary>
     private void EquipPreview()
     {
