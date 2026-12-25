@@ -59,6 +59,7 @@ public static class MachineInteraction
         var machine = character.Get<MachineOperatorComponent>().Machine;
         MachineCursor.Release(ref character.Get<MachineOperatorComponent>());
         MachineCursor.ReleaseHeld(ref character.Get<MachineOperatorComponent>());
+        Pedals.LetGo(ref character.Get<MachineOperatorComponent>());
         world.Remove<MachineOperatorComponent>(character);
         if (character.Has<CombatMovementComponent>())
         {

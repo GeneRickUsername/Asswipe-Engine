@@ -1,0 +1,826 @@
+# What cars are built from (Asswipe.Shared/Systems/Cars). Blocks are in Blocks/Blocks.yml, the steps that place them in
+# Building/Cars.yml, and how it all drives in Cars/Cars.yml. Whoever sits down on blocks with at least three wheels makes them a car.
+
+# ---------------------------------------------------------------- parts to build with
+- type: entity
+  id: FrameTubes
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 25
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/frame_tubes.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.13, 0.14, 0.16]
+      colorB: [0.10, 0.11, 0.13]
+      colorC: [0.08, 0.08, 0.10]
+    - type: Metal
+      colorA: [0.75, 0.55, 0.08]
+      colorB: [0.60, 0.44, 0.06]
+      colorC: [0.45, 0.33, 0.05]
+  - type: Item
+    size: Large
+  - type: BuildMaterial
+    material: FrameTubes
+    count: 1
+
+- type: entity
+  id: EngineUnit
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1800
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/engine_unit.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.55, 0.09, 0.06]
+      colorB: [0.44, 0.07, 0.05]
+      colorC: [0.33, 0.05, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Huge
+  - type: BuildMaterial
+    material: EngineUnit
+    count: 1
+
+- type: entity
+  id: AxleShaft
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 90
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/axle_shaft.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.35, 0.36, 0.38]
+      colorB: [0.28, 0.29, 0.30]
+      colorC: [0.21, 0.22, 0.23]
+  - type: Item
+    size: Large
+  - type: BuildMaterial
+    material: AxleShaft
+    count: 1
+
+- type: entity
+  id: SuspensionKit
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 140
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/suspension_kit.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.75, 0.55, 0.08]
+      colorB: [0.60, 0.44, 0.06]
+      colorC: [0.45, 0.33, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Large
+  - type: BuildMaterial
+    material: SuspensionKit
+    count: 1
+
+- type: entity
+  id: CarWheel
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 110
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_wheel.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Large
+  - type: BuildMaterial
+    material: CarWheel
+    count: 1
+
+- type: entity
+  id: FuelTankUnit
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 160
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/fuel_tank_unit.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.55, 0.09, 0.06]
+      colorB: [0.44, 0.07, 0.05]
+      colorC: [0.33, 0.05, 0.04]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Huge
+  - type: BuildMaterial
+    material: FuelTankUnit
+    count: 1
+
+# Alt-click a tank with it to pour it in, or with an empty one to fill it from there.
+- type: entity
+  id: JerryCan
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 28
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/jerry_can.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.55, 0.09, 0.06]
+      colorB: [0.44, 0.07, 0.05]
+      colorC: [0.33, 0.05, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium
+  - type: FluidVessel
+    capacity: 10
+    takesPowder: false
+    litres: { Gasoline: 10 }
+
+# What is in a fuel tank block. CarTankSystem puts one in each.
+- type: entity
+  id: CarTankFuel
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: CarTank
+  - type: FluidVessel
+    capacity: 50
+    takesPowder: false
+
+# What a wheel block looks like. CarWheelViewSystem puts one on each.
+- type: entity
+  id: CarWheelView
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_wheel.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+
+# ---------------------------------------------------------------- what goes into its console
+- type: entity
+  id: SteeringWheelDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 45
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/steering_wheel.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium
+  - type: DoodadItem
+    id: SteeringWheelDoodad
+    fits: FittedSteeringWheel
+
+- type: entity
+  id: GasPedalDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 20
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_pedal.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: GasPedalDoodad
+    fits: FittedGasPedal
+
+- type: entity
+  id: BrakePedalDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 20
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_pedal.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.50, 0.04, 0.03]
+      colorB: [0.40, 0.03, 0.02]
+      colorC: [0.30, 0.02, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: BrakePedalDoodad
+    fits: FittedBrakePedal
+
+- type: entity
+  id: FuelGaugeDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 15
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/gauge_loose.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.85]
+      colorB: [0.72, 0.72, 0.68]
+      colorC: [0.54, 0.54, 0.51]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: FuelGaugeDoodad
+    fits: FittedFuelGauge
+
+- type: entity
+  id: CarPlugDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 30
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_plug.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: CarPlugDoodad
+    fits: FittedCarPlug
+
+# What those become in a machine, as if their hole were at the bottom middle of its front. Hold the steering wheel and turn it with
+# A and D. W and S press the pedals of whoever sits at the machine. The pedals hang down to the feet.
+- type: entity
+  id: FittedSteeringWheel
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/steering_wheel.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: steer
+    kind: Rotary
+    pivot: [0, 0, 0.62]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0, 0.155, 0.62]
+    radius: 0.09
+    min: -120
+    max: 120
+    spring: 60
+    damping: 25
+    grabStiffness: 600
+  - type: SteeringControl
+  - type: DoodadOutput
+    pin: steer
+    map: [{ at: 0.0, level: -1.2 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: FittedGasPedal
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_pedal.glb"
+    offset: [0.0, -0.21, 0.053]
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: gas
+    kind: Lever
+    pivot: [0, -0.12, 0.53]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0, -0.475, 0.645]
+    radius: 0.05
+    min: 0
+    max: 18
+    spring: 160
+    damping: 40
+    grabStiffness: 1600
+  - type: Pedal
+    kind: Gas
+  - type: DoodadOutput
+    pin: gas
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: FittedBrakePedal
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_pedal.glb"
+    offset: [0.0, -0.21, 0.053]
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.50, 0.04, 0.03]
+      colorB: [0.40, 0.03, 0.02]
+      colorC: [0.30, 0.02, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: brake
+    kind: Lever
+    pivot: [0, -0.12, 0.53]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0, -0.475, 0.645]
+    radius: 0.05
+    min: 0
+    max: 18
+    spring: 160
+    damping: 40
+    grabStiffness: 1600
+  - type: Pedal
+    kind: Brake
+  - type: DoodadOutput
+    pin: brake
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: FittedFuelGauge
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/gauge_needle.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.85]
+      colorB: [0.72, 0.72, 0.68]
+      colorC: [0.54, 0.54, 0.51]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Needle
+    net: gauge
+    pivot: [0, 0, 0.512]
+    offset: [0.0, 0.035, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    minLevel: 0
+    maxLevel: 3
+    minAngle: 60
+    maxAngle: -60
+
+# Joins the board to the car it stands on. It takes steer, gas, brake, start and reverse, and gives fuel, revs and speed.
+- type: entity
+  id: FittedCarPlug
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_plug.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Lamp
+    net: steer
+    pivot: [0, 0, 0.527]
+    threshold: 1000
+  - type: CarPlug
+
+# ---------------------------------------------------------------- a console that is wired already, and a whole car
+- type: entity
+  id: CarConsole
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 400
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/machine_shell.glb"
+    offset: [0.0, 0.5, 0.0]
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.20, 0.22, 0.25]
+      colorB: [0.16, 0.18, 0.20]
+      colorC: [0.12, 0.13, 0.15]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Machine
+    solidSize: [1.0, 1.0, 1.0]
+    solidCenter: [0.0, 0.5, 0.0]
+    interactRange: 1.8
+    pickCenter: [0.0, 0.81, 0.5]
+    pickRadius: 0.35
+    panelNormal: [0.0, 0.0, 1.0]
+    panelHalfSize: [0.45, 0.24]
+    controls: [CarConsoleSteer, CarConsoleGas, CarConsoleBrake, CarConsoleStart, CarConsoleReverse]
+    indicators: [CarConsolePlug, CarConsoleFuel]
+  - type: Board
+    parts: []
+
+- type: entity
+  id: CarConsoleSteer
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/steering_wheel.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: steer
+    kind: Rotary
+    pivot: [0.0, 0.82, 0.62]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.975, 0.62]
+    radius: 0.09
+    min: -120
+    max: 120
+    spring: 60
+    damping: 25
+    grabStiffness: 600
+  - type: SteeringControl
+  - type: DoodadOutput
+    pin: steer
+    map: [{ at: 0.0, level: -1.2 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: CarConsoleGas
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_pedal.glb"
+    offset: [0.0, -0.21, 0.053]
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: gas
+    kind: Lever
+    pivot: [0.3, 0.56, 0.53]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.3, 0.205, 0.645]
+    radius: 0.05
+    min: 0
+    max: 18
+    spring: 160
+    damping: 40
+    grabStiffness: 1600
+  - type: Pedal
+    kind: Gas
+  - type: DoodadOutput
+    pin: gas
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: CarConsoleBrake
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_pedal.glb"
+    offset: [0.0, -0.21, 0.053]
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.50, 0.04, 0.03]
+      colorB: [0.40, 0.03, 0.02]
+      colorC: [0.30, 0.02, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: brake
+    kind: Lever
+    pivot: [0.1, 0.56, 0.53]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.1, 0.205, 0.645]
+    radius: 0.05
+    min: 0
+    max: 18
+    spring: 160
+    damping: 40
+    grabStiffness: 1600
+  - type: Pedal
+    kind: Brake
+  - type: DoodadOutput
+    pin: brake
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+# Left of the wheel: green starts the engine, and orange under it is reverse.
+- type: entity
+  id: CarConsoleStart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/switch.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.45, 0.10]
+      colorB: [0.04, 0.36, 0.08]
+      colorC: [0.03, 0.27, 0.06]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: start
+    kind: Button
+    latching: true
+    pivot: [-0.32, 0.88, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [-0.32, 0.88, 0.525]
+    radius: 0.045
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: start
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: CarConsoleReverse
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/switch.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.70, 0.30, 0.03]
+      colorB: [0.56, 0.24, 0.02]
+      colorC: [0.42, 0.18, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: reverse
+    kind: Button
+    latching: true
+    pivot: [-0.32, 0.74, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [-0.32, 0.74, 0.525]
+    radius: 0.045
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: reverse
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: CarConsolePlug
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_plug.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Lamp
+    net: steer
+    pivot: [0.32, 0.72, 0.527]
+    threshold: 1000
+  - type: CarPlug
+
+- type: entity
+  id: CarConsoleFuel
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/gauge_needle.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.85]
+      colorB: [0.72, 0.72, 0.68]
+      colorC: [0.54, 0.54, 0.51]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Needle
+    net: fuel
+    pivot: [0.32, 0.86, 0.512]
+    offset: [0.0, 0.035, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    minLevel: 0
+    maxLevel: 3
+    minAngle: 60
+    maxAngle: -60
+
+# A buggy that only needs a driver and something in its tank. Its front is north (-Z).
+- type: entity
+  id: Buggy
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: BuiltGrid
+  - type: BlockAir
+    spaceTemperature: 15
+  - type: AcousticSurface
+    material: Metal
+  - type: BlockLayout
+    legend:
+      t: { block: TubeFrame }
+      e: { block: Engine }
+      f: { block: FuelTank }
+      a: { block: Axle, facing: West }
+      l: { block: SprungWheel, facing: East }
+      r: { block: SprungWheel, facing: West }
+      p: { block: Plate }
+    floors:
+    - [".f.", "lar", "ttt", "ttt", "ler"]
+    - ["...", "ppp", "ppp", "ppp", "..."]
+  - type: Assembly
+    parts:
+    - { proto: CarConsole, at: [1.5, 1.1, 1.5] }
+    - { proto: PilotChair, at: [1.5, 1.1, 2.75], turn: 180 }

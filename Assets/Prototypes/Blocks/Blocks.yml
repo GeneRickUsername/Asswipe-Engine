@@ -14,8 +14,12 @@
 #   cracksTo, cracksAt   once only so much of it is whole (default 0.5), it becomes this, with one edge open
 #   breaksTo, sheds      what stays when it breaks, and the build materials that fly off; left out, nothing
 #   color   a solid block without boxes is one box of this colour
+#   mounts  other blocks can be fixed to any side of it, though it isn't solid
+#   mass    kg on something that drives (default 50)
+#   part    what it does on a car (Engine, Axle, Suspension, Wheel, SprungWheel, Tank). Cars/Cars.yml says how that drives
 - type: block
   id: Structure
+  mass: 140
   heatCapacity: 100
   conducts: 2
   mostPressure: 2000
@@ -25,6 +29,7 @@
 
 - type: block
   id: Plate
+  mass: 32
   mostPressure: 300
   cracksTo: LoosePlate
   breaksTo: Frame
@@ -36,6 +41,7 @@
 
 - type: block
   id: InsulatedPlate
+  mass: 40
   name: Insulated plate
   sealed: [Down]
   mostPressure: 300
@@ -46,6 +52,7 @@
 # A frame, and thin glass in it. What stops things is a box of its own.
 - type: block
   id: Window
+  mass: 28
   mostPressure: 150
   name: Window
   sealed: [Down]
@@ -59,6 +66,7 @@
 
 - type: block
   id: Door
+  mass: 40
   heatCapacity: 20
   mostPressure: 200
   name: Door
@@ -69,6 +77,7 @@
 
 - type: block
   id: Grate
+  mass: 28
   heatCapacity: 5
   name: Grate
   boxes:
@@ -80,6 +89,7 @@
 
 - type: block
   id: Ladder
+  mass: 16
   heatCapacity: 3
   name: Ladder
   boxes:
@@ -91,6 +101,7 @@
 # ---------------------------------------------------------------- what people leave half built (Building/Steps.yml)
 - type: block
   id: Rods
+  mass: 8
   name: Two rods
   heatCapacity: 4
   boxes:
@@ -99,6 +110,7 @@
 
 - type: block
   id: Frame
+  mass: 16
   name: Frame
   heatCapacity: 8
   boxes:
@@ -110,6 +122,7 @@
 # Shuts a room in, but leaks until all four edges are welded.
 - type: block
   id: LoosePlate
+  mass: 32
   name: Plate, not welded
   sealed: [Down]
   seams: 0.005
@@ -126,6 +139,7 @@
 
 - type: block
   id: LooseGlass
+  mass: 28
   name: Window, not sealed
   sealed: [Down]
   seams: 0.005
@@ -141,6 +155,7 @@
 
 - type: block
   id: DoorFrame
+  mass: 24
   name: Door frame
   heatCapacity: 12
   boxes:
@@ -155,6 +170,7 @@
 #   coverThickness, coverColor, weldedColor   how thick a sheet is, and its color before and after welding
 - type: block
   id: Girder
+  mass: 48
   name: Girder
   seams: 0.005
   heatCapacity: 25
@@ -172,3 +188,105 @@
   - { min: [0, 0.94, 0.94], max: [1, 1.0, 1.0], color: [0.5, 0.5, 0.53, 1] }
   - { min: [0.94, 0.06, 0.94], max: [1.0, 0.94, 1.0], color: [0.5, 0.5, 0.53, 1] }
   - { min: [0.94, 0.94, 0.06], max: [1.0, 1.0, 0.94], color: [0.5, 0.5, 0.53, 1] }
+
+# ---------------------------------------------------------------- what cars are built from
+# A light cage to shape a car from. It takes no sheets, but plates can be laid on it.
+- type: block
+  id: TubeFrame
+  name: Tube frame
+  heatCapacity: 6
+  mounts: true
+  mass: 14
+  boxes:
+  - { min: [0, 0, 0], max: [1, 0.05, 0.05], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0, 0, 0.95], max: [1, 0.05, 1], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0, 0.95, 0], max: [1, 1, 0.05], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0, 0.95, 0.95], max: [1, 1, 1], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0, 0.05, 0], max: [0.05, 0.95, 0.05], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0, 0.05, 0.95], max: [0.05, 0.95, 1], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0.95, 0.05, 0], max: [1, 0.95, 0.05], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0.95, 0.05, 0.95], max: [1, 0.95, 1], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0, 0, 0.05], max: [0.05, 0.05, 0.95], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0, 0.95, 0.05], max: [0.05, 1, 0.95], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0.95, 0, 0.05], max: [1, 0.05, 0.95], color: [0.13, 0.14, 0.16, 1] }
+  - { min: [0.95, 0.95, 0.05], max: [1, 1, 0.95], color: [0.13, 0.14, 0.16, 1] }
+
+- type: block
+  id: Engine
+  name: Engine
+  heatCapacity: 80
+  mounts: true
+  mass: 160
+  part: Engine
+  boxes:
+  - { min: [0.12, 0.1, 0.05], max: [0.88, 0.45, 0.95], color: [0.42, 0.44, 0.47, 1] }
+  - { min: [0.05, 0, 0.1], max: [0.15, 0.12, 0.9], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.85, 0, 0.1], max: [0.95, 0.12, 0.9], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.15, 0.45, 0.1], max: [0.45, 0.72, 0.9], color: [0.55, 0.09, 0.06, 1] }
+  - { min: [0.55, 0.45, 0.1], max: [0.85, 0.72, 0.9], color: [0.55, 0.09, 0.06, 1] }
+  - { min: [0.46, 0.45, 0.2], max: [0.54, 0.62, 0.8], color: [0.62, 0.64, 0.67, 1] }
+  - { min: [0.35, 0.72, 0.35], max: [0.65, 0.85, 0.65], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.3, 0.15, 0.95], max: [0.7, 0.5, 0.99], color: [0.62, 0.64, 0.67, 1] }
+
+# Runs along the side it sits against, from one side of its cell to the other.
+- type: block
+  id: Axle
+  name: Axle
+  heatCapacity: 15
+  mounts: true
+  mass: 25
+  part: Axle
+  boxes:
+  - { min: [0.44, 0, 0.44], max: [0.56, 1, 0.56], color: [0.42, 0.44, 0.47, 1] }
+  - { min: [0.38, 0, 0.38], max: [0.62, 0.05, 0.62], color: [0.62, 0.64, 0.67, 1] }
+  - { min: [0.38, 0.95, 0.38], max: [0.62, 1, 0.62], color: [0.62, 0.64, 0.67, 1] }
+
+- type: block
+  id: Suspension
+  name: Suspension
+  heatCapacity: 10
+  mounts: true
+  mass: 18
+  part: Suspension
+  boxes:
+  - { min: [0.2, 0, 0.2], max: [0.8, 0.05, 0.8], color: [0.42, 0.44, 0.47, 1] }
+  - { min: [0.3, 0.05, 0.2], max: [0.36, 0.3, 0.26], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.64, 0.05, 0.2], max: [0.7, 0.3, 0.26], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.44, 0.05, 0.62], max: [0.56, 0.3, 0.74], color: [0.75, 0.55, 0.08, 1] }
+
+# The box is what stops people. The wheel itself is drawn by CarWheelViewSystem.
+- type: block
+  id: Wheel
+  name: Wheel
+  heatCapacity: 10
+  mass: 20
+  part: Wheel
+  boxes:
+  - { min: [0.44, 0, 0.44], max: [0.56, 0.32, 0.56], color: [0.42, 0.44, 0.47, 1] }
+  - { min: [0.05, 0.32, 0.05], max: [0.95, 0.62, 0.95], color: [0.1, 0.1, 0.11, 1], visible: false }
+
+- type: block
+  id: SprungWheel
+  name: Wheel on suspension
+  heatCapacity: 20
+  mass: 38
+  part: SprungWheel
+  boxes:
+  - { min: [0.2, 0, 0.2], max: [0.8, 0.05, 0.8], color: [0.42, 0.44, 0.47, 1] }
+  - { min: [0.3, 0.05, 0.2], max: [0.36, 0.3, 0.26], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.64, 0.05, 0.2], max: [0.7, 0.3, 0.26], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.44, 0.05, 0.62], max: [0.56, 0.3, 0.74], color: [0.75, 0.55, 0.08, 1] }
+  - { min: [0.05, 0.32, 0.05], max: [0.95, 0.62, 0.95], color: [0.1, 0.1, 0.11, 1], visible: false }
+
+- type: block
+  id: FuelTank
+  name: Fuel tank
+  heatCapacity: 30
+  mounts: true
+  mass: 45
+  part: Tank
+  boxes:
+  - { min: [0.08, 0.05, 0.08], max: [0.92, 0.55, 0.92], color: [0.55, 0.09, 0.06, 1] }
+  - { min: [0.2, 0, 0.05], max: [0.27, 0.58, 0.95], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.73, 0, 0.05], max: [0.8, 0.58, 0.95], color: [0.1, 0.1, 0.11, 1] }
+  - { min: [0.44, 0.55, 0.6], max: [0.56, 0.63, 0.72], color: [0.62, 0.64, 0.67, 1] }

@@ -32,6 +32,21 @@
     damage: 12
     pain: 40
 
+# Counted as octane.
+- type: reaction
+  id: GasolineBurns
+  needs: { GasolineVapor: 1, Oxygen: 12.5 }
+  makes: { CarbonDioxide: 8, WaterVapor: 9 }
+  minTemperature: 280
+  startsWith: Spark
+  rate: 0.8
+  heat: 215
+  radius: 3
+  effects:
+  - type: Burn
+    damage: 12
+    pain: 40
+
 # Water makes a crust of dried blood wet again, so a wet mop can lift it.
 - type: reaction
   id: DriedBloodWets

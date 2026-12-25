@@ -30,6 +30,8 @@ using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Cars;
+using Asswipe.Shared.Components.Spills;
 using LiteNetLib;
 
 namespace Asswipe.Client.Systems.Inventory;
@@ -61,6 +63,7 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private DoorSystem _doors = default!;
     [Dependency] private ChairUseSystem _chairs = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
+    [Dependency] private CarTankSystem _tanks = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
 
@@ -191,6 +194,10 @@ public sealed class AltClickSystem : EntitySystem
         bool ghost = player.Has<AdminGhostComponent>();
         // The ghost works on a board from where it is.
         if (ghost && _boards.Use(player, origin, dir, click, out var board)) return board;
+
+        if (tool != Entity.Null && tool.Has<FluidVesselComponent>() && _blocks.Raycast(origin, dir, DoorRay, out var car, out var filler, out _) &&
+            _tanks.At(car, filler) is var tank && tank != Entity.Null)
+            return Use(tank, Describe($"Fuel tank #{tank.Id}", tank.Get<TransformComponent>().Position));
 
         bool picked = _attached.Pick(player, origin, dir, out var source, out var worn, out var pos, out float miss, out float depth);
         bool machined = MachineUnderCursor(player, origin, dir, out var machine, out float far);

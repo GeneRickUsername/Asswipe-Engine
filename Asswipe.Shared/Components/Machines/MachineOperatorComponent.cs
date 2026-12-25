@@ -20,5 +20,8 @@ public struct MachineOperatorComponent : IComponent
     /// <summary>The control another hand was left holding when the active hand was switched, and that hand.</summary>
     public Entity Held, HeldHand;
 
-    public MachineOperatorComponent() { Hover = Entity.Null; Grab = Entity.Null; Held = Entity.Null; HeldHand = Entity.Null; }
+    /// <summary>The pedal a foot is on (<see cref="PedalComponent"/>).</summary>
+    public Entity Foot;
+
+    public MachineOperatorComponent() { Hover = Entity.Null; Grab = Entity.Null; Held = Entity.Null; HeldHand = Entity.Null; Foot = Entity.Null; }
 }

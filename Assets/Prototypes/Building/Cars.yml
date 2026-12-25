@@ -1,0 +1,109 @@
+# What cars are built from (Asswipe.Shared/Prototypes/Building/BuildMaterialPrototype.cs), and the steps that place it. See Steps.yml
+# and Materials.yml for what each field means.
+- type: buildMaterial
+  id: FrameTubes
+  name: frame tubes
+  item: FrameTubes
+  of: Metal
+  kg: 14
+  stack: 10
+  scrapsTo: MetalScrap
+
+- type: buildMaterial
+  id: EngineUnit
+  name: engines
+  item: EngineUnit
+  of: Engine
+  kg: 160
+  stack: 1
+
+- type: buildMaterial
+  id: AxleShaft
+  name: axles
+  item: AxleShaft
+  of: Metal
+  kg: 25
+  stack: 4
+  scrapsTo: MetalScrap
+
+- type: buildMaterial
+  id: SuspensionKit
+  name: suspension kits
+  item: SuspensionKit
+  of: Metal
+  kg: 18
+  stack: 4
+  scrapsTo: MetalScrap
+
+- type: buildMaterial
+  id: CarWheel
+  name: wheels
+  item: CarWheel
+  of: Rubber
+  kg: 20
+  stack: 4
+
+- type: buildMaterial
+  id: FuelTankUnit
+  name: fuel tanks
+  item: FuelTankUnit
+  of: Tank
+  kg: 45
+  stack: 1
+
+- type: buildStep
+  id: PlaceTubeFrame
+  name: put the tube frame up
+  to: TubeFrame
+  uses: { FrameTubes: 1 }
+  seconds: 2
+  undo: { name: unbolt the tube frame, needs: { Driving: 2 }, seconds: 2 }
+
+- type: buildStep
+  id: PlaceEngine
+  name: bolt the engine down
+  to: Engine
+  uses: { EngineUnit: 1 }
+  seconds: 6
+  undo: { name: unbolt the engine, needs: { Driving: 2 }, seconds: 6 }
+
+- type: buildStep
+  id: PlaceAxle
+  name: fit the axle
+  to: Axle
+  uses: { AxleShaft: 1 }
+  seconds: 2
+  undo: { name: unbolt the axle, needs: { Driving: 2 }, seconds: 2 }
+
+- type: buildStep
+  id: PlaceSuspension
+  name: bolt the suspension on
+  to: Suspension
+  uses: { SuspensionKit: 1 }
+  seconds: 3
+  undo: { name: unbolt the suspension, needs: { Driving: 2 }, seconds: 3 }
+
+- type: buildStep
+  id: PlaceWheel
+  name: put the wheel on
+  to: Wheel
+  uses: { CarWheel: 1 }
+  seconds: 3
+  undo: { name: take the wheel off, needs: { Driving: 2 }, seconds: 3 }
+
+- type: buildStep
+  id: PlaceFuelTank
+  name: strap the tank down
+  to: FuelTank
+  uses: { FuelTankUnit: 1 }
+  seconds: 4
+  undo: { name: unstrap the tank, needs: { Driving: 2 }, seconds: 4 }
+
+- type: buildStep
+  id: WheelOnSuspension
+  name: put the wheel on the suspension
+  from: Suspension
+  to: SprungWheel
+  uses: { CarWheel: 1 }
+  seconds: 3
+  undo: { name: take the wheel off, needs: { Driving: 2 }, seconds: 3 }

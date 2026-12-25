@@ -1,4 +1,5 @@
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Cars;
 using Asswipe.Shared.Components.Economy;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Power;
@@ -44,6 +45,12 @@ public static class BoardTerminals
         world.Query(in Indicators, (Entity e, ref MachineIndicatorComponent i) =>
         {
             if (i.Machine == machine && !string.IsNullOrEmpty(i.Net)) (e.Has<PowerCableComponent>() ? sources : sinks).Add(i.Net);
+            if (i.Machine == machine && e.Has<CarPlugComponent>())
+            {
+                var plug = e.Get<CarPlugComponent>();
+                sinks.UnionWith(plug.Takes.Select(plug.On).Where(n => n.Length > 0));
+                sources.UnionWith(plug.Gives.Select(g => plug.On(g.Net)).Where(n => n.Length > 0));
+            }
             if (i.Machine != machine || !e.Has<PageScreenComponent>()) return;
             var screen = e.Get<PageScreenComponent>();
             if (screen.On(screen.Mouse) is { Length: > 0 } mouse) sources.Add(mouse);

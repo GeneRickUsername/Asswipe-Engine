@@ -25,8 +25,8 @@ public sealed class MachineAuthority
         public Hand() { Control = Entity.Null; }
     }
 
-    /// <summary>A character's active hand, and the one left holding something.</summary>
-    private sealed class Pair { public Hand Active = new(), Held = new(); }
+    /// <summary>A character's active hand, the one left holding something, and the foot that drives.</summary>
+    private sealed class Pair { public Hand Active = new(), Held = new(), Foot = new(); }
 
     private readonly Dictionary<Entity, Pair> _hands = new();
     private readonly List<Entity> _scratch = new();
@@ -59,6 +59,10 @@ public sealed class MachineAuthority
             (hands.Active, hands.Held) = (hands.Held, hands.Active);
         Move(character, hands, ref hands.Active, control, msg.Target, now);
         Move(character, hands, ref hands.Held, held, msg.HeldTarget, now);
+        // Only a foot that can reach it, and all the way.
+        Entity pedal = MachineControls.Find(world, machine, msg.Foot);
+        if (pedal != Entity.Null && (!pedal.Has<PedalComponent>() || Pedals.Foot(character) == null)) pedal = Entity.Null;
+        Move(character, hands, ref hands.Foot, pedal, pedal != Entity.Null ? pedal.Get<MachineControlComponent>().Max : 0f, now);
 
         // TryEnter added the component, so take the reference only now.
         ref var op = ref character.Get<MachineOperatorComponent>();
@@ -66,6 +70,7 @@ public sealed class MachineAuthority
         op.Hover = hover;
         op.Grab = hands.Active.Control;
         op.Held = hands.Held.Control;
+        op.Foot = hands.Foot.Control;
     }
 
     /// <summary>One hand takes hold of, moves or lets go of a control.</summary>
@@ -110,6 +115,7 @@ public sealed class MachineAuthority
             ref var op = ref character.Get<MachineOperatorComponent>();
             if (Finished(in hands.Active, now)) { LetGo(ref hands.Active); op.Grab = Entity.Null; }
             if (Finished(in hands.Held, now)) { LetGo(ref hands.Held); op.Held = Entity.Null; }
+            if (Finished(in hands.Foot, now) || hands.Foot.Control != Entity.Null && Pedals.Foot(character) == null) { LetGo(ref hands.Foot); op.Foot = Entity.Null; }
         }
     }
 
@@ -126,9 +132,9 @@ public sealed class MachineAuthority
 
     private bool HeldByAnother(Entity character, Pair mine, in Hand hand, Entity control)
     {
-        if (hand.Control != control && (mine.Active.Control == control || mine.Held.Control == control)) return true;
+        if (hand.Control != control && (mine.Active.Control == control || mine.Held.Control == control || mine.Foot.Control == control)) return true;
         foreach (var (other, hands) in _hands)
-            if (other != character && (hands.Active.Control == control || hands.Held.Control == control)) return true;
+            if (other != character && (hands.Active.Control == control || hands.Held.Control == control || hands.Foot.Control == control)) return true;
         return false;
     }
 
@@ -137,6 +143,7 @@ public sealed class MachineAuthority
         if (!_hands.Remove(character, out var hands)) return;
         LetGo(ref hands.Active);
         LetGo(ref hands.Held);
+        LetGo(ref hands.Foot);
     }
 
     private static void LetGo(ref Hand hand)

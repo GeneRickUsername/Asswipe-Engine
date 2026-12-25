@@ -39,6 +39,7 @@ public sealed class HolsterSystem : EntitySystem
     [Dependency] private FirearmViewSystem _firearm = default!;
     [Dependency] private NerveSystem _nerve = default!;
     [Dependency] private MachineHandSystem _machineHand = default!;
+    [Dependency] private PedalFootSystem _pedalFoot = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 22;
@@ -99,6 +100,7 @@ public sealed class HolsterSystem : EntitySystem
             Drive(e, st, Math.Clamp(ev.DeltaTime, 0f, 0.05f));
         }
         _machineHand.PoseRig(e, ev.DeltaTime); // at a machine the active hand leaves its weapon pose for the panel
+        _pedalFoot.PoseRig(e, ev.DeltaTime);
         _nerve.PlacePressHands(in ev);
     }
 

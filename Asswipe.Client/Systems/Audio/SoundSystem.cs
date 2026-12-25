@@ -107,6 +107,13 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     public ActiveSound? PlayAt(Vector3D<double> position, ProtoId<SoundPrototype> sound, float volume = 1f, float pitch = 1f, float level = 1f, bool throughSolid = false) =>
         Play(sound, position, Entity.Null, Vector3.Zero, volume, pitch, level, throughSolid);
 
+    /// <summary>Plays a sound whose speed can be changed while it goes on (<see cref="ActiveSound.Rate"/>).</summary>
+    public ActiveSound? PlayRevving(Vector3D<double> position, SoundPrototype sound, float rate, float level, bool throughSolid)
+    {
+        if (!Running || !InRange(position, sound) || _factory.Build(sound) is not { } generator) return null;
+        return Start(new RateGenerator(generator) { Rate = rate }, sound, position, Entity.Null, Vector3.Zero, 1f, level: level, throughSolid: throughSolid);
+    }
+
     /// <summary>Plays a sound in front of the camera (console).</summary>
     public bool PlayAhead(float metres, ProtoId<SoundPrototype> sound) =>
         Play(sound, _listener + (_forward * metres).ToDouble(), Entity.Null, Vector3.Zero, 1f, 1f) != null;
@@ -148,7 +155,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 
     private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3D<double> position, Entity follow, Vector3 offset, float volume, bool speech = false, float level = 1f, bool throughSolid = false)
     {
-        var active = new ActiveSound { IsSpeech = speech, ThroughSolid = throughSolid, Sound = sound, Position = position, Follow = follow, Offset = offset, Level = level, StartedAt = _time };
+        var active = new ActiveSound { IsSpeech = speech, ThroughSolid = throughSolid, Sound = sound, Position = position, Follow = follow, Offset = offset, Level = level, Rate = source as RateGenerator, StartedAt = _time };
         Solve(_solvers[0], active);
         Place(active);
         active.Voice = Mixer.Play(source, _mix, active.Acoustics.Loudness * sound.Volume * volume, sound.Priority);

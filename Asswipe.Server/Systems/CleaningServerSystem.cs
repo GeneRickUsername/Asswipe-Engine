@@ -75,8 +75,8 @@ public sealed class CleaningServerSystem : EntitySystem
     {
         if (!Holds(peer, message.Tool, out _, out var actor, out var tool) || Find(message.Target) is var target && (target == Entity.Null || !target.Has<TransformComponent>())) return;
         // Not out of someone else's hands.
-        if (ItemPlacements.Carrier(target) is var carrier && carrier != Entity.Null && carrier != actor) return;
-        double reach = tool.Has<CleaningToolComponent>() ? tool.Get<CleaningToolComponent>().Reach : 0.0;
-        if ((target.Get<TransformComponent>().Position - actor.Get<TransformComponent>().Position).Length <= reach + ItemPlacements.ReachSlack) _cleaning.Exchange(tool, target);
+        if (ItemPlacements.Carrier(target) is var carrier && carrier != Entity.Null && carrier != actor && carrier != target) return;
+        double reach = Math.Max(ItemPlacements.ReachOf(actor), tool.Has<CleaningToolComponent>() ? tool.Get<CleaningToolComponent>().Reach + ItemPlacements.ReachSlack : 0.0);
+        if ((target.Get<TransformComponent>().Position - actor.Get<TransformComponent>().Position).Length <= reach) _cleaning.Exchange(tool, target);
     }
 }

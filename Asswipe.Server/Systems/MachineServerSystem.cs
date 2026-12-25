@@ -76,6 +76,7 @@ public sealed class MachineServerSystem : EntitySystem
             use.Grab = MachineControls.IndexOf(op.Grab);
             use.Hover = MachineControls.IndexOf(op.Hover);
             use.Held = MachineControls.IndexOf(op.Held);
+            use.Foot = MachineControls.IndexOf(op.Foot);
             use.Cursor = op.Cursor;
             _dirty.MarkDirty<MachineUseComponent>(e);
         });

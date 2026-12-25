@@ -382,3 +382,16 @@
   - { type: ToneLayer, frequency: 60, attack: 0.5, gain: 0.8 }
   - { type: ToneLayer, wave: Triangle, frequency: 120, vibratoRate: 0.7, vibratoDepth: 0.004, attack: 0.5, gain: 0.5 }
   - { type: NoiseLayer, filter: Bandpass, cutoff: 700, resonance: 0.8, attack: 0.5, gain: 0.12 }
+
+# At 1000 turns a minute; it plays faster and slower with the engine (CarEngineSoundSystem).
+- type: sound
+  id: CarEngine
+  volume: 0.4
+  loop: true
+  maxDistance: 90
+  priority: 2
+  layers:
+  - { type: ToneLayer, wave: Saw, frequency: 33, vibratoRate: 7, vibratoDepth: 0.02, attack: 0.05, gain: 0.45 }
+  - { type: ToneLayer, wave: Square, frequency: 16.5, vibratoRate: 5, vibratoDepth: 0.03, attack: 0.05, gain: 0.25 }
+  - { type: ToneLayer, wave: Triangle, frequency: 66, attack: 0.05, gain: 0.35 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 260, resonance: 0.9, attack: 0.05, gain: 0.35 }
