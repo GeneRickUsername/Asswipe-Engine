@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Asswipe.IntegrationTests;
 
-/// <summary>The machines' and tools' stand-in models, as the client reads them, and the materials their entities give them.</summary>
+/// <summary>The machines', tools' and body parts' models, as the client reads them, and the materials their entities give them.</summary>
 [Collection("Game")]
 public sealed class MachineModelTests
 {
@@ -37,7 +37,7 @@ public sealed class MachineModelTests
         typeof(VulkanMeshManager).GetField("_assimp", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(reader, Assimp.GetApi());
         return reader;
     }
-    private static MeshData Read(string path) => Meshes.ReadFile(Path.Combine(ScenarioRun.RepositoryRoot(), path));
+    internal static MeshData Read(string path) => Meshes.ReadFile(Path.Combine(ScenarioRun.RepositoryRoot(), path));
 
     private static (Vector3 Min, Vector3 Max) Bounds(MeshData mesh) =>
         (mesh.Vertices.Aggregate(new Vector3(9f), (m, v) => Vector3.Min(m, v.Position)), mesh.Vertices.Aggregate(new Vector3(-9f), (m, v) => Vector3.Max(m, v.Position)));
@@ -59,6 +59,7 @@ public sealed class MachineModelTests
     [InlineData(Folder)]
     [InlineData("Assets/Models/Tools/Placeholders/")]
     [InlineData("Assets/Models/Furniture/Placeholders/")]
+    [InlineData("Assets/Models/Body/")]
     public void EveryModelHasItsRealSizeAndUsesAllItsMaterials(string folder)
     {
         var used = new HashSet<string>();

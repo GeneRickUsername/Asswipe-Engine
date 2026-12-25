@@ -18,11 +18,12 @@
     crouch: 0.65
   - type: Transform
     position: [0.0, 1.0, 0.0]
-    # The mesh loader converts FBX units to metres (character.fbx is ~2.06 m tall), so no scale is needed here.
+    # The mesh loader converts model units to metres (the body is ~2.06 m tall), so no scale is needed here.
     # All IK/gait numbers below are in metres, relative to this entity.
     scale: [1.0, 1.0, 1.0]
+  # Put together from a head, a torso, arms and legs (Creatures/Human.yml).
   - type: LoadMesh
-    meshPath: "Assets/Models/character.fbx"
+    meshPath: "creature:Human"
   # Skin (see Materials/MaterialSamples.yml for the slot fields). One Flesh slot, so the whole body is skin. UV1.x, the
   # second UV map, goes from 0 to 1 over the slots: the body has 0 to 0.5, so with a second slot here it stays skin.
   # colorA is the base skin tone, colorB shows through the detail texture's red mask (flush, veins), colorC through its

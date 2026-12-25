@@ -38,11 +38,12 @@ public sealed class CreatureBodySystem : EntitySystem
     public override void RegisterSystem() { }
     public override void Update(float deltaTime) { }
 
-    /// <summary>Joins a creature. Its hit shapes get the name of its mesh path.</summary>
+    /// <summary>Joins a creature. Its hit shapes get the name of its mesh path. One that is posed brings only its skin and bones.</summary>
     public MeshData Make(string id)
     {
         var creature = _drafts.GetValueOrDefault(id) ?? Proto.TryIndex<CreaturePrototype>(id) ?? throw new InvalidOperationException($"There is no creature '{id}'.");
         var mesh = CreatureMesh.Build(creature, Proto, path => _meshes.ReadFile(path), out var sources);
+        if (creature.Posed) return mesh;
         var motion = CreatureMotion.Of(mesh, sources, part => Proto.TryIndex<CreaturePartPrototype>(part));
         mesh = CreatureMotion.Lifted(mesh, motion.Lift);
         var body = CreatureBody.Of(CreatureMesh.Prefix + id, mesh, sources, part => Proto.TryIndex<CreaturePartPrototype>(part));

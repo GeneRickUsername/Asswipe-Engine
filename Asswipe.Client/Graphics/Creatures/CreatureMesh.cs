@@ -24,6 +24,8 @@ public sealed class CreatureMesh
     /// <summary>The joint whose skin is in each UV area: -1 the body, null new skin between two parts.</summary>
     private readonly List<int?> _areaOf = [-1];
     private int _areas = 1;
+    /// <summary>All skin is still in its own place on one UV map.</summary>
+    private bool _oneMap = true;
 
     private CreatureMesh(string id, MeshData body)
     {
@@ -66,6 +68,15 @@ public sealed class CreatureMesh
             try
             {
                 var part = partOf(joint.Part.Id ?? string.Empty, joint.Shape);
+                if (joint.Fits)
+                {
+                    if (!InPlace(joint)) throw new InvalidOperationException("It was cut to fit where it is, and can't go elsewhere.");
+                    made.Sew(part, joint.Bone, n => new BoneSource(at, joint.Part.Id!, n, false));
+                    if (!joint.Mirror) continue;
+                    made.Sew(Mirrored(part), OtherSide(joint.Bone), n => new BoneSource(at, joint.Part.Id!, OtherSide(n), true));
+                    made._oneMap = false; // both sides are in the same place on it
+                    continue;
+                }
                 var place = made.PlaceOf(joint);
                 made.Put(part, joint.Bone, place, joint.Blend, n => new BoneSource(at, joint.Part.Id!, n, false));
                 if (joint.Mirror) made.Put(Mirrored(part), OtherSide(joint.Bone), Flip(place), joint.Blend, n => new BoneSource(at, joint.Part.Id!, OtherSide(n), true));
@@ -140,6 +151,7 @@ public sealed class CreatureMesh
             skin.Corners[i] = c with { Normal = Vector3.Normalize(Vector3.TransformNormal(c.Normal, place)) };
         }
         _skin = PartJoin.Join(_skin, skin, blend, _areas + 1);
+        _oneMap = false;
         _areas += 2;
         _areaOf.AddRange([source(string.Empty).Joint, null]);
 
@@ -155,6 +167,55 @@ public sealed class CreatureMesh
             _names.Add(names[name]);
             _sources.Add(source(name));
             _inverseBinds.Add(back * bones.BoneInfo[name].InvBindPose);
+        }
+    }
+
+    private static bool InPlace(CreatureJoint joint) =>
+        joint.Offset == Vector3.Zero && joint.Scale == 1f && (joint.Rotation.LengthSquared() < 1e-8f || MathF.Abs(Quaternion.Normalize(joint.Rotation).W) > 0.999999f);
+
+    /// <summary>Puts on a part that was cut to fit (<see cref="CreatureJoint.Fits"/>).</summary>
+    private void Sew(MeshData part, string bone, Func<string, BoneSource> source)
+    {
+        var bones = part.Skeleton ?? throw new InvalidOperationException("It has no skeleton.");
+        if (!_names.Contains(bone)) throw new InvalidOperationException($"There is no bone '{bone}'.");
+
+        // Its new bones go after those that are there.
+        var slots = new uint[bones.BoneNames.Length];
+        var fresh = new List<string>();
+        for (int i = 0; i < slots.Length; i++)
+        {
+            int known = _names.IndexOf(bones.BoneNames[i]);
+            slots[i] = (uint)(known >= 0 ? known : _names.Count + fresh.Count);
+            if (known < 0) fresh.Add(bones.BoneNames[i]);
+        }
+        var skin = PartSkin.From(part.Vertices, part.Indices, _areas);
+        for (int i = 0; i < skin.Bones.Count; i++) skin.Bones[i] = skin.Bones[i].To(slots);
+
+        var sewn = new PartSkin();
+        sewn.Points.AddRange(_skin.Points);
+        sewn.Bones.AddRange(_skin.Bones);
+        sewn.Corners.AddRange(_skin.Corners);
+        if (!sewn.Sew(skin)) throw new InvalidOperationException("Its edge is not the edge of the body.");
+        _skin = sewn;
+        _areas++;
+        _areaOf.Add(source(string.Empty).Joint);
+
+        Graft(_skeleton.RootNode, bones.RootNode);
+        foreach (string name in fresh)
+        {
+            _names.Add(name);
+            _sources.Add(source(name));
+            _inverseBinds.Add(bones.BoneInfo[name].InvBindPose);
+        }
+    }
+
+    /// <summary>Adds what a skeleton has more than another that is the same otherwise.</summary>
+    private static void Graft(AssimpNodeData onto, AssimpNodeData from)
+    {
+        foreach (var child in from.Children)
+        {
+            if (onto.Children.Find(c => c.Name == child.Name) is { } same) Graft(same, child);
+            else onto.Children.Add(Copy(child, m => m, n => n));
         }
     }
 
@@ -187,7 +248,7 @@ public sealed class CreatureMesh
         CreaturePaint? body = creature.Paint ?? (creature.Parts.Any(p => p.Paint != null) ? new CreaturePaint() : null);
         CreaturePaint PaintOf(int joint) => (joint < 0 ? null : creature.Parts[joint].Paint) ?? body!;
         var patterns = _areaOf.Select(joint => body == null ? 0f : joint is { } j ? PaintCode.Of(PaintOf(j)) : PaintCode.Plain).ToArray();
-        if (_skin != _start) UvAreas.Pack(_skin, _areas, Gap);
+        if (_skin != _start && !_oneMap) UvAreas.Pack(_skin, _areas, Gap);
         var known = new Dictionary<PartCorner, uint>();
         var vertices = new List<Vertex>();
         var indices = new uint[_skin.Corners.Count];
