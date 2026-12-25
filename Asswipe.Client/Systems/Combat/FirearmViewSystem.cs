@@ -36,6 +36,7 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed class FirearmViewSystem : EntitySystem
 {
     [Dependency] private MapBrushSystem _brushes = default!;
+    [Dependency] private WeaponRigSystem _rigs = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 20;
@@ -122,8 +123,8 @@ public sealed class FirearmViewSystem : EntitySystem
         if (v.ShotsSeeded && f.ShotsFired > v.SeenShots)
         {
             float scale = aim.Aiming ? 0.6f : 1f;
-            v.KickVelocity += RecoilKick * scale;
-            v.RiseVelocity += RiseKick * scale;
+            v.KickVelocity += (def?.Mechanism != null ? def.Function.Kick : RecoilKick) * scale;
+            v.RiseVelocity += (def?.Mechanism != null ? def.Function.Rise : RiseKick) * scale;
         }
         v.SeenShots = f.ShotsFired;
         v.ShotsSeeded = true;
@@ -183,8 +184,18 @@ public sealed class FirearmViewSystem : EntitySystem
                 support = grip + gunUp * 0.07f + dir * (0.02f - slideBack);
                 break;
         }
+        Quaternion? supportTurn = null;
+        string supportHand = def?.FindSocket(WeaponSocketKind.SupportHand)?.Hand ?? string.Empty;
         float magDrop = 0f, hammer = f.HammerCocked ? 1f : 0f;
-        if (def != null)
+        if (def?.Mechanism is { } mechanism && _rigs.ModelOf(def) is { } model)
+        {
+            cant = mechanism.HandlingCant * MathF.PI / 180f * (f.Busy ? bell : 0f);
+            int bolt = mechanism.IndexOf(mechanism.Bolt);
+            slideBack = bolt >= 0 && f.Mechanism is { } state && bolt < state.X.Length ? state.X[bolt] : 0f;
+            supportHand = string.Empty;
+            (support, supportTurn) = OffHand(e, def, mechanism, model, f, grip, look0, pouch);
+        }
+        else if (def != null)
         {
             // Weapon Editor definition: the off hand rests on SupportHand, and a handling step plays its bound action.
             Vector3 gripLocal = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
@@ -224,7 +235,7 @@ public sealed class FirearmViewSystem : EntitySystem
         Quaternion look = look0;
         Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(
             Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, cant), Quaternion.CreateFromAxisAngle(Vector3.UnitX, -v.Rise * 0.08f)), look));
-        support += followed - grip;
+        support = followed + Vector3.Transform(support - grip, Quaternion.Concatenate(Quaternion.Inverse(look0), rot));
         v.GripPosition = from + followed.ToDouble();
         v.GripRotation = rot;
         v.SupportHand = from + support.ToDouble();
@@ -263,9 +274,40 @@ public sealed class FirearmViewSystem : EntitySystem
 
         // ------------------------------------------------------------------ hands
         var gripSocket = def?.FindSocket(WeaponSocketKind.Grip);
-        SetHand(e, def?.HandBone ?? "hand.R", v.GripPosition, gripSocket == null ? rot : Quaternion.Normalize(Quaternion.Concatenate(gripSocket.Rotation, rot)));
-        SetHand(e, def?.SupportBone ?? "hand.L", v.SupportHand, SupportRotation(def, rot));
+        SetHand(e, def?.HandBone ?? "hand.R", v.GripPosition, gripSocket == null ? rot : Quaternion.Normalize(Quaternion.Concatenate(gripSocket.Rotation, rot)), gripSocket?.Hand ?? string.Empty);
+        SetHand(e, def?.SupportBone ?? "hand.L", v.SupportHand, supportTurn is { } turned ? Quaternion.Normalize(Quaternion.Concatenate(turned, rot)) : SupportRotation(def, rot), supportHand);
         v.HandsOverridden = true;
+    }
+
+    /// <summary>
+    /// Where the off hand is on a gun with working parts: on its way between two of the gun's sockets, which go with the parts they are on.
+    /// It is where the arm's effector goes, whichever socket of the hand is on the gun; the turn is in the gun's frame.
+    /// </summary>
+    private (Vector3 At, Quaternion Turn) OffHand(Entity e, WeaponDefinitionPrototype def, WeaponMechanism mechanism, WeaponRigSystem.Model model, in FirearmComponent f,
+        Vector3 grip, Quaternion look, Vector3 pouch)
+    {
+        var pose = _rigs.PoseOf(e, e.Has<HeldFirearmComponent>() ? e.Get<HeldFirearmComponent>().Item : Entity.Null, def, model);
+        Vector3 gripLocal = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
+        var rest = def.FindSocket(WeaponSocketKind.SupportHand);
+        (Vector3 At, Quaternion Turn) Place(WeaponSocketKind kind)
+        {
+            var socket = kind == WeaponSocketKind.Custom ? null : def.FindSocket(kind) ?? rest;
+            Vector3 at = pouch;
+            var turn = rest?.Rotation ?? Quaternion.Identity;
+            if (socket != null)
+            {
+                (at, turn) = model.Skeleton.Socket(socket, pose);
+                at = grip + Vector3.Transform(at - gripLocal, look);
+            }
+            var hand = at.ToDouble();
+            turn = Quaternion.Concatenate(turn, look);
+            HandSockets.ToEffector(e, def.SupportBone, (socket ?? rest)?.Hand ?? string.Empty, ref hand, ref turn);
+            return (hand.ToFloat(), Quaternion.Normalize(Quaternion.Concatenate(turn, Quaternion.Inverse(look))));
+        }
+        var (from, to, blend) = MechanismHandling.OffHand(f, mechanism);
+        var a = Place(from);
+        var b = Place(to);
+        return (Vector3.Lerp(a.At, b.At, blend), Quaternion.Slerp(a.Turn, b.Turn, blend));
     }
 
     private void EnsureParts(ref FirearmViewComponent v)
@@ -321,8 +363,10 @@ public sealed class FirearmViewSystem : EntitySystem
         }
     }
 
-    private static void SetHand(Entity e, string bone, in Vector3D<double> position, Quaternion rotation)
+    /// <summary>Sends a hand to a place on a weapon; <paramref name="socket"/> is the hand's own socket that goes there (empty: the fist's middle).</summary>
+    internal static void SetHand(Entity e, string bone, Vector3D<double> position, Quaternion rotation, string socket = "")
     {
+        HandSockets.ToEffector(e, bone, socket, ref position, ref rotation);
         if (!e.Has<FabrikChainSourceComponent>()) return;
         var chains = e.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;
@@ -333,15 +377,15 @@ public sealed class FirearmViewSystem : EntitySystem
             spec.TargetPosition = position; spec.Claimed = true;
             // Full transform when the rig gives the hand a grip socket (the socket's +Z/+Y line up with the gun's), so the
             // hand turns with the weapon; otherwise position only and the hand keeps its animated rotation.
-            bool socket = spec.EffectorSocketRotation.LengthSquared() > 1e-8f;
+            bool full = spec.EffectorSocketRotation.LengthSquared() > 1e-8f;
             spec.TargetRotation = rotation;
-            spec.HasTargetRotation = socket;
-            spec.TargetIsSocket = socket;
+            spec.HasTargetRotation = full;
+            spec.TargetIsSocket = full;
             chains[i] = spec;
         }
     }
 
-    private static void ReleaseHands(Entity e)
+    internal static void ReleaseHands(Entity e)
     {
         if (!e.Has<FabrikChainSourceComponent>()) return;
         var chains = e.Get<FabrikChainSourceComponent>().Chains;
@@ -392,8 +436,12 @@ public sealed class FirearmViewSystem : EntitySystem
         Vector3 sightLocal = (sight?.Position ?? new Vector3(0f, 0.085f, -0.02f)) - gripLocal;
         Quaternion sightInv = Quaternion.Inverse(Unit(sight?.Rotation));
 
+        // A stock goes into the shoulder: how far out the grip is follows from where the butt is.
+        var butt = def?.FindSocket(WeaponSocketKind.Shoulder);
+
         // Hip fire: grip from the shoulder, muzzle converged on the aim point (two passes: turning moves the muzzle).
         Vector3 hipGrip = shoulder + right * sockets.HipGrip.X + gunUp * sockets.HipGrip.Y + dir * sockets.HipGrip.Z;
+        if (butt != null) hipGrip += dir * (sockets.Pocket - (butt.Position - gripLocal).Z - sockets.HipGrip.Z);
         Quaternion hipRot = LookRotation(dir, gunUp);
         for (int pass = 0; pass < 2; pass++)
         {
@@ -408,7 +456,9 @@ public sealed class FirearmViewSystem : EntitySystem
         Vector3 sightOffset = Vector3.Transform(sightLocal, adsRot);
         float sightDistance = sockets.SightDistance;
         // Bring the weapon back along the eye line when the firing arm can't reach that far out.
-        if (TryArmReach(e, def?.HandBone ?? "hand.R", out float reach))
+        if (butt != null)
+            sightDistance = Vector3.Dot(shoulder - eye, sightLine) + sockets.Pocket - Vector3.Dot(Vector3.Transform(butt.Position - gripLocal - sightLocal, adsRot), sightLine);
+        else if (TryArmReach(e, def?.HandBone ?? "hand.R", out float reach))
         {
             reach *= Math.Clamp(sockets.ReachUse, 0.5f, 1f);
             Vector3 c = eye - sightOffset - shoulder;
@@ -430,7 +480,7 @@ public sealed class FirearmViewSystem : EntitySystem
     }
 
     /// <summary>Shoulder to grip-socket length of an arm (upper arm + forearm + the hand's effector socket).</summary>
-    private static bool TryArmReach(Entity rig, string hand, out float reach)
+    internal static bool TryArmReach(Entity rig, string hand, out float reach)
     {
         reach = 0f;
         if (!HolsterSystem.TryBone(rig, hand, out var h) || !SkeletonHierarchy.TryGetParent(h, out var fore) || !SkeletonHierarchy.TryGetParent(fore, out var upper))

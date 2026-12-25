@@ -37,6 +37,7 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed class HolsterSystem : EntitySystem
 {
     [Dependency] private FirearmViewSystem _firearm = default!;
+    [Dependency] private BowViewSystem _bow = default!;
     [Dependency] private NerveSystem _nerve = default!;
     [Dependency] private MachineHandSystem _machineHand = default!;
     [Dependency] private PedalFootSystem _pedalFoot = default!;
@@ -94,6 +95,7 @@ public sealed class HolsterSystem : EntitySystem
         Entity e = ev.RootEntity;
         if (!SkeletonHierarchy.IsAlive(e)) return;
         _firearm.PoseRig(e, ev.DeltaTime);
+        _bow.PoseRig(e, ev.DeltaTime);
         if (e.Has<NaturalWeaponsComponent>() && e.Has<CombatActionComponent>() && e.Has<TransformComponent>())
         {
             if (!_states.TryGetValue(e, out var st)) _states[e] = st = new State();
@@ -132,8 +134,8 @@ public sealed class HolsterSystem : EntitySystem
                 var targetItem = a.SwapToItem;
                 var source = targetItem == Entity.Null ? null : slots.FirstOrDefault(s => s.Storage.Item == targetItem);
                 var dest = Weapon(weapons, weapons.Current) is { } held ? WeaponGripSystem.Destination(slots, held, source) : null;
-                var from = HolsterOf(e, frame, dest, out bool hasFrom);
-                var to = HolsterOf(e, frame, source, out bool hasTo);
+                var from = HolsterOf(e, frame, dest, weapons.IdAt(weapons.Current), out bool hasFrom);
+                var to = HolsterOf(e, frame, source, targetItem != Entity.Null && targetItem.Has<WeaponItemComponent>() ? targetItem.Get<WeaponItemComponent>().Weapon : null, out bool hasTo);
                 if (!hasFrom) from = start;
                 if (!hasTo) to = from;
                 (Vector3D<double> P, Quaternion R) target;
@@ -223,11 +225,17 @@ public sealed class HolsterSystem : EntitySystem
     private CombatWeaponPrototype? Weapon(in WeaponView weapons, int slot) =>
         slot >= 0 && slot < weapons.Count && weapons.IdAt(slot) is { } id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
 
-    private static (Vector3D<double> P, Quaternion R) HolsterOf(Entity e, PoseAuthoring.RigFrame frame, HolsterSlot? slot, out bool ok)
+    private (Vector3D<double> P, Quaternion R) HolsterOf(Entity e, PoseAuthoring.RigFrame frame, HolsterSlot? slot, string? weapon, out bool ok)
     {
         ok = false;
         if (slot == null) return default;
         ok = TryHolsterWorld(e, frame, slot, out var p, out var r);
+        // The hand goes where it will hold the weapon that is, or goes, there.
+        if (ok && Proto.TryIndex<WeaponDefinitionPrototype>(weapon ?? string.Empty) is { } def && def.FindSocket(WeaponSocketKind.Grip) is { Hand.Length: > 0 } grip)
+        {
+            r = HandSockets.Stowed(def, r);
+            HandSockets.ToEffector(e, NaturalWeaponsComponent.HandBoneOf(e, "hand.R"), grip.Hand, ref p, ref r);
+        }
         return (p, r);
     }
 

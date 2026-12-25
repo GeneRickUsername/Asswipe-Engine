@@ -29,6 +29,12 @@ public struct AimSocketsComponent : IComponent
     public float ReachUse;
     /// <summary>The weapon converges on the aim point, but never on one nearer than this (m), so close targets don't twist it sideways.</summary>
     public float MinConvergence;
+    /// <summary>A weapon with a stock: how far ahead of the shoulder socket its butt sits (m).</summary>
+    public float Pocket;
+    /// <summary>Drawing a bow: where the string's hand comes to, from the eye socket in the aim frame (+X right, +Y up, +Z along the aim).</summary>
+    public Vector3 Anchor;
+    /// <summary>Seconds a bow takes to come up when it is aimed, and to go down again.</summary>
+    public float BowRaise;
 
     public AimSocketsComponent()
     {
@@ -38,6 +44,9 @@ public struct AimSocketsComponent : IComponent
         SightDistance = 0.5f;
         ReachUse = 0.94f;
         MinConvergence = 2.5f;
+        Pocket = 0.08f;
+        Anchor = new Vector3(0.03f, -0.09f, -0.04f);
+        BowRaise = 0.2f;
     }
 }
 

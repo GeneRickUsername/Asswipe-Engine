@@ -185,7 +185,7 @@ public static class WeaponActions
         foreach (var s in d.Sockets)
             sb.Append("  - { name: ").Append(Quote(s.Name)).Append(", kind: ").Append(s.Kind).Append(", position: ").Append(V(s.Position))
               .Append(", rotation: ").Append(Q(Quaternion.Normalize(s.Rotation)))
-              .Append(s.Bone.Length > 0 ? ", bone: " + Quote(s.Bone) : "").Append(s.Hand.Length > 0 ? ", hand: " + Quote(s.Hand) : "").Append(" }\n");
+              .Append(s.Bone.Length > 0 ? ", bone: " + Quote(s.Bone) : "").Append(s.Hand.Length > 0 ? ", hand: " + Quote(s.Hand) : "").Append(s.FingerGap > 0f ? ", fingerGap: " + F(s.FingerGap) : "").Append(" }\n");
 
         if (d.Melee is { } melee)
         {

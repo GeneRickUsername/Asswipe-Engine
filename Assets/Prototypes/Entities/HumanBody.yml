@@ -7,6 +7,29 @@
   - type: Hands
   - type: ActiveHand
   - type: HandReach
+  # Where the hands take hold, in the hand bone's axes (m): +Y along the fingers, +Z out of the palm. A weapon socket names one (hand:).
+  # Measured on the arm models: the palm's skin is 16 mm in front of the bone.
+  - type: HandSockets
+    sockets:
+    - { name: "Palm", bone: "hand.R", position: [0, 0.078, 0.016], rotation: [0, 0, 0, 1] }
+    - { name: "Palm", bone: "hand.L", position: [0, 0.078, 0.016], rotation: [0, 0, 0, 1] }
+    # The pads of the bent fingers: +Z out of the pads (back to the wrist), +Y along the bent fingers.
+    - { name: "Fingers", bone: "hand.R", position: [0.006, 0.122, 0.042], rotation: [0.70711, 0, 0, 0.70711] }
+    - { name: "Fingers", bone: "hand.L", position: [-0.006, 0.122, 0.042], rotation: [0.70711, 0, 0, 0.70711] }
+    # Fingers close from the open pose toward the fist until they touch what the hand holds.
+    openPose: "Hand_Open"
+    fistPose: "Hand_Fist"
+    fingers:
+    - { hand: "hand.R", bones: ["thumb.01.R", "thumb.02.R", "thumb.03.R"], tip: 0.045, radius: 0.009 }
+    - { hand: "hand.R", bones: ["f_index.01.R", "f_index.02.R", "f_index.03.R"], tip: 0.036, radius: 0.008, trigger: true }
+    - { hand: "hand.R", bones: ["f_middle.01.R", "f_middle.02.R", "f_middle.03.R"], tip: 0.035, radius: 0.008 }
+    - { hand: "hand.R", bones: ["f_ring.01.R", "f_ring.02.R", "f_ring.03.R"], tip: 0.03, radius: 0.008 }
+    - { hand: "hand.R", bones: ["f_pinky.01.R", "f_pinky.02.R", "f_pinky.03.R"], tip: 0.018, radius: 0.007 }
+    - { hand: "hand.L", bones: ["thumb.01.L", "thumb.02.L", "thumb.03.L"], tip: 0.045, radius: 0.009 }
+    - { hand: "hand.L", bones: ["f_index.01.L", "f_index.02.L", "f_index.03.L"], tip: 0.036, radius: 0.008, trigger: true }
+    - { hand: "hand.L", bones: ["f_middle.01.L", "f_middle.02.L", "f_middle.03.L"], tip: 0.035, radius: 0.008 }
+    - { hand: "hand.L", bones: ["f_ring.01.L", "f_ring.02.L", "f_ring.03.L"], tip: 0.03, radius: 0.008 }
+    - { hand: "hand.L", bones: ["f_pinky.01.L", "f_pinky.02.L", "f_pinky.03.L"], tip: 0.018, radius: 0.007 }
   - type: HandRig
     bones: [hand.R, hand.L]
     left: [hand.L]

@@ -123,7 +123,7 @@ public sealed class WeaponMechanismTests
         gun.Run(0.5f);
         Assert.InRange(gun.F.ShotsFired, fired, fired + 1);
         gun.Run(3f, trigger: true);
-        Assert.Equal(30, gun.F.ShotsFired);
+        Assert.True(30 == gun.F.ShotsFired, FirearmMechanics.Describe(gun.F) + $" ejected {gun.F.RoundsEjected} dry {gun.F.DryFires} x {string.Join(" ", gun.F.Mechanism!.X)}");
         Assert.True(gun.F.SlideLocked);
 
         gun.Run(0.2f);

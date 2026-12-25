@@ -8,6 +8,7 @@ using Asswipe.Shared.Animation;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Weapons;
@@ -103,7 +104,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             if (!it.Has<WeaponItemComponent>() || Proto.TryIndex<WeaponDefinitionPrototype>(it.Get<WeaponItemComponent>().Weapon) is not { } def ||
                 !_inventory.TryContentWorld(container, slot, out var at, out var turn)) continue;
             floorSet.Add(it);
-            Place(it, 0, def, at, turn, Where.Holstered, _floorPlaced);
+            Place(it, 0, def, at, HandSockets.Stowed(def, turn), Where.Holstered, _floorPlaced);
         }
         _floorPlaced.Clear();
 
@@ -155,7 +156,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             if (i != held && i != weapons.Current && weapons.ItemAt(i) is { } item &&
                 SkeletonHierarchy.TryGetParent(item, out var hand) && hand.Has<Asswipe.Shared.Components.Hands.HandComponent>() &&
                 hand.Has<Asswipe.Shared.Components.Bones.BoneComponent>() &&
-                HolsterSystem.TryHandSocket(e, hand.Get<Asswipe.Shared.Components.Bones.BoneComponent>().BoneName, out var pos, out var rot))
+                HandSockets.TryWorld(e, hand.Get<Asswipe.Shared.Components.Bones.BoneComponent>().BoneName, GripHand(def), out var pos, out var rot))
             {
                 bool left = hand.Get<Asswipe.Shared.Components.Hands.HandComponent>().Left;
                 Place(e, i, def, pos, rot, Where.InOffhand, placed, left);
@@ -164,8 +165,8 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             }
             if (i == held)
             {
-                if (weapon.Kind == WeaponKind.Firearm && firearmDrawn) { Hide(e, i); continue; } // FirearmViewSystem has it
-                if (HolsterSystem.TryHandSocket(e, NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), out var hp, out var hr))
+                if (weapon.Kind == WeaponKind.Firearm && firearmDrawn && !HasSkeleton(def)) { Hide(e, i); continue; } // FirearmViewSystem has it
+                if (HandSockets.TryWorld(e, NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), GripHand(def), out var hp, out var hr))
                 {
                     bool lefty = NaturalWeaponsComponent.WieldsLeft(e);
                     Place(e, i, def, hp, hr, Where.InHand, placed, lefty);
@@ -179,7 +180,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             if (socket == null && i == weapons.Current && holster.Slots != null)
                 socket = WeaponGripSystem.Destination(holster.Slots, weapon, null);
             if (socket != null && HolsterSystem.TryHolsterWorld(e, frame, socket, out var sp, out var sr))
-                Place(e, i, def, sp, sr, Where.Holstered, placed);
+                Place(e, i, def, sp, HandSockets.Stowed(def, sr), Where.Holstered, placed);
             else
                 Hide(e, i);
         }
@@ -223,7 +224,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         var origin = gripPos - Vector3.Transform(gripLocalPos, rot).ToDouble();
 
         var parts = EnsureModel(rig, slot, def);
-        if (HasModel(def))
+        if (HasSkeleton(def) || HasModel(def))
         {
             if (parts.Count > 0 && SkeletonHierarchy.IsAlive(parts[0]))
             {
@@ -270,16 +271,32 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             });
     }
 
+    private static bool HasSkeleton(WeaponDefinitionPrototype def) => def.Skeleton.Length > 0;
+    private static string GripHand(WeaponDefinitionPrototype def) => def.FindSocket(WeaponSocketKind.Grip)?.Hand ?? string.Empty;
     private static bool HasModel(WeaponDefinitionPrototype def) => !string.IsNullOrWhiteSpace(def.Model);
 
     private List<Entity> EnsureModel(Entity rig, int slot, WeaponDefinitionPrototype def)
     {
-        string key = HasModel(def)
+        var item = rig.Has<NaturalWeaponsComponent>() ? slot >= 0 ? new WeaponView(rig).ItemAt(slot) ?? Entity.Null : Entity.Null : rig;
+        string key = HasSkeleton(def)
+            ? def.ID + "@" + def.Skeleton + "#" + item.Id
+            : HasModel(def)
             ? def.ID + "@" + def.Model
             : def.ID + "#" + def.Parts.Count + "#" + string.Join(",", def.Parts.Select(p => p.Color.GetHashCode()));
         if (_models.TryGetValue((rig, slot), out var model) && model.Def == key) return model.Parts;
         if (model.Parts != null)
             foreach (var p in model.Parts) if (SkeletonHierarchy.IsAlive(p)) DespawnEntity(p);
+        if (HasSkeleton(def))
+        {
+            var ent = SpawnEntity();
+            AddComponent(ent, new TransformComponent { Scale = Vector3.Zero });
+            AddComponent(ent, new LoadMeshComponent { MeshPath = def.Skeleton });
+            if (def.Materials.Count > 0) AddComponent(ent, new MaterialComponent { Slots = def.Materials.ToList() });
+            AddComponent(ent, new WeaponModelComponent { Weapon = def.ID, Owner = rig, Item = item });
+            var rigged = new List<Entity> { ent };
+            _models[(rig, slot)] = (key, rigged);
+            return rigged;
+        }
         if (HasModel(def))
         {
             // The mesh file, loaded by MeshLoadSystem (shared with every other weapon drawing the same file).

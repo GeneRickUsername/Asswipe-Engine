@@ -17,5 +17,7 @@ public sealed class WeaponSocketDefinition
     /// the skin and into the weapon, +Y the way the fingers point. Empty = the hand's old one, in the middle of the fist.
     /// </summary>
     public string Hand = string.Empty;
+    /// <summary>How far off the weapon the fingers of that hand stay (m): for a hand that goes round the other one.</summary>
+    public float FingerGap;
 }
 

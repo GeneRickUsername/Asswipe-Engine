@@ -12,6 +12,7 @@ namespace Asswipe.Shared.Weapons;
 public static class MechanismSimulation
 {
     private const float Home = 0.0005f;
+    private const float MostHandSpeed = 6f;
     /// <summary>How far a hammer has to be ahead of the trigger's pawl for the pawl to have lost it (m).</summary>
     private const float Lost = 0.003f;
 
@@ -47,17 +48,19 @@ public static class MechanismSimulation
         float step = Math.Clamp(m.TimeStep, 0.00005f, 0.002f);
         s.Left += MathF.Min(dt, 0.1f);
         var mode = Mode(m, f);
+        // The hand gets where it is going by the end of the frame, at an even speed: a jerk would throw the part ahead of it.
+        float pace = hand.Part >= 0 ? MathF.Min(MostHandSpeed, MathF.Abs(hand.Target - s.X[hand.Part]) / MathF.Max(step, dt)) : 0f;
         bool moved = false;
         while (s.Left >= step)
         {
             s.Left -= step;
-            moved |= Step(m, ref f, s, hand, trigger, mode, step, events);
+            moved |= Step(m, ref f, s, hand, pace, trigger, mode, step, events);
         }
         s.Still = idle && !moved && s.SinceShot < 0f;
         Read(m, ref f, s);
     }
 
-    private static bool Step(WeaponMechanism m, ref FirearmComponent f, MechanismState s, in MechanismHand hand, int trigger, AllowedFireModes mode,
+    private static bool Step(WeaponMechanism m, ref FirearmComponent f, MechanismState s, in MechanismHand hand, float pace, int trigger, AllowedFireModes mode,
         float dt, List<MechanismEvent> events)
     {
         int n = m.Parts.Count;
@@ -115,7 +118,7 @@ public static class MechanismSimulation
             {
                 if (safe && part.SafetyLocks) { s.V[i] = 0f; continue; }
                 float to = i == hand.Part ? Math.Clamp(hand.Target, 0f, part.Travel) : hand.Finger ? part.Travel : 0f;
-                float most = i == hand.Part ? 4f * dt : m.FingerSpeed * dt;
+                float most = i == hand.Part ? pace * dt : m.FingerSpeed * dt;
                 float next = s.X[i] + Math.Clamp(to - s.X[i], -most, most);
                 s.V[i] = (next - s.X[i]) / dt;
                 s.X[i] = next;
