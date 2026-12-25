@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Audio.Mixing;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Data.Body;
 using Asswipe.Shared.Systems.Body;
@@ -64,6 +65,20 @@ public sealed class BodySensesTests : IDisposable
         eye.Get<OrganComponent>().Health = 0f;
         Assert.Equal(new Senses(0f, 0f), Sight(body));
         Assert.Equal(Senses.Whole, Sight(Body(Organ(OrganKind.Heart, 0f))));
+    }
+
+    [Fact]
+    public void AnEyeIsSeenWhileItIsInItsSocket()
+    {
+        var eye = Organ(OrganKind.Eye, Side);
+        var look = new OrganLookComponent { Own = "EyePart", Size = 1f, Shown = string.Empty };
+        Assert.Equal("EyePart", OrganLookSystem.PartOf(eye.Get<OrganComponent>(), look));
+        var part = OrganSwap.TakeOut(eye);
+        Assert.Equal(string.Empty, OrganLookSystem.PartOf(eye.Get<OrganComponent>(), look));
+        // Another one may look different.
+        part.Item = "OtherEye";
+        OrganSwap.PutIn(eye, part);
+        Assert.Equal("OtherEye", OrganLookSystem.PartOf(eye.Get<OrganComponent>(), look));
     }
 
     [Fact]

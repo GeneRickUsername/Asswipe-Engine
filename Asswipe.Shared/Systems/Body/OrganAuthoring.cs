@@ -15,6 +15,7 @@ public static class OrganAuthoring
     public static OrganDefinition Clone(OrganDefinition o) => new()
     {
         Id = o.Id, Kind = o.Kind, Bone = o.Bone, Offset = o.Offset, HalfExtents = o.HalfExtents, Rotation = OrganShape.Turn(o.Rotation),
+        Shows = o.Shows, ShowsAt = o.ShowsAt, ShowsSize = o.ShowsSize,
         MaxHealth = o.MaxHealth, Pain = o.Pain, Bleed = o.Bleed, Lung = o.Lung,
         OxygenDemand = o.OxygenDemand, ShockSensitivity = o.ShockSensitivity, PressureSensitivity = o.PressureSensitivity,
     };
@@ -43,6 +44,9 @@ public static class OrganAuthoring
         };
         var turn = OrganShape.Turn(o.Rotation);
         if (MathF.Abs(Quaternion.Dot(turn, Quaternion.Identity)) < 0.999999f) parts.Add($"rotation: {Q(turn)}");
+        if (o.Shows.IsValid) parts.Add($"shows: {Name(o.Shows.Id)}");
+        if (o.ShowsAt != usual.ShowsAt) parts.Add($"showsAt: {V(o.ShowsAt)}");
+        if (o.ShowsSize != usual.ShowsSize) parts.Add($"showsSize: {F(o.ShowsSize)}");
         parts.Add($"maxHealth: {F(o.MaxHealth)}");
         parts.Add($"pain: {F(o.Pain)}");
         parts.Add($"bleed: {F(o.Bleed)}");

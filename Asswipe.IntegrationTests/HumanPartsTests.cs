@@ -32,19 +32,21 @@ public sealed class HumanPartsTests
         }
     }
 
-    /// <summary>The eyes and such are open in the model. The cuts would be open edges too, if they weren't sewn.</summary>
+    /// <summary>The model is open at the eyes, where the head has sockets. The cuts would be open edges, if they weren't sewn.</summary>
     [Fact]
     public void HasNoSeams()
     {
-        static IEnumerable<int> Open(MeshData mesh) => PartSkin.From(mesh.Vertices, mesh.Indices, 0).Rings().Select(ring => ring.Count).Order();
-        Assert.Equal(Open(Model.Value), Open(Made.Value));
+        static int Open(MeshData mesh) => PartSkin.From(mesh.Vertices, mesh.Indices, 0).Rings().Count();
+        Assert.NotEqual(0, Open(Model.Value));
+        Assert.Equal(0, Open(Made.Value));
     }
 
+    /// <summary>The model's eyecaps are on no bone. The body has eye organs instead.</summary>
     [Fact]
     public void HasTheSameSkinOnTheSameBones()
     {
         var made = Made.Value.Vertices.ToLookup(v => Cell(v.Position));
-        foreach (var v in Model.Value.Vertices)
+        foreach (var v in Model.Value.Vertices.Where(v => v.BoneWeights != default))
             Assert.True(Near(v.Position).SelectMany(cell => made[cell]).Any(o => Alike(v, o)), $"the skin at {v.Position} is gone or has changed");
     }
 

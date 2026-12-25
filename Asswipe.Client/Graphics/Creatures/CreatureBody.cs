@@ -60,10 +60,12 @@ public sealed record CreatureBody(RagdollProfilePrototype Profile, Dictionary<st
     {
         var mine = OrganAuthoring.Clone(organ);
         (mine.Bone, mine.Offset, mine.HalfExtents) = (bone, organ.Offset * size, organ.HalfExtents * size);
+        (mine.ShowsAt, mine.ShowsSize) = (organ.ShowsAt * size, organ.ShowsSize * size);
         if (mine.Id.Length == 0) mine.Id = mine.Kind.ToString();
         if (mirrored)
         {
             mine.Offset = mine.Offset with { X = -mine.Offset.X };
+            mine.ShowsAt = mine.ShowsAt with { X = -mine.ShowsAt.X };
             mine.Rotation = new Quaternion(mine.Rotation.X, -mine.Rotation.Y, -mine.Rotation.Z, mine.Rotation.W);
             if (mine.Id[^1] is 'L' or 'R') mine.Id = mine.Id[..^1] + (mine.Id[^1] == 'L' ? 'R' : 'L');
         }

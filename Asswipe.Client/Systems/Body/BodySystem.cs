@@ -115,7 +115,12 @@ public sealed class BodySystem : EntitySystem
                 (float)new Vector3D<double>(boneWorld.M31, boneWorld.M32, boneWorld.M33).Length);
             scale = Vector3.Max(scale, new Vector3(1e-4f));
             var organ = SpawnEntity();
-            AddComponent(organ, new TransformComponent { Position = (def.Offset / scale).ToDouble(), Rotation = Quaternion.Identity, Scale = Vector3.One });
+            // One that is seen is turned as it is authored, and hidden until OrganLookSystem gives it its model.
+            bool seen = def.Shows.IsValid;
+            var turn = seen ? OrganShape.Turn(def.Rotation) : Quaternion.Identity;
+            var at = def.Offset + Vector3.Transform(def.ShowsAt, turn);
+            AddComponent(organ, new TransformComponent { Position = (at / scale).ToDouble(), Rotation = turn, Scale = seen ? Vector3.Zero : Vector3.One });
+            if (seen) AddComponent(organ, new OrganLookComponent { Own = def.Shows, Size = def.ShowsSize / scale.X, Shown = string.Empty });
             AddComponent(organ, Grown(rig, def));
             if (def.Kind == OrganKind.Lung) AddComponent(organ, new LungComponent { Kind = def.Lung });
             _hierarchy.AttachChild(bone, organ);
