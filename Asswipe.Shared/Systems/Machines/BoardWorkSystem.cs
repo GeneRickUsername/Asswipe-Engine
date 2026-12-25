@@ -220,13 +220,8 @@ public sealed class BoardWorkSystem : EntitySystem
             case BoardAct.TakePart:
                 var part = PartOf(layout, deed.A)!;
                 var frame = BoardBays.FrameOf(in machine.Get<TransformComponent>(), in machine.Get<BoardBayComponent>());
-                var taken = part.Shape is { } shape ? _sockets.Loose(part, shape) : Proto.SpawnFromPrototype($"Board{part.Kind}");
+                var taken = ItemOf(part);
                 if (taken == Entity.Null) return $"no item for a {part.Kind}";
-                if (part.Shape == null)
-                    taken.Get<BoardPartItemComponent>() = new BoardPartItemComponent
-                    {
-                        Id = part.Id, Kind = part.Kind, Value = part.Value, Min = part.Min, Max = part.Max, Threshold = part.Threshold, High = part.High
-                    };
                 BoardEditing.Take(ref parts, ref wires, part.Id);
                 HandOver(actor, taken, frame, BoardEditing.Center(part), machine.Get<BoardBayComponent>().Eject, deed.Hand);
                 break;
@@ -248,12 +243,60 @@ public sealed class BoardWorkSystem : EntitySystem
                 machine.Get<BoardComponent>().Probes = probes;
                 return null;
         }
+        Rewire(machine, parts, wires);
+        return null;
+    }
+
+    private void Rewire(Entity machine, List<BoardPart> parts, List<BoardWire> wires)
+    {
         ref var board = ref machine.Get<BoardComponent>();
         board.Parts = BoardEditing.Compile(parts, wires).Parts; // the net names follow the wires
         board.Wires = wires;
         board.Logic = null; // rebuilt on the next tick; latches start over
         DirtyReliable<BoardComponent>(machine);
-        return null;
+    }
+
+    /// <summary>The loose item a part becomes.</summary>
+    private Entity ItemOf(BoardPart part)
+    {
+        if (part.Shape is { } shape) return _sockets.Loose(part, shape);
+        var item = Proto.SpawnFromPrototype($"Board{part.Kind}");
+        if (item != Entity.Null)
+            item.Get<BoardPartItemComponent>() = new BoardPartItemComponent
+            {
+                Id = part.Id, Kind = part.Kind, Value = part.Value, Min = part.Min, Max = part.Max, Threshold = part.Threshold, High = part.High
+            };
+        return item;
+    }
+
+    /// <summary>Shakes the board in a machine's bay: parts fall out in front of it, and soldered wire ends come loose.</summary>
+    /// <param name="falls">Asked for each part, whether it falls out.</param>
+    /// <param name="loosens">Asked for each soldered wire end, whether it comes loose.</param>
+    public void Shake(Entity machine, Func<bool> falls, Func<bool> loosens)
+    {
+        var bay = machine.Get<BoardBayComponent>();
+        if (bay.BoardOut) return;
+        var layout = LayoutOf(machine);
+        var (parts, wires) = (layout.Parts, layout.Wires);
+        var solder = layout.Pins.Where(p => BoardEditing.NeedsSolder(in p)).Select(p => BoardEditing.Point(in p)).ToHashSet();
+        var frame = BoardBays.FrameOf(in machine.Get<TransformComponent>(), in bay);
+        bool changed = false;
+        foreach (var part in layout.Parts)
+        {
+            if (part.X < 0 || part.Y < 0 || !falls()) continue;
+            var item = ItemOf(part);
+            if (item == Entity.Null) continue;
+            BoardEditing.Take(ref parts, ref wires, part.Id);
+            HandOver(Entity.Null, item, frame, BoardEditing.Center(part), bay.Eject, BoardItemMadeEvent.NoHand);
+            changed = true;
+        }
+        wires = wires.Select(w =>
+        {
+            bool a = !w.LooseA && solder.Contains(w.A) && loosens(), b = !w.LooseB && solder.Contains(w.B) && loosens();
+            changed |= a || b;
+            return a || b ? new BoardWire { A = w.A, B = w.B, LooseA = w.LooseA || a, LooseB = w.LooseB || b } : w;
+        }).ToList();
+        if (changed) Rewire(machine, parts, wires);
     }
 
     /// <summary>Makes the item that comes off a bay.</summary>

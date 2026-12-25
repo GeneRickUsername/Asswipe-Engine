@@ -1,4 +1,6 @@
 using Asswipe.Client.Systems.Admin;
+using Asswipe.Client.Systems.Cars;
+using Asswipe.Shared.Components.Furniture;
 using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Engine;
 using Silk.NET.Input;
@@ -62,6 +64,7 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private BoardToolSystem _boards = default!;
     [Dependency] private DoorSystem _doors = default!;
     [Dependency] private ChairUseSystem _chairs = default!;
+    [Dependency] private DragInputSystem _drags = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
     [Dependency] private CarTankSystem _tanks = default!;
     [Dependency] private ClientNetworkManager _network = default!;
@@ -208,6 +211,14 @@ public sealed class AltClickSystem : EntitySystem
             string label = Describe($"Board of machine #{bay.Id}", BoardBays.FrameOf(bay.Get<TransformComponent>(), bay.Get<BoardBayComponent>()).Center);
             if (!click) return label;
             return label + (_approach.Begin(player, bay, true, out var why) ? "   going to it" : $"   {why}");
+        }
+        // What nothing holds is slid around, not used.
+        if (!ghost && _drags.UnderCursor(origin, dir, out var loose, out float looseFar) && !(machined && machine != loose && far < looseFar) &&
+            !(player.Has<SeatedComponent>() && player.Get<SeatedComponent>().Chair == loose) &&
+            !(picked && miss <= AttachedPickupSystem.SlotRadius && depth < looseFar))
+        {
+            var held = origin + (dir * looseFar).ToDouble();
+            return Describe($"Loose #{loose.Id}", held) + $"   {_drags.Take(player, loose, held, click)}";
         }
         // A machine behind a body doesn't take the click from the belt that is in front of it.
         if (!ghost && machined &&

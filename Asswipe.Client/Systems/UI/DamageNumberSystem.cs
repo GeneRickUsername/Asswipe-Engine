@@ -74,6 +74,8 @@ public sealed class DamageNumberSystem : EntitySystem
         public ContestKind? Contest;
         public Entity Other = Entity.Null;
         public float FirstValue, SecondValue;
+        /// <summary>Set for a part of a car or ship: what integrity it has left (0..1), shown in percent.</summary>
+        public float? Integrity;
         /// <summary>The second value shows as "??" (a pickpocket against an unseen observer).</summary>
         public bool HideSecond;
         public Entity Widget = Entity.Null;
@@ -134,7 +136,7 @@ public sealed class DamageNumberSystem : EntitySystem
     {
         foreach (var n in _active)
         {
-            if (n.Contest != null || n.Target != target || n.Age > MergeTime || n.Stopped != stopped) continue;
+            if (n.Contest != null || n.Integrity != null || n.Target != target || n.Age > MergeTime || n.Stopped != stopped) continue;
             if (Vector3D.Distance(n.Point, point) > MergeDistance) continue;
             n.Damage += damage;
             if (wound != WoundKind.Crushing) n.Wound = wound; // an open wound in the mix shows as one
@@ -143,6 +145,20 @@ public sealed class DamageNumberSystem : EntitySystem
         }
 
         Enqueue(new Number { Target = target, Point = point, Damage = damage, Wound = wound, Stopped = stopped });
+    }
+
+    /// <summary>Shows what integrity (0..1) a part of a car or ship has left.</summary>
+    public void PopIntegrity(Entity target, Vector3D<double> point, float integrity)
+    {
+        if (!Enabled) return;
+        foreach (var n in _active)
+        {
+            if (n.Integrity == null || n.Target != target || n.Age > MergeTime || Vector3D.Distance(n.Point, point) > MergeDistance) continue;
+            n.Integrity = integrity;
+            n.Age = MathF.Min(n.Age, MergeTime * 0.5f);
+            return;
+        }
+        Enqueue(new Number { Target = target, Point = point, Integrity = integrity });
     }
 
     internal void Enqueue(Number number)
@@ -199,7 +215,7 @@ public sealed class DamageNumberSystem : EntitySystem
         }
         node.Visible = true;
 
-        string text = n.Contest != null ? ContestText(n) : n.Stopped ? "0" : Format(n.Damage);
+        string text = n.Contest != null ? ContestText(n) : n.Integrity is { } whole ? $"{(whole > 0f ? MathF.Max(1f, MathF.Round(whole * 100f)) : 0f).ToString("0", Inv)}%" : n.Stopped ? "0" : Format(n.Damage);
         ref var label = ref n.Widget.Get<WidgetTextComponent>();
         if (!ReferenceEquals(text, n.Text) && text != n.Text) { label.Text = text; n.Text = text; }
         label.FontSize = n.Contest == null && n.Damage >= BigHit ? 28f : 22f;
@@ -235,6 +251,8 @@ public sealed class DamageNumberSystem : EntitySystem
     private static (Vector4 Badge, Vector4 Ink) Colors(Number n)
     {
         if (n.Contest is { } kind) return ContestColors(kind);
+        // From steel to red as it gives way.
+        if (n.Integrity is { } left) return (Vector4.Lerp(new Vector4(0.7f, 0.08f, 0.06f, 0.9f), new Vector4(0.22f, 0.3f, 0.42f, 0.9f), Math.Clamp(left, 0f, 1f)), Vector4.One);
         if (n.Stopped) return (new Vector4(0.22f, 0.3f, 0.42f, 0.88f), new Vector4(0.85f, 0.92f, 1f, 1f));
         return n.Wound switch
         {

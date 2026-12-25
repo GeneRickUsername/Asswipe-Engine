@@ -66,7 +66,7 @@ public sealed class BuildingTests
     {
         var mass = new Dictionary<string, float> { [string.Empty] = 0f, [PanelSocketsComponent.BuildId] = 0f };
         foreach (var material in Loaded.Value.EnumeratePrototypes<BuildMaterialPrototype>()) mass[material.ID] = material.Of == substance ? material.Kg : 0f;
-        var left = Steps.ToList();
+        var left = Steps.Where(s => s is { Mends: 0f, Unbolts: false }).ToList(); // what mends something stays in it
         while (left.Count > 0)
         {
             var step = left.FirstOrDefault(s => mass.ContainsKey(s.From));
@@ -99,7 +99,7 @@ public sealed class BuildingTests
     public void EveryStepCanBeDoneWithShippedTools()
     {
         var rules = Loaded.Value.Index<ToolRulesPrototype>(ToolRulesPrototype.DefaultId);
-        var tools = new[] { "HammerItem", "Crowbar", "Screwdriver", "KnifeItem", "MetalSaw", "WeldingTorch" }
+        var tools = new[] { "HammerItem", "Crowbar", "Screwdriver", "KnifeItem", "MetalSaw", "WeldingTorch", "Wrench" }
             .Select(t => Loaded.Value.SpawnFromPrototype(t))
             .Select(t => t.Get<Asswipe.Shared.Components.Tools.ToolComponent>().Ratings).Append(rules.BareHand).ToList();
         foreach (var needs in Steps.Where(s => s.Uses.Count == 0).Select(s => s.Needs).Concat(Steps.Where(s => s.Undo != null).Select(s => s.Undo!.Needs)))

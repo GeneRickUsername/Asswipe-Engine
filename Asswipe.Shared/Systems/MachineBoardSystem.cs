@@ -17,6 +17,7 @@ namespace Asswipe.Shared.Systems;
 public sealed class MachineBoardSystem : EntitySystem
 {
     [Dependency] private ChipSystem _chips = default!;
+    [Dependency] private MachineHarmSystem _harm = default!;
 
     private const float Tick = 1f / 30f;
 
@@ -175,6 +176,7 @@ public sealed class MachineBoardSystem : EntitySystem
             _changed.Clear();
             _fired.Clear();
             var driven = _inputs.GetValueOrDefault(machine) ?? new Dictionary<string, float>();
+            _harm.Feel(machine, driven, Tick);
             ChipSystem.Drive(logic.Parts, driven);
             logic.Step(driven, _changed, _fired);
 

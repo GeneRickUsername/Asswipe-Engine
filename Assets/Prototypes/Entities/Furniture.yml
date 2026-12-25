@@ -36,6 +36,11 @@
     reach: 1.6
     buckle: false
     sitTime: 0.6
+  # On a car: what its bolts take without harm and what tears it off at once (N), and what it weighs then (kg).
+  - type: Bolted
+    holds: 14000
+    breaks: 38000
+    mass: 25
 
 # A pilot's chair: the same with a belt, for ships and anything else that moves.
 - type: entity

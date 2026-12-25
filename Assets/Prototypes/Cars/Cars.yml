@@ -57,3 +57,24 @@
   mangles: Mangling
   knockItemSpeed: 1.5
   itemLifts: 0.4
+  # What is bolted on (each thing's own numbers: `- type: Bolted` on it)
+  boltGives: 0.1
+  blockHolds: 30000
+  blockBreaks: 130000
+  boltLeans: 10
+  boltBends: ShipBump
+  boltBreaks: ShipCrash
+  boltsBack: 6
+  looseSlips: 1
+  # Sliding something loose around by hand
+  dragForce: 1200
+  dragSpeed: 2
+  dragFollows: 5
+  dragClear: 0.35
+  # What harm does to the board of a machine
+  partsLost: 0.5
+  wiresLost: 0.7
+  glitchesBelow: 0.75
+  glitches: 1.5
+  glitchLeast: 0.1
+  glitchMost: 0.5

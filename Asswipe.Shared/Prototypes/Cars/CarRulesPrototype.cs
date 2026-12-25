@@ -140,6 +140,42 @@ public sealed class CarRulesPrototype : IPrototype
     public ProtoId<SoundPrototype> Sound = "CarEngine";
     public float SoundRevs = 1000f, SoundIdle = 0.6f;
 
+    // ---- what is bolted on
+    /// <summary>Seconds a hit is spread over for the bolts: the shorter, the harder it pulls at them.</summary>
+    public float BoltGives = 0.1f;
+    /// <summary>Degrees something leans that is about to come off.</summary>
+    public float BoltLeans = 10f;
+    /// <summary>How high over the seat (m) the head of whoever sits there is, and what they weigh (kg).</summary>
+    public float SitterHeight = 0.9f, SitterWeighs = 80f;
+    /// <summary>What a block of a car takes without harm when it hits something, and what breaks a whole one at once (N).</summary>
+    public float BlockHolds = 30000f, BlockBreaks = 130000f;
+    /// <summary>Everyone is told of a block's integrity in steps of this.</summary>
+    public float TellStep = 0.05f;
+    /// <summary>A ship that is stopped by less than this (m/s) all at once doesn't pull at what is bolted to it.</summary>
+    public float ShipJolt = 3f;
+    /// <summary>What came off tumbles for this long (s) at most.</summary>
+    public float TumbleTime = 20f;
+    /// <summary>What it sounds like when bolts bend, and when they break.</summary>
+    public ProtoId<SoundPrototype> BoltBends = "ShipBump", BoltBreaks = "ShipCrash";
+
+    /// <summary>What came off goes back to where it was when that is within this far (m) of where it lies.</summary>
+    public float BoltsBack = 6f;
+
+    /// <summary>Something loose falls off a car that takes this much speed (m/s) from under it, more than friction gives it.</summary>
+    public float LooseSlips = 1f;
+    /// <summary>Someone who slides something loose pulls with this force (N) at most, and it goes this fast (m/s) at most.</summary>
+    public float DragForce = 1200f, DragSpeed = 2f;
+    /// <summary>How much faster (m/s) it goes for each metre it is behind, and how far (m) from whoever pulls it stays clear.</summary>
+    public float DragFollows = 5f, DragClear = 0.35f;
+
+    // ---- what harm does to the inside of a machine
+    /// <summary>How likely each part is to come off its board, and each soldered wire end to come loose, while the machine loses all of its integrity.</summary>
+    public float PartsLost = 0.5f, WiresLost = 0.7f;
+    /// <summary>Below this integrity its hooks make bad contact now and then.</summary>
+    public float GlitchesBelow = 0.75f;
+    /// <summary>How often a second that happens with next to no integrity left, and for how long at least and at most (s).</summary>
+    public float Glitches = 1.5f, GlitchLeast = 0.1f, GlitchMost = 0.5f;
+
     // ---- becoming a car
     /// <summary>Fewest wheels, treads, legs and hover pads together, and most blocks, of something that drives.</summary>
     public int LeastWheels = 3, MostBlocks = 600;

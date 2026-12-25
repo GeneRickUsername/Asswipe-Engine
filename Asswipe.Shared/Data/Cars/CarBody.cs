@@ -32,8 +32,14 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
     private const float Faces = 0.3f;
 
     private readonly List<Plane> _solid = [];
-    private readonly List<(Vector3 At, Plane On)> _touching = [];
+    private readonly List<(Vector3 At, Plane On, CarFixture? Of, int Corner)> _touching = [];
     private readonly Plane?[] _under = new Plane?[car.Wheels.Count];
+
+    /// <summary>What each of its blocks was pushed with by what it hit (Ns, in the space around it) in the last step.</summary>
+    public Dictionary<BlockCell, Vector3> Struck { get; } = new();
+
+    /// <summary>What is bolted onto it and can hit something too.</summary>
+    public IReadOnlyList<CarFixture> Fixtures { get; set; } = [];
 
     /// <summary>Its treads, legs and hover pads.</summary>
     public CarGear Gear { get; } = new(car, rules);
@@ -71,6 +77,8 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
         float angle = SteerAngle(rules, steer, SpeedOf(now, car.Forward)) * MathF.PI / 180f;
         float h = dt / rules.Steps, weight = car.Mass * fall.Length();
         (Pulling, Touches) = (0, _touching.Count > 0);
+        Struck.Clear();
+        var (together, each) = (Vector3.Zero, 0f);
         for (int step = 0; step < rules.Steps; step++)
         {
             q = Turn(turn);
@@ -80,7 +88,7 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
                 if (_under[i] is { } ground) Roll(car.Wheels[i], ground, step == 0);
             Gear.Push(ref speed, ref spin, at, q, fall, asks, torque, h, step == 0);
             for (int again = 0; again < 3; again++)
-                foreach (var (corner, solid) in _touching) Stop(corner, solid);
+                foreach (var (at_, solid, fixture, index) in _touching) Stop(at_, solid, fixture, index);
 
             if (spin.Length() is var rate && rate > rules.MostTurning) spin *= rules.MostTurning / rate;
             at += speed * h;
@@ -88,6 +96,7 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
                 turn = Quaternion<double>.Normalize(Quaternion<double>.CreateFromAxisAngle((spin / turns).ToDouble(), turns * h) * turn);
         }
 
+        Share(together, each);
         Pulling += Gear.Pulling;
         Touches |= Gear.Touches;
         q = Turn(turn);
@@ -140,7 +149,20 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
             Push(from, grips);
         }
 
-        void Stop(Vector3 corner, in Plane solid)
+        void Stop(Vector3 corner, in Plane solid, CarFixture? fixture, int index)
+        {
+            var before = speed;
+            Hold(corner, solid);
+            var push = (speed - before) * car.Mass;
+            if (push == Vector3.Zero) return;
+            together += push;
+            each += push.Length();
+            // What the bolts pass on to the car.
+            if (fixture != null) fixture.Pushed += Vector3.Transform(push, Quaternion.Conjugate(q));
+            else if (index < car.CornerCells.Count) Struck[car.CornerCells[index]] = Struck.GetValueOrDefault(car.CornerCells[index]) + push;
+        }
+
+        void Hold(Vector3 corner, in Plane solid)
         {
             Vector3 from = Vector3.Transform(corner - car.Center, q), moves = speed + Vector3.Cross(spin, from);
             float gap = Vector3.Dot(at + from - solid.Point, solid.Normal), into = Vector3.Dot(moves, solid.Normal);
@@ -155,6 +177,15 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
             slides /= fast;
             Push(from, slides * -MathF.Min(rules.Scrape * press, fast * Heavy(from, slides)));
         }
+    }
+
+    /// <summary>Wedged between two things its corners are pushed to and fro against each other, which isn't a hit: only what they do together counts.</summary>
+    private void Share(Vector3 together, float each)
+    {
+        if (each <= 0f) return;
+        float counts = MathF.Min(1f, together.Length() / each);
+        foreach (var cell in Struck.Keys.ToList()) Struck[cell] *= counts;
+        foreach (var fixture in Fixtures) fixture.Pushed *= counts;
     }
 
     /// <summary>Pushes a car at a point, from its centre of mass.</summary>
@@ -184,13 +215,17 @@ public sealed class CarBody(CarLayout car, CarRulesPrototype rules)
             _under[i] = look(from, -up, most, out float far, out var normal) ? new Plane(from - up * far, normal) : null;
         }
         _touching.Clear();
-        foreach (var corner in car.Corners)
+        for (int i = 0; i < car.Corners.Count; i++) Feel(car.Corners[i], null, i);
+        foreach (var fixture in Fixtures)
+        foreach (var point in fixture.Points) Feel(point, fixture, 0);
+
+        void Feel(Vector3 corner, CarFixture? fixture, int index)
         {
             Vector3 at = Vector3.Transform(corner - origin, q), out_ = at - center, moves = speed + Vector3.Cross(spin, out_);
             _solid.Clear();
             if (moves.Length() is > 0.05f and var fast) Find(at, moves / fast, fast * dt);
             if (fall.Length() is > 1e-3f and var falls) Find(at, fall / falls, MathF.Max(0f, Vector3.Dot(moves, fall / falls)) * dt);
-            foreach (var plane in _solid) _touching.Add((corner, plane));
+            foreach (var plane in _solid) _touching.Add((corner, plane, fixture, index));
 
             void Find(Vector3 point, Vector3 way, float moving)
             {
