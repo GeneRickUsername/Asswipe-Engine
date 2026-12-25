@@ -1,15 +1,15 @@
 # Body parts of a creature (Creature Editor > Body parts). CreaturePartsSystem drives every named widget.
 # Puts parts on a creature and moves, turns and sizes them. The skin joins again after every change.
 # Actions:
-#   part:creature-prev / -next / -dropdown, part:revert   the creature
+#   part:creature-dropdown, part:revert   the creature
 #   part:kind-dropdown, part:add                          put a new part on with the mouse
-#   part:joint-prev / -next / -dropdown, part:remove      the picked part
+#   part:joint-dropdown, part:remove      the picked part
 #   part:place / part:bone-dropdown / part:copy           move it with the mouse, hang it on a bone, put on another like it
-#   part:space / part:mirror / part:step                  how the gizmo and the arrows work, and whether the other side has one too
+#   part:space / part:mirror                  how the gizmo works, and whether the other side has one too
 #   part:body                                             pick the body, to shape its clay
-#   part:property-prev / -next, part:value-prev / -next, part:value   exact numbers
+#   part:prop-*   the table of exact numbers (PropertyTable.cs)
 #   paint:what / paint:color r g b                        colors for the skin or the pattern, of the picked part or the body
-#   paint:pattern / paint:smaller / paint:bigger          the pattern
+#   paint:pattern-dropdown / paint:size-set (cm)          the pattern
 #   paint:same                                            a part as the body, or every part as the body
 #   try:start / try:bend / try:drop                       the creature on a floor, as it is now (CreatureTrySystem)
 #   part:save                                             write the parts into the creature, or make a new one
@@ -63,27 +63,13 @@
         text: ""
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: part:creature-prev
       - widget: AnimEditorDropButton
         name: CreatureLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
+          size: [300, 26]
         - type: WidgetClickAction
           action: part:creature-dropdown
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: part:creature-next
-    - widget: AnimEditorDropList
-      name: CreatureDropdown
     - widget: AnimEditorSection
       components:
       - type: WidgetText
@@ -105,35 +91,19 @@
           text: "Add"
         - type: WidgetClickAction
           action: part:add
-    - widget: AnimEditorDropList
-      name: KindDropdown
     - widget: AnimEditorSection
       components:
       - type: WidgetText
         text: "Picked part"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: part:joint-prev
       - widget: AnimEditorDropButton
         name: JointLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
+          size: [300, 26]
         - type: WidgetClickAction
           action: part:joint-dropdown
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: part:joint-next
-    - widget: AnimEditorDropList
-      name: JointDropdown
     - widget: SmallButton
       components:
       - type: WidgetRect
@@ -189,60 +159,16 @@
           text: "Mirror: on"
         - type: WidgetClickAction
           action: part:mirror
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: part:property-prev
-      - widget: AnimEditorValue
-        name: PropertyLabel
-        components:
-        - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: part:property-next
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: part:value-prev
-      - widget: TextField
-        name: ValueInput
-        components:
-        - type: WidgetRect
-          size: [168, 28]
-        - type: WidgetText
-          fontSize: 13
-          padding: [8, 4, 8, 4]
-        - type: WidgetTextInput
-          placeholder: number (Enter)
-          action: part:value
-          maxLength: 64
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: part:value-next
-      - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [56, 26]
-        - type: WidgetText
-          text: "fine"
-        - type: WidgetClickAction
-          action: part:step
+    - name: PropTable              # every number as a row (PropertyTable.cs)
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+      - type: WidgetInteractable
+        blocksInput: true
     - widget: AnimEditorSection
       components:
       - type: WidgetText
@@ -254,8 +180,6 @@
         size: [300, 26]
       - type: WidgetClickAction
         action: part:bone-dropdown
-    - widget: AnimEditorDropList
-      name: BoneDropdown
     - widget: HRow
       children:
       - widget: DangerButton
@@ -516,7 +440,7 @@
         maxLength: 32
     - widget: HRow
       children:
-      - widget: SmallButton
+      - widget: AnimEditorDropButton
         name: PaintPatternButton
         components:
         - type: WidgetRect
@@ -524,26 +448,19 @@
         - type: WidgetText
           text: "Pattern: none"
         - type: WidgetClickAction
-          action: paint:pattern
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: paint:smaller
-      - widget: AnimEditorValue
-        name: PaintSizeLabel
-        components:
-        - type: WidgetRect
-          size: [158, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: paint:bigger
+          action: paint:pattern-dropdown
+    - widget: TextField
+      name: PaintSizeInput
+      components:
+      - type: WidgetRect
+        size: [226, 28]
+      - type: WidgetText
+        fontSize: 13
+        padding: [8, 4, 8, 4]
+      - type: WidgetTextInput
+        placeholder: pattern size in cm (Enter)
+        action: paint:size-set
+        maxLength: 20
     - widget: HRow
       children:
       - widget: SmallButton
@@ -601,9 +518,3 @@
     - type: WidgetText
       text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick a part or the body, drag arrows / rings / dots   wheel on a dot: thickness   red = not joined"
 
-- type: widget
-  id: CreaturePartsDropRow
-  parent: AnimEditorDropRow
-  components:
-  - type: WidgetClickAction
-    action: part:drop-pick

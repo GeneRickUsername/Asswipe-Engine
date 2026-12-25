@@ -5,6 +5,7 @@ using Asswipe.Client.Engine;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Body;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -36,6 +37,7 @@ public sealed class CreatureEditorSystem : EntitySystem
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
     [Dependency] private BodySystem _body = default!;
     [Dependency] private VulkanMeshManager _meshes = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
 
     public const string ScreenId = "CreatureEditor";
     public const string DefaultPrototype = "HumanBody";
@@ -53,7 +55,9 @@ public sealed class CreatureEditorSystem : EntitySystem
 
     private EditorViewport _view = null!;
     private EditorDropdowns _drops = null!;
-    private EditorDropdown _creatureDrop = null!, _organDrop = null!, _kindDrop = null!, _boneDrop = null!;
+    private PropertyTable _table = null!;
+    private Entity _propTable = Entity.Null;
+    private readonly List<PropertyTable.Row> _rows = new();
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private readonly Dictionary<string, Entity> _widgets = new();
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
@@ -62,12 +66,11 @@ public sealed class CreatureEditorSystem : EntitySystem
     private readonly List<string> _boneNames = new();
     private readonly CreatureOrgans _organs = new();
     private readonly CreatureSkin _skin = new();
-    private readonly List<CreatureProperty> _properties = new();
     private CreatureEditorRulesPrototype _rules = new();
     private BodyComponent _bodyPlan = new();
     private RagdollProfilePrototype? _colliders;
     private int _selected = -1, _property, _kind;
-    private bool _ready, _changed, _clipsStale, _uiStale = true, _coarse;
+    private bool _ready, _changed, _clipsStale, _uiStale = true;
     private List<int> _aimed = new();
     private string _status = string.Empty;
 
@@ -91,11 +94,12 @@ public sealed class CreatureEditorSystem : EntitySystem
     public override void RegisterSystem()
     {
         _view = new EditorViewport(this, Proto, StagePlace, "EditorOverlayDot");
-        _drops = new EditorDropdowns(Proto, "CreatureEditorDropRow", SetText);
-        _creatureDrop = _drops.Add("creature", "CreatureDropdown", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => LoadCreature(_creatures[i]));
-        _organDrop = _drops.Add("organ", "OrganDropdown", () => _organs.All.Select(Describe).ToList(), () => _selected, Select);
-        _kindDrop = _drops.Add("kind", "KindDropdown", () => _rules.Organs.Select(o => o.Id).ToList(), () => _kind, PickKind);
-        _boneDrop = _drops.Add("bone", "BoneDropdown", () => _boneNames, () => _boneNames.IndexOf(Selected?.Bone ?? string.Empty), i => MoveToBone(_boneNames[i]));
+        _drops = new EditorDropdowns(Proto, _interaction, "cre");
+        _table = new PropertyTable(Proto, _interaction, "cre", visibleRows: 8, nameWidth: 190f, valueWidth: 92f);
+        _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => LoadCreature(_creatures[i]));
+        _drops.Add("organ", "OrganLabel", () => _organs.All.Select(Describe).ToList(), () => _selected, Select);
+        _drops.Add("kind", "KindLabel", () => _rules.Organs.Select(o => o.Id).ToList(), () => _kind, PickKind);
+        _drops.Add("bone", "BoneLabel", () => _boneNames, () => _boneNames.IndexOf(Selected?.Bone ?? string.Empty), i => MoveToBone(_boneNames[i]));
     }
 
     public override void Update(float deltaTime)
@@ -111,7 +115,7 @@ public sealed class CreatureEditorSystem : EntitySystem
         while (_pending.TryDequeue(out var next)) Handle(next.Action, next.Widget, next.Text);
 
         if (!_ready && SkeletonHierarchy.IsAlive(_view.Preview)) StandUp();
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging || OverList());
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging);
         if (_ready)
         {
             // The skin is only there once the mesh is loaded.
@@ -125,11 +129,10 @@ public sealed class CreatureEditorSystem : EntitySystem
             }
         }
         Draw();
-        _drops.Sync();
         if (_uiStale) RefreshUi();
+        _drops.Sync();
+        _table.Sync(_propTable, _rows, _property);
     }
-
-    private bool OverList() => _drops.All.Any(d => d.Open && d.List.IsAlive() && d.List.Has<WidgetRectComponent>() && d.List.Get<WidgetRectComponent>().Contains(Input.MousePosition));
 
     // =====================================================================================================
     // Opening and closing
@@ -140,10 +143,11 @@ public sealed class CreatureEditorSystem : EntitySystem
         _root = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _widgets.Clear();
-        foreach (string name in new[] { "StatusLabel", "CreatureLabel", "OrganLabel", "KindLabel", "BoneLabel", "PlaceButton", "SpaceButton", "MirrorButton", "PropertyLabel", "StepButton",
-                     "ValueInput", "NameInput", "SelectedLabel", "AimLabel", "CreatureInput" })
+        foreach (string name in new[] { "StatusLabel", "CreatureLabel", "OrganLabel", "KindLabel", "BoneLabel", "PlaceButton", "SpaceButton", "MirrorButton",
+                     "NameInput", "SelectedLabel", "AimLabel", "CreatureInput" })
             _widgets[name] = Proto.FindWidget(root, name);
         _drops.Attach(root);
+        _propTable = Proto.FindWidget(root, "PropTable");
 
         _rules = Proto.TryIndex<CreatureEditorRulesPrototype>(CreatureEditorRulesPrototype.DefaultId) ?? new CreatureEditorRulesPrototype();
         (Gizmo.MoveSnap, Gizmo.RotateSnapDegrees, Gizmo.ScaleSnap) = (_rules.MoveSnap, _rules.TurnSnap, _rules.SizeSnap);
@@ -160,6 +164,7 @@ public sealed class CreatureEditorSystem : EntitySystem
     {
         _view.Close();
         _drops.Detach();
+        _table.Detach();
         _organs.Clear();
         _widgets.Clear();
         _root = _overlay = Entity.Null;
@@ -239,24 +244,16 @@ public sealed class CreatureEditorSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiStale = true;
+        if (_drops.TryHandle(action, widget, text)) return;
+        if (_table.TryHandle(action, widget, text, _rows, out int row, out bool changed))
+        {
+            _property = row;
+            if (changed) Touch(Selected!);
+            else if (action == _table.SetAction) SetStatus($"'{text}' is no number.");
+            return;
+        }
         switch (action)
         {
-            case "cre:creature-dropdown": _drops.Toggle(_creatureDrop); break;
-            case "cre:organ-dropdown": _drops.Toggle(_organDrop); break;
-            case "cre:kind-dropdown": _drops.Toggle(_kindDrop); break;
-            case "cre:bone-dropdown": _drops.Toggle(_boneDrop); break;
-            case "cre:drop-pick": _drops.PickFromRow(widget); break;
-            case "cre:creature-prev" or "cre:creature-next" when _creatures.Count > 0:
-                LoadCreature(_creatures[Step(_creatures.IndexOf(_view.PreviewPrototype), action, _creatures.Count)]);
-                break;
-            case "cre:organ-prev" or "cre:organ-next" when _organs.All.Count > 0: Select(Step(_selected, action, _organs.All.Count)); break;
-            case "cre:property-prev" or "cre:property-next" when _properties.Count > 0: _property = Step(_property, action, _properties.Count); break;
-            case "cre:value-prev" or "cre:value-next" when Selected != null && _property < _properties.Count:
-                var stepped = _properties[_property];
-                SetProperty(stepped.Get() + (action.EndsWith("next") ? 1f : -1f) * stepped.Step * (_coarse ? 5f : 1f));
-                break;
-            case "cre:value": TypeValue(text); break;
-            case "cre:step": _coarse = !_coarse; break;
             case "cre:space": Gizmo.Local = !Gizmo.Local; break;
             case "cre:mirror": Mirror = !Mirror; break;
             case "cre:add": StartAdding(); break;
@@ -269,14 +266,12 @@ public sealed class CreatureEditorSystem : EntitySystem
         }
     }
 
-    private static int Step(int from, string action, int count) => ((Math.Max(from, 0) + (action.EndsWith("next") ? 1 : -1)) % count + count) % count;
-
     public void Select(int index)
     {
         _selected = index >= 0 && index < _organs.All.Count ? index : -1;
-        _properties.Clear();
-        if (Selected is { } organ) _properties.AddRange(OrganProperty.Of(organ, _rules));
-        _property = Math.Clamp(_property, 0, Math.Max(0, _properties.Count - 1));
+        _rows.Clear();
+        if (Selected is { } organ) _rows.AddRange(OrganProperty.Of(organ, _rules));
+        _property = Math.Clamp(_property, 0, Math.Max(0, _rows.Count - 1));
         _uiStale = true;
     }
 
@@ -394,19 +389,6 @@ public sealed class CreatureEditorSystem : EntitySystem
         SetStatus($"Renamed it to {name}.");
     }
 
-    private void TypeValue(string text)
-    {
-        if (!float.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || !float.IsFinite(value)) SetStatus($"'{text}' is no number.");
-        else SetProperty(value);
-    }
-
-    private void SetProperty(float value)
-    {
-        if (Selected is not { } organ || _property >= _properties.Count) return;
-        _properties[_property].Set(value);
-        Touch(organ);
-    }
-
     /// <summary>Saves the organs in the creature, or in a new one that is like it in everything else.</summary>
     public bool Save(string id)
     {
@@ -446,7 +428,7 @@ public sealed class CreatureEditorSystem : EntitySystem
 
     private void UseMouse()
     {
-        bool overUi = Input.IsMouseCapturedByUi || OverList();
+        bool overUi = Input.IsMouseCapturedByUi;
         if (_placing != null)
         {
             if (Input.IsMouseButtonPressed(MouseButton.Right)) StopPlacing();
@@ -547,18 +529,13 @@ public sealed class CreatureEditorSystem : EntitySystem
         _uiStale = false;
         var organ = Selected;
         SetText("StatusLabel", _status);
-        SetText("CreatureLabel", _view.PreviewPrototype + (_changed ? " *" : "") + EditorDropdowns.Arrow(_creatureDrop));
-        SetText("OrganLabel", (organ == null ? "(no organ)" : Describe(organ)) + EditorDropdowns.Arrow(_organDrop));
-        SetText("KindLabel", (_kind < _rules.Organs.Count ? _rules.Organs[_kind].Id : "-") + EditorDropdowns.Arrow(_kindDrop));
-        SetText("BoneLabel", (organ?.Bone ?? "-") + EditorDropdowns.Arrow(_boneDrop));
+        SetText("CreatureLabel", _view.PreviewPrototype + (_changed ? " *" : ""));
+        SetText("OrganLabel", (organ == null ? "(no organ)" : Describe(organ)));
+        SetText("KindLabel", (_kind < _rules.Organs.Count ? _rules.Organs[_kind].Id : "-"));
+        SetText("BoneLabel", (organ?.Bone ?? "-"));
         SetText("PlaceButton", _placing != null && !_placingIsNew ? "Stop" : "Move with mouse");
         SetText("SpaceButton", Gizmo.Local ? "Axes: organ" : "Axes: world");
         SetText("MirrorButton", Mirror ? "Mirror: on" : "Mirror: off");
-        SetText("StepButton", _coarse ? "coarse" : "fine");
-        bool any = _property < _properties.Count;
-        SetText("PropertyLabel", any ? _properties[_property].Name : "-");
-        SetText("ValueInput", any ? _properties[_property].Get().ToString("0.####", CultureInfo.InvariantCulture) : string.Empty);
-        SetText("NameInput", organ?.Id ?? string.Empty);
         SetText("SelectedLabel", organ == null ? string.Empty
             : $"{organ.HalfExtents.X * 200f:0.0} x {organ.HalfExtents.Y * 200f:0.0} x {organ.HalfExtents.Z * 200f:0.0} cm\n" + (_selected < _organs.Clips.Count ? _organs.Clips[_selected].ToString() : string.Empty));
     }

@@ -14,7 +14,7 @@ namespace Asswipe.Client.Systems.Editor;
 /// <list type="bullet">
 /// <item><b>Connect</b> adds the end pose to the start pose's pool (<see cref="AttackDefinition.Next"/>), <b>Remove</b>
 /// takes it out.</item>
-/// <item>The time arrows and the time field set the transition time from start to end: an entry in the start pose's
+/// <item>The time field sets the transition time from start to end: an entry in the start pose's
 /// <see cref="AttackDefinition.Times"/> (a per-connection time). <b>Default</b> drops it, so the connection takes the end
 /// pose's own time again. The implicit way back to a strike's return pose can be retimed the same way.</item>
 /// </list>
@@ -24,12 +24,12 @@ namespace Asswipe.Client.Systems.Editor;
 /// </summary>
 public sealed partial class PoseGraphEditorSystem
 {
-    public const float TimeStep = 0.01f, TimeStepCoarse = 0.05f, MinTime = 0.01f;
+    public const float MinTime = 0.01f;
 
     private bool _dirty;
     private string _snapshotWeapon = string.Empty;
     private readonly Dictionary<string, (List<string> Next, Dictionary<string, float>? Times, string ReturnTo, AttackLimb Limb)> _snapshot = new(StringComparer.Ordinal);
-    private Entity _edgeLabel, _timeInput, _saveButton, _penaltyLabel;
+    private Entity _edgeLabel, _timeInput, _saveButton, _penaltyInput;
     private int _snapshotPenalty;
 
     /// <summary>Connection edits not yet saved (tests, the panel).</summary>
@@ -42,13 +42,13 @@ public sealed partial class PoseGraphEditorSystem
         _edgeLabel = Proto.FindWidget(root, "EdgeLabel");
         _timeInput = Proto.FindWidget(root, "TimeInput");
         _saveButton = Proto.FindWidget(root, "SaveButton");
-        _penaltyLabel = Proto.FindWidget(root, "MovesetPenaltyLabel");
+        _penaltyInput = Proto.FindWidget(root, "PenaltyInput");
     }
 
     private void DetachEditing()
     {
         DetachNodes();
-        _edgeLabel = _timeInput = _saveButton = _penaltyLabel = Entity.Null;
+        _edgeLabel = _timeInput = _saveButton = _penaltyInput = Entity.Null;
     }
 
     /// <summary>Remembers the weapon's pools and times as loaded (or saved), for Revert.</summary>
@@ -171,22 +171,27 @@ public sealed partial class PoseGraphEditorSystem
         from.Times[to.Name] = t;
     }
 
-    private void NudgeTime(float delta)
-    {
-        var w = EditableWeapon(out string why);
-        if (w == null || !PickedPair(out var from, out var to, out why)) { SetStatus(why); return; }
-        SetConnectionTime(CombatWeaponPrototype.EdgeTime(from, to) + delta);
-    }
+    /// <summary>The worst flat penalty a moveset can have.</summary>
+    private const int WorstPenalty = -20;
 
-    /// <summary>Steps the moveset's flat penalty (zero or negative) on attack, defense and speed until a fighter is proficient.</summary>
-    private void NudgePenalty(int delta)
+    /// <summary>Sets the moveset's flat penalty (zero or negative) on attack, defense and speed until a fighter is proficient.</summary>
+    public void SetPenalty(int penalty)
     {
         var w = EditableWeapon(out string why);
         if (w == null) { SetStatus(why); return; }
-        w.MovesetPenalty = Math.Clamp(w.MovesetPenalty + delta, -20, 0);
+        w.MovesetPenalty = Math.Clamp(penalty, WorstPenalty, 0);
         _dirty = true;
         _uiDirty = true;
         SetStatus($"Moveset penalty {w.MovesetPenalty}. Unsaved.");
+    }
+
+    /// <summary>The fields show what is set, except for the one that is typed in.</summary>
+    private void RefreshFields()
+    {
+        if (_penaltyInput != _interaction.FocusedWidget) SetText(_penaltyInput, _graph.Weapon?.MovesetPenalty.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
+        if (_timeInput == _interaction.FocusedWidget) return;
+        SetText(_timeInput, _graph is { PoseMode: true, Weapon: { } w } && PickedPair(out var from, out var to, out _) && Connected(w, from, to, out _)
+            ? CombatWeaponPrototype.EdgeTime(from, to).ToString("0.###", CultureInfo.InvariantCulture) : string.Empty);
     }
 
     private void Edited(string status)
@@ -287,18 +292,16 @@ public sealed partial class PoseGraphEditorSystem
         {
             case "pg:connect": Connect(); return true;
             case "pg:disconnect": Disconnect(); return true;
-            case "pg:time-dec": NudgeTime(-TimeStep); return true;
-            case "pg:time-inc": NudgeTime(TimeStep); return true;
-            case "pg:time-dec5": NudgeTime(-TimeStepCoarse); return true;
-            case "pg:time-inc5": NudgeTime(TimeStepCoarse); return true;
             case "pg:time-default": SetConnectionTime(null); return true;
             case "pg:time-set":
                 string s = (text.Length > 0 ? text : GetText(_timeInput)).Trim().TrimEnd('s', 'S').Trim();
                 if (float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out float t) && t > 0f) SetConnectionTime(t);
                 else SetStatus($"'{s}' isn't a time in seconds.");
                 return true;
-            case "pg:penalty-dec": NudgePenalty(-1); return true;
-            case "pg:penalty-inc": NudgePenalty(1); return true;
+            case "pg:penalty-set":
+                if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int penalty)) SetPenalty(penalty);
+                else SetStatus($"'{text}' isn't a whole number.");
+                return true;
             case "pg:save": Save(); return true;
             case "pg:revert": Revert(); return true;
         }

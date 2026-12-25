@@ -12,6 +12,13 @@ public struct BoardBayComponent : IComponent
 {
     /// <summary>Middle of the bay's back and the way it faces, in the machine's space (m).</summary>
     public Vector3 Center, Normal;
+    /// <summary>The way its top points, in the machine's space. Zero: as near to the machine's own up as it can.</summary>
+    public Vector3 Up;
+    /// <summary>
+    /// Which <see cref="PanelSocket"/> of the machine's model it is in, by name; left out, the first. The socket says where it is,
+    /// and <see cref="Center"/> and <see cref="Normal"/> only count for a model without any.
+    /// </summary>
+    public string Socket;
     /// <summary>How far in front of the bay (m) a loose cover or board starts falling: clear of the machine's collision.</summary>
     public float Eject;
 
@@ -30,6 +37,7 @@ public struct BoardBayComponent : IComponent
     public BoardBayComponent()
     {
         Normal = Vector3.UnitZ;
+        Socket = string.Empty;
         Eject = 0.3f;
     }
 }

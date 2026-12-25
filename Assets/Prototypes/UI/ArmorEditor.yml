@@ -5,18 +5,17 @@
 # (Assets/Prototypes/Armor: plates on a character's bone colliders); only that mode loads a character, and the widgets
 # named ProfileOnly* show only there. "Test hit" runs the shared DamageModel at the clicked point.
 # Actions:
-#   arm:proto-prev / arm:proto-next / arm:profile-prev / arm:profile-next / arm:revert
-#   arm:preset-prev / arm:preset-next / arm:preset-apply      Plate, Tactical, Carapace, Leather starting sets
-#   arm:body-prev / arm:body-next                             pick a collider (or click one in the viewport)
-#   arm:plate-prev / arm:plate-next / arm:plate-add / arm:plate-remove / arm:plate-mirror / arm:plate-face
-#   arm:prop-prev / arm:prop-next / arm:val-dec / arm:val-inc / arm:step
-#   arm:layer-prev / arm:layer-next / arm:layer-add / arm:layer-remove / arm:mat-prev / arm:mat-next / arm:thick-dec / arm:thick-inc
-#   arm:weapon-prev / arm:weapon-next / arm:test
+#   arm:*-dropdown     searchable lists (SearchMenu.yml): proto, profile, preset, body (collider), plate, layer, mat (its
+#                      material), weapon, piece
+#   arm:revert / arm:preset-apply                             Plate, Tactical, Carapace, Leather starting sets
+#   arm:plate-add / arm:plate-remove / arm:plate-mirror / arm:plate-face
+#   arm:prop-*                                                the selected plate's property table
+#   arm:layer-add / arm:layer-remove / arm:thick-set (mm)
+#   arm:test
 #   arm:save                                                  write Assets/Prototypes/Armor/<id>.yml and register it
 #   arm:mode                                                  edit the profile, or armor pieces (the plate and layer controls then act on panels)
-#   arm:piece-prev / arm:piece-next / arm:piece-import        pick an armor piece entity; import (add ArmorPiece to) any entity, or make a new one
+#   arm:piece-import                                          import (add ArmorPiece to) any entity, or make a new one
 #   arm:panel-add / arm:panel-remove / arm:panel-mirror / arm:piece-focus (frame the piece) / arm:piece-save
-#   arm:panel-scale-dec / arm:panel-scale-inc                  scale the selected panel (width and height) by 10%
 #   arm:gizmo-space                                           gizmo axes: panel (local) or piece
 #   armp:prop-*                                               the piece table (fit on the bone, selected panel's geometry)
 - type: widget
@@ -75,23 +74,13 @@
     - widget: HRow
       name: ProfileOnly2
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:proto-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: ProtoLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: arm:proto-next
+          action: arm:proto-dropdown
     - widget: AnimEditorSection
       name: ProfileOnly3
       components:
@@ -100,47 +89,27 @@
     - widget: HRow
       name: ProfileOnly4
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:profile-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: ProfileLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: arm:profile-next
+          action: arm:profile-dropdown
     - widget: HRow
       name: ProfileOnly5
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:preset-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: PresetLabel
         components:
         - type: WidgetRect
-          size: [120, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [196, 26]
         - type: WidgetClickAction
-          action: arm:preset-next
+          action: arm:preset-dropdown
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [84, 26]
+          size: [96, 26]
         - type: WidgetText
           text: "Apply preset"
         - type: WidgetClickAction
@@ -153,46 +122,26 @@
     - widget: HRow
       name: ProfileOnly7
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:body-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: BoneLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: arm:body-next
+          action: arm:body-dropdown
     - widget: AnimEditorSection
       components:
       - type: WidgetText
         text: "Plates"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:plate-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: PlateLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: arm:plate-next
+          action: arm:plate-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -231,109 +180,47 @@
           text: "Face the camera"
         - type: WidgetClickAction
           action: arm:plate-face
-    - widget: HRow
-      name: ProfileOnly11
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:prop-prev
-      - widget: AnimEditorValue
-        name: PropLabel
-        components:
-        - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: arm:prop-next
-    - widget: HRow
-      name: ProfileOnly12
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: arm:val-dec
-      - widget: AnimEditorValue
-        name: ValueLabel
-        components:
-        - type: WidgetRect
-          size: [176, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: arm:val-inc
-      - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [48, 26]
-        - type: WidgetText
-          text: "fine"
-        - type: WidgetClickAction
-          action: arm:step
+    - name: ProfileOnly11           # the selected plate's property table (PropertyTable.cs)
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
     - widget: AnimEditorSection
       components:
       - type: WidgetText
         text: "Layers (outermost first)"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:layer-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: LayerLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: arm:layer-next
+          action: arm:layer-dropdown
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:mat-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: LayerValue
         components:
         - type: WidgetRect
-          size: [146, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [208, 26]
         - type: WidgetClickAction
-          action: arm:mat-next
-      - widget: AnimEditorArrow
+          action: arm:mat-dropdown
+      - widget: TextField
+        name: ThicknessInput
         components:
+        - type: WidgetRect
+          size: [84, 26]
         - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: arm:thick-dec
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: arm:thick-inc
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: mm
+          action: arm:thick-set
+          maxLength: 12
     - widget: HRow
       children:
       - widget: SmallButton
@@ -394,23 +281,13 @@
         text: "Round or weapon"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:weapon-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: WeaponLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: arm:weapon-next
+          action: arm:weapon-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -482,7 +359,7 @@
       - type: WidgetClickAction
         action: screen:EditorSelector
   # Armor pieces (ArmorEditorSystem.Pieces.cs): entities with an ArmorPiece component, loaded on their own (no character).
-  # In pieces mode (the default) the plate arrows and the layer/material/thickness controls on the left edit the
+  # In pieces mode (the default) the plate list and the layer/material/thickness controls on the left edit the
   # selected panel.
   - name: PiecePanel
     components:
@@ -522,23 +399,13 @@
           action: arm:mode
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: arm:piece-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: PieceLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: arm:piece-next
+          action: arm:piece-dropdown
     - widget: HRow
       children:
       - widget: TextField
@@ -599,26 +466,10 @@
     - widget: HRow
       children:
       - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [70, 24]
-        - type: WidgetText
-          text: "Scale -"
-        - type: WidgetClickAction
-          action: arm:panel-scale-dec
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [70, 24]
-        - type: WidgetText
-          text: "Scale +"
-        - type: WidgetClickAction
-          action: arm:panel-scale-inc
-      - widget: SmallButton
         name: GizmoSpaceButton
         components:
         - type: WidgetRect
-          size: [146, 24]
+          size: [300, 24]
         - type: WidgetText
           text: "Axes: panel"
         - type: WidgetClickAction

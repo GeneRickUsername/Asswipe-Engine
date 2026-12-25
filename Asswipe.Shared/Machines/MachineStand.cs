@@ -37,6 +37,8 @@ public static class MachineStand
         var m = machine.Get<MachineComponent>();
         var bay = board ? machine.Get<BoardBayComponent>() : default;
         var front = (board ? bay.Normal : m.PanelNormal) with { Y = 0f };
+        // A board that lies flat is worked on from its bottom edge.
+        if (board && front.LengthSquared() <= 1e-4f) front = -bay.Up with { Y = 0f };
         front = front.LengthSquared() > 1e-4f ? Vector3.Normalize(front) : Vector3.UnitZ;
         var side = Vector3.Cross(Vector3.UnitY, front);
 

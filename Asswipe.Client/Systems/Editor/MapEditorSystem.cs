@@ -79,13 +79,13 @@ public sealed class MapEditorSystem : EntitySystem
 
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
-    private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _propLabel, _valueLabel, _gridLabel, _countLabel, _stepButton, _timeButton, _handsButton, _flyButton, _whereLabel;
+    private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _gridLabel, _countLabel, _timeButton, _handsButton, _flyButton, _whereLabel;
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
     private MapDocument _doc = new();
     private string _mapId = NewMapId;
     private EditorDropdowns _drops = null!;
-    private EditorDropdown _fileDrop = null!;
+    private readonly List<int> _listed = new();
     private List<MapFiles.Entry> _files = new();
     private int _fileIndex;
     private MapObjectKind? _selKind;
@@ -96,7 +96,6 @@ public sealed class MapEditorSystem : EntitySystem
     private IReadOnlyList<PropertyTable.Row> _props => _rows.Rows;
     private int _propIndex;
     private int _gridIndex = 2;
-    private bool _coarse;
     private bool _worldDirty = true;
     private bool _uiDirty = true;
     private bool _unsaved;
@@ -119,7 +118,6 @@ public sealed class MapEditorSystem : EntitySystem
     public bool Unsaved => _unsaved;
     public string StatusText => _statusText;
     public float Grid => Rules.Grids[Math.Clamp(_gridIndex, 0, Rules.Grids.Length - 1)];
-    public bool Coarse => _coarse;
     public MapEditorLevels Levels => _levels;
     public EditorViewport View => _view;
 
@@ -162,7 +160,7 @@ public sealed class MapEditorSystem : EntitySystem
             _followBody = now.Focus;
         }
         Fly(deltaTime);
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _looking || _fileDrop.Open);
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _looking || _drops.IsOpen);
         HandleViewportInput();
         if (_handedOff || _root == Entity.Null) return;
         if (_ghost.Track(_doc, Rules.SettleSeconds, deltaTime)) TakenOrPut();
@@ -171,7 +169,7 @@ public sealed class MapEditorSystem : EntitySystem
         _painter.Draw(_overlay, Objects(), _selUid, _ruler);
         if (_uiDirty) RefreshUi();
         _drops.Sync();
-        _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
+        _table?.Sync(_propTable, _props, _propIndex);
     }
 
     // =====================================================================================================
@@ -184,24 +182,23 @@ public sealed class MapEditorSystem : EntitySystem
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _mapLabel = Proto.FindWidget(root, "MapLabel");
-        _drops = new EditorDropdowns(Proto, "MapEditorDropRow", SetText);
-        _fileDrop = _drops.Add("map-files", "MapDropdown", () => _files.Select(f => f.FileName).ToList(),
-            () => _fileIndex, i => { _fileIndex = i; _uiDirty = true; });
+        _drops = new EditorDropdowns(Proto, _interaction, "map");
+        _drops.Add("files", "MapLabel", ListFiles, () => _fileIndex, i => { _fileIndex = i; _uiDirty = true; });
+        _drops.Add("sel", "SelectionLabel", ListObjects, () => _listed.IndexOf(_selUid), i => Select(_listed[i]));
+        _drops.Add("grid", "GridLabel", () => Rules.Grids.Select(GridText).ToList(), () => _gridIndex, i => _gridIndex = i);
+        _drops.Add("time", "TimeButton", () => Rules.TimeSpeeds.Select(s => TimeText(s)).ToList(), () => _timeIndex, i => _timeIndex = i);
         _drops.Attach(root);
         _idInput = Proto.FindWidget(root, "MapIdInput");
         _nameInput = Proto.FindWidget(root, "MapNameInput");
         _selLabel = Proto.FindWidget(root, "SelectionLabel");
-        _propLabel = Proto.FindWidget(root, "PropLabel");
-        _valueLabel = Proto.FindWidget(root, "ValueLabel");
         _gridLabel = Proto.FindWidget(root, "GridLabel");
         _countLabel = Proto.FindWidget(root, "CountLabel");
-        _stepButton = Proto.FindWidget(root, "StepButton");
         _propTable = Proto.FindWidget(root, "PropTable");
         _timeButton = Proto.FindWidget(root, "TimeButton");
         _handsButton = Proto.FindWidget(root, "HandsButton");
         _flyButton = Proto.FindWidget(root, "FlyButton");
         _whereLabel = Proto.FindWidget(root, "WhereLabel");
-        (_table ??= new PropertyTable(Proto, "map", visibleRows: 18)).Detach();
+        (_table ??= new PropertyTable(Proto, _interaction, "map", visibleRows: 18)).Detach();
 
         // Boxes, lanes, spawn points and the like come from the spawn menu's own tab, and aren't picked as props.
         _rows.List(_spawn.MapOnly);
@@ -230,6 +227,24 @@ public sealed class MapEditorSystem : EntitySystem
         _uiDirty = true;
     }
 
+    private List<string> ListFiles()
+    {
+        string current = _files.ElementAtOrDefault(_fileIndex)?.Id ?? _mapId;
+        RefreshFiles();
+        if (_files.FindIndex(f => f.Id == current) is >= 0 and var selected) _fileIndex = selected;
+        return _files.Select(f => f.FileName).ToList();
+    }
+
+    private List<string> ListObjects()
+    {
+        _listed.Clear();
+        _listed.AddRange(Objects().Select(e => e.Uid));
+        return _listed.Select(Describe).ToList();
+    }
+
+    private static string TimeText(double speed) => speed switch { 0 => "Time stands", 1 => "Time x1", var fast => $"Time x{fast:0}" };
+    private static string GridText(float grid) => grid >= 1000f ? $"Grid {grid / 1000f:0} km" : $"Grid {grid:0.##} m";
+
     private void Detach()
     {
         if (_root == Entity.Null) return;
@@ -240,7 +255,7 @@ public sealed class MapEditorSystem : EntitySystem
         _drops.Detach();
         _view.Close();
         Free(false);
-        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _propLabel = _valueLabel = _gridLabel = _countLabel = _stepButton = _timeButton = _handsButton = _flyButton = _whereLabel = Entity.Null;
+        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = Entity.Null;
         _dragging = false;
     }
 
@@ -385,9 +400,10 @@ public sealed class MapEditorSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (_drops != null && _drops.TryHandle(action, widget, text)) return;
         if (_table != null && _table.Owns(action))
         {
-            // The property table: every property of the selection listed, stepped with its arrows or typed into.
+            // The property table: every property of the selection listed, picked from a list or typed into.
             if (_table.TryHandle(action, widget, text, _props, out int row, out bool changed))
             {
                 _propIndex = row;
@@ -398,16 +414,6 @@ public sealed class MapEditorSystem : EntitySystem
         int dir = action.EndsWith("next") || action.EndsWith("inc") ? 1 : -1;
         switch (action)
         {
-            case "map:files":
-                if (!_fileDrop.Open)
-                {
-                    string current = _files.ElementAtOrDefault(_fileIndex)?.Id ?? _mapId;
-                    RefreshFiles();
-                    if (_files.FindIndex(f => f.Id == current) is >= 0 and var selected) _fileIndex = selected;
-                }
-                _drops.Toggle(_fileDrop);
-                break;
-            case "map:file-pick": _drops.PickFromRow(widget); break;
             case "map:load":
                 if (_files.Count > 0 && _fileIndex < _files.Count) LoadFile(_files[_fileIndex].Id);
                 break;
@@ -441,15 +447,6 @@ public sealed class MapEditorSystem : EntitySystem
             case "map:delete": Delete(); break;
             case "map:focus": FocusSelection(); break;
 
-            case "map:prop-prev":
-            case "map:prop-next":
-                if (_props.Count > 0) _propIndex = (_propIndex + dir + _props.Count) % _props.Count;
-                break;
-            case "map:val-dec":
-            case "map:val-inc":
-                if (_propIndex < _props.Count) { _props[_propIndex].Step(dir); Edited(); }
-                break;
-            case "map:step": _coarse = !_coarse; break;
             case "map:grid": _gridIndex = (_gridIndex + 1) % Rules.Grids.Length; break;
             case "map:grid-back": _gridIndex = (_gridIndex + Rules.Grids.Length - 1) % Rules.Grids.Length; break;
 
@@ -830,11 +827,7 @@ public sealed class MapEditorSystem : EntitySystem
 
     private void HandleViewportInput()
     {
-        if (_fileDrop.Open)
-        {
-            if (Input.IsKeyPressedRaw(Key.Escape)) _fileDrop.Open = false;
-            return;
-        }
+        if (_drops.IsOpen) return; // the list has the keyboard, and Escape closes it
         // The spawn menu has the mouse while it is open or something is being put down.
         if (_spawn.IsOpen || _spawn.Placing || _spawn.Took) return;
         if (!Input.IsKeyboardCapturedByUi && Input.IsKeyPressedRaw(Key.Escape))
@@ -1085,13 +1078,14 @@ public sealed class MapEditorSystem : EntitySystem
         _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
     }
 
-    /// <summary>Steps a property of the selection by name (tests, console).</summary>
-    public bool StepProperty(string name, int steps)
+    /// <summary>Sets a property of the selection by name, as typing or picking it does (tests, console).</summary>
+    public bool SetProperty(string name, string value)
     {
         int at = _props.ToList().FindIndex(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         if (at < 0) return false;
-        _props[at].Step(steps);
+        if (!PropertyTable.Apply(_props[at], value)) return false;
         Edited();
+        BuildProps();
         return true;
     }
 
@@ -1110,21 +1104,10 @@ public sealed class MapEditorSystem : EntitySystem
         _uiDirty = false;
         SetText(_status, _statusText);
         string file = _files.Count > 0 && _fileIndex < _files.Count ? _files[_fileIndex].FileName : "(no maps)";
-        SetText(_mapLabel, file + "   v");
+        SetText(_mapLabel, file);
         SetText(_selLabel, SelectedBody is { } id ? $"{id} (initial orbit)" : _selKind == null ? "Nothing selected (click an object)" : Describe(_selUid));
-        if (_props.Count > 0 && _propIndex < _props.Count)
-        {
-            SetText(_propLabel, _props[_propIndex].Name);
-            SetText(_valueLabel, _props[_propIndex].Show());
-        }
-        else
-        {
-            SetText(_propLabel, "-");
-            SetText(_valueLabel, string.Empty);
-        }
-        SetText(_gridLabel, Grid >= 1000f ? $"Grid {Grid / 1000f:0} km (G)" : $"Grid {Grid:0.##} m (G)");
-        SetText(_stepButton, _coarse ? "Step x10" : "Step x1");
-        SetText(_timeButton, Rules.TimeSpeeds[_timeIndex] switch { 0 => "Time stands", 1 => "Time x1", var fast => $"Time x{fast:0}" });
+        SetText(_gridLabel, GridText(Grid) + " (G)");
+        SetText(_timeButton, TimeText(Rules.TimeSpeeds[_timeIndex]));
         SetText(_handsButton, _ghost.Grabbing ? "Hands grab: on" : "Hands grab: off");
         SetText(_flyButton, _looking ? "Look: Alt for mouse" : "Look around (V)");
         SetText(_whereLabel, string.Join(" > ", _sky.Names().Concat(_levels.Names).Append(_mapId)));

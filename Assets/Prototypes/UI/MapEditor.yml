@@ -4,10 +4,10 @@
 # the grid, [ and ] turn 15 deg (Shift: 90), Tab cycles objects, F frames the selection, G changes the grid, Delete,
 # Ctrl+D duplicate, Ctrl+S save. WASD, Space and Ctrl fly, V looks around, RMB orbit, MMB pan, wheel zoom. Escape goes back.
 # Actions:
-#   map:files / map:file-pick / map:load / map:new / map:save / map:id (submit) / map:name (submit) / map:play
-#   map:spawn (the spawn menu) / map:hands / map:fly / map:ruler / map:time / map:view-system / -planet / -level / map:into / map:out
-#   map:sel-prev / map:sel-next / map:duplicate / map:delete / map:focus
-#   map:prop-select / map:prop-dec / map:prop-inc / map:prop-set (the property table) / map:step / map:grid
+#   map:*-dropdown (searchable lists: files, sel, grid, time) / map:load / map:new / map:save / map:id (submit) / map:name (submit) / map:play
+#   map:spawn (the spawn menu) / map:hands / map:fly / map:ruler / map:view-system / -planet / -level / map:into / map:out
+#   map:duplicate / map:delete / map:focus
+#   map:prop-* (the property table, PropertyTable.cs)
 - type: widget
   id: MapEditor
   components:
@@ -75,9 +75,7 @@
       - type: WidgetText
         text: "Select map  v"
       - type: WidgetClickAction
-        action: map:files
-    - widget: AnimEditorDropList
-      name: MapDropdown
+        action: map:files-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -234,30 +232,20 @@
         - type: WidgetText
           text: "Time x1"
         - type: WidgetClickAction
-          action: map:time
+          action: map:time-dropdown
     - widget: AnimEditorSection
       components:
       - type: WidgetText
         text: "Selection (click, drag, arrows, [ ])"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: map:sel-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: SelectionLabel
         components:
         - type: WidgetRect
-          size: [244, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [312, 26]
         - type: WidgetClickAction
-          action: map:sel-next
+          action: map:sel-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -288,7 +276,7 @@
       components:
       - type: WidgetText
         text: "Properties"
-    # Every property of the selection, one row each: the arrows step it (x10 with "Step x10"), click the value to type.
+    # Every property of the selection, one row each: type the value, or pick it from a list.
     - name: PropTable
       components:
       - type: WidgetRect
@@ -303,23 +291,14 @@
     - widget: HRow
       children:
       - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [150, 26]
-        - type: WidgetText
-          text: "Step x1"
-        - type: WidgetClickAction
-          action: map:step
-      - widget: SmallButton
         name: GridLabel
         components:
         - type: WidgetRect
-          size: [158, 26]
+          size: [312, 26]
         - type: WidgetText
           text: "Grid"
         - type: WidgetClickAction
-          action: map:grid
+          action: map:grid-dropdown
     - widget: HRow
       children:
       - widget: BackButton
@@ -341,9 +320,3 @@
       text: "Click select | drag move | arrows/PgUp/PgDn nudge | [ ] turn | Tab next | F frame | Del | Ctrl+D | Ctrl+S | WASD Space Ctrl fly | RMB orbit | wheel zoom"
       horizontalAlignment: End
 
-- type: widget
-  id: MapEditorDropRow
-  parent: AnimEditorDropRow
-  components:
-  - type: WidgetClickAction
-    action: map:file-pick

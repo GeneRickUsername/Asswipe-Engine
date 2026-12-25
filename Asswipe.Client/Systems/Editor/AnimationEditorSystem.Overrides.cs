@@ -32,7 +32,6 @@ public sealed partial class AnimationEditorSystem
 
     private const int OverrideRowsPerPage = 12;
     private const float PickRadiusPx = 14f;
-    private const float PoleStep = 0.05f;
     private const float DefaultPoleDistance = 0.5f;
 
     private static readonly Vector4 OverrideJointColor = new(0.95f, 0.45f, 0.85f, 0.95f);
@@ -55,7 +54,7 @@ public sealed partial class AnimationEditorSystem
     private bool _overridesDirty = true;
     private bool _gizmoOnPole;
     private string _loadedPoseId = string.Empty;
-    private Entity _overrideList = Entity.Null, _overrideInfo = Entity.Null, _overridePageLabel = Entity.Null,
+    private Entity _overrideList = Entity.Null, _overrideInfo = Entity.Null, _overridePick = Entity.Null,
         _poleButton = Entity.Null, _poleGizmoButton = Entity.Null;
 
     /// <summary>The preview skeleton is built and evaluated (tests).</summary>
@@ -74,7 +73,7 @@ public sealed partial class AnimationEditorSystem
     {
         _overrideList = Proto.FindWidget(root, "OverrideList");
         _overrideInfo = Proto.FindWidget(root, "OverrideInfoLabel");
-        _overridePageLabel = Proto.FindWidget(root, "OverridePageLabel");
+        _overridePick = Proto.FindWidget(root, "OverridePick");
         _poleButton = Proto.FindWidget(root, "PoleButton");
         _poleGizmoButton = Proto.FindWidget(root, "PoleGizmoButton");
         _overrideRows.Clear();
@@ -82,7 +81,7 @@ public sealed partial class AnimationEditorSystem
 
     private void DetachOverrides()
     {
-        _overrideList = _overrideInfo = _overridePageLabel = _poleButton = _poleGizmoButton = Entity.Null;
+        _overrideList = _overrideInfo = _overridePick = _poleButton = _poleGizmoButton = Entity.Null;
         _overrideRows.Clear();
     }
 
@@ -144,14 +143,6 @@ public sealed partial class AnimationEditorSystem
                     SetStatus($"'{o.Bone}' back to its rest rotation (still overridden).");
                 }
                 break;
-
-            case "anim:override-page-prev":
-            case "anim:override-page-next":
-            {
-                int pages = Math.Max(1, (_overrides.Count + OverrideRowsPerPage - 1) / OverrideRowsPerPage);
-                _overridePage = (_overridePage + (action.EndsWith("next") ? 1 : -1) + pages) % pages;
-                break;
-            }
 
             case "anim:pole-toggle":
                 TogglePole();
@@ -488,7 +479,7 @@ public sealed partial class AnimationEditorSystem
 
         int pages = Math.Max(1, (_overrides.Count + OverrideRowsPerPage - 1) / OverrideRowsPerPage);
         _overridePage = Math.Clamp(_overridePage, 0, pages - 1);
-        SetText(_overridePageLabel, $"page {_overridePage + 1} / {pages}");
+        SetText(_overridePick, $"Find an override (part {_overridePage + 1} of {pages} shown)");
 
         bool hasEffector = HasSelection();
         SetText(_poleButton, !hasEffector ? "Pole (pick an effector)" : _effectors[_selected].Pole.HasValue ? "Pole on" : "Pole off");
@@ -530,11 +521,10 @@ public sealed partial class AnimationEditorSystem
     private void BuildOverrideProps()
     {
         var o = _overrides[_selectedOverride];
-        _props.Add(new PropertyTable.Row("Override", () => o.Bone, _ => { }, SetText: t => false));
+        _props.Add(new PropertyTable.Row("Override", () => o.Bone));
         foreach (var (axis, unit) in new[] { ("pitch", Vector3.UnitX), ("yaw", Vector3.UnitY), ("roll", Vector3.UnitZ) })
         {
             _props.Add(new PropertyTable.Row($"Local {axis}", () => $"{Vector3.Dot(EulerDegrees(o.Rotation ?? Quaternion.Identity), unit):0.#} deg",
-                d => SetOverrideAxis(o, unit, Vector3.Dot(EulerDegrees(o.Rotation ?? Quaternion.Identity), unit) + d * 5f),
                 v => SetOverrideAxis(o, unit, v)));
         }
     }
@@ -550,13 +540,12 @@ public sealed partial class AnimationEditorSystem
     /// <summary>Pole vector rows for an effector: on/off and its rig-frame position.</summary>
     private void BuildPoleProps(Effector e)
     {
-        _props.Add(new PropertyTable.Row("Pole vector", () => e.Pole.HasValue ? "yes (the middle joint bends toward it)" : "no",
-            _ => { e.Pole = e.Pole.HasValue ? null : DefaultPole(e); _overridesDirty = true; }));
+        _props.Add(PropertyTable.Row.Flag("Pole vector", () => e.Pole.HasValue, on => { e.Pole = on ? DefaultPole(e) : null; _overridesDirty = true; },
+            "yes (the middle joint bends toward it)"));
         if (!e.Pole.HasValue) return;
         foreach (var (axis, unit) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
         {
             _props.Add(new PropertyTable.Row($"Pole {axis}", () => $"{Vector3.Dot(e.Pole ?? Vector3.Zero, unit):0.000} m",
-                d => { if (e.Pole is { } p) e.Pole = p + unit * (d * PoleStep); },
                 v => { if (e.Pole is { } p) e.Pole = p + unit * (v - Vector3.Dot(p, unit)); }));
         }
     }

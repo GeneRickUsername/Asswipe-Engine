@@ -130,8 +130,6 @@ public sealed partial class AnimationEditorSystem
                 _strikeEnabled = true;
                 _movingStrike = !_movingStrike;
                 break;
-            case "anim:strike-radius-dec": _strikeRadius = MathF.Max(0.001f, _strikeRadius - 0.05f); break;
-            case "anim:strike-radius-inc": _strikeRadius += 0.05f; break;
             case "anim:strike-radius":
                 _radiusShown = -1f;
                 if (!float.TryParse(text.Trim().TrimEnd('m', 'M'), NumberStyles.Float, CultureInfo.InvariantCulture, out float radius)

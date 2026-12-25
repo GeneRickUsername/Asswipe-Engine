@@ -123,13 +123,13 @@ public static class MapScenarios
         Report.Check("editor.add", ed.Document.Entities.Count == before + 2 && ed.SelectedKind == MapObjectKind.Brush && wall == enemy + 1);
 
         var entry = ed.Document.Find(wall)!;
-        bool stepped = ed.StepProperty("Size X", 1) && ed.StepProperty("Collide", 1);
+        bool stepped = ed.SetProperty("Size X", (8 + ed.Grid).ToString(System.Globalization.CultureInfo.InvariantCulture)) && ed.SetProperty("Collide", "no");
         var edited = proto.Get<MapBrushComponent>(entry);
         Report.Check("editor.edit", stepped && edited.Size.X == 8f + ed.Grid && !edited.Collide && entry.GetOverride("MapBrush", "collide") as string == "false"
                                     && entry.GetOverride("MapBrush", "visible") == null, $"size {edited.Size}, collide {edited.Collide}");
 
         // Back to the prototype's value: the override goes away.
-        ed.StepProperty("Collide", 1);
+        ed.SetProperty("Collide", "yes");
         Report.Check("editor.revert", entry.GetOverride("MapBrush", "collide") == null && proto.Get<MapBrushComponent>(entry).Collide);
 
         const string id = "MapScenarioTemp";

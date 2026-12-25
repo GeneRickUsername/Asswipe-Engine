@@ -1,9 +1,11 @@
 using Asswipe.Shared.Prototypes.Body;
+using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -58,17 +60,14 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
 
-    private sealed record Prop(string Name, Func<string> Show, Action<int> Step);
 
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
-    private Entity _status, _protoLabel, _profileLabel, _boneLabel, _plateLabel, _propLabel, _valueLabel, _layerLabel, _layerValue,
-        _presetLabel, _weaponLabel, _resultLabel, _summaryLabel, _profileInput, _stepButton;
+    private Entity _status, _protoLabel, _profileLabel, _boneLabel, _plateLabel, _propTable, _layerLabel, _layerValue, _thickInput,
+        _presetLabel, _weaponLabel, _resultLabel, _summaryLabel, _profileInput;
 
     private readonly List<string> _protoIds = new();
-    private int _protoIndex;
     private readonly List<string> _profileIds = new();
-    private int _profileIndex;
     private ArmorProfilePrototype _working = new();
     private RagdollProfilePrototype? _colliders;
     private bool _rigReady;
@@ -77,10 +76,11 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     private int _hoveredBody = -1;
     private int _plate = -1;
     private int _layer;
-    private readonly List<Prop> _props = new();
+    private readonly List<PropertyTable.Row> _props = new();
+    private PropertyTable? _table;
+    private EditorDropdowns? _drops;
     private int _propIndex;
     private int _presetIndex;
-    private bool _coarse;
     private bool _dirty;
     private string _statusText = string.Empty, _resultText = string.Empty;
     private bool _uiDirty = true;
@@ -132,6 +132,9 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         else if (_rigReady) UpdateHover();
         DrawOverlay();
         if (_uiDirty) RefreshUi();
+        _drops?.Sync();
+        _table?.Sync(_propTable, _props, _propIndex);
+        _pieceTable?.Sync(_pieceTableWidget, _pieceRows, _pieceRow);
     }
 
     // =====================================================================================================
@@ -147,16 +150,17 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         _profileLabel = Proto.FindWidget(root, "ProfileLabel");
         _boneLabel = Proto.FindWidget(root, "BoneLabel");
         _plateLabel = Proto.FindWidget(root, "PlateLabel");
-        _propLabel = Proto.FindWidget(root, "PropLabel");
-        _valueLabel = Proto.FindWidget(root, "ValueLabel");
+        _propTable = Proto.FindWidget(root, "ProfileOnly11");
         _layerLabel = Proto.FindWidget(root, "LayerLabel");
         _layerValue = Proto.FindWidget(root, "LayerValue");
+        _thickInput = Proto.FindWidget(root, "ThicknessInput");
         _presetLabel = Proto.FindWidget(root, "PresetLabel");
         _weaponLabel = Proto.FindWidget(root, "WeaponLabel");
         _resultLabel = Proto.FindWidget(root, "ResultLabel");
         _summaryLabel = Proto.FindWidget(root, "SummaryLabel");
         _profileInput = Proto.FindWidget(root, "ProfileIdInput");
-        _stepButton = Proto.FindWidget(root, "StepButton");
+        (_table ??= new PropertyTable(Proto, _interaction, "arm", visibleRows: 6, nameWidth: 116f, valueWidth: 170f)).Detach();
+        (_drops ??= MakeDropdowns()).Attach(root);
 
         _weapons.Clear();
         _weapons.AddRange(Proto.EnumeratePrototypes<AmmoPrototype>().Select(a => a.ID).OrderBy(s => s, StringComparer.OrdinalIgnoreCase));
@@ -181,19 +185,53 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         _uiDirty = true;
     }
 
+    private EditorDropdowns MakeDropdowns()
+    {
+        var drops = new EditorDropdowns(Proto, _interaction, "arm");
+        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => LoadPrototype(_protoIds[i]));
+        drops.Add("profile", "ProfileLabel", () => _profileIds, () => _profileIds.IndexOf(_working.ID), i => LoadProfile(_profileIds[i]));
+        drops.Add("preset", "PresetLabel", () => ArmorAuthoring.Presets, () => _presetIndex, i => _presetIndex = i);
+        drops.Add("body", "BoneLabel", () => _colliders?.Bodies.Select(b => $"{b.Bone} ({b.Zone})").ToList() ?? new(), () => _bodyIndex, SelectBody);
+        // In pieces mode the plate and layer controls act on the piece's panels.
+        drops.Add("plate", "PlateLabel", () => _pieceMode ? PanelNames() : _working.Plates.Select(p => p.Name).ToList(), () => _pieceMode ? _panel : _plate,
+            i => { if (_pieceMode) SelectPanel(i); else SelectPlate(i); });
+        drops.Add("layer", "LayerLabel", () => CurrentPlate?.Layers.Select((l, i) => $"{i + 1}  {LayerText(l)}").ToList() ?? new(), () => _layer, i => _layer = i);
+        drops.Add("mat", "LayerValue", HardMaterials, () => CurrentLayer is { } l ? HardMaterials().IndexOf(l.Material.Id ?? string.Empty) : -1, i =>
+        {
+            if (CurrentLayer is not { } layer) return;
+            layer.Material = HardMaterials()[i];
+            PlateChanged();
+        });
+        drops.Add("weapon", "WeaponLabel", () => _weapons, () => _weaponIndex, i => _weaponIndex = i);
+        drops.Add("piece", "PieceLabel", () => _pieceIds, () => _pieceIds.IndexOf(_pieceId), i => LoadPiece(_pieceIds[i]));
+        return drops;
+    }
+
+    private static string LayerText(ArmorLayerDefinition l) => $"{l.Material.Id} {l.ThicknessMm:0.##} mm";
+
+    private List<string> HardMaterials() =>
+        Proto.EnumeratePrototypes<LayerMaterialPrototype>().Where(m => m.Hard).Select(m => m.ID).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The plate that was edited is a panel of the piece in pieces mode, so that is what is to be saved.</summary>
+    private void PlateChanged()
+    {
+        if (_pieceMode) _pieceDirty = true; else _dirty = true;
+    }
+
     private void Detach()
     {
+        _drops?.Detach();
+        _table?.Detach();
         DetachPieces();
         _view.Close();
-        _root = _overlay = _status = _protoLabel = _profileLabel = _boneLabel = _plateLabel = _propLabel = _valueLabel = _layerLabel =
-            _layerValue = _presetLabel = _weaponLabel = _resultLabel = _summaryLabel = _profileInput = _stepButton = Entity.Null;
+        _root = _overlay = _status = _protoLabel = _profileLabel = _boneLabel = _plateLabel = _propTable = _layerLabel =
+            _layerValue = _thickInput = _presetLabel = _weaponLabel = _resultLabel = _summaryLabel = _profileInput = Entity.Null;
         _rigReady = false;
     }
 
     public void LoadPrototype(string id)
     {
         if (!_view.LoadPreview(id, out string error)) { SetStatus(error); return; }
-        _protoIndex = Math.Max(0, _protoIds.IndexOf(id));
         _rigReady = false;
         _boneLookup.Clear();
         _bodyIndex = _hoveredBody = -1;
@@ -220,7 +258,6 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     {
         var saved = Proto.TryIndex<ArmorProfilePrototype>(id);
         _working = saved != null ? ArmorAuthoring.Clone(saved) : new ArmorProfilePrototype { ID = id, Skeleton = _view.PreviewPrototype };
-        _profileIndex = Math.Max(0, _profileIds.IndexOf(id));
         _plate = _working.Plates.Count > 0 ? 0 : -1;
         _layer = 0;
         _dirty = false;
@@ -255,12 +292,19 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         if (ev.Action.StartsWith("arm:", StringComparison.Ordinal) || IsPieceAction(ev.Action)) _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
     }
 
-    private static int Dir(string action) => action.EndsWith("next") || action.EndsWith("inc") ? 1 : -1;
-
     /// <summary>Runs an editor action by name (buttons, console and tests use the same path).</summary>
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (_drops != null && _drops.TryHandle(action, widget, text)) return;
+        if (_table != null && _table.TryHandle(action, widget, text, _props, out int row, out bool changed))
+        {
+            _propIndex = row;
+            if (!changed) return;
+            _dirty = true;
+            RebuildProps();
+            return;
+        }
         if (HandlePieces(action, widget, text)) return;
         bool wasDirty = _dirty;
         HandleProfile(action, text);
@@ -272,43 +316,12 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     {
         switch (action)
         {
-            case "arm:proto-prev":
-            case "arm:proto-next":
-                if (_protoIds.Count == 0) break;
-                _protoIndex = (_protoIndex + Dir(action) + _protoIds.Count) % _protoIds.Count;
-                LoadPrototype(_protoIds[_protoIndex]);
-                break;
-
-            case "arm:profile-prev":
-            case "arm:profile-next":
-                if (_profileIds.Count == 0) break;
-                _profileIndex = (_profileIndex + Dir(action) + _profileIds.Count) % _profileIds.Count;
-                LoadProfile(_profileIds[_profileIndex]);
-                break;
-
             case "arm:revert":
                 LoadProfile(_working.ID);
                 break;
 
-            case "arm:preset-prev":
-            case "arm:preset-next":
-                _presetIndex = (_presetIndex + Dir(action) + ArmorAuthoring.Presets.Length) % ArmorAuthoring.Presets.Length;
-                break;
-
             case "arm:preset-apply":
                 ApplyPreset(ArmorAuthoring.Presets[_presetIndex]);
-                break;
-
-            case "arm:body-prev":
-            case "arm:body-next":
-                if (_colliders == null || _colliders.Bodies.Count == 0) break;
-                SelectBody(((_bodyIndex < 0 ? 0 : _bodyIndex) + Dir(action) + _colliders.Bodies.Count) % _colliders.Bodies.Count);
-                break;
-
-            case "arm:plate-prev":
-            case "arm:plate-next":
-                if (_working.Plates.Count == 0) break;
-                SelectPlate(((_plate < 0 ? 0 : _plate) + Dir(action) + _working.Plates.Count) % _working.Plates.Count);
                 break;
 
             case "arm:plate-add":
@@ -331,25 +344,6 @@ public sealed partial class ArmorEditorSystem : EntitySystem
                 FacePlateAtCamera();
                 break;
 
-            case "arm:prop-prev":
-            case "arm:prop-next":
-                if (_props.Count == 0) break;
-                _propIndex = (_propIndex + Dir(action) + _props.Count) % _props.Count;
-                break;
-
-            case "arm:val-dec":
-            case "arm:val-inc":
-                if (_propIndex < 0 || _propIndex >= _props.Count) break;
-                _props[_propIndex].Step(Dir(action));
-                _dirty = true;
-                break;
-
-            case "arm:layer-prev":
-            case "arm:layer-next":
-                if (CurrentPlate is not { Layers.Count: > 0 } lp) break;
-                _layer = (_layer + Dir(action) + lp.Layers.Count) % lp.Layers.Count;
-                break;
-
             case "arm:layer-add":
                 if (CurrentPlate is not { } ap) { SetStatus("Select a plate first."); break; }
                 ap.Layers.Insert(Math.Min(ap.Layers.Count, _layer + (ap.Layers.Count > 0 ? 1 : 0)),
@@ -365,32 +359,10 @@ public sealed partial class ArmorEditorSystem : EntitySystem
                 _dirty = true;
                 break;
 
-            case "arm:mat-prev":
-            case "arm:mat-next":
-                if (CurrentLayer is not { } ml) break;
-                var mats = Proto.EnumeratePrototypes<LayerMaterialPrototype>().Where(m => m.Hard).Select(m => m.ID).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
-                if (mats.Count == 0) break;
-                int mi = mats.IndexOf(ml.Material.Id ?? string.Empty);
-                ml.Material = mats[((mi < 0 ? 0 : mi) + Dir(action) + mats.Count) % mats.Count];
+            case "arm:thick-set":
+                if (CurrentLayer is not { } tl || !float.TryParse(text.Trim().TrimEnd('m', 'M', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out float mm) || !float.IsFinite(mm)) break;
+                tl.ThicknessMm = MathF.Max(MinThicknessMm, mm);
                 _dirty = true;
-                break;
-
-            case "arm:thick-dec":
-            case "arm:thick-inc":
-                if (CurrentLayer is not { } tl) break;
-                float step = _coarse ? 1f : 0.25f;
-                tl.ThicknessMm = MathF.Round(MathF.Max(0.25f, tl.ThicknessMm + (action.EndsWith("inc") ? step : -step)) * 4f) / 4f;
-                _dirty = true;
-                break;
-
-            case "arm:step":
-                _coarse = !_coarse;
-                break;
-
-            case "arm:weapon-prev":
-            case "arm:weapon-next":
-                if (_weapons.Count == 0) break;
-                _weaponIndex = (_weaponIndex + Dir(action) + _weapons.Count) % _weapons.Count;
                 break;
 
             case "arm:test":
@@ -411,8 +383,9 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     private BoneColliderDefinition? SelectedBody =>
         _colliders != null && _bodyIndex >= 0 && _bodyIndex < _colliders.Bodies.Count ? _colliders.Bodies[_bodyIndex] : null;
 
-    private string FirstMaterial() =>
-        Proto.EnumeratePrototypes<LayerMaterialPrototype>().Where(m => m.Hard).Select(m => m.ID).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? "MildSteel";
+    private const float MinThicknessMm = 0.1f;
+
+    private string FirstMaterial() => HardMaterials().FirstOrDefault() ?? "MildSteel";
 
     public void SelectBody(int index)
     {
@@ -595,7 +568,6 @@ public sealed partial class ArmorEditorSystem : EntitySystem
             string path = ArmorAuthoring.Save(_working);
             Proto.RegisterDataPrototype(ArmorAuthoring.Clone(_working));
             RefreshProfileList(id);
-            _profileIndex = Math.Max(0, _profileIds.IndexOf(id));
             _dirty = false;
             SetText(_profileInput, id);
             SetStatus($"Saved '{id}' ({_working.Plates.Count} plates) to {path}");
@@ -613,25 +585,34 @@ public sealed partial class ArmorEditorSystem : EntitySystem
 
     private static string D(float v) => $"{v:0} deg";
 
+    /// <summary>Which way a plate faces, in degrees: 0 and 0 is forward (+Z).</summary>
+    private static (float Yaw, float Pitch) Facing(Vector3 normal) =>
+        (MathF.Atan2(normal.X, normal.Z) * 180f / MathF.PI, MathF.Asin(Math.Clamp(normal.Y, -1f, 1f)) * 180f / MathF.PI);
+
+    private static Vector3 Toward(float yaw, float pitch)
+    {
+        (float sy, float cy) = MathF.SinCos(yaw * MathF.PI / 180f);
+        (float sp, float cp) = MathF.SinCos(pitch * MathF.PI / 180f);
+        return new Vector3(cp * sy, sp, cp * cy);
+    }
+
     private void RebuildProps()
     {
         _props.Clear();
         if (!_pieceMode && CurrentPlate is { } p)
         {
-            _props.Add(new Prop("Coverage", () => p.CoverageDegrees >= 179.9f ? "full wrap" : D(p.CoverageDegrees),
-                d => p.CoverageDegrees = Math.Clamp(p.CoverageDegrees + d * (_coarse ? 20f : 5f), 5f, 180f)));
-            _props.Add(new Prop("Slope angle", () => D(p.AngleDegrees), d => p.AngleDegrees = Math.Clamp(p.AngleDegrees + d * (_coarse ? 10f : 2.5f), 0f, 80f)));
-            _props.Add(new Prop("Order (outer >)", () => p.Order.ToString(), d => p.Order += d));
-            foreach (var (axisName, axis) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
-                _props.Add(new Prop($"Tilt facing {axisName}", () => $"[{p.Normal.X:0.00} {p.Normal.Y:0.00} {p.Normal.Z:0.00}]",
-                    d => p.Normal = Vector3.Normalize(Vector3.Transform(p.Normal, Quaternion.CreateFromAxisAngle(axis, d * (_coarse ? 15f : 5f) * MathF.PI / 180f)))));
-            _props.Add(new Prop("Covers", () => p.Bone.Length > 0 ? $"bone {p.Bone}" : $"zones {string.Join(",", p.Zones)}", d =>
+            void Number(string name, Func<string> show, Action<float> set) => _props.Add(new PropertyTable.Row(name, show, set));
+            Number("Coverage", () => p.CoverageDegrees >= 179.9f ? "180 deg (full wrap)" : D(p.CoverageDegrees), v => p.CoverageDegrees = Math.Clamp(v, 5f, 180f));
+            Number("Slope angle", () => D(p.AngleDegrees), v => p.AngleDegrees = Math.Clamp(v, 0f, 80f));
+            Number("Order (outer >)", () => p.Order.ToString(CultureInfo.InvariantCulture), v => p.Order = (int)MathF.Round(v));
+            Number("Facing yaw", () => D(Facing(p.Normal).Yaw), v => p.Normal = Toward(v, Facing(p.Normal).Pitch));
+            Number("Facing pitch", () => D(Facing(p.Normal).Pitch), v => p.Normal = Toward(Facing(p.Normal).Yaw, Math.Clamp(v, -89f, 89f)));
+            // This bone only, or every collider of the bone's zone (both forearms, say).
+            _props.Add(PropertyTable.Row.Flag("Covers", () => p.Bone.Length > 0, bone =>
             {
-                // Toggle between this bone only and every collider of the bone's zone (e.g. both forearms).
-                var body = _colliders?.Find(p.Bone);
-                if (p.Bone.Length > 0 && body != null) { p.Zones = new List<HitZone> { body.Zone }; p.Bone = string.Empty; }
-                else if (p.Bone.Length == 0 && SelectedBody is { } sel) { p.Bone = sel.Bone; p.Zones.Clear(); }
-            }));
+                if (!bone && _colliders?.Find(p.Bone) is { } body) { p.Zones = new List<HitZone> { body.Zone }; p.Bone = string.Empty; }
+                else if (bone && SelectedBody is { } sel) { p.Bone = sel.Bone; p.Zones.Clear(); }
+            }, "bone " + (p.Bone.Length > 0 ? p.Bone : SelectedBody?.Bone), "zone " + (p.Bone.Length > 0 ? _colliders?.Find(p.Bone)?.Zone.ToString() : string.Join(", ", p.Zones))));
         }
         _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
         _uiDirty = true;
@@ -741,6 +722,11 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     // Panel
     // =====================================================================================================
 
+    private void ShowThickness(string text)
+    {
+        if (_thickInput != _interaction.FocusedWidget) SetText(_thickInput, text);
+    }
+
     private void RefreshUi()
     {
         _uiDirty = false;
@@ -754,12 +740,11 @@ public sealed partial class ArmorEditorSystem : EntitySystem
             SetText(_plateLabel, CurrentPanel is { } pn ? $"panel {_panel + 1}/{Piece.Panels.Count} {pn.Name}" : $"panel -/{(HasPiece ? Piece.Panels.Count : 0)}");
         else
             SetText(_plateLabel, CurrentPlate is { } p ? $"{_plate + 1}/{_working.Plates.Count} {p.Name}" : $"- /{_working.Plates.Count}");
-        SetText(_propLabel, _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Name : "-");
-        SetText(_valueLabel, _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Show() : "-");
         if (CurrentPlate is { } cp)
         {
             SetText(_layerLabel, cp.Layers.Count > 0 ? $"Layer {Math.Clamp(_layer, 0, cp.Layers.Count - 1) + 1}/{cp.Layers.Count}" : "No layers");
-            SetText(_layerValue, CurrentLayer is { } l ? $"{l.Material.Id} {l.ThicknessMm:0.##} mm" : "-");
+            SetText(_layerValue, CurrentLayer?.Material.Id ?? "-");
+            ShowThickness(CurrentLayer is { } l ? $"{l.ThicknessMm:0.##} mm" : "-");
             var collider = cp.Bone.Length > 0 ? _colliders?.Find(cp.Bone) : _colliders?.Bodies.FirstOrDefault(b => cp.Zones.Contains(b.Zone));
             float mass = cp is ArmorPanelDefinition panelDef ? ArmorPieceAuthoring.PanelMassKg(panelDef, _damage.Material)
                 : ArmorAuthoring.PlateMassKg(cp, collider, _damage.Material);
@@ -769,11 +754,11 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         {
             SetText(_layerLabel, "-");
             SetText(_layerValue, "-");
+            ShowThickness("-");
             SetText(_summaryLabel, "No plate selected.");
         }
         SetText(_weaponLabel, _weapons.Count > 0 ? _weapons[_weaponIndex] : "(no ammo)");
         SetText(_resultLabel, _resultText);
-        SetText(_stepButton, _coarse ? "coarse" : "fine");
         RefreshPieceUi();
     }
 

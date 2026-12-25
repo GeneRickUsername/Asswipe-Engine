@@ -4,20 +4,17 @@
 # actions (fire, reload, check ammo, custom...) as keyframed loops you can play, loop, scrub and tune.
 # LMB on a socket or part selects it; drag the gizmo arrows/rings to move or turn it.
 # Actions:
-#   wpn:weapon-prev / wpn:weapon-next / wpn:revert / wpn:template      pick a weapon; template = restart from its kind's defaults
-#   wpn:weapon-dropdown / wpn:skel-dropdown / wpn:model-dropdown      click the name: opens its list (shared with the Animation Editor)
-#   wpn:drop-pick (a row of any open list)   wpn:model-prev / wpn:model-next   the weapon's saved .obj model (Assets/Models)
-#   wpn:skel-prev / wpn:skel-next / wpn:hold / wpn:hands               preview skeleton, low ready vs sights, hand IK on/off
-#   wpn:tab:Function|Socket|Part|Action|Key                            which item the property list edits
-#   wpn:sock-prev / wpn:sock-next / wpn:sock-add / wpn:sock-remove
-#   wpn:part-prev / wpn:part-next / wpn:part-add / wpn:part-remove
-#   wpn:gizmo-space / wpn:snap                                         gizmo local/world, snap off/5mm 5deg/1cm 15deg
-#   wpn:prop-select / wpn:prop-set (text) / wpn:prop-dec / wpn:prop-inc   property table rows of the current tab
-#   wpn:prop-prev / wpn:prop-next / wpn:val-dec / wpn:val-inc / wpn:step / wpn:rename (text)
-#   wpn:action-prev / wpn:action-next / wpn:action-add / wpn:action-remove
-#   wpn:play / wpn:rewind / wpn:loop / wpn:speed / wpn:time-dec / wpn:time-inc / wpn:key-prev / wpn:key-next
-#   wpn:key-add / wpn:key-remove / wpn:sim-reset
-#   wpn:save (text)                                                    write Assets/Prototypes/Weapons/<id>.yml and register it
+#   wpn:*-dropdown                    searchable lists (SearchMenu.yml): weapon, skel (preview skeleton), model (the saved .obj),
+#                                     sock, part, action, key
+#   wpn:revert / wpn:template         template = restart from its kind's defaults
+#   wpn:hold / wpn:hands              low ready vs sights, hand IK on/off
+#   wpn:tab:Function|Melee|Ranged|Socket|Part|Action|Key    which item the property list edits
+#   wpn:sock-add / wpn:sock-remove / wpn:part-add / wpn:part-remove / wpn:rename (text)
+#   wpn:gizmo-space / wpn:snap        gizmo local/world, snap off/5mm 5deg/1cm 15deg
+#   wpn:prop-*                        the property table of the current tab (PropertyTable.cs)
+#   wpn:action-add / wpn:action-remove / wpn:key-add / wpn:key-remove
+#   wpn:play / wpn:rewind / wpn:loop / wpn:speed / wpn:time-set (seconds) / wpn:sim-reset
+#   wpn:save (text)                   write Assets/Prototypes/Weapons/<id>.yml and register it
 - type: widget
   id: WeaponEditor
   components:
@@ -72,27 +69,13 @@
           text: "Weapon"
       - widget: HRow
         children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "<"
-          - type: WidgetClickAction
-            action: wpn:weapon-prev
         - widget: AnimEditorDropButton
           name: WeaponLabel
           components:
           - type: WidgetRect
-            size: [232, 26]
+            size: [300, 26]
           - type: WidgetClickAction
             action: wpn:weapon-dropdown
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: ">"
-          - type: WidgetClickAction
-            action: wpn:weapon-next
-      - widget: AnimEditorDropList
-        name: WeaponDropdown
       - widget: HRow
         children:
         - widget: SmallButton
@@ -200,23 +183,13 @@
           text: "Sockets (click in the viewport)"
       - widget: HRow
         children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "<"
-          - type: WidgetClickAction
-            action: wpn:sock-prev
-        - widget: AnimEditorValue
+        - widget: AnimEditorDropButton
           name: SocketLabel
           components:
           - type: WidgetRect
-            size: [232, 26]
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: ">"
+            size: [300, 26]
           - type: WidgetClickAction
-            action: wpn:sock-next
+            action: wpn:sock-dropdown
       - widget: HRow
         children:
         - widget: SmallButton
@@ -243,23 +216,13 @@
           text: "Parts"
       - widget: HRow
         children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "<"
-          - type: WidgetClickAction
-            action: wpn:part-prev
-        - widget: AnimEditorValue
+        - widget: AnimEditorDropButton
           name: PartLabel
           components:
           - type: WidgetRect
-            size: [232, 26]
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: ">"
+            size: [300, 26]
           - type: WidgetClickAction
-            action: wpn:part-next
+            action: wpn:part-dropdown
       - widget: HRow
         children:
         - widget: SmallButton
@@ -314,8 +277,8 @@
             placeholder: rename selected
             action: wpn:rename
             maxLength: 64
-  # Property table (PropertyTable.cs): every property of the selection as a row. Name (click selects) | value (type,
-  # Enter applies; mm/cm/deg read in the unit shown) | - | +. Wheel over the table scrolls it.
+  # Property table (PropertyTable.cs): every property of the selection as a row. Name (click selects) | value (type and
+  # Enter, in the unit shown, or pick from a list). Wheel over the table scrolls it.
   - name: PropPanel
     components:
     - type: WidgetRect
@@ -339,18 +302,9 @@
       - widget: AnimEditorSection
         components:
         - type: WidgetRect
-          size: [244, 24]
+          size: [300, 24]
         - type: WidgetText
           text: "Properties"
-      - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [48, 24]
-        - type: WidgetText
-          text: "fine"
-        - type: WidgetClickAction
-          action: wpn:step
     - name: PropTable
       components:
       - type: WidgetRect
@@ -397,54 +351,26 @@
           text: "Preview skeleton"
       - widget: HRow
         children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "<"
-          - type: WidgetClickAction
-            action: wpn:skel-prev
         - widget: AnimEditorDropButton
           name: SkeletonLabel
           components:
           - type: WidgetRect
-            size: [232, 26]
+            size: [300, 26]
           - type: WidgetClickAction
             action: wpn:skel-dropdown
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: ">"
-          - type: WidgetClickAction
-            action: wpn:skel-next
-      - widget: AnimEditorDropList
-        name: SkeletonDropdown
       - widget: AnimEditorSection
         components:
         - type: WidgetText
           text: "Model (saved .obj)"
       - widget: HRow
         children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "<"
-          - type: WidgetClickAction
-            action: wpn:model-prev
         - widget: AnimEditorDropButton
           name: ModelLabel
           components:
           - type: WidgetRect
-            size: [232, 26]
+            size: [300, 26]
           - type: WidgetClickAction
             action: wpn:model-dropdown
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: ">"
-          - type: WidgetClickAction
-            action: wpn:model-next
-      - widget: AnimEditorDropList
-        name: ModelDropdown
       - widget: HRow
         children:
         - widget: SmallButton
@@ -471,23 +397,13 @@
           text: "Action"
       - widget: HRow
         children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "<"
-          - type: WidgetClickAction
-            action: wpn:action-prev
-        - widget: AnimEditorValue
+        - widget: AnimEditorDropButton
           name: ActionLabel
           components:
           - type: WidgetRect
-            size: [232, 26]
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: ">"
+            size: [300, 26]
           - type: WidgetClickAction
-            action: wpn:action-next
+            action: wpn:action-dropdown
       - widget: HRow
         children:
         - widget: SmallButton
@@ -562,61 +478,37 @@
           text: ""
       - widget: HRow
         children:
-        - widget: SmallButton
+        - widget: DimMonoLabel
           components:
           - type: WidgetRect
-            size: [70, 26]
+            size: [148, 26]
           - type: WidgetText
-            text: "|<"
-          - type: WidgetClickAction
-            action: wpn:key-prev
-        - widget: SmallButton
+            text: "go to time"
+        - widget: TextField
+          name: TimeInput
           components:
           - type: WidgetRect
-            size: [70, 26]
+            size: [148, 26]
           - type: WidgetText
-            text: "-"
-          - type: WidgetClickAction
-            action: wpn:time-dec
-        - widget: SmallButton
-          components:
-          - type: WidgetRect
-            size: [70, 26]
-          - type: WidgetText
-            text: "+"
-          - type: WidgetClickAction
-            action: wpn:time-inc
-        - widget: SmallButton
-          components:
-          - type: WidgetRect
-            size: [70, 26]
-          - type: WidgetText
-            text: ">|"
-          - type: WidgetClickAction
-            action: wpn:key-next
+            fontSize: 13
+            padding: [8, 4, 8, 4]
+          - type: WidgetTextInput
+            placeholder: seconds (Enter)
+            action: wpn:time-set
+            maxLength: 12
       - widget: AnimEditorSection
         components:
         - type: WidgetText
           text: "Keys"
       - widget: HRow
         children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "<"
-          - type: WidgetClickAction
-            action: wpn:key-prev
-        - widget: AnimEditorValue
+        - widget: AnimEditorDropButton
           name: KeyLabel
           components:
           - type: WidgetRect
-            size: [232, 26]
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: ">"
+            size: [300, 26]
           - type: WidgetClickAction
-            action: wpn:key-next
+            action: wpn:key-dropdown
       - widget: HRow
         children:
         - widget: SmallButton
@@ -708,10 +600,3 @@
     - type: WidgetText
       text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick socket/part, drag gizmo   red = muzzle line   cyan = off-hand path   yellow = sockets"
 
-# One row of a drop-down list: the Animation Editor's row, clicking it picks for the Weapon Editor.
-- type: widget
-  id: WeaponEditorDropRow
-  parent: AnimEditorDropRow
-  components:
-  - type: WidgetClickAction
-    action: wpn:drop-pick

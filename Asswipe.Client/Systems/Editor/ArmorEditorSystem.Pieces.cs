@@ -55,7 +55,6 @@ public sealed partial class ArmorEditorSystem
 
     private bool _pieceMode = true;
     private readonly List<string> _pieceIds = new();
-    private int _pieceIndex = -1;
     private string _pieceId = string.Empty;
     private Entity _piece = Entity.Null;
     private int _panel = -1;
@@ -121,10 +120,12 @@ public sealed partial class ArmorEditorSystem
         _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
         _profileOnly.Clear();
         for (int i = 1; Proto.FindWidget(root, "ProfileOnly" + i) is var w && w != Entity.Null; i++) _profileOnly.Add(w);
-        (_pieceTable ??= new PropertyTable(Proto, "armp", visibleRows: 5, nameWidth: 110f, valueWidth: 112f)).Detach();
+        (_pieceTable ??= new PropertyTable(Proto, _interaction, "armp", visibleRows: 5, nameWidth: 110f)).Detach();
         RefreshPieceList(null);
         if (!HasPiece && _pieceIds.Count > 0) LoadPiece(_pieceIds[0]);
     }
+
+    private List<string> PanelNames() => HasPiece ? Piece.Panels.Select(p => p.Name).ToList() : new List<string>();
 
     private void DetachPieces()
     {
@@ -158,7 +159,6 @@ public sealed partial class ArmorEditorSystem
         }
         if (include != null && !_pieceIds.Contains(include)) _pieceIds.Add(include);
         _pieceIds.Sort(StringComparer.OrdinalIgnoreCase);
-        _pieceIndex = _pieceIds.IndexOf(_pieceId);
     }
 
     /// <summary>Keeps the piece standing on its own at <see cref="PieceOrigin"/> (never worn in the editor).</summary>
@@ -316,12 +316,6 @@ public sealed partial class ArmorEditorSystem
             case "arm:mode":
                 SetPieceMode(!_pieceMode);
                 return true;
-            case "arm:piece-prev":
-            case "arm:piece-next":
-                if (_pieceIds.Count == 0) { SetStatus("No armor piece prototypes yet: type an id and press Import / new."); return true; }
-                _pieceIndex = ((_pieceIndex < 0 ? 0 : _pieceIndex) + Dir(action) + _pieceIds.Count) % _pieceIds.Count;
-                LoadPiece(_pieceIds[_pieceIndex]);
-                return true;
             case "arm:piece-import":
             {
                 string id = (text.Length > 0 ? text : GetText(_pieceInput)).Trim();
@@ -336,10 +330,6 @@ public sealed partial class ArmorEditorSystem
             }
             case "arm:piece-focus":
                 FramePiece();
-                return true;
-            case "arm:panel-scale-dec":
-            case "arm:panel-scale-inc":
-                ScalePanel(action.EndsWith("inc") ? (_coarse ? 1.25f : 1.1f) : 1f / (_coarse ? 1.25f : 1.1f));
                 return true;
             case "arm:gizmo-space":
                 Gizmo.Local = !Gizmo.Local;
@@ -363,11 +353,6 @@ public sealed partial class ArmorEditorSystem
         // In pieces mode the plate controls act on panels.
         switch (action)
         {
-            case "arm:plate-prev":
-            case "arm:plate-next":
-                if (!HasPiece || Piece.Panels.Count == 0) return true;
-                SelectPanel(((_panel < 0 ? 0 : _panel) + Dir(action) + Piece.Panels.Count) % Piece.Panels.Count);
-                return true;
             case "arm:plate-add": AddPanel(); return true;
             case "arm:plate-remove": RemovePanel(); return true;
             case "arm:plate-mirror": MirrorPanel(); return true;
@@ -637,13 +622,12 @@ public sealed partial class ArmorEditorSystem
                 if (a == 0) e.X = deg; else if (a == 1) e.Y = deg; else e.Z = deg;
                 set(FromYawPitchRoll(e));
             }
-            _pieceRows.Add(new PieceRow($"{prefix} {label}", () => $"{Get():0.0} deg",
-                d => Set(Get() + d * (_coarse ? 15f : 2.5f)), v => Set(v)));
+            _pieceRows.Add(new PieceRow($"{prefix} {label}", () => $"{Get():0.0} deg", v => Set(v)));
         }
     }
 
     private void CmRow(string name, Func<float> get, Action<float> set) =>
-        _pieceRows.Add(new PieceRow(name, () => Cm(get()), d => set(get() + d * (_coarse ? 0.05f : 0.005f)), set)); // typed numbers arrive in metres (the table reads the cm unit)
+        _pieceRows.Add(new PieceRow(name, () => Cm(get()), set)); // typed numbers arrive in metres (the table reads the cm unit)
 
     private void RebuildPieceRows()
     {
@@ -651,22 +635,13 @@ public sealed partial class ArmorEditorSystem
         if (HasPiece)
         {
             ref ArmorPieceComponent P() => ref _piece.Get<ArmorPieceComponent>();
-            _pieceRows.Add(new PieceRow("Name", () => P().Name, _ => { }, SetText: s => { P().Name = s.Trim(); return s.Trim().Length > 0; }));
-            _pieceRows.Add(new PieceRow("Socket", () => P().Socket.Length > 0 ? P().Socket : "-", _ => { },
+            _pieceRows.Add(new PieceRow("Name", () => P().Name, SetText: s => { P().Name = s.Trim(); return s.Trim().Length > 0; }));
+            _pieceRows.Add(new PieceRow("Socket", () => P().Socket.Length > 0 ? P().Socket : "-",
                 SetText: s => { P().Socket = s.Trim() == "-" ? string.Empty : s.Trim(); return true; }));
-            _pieceRows.Add(new PieceRow("Bone", () => P().Bone.Length > 0 ? P().Bone : "(root)", d =>
-            {
-                var bones = _boneLookup.Keys.OrderBy(b => b, StringComparer.Ordinal).ToList();
-                if (bones.Count == 0) return;
-                int i = bones.IndexOf(P().Bone);
-                P().Bone = bones[((i < 0 ? 0 : i) + d + bones.Count) % bones.Count];
-            }, SetText: s =>
-            {
-                s = s.Trim();
-                if (s.Length > 0 && _boneLookup.Count > 0 && !_boneLookup.ContainsKey(s)) return false; // no rig in pieces mode: any name
-                P().Bone = s;
-                return true;
-            }));
+            // No rig in pieces mode: any name.
+            _pieceRows.Add(_boneLookup.Count > 0
+                ? PieceRow.Of("Bone", () => P().Bone, () => _boneLookup.Keys.OrderBy(b => b, StringComparer.Ordinal).ToList(), bone => P().Bone = bone)
+                : new PieceRow("Bone", () => P().Bone.Length > 0 ? P().Bone : "(root)", SetText: s => { P().Bone = s.Trim() == "(root)" ? string.Empty : s.Trim(); return true; }));
             // The piece's own fit on its bone, used only when no inventory socket places it.
             CmRow("Fit X (left)", () => P().Offset.X, v => P().Offset.X = v);
             CmRow("Fit Y (up)", () => P().Offset.Y, v => P().Offset.Y = v);
@@ -675,14 +650,14 @@ public sealed partial class ArmorEditorSystem
 
             if (CurrentPanel is { } panel)
             {
-                _pieceRows.Add(new PieceRow("Panel name", () => panel.Name, _ => { }, SetText: s => { panel.Name = s.Trim(); return s.Trim().Length > 0; }));
+                _pieceRows.Add(new PieceRow("Panel name", () => panel.Name, SetText: s => { panel.Name = s.Trim(); return s.Trim().Length > 0; }));
                 CmRow("Panel X", () => panel.Position.X, v => panel.Position.X = v);
                 CmRow("Panel Y", () => panel.Position.Y, v => panel.Position.Y = v);
                 CmRow("Panel Z", () => panel.Position.Z, v => panel.Position.Z = v);
                 CmRow("Width", () => panel.Size.X, v => panel.Size.X = MathF.Max(0.01f, v));
                 CmRow("Height", () => panel.Size.Y, v => panel.Size.Y = MathF.Max(0.01f, v));
                 // Uniform scale of width and height; typed as a factor (1.2 = 20% bigger) or a percentage (120%).
-                _pieceRows.Add(new PieceRow("Scale", () => "100 %", d => ScalePanel(MathF.Pow(_coarse ? 1.25f : 1.05f, d)),
+                _pieceRows.Add(new PieceRow("Scale", () => "100 %",
                     SetText: t =>
                     {
                         t = t.Trim();
@@ -694,10 +669,10 @@ public sealed partial class ArmorEditorSystem
                         return true;
                     }));
                 AngleRows("Panel", () => panel.SafeRotation, q => panel.Rotation = q);
-                _pieceRows.Add(new PieceRow("Order (outer >)", () => panel.Order.ToString(CultureInfo.InvariantCulture), d => panel.Order += d, v => panel.Order = (int)MathF.Round(v)));
-                _pieceRows.Add(new PieceRow("Shade", () => $"{panel.Color.X:0.00}", d =>
+                _pieceRows.Add(new PieceRow("Order (outer >)", () => panel.Order.ToString(CultureInfo.InvariantCulture), v => panel.Order = (int)MathF.Round(v)));
+                _pieceRows.Add(new PieceRow("Shade", () => $"{panel.Color.X:0.00}", v =>
                 {
-                    float s = Math.Clamp(panel.Color.X + d * 0.05f, 0.05f, 1f);
+                    float s = Math.Clamp(v, 0.05f, 1f);
                     float k = panel.Color.X > 1e-3f ? s / panel.Color.X : 1f;
                     panel.Color = new Vector4(Math.Clamp(panel.Color.X * k, 0f, 1f), Math.Clamp(panel.Color.Y * k, 0f, 1f), Math.Clamp(panel.Color.Z * k, 0f, 1f), panel.Color.W);
                 }));
@@ -814,6 +789,5 @@ public sealed partial class ArmorEditorSystem
             SetText(_pieceSummary, $"{panel}\npiece: {p.Panels.Count} panels, socket {(p.Socket.Length > 0 ? p.Socket : "-")}, ~{mass:0.0} kg");
         }
         else SetText(_pieceSummary, "Type an entity id and press Import / new.");
-        _pieceTable?.Sync(_pieceTableWidget, _pieceRows, _pieceRow, _interaction.FocusedWidget);
     }
 }

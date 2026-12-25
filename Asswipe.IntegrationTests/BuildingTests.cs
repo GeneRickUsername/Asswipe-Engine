@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Building;
 using Asswipe.Shared.Data.Tools;
@@ -63,7 +64,7 @@ public sealed class BuildingTests
     [InlineData("Motor")]
     public void NothingIsMadeOutOfNothing(string substance)
     {
-        var mass = new Dictionary<string, float> { [string.Empty] = 0f };
+        var mass = new Dictionary<string, float> { [string.Empty] = 0f, [PanelSocketsComponent.BuildId] = 0f };
         foreach (var material in Loaded.Value.EnumeratePrototypes<BuildMaterialPrototype>()) mass[material.ID] = material.Of == substance ? material.Kg : 0f;
         var left = Steps.ToList();
         while (left.Count > 0)
@@ -83,6 +84,15 @@ public sealed class BuildingTests
             if (step.Undo.Gives != null && Loaded.Value.TryIndex<BuildMaterialPrototype>(step.From) != null) inIt += from;
             Assert.True(MathF.Abs(back - inIt) < 0.001f, $"undoing {step.ID} gives {back} kg of the {inIt} kg {substance} in it");
         }
+    }
+
+    /// <summary>A machine is the same machine before and after, so what was put in is found again from there.</summary>
+    [Fact]
+    public void WhatIsFittedInAMachineComesOutAgain()
+    {
+        var catalog = new BuildCatalog(Steps);
+        foreach (var step in Steps.Where(s => s.Shell != ShellWork.None && s.Undo != null))
+            Assert.Contains(catalog.OnItem(step.From), m => m.Undo && m.Step == step);
     }
 
     [Fact]

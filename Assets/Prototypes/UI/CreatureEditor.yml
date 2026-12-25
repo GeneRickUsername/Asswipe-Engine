@@ -1,12 +1,12 @@
 # Creature Editor (Editor Selector > Creature Editor). CreatureEditorSystem drives every named widget.
 # Puts organs into a creature and moves, turns and sizes them. The outlines are the shapes that hits are tested against.
 # Actions:
-#   cre:creature-prev / -next / -dropdown, cre:revert     the creature
-#   cre:organ-prev / -next / -dropdown, cre:remove        the picked organ
+#   cre:creature-dropdown, cre:revert     the creature
+#   cre:organ-dropdown, cre:remove        the picked organ
 #   cre:kind-dropdown, cre:add                            put a new organ in with the mouse
 #   cre:place / cre:bone-dropdown / cre:pair / cre:rename move it with the mouse, hang it on a bone, make it two, name it
-#   cre:space / cre:mirror / cre:step                     how the gizmo and the arrows work
-#   cre:property-prev / -next, cre:value-prev / -next, cre:value   exact numbers
+#   cre:space / cre:mirror                     how the gizmo works
+#   cre:prop-*   the table of exact numbers (PropertyTable.cs)
 #   cre:save                                              write the organs into the creature, or make a new one
 - type: widget
   id: CreatureEditor
@@ -58,27 +58,13 @@
         text: ""
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: cre:creature-prev
       - widget: AnimEditorDropButton
         name: CreatureLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
+          size: [300, 26]
         - type: WidgetClickAction
           action: cre:creature-dropdown
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: cre:creature-next
-    - widget: AnimEditorDropList
-      name: CreatureDropdown
     - widget: SmallButton
       name: PartsButton
       components:
@@ -109,35 +95,19 @@
           text: "Add"
         - type: WidgetClickAction
           action: cre:add
-    - widget: AnimEditorDropList
-      name: KindDropdown
     - widget: AnimEditorSection
       components:
       - type: WidgetText
         text: "Picked organ"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: cre:organ-prev
       - widget: AnimEditorDropButton
         name: OrganLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
+          size: [300, 26]
         - type: WidgetClickAction
           action: cre:organ-dropdown
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: cre:organ-next
-    - widget: AnimEditorDropList
-      name: OrganDropdown
     - widget: DimMonoLabel
       name: SelectedLabel
       components:
@@ -185,60 +155,16 @@
           text: "Mirror: on"
         - type: WidgetClickAction
           action: cre:mirror
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: cre:property-prev
-      - widget: AnimEditorValue
-        name: PropertyLabel
-        components:
-        - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: cre:property-next
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: cre:value-prev
-      - widget: TextField
-        name: ValueInput
-        components:
-        - type: WidgetRect
-          size: [168, 28]
-        - type: WidgetText
-          fontSize: 13
-          padding: [8, 4, 8, 4]
-        - type: WidgetTextInput
-          placeholder: number (Enter)
-          action: cre:value
-          maxLength: 64
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: cre:value-next
-      - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [56, 26]
-        - type: WidgetText
-          text: "fine"
-        - type: WidgetClickAction
-          action: cre:step
+    - name: PropTable              # every number as a row (PropertyTable.cs)
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+      - type: WidgetInteractable
+        blocksInput: true
     - widget: AnimEditorSection
       components:
       - type: WidgetText
@@ -250,8 +176,6 @@
         size: [300, 26]
       - type: WidgetClickAction
         action: cre:bone-dropdown
-    - widget: AnimEditorDropList
-      name: BoneDropdown
     - widget: HRow
       children:
       - widget: TextField
@@ -342,9 +266,3 @@
     - type: WidgetText
       text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick an organ, drag arrows / rings / cubes   red = clips"
 
-- type: widget
-  id: CreatureEditorDropRow
-  parent: AnimEditorDropRow
-  components:
-  - type: WidgetClickAction
-    action: cre:drop-pick

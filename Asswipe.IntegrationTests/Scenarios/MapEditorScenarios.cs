@@ -68,7 +68,7 @@ public static class MapEditorScenarios
         foreach (var _ in Frames(2)) yield return null;
         int wall = ed.SelectedUid;
         var was = patch.EntityOf(wall);
-        ed.StepProperty("Size X", 1);
+        ed.SetProperty("Size X", (8 + ed.Grid).ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach (var _ in Frames(2)) yield return null;
         var became = patch.EntityOf(wall);
         Report.Check("patch", patch.Loads == loads && was != became && !was.IsAlive() && became.Get<MapBrushComponent>().Size.X == 8 + ed.Grid && planet.IsAlive() && ghost.IsAlive(), $"{patch.Loads - loads} loads");
@@ -136,7 +136,7 @@ public static class MapEditorScenarios
         ed.Select(ed.Document.Settings!.Uid);
         proto.Edit(ed.Document.Settings!, (ref MapInfoComponent m) => m.Name = "Changed");
         loads = patch.Loads;
-        ed.StepProperty("nothing", 0);
+        ed.SetProperty("nothing", "0");
         ed.SetPosition(wall, ed.PositionOf(wall));
         foreach (var _ in Frames(5)) yield return null;
         Report.Check("reload", patch.Loads == loads + 1 && ghost.IsAlive() && ghosts.Carried == 1, $"{patch.Loads - loads} loads, {ghosts.Carried} carried");

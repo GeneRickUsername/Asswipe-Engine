@@ -11,7 +11,7 @@ using Asswipe.Shared.Systems.Economy;
 
 namespace Asswipe.Shared.Systems.Building;
 
-/// <summary>The steps on a machine shell: holes in its front, what goes in them, and the mount for its board.</summary>
+/// <summary>The steps on a machine: the mount for its board, in any panel socket, and on a shell also holes in its front and what goes in them.</summary>
 public sealed class MachineShellSystem : EntitySystem
 {
     [Dependency] private BuildStockSystem _stock = default!;
@@ -26,6 +26,7 @@ public sealed class MachineShellSystem : EntitySystem
     /// <summary>Whether a step can be done at a point (world) of a shell with this in hand.</summary>
     public static bool Fits(Entity shell, Vector3D<double> point, BuildMove move, Entity held)
     {
+        if (move.Step.Shell == ShellWork.Mount) return FitsPanel(shell, point, move.Undo);
         if (!shell.Has<MachineShellComponent>()) return move.Step.Shell == ShellWork.None;
         var box = shell.Get<MachineShellComponent>();
         // The shell itself only comes apart once nothing is in it any more.
@@ -40,15 +41,25 @@ public sealed class MachineShellSystem : EntitySystem
             (ShellWork.Fit, false) => state == FittingState.Hole && SkeletonHierarchy.IsAlive(held) && held.Has<DoodadItemComponent>(),
             (ShellWork.Fit, true) or (ShellWork.Fasten, false) => state == FittingState.Loose,
             (ShellWork.Fasten, true) => state == FittingState.Fixed,
-            (ShellWork.Mount, false) => at.Y < box.PanelMin.Y && !shell.Has<BoardBayComponent>(),
-            (ShellWork.Mount, true) => at.Y < box.PanelMin.Y && shell.Has<BoardBayComponent>() && shell.Get<BoardBayComponent>() is { CoverOff: true, BoardOut: true },
             _ => false,
         };
     }
 
-    /// <summary>Which work belongs together: the hole it is about, or roughly the place on the front.</summary>
-    public static int KeyOf(Entity shell, Vector3D<double> point)
+    /// <summary>Whether a wiring panel can go in the socket at a point (world) of any machine, or come out of it.</summary>
+    private static bool FitsPanel(Entity machine, Vector3D<double> point, bool undo)
     {
+        int at = PanelSockets.At(machine, point);
+        if (at < 0) return false;
+        var socket = PanelSockets.Of(machine)[at];
+        return undo
+            ? machine.Has<BoardBayComponent>() && machine.Get<BoardBayComponent>() is { CoverOff: true, BoardOut: true } bay && bay.Center == socket.Center && bay.Normal == socket.Normal
+            : !machine.Has<BoardBayComponent>() && PanelSockets.Free(World.Worlds[machine.WorldId], machine, in socket);
+    }
+
+    /// <summary>Which work belongs together: the socket or hole it is about, or roughly the place on the front.</summary>
+    public static int KeyOf(Entity shell, Vector3D<double> point, ShellWork work)
+    {
+        if (work == ShellWork.Mount) return PanelSockets.At(shell, point);
         var box = shell.Get<MachineShellComponent>();
         if (MachineShells.OnFront(box, BlockGridSystem.ToGrid(shell.Get<TransformComponent>(), point)) is not { } at) return -1;
         int hole = MachineShells.HoleAt(box, at);
@@ -57,7 +68,6 @@ public sealed class MachineShellSystem : EntitySystem
 
     public void Finish(Entity actor, Entity shell, Vector3D<double> point, BuildMove move, Entity held, Vector3D<double> lands)
     {
-        var box = shell.Get<MachineShellComponent>();
         if (move.Step.Shell == ShellWork.Mount)
         {
             if (move.Undo)
@@ -66,10 +76,17 @@ public sealed class MachineShellSystem : EntitySystem
                 RemoveComponent<BoardBayComponent>(shell);
                 return;
             }
-            AddComponent(shell, new BoardBayComponent { Center = box.Bay, Normal = Vector3.UnitZ, CoverOff = true, ScrewsOut = NoScrews, BoardOut = true, Mount = 1f, MountOpen = true });
-            AddComponent(shell, new BoardComponent { Parts = new() });
+            int socket = PanelSockets.At(shell, point);
+            if (socket < 0) return;
+            // A machine that came without a panel can have a board all the same. That one is in the mount then, and stays connected.
+            bool has = shell.Has<BoardComponent>();
+            var bay = new BoardBayComponent { CoverOff = true, ScrewsOut = NoScrews, BoardOut = !has, Mount = has ? 0f : 1f, MountOpen = !has };
+            PanelSockets.Place(ref bay, PanelSockets.Of(shell)[socket]);
+            AddComponent(shell, bay);
+            if (!has) AddComponent(shell, new BoardComponent { Parts = new() });
             return;
         }
+        var box = shell.Get<MachineShellComponent>();
         if (MachineShells.OnFront(box, BlockGridSystem.ToGrid(shell.Get<TransformComponent>(), point)) is not { } at) return;
         var fittings = new List<MachineFitting>(box.Fittings ?? new());
         int hole = MachineShells.HoleAt(box, at);
