@@ -30,6 +30,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Opens a wormhole between the open ends of two arenas in different spaces and sends a player, a falling body, a shot and
 /// something thrown through it.</summary>
+[Scenario("wormhole")]
 public static class WormholeScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

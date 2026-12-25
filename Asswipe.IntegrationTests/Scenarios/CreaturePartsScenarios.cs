@@ -19,6 +19,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Puts body parts on a creature in the editor, changes them, and saves it as a new one. Every check prints a RESULT line.</summary>
+[Scenario("creature-parts", Small = true)]
 public static class CreaturePartsScenarios
 {
     private const string Made = "ScenarioParts", Start = "ClayGrub";

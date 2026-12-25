@@ -17,6 +17,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// bloodstream, the stomach and the liver, and limbs drawing oxygen from the blood. Every
 /// check prints a RESULT line (see <see cref="DeathTests"/>).
 /// </summary>
+[Scenario("death")]
 public static class DeathScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

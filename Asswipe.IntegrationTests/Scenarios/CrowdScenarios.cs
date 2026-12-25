@@ -23,6 +23,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// and in memory allocated, and checks that the dead are left alone. Every check prints a RESULT line (see
 /// <see cref="CrowdTests"/>).
 /// </summary>
+[Scenario("crowd", Small = true)]
 public static class CrowdScenarios
 {
     const float Step = 1f / 60f;

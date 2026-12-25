@@ -20,6 +20,7 @@ using Asswipe.Shared.Systems.Spills;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Turns the gravity in the Station map toward a wall, and has the player stand, walk, fall and get up on it.</summary>
+[Scenario("gravity")]
 public static class GravityScenarios
 {
     static IEnumerable Wait(float seconds)

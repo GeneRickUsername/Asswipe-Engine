@@ -18,6 +18,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Breaks a hole in the station, and opens a wormhole from an arena full of air into space and into the empty room.</summary>
+[Scenario("wind")]
 public static class WindScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

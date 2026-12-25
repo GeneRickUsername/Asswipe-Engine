@@ -19,6 +19,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Puts organs into a creature in the Creature Editor, sizes them, saves it as a new one and shoots that. Every check prints a RESULT line.</summary>
+[Scenario("creature-editor", Small = true)]
 public static class CreatureEditorScenarios
 {
     private const string Made = "ScenarioCreature";

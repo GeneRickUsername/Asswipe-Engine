@@ -26,6 +26,7 @@ using Asswipe.Systems.Physics;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Plays the Sky map and has the player stand, walk and fall on the ground of its small planet, and go to another part of it through a wormhole.</summary>
+[Scenario("planet")]
 public static class PlanetScenarios
 {
     static IEnumerable Wait(float seconds)

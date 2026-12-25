@@ -24,6 +24,7 @@ using Silk.NET.Vulkan;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Holds glass in front of a white board with a glowing spot on it, close to the camera in the Station map.</summary>
+[Scenario("glass")]
 public static class GlassScenarios
 {
     public static IEnumerator Run()

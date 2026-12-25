@@ -21,6 +21,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// The attack button in the Arena, on the real mouse input, an opponent just out of reach: let go early it feints, held it strikes and
 /// goes on striking, and a press that came from no button always goes through (see <see cref="HoldToStrikeTests"/>).
 /// </summary>
+[Scenario("hold-to-strike", Small = true)]
 public static class HoldToStrikeScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

@@ -12,6 +12,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// The Weapon Editor draws each weapon from its saved .obj model (not box parts) and uses the shared drop-downs for the
 /// weapon, preview skeleton and model. Every check prints a RESULT line.
 /// </summary>
+[Scenario("weapon-editor-model")]
 public static class WeaponEditorModelScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

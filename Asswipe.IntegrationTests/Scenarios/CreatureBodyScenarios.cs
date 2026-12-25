@@ -20,6 +20,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>A creature that is joined from parts, in the Arena: it is shot, bleeds from one part onto the next, and falls. Every check prints a RESULT line.</summary>
+[Scenario("creature-body", Small = true)]
 public static class CreatureBodyScenarios
 {
     private static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

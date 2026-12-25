@@ -20,6 +20,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Loads the Arena and works on a map in the Map Editor. Every check prints a RESULT line.</summary>
+[Scenario("maps")]
 public static class MapScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

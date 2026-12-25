@@ -23,6 +23,7 @@ using Silk.NET.Vulkan;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Switches the effects on and off in the Station map, and looks at the pictures that each step makes.</summary>
+[Scenario("effects")]
 public static class EffectScenarios
 {
     internal sealed class Picture(Half[] data, int width, int height)

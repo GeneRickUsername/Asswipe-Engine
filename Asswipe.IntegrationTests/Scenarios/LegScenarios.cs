@@ -25,6 +25,7 @@ using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Takes one leg off someone in the Arena and then the other, watches them hop and crawl, and bolts two new ones on.</summary>
+[Scenario("legs")]
 public static class LegScenarios
 {
     public static IEnumerator Run()

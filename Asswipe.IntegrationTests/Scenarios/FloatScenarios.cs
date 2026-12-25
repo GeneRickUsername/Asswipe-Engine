@@ -20,6 +20,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Leaps, tumbles, holds on and falls in a cargo hold without gravity.</summary>
+[Scenario("float")]
 public static class FloatScenarios
 {
     static IEnumerable Wait(float seconds)

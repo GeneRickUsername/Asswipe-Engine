@@ -30,6 +30,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// whose limbs were captured in the editor (here a two-handed clap) converges every one of them on the foe's vital spot
 /// plus its offset, and sweeps each as a hitting limb. Every check prints a RESULT line (see <see cref="StrikeTargetingTests"/>).
 /// </summary>
+[Scenario("strike-targeting")]
 public static class StrikeTargetingScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

@@ -23,6 +23,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Plays the Solar map: levels stamped on its planet, in the air and in orbit, and a moon to stand on.</summary>
+[Scenario("stamps", Small = true)]
 public static class StampScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

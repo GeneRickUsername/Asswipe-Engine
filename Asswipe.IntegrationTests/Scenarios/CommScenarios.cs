@@ -18,6 +18,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Turns the dials of the comm consoles on the Dock map and in its shuttle, puts on a headset, and takes the air away.</summary>
+[Scenario("comm")]
 public static class CommScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

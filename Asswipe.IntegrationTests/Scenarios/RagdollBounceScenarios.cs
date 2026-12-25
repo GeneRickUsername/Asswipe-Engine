@@ -18,6 +18,7 @@ using Silk.NET.Input;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Throws the player at the ground at different speeds, limp, flailing and mid air roll, and watches it come back up.</summary>
+[Scenario("ragdoll-bounce", Small = true)]
 public static class RagdollBounceScenarios
 {
     static IEnumerable Wait(float seconds)

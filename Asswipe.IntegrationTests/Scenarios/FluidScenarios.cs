@@ -35,6 +35,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// floor), tiny puddles drying up, and fluid on the skin (damage texture B = amount, A = type): it fills each texel only
 /// up to full and throws the rest off as drops. Every check prints a RESULT line (see <see cref="FluidTests"/>).
 /// </summary>
+[Scenario("fluids")]
 public static class FluidScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

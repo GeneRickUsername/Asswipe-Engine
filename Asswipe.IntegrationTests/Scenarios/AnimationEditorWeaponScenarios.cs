@@ -14,6 +14,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// The Animation Editor's weapon button and drop-downs: the weapon list, the sword shown in the preview's hand, and the
 /// entity prototype and bone buttons opening lists that pick like the pose drop-down. Every check prints a RESULT line.
 /// </summary>
+[Scenario("animation-editor-weapon")]
 public static class AnimationEditorWeaponScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
