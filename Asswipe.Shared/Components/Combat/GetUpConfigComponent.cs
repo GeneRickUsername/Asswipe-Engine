@@ -44,6 +44,10 @@ public struct GetUpConfigComponent : IComponent
     public float QuickGetUpMinStrength = 0.45f;
     /// <summary>Blend back to animation for a quick get-up (s).</summary>
     public float QuickRecoverySeconds = 0.3f;
+    /// <summary>Blend from a ragdoll gone limp on purpose into the crouch (s).</summary>
+    public float LimpRecoverySeconds = 0.4f;
+    /// <summary>The share of that blend it stays down in the crouch for, before it may stand.</summary>
+    public float LimpCrouchShare = 0.8f;
     /// <summary>Muscle a downed body relaxes to while it lies there and nothing else asks for more.</summary>
     public float DownRestingMuscle = 0.22f;
     /// <summary>Blend back to animation for a normal get-up (s).</summary>

@@ -356,6 +356,7 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public bool GetUpRequested;
     /// <summary>Set by a get-up in mid-air: take the body back flying at <see cref="CarryVelocity"/>.</summary>
     [YamlIgnore] public bool CarryFlight;
+    /// <summary>What a get-up hands on of the ragdoll's speed (m/s, world).</summary>
     [YamlIgnore] public Vector3 CarryVelocity;
     /// <summary>Knocked down: the movement keys held, for the roll out of the get-up (intent space: X right, Y forward).</summary>
     [YamlIgnore] public Vector2 GetUpMove;

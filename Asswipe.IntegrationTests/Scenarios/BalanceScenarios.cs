@@ -243,13 +243,13 @@ public static class BalanceScenarios
         }
 
         // ------------------------------------------------------------------ the ragdoll key in mid-air, then pressed again:
-        // the get-up carries the flight on
+        // the get-up carries the flight on (along the track: there is a wall close by across it)
         if (Only("air-getup"))
         {
             var r = Reset(); while (r.MoveNext()) yield return null;
             Place(foe, foeSpot + new Vector3(0, 8f, 0), -MathF.PI / 2f);
             ref var launch = ref foe.Get<CombatMovementComponent>();
-            launch.Velocity = new Vector3(0, 3f, 4f); launch.Grounded = false; launch.Mode = MovementMode.Airborne;
+            launch.Velocity = new Vector3(4f, 3f, 0); launch.Grounded = false; launch.Mode = MovementMode.Airborne;
             reactions.ToggleRagdoll(foe);
             for (float t = 0; t < 0.3f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
             var flight = rag.RootBodyVelocity(foe);
@@ -257,8 +257,8 @@ public static class BalanceScenarios
             reactions.ToggleRagdoll(foe);
             yield return null; yield return null;
             var after = foe.Get<CombatMovementComponent>();
-            Report.Check("air-getup.momentum", flight.Z > 2f && after.Velocity.Z > flight.Z * 0.7f,
-                $"ragdoll {flight.Z:0.0} m/s, on feet {after.Velocity.Z:0.0} m/s");
+            Report.Check("air-getup.momentum", flight.X > 2f && after.Velocity.X > flight.X * 0.7f,
+                $"ragdoll {flight.X:0.0} m/s, on feet {after.Velocity.X:0.0} m/s");
             Report.Check("air-getup.in-air", !after.Grounded && MathF.Abs(Pos(foe).Y + 0.95f - height) < 0.5f,
                 $"hips {height:0.00}, root {Pos(foe).Y:0.00}, grounded {after.Grounded}");
         }

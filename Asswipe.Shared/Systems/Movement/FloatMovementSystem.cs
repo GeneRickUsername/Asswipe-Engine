@@ -39,13 +39,14 @@ public sealed class FloatMovementSystem : EntitySystem
         float height = _gravity.Rules.CenterHeight;
         var center = transform.Position + (up * height).ToDouble();
         Vector3 pull = _gravity.At(center);
-        if (pull.Length() >= _gravity.Rules.Weightless || body.Has<BodyUpComponent>() && body.Get<BodyUpComponent>().Held)
+        if (!Weightless(body, pull))
         {
             if (move.Mode == MovementMode.Float) Land(body, ref move);
             return false;
         }
         if (move.Mode != MovementMode.Float) Lift(body, ref move);
 
+        MovementManeuvers.StepCrouch(ref move, default, dt); // whatever it was crouched for, it straightens out
         var rules = Rules;
         var motion = new FloatMotion(move.Velocity, body.Get<FloatingComponent>().Spin);
         motion = motion with { Velocity = motion.Velocity + (pull * TurningFrame.Gravity + _gravity.DriftAt(center, motion.Velocity)) * dt };
@@ -80,12 +81,19 @@ public sealed class FloatMovementSystem : EntitySystem
         return true;
     }
 
+    /// <summary>Nothing pulls on this body at that place, and no boots hold it.</summary>
+    public bool Weightless(Entity body, in Vector3D<double> center) => Weightless(body, _gravity.At(center));
+
+    private bool Weightless(Entity body, Vector3 pull) =>
+        pull.Length() < _gravity.Rules.Weightless && !(body.Has<BodyUpComponent>() && body.Get<BodyUpComponent>().Held);
+
     private void Lift(Entity body, ref CombatMovementComponent move)
     {
         move.Mode = MovementMode.Float;
         move.Grounded = false;
         move.Maneuver = Maneuver.None;
         move.FallTime = 0f;
+        MovementManeuvers.DropGetUp(ref move);
         move.SquaredUp = move.HasGroundPush = move.HoldFacing = false;
         if (!body.Has<FloatingComponent>()) AddComponent(body, new FloatingComponent());
         else body.Get<FloatingComponent>().Spin = Vector3.Zero;

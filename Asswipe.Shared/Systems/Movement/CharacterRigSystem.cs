@@ -95,8 +95,8 @@ public sealed class CharacterRigSystem : EntitySystem
     public float RagdollPivotAboveHips = 0.45f;
 
     /// <summary>
-    /// While the body is a ragdoll its bones leave the character's transform behind (the transform stays where it went
-    /// limp until it gets up). The camera follows the pelvis instead, weighted by how much physics drives the pose, and
+    /// While the body is a ragdoll its bones leave the character's transform behind (the transform only keeps to the floor
+    /// under it). The camera follows the pelvis instead, weighted by how much physics drives the pose, and
     /// eases back onto the body as it gets up.
     /// </summary>
     private Vector3 RagdollFollow(Entity e, Vector3D<double> bodyPos, Vector3 up, float dt)

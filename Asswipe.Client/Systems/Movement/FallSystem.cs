@@ -169,11 +169,12 @@ public sealed class FallSystem : EntitySystem
         state.FastTime = !move.Grounded && down > FlailSpeed ? state.FastTime + dt : 0f;
         // Any knockdown that sends the body flying (a launch, a big hit, a fall off a ledge mid-ragdoll) is driven by the
         // same three poses while it moves fast (Overgrowth's active ragdoll: flail in the open, curl up near a surface,
-        // brace against one in front). A ragdoll gone limp on purpose (the ragdoll key) stays limp.
+        // brace against one in front). A ragdoll gone limp on purpose (the ragdoll key) has no muscle to show them, but the
+        // character follows its body all the same.
         if (!dead && ragdoll.Mode == RagdollMode.Active && rig.Has<HitReactionComponent>())
         {
             var r = rig.Get<HitReactionComponent>();
-            if (r.KnockedDown && !r.SelfRagdoll)
+            if (r.KnockedDown)
             {
                 // Flying (a launch, a big hit): the flight's poses; otherwise straight into the down reactions.
                 bool flying = _ragdolls.RootBodySpeed(rig) > KnockdownFlailSpeed;
