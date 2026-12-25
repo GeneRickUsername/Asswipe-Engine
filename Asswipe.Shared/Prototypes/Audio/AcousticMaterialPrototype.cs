@@ -24,6 +24,12 @@ public sealed class AcousticMaterialPrototype : IPrototype
     /// <summary>What walking on it and slamming into it sound like (unset: the sound cues' own).</summary>
     public ProtoId<SoundPrototype> Footstep;
     public ProtoId<SoundPrototype> Impact;
+    /// <summary>What a loose thing made of it sounds like when it hits something, and it when a loose thing hits it.</summary>
+    public ProtoId<SoundPrototype> Knock;
+    /// <summary>What a ship sliding along it sounds like; it loops (unset: the impact rules' own).</summary>
+    public ProtoId<SoundPrototype> Scrape;
+    /// <summary>How much of the other thing's ring it damps, 0..1.</summary>
+    public float Softness;
 
     /// <summary>Share of the energy a bounce keeps.</summary>
     [YamlIgnore] public Vector3 Reflectance => Vector3.Clamp(Vector3.One - Absorption, Vector3.Zero, Vector3.One);

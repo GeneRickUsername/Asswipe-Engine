@@ -63,7 +63,10 @@ public sealed class AcousticSurfaceSystem : EntitySystem, IAcousticScene
         return true;
     }
 
-    public AcousticMaterialPrototype MaterialOf(Entity surface)
+    public AcousticMaterialPrototype MaterialOf(Entity surface) => MaterialOf(surface, Settings.DefaultSurface);
+
+    /// <param name="otherwise">What it is made of when nothing about it says so.</param>
+    public AcousticMaterialPrototype MaterialOf(Entity surface, ProtoId<AcousticMaterialPrototype> otherwise)
     {
         ProtoId<AcousticMaterialPrototype> id = default;
         if (SkeletonHierarchy.IsAlive(surface))
@@ -74,7 +77,7 @@ public sealed class AcousticSurfaceSystem : EntitySystem, IAcousticScene
             if (!id.IsValid && surface.Has<MapBrushComponent>())
                 Settings.BrushSurfaces.TryGetValue(surface.Get<MapBrushComponent>().Tag, out id);
         }
-        if (!id.IsValid) id = Settings.DefaultSurface;
+        if (!id.IsValid) id = otherwise;
         return Proto.TryIndex<AcousticMaterialPrototype>(id.Id ?? string.Empty) ?? Fallback;
     }
 }

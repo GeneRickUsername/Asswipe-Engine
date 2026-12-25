@@ -6,6 +6,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Physics;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Systems.Physics;
@@ -87,6 +88,8 @@ public sealed class ThrowSystem : EntitySystem
                 else if (_bepu.RaycastWorld(p.Position, dir, piece.Length, out var world))
                 {
                     p.Position += (dir * world.Distance).ToDouble();
+                    var struck = new ThrownStruckWorldEvent(p.Position, world.Normal, MathF.Max(0f, -Vector3.Dot(p.Velocity, world.Normal)), p.Input.MassKg);
+                    EventBus.Send(ref struck);
                     done = true;
                 }
                 else

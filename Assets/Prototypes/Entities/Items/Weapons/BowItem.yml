@@ -9,6 +9,8 @@
     position: [0.0, 0.0, 0.0]
   - type: Item
     size: Large
+  - type: AcousticSurface
+    material: Wood
   - type: WeaponItem
     weapon: Bow
   - type: CombatWeapon

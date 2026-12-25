@@ -7,6 +7,7 @@ using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Inventory;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Audio;
@@ -28,6 +29,7 @@ public sealed class SoundAirSystem : EntitySystem
 
     private Vector3D<double>? _body;
     private float _here = float.PositiveInfinity;
+    private bool _stands;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 49; // just before SoundSystem places the sounds
@@ -42,6 +44,7 @@ public sealed class SoundAirSystem : EntitySystem
         if (body == Entity.Null || !body.Has<TransformComponent>()) return;
         var at = body.Get<TransformComponent>().Position + (CombatMovementSystem.UpOf(body) * _comms.Rules.BodyMiddle).ToDouble();
         _body = at;
+        _stands = body.Has<CombatMovementComponent>() && body.Get<CombatMovementComponent>().Grounded;
         _here = _network.IsConnected ? _breathing.Told?.Pressure ?? float.PositiveInfinity : _air.AirAt(at).Pressure;
     }
 
@@ -52,4 +55,7 @@ public sealed class SoundAirSystem : EntitySystem
         float here = _comms.Rules.Share(_here, _here);
         return here <= 0f || _network.IsConnected ? here : MathF.Min(here, _comms.Rules.Share(_here, _air.AirAt(source).Pressure));
     }
+
+    /// <summary>The same for a sound that comes through the ship or ground the player is on: the air there passes it on, and else their feet do.</summary>
+    public float SolidShare() => _body == null ? 1f : _comms.Rules.SolidShare(_here, _stands);
 }
