@@ -68,7 +68,7 @@ public sealed class AirSystem : EntitySystem
             Air over = AirAround(point);
             return Air.Of(MathF.Max(over.Pressure, Under), (float)liquid.Holds.Temperature, liquid.Holds.Litres.ToDictionary(l => l.Key, l => (float)l.Value));
         }
-        if (_sea.Any && _rooms.ZoneAt(point) == null && _sea.At(point, true) is { Over: < 0f })
+        if (_sea.Any && _sea.Into(point, true) is { Over: < 0f })
         {
             Air over = AirAround(point);
             return Air.Of(MathF.Max(over.Pressure, Under), over.Temperature, Sea);
