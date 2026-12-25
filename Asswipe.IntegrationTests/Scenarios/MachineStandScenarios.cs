@@ -39,6 +39,25 @@ public static class MachineStandScenarios
         return at;
     }
 
+    /// <summary>Where on the screen a point is seen.</summary>
+    static Vector2 Pixel(Vector3D<double> point)
+    {
+        var size = Input.FramebufferSize;
+        Vector2 best = default;
+        float least = float.MaxValue;
+        for (int x = 0; x < 192; x++)
+            for (int y = 0; y < 108; y++)
+            {
+                var at = new Vector2((x + 0.5f) / 192f * size.X, (y + 0.5f) / 108f * size.Y);
+                Input.InjectCursor(at);
+                if (!EditorViewport.TryMouseRay(out var eye, out var dir)) continue;
+                var to = (point - eye).ToFloat();
+                float miss = Vector3.Dot(to, dir) > 0f ? Vector3.Cross(dir, to).Length() : float.MaxValue;
+                if (miss < least) (least, best) = (miss, at);
+            }
+        return best;
+    }
+
     /// <summary>A real click on a point: with Alt held and looking to a machine, or as it is.</summary>
     internal static IEnumerable ClickOn(Entity player, Func<Vector3D<double>> target, Entity faced)
     {
@@ -50,21 +69,7 @@ public static class MachineStandScenarios
             Input.InjectKey(Key.AltLeft, true);
         }
         foreach (var _ in Wait(0.3f)) yield return null;
-        var panel = target();
-        var size = Input.FramebufferSize;
-        Vector2 best = default;
-        float least = float.MaxValue;
-        for (int x = 0; x < 96; x++)
-            for (int y = 0; y < 54; y++)
-            {
-                var at = new Vector2((x + 0.5f) / 96f * size.X, (y + 0.5f) / 54f * size.Y);
-                Input.InjectCursor(at);
-                if (!EditorViewport.TryMouseRay(out var eye, out var dir)) continue;
-                var to = (panel - eye).ToFloat();
-                float miss = Vector3.Dot(to, dir) > 0f ? Vector3.Cross(dir, to).Length() : float.MaxValue;
-                if (miss < least) (least, best) = (miss, at);
-            }
-        Input.InjectCursor(best);
+        Input.InjectCursor(Pixel(target()));
         Input.InjectMouseButton(MouseButton.Left, true);
         yield return null;
         yield return null;
@@ -228,6 +233,37 @@ public static class MachineStandScenarios
         foreach (var _ in Click(() => Bay().World(BoardBays.Screws[0], 0f), alt: false)) yield return null;
         foreach (var _ in Wait(0.2f)) yield return null;
         Report.Check("board.works", console.Get<BoardBayComponent>().ScrewsOut == 1 && player.Has<BoardWorkerComponent>(), $"screws out {console.Get<BoardBayComponent>().ScrewsOut}; {clicks.Last}");
+
+        // The mount swings open and shut with the button held, without Alt, and Alt-clicks don't leave.
+        Sys<HandsSystem>().LetGo(player, driver);
+        ref var opened = ref console.Get<BoardBayComponent>();
+        (opened.ScrewsOut, opened.CoverOff) = (15, true);
+        yield return null;
+        BoardFrame Mount() => BoardBays.MountFrame(Bay(), console.Get<BoardBayComponent>());
+        IEnumerable Drag(Func<Vector3D<double>> start, float up)
+        {
+            var from = Pixel(start());
+            var to = Pixel(start() + (Bay().Up * up).ToDouble());
+            Input.InjectCursor(from);
+            yield return null;
+            Input.InjectMouseButton(MouseButton.Left, true);
+            for (int i = 0; i <= 10; i++) { Input.InjectCursor(Vector2.Lerp(from, to, i / 10f)); yield return null; }
+            Input.InjectMouseButton(MouseButton.Left, false);
+            foreach (var _ in Wait(0.5f)) yield return null;
+        }
+        foreach (var _ in Drag(() => Mount().World(new Vector2(0.2f, BoardBays.MountTop)), -0.14f)) yield return null;
+        float open = console.Get<BoardBayComponent>().Mount;
+        string dragged = clicks.Last;
+        foreach (var _ in Drag(() => Mount().World(new Vector2(0.1f, 0f)), 0.14f)) yield return null;
+        float shut = console.Get<BoardBayComponent>().Mount;
+        Report.Check("board.swings", open > 0.99f && shut < 0.01f && player.Has<BoardWorkerComponent>(), $"open {open:0.00} ({dragged}), then {shut:0.00} ({clicks.Last})");
+        Input.InjectKey(Key.AltLeft, true);
+        foreach (var _ in Drag(() => Mount().World(new Vector2(0.2f, BoardBays.MountTop)), -0.14f)) yield return null;
+        open = console.Get<BoardBayComponent>().Mount;
+        foreach (var _ in Drag(() => Bay().World(new Vector2(0f, -0.36f)), 0f)) yield return null;
+        Input.InjectKey(Key.AltLeft, false);
+        yield return null;
+        Report.Check("board.alt-stays", open > 0.99f && clicks.Last.StartsWith("Not on") && player.Has<BoardWorkerComponent>(), $"open {open:0.00}, at it {player.Has<BoardWorkerComponent>()}; {clicks.Last}");
         foreach (var _ in Back()) yield return null;
         foreach (var _ in Wait(0.8f)) yield return null;
         crouch = player.Get<CombatMovementComponent>().Crouch;
