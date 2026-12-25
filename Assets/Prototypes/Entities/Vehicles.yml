@@ -164,6 +164,91 @@
     material: FuelTankUnit
     count: 1
 
+- type: entity
+  id: TreadUnit
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 380
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_tread.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.35, 0.36, 0.38]
+      colorB: [0.28, 0.29, 0.30]
+      colorC: [0.21, 0.22, 0.23]
+    - type: Plastic
+      colorA: [0.07, 0.07, 0.08]
+      colorB: [0.06, 0.06, 0.06]
+      colorC: [0.04, 0.04, 0.05]
+  - type: Item
+    size: Huge
+  - type: BuildMaterial
+    material: TreadUnit
+    count: 1
+
+- type: entity
+  id: MechLegKit
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 950
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/mech_leg_kit.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.75, 0.55, 0.08]
+      colorB: [0.60, 0.44, 0.06]
+      colorC: [0.45, 0.33, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Huge
+  - type: BuildMaterial
+    material: MechLegKit
+    count: 1
+
+- type: entity
+  id: HoverPadUnit
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1200
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/hover_pad.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.75, 0.55, 0.08]
+      colorB: [0.60, 0.44, 0.06]
+      colorC: [0.45, 0.33, 0.05]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.25, 0.65, 0.95]
+      colorB: [0.20, 0.52, 0.76]
+      colorC: [0.15, 0.39, 0.57]
+  - type: Item
+    size: Huge
+  - type: BuildMaterial
+    material: HoverPadUnit
+    count: 1
+
 # Alt-click a tank with it to pour it in, or with an empty one to fill it from there.
 - type: entity
   id: JerryCan
@@ -220,6 +305,121 @@
       colorA: [0.05, 0.05, 0.06]
       colorB: [0.04, 0.04, 0.05]
       colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+
+# What treads, legs and hover pads look like. CarGearViewSystem puts them together.
+- type: entity
+  id: CarTreadView
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/car_tread.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.35, 0.36, 0.38]
+      colorB: [0.28, 0.29, 0.30]
+      colorC: [0.21, 0.22, 0.23]
+    - type: Plastic
+      colorA: [0.07, 0.07, 0.08]
+      colorB: [0.06, 0.06, 0.06]
+      colorC: [0.04, 0.04, 0.05]
+
+- type: entity
+  id: CarTrackPlateView
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/track_plate.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.07, 0.07, 0.08]
+      colorB: [0.06, 0.06, 0.06]
+      colorC: [0.04, 0.04, 0.05]
+
+- type: entity
+  id: CarPadView
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/hover_pad.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.75, 0.55, 0.08]
+      colorB: [0.60, 0.44, 0.06]
+      colorC: [0.45, 0.33, 0.05]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.25, 0.65, 0.95]
+      colorB: [0.20, 0.52, 0.76]
+      colorC: [0.15, 0.39, 0.57]
+
+- type: entity
+  id: CarThighView
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/leg_thigh.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.75, 0.55, 0.08]
+      colorB: [0.60, 0.44, 0.06]
+      colorC: [0.45, 0.33, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+
+- type: entity
+  id: CarShinView
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/leg_shin.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.75, 0.55, 0.08]
+      colorB: [0.60, 0.44, 0.06]
+      colorC: [0.45, 0.33, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+
+- type: entity
+  id: CarFootView
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/leg_foot.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.35, 0.36, 0.38]
+      colorB: [0.28, 0.29, 0.30]
+      colorC: [0.21, 0.22, 0.23]
     - type: Metal
       colorA: [0.50, 0.52, 0.55]
       colorB: [0.40, 0.42, 0.44]
@@ -820,6 +1020,94 @@
     floors:
     - [".f.", "lar", "ttt", "ttt", "ler"]
     - ["...", "ppp", "ppp", "ppp", "..."]
+  - type: Fuelled
+    litres: 30
+  - type: Assembly
+    parts:
+    - { proto: CarConsole, at: [1.5, 1.1, 1.5] }
+    - { proto: PilotChair, at: [1.5, 1.1, 2.75], turn: 180 }
+
+# The buggy on treads: one axle turns both tracks.
+- type: entity
+  id: TrackedBuggy
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: BuiltGrid
+  - type: BlockAir
+    spaceTemperature: 15
+  - type: AcousticSurface
+    material: Metal
+  - type: BlockLayout
+    legend:
+      t: { block: TubeFrame }
+      e: { block: Engine }
+      f: { block: FuelTank }
+      p: { block: Plate }
+      a: { block: Axle, facing: West }
+      l: { block: Tread, facing: East }
+      r: { block: Tread, facing: West }
+    floors:
+    - [".....", "ltftr", "ltttr", "ltttr", "laear"]
+    - [".....", ".ppp.", ".ppp.", ".ppp.", "....."]
+  - type: Fuelled
+    litres: 30
+  - type: Assembly
+    parts:
+    - { proto: CarConsole, at: [2.5, 1.1, 1.5] }
+    - { proto: PilotChair, at: [2.5, 1.1, 2.75], turn: 180 }
+
+# Two legs carry it. They kneel while the engine is off.
+- type: entity
+  id: MechWalker
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: BuiltGrid
+  - type: BlockAir
+    spaceTemperature: 15
+  - type: AcousticSurface
+    material: Metal
+  - type: BlockLayout
+    legend:
+      t: { block: TubeFrame }
+      e: { block: Engine }
+      f: { block: FuelTank }
+      p: { block: Plate }
+      l: { block: MechLeg, facing: East }
+      r: { block: MechLeg, facing: West }
+    floors:
+    - ["..f..", ".ttt.", "ltttr", "..e.."]
+    - [".....", ".ppp.", ".ppp.", ".ppp."]
+  - type: Fuelled
+    litres: 30
+  - type: Assembly
+    parts:
+    - { proto: CarConsole, at: [2.5, 1.1, 1.5] }
+    - { proto: PilotChair, at: [2.5, 1.1, 2.75], turn: 180 }
+
+# Hovers over ground and water, and floats when the engine stops.
+- type: entity
+  id: HoverBuggy
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: BuiltGrid
+  - type: BlockAir
+    spaceTemperature: 15
+  - type: AcousticSurface
+    material: Metal
+  - type: BlockLayout
+    legend:
+      t: { block: TubeFrame }
+      e: { block: Engine }
+      f: { block: FuelTank }
+      p: { block: Plate }
+      l: { block: HoverPad, facing: East }
+      r: { block: HoverPad, facing: West }
+    floors:
+    - ["lfr", "ttt", "ttt", "ler"]
+    - ["...", "ppp", "ppp", "ppp"]
   - type: Fuelled
     litres: 30
   - type: Assembly
