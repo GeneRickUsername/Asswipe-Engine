@@ -27,6 +27,7 @@
   # A small world needs a thin shell of air, or it would reach far past the planet. Its 100 m peaks feel like Everest.
   - type: Atmosphere
     scaleHeight: 100
+  - type: Ocean
 
 
 # The ground of the bodies of the small systems (Assets/Prototypes/Space/Twin.yml and Simple.yml), which have to say the same radius.

@@ -1,0 +1,76 @@
+#version 450
+
+// Adds up the waves of a sea (WaveSpectrum.cs, OceanWaves.cs) with two passes of an inverse FFT: along the rows, which first puts every wave
+// where it is at this time, and then along the columns. A work group does one line. x is the line and y the cascade.
+
+layout(local_size_x = 128) in; // one butterfly each
+
+const uint SIZE = 256u, STAGES = 8u;
+const float PI = 3.14159265359;
+
+struct Wave {
+    vec4 amplitude; // the wave, and the conjugate of the one that goes the other way
+    vec4 way;       // radians per metre along both axes, radians per second
+};
+layout(std430, set = 0, binding = 0) readonly buffer Waves { Wave waves[]; };
+layout(std430, set = 0, binding = 1) buffer Between { vec4 between[]; };
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2DArray u_Shift; // x shift, height, z shift
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2DArray u_Slope; // height by x and z, shift x by x, shift z by z
+
+layout(push_constant) uniform Push { float time; uint columns; } pc;
+
+// Two complex numbers in each vec4. Every complex number carries two real results.
+shared vec4 first[SIZE], second[SIZE];
+
+vec2 Times(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec2 Both(vec2 a, vec2 b) { return vec2(a.x - b.y, a.y + b.x); } // a + ib
+
+void Load(uint at, uint line, uint cascade) {
+    uint to = bitfieldReverse(at) >> (32u - STAGES), start = cascade * SIZE * SIZE;
+    if (pc.columns != 0u) {
+        uint from = (start + at * SIZE + line) * 2u;
+        first[to] = between[from];
+        second[to] = between[from + 1u];
+        return;
+    }
+    Wave wave = waves[start + line * SIZE + at];
+    vec2 k = wave.way.xy;
+    float number = max(length(k), 1e-6), turned = wave.way.z * pc.time, c = cos(turned), s = sin(turned);
+    vec2 h = Times(wave.amplitude.xy, vec2(c, -s)) + Times(wave.amplitude.zw, vec2(c, s)), ih = vec2(-h.y, h.x);
+    // Water goes towards the crests.
+    first[to] = vec4(Both(ih * k.x / number, h), ih * k.y / number);
+    second[to] = vec4(Both(ih * k.x, ih * k.y), Both(-h * k.x * k.x / number, -h * k.y * k.y / number));
+}
+
+void Store(uint at, uint line, uint cascade) {
+    if (pc.columns == 0u) {
+        uint to = (cascade * SIZE * SIZE + line * SIZE + at) * 2u;
+        between[to] = first[at];
+        between[to + 1u] = second[at];
+        return;
+    }
+    imageStore(u_Shift, ivec3(line, at, cascade), first[at]);
+    imageStore(u_Slope, ivec3(line, at, cascade), second[at]);
+}
+
+void main() {
+    uint line = gl_WorkGroupID.x, cascade = gl_WorkGroupID.y, i = gl_LocalInvocationID.x;
+    Load(i * 2u, line, cascade);
+    Load(i * 2u + 1u, line, cascade);
+    for (uint stage = 0u; stage < STAGES; stage++) {
+        barrier();
+        uint wide = 1u << stage, along = i & (wide - 1u), a = ((i >> stage) << (stage + 1u)) | along, b = a + wide;
+        float angle = PI * float(along) / float(wide);
+        vec2 turn = vec2(cos(angle), sin(angle));
+        vec4 low = first[a], high = vec4(Times(turn, first[b].xy), Times(turn, first[b].zw));
+        first[a] = low + high;
+        first[b] = low - high;
+        low = second[a];
+        high = vec4(Times(turn, second[b].xy), Times(turn, second[b].zw));
+        second[a] = low + high;
+        second[b] = low - high;
+    }
+    barrier();
+    Store(i * 2u, line, cascade);
+    Store(i * 2u + 1u, line, cascade);
+}

@@ -9,6 +9,10 @@ layout(std430, set = 0, binding = VIEW) readonly buffer EffectView {
     vec4 reflect_; // x rougher than this isn't traced, y how far rays go (m), z how strong, w = 1 when rays are on
     vec4 halo;     // x light that a metre of air throws at the camera, y seconds, z how many pieces of glass light gets through, w unused
     vec4 focus;    // x sharp from (m), y to (m), z most blur behind (share of the picture's height), w most in front
+    vec4 murk;     // rgb light that deep water throws at the camera, w how much of it a metre adds
+    vec4 absorbs;  // rgb what a metre of water takes, w how wet the lens is
+    vec4 up;       // xyz away from the planet, w how high the camera is over the water (m)
+    vec4 drops;    // x seconds since the lens came out of the water, y how much drops bend, z how many fit in the picture's height, w unused
 } u_View;
 
 vec3 ViewPlace(vec2 uv, float depth) {

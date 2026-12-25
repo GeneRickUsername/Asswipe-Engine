@@ -7,7 +7,7 @@ layout(location = 2) in vec3 inClimate; // height as a share of the planet's hei
 
 struct TerrainInstanceData {
     vec4 middle;  // of the patch, in the world; w: sea level as a share of the height range
-    vec4 texture; // the same as the ground textures count: from the planet's middle, less whole kilometres
+    vec4 texture; // the same as the ground textures count: from the planet's middle, less whole kilometres; w: 1 where the sea is drawn (ocean.vert)
     vec4 turn;    // from the planet's axes to the world's
     vec3 up;      // along the planet's axes
     uint biomeBufferOffset;
@@ -31,6 +31,7 @@ layout(location = 4) flat out uint fragBiomeOffset;
 layout(location = 5) flat out uint fragBiomeCount;
 layout(location = 6) flat out float fragSeaLevel;
 layout(location = 7) flat out vec4 fragTurn;
+layout(location = 8) flat out float fragSeaDrawn;
 
 vec3 Turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
@@ -44,5 +45,6 @@ void main() {
     fragBiomeOffset = patch_.biomeBufferOffset;
     fragBiomeCount = patch_.biomeCount;
     fragSeaLevel = patch_.middle.w;
+    fragSeaDrawn = patch_.texture.w;
     gl_Position = pc.viewProj * vec4(patch_.middle.xyz + Turn(patch_.turn, inPosition), 1.0);
 }

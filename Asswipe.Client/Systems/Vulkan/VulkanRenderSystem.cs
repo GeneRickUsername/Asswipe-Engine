@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Ground;
+using Asswipe.Client.Systems.Ocean;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
@@ -31,6 +32,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private SceneGeometrySystem _geometry = default!;
+    [Dependency] private OceanDrawSystem _ocean = default!;
     [Dependency] private WormholePass _wormhole = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private VulkanContext _vulkan = default!;
@@ -55,6 +57,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private PictureEffectsPass _pictureEffects = default!;
 
     private static readonly PictureEffectsPrototype DefaultEffects = new();
+    private readonly List<(int Slot, Vector3D<double> Eye)> _eyes = [];
     private float _seconds;
 
     /// <summary>Exposure in EV: the lit scene is scaled by 2^EV before the tonemapper (applied in the lighting pass).</summary>
@@ -86,8 +89,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             uint frameIndex = _vulkan.PrimaryTarget.Swapchain.CurrentFrame;
             int slot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(RenderFrameContext.Eye); // only the space the camera is in is drawn
             _geometry.Begin(frameIndex);
-            _geometry.Gather(slot, RenderFrameContext.Eye);
-            if (_wormhole.Sight is { } sight) foreach (var views in sight.Views) _geometry.Gather(_spaces.SlotAt(views.From), views.From);
+            _eyes.Clear();
+            _eyes.Add((slot, RenderFrameContext.Eye));
+            if (_wormhole.Sight is { } sight) foreach (var views in sight.Views) _eyes.Add((_spaces.SlotAt(views.From), views.From));
+            foreach (var (at, from) in _eyes) _geometry.Gather(at, from);
 
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
@@ -100,6 +105,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             Vector4 camView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
             var eye = new Vector3(camView.X, camView.Y, camView.Z);
             _timers.Mark(cmd, "Blood and wounds");
+            _ocean.Record(cmd, frameIndex, _eyes);
+            _timers.Mark(cmd, "Waves");
             _bounceLight.Effort = _settings.Current.BounceLightEffort;
             _bounceLight.Limit(_settings.Current.LightBounces, _settings.Current.GlassPasses);
             _bounceLight.Record(cmd, frameIndex, eye, deltaTime, _bounce.Sky, _bounce.OpenSky);
@@ -116,7 +123,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
             _wormhole.GlassPasses = _settings.Current.GlassPasses;
-            _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, (views, view) => _geometry.Draw(cmd, _spaces.SlotAt(views.From), views.From, view));
+            _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, (views, view) =>
+            {
+                _geometry.Draw(cmd, _spaces.SlotAt(views.From), views.From, view);
+                _ocean.Draw(cmd, _spaces.SlotAt(views.From), views.From, view, false);
+            });
             _timers.Mark(cmd, "Wormhole view");
 
             // =========================================================================
@@ -163,6 +174,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // 3. SOLID THINGS AND THE GROUND OF PLANETS
             // =========================================================================
             _geometry.Draw(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye);
+            _ocean.Draw(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye, true);
 
             // =========================================================================
             // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
@@ -276,7 +288,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         Sun = new Vector4(_bounce.Sky.SunShare, _bounceLight.Enabled ? 1f : 0f),
         Reflect = new Vector4(effects.MirrorRoughness, effects.MirrorReach, settings.Reflections ? effects.MirrorStrength : 0f, settings.TracedReflections ? 1f : 0f),
         Halo = new Vector4(effects.Halo, _seconds, settings.GlassPasses, 0f),
-        Focus = _pictureEffects.Focus
+        Focus = _pictureEffects.Focus,
+        Water = _pictureEffects.Water
     };
 
     private static RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)

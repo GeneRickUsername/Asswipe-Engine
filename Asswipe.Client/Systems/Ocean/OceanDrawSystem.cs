@@ -1,0 +1,171 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Ocean;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
+using Asswipe.Client.Systems.Ground;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Data.Ground;
+using Asswipe.Shared.Data.Ocean;
+using Asswipe.Shared.Data.Space;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Space;
+using Silk.NET.Maths;
+using Silk.NET.Vulkan;
+
+namespace Asswipe.Client.Systems.Ocean;
+
+/// <summary>
+/// Draws the seas of the planets that have one (<see cref="OceanComponent"/>). Waves are worked out only while the camera, or an end of a wormhole
+/// it looks through, is near enough to see them. From farther away the sea is a height and nothing else.
+/// </summary>
+public sealed class OceanDrawSystem : EntitySystem, IDisposable
+{
+    [Dependency] private GroundDrawSystem _drawn = default!;
+    [Dependency] private GroundSystem _ground = default!;
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private VulkanBufferManager _buffers = default!;
+    [Dependency] private VulkanPipelineManager _pipeline = default!;
+
+    private const string Pipeline = "ocean";
+    /// <summary>Seas times points they are seen from in one frame.</summary>
+    private const int MostViews = 64;
+    /// <summary>Ground is known this much worse than its points in <see cref="SeaDepth"/> are apart, and never better than <see cref="LeastDry"/> (m).</summary>
+    private const double DryShare = 0.6;
+    private const float LeastDry = 3f;
+
+    private sealed class Sea(OceanComponent settings, WaveSpectrum spectrum, Task<Half[]> depths)
+    {
+        public readonly OceanComponent Settings = settings;
+        public readonly WaveSpectrum Spectrum = spectrum;
+        public readonly Task<Half[]> Depths = depths;
+        public SeaSurface? Surface;
+    }
+
+    private readonly Dictionary<Entity, Sea> _seas = new();
+    private VulkanBuffer? _views;
+    private SeaGrid? _fine, _coarse;
+    private Sampler _sampler;
+    private int _region, _used;
+
+    public override ExecutionPhase Phase => ExecutionPhase.Render;
+    /// <summary>After GroundDrawSystem knows which planets are drawn, and before VulkanRenderSystem draws them.</summary>
+    public override int Order => -14;
+
+    /// <summary>Whether a planet's sea is drawn. Until it is ready the ground is painted blue.</summary>
+    public bool Drawn(Entity planet) => _seas.TryGetValue(planet, out var sea) && sea.Surface != null;
+
+    /// <summary>The waves of a planet, once its sea is drawn.</summary>
+    public OceanWaves? WavesOf(Entity planet) => _seas.TryGetValue(planet, out var sea) ? sea.Surface?.Waves : null;
+
+    /// <summary>How far the sea is from the middle of a planet (m).</summary>
+    public static double Level(in PlanetComponent planet) => planet.Radius + (double)planet.WaterLevelRatio * planet.MaxElevationInMeters;
+
+    public override void Update(float deltaTime)
+    {
+        foreach (var planet in _seas.Keys.Where(e => !Core.World.IsAlive(e) || !e.Has<OceanComponent>()).ToList())
+        {
+            _vulkan.Vk.DeviceWaitIdle(_vulkan.Device);
+            _seas[planet].Surface?.Dispose();
+            _seas.Remove(planet);
+        }
+        foreach (var planet in _drawn.Trees.Keys)
+        {
+            if (!planet.Has<OceanComponent>()) continue;
+            if (!_seas.TryGetValue(planet, out var sea))
+            {
+                if (_ground.Soon(planet.Get<PlanetComponent>()) is not { } ground) continue;
+                _seas[planet] = sea = Begin(planet.Get<OceanComponent>(), planet.Get<PlanetComponent>(), ground);
+            }
+            if (sea.Surface != null || !sea.Depths.IsCompleted || !_pipeline.DescriptorSetLayouts.TryGetValue(Pipeline, out var layout)) continue;
+            Prepare();
+            sea.Surface = new SeaSurface(_vulkan, _buffers, sea.Spectrum, sea.Depths.GetAwaiter().GetResult(), _views!, layout, _sampler);
+        }
+    }
+
+    private static Sea Begin(OceanComponent ocean, PlanetComponent planet, PlanetGround ground)
+    {
+        float pull = (planet.Gravity > 0f ? planet.Gravity : 1f) * TurningFrame.Gravity;
+        var spectrum = new WaveSpectrum(new WaveSettings(ocean.WindSpeed, float.DegreesToRadians(ocean.WindAngle), ocean.Fetch, pull, ocean.Seed, ocean.Tiles));
+        double level = Level(planet) - planet.Radius;
+        return new Sea(ocean, spectrum, Task.Run(() => SeaDepth.Make(ground, level)));
+    }
+
+    private unsafe void Prepare()
+    {
+        if (_views != null) return;
+        _views = _buffers.CreateBuffer((ulong)(_vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight * MostViews * sizeof(GpuSea)), BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        (_fine, _coarse) = (new SeaGrid(_buffers, 192, 320), new SeaGrid(_buffers, 64, 128));
+        _sampler = SeaSurface.Repeating(_vulkan);
+    }
+
+    /// <summary>Starts a frame, and works out the waves that can be seen in it. Outside any rendering pass.</summary>
+    /// <param name="from">The camera and wherever else is looked from, and in which space each of them is.</param>
+    public void Record(CommandBuffer cmd, uint frame, IReadOnlyList<(int Slot, Vector3D<double> Eye)> from)
+    {
+        (_region, _used) = ((int)frame * MostViews, 0);
+        foreach (var (planet, sea) in _seas)
+        {
+            if (sea.Surface == null || !_drawn.Trees.ContainsKey(planet)) continue;
+            double level = Level(planet.Get<PlanetComponent>());
+            bool near = from.Any(f => Seen(planet, f.Slot, f.Eye, out var eye, out _) && Math.Abs(eye.Length - level) < sea.Settings.WaveReach);
+            sea.Surface.Record(cmd, Core.NetworkMessageManager.Clock.Now.TotalSeconds, near);
+        }
+    }
+
+    /// <summary>Where the planet sees an eye from its middle, and how its axes lie in the eye's space.</summary>
+    private bool Seen(Entity planet, int slot, in Vector3D<double> from, out Vector3D<double> eye, out Quaternion turn)
+    {
+        (eye, turn) = (default, Quaternion.Identity);
+        if (!_ships.Between(_spaces.SlotOf(planet), slot, out SpacePose pose)) return false;
+        var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+        (eye, turn) = (frame.In(pose.Back.Of(from)), Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat));
+        return true;
+    }
+
+    /// <summary>Draws the seas that are seen from a point into the g-buffer that is bound, after the ground.</summary>
+    /// <param name="fromEye">View and projection for places measured from there.</param>
+    /// <param name="fine">For the camera itself. Other views are small.</param>
+    public unsafe void Draw(CommandBuffer cmd, int slot, in Vector3D<double> from, in Matrix4X4<double> fromEye, bool fine)
+    {
+        var vk = _vulkan.Vk;
+        foreach (var (planet, tree) in _drawn.Trees)
+        {
+            if (_used >= MostViews || tree.Visible.Count == 0 || !_seas.TryGetValue(planet, out var sea) || sea.Surface == null || !Seen(planet, slot, from, out var eye, out var turn)) continue;
+            var settings = planet.Get<PlanetComponent>();
+            double level = Level(settings);
+            var grid = fine && Math.Abs(eye.Length - level) < sea.Settings.WaveReach ? _fine! : _coarse!;
+            var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + _ground.Of(settings).Lowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)));
+            (view.Rings, view.Spokes) = (grid.Rings, grid.Spokes);
+            uint at = (uint)(_region + _used++);
+            _views!.GetMappedSpan<GpuSea>()[(int)at] = view;
+
+            var pipeline = _pipeline.GetPipeline(Pipeline);
+            var set = sea.Surface.Set;
+            var viewProjection = fromEye.ToFloat();
+            vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
+            vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &set, 0, null);
+            vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Matrix4x4), &viewProjection);
+            vk.CmdBindIndexBuffer(cmd, grid.Indices, 0, IndexType.Uint32);
+            vk.CmdDrawIndexed(cmd, grid.Count, 1, 0, 0, at);
+        }
+    }
+
+    public unsafe void Dispose()
+    {
+        foreach (var sea in _seas.Values) sea.Surface?.Dispose();
+        _seas.Clear();
+        _views?.Dispose();
+        _fine?.Dispose();
+        _coarse?.Dispose();
+        if (_sampler.Handle != 0) _vulkan.Vk.DestroySampler(_vulkan.Device, _sampler, null);
+        (_views, _sampler) = (null, default);
+    }
+}

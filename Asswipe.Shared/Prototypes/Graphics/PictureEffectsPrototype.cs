@@ -53,4 +53,9 @@ public sealed class PictureEffectsPrototype : IPrototype
 
     /// <summary>The hot air a shot leaves: how wide (m), how far it rises, how strong, and for how long (s).</summary>
     public float ShotHeatRadius = 0.12f, ShotHeatRise = 0.4f, ShotHeat = 1f, ShotHeatTime = 0.6f;
+
+    /// <summary>Seconds until a lens that came out of the water is dry.</summary>
+    public float LensDries = 9f;
+    /// <summary>How far drops on the lens bend light, and how many fit in the picture's height.</summary>
+    public float DropsBend = 0.06f, DropsAcross = 14f;
 }
