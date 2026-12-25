@@ -92,7 +92,7 @@ public sealed class CreatureOrganTests
         var core = new Core();
         core.PrototypeManager.RegisterEntityText(before);
         var organs = Organs(core.PrototypeManager, "HumanBody");
-        Assert.Equal(6, organs.Count);
+        Assert.Equal(10, organs.Count);
 
         var heart = organs.Find(o => o.Id == "Heart")!;
         heart.HalfExtents = new Vector3(0.1f, 0.12f, 0.09f);

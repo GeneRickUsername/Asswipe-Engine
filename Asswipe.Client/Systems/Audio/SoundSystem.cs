@@ -5,6 +5,7 @@ using Asswipe.Client.Audio;
 using Asswipe.Client.Audio.Acoustics;
 using Asswipe.Client.Audio.Mixing;
 using Asswipe.Client.Audio.Synth;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
@@ -36,6 +37,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     [Dependency] private WormholeSystem _wormholes = default!;
     [Dependency] private SoundAirSystem _air = default!;
     [Dependency] private SoundWaterSystem _water = default!;
+    [Dependency] private PlayerSensesSystem _senses = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 50;
@@ -249,6 +251,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         float fade = Math.Clamp((range - (float)Wormhole.Apparent(_wormholes.Open, _listener, sound.Position, out _)) / (range * RangeFade), 0f, 1f);
         float volume = sound.IsSpeech ? _options.Current.Voices : _options.Current.Effects;
         EarPlacement.Place(sound.Acoustics, _fan.Room, _forward, _right, fade * volume * sound.Level * (sound.ThroughSolid ? _air.SolidShare() : _air.Share(sound.Position)), _settings, _mix, medium);
+        _mix.Through(_senses.Hearing);
     }
 
     [Event]

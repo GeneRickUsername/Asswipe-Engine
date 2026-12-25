@@ -43,6 +43,18 @@ public sealed class PictureEffectsPrototype : IPrototype
     public float LensDirt = 0.6f;
     /// <summary>How much darker the corners of the picture are.</summary>
     public float DarkCorners = 0.18f;
+    /// <summary>With one eye lost: how far past the middle one still sees to that side, and how soft the edge of the dark is, as shares of the picture's width.</summary>
+    public float OneEyeReach = 0.14f, OneEyeSoftness = 0.1f;
+    /// <summary>The picture gets paler and darker from the edges in when the body has less than this share of its blood, and is at its worst at that share.</summary>
+    public float BloodLowFrom = 0.92f, BloodLowTo = 0.55f;
+    /// <summary>How much color is left then.</summary>
+    public float BloodlessColor = 0.05f;
+    /// <summary>What one who is knocked out still sees: how big the spot in the middle is, as a share of the picture's height, how bright, and seconds until it is down to that.</summary>
+    public float OutSpot = 0.16f, OutLight = 0.35f, OutTime = 0.8f;
+    /// <summary>How strong the red at the edges is in pain, and seconds until it is there, and until it is gone.</summary>
+    public float PainRed = 0.8f, PainComes = 0.3f, PainGoes = 1.5f;
+    /// <summary>How much of <see cref="PainRed"/> there is at first. The rest comes as the pain wears the body down.</summary>
+    public float PainAtFirst = 0.6f;
 
     /// <summary>Widest blur of what is out of focus, as a share of the picture's height: behind, and while aiming down sights behind and in front.</summary>
     public float BlurBehind = 0.0025f, AimBlurBehind = 0.008f, AimBlurInFront = 0.01f;

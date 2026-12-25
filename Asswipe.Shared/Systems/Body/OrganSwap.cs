@@ -15,6 +15,8 @@ public static class OrganSwap
         OrganKind.Lung => PartSlot.Lung,
         OrganKind.Liver => PartSlot.Liver,
         OrganKind.Stomach => PartSlot.Stomach,
+        OrganKind.Eye => PartSlot.Eye,
+        OrganKind.Ear => PartSlot.Ear,
         _ => null,
     };
 

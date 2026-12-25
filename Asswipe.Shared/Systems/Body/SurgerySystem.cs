@@ -79,7 +79,7 @@ public sealed class SurgerySystem : EntitySystem
             SurgeryDeed.PutLimb => held.Get<BodyPartComponent>().Slot == LimbConditionComponent.SlotOf(limb!.Value),
             SurgeryDeed.Charge when isLimb => socket is { State: LimbState.On, Part.Machine: true } && socket.Part.Charge < socket.Part.MostCharge * FullEnough,
             SurgeryDeed.Repair => socket is { State: not LimbState.Gone, Part.Machine: true } && socket.Part.Health < socket.Part.MaxHealth,
-            _ => !NeedsOrgan(step.Does) || OrganAt(patient, bone, point, step.Does, held) != Entity.Null,
+            _ => !NeedsOrgan(step.Does) || OrganAt(patient, bone, point, step, held) != Entity.Null,
         };
     }
 
@@ -122,7 +122,7 @@ public sealed class SurgerySystem : EntitySystem
             ? Vector3D.Transform(new Vector3D<double>(wound.Local.X, wound.Local.Y, wound.Local.Z), bone.Get<TransformComponent>().WorldMatrix) : null;
 
     /// <summary>The organ behind a bone that is nearest to a point, of those that something can be done with.</summary>
-    private static Entity OrganAt(Entity patient, string bone, Vector3D<double> point, SurgeryDeed deed, Entity held)
+    private static Entity OrganAt(Entity patient, string bone, Vector3D<double> point, SurgeryStepPrototype step, Entity held)
     {
         var nearest = Entity.Null;
         float least = float.MaxValue;
@@ -130,7 +130,7 @@ public sealed class SurgerySystem : EntitySystem
         var world = on.Get<TransformComponent>().WorldMatrix;
         foreach (var organ in BodyFluidSystem.Organs(patient))
         {
-            if (!SkeletonHierarchy.IsAlive(organ) || organ.Get<OrganComponent>() is var o && (o.Bone != bone || !OrganFits(o, deed, held))) continue;
+            if (!SkeletonHierarchy.IsAlive(organ) || organ.Get<OrganComponent>() is var o && (o.Bone != bone || step.Organs.Count > 0 && !step.Organs.Contains(o.Kind) || !OrganFits(o, step.Does, held))) continue;
             float far = (float)(Vector3D.Transform(new Vector3D<double>(o.Offset.X, o.Offset.Y, o.Offset.Z), world) - point).Length;
             if (far < least) (nearest, least) = (organ, far);
         }
@@ -189,7 +189,7 @@ public sealed class SurgerySystem : EntitySystem
         else
         {
             var harm = _wounds.Make(patient, step.Harm, wound?.Bone ?? aim.Bone, local, outward, step.HarmDamage, 1f);
-            if (NeedsOrgan(step.Does)) OrganWork.Wear(OrganAt(patient, aim.Bone, aim.Point, step.Does, held), step.HarmDamage, "surgery");
+            if (NeedsOrgan(step.Does)) OrganWork.Wear(OrganAt(patient, aim.Bone, aim.Point, step, held), step.HarmDamage, "surgery");
             wound ??= harm;
         }
         if (step.Uses.Count > 0) _stock.Take(actor, held, step.Uses.First().Value);
@@ -252,7 +252,7 @@ public sealed class SurgerySystem : EntitySystem
             }
             return false;
         }
-        var organ = OrganAt(patient, aim.Bone, aim.Point, step.Does, held);
+        var organ = OrganAt(patient, aim.Bone, aim.Point, step, held);
         if (organ == Entity.Null) return false;
         ref var o = ref organ.Get<OrganComponent>();
         switch (step.Does)

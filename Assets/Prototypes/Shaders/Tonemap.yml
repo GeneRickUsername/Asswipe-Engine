@@ -10,7 +10,7 @@
   depthCompareOp: Always
   blendEnable: false
   additiveBlend: false
-  pushConstantSize: 48
+  pushConstantSize: 96
   pushStages: FragmentBit
   colorFormats:
     - R8G8B8A8Unorm

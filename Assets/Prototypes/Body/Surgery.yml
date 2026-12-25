@@ -3,6 +3,7 @@
 #   does        CutOpen, Deeper, Shallower (a layer in or out), Clean, Pull, Set, Close, Mend,
 #               TakeOrgan, PutOrgan, JoinOrgan, TieOff, TakeLimb, PutLimb, JoinLimb, Charge, Repair
 #   wounds, bones   kinds of wound and bones it is for
+#   organs      kinds of organ it is for; left out, any
 #   layer       how far it has been opened: None, Skin, Muscle, Bone
 #   stuck, dirty, set   whether something is in it, it is dirty, or its bone is in place; left out, it doesn't matter
 #   limb, tied, machine  how the arm or leg has to be
@@ -43,6 +44,12 @@
 - { type: surgeryStep, id: TakeOrgan, name: cut the organ out, does: TakeOrgan, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Bone, needs: { Cutting: 3, Precision: 4 }, seconds: 8, difficulty: 40, pain: 40 }
 - { type: surgeryStep, id: PutOrgan, name: put the organ in, does: PutOrgan, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Bone, putsPart: true, seconds: 3, difficulty: 60, pain: 20 }
 - { type: surgeryStep, id: JoinOrgan, name: join the organ, does: JoinOrgan, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Bone, needs: { Sewing: 3, Precision: 4 }, seconds: 8, difficulty: 40, pain: 30 }
+
+# Eyes and ears, which are reached from outside
+- { type: surgeryStep, id: TakeSense, name: cut it out, does: TakeOrgan, branch: Organs, bones: [head], organs: [Eye, Ear], needs: { Cutting: 3, Precision: 4 }, seconds: 6, difficulty: 50, pain: 40 }
+- { type: surgeryStep, id: PutSense, name: put it in, does: PutOrgan, branch: Organs, bones: [head], organs: [Eye, Ear], putsPart: true, seconds: 3, difficulty: 60, pain: 20 }
+- { type: surgeryStep, id: JoinSense, name: join it, does: JoinOrgan, branch: Organs, bones: [head], organs: [Eye, Ear], needs: { Sewing: 3, Precision: 4 }, seconds: 8, difficulty: 40, pain: 30 }
+- { type: surgeryStep, id: MendSense, name: sew the eye or ear, does: Mend, branch: Organs, bones: [head], organs: [Eye, Ear], needs: { Sewing: 3, Precision: 4 }, seconds: 6, difficulty: 40, pain: 30, mends: 15 }
 
 # Arms and legs (limb: On, Loose or Gone; tied: the blood is held back)
 - { type: surgeryStep, id: TieOff, name: tie off the arm, does: TieOff, branch: Limbs, bones: [upper_arm], limb: On, tied: false, machine: false, uses: { Cloth: 1 }, seconds: 2, difficulty: 90, pain: 5, harmDamage: 2 }

@@ -40,6 +40,8 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     public List<Glare> Glares { get; } = [];
     /// <summary>x and y: sharp from here to there (m). z and w: most blur behind and in front, as a share of the picture's height.</summary>
     public Vector4 Focus { get; set; }
+    /// <summary>What the player's body does to the picture.</summary>
+    public BodyView Body { get; set; } = BodyView.Clear;
     /// <summary>The water around the camera and on its lens.</summary>
     public LensWater Water { get; set; } = LensWater.None;
 
@@ -176,9 +178,12 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         var screen = swapchain.SwapchainImages[swapchain.ImageIndex];
         _shown!.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
         float lens = settings.LensFlares ? 1f : 0f;
-        Vector4* tones = stackalloc Vector4[3];
+        Vector4* tones = stackalloc Vector4[6];
         (tones[0], tones[1], tones[2]) = (curve.A, curve.B, new Vector4(settings.Bloom ? rules.Bloom : 0f, rules.LensDirt * lens, rules.Flare * lens, rules.DarkCorners));
-        Draw(cmd, "tonemap", _toneSet, _shown.ImageView, tones, 3);
+        tones[3] = new Vector4(Body.Eyes.Left, Body.Eyes.Right, rules.OneEyeReach, rules.OneEyeSoftness);
+        tones[4] = new Vector4(Body.BloodLost, Body.Out, Body.Pain, Body.Beat);
+        tones[5] = new Vector4(rules.BloodlessColor, rules.OutSpot, rules.OutLight, rules.PainRed);
+        Draw(cmd, "tonemap", _toneSet, _shown.ImageView, tones, 6);
         _shown.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.General);
 
         VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, screen, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);

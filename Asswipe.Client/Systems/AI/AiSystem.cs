@@ -12,7 +12,10 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
+using Asswipe.Shared.Data.Body;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Systems.Body;
 using Asswipe.Systems.Physics;
 using Silk.NET.Maths;
 
@@ -25,7 +28,8 @@ namespace Asswipe.Client.Systems.AI;
 /// <item><b>Scan.</b> The look direction sweeps <see cref="AiComponent.ScanSweep"/> either side of the facing (and the body
 /// turns with it while nothing is remembered). Every character of another team inside the view cone, within
 /// <see cref="AiComponent.ViewDistance"/> and with a clear line of sight (a world raycast eye to chest) goes into memory
-/// with its entity and position; one already remembered has its position refreshed.</item>
+/// with its entity and position; one already remembered has its position refreshed. Hurt eyes see less far, a lost one
+/// takes most of the view to its side, and without any it only notices who is right next to it.</item>
 /// <item><b>Go.</b> The nearest remembered enemy is the target. The brain turns toward its remembered position and walks
 /// (runs when far). Arriving there with the enemy out of sight it searches (sweeps its look) and forgets it after
 /// <see cref="AiComponent.MemorySeconds"/>.</item>
@@ -59,6 +63,8 @@ public sealed class AiSystem : EntitySystem
 
     public float EyeHeight = 1.6f;
     public float ChestHeight = 1.2f;
+    /// <summary>Within this (m) others are felt, seen or not.</summary>
+    public float FeltWithin = 1.5f;
 
     private readonly QueryDescription _brains = new QueryDescription().WithAll<AiComponent, CombatMovementComponent, TransformComponent>()
         .WithNone<Asswipe.Shared.Components.PossessedComponent>();
@@ -378,7 +384,7 @@ public sealed class AiSystem : EntitySystem
     {
         if (!ai.DrawWeapons || !e.Has<NaturalWeaponsComponent>() || _wield.IsArmed(e) || _wield.CarriedWeapons(e).Count > 0) return;
         if (Hands.HandReachSystem.Busy(e)) return;
-        if (!_wield.NearestFloorWeapon(e, ai.ViewDistance, out var item, out _)) return;
+        if (!_wield.NearestFloorWeapon(e, ai.ViewDistance * Eyes(e).Best, out var item, out _)) return;
         if (_wield.TryPickUp(e, item)) return;
         Vector3 to = (item.Get<TransformComponent>().Position - t.Position).ToFloat();
         to -= up * Vector3.Dot(to, up);
@@ -456,7 +462,10 @@ public sealed class AiSystem : EntitySystem
 
     private void See(Entity e, ref AiComponent ai, Vector3D<double> me, Vector3 up)
     {
-        float cos = MathF.Cos(ai.ViewAngle * MathF.PI / 180f);
+        var eyes = Eyes(e);
+        float sees = ai.ViewDistance * eyes.Best, angle = ai.ViewAngle * MathF.PI / 180f;
+        float cosLeft = MathF.Cos(angle * SideView(eyes.Left, eyes.Best)), cosRight = MathF.Cos(angle * SideView(eyes.Right, eyes.Best));
+        Vector3 right = Vector3.Cross(ai.Look, up);
         for (int i = 0; i < ai.Memory!.Count; i++) { var m = ai.Memory[i]; m.Visible = false; ai.Memory[i] = m; }
         foreach (var other in _all)
         {
@@ -467,9 +476,10 @@ public sealed class AiSystem : EntitySystem
             Vector3 to = (other.Pos - me).ToFloat();
             Vector3 flat = to - up * Vector3.Dot(to, up);
             float d = flat.Length();
-            if (d > ai.ViewDistance || d < 1e-3f) continue;
+            bool felt = d <= FeltWithin;
+            if (d > ai.ViewDistance || d > sees && !felt || d < 1e-3f) continue;
             // Right next to it, it is felt whatever the look; further out it must be in the cone.
-            if (d > 1.5f && Vector3.Dot(flat / d, ai.Look) < cos) continue;
+            if (!felt && Vector3.Dot(flat / d, ai.Look) < (Vector3.Dot(flat, right) > 0f ? cosRight : cosLeft)) continue;
             // The body on the floor is seen at its pelvis (BodyPosition is the ragdoll's root then), standing at its chest.
             if (!LineOfSight(me + (up * EyeHeight).ToDouble(), other.Pos + (up * (other.Down ? 0.25f : ChestHeight)).ToDouble())) continue;
             int at = ai.Memory.FindIndex(m => m.Entity == other.E);
@@ -479,6 +489,12 @@ public sealed class AiSystem : EntitySystem
             if (at >= 0) ai.Memory[at] = entry; else ai.Memory.Add(entry);
         }
     }
+
+    private SenseRulesPrototype SenseRules => Proto.TryIndex<SenseRulesPrototype>(SenseRulesPrototype.DefaultId) ?? new SenseRulesPrototype();
+    private Senses Eyes(Entity e) => BodySenses.Of(e, OrganKind.Eye, SenseRules.FullAt);
+
+    /// <summary>The share of the view to one side that is left, by how well that eye does against the better one.</summary>
+    private float SideView(float eye, float best) => best <= 0f ? 1f : float.Lerp(SenseRules.LostSideView, 1f, eye / best);
 
     private bool LineOfSight(Vector3D<double> from, Vector3D<double> to)
     {

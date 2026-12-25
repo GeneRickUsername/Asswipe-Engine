@@ -21,6 +21,8 @@ public sealed class SurgeryStepPrototype : IPrototype
     public List<string> Wounds = [];
     /// <summary>Bones (without their side) it is for. Empty: all.</summary>
     public List<string> Bones = [];
+    /// <summary>The kinds of organ it is for. Empty: any.</summary>
+    public List<OrganKind> Organs = [];
     /// <summary>How the wound has to be. Null: either way.</summary>
     public WoundLayer? Layer;
     public bool? Stuck, Dirty, Set;
