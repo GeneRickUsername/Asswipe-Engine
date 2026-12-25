@@ -12,6 +12,7 @@ public static class Program
         {
             "balance" => BalanceScenarios.Run(),
             "ragdoll-key" => RagdollKeyScenarios.Run(),
+            "ragdoll-bounce" => RagdollBounceScenarios.Run(),
             "beatdown" => BeatdownScenarios.Run(),
             "close-quarters" => CloseQuartersScenarios.Run(),
             "hold-to-strike" => HoldToStrikeScenarios.Run(),
@@ -71,7 +72,7 @@ public static class Program
             Console.Error.WriteLine($"unknown scenario '{name}'");
             return 2;
         }
-        using var app = new ScenarioApp(small: name is "chips" or "close-quarters" or "ragdoll-key" or "hold-to-strike" or "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers" or "death-ghost" or "float-strikes");
+        using var app = new ScenarioApp(small: name is "chips" or "close-quarters" or "ragdoll-key" or "ragdoll-bounce" or "hold-to-strike" or "stamps" or "map-editor" or "creature-editor" or "creature-parts" or "creature-body" or "creature-walk" or "creature-try" or "skin-fluids" or "crowd" or "layers" or "death-ghost" or "float-strikes");
         app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }
