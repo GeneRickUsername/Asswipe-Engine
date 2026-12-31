@@ -34,6 +34,8 @@ public struct ParametricCrawlInput
     public float HeadDownBlend;
     /// <summary>0 = active fast MGSV ladder crawl (lifted 0.27 m tabletop); 1 = Walk Crawl (ultra-low silent belly-hugging stealth creep!).</summary>
     public float SlowCrawlBlend;
+    /// <summary>Which leg leads/cocks in prone "chicken-leg" &amp; supine idle (+1 = Left leg cocked, -1 = Right leg cocked; 0 defaults to +1).</summary>
+    public float IdleLeadSign;
 }
 
 /// <summary>Explicit character-space contact &amp; mid-joint positions for one crawling limb.</summary>
@@ -105,11 +107,12 @@ public static class ParametricCrawlModel
         float phase = ParametricGaitModel.Wrap01(input.Phase);
         float stride = Math.Clamp(float.IsFinite(input.StrideAmount) ? input.StrideAmount : 0f, 0f, 1f);
         float supine = Smooth01(Math.Clamp(float.IsFinite(input.SupineBlend) ? input.SupineBlend : 0f, 0f, 1f));
+        float leadSign = input.IdleLeadSign < 0f ? -1f : 1f;
 
-        var front = EvaluateFront(phase, stride, leftShoulderAnchor, rightShoulderAnchor, leftHipAnchor, rightHipAnchor, input.HasLeftLeg, input.HasRightLeg, input.SettleBlend, input.HeadDownBlend, input.SlowCrawlBlend);
+        var front = EvaluateFront(phase, stride, leftShoulderAnchor, rightShoulderAnchor, leftHipAnchor, rightHipAnchor, input.HasLeftLeg, input.HasRightLeg, input.SettleBlend, input.HeadDownBlend, input.SlowCrawlBlend, leadSign);
         if (supine <= 1e-4f) return front;
 
-        var back = EvaluateBack(phase, stride, leftShoulderAnchor, rightShoulderAnchor, leftHipAnchor, rightHipAnchor, input.HasLeftLeg, input.HasRightLeg);
+        var back = EvaluateBack(phase, stride, leftShoulderAnchor, rightShoulderAnchor, leftHipAnchor, rightHipAnchor, input.HasLeftLeg, input.HasRightLeg, leadSign);
         if (supine >= 1f - 1e-4f) return back;
 
         return LerpSample(in front, in back, supine);
@@ -136,11 +139,12 @@ public static class ParametricCrawlModel
         float sideFactor = MathF.Sin(supine * MathF.PI); // Peaks at 1.0 right at 50/50 side-lying!
 
         // Spine props upper chest gently off the ground when aiming forward or supine; stabilizes laterally on side-lying.
-        float hipH = float.Lerp(0.165f, 0.195f, sideFactor);
-        float trunkPitch = float.Lerp(78f, 68f, supine) * Deg;
-        float spinePitch = (-14f * (1f - supine) + 18f * supine) * Deg;
-        float chestPitch = (-10f * (1f - supine) + 16f * supine) * Deg;
-        float neckPitch = (-44f * (1f - supine) + 28f * supine) * Deg;
+        // Note: when supine (SpineRoll = ±PI), NEGATIVE character-space X pitches the chest/head UP off the ground looking forward!
+        float hipH = float.Lerp(0.155f, 0.185f, sideFactor);
+        float trunkPitch = float.Lerp(80f, 82f, supine) * Deg;
+        float spinePitch = (-12f * (1f - supine) - 8f * supine) * Deg;
+        float chestPitch = (-10f * (1f - supine) - 10f * supine) * Deg;
+        float neckPitch = (-42f * (1f - supine) - 30f * supine) * Deg;
 
         // Aim direction in character-local space (+X left, +Z forward)
         Vector3 aimDir = new(MathF.Sin(relAim), 0f, MathF.Cos(relAim));
@@ -294,7 +298,7 @@ public static class ParametricCrawlModel
     public static ParametricCrawlSample EvaluateFront(
         float phase, float stride,
         Vector3 leftShoulder, Vector3 rightShoulder, Vector3 leftHip, Vector3 rightHip,
-        bool hasLeftLeg, bool hasRightLeg, float settleBlend = 0f, float headDownBlend = 0f, float slowCrawlBlend = 0f)
+        bool hasLeftLeg, bool hasRightLeg, float settleBlend = 0f, float headDownBlend = 0f, float slowCrawlBlend = 0f, float idleLeadSign = 1f)
     {
         float theta = phase * MathF.Tau;
         float cosT = MathF.Cos(theta);
@@ -302,6 +306,8 @@ public static class ParametricCrawlModel
         float settle = Smooth01(Math.Clamp(settleBlend, 0f, 1f)) * (1f - Math.Clamp(stride, 0f, 1f));
         float headDown = Smooth01(Math.Clamp(headDownBlend, 0f, 1f)) * (1f - Math.Clamp(stride, 0f, 1f));
         float slow = Smooth01(Math.Clamp(slowCrawlBlend, 0f, 1f));
+        float lead = idleLeadSign < 0f ? -1f : 1f;
+        float idleWeight = 1f - Math.Clamp(stride, 0f, 1f);
         // Two-stage drop when stopping: hips settle FIRST (0..0.72), chest/head finish settling smoothly after!
         float hipDropT = Smooth01(settle * 1.38f);
 
@@ -316,30 +322,35 @@ public static class ParametricCrawlModel
         float hipH = activeLift + float.Lerp(0.015f, 0.006f, slow) * MathF.Abs(sinT) * stride - 0.012f * headDown;
 
         float trunkPitch = float.Lerp(float.Lerp(84.8f, 88.2f, slow), 88.5f, settle) * Deg + 1.5f * Deg * headDown;
-        float spinePitch = float.Lerp(float.Lerp(-2.5f, -0.8f, slow), 0f, settle) * Deg;
-        float chestPitch = float.Lerp(float.Lerp(-2.5f, -0.8f, slow), 0.5f, settle) * Deg + 2.5f * Deg * headDown;
-        float neckPitch = float.Lerp(float.Lerp(-15f, -10f, slow), -8f, settle) * Deg + 18f * Deg * headDown;
+        float spinePitch = float.Lerp(float.Lerp(-2.5f, -0.8f, slow), -2.0f, settle) * Deg;
+        float chestPitch = float.Lerp(float.Lerp(-2.5f, -0.8f, slow), -3.5f, settle) * Deg + 6.0f * Deg * headDown;
+        float neckPitch = float.Lerp(float.Lerp(-15f, -10f, slow), -12f, settle) * Deg + 22f * Deg * headDown;
+
+        // Subtle natural hip roll (~6°) & slight lumbar curve toward the cocked "chicken leg" when stopped in prone idle!
+        float chickenHipRoll = -lead * 6.5f * Deg * idleWeight;
+        float chickenHipYaw = lead * 5.0f * Deg * idleWeight;
+        float chickenSpineLat = -lead * 4.5f * Deg * idleWeight;
 
         var sample = new ParametricCrawlSample
         {
             HipHeight = hipH,
-            HipLateralX = float.Lerp(0.024f, 0.012f, slow) * sinT * stride,
+            HipLateralX = float.Lerp(0.024f, 0.012f, slow) * sinT * stride - lead * 0.018f * idleWeight,
             TrunkPitchRad = trunkPitch,
-            TrunkRollRad = float.Lerp(9.5f, 4.5f, slow) * Deg * sinT * stride,
-            TrunkYawRad = float.Lerp(8.0f, 4.0f, slow) * Deg * cosT * stride,
+            TrunkRollRad = float.Lerp(9.5f, 4.5f, slow) * Deg * sinT * stride + chickenHipRoll,
+            TrunkYawRad = float.Lerp(8.0f, 4.0f, slow) * Deg * cosT * stride + chickenHipYaw,
 
             SpinePitchRad = spinePitch,
-            SpineLateralRad = float.Lerp(10.0f, 5.5f, slow) * Deg * sWave,
-            SpineYawRad = -float.Lerp(5.8f, 3.0f, slow) * Deg * cosT * stride,
+            SpineLateralRad = float.Lerp(10.0f, 5.5f, slow) * Deg * sWave + chickenSpineLat,
+            SpineYawRad = -float.Lerp(5.8f, 3.0f, slow) * Deg * cosT * stride - chickenHipYaw * 0.65f,
             ChestPitchRad = chestPitch,
-            ChestLateralRad = -float.Lerp(5.8f, 3.0f, slow) * Deg * sWave,
+            ChestLateralRad = -float.Lerp(5.8f, 3.0f, slow) * Deg * sWave - chickenSpineLat * 0.65f,
             NeckPitchRad = neckPitch,
 
-            LeftArm = EvaluateFrontArm(side: 1f, leftShoulder, phase, stride, settle, headDown, slow),
-            RightArm = EvaluateFrontArm(side: -1f, rightShoulder, ParametricGaitModel.Wrap01(phase + 0.5f), stride, settle, headDown, slow),
+            LeftArm = EvaluateFrontArm(side: 1f, leftShoulder, phase, stride, settle, headDown, slow, lead),
+            RightArm = EvaluateFrontArm(side: -1f, rightShoulder, ParametricGaitModel.Wrap01(phase + 0.5f), stride, settle, headDown, slow, lead),
             // Contralateral legs: Right Leg shares Left Arm's phase; Left Leg shares Right Arm's phase!
-            RightLeg = EvaluateFrontLeg(side: -1f, rightHip, phase, stride, settle, slow),
-            LeftLeg = EvaluateFrontLeg(side: 1f, leftHip, ParametricGaitModel.Wrap01(phase + 0.5f), stride, settle, slow),
+            RightLeg = EvaluateFrontLeg(side: -1f, rightHip, phase, stride, settle, slow, lead),
+            LeftLeg = EvaluateFrontLeg(side: 1f, leftHip, ParametricGaitModel.Wrap01(phase + 0.5f), stride, settle, slow, lead),
 
             DriveLeftLeg = hasLeftLeg,
             DriveRightLeg = hasRightLeg,
@@ -349,14 +360,16 @@ public static class ParametricCrawlModel
         return sample;
     }
 
-    private static CrawlLimbTargets EvaluateFrontArm(float side, Vector3 shoulder, float limbPhase, float stride, float settle, float headDown, float slow)
+    private static CrawlLimbTargets EvaluateFrontArm(float side, Vector3 shoulder, float limbPhase, float stride, float settle, float headDown, float slow, float leadSign = 1f)
     {
         float p = ParametricGaitModel.Wrap01(limbPhase);
+        // Contralateral arm rests slightly further forward on the opposite side of the cocked "chicken leg"!
+        bool isForwardRestArm = (side * leadSign) < 0f;
         // Fast Crawl (slow=0): elbows tuck tightly UNDERNEATH lifted chest (±0.165 m) with long brisk ladder reach (+0.29..-0.15 m)!
         // Walk Crawl (slow=1): elbows spread wider & flat (±0.245 m) creeping silently along floor (+0.20..-0.09 m, tiny 3.2 cm lift)!
         float zFront = shoulder.Z + float.Lerp(0.29f, 0.20f, slow);
         float zBack = shoulder.Z - float.Lerp(0.15f, 0.09f, slow);
-        float zRest = shoulder.Z + 0.10f + 0.04f * headDown;
+        float zRest = shoulder.Z + (isForwardRestArm ? 0.14f : 0.05f) + 0.04f * headDown;
         float elbBaseX = float.Lerp(0.165f, 0.245f, slow);
         float handBaseX = float.Lerp(0.095f, 0.145f, slow);
         float elbBaseY = float.Lerp(0.068f, 0.056f, slow);
@@ -391,10 +404,10 @@ public static class ParametricCrawlModel
             grounded = false;
         }
 
-        float restElbowX = side * float.Lerp(0.20f, 0.25f, MathF.Max(settle, slow));
-        float restHandX = side * float.Lerp(0.11f, 0.065f, headDown);
+        float restElbowX = side * float.Lerp(0.21f, 0.26f, MathF.Max(settle, slow));
+        float restHandX = side * float.Lerp(0.10f, 0.065f, headDown);
         Vector3 restElbow = new(restElbowX, float.Lerp(0.072f, 0.056f, MathF.Max(settle, slow)), zRest);
-        Vector3 restHand = new(restHandX, float.Lerp(0.055f, 0.046f, headDown), zRest + 0.22f);
+        Vector3 restHand = new(restHandX, float.Lerp(0.055f, 0.046f, headDown), zRest + (isForwardRestArm ? 0.22f : 0.20f));
         Vector3 elbow = Vector3.Lerp(restElbow, new Vector3(elbowX, elbowY, elbowZ), stride);
         Vector3 hand = Vector3.Lerp(restHand, new Vector3(handX, handY, handZ), stride);
         Vector3 pole = Vector3.Normalize(new Vector3(side * float.Lerp(0.72f, 0.86f, slow), 0.10f, -float.Lerp(0.68f, 0.48f, slow)));
@@ -402,14 +415,16 @@ public static class ParametricCrawlModel
         return new CrawlLimbTargets(elbow, hand, pole, grounded || stride < 0.05f, grounded || stride < 0.05f);
     }
 
-    private static CrawlLimbTargets EvaluateFrontLeg(float side, Vector3 hip, float limbPhase, float stride, float settle, float slow)
+    private static CrawlLimbTargets EvaluateFrontLeg(float side, Vector3 hip, float limbPhase, float stride, float settle, float slow, float leadSign = 1f)
     {
         float p = ParametricGaitModel.Wrap01(limbPhase);
+        // Dynamic MGSV "chicken-leg" prone idle: the leading leg (side * leadSign > 0) stays cocked outward with knee
+        // drawn up beside the hip on the ground, while the trailing leg rests loosely behind with a natural athletic bend!
+        bool isChickenLeg = (side * leadSign) > 0f;
         // Fast Crawl (slow=0): drawing knee pulls WAY forward under lifted hip (+0.29 m, narrow ±0.20 m) + forceful upright toe push!
         // Walk Crawl (slow=1): wide flat low-profile leopard frog-drag (+0.18 m, wide ±0.265 m, low 0.082 m height) hugging floor!
         float kneeFrontZ = hip.Z + float.Lerp(0.29f, 0.18f, slow);
         float kneeBackZ = hip.Z - float.Lerp(0.37f, 0.34f, slow);
-        float kneeRestZ = hip.Z - float.Lerp(0.32f, 0.37f, settle);
         float kneeFrontX = float.Lerp(0.20f, 0.265f, slow);
         float kneeBackX = float.Lerp(0.130f, 0.165f, slow);
         float kneeLowY = float.Lerp(0.132f, 0.115f, slow);
@@ -446,53 +461,65 @@ public static class ParametricCrawlModel
             grounded = false;
         }
 
-        Vector3 restKnee = new(side * float.Lerp(0.155f, 0.130f, settle), float.Lerp(0.105f, 0.080f, slow), kneeRestZ);
-        Vector3 restFoot = new(side * float.Lerp(0.140f, 0.120f, settle), footBaseY, kneeRestZ - 0.39f);
+        // Prone idle leg targets:
+        // - Chicken leg (lead): knee drawn forward/outward beside hip (+0.14 -> +0.09 m Z as settled, ±0.32 m X, cleanly above floor!)
+        //   with ankle tucked cleanly inward/behind so the thigh-shin forms a dynamic bent tactical "chicken wing"!
+        // - Trailing leg: relaxed slight outward splay & gentle soft knee bend (never rigid parallel sticks!).
+        Vector3 restKnee = isChickenLeg
+            ? new Vector3(side * float.Lerp(0.31f, 0.33f, settle), 0.118f, hip.Z + float.Lerp(0.14f, 0.08f, settle))
+            : new Vector3(side * float.Lerp(0.17f, 0.18f, settle), 0.105f, hip.Z - float.Lerp(0.34f, 0.36f, settle));
+        Vector3 restFoot = isChickenLeg
+            ? new Vector3(side * float.Lerp(0.16f, 0.17f, settle), 0.092f, restKnee.Z - 0.38f)
+            : new Vector3(side * float.Lerp(0.21f, 0.23f, settle), 0.092f, restKnee.Z - 0.40f);
         Vector3 knee = Vector3.Lerp(restKnee, new Vector3(kneeX, kneeY, kneeZ), stride);
         Vector3 foot = Vector3.Lerp(restFoot, new Vector3(footX, footY, footZ), stride);
-        Vector3 pole = Vector3.Normalize(new Vector3(side * float.Lerp(0.70f, 0.88f, slow), float.Lerp(-0.08f, 0.12f, slow), float.Lerp(0.70f, 0.45f, slow)));
+        Vector3 pole = Vector3.Normalize(new Vector3(side * float.Lerp(0.84f, 0.92f, isChickenLeg ? 1f : slow), 0.08f, float.Lerp(0.52f, 0.38f, isChickenLeg ? 1f : slow)));
 
         return new CrawlLimbTargets(knee, foot, pole, grounded || stride < 0.05f, grounded || stride < 0.05f);
     }
 
     /// <summary>
-    /// Back Crawl (Supine Scuttle):
-    /// Face-up propped on rear elbows/forearms with bent knees high and grounded heels driving the bridged pelvis!
-    /// Contralateral diagonal sequence — Left Elbow (+0.0) &amp; Right Heel (+0.0) vs Right Elbow (+0.5) &amp; Left Heel (+0.5).
+    /// Supine / Back-Prone (MGSV Face-Up):
+    /// Back, shoulder blades, and hips lie LOW AND GROUNDED on the dirt (zero floating crab-bridge!), with chin
+    /// tucked forward (-X in character space after SpineRoll=PI!) looking over the knees, one knee bent up higher
+    /// (mirrored by <paramref name="idleLeadSign"/>), and elbows/forearms resting naturally beside the ribs!
     /// </summary>
     public static ParametricCrawlSample EvaluateBack(
         float phase, float stride,
         Vector3 leftShoulder, Vector3 rightShoulder, Vector3 leftHip, Vector3 rightHip,
-        bool hasLeftLeg, bool hasRightLeg)
+        bool hasLeftLeg, bool hasRightLeg, float idleLeadSign = 1f)
     {
         float theta = phase * MathF.Tau;
         float cosT = MathF.Cos(theta);
         float sinT = MathF.Sin(theta);
+        float lead = idleLeadSign < 0f ? -1f : 1f;
 
-        // Hip bridge lifts pelvis slightly off floor during each active push so tailbone doesn't drag.
-        float bridgeLift = 0.032f * stride * (0.5f + 0.5f * MathF.Abs(sinT));
+        // Subtle glute lift only during active heel-push scuttling; flat & solidly grounded when idle!
+        float bridgeLift = 0.018f * stride * (0.5f + 0.5f * MathF.Abs(sinT));
 
         var sample = new ParametricCrawlSample
         {
-            HipHeight = 0.170f + bridgeLift,
-            HipLateralX = 0.022f * sinT * stride,
-            SpineRollRad = MathF.PI,                       // Rolled 180° onto back: HEAD STAYS AT +Z, FEET STAY AT -Z (zero head<->feet swap!)
-            TrunkPitchRad = 66f * Deg,                     // Upper back propped ~24 deg off ground while head remains at +Z
-            TrunkRollRad = -8.5f * Deg * sinT * stride,    // Weight shifts smoothly onto active supporting elbow
-            TrunkYawRad = 7.5f * Deg * cosT * stride,
+            HipHeight = 0.125f + bridgeLift,
+            HipLateralX = 0.018f * sinT * stride,
+            SpineRollRad = MathF.PI,                       // Rolled 180° onto back: HEAD STAYS AT +Z, FEET STAY AT -Z!
+            TrunkPitchRad = float.Lerp(87.5f, 82.0f, stride) * Deg, // Back lies FLAT & GROUNDED on the dirt (never a floating crab-bridge!)
+            TrunkRollRad = -6.0f * Deg * sinT * stride,
+            TrunkYawRad = 5.5f * Deg * cosT * stride,
 
-            SpinePitchRad = 12f * Deg,                     // Forward abdominal crunch keeps upper back elevated
-            SpineLateralRad = 6.5f * Deg * sinT * stride,
-            SpineYawRad = -8.0f * Deg * cosT * stride,     // Counter-twist shoulder girdle with elbow prop
-            ChestPitchRad = 10f * Deg,
-            ChestLateralRad = -4.0f * Deg * sinT * stride,
-            NeckPitchRad = 34f * Deg,                      // Chin tucked forward looking over torso toward knees/feet
+            // CRITICAL SIGN: after SpineRollRad = PI, NEGATIVE character-space X curls the shoulders & chin UP off the ground
+            // looking forward over the torso/knees (positive X would arch the spine downward into an exorcist bridge!).
+            SpinePitchRad = float.Lerp(-3.0f, -6.5f, stride) * Deg,
+            SpineLateralRad = 5.0f * Deg * sinT * stride,
+            SpineYawRad = -6.0f * Deg * cosT * stride,
+            ChestPitchRad = float.Lerp(-6.0f, -9.5f, stride) * Deg,
+            ChestLateralRad = -3.5f * Deg * sinT * stride,
+            NeckPitchRad = float.Lerp(-24.0f, -28.0f, stride) * Deg, // Chin tucked gently UP looking forward past knees!
 
-            LeftArm = EvaluateBackArm(side: 1f, leftShoulder, phase, stride),
-            RightArm = EvaluateBackArm(side: -1f, rightShoulder, ParametricGaitModel.Wrap01(phase + 0.5f), stride),
+            LeftArm = EvaluateBackArm(side: 1f, leftShoulder, phase, stride, lead),
+            RightArm = EvaluateBackArm(side: -1f, rightShoulder, ParametricGaitModel.Wrap01(phase + 0.5f), stride, lead),
             // Contralateral pairing: Right Heel drives with Left Elbow; Left Heel drives with Right Elbow.
-            RightLeg = EvaluateBackLeg(side: -1f, rightHip, phase, stride),
-            LeftLeg = EvaluateBackLeg(side: 1f, leftHip, ParametricGaitModel.Wrap01(phase + 0.5f), stride),
+            RightLeg = EvaluateBackLeg(side: -1f, rightHip, phase, stride, lead),
+            LeftLeg = EvaluateBackLeg(side: 1f, leftHip, ParametricGaitModel.Wrap01(phase + 0.5f), stride, lead),
 
             DriveLeftLeg = hasLeftLeg,
             DriveRightLeg = hasRightLeg,
@@ -502,15 +529,16 @@ public static class ParametricCrawlModel
         return sample;
     }
 
-    private static CrawlLimbTargets EvaluateBackArm(float side, Vector3 shoulder, float limbPhase, float stride)
+    private static CrawlLimbTargets EvaluateBackArm(float side, Vector3 shoulder, float limbPhase, float stride, float leadSign = 1f)
     {
         float p = ParametricGaitModel.Wrap01(limbPhase);
-        // Shoulders remain at +Z (zero head<->feet swap!); elbows prop underneath/beside shoulders on the floor.
+        // Shoulders remain at +Z (zero head<->feet swap!); elbows rest grounded beside the ribs/shoulders.
         // Because SpineRollRad = PI flips character-local left/right on the back, mirror X by -side so left arm stays on its anatomical side!
         float xSign = -side;
-        float zFront = shoulder.Z + 0.08f;
-        float zBack = shoulder.Z - 0.14f;
-        float zRest = shoulder.Z - 0.04f;
+        bool isLeadSide = (side * leadSign) > 0f;
+        float zFront = shoulder.Z + 0.04f;
+        float zBack = shoulder.Z - 0.16f;
+        float zRest = shoulder.Z - (isLeadSide ? 0.10f : 0.16f);
 
         float elbowZ, elbowX, elbowY;
         float handZ, handX, handY;
@@ -520,11 +548,11 @@ public static class ParametricCrawlModel
         {
             float t = p * 2f;
             elbowZ = float.Lerp(zFront, zBack, t);
-            elbowX = xSign * 0.27f;
-            elbowY = 0.068f;
-            handZ = elbowZ - 0.22f;
-            handX = xSign * 0.30f;
-            handY = 0.055f;
+            elbowX = xSign * 0.28f;
+            elbowY = 0.072f;
+            handZ = elbowZ - 0.23f;
+            handX = xSign * 0.24f;
+            handY = 0.062f;
             grounded = true;
         }
         else
@@ -533,31 +561,36 @@ public static class ParametricCrawlModel
             float s = Smooth01(t);
             float arc = MathF.Sin(t * MathF.PI);
             elbowZ = float.Lerp(zBack, zFront, s);
-            elbowX = xSign * (0.27f + 0.045f * arc);
-            elbowY = 0.068f + 0.072f * arc;
-            handZ = elbowZ - 0.21f;
-            handX = xSign * (0.30f + 0.04f * arc);
-            handY = 0.055f + 0.082f * arc;
+            elbowX = xSign * (0.28f + 0.04f * arc);
+            elbowY = 0.072f + 0.055f * arc;
+            handZ = elbowZ - 0.22f;
+            handX = xSign * (0.24f + 0.04f * arc);
+            handY = 0.062f + 0.065f * arc;
             grounded = false;
         }
 
-        Vector3 restElbow = new(xSign * 0.27f, 0.068f, zRest);
-        Vector3 restHand = new(xSign * 0.30f, 0.055f, zRest - 0.22f);
+        // Relaxed grounded supine arms resting comfortably on the floor beside ribs/hips (hands angled toward pelvis/ground).
+        Vector3 restElbow = new(xSign * (isLeadSide ? 0.27f : 0.29f), 0.074f, zRest);
+        Vector3 restHand = new(xSign * (isLeadSide ? 0.21f : 0.25f), 0.068f, zRest - 0.24f);
         Vector3 elbow = Vector3.Lerp(restElbow, new Vector3(elbowX, elbowY, elbowZ), stride);
         Vector3 hand = Vector3.Lerp(restHand, new Vector3(handX, handY, handZ), stride);
-        Vector3 pole = Vector3.Normalize(new Vector3(xSign * 0.55f, -0.55f, 0.62f));
+        Vector3 pole = Vector3.Normalize(new Vector3(xSign * 0.72f, -0.45f, 0.52f));
 
         return new CrawlLimbTargets(elbow, hand, pole, grounded || stride < 0.05f, grounded || stride < 0.05f);
     }
 
-    private static CrawlLimbTargets EvaluateBackLeg(float side, Vector3 hip, float limbPhase, float stride)
+    private static CrawlLimbTargets EvaluateBackLeg(float side, Vector3 hip, float limbPhase, float stride, float leadSign = 1f)
     {
         float p = ParametricGaitModel.Wrap01(limbPhase);
-        // Feet STAY at -Z (zero head<->feet swap!); heels plant on ground with knees bent high upward (+Y)!
+        // Feet STAY at -Z (zero head<->feet swap!); heels plant on ground with knees bent upward (+Y)!
         float xSign = -side;
-        float footFarZ = hip.Z - 0.62f;
-        float footNearZ = hip.Z - 0.36f;
-        float footRestZ = hip.Z - 0.46f;
+        bool isCockedLeg = (side * leadSign) > 0f;
+        float footFarZ = hip.Z - 0.64f;
+        float footNearZ = hip.Z - 0.38f;
+        // Asymmetric relaxed supine idle: lead/cocked leg bends higher with foot planted closer (-0.46 m),
+        // opposite leg relaxes lower and slightly splayed out (-0.68 m) — natural MGSV supine posture!
+        float footRestZ = hip.Z - (isCockedLeg ? 0.46f : 0.68f);
+        float footRestX = xSign * (isCockedLeg ? 0.16f : 0.23f);
 
         float footZ, footX, footY;
         bool grounded;
@@ -566,7 +599,7 @@ public static class ParametricCrawlModel
         {
             float t = p * 2f;
             footZ = float.Lerp(footNearZ, footFarZ, t);
-            footX = xSign * 0.19f;
+            footX = xSign * 0.18f;
             footY = 0.072f;
             grounded = true;
         }
@@ -576,15 +609,17 @@ public static class ParametricCrawlModel
             float s = Smooth01(t);
             float arc = MathF.Sin(t * MathF.PI);
             footZ = float.Lerp(footFarZ, footNearZ, s);
-            footX = xSign * (0.19f + 0.025f * arc);
-            footY = 0.072f + 0.088f * arc;
+            footX = xSign * (0.18f + 0.025f * arc);
+            footY = 0.072f + 0.080f * arc;
             grounded = false;
         }
 
-        Vector3 restFoot = new(xSign * 0.19f, 0.072f, footRestZ);
+        Vector3 restFoot = new(footRestX, 0.072f, footRestZ);
         Vector3 foot = Vector3.Lerp(restFoot, new Vector3(footX, footY, footZ), stride);
-        Vector3 knee = new(xSign * 0.22f, 0.42f, (hip.Z + foot.Z) * 0.52f);
-        Vector3 pole = Vector3.Normalize(new Vector3(xSign * 0.24f, 0.96f, -0.14f));
+        float idleKneeY = isCockedLeg ? 0.38f : 0.21f;
+        float kneeY = float.Lerp(idleKneeY, 0.39f, stride);
+        Vector3 knee = new(xSign * (isCockedLeg ? 0.19f : 0.27f), kneeY, (hip.Z + foot.Z) * 0.52f);
+        Vector3 pole = Vector3.Normalize(new Vector3(xSign * (isCockedLeg ? 0.20f : 0.48f), isCockedLeg ? 0.96f : 0.85f, -0.14f));
 
         return new CrawlLimbTargets(knee, foot, pole, false, grounded || stride < 0.05f);
     }

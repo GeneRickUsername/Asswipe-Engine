@@ -144,6 +144,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
         FrontCrawl,
         WalkCrawl,
         BackCrawl,
+        ProneIdle,
+        SupineIdle,
         Walk,
         Jog,
         Run,
@@ -244,7 +246,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     /// <summary>Configures an isolated, clean side/rear reference capture frame in the Procedural Motion Editor.</summary>
     public void SetCapturePose(
         PreviewMode mode, float yaw, float pitch, float distance, Vector3 focusOffset,
-        float forcedCyclePhase = -1f, float forcedActionTime = -1f, bool hideUi = true)
+        float forcedCyclePhase = -1f, float forcedActionTime = -1f, bool hideUi = true, float forcedLeadSign = 1f)
     {
         _mode = mode;
         _modeTimer = forcedActionTime >= 0f ? forcedActionTime : 0.01f;
@@ -278,7 +280,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 _ => 0f,
             };
             bool snapCrouch = mode is PreviewMode.Crouch or PreviewMode.CrouchWalk or PreviewMode.CrouchRun;
-            bool snapCrawl = mode is PreviewMode.FrontCrawl or PreviewMode.WalkCrawl or PreviewMode.BackCrawl;
+            bool snapCrawl = mode is PreviewMode.FrontCrawl or PreviewMode.WalkCrawl or PreviewMode.BackCrawl or PreviewMode.ProneIdle or PreviewMode.SupineIdle;
             _simVel = Vector3.UnitZ * snapSpd;
             mv.Velocity = _simVel;
             mv.Crouch = snapCrouch ? 1f : 0f;
@@ -287,8 +289,9 @@ public sealed class ProceduralEditorSystem : EntitySystem
             mv.SlowWalkActive = mode == PreviewMode.WalkCrawl;
             mv.CrawlHeld = snapCrawl;
             mv.CrawlWeight = snapCrawl ? 1f : 0f;
-            mv.CrawlSupine = mode == PreviewMode.BackCrawl;
-            mv.CrawlSupineBlend = mode == PreviewMode.BackCrawl ? 1f : 0f;
+            mv.CrawlSupine = mode is PreviewMode.BackCrawl or PreviewMode.SupineIdle;
+            mv.CrawlSupineBlend = mv.CrawlSupine ? 1f : 0f;
+            mv.ProneSettleBlend = mode == PreviewMode.ProneIdle ? 1f : 0f;
             mv.Tilt = Vector2.Zero;
             _procedural.PreviewAirGroundDist.Remove(_preview);
             _procedural.PreviewFallRecovery.Remove(_preview);
@@ -391,6 +394,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 l.SmoothedSpeed = snapSpd;
                 l.StrideAmount = snapSpd > 0.1f ? 1f : 0f;
                 l.Sneak = mv.Crouch;
+                l.IdleLeadSign = forcedLeadSign < 0f ? -1f : 1f;
                 if (forcedCyclePhase >= 0f) l.CurrentPhase = forcedCyclePhase;
             }
         }
@@ -856,6 +860,16 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 break;
             case PreviewMode.BackCrawl:
                 targetSpeed = 0.85f;
+                wantCrawl = true;
+                wantSupine = true;
+                break;
+            case PreviewMode.ProneIdle:
+                targetSpeed = 0f;
+                wantCrawl = true;
+                mv.ProneSettleBlend = 1f;
+                break;
+            case PreviewMode.SupineIdle:
+                targetSpeed = 0f;
                 wantCrawl = true;
                 wantSupine = true;
                 break;

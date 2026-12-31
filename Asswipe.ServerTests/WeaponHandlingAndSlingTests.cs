@@ -134,7 +134,7 @@ public class WeaponHandlingAndSlingTests
         using var core = new Asswipe.Shared.Engine.Core(server: true);
         core.Initialize(Path.Combine(Directory.GetCurrentDirectory(), "Assets", "Prototypes"));
 
-        string[] expectedSuites = ["WeaponHandling", "CombatCycles", "AirCycles", "SwimCycles", "AnimCycles", "AnimRefs"];
+        string[] expectedSuites = ["WeaponHandling", "CombatCycles", "AirCycles", "SwimCycles", "AnimCycles", "AnimRefs", "IdleAndProneVerify"];
         foreach (string id in expectedSuites)
         {
             var suite = core.PrototypeManager.TryIndex<AnimCaptureSuitePrototype>(id);
@@ -149,5 +149,66 @@ public class WeaponHandlingAndSlingTests
                 Assert.True(shot.Dist > 0.5f, $"Shot '{shot.Name}' in '{id}' has invalid dist={shot.Dist}");
             }
         }
+    }
+
+    [Fact]
+    public void IdleLeadLeg_MirrorsStandCrouchProneAndSupineCleanly()
+    {
+        // Stand & Crouch idle foot stagger mirrors cleanly between Left-lead (+1) and Right-lead (-1)
+        Vector3 standLL = ParametricGaitModel.EvaluateFootOffset(Vector3.Zero, Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY, +1f, 0f, 0.4f, 0.11f, 0f, 0f, 0f, crouch: 0f, crouchJog: 0f, idleLeadSign: +1f);
+        Vector3 standLR = ParametricGaitModel.EvaluateFootOffset(Vector3.Zero, Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY, +1f, 0f, 0.4f, 0.11f, 0f, 0f, 0f, crouch: 0f, crouchJog: 0f, idleLeadSign: -1f);
+        Assert.True(standLL.Z > 0.08f && standLR.Z < -0.08f, "Stand idle lead foot must mirror with IdleLeadSign");
+
+        Vector3 crouchLL = ParametricGaitModel.EvaluateFootOffset(Vector3.Zero, Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY, +1f, 0f, 0.4f, 0.11f, 0f, 0f, 0f, crouch: 1f, crouchJog: 0f, idleLeadSign: +1f);
+        Vector3 crouchLR = ParametricGaitModel.EvaluateFootOffset(Vector3.Zero, Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY, +1f, 0f, 0.4f, 0.11f, 0f, 0f, 0f, crouch: 1f, crouchJog: 0f, idleLeadSign: -1f);
+        Assert.True(crouchLL.Z > 0.18f && crouchLR.Z < -0.25f, "Crouch half-kneel lead foot must mirror with IdleLeadSign");
+
+        // Prone face-down idle "chicken leg": lead knee cocks forward/outward beside hip, opposite leg stays relaxed back!
+        var shL = new Vector3(0.18f, 0.20f, 0.24f);
+        var shR = new Vector3(-0.18f, 0.20f, 0.24f);
+        var hpL = new Vector3(0.11f, 0.14f, -0.10f);
+        var hpR = new Vector3(-0.11f, 0.14f, -0.10f);
+        var proneL = ParametricCrawlModel.Evaluate(new ParametricCrawlInput { StrideAmount = 0f, SettleBlend = 1f, HasLeftLeg = true, HasRightLeg = true, IdleLeadSign = +1f }, shL, shR, hpL, hpR);
+        var proneR = ParametricCrawlModel.Evaluate(new ParametricCrawlInput { StrideAmount = 0f, SettleBlend = 1f, HasLeftLeg = true, HasRightLeg = true, IdleLeadSign = -1f }, shL, shR, hpL, hpR);
+        Assert.True(proneL.LeftLeg.MidJoint.Z > hpL.Z && MathF.Abs(proneL.LeftLeg.MidJoint.X) > 0.26f, "Left chicken-leg knee should cock forward & outward");
+        Assert.True(proneL.RightLeg.MidJoint.Z < hpR.Z - 0.20f, "Trailing leg should rest rearward");
+        Assert.True(proneR.RightLeg.MidJoint.Z > hpR.Z && MathF.Abs(proneR.RightLeg.MidJoint.X) > 0.26f, "Right chicken-leg knee should mirror cleanly");
+
+        // Supine face-up idle: flat grounded back (zero crab-bridge!), negative pitch curls head UP, and SupineToStand preserves SpineRoll without flipping!
+        var supine = ParametricCrawlModel.Evaluate(new ParametricCrawlInput { StrideAmount = 0f, SupineBlend = 1f, HasLeftLeg = true, HasRightLeg = true, IdleLeadSign = +1f }, shL, shR, hpL, hpR);
+        Assert.True(supine.HipHeight <= 0.145f, $"Supine hips must rest grounded, got {supine.HipHeight:0.000}");
+        Assert.True(supine.TrunkPitchRad >= 82f * (MathF.PI / 180f), "Supine back must lie flat on ground, not arched up at 66 deg");
+        Assert.True(supine.SpinePitchRad < 0f && supine.ChestPitchRad < 0f && supine.NeckPitchRad < 0f, "Negative character-X pitch lifts shoulders/chin UP in supine");
+
+        var supUp0 = ParametricRightingModel.Evaluate(new ParametricRightingInput { Transition = Asswipe.Shared.Components.Movement.PostureTransition.SupineToStand, Phase = 0f, Mirror = 1f });
+        var supUp1 = ParametricRightingModel.Evaluate(new ParametricRightingInput { Transition = Asswipe.Shared.Components.Movement.PostureTransition.SupineToStand, Phase = 1f, Mirror = 1f });
+        Assert.True(MathF.Abs(supUp0.TrunkLongitudinalRollRad - MathF.PI) < 0.05f && supUp0.TrunkPitchRad > 80f * (MathF.PI / 180f), "SupineToStand K0 must match supine crawl orientation without flipping head/feet");
+        Assert.True(MathF.Abs(supUp1.TrunkLongitudinalRollRad) < 0.01f, "SupineToStand K4 finishes cleanly upright facing forward");
+    }
+
+    [Fact]
+    public void TurnRates_DifferentiateCrouchWalkJogAndRun_AndMgsvGaitCurvesHitTargets()
+    {
+        var mv = new Asswipe.Shared.Components.Movement.CombatMovementComponent { WalkSpeed = 2.2f, RunSpeed = 7.8f };
+        mv.Crouch = 1f;
+        float crouchWalk = Asswipe.Shared.Systems.Movement.CombatMovementSystem.ComputeStanceGaitTurnRateDeg(in mv, 1.4f, 1.4f);
+        float crouchRun = Asswipe.Shared.Systems.Movement.CombatMovementSystem.ComputeStanceGaitTurnRateDeg(in mv, 3.8f, 3.8f);
+        mv.Crouch = 0f;
+        float walkTurn = Asswipe.Shared.Systems.Movement.CombatMovementSystem.ComputeStanceGaitTurnRateDeg(in mv, 2.2f, 2.2f);
+        float jogTurn = Asswipe.Shared.Systems.Movement.CombatMovementSystem.ComputeStanceGaitTurnRateDeg(in mv, 4.9f, 4.9f);
+        float runTurn = Asswipe.Shared.Systems.Movement.CombatMovementSystem.ComputeStanceGaitTurnRateDeg(in mv, 7.8f, 7.8f);
+
+        Assert.True(crouchWalk < 200f, $"Crouch turn should be slow & deliberate, got {crouchWalk:0.0} deg/s");
+        Assert.True(crouchWalk < crouchRun && crouchRun < walkTurn && walkTurn < jogTurn,
+            $"Expected crouchWalk({crouchWalk:0}) < crouchRun({crouchRun:0}) < walk({walkTurn:0}) < jog({jogTurn:0})");
+        Assert.True(runTurn < jogTurn, $"Full sprint ({runTurn:0}) should carve wider/heavier than agile jog ({jogTurn:0})");
+
+        // Verify Jog rear heel-fold lift & Sprint forearm cheek-to-hip drive!
+        var jogSample = ParametricGaitModel.Evaluate(new ParametricGaitInput { Speed = 4.9f, WalkSpeed = 2.2f, RunSpeed = 7.8f, Phase = 0.34f, StrideAmount = 1f, GaitWeight = 1f });
+        var sprintSample = ParametricGaitModel.Evaluate(new ParametricGaitInput { Speed = 7.8f, WalkSpeed = 2.2f, RunSpeed = 7.8f, Phase = 0.34f, StrideAmount = 1f, GaitWeight = 1f });
+        Assert.True(jogSample.StrideHeightScale >= 2.8f, $"Jog heel-fold height scale should reach >= 2.8x, got {jogSample.StrideHeightScale:0.00}");
+        Assert.True(sprintSample.StrideHeightScale >= 3.6f, $"Sprint flight height scale should reach >= 3.6x, got {sprintSample.StrideHeightScale:0.00}");
+        float peakFrontForearmY = MathF.Max(sprintSample.LeftArm.ForearmDir.Y, sprintSample.RightArm.ForearmDir.Y);
+        Assert.True(peakFrontForearmY > 0.28f, $"Sprint front forearm must pump upward toward upper chest/collarbone, got Y={peakFrontForearmY:0.00}");
     }
 }

@@ -77,6 +77,8 @@ public struct ProceduralLocomotionComponent : IComponent
     [YamlDotNet.Serialization.YamlIgnore] public float StrideAmount;     // 0 idle .. 1 striding (spring)
     [YamlDotNet.Serialization.YamlIgnore] public float StrideAmountVelocity;
     [YamlDotNet.Serialization.YamlIgnore] public float StrideScale;      // tier-blended limb stride multiplier
+    /// <summary>Which leg leads the idle stance when stopping (+1 = Left leads, -1 = Right leads). Updated while moving and held at rest.</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public float IdleLeadSign;
     /// <summary>How sideways the movement is in the body's frame, 0..1 (the side step; set by the client's pose stage).
     /// Side steps are shorter, so the feet shuffle apart and together without crossing.</summary>
     [YamlDotNet.Serialization.YamlIgnore] public float SideStep;
@@ -134,6 +136,7 @@ public struct ProceduralLocomotionComponent : IComponent
         StrideAmount = 0f;
         StrideAmountVelocity = 0f;
         StrideScale = 1f;
+        IdleLeadSign = 1f;
         TierA = -1;
         TierB = -1;
         TierWeight = 0f;

@@ -793,7 +793,7 @@ public abstract class EngineApp : EngineClass, IDisposable
             mode = Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Idle;
         if (_animCaptureWaitFrames == waitPerShot)
         {
-            editor.SetCapturePose(mode, s.Yaw, s.Pitch, s.Dist, s.Focus, s.Phase, s.ActionT, hideUi: true);
+            editor.SetCapturePose(mode, s.Yaw, s.Pitch, s.Dist, s.Focus, s.Phase, s.ActionT, hideUi: true, forcedLeadSign: s.Lead);
         }
         if (--_animCaptureWaitFrames <= 0)
         {

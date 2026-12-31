@@ -154,6 +154,16 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         }
         loco.PendingTravel = 0f;
         loco.CurrentPhase = ParametricGaitModel.Wrap01(loco.CurrentPhase + advance);
+
+        // Remember whichever leg is leading while actively moving so Stand, Crouch, Prone, and Supine idles
+        // settle naturally onto that exact lead leg (left OR right!) without snapping back to a hardcoded side.
+        if (loco.IdleLeadSign == 0f) loco.IdleLeadSign = 1f;
+        if (isMoving && speed > 0.08f && loco.StrideAmount > 0.10f)
+        {
+            float cosLead = MathF.Cos(loco.CurrentPhase * MathF.Tau);
+            if (MathF.Abs(cosLead) > 0.15f)
+                loco.IdleLeadSign = crawling ? (cosLead >= 0f ? -1f : 1f) : (cosLead >= 0f ? 1f : -1f);
+        }
     }
 
     [Event]
@@ -291,6 +301,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             SideStep = sideStep,
             GaitWeight = loco.GaitWeight * locoScale,
             Time = _elapsedTime + (rig.Id % 97) * 0.37f,
+            IdleLeadSign = loco.IdleLeadSign < 0f ? -1f : 1f,
         };
 
         var sample = ParametricGaitModel.Evaluate(in gaitInput);
@@ -586,6 +597,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             float phase = ParametricGaitModel.Wrap01(loco.CurrentPhase + limb.PhaseOffset);
             // Align resting foot strictly under the hip joint centerline (X = sideSign * hipX) at true sole-flush ankle height!
             Vector3 restAligned = new(sideSign * hipX, footY, footZ);
+            float leadSignPre = loco.IdleLeadSign < 0f ? -1f : 1f;
             Vector3 targetFoot = ParametricGaitModel.EvaluateFootOffset(
                 restAligned,
                 Vector3.UnitZ,
@@ -599,15 +611,16 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                 sample.StanceWidthAdd,
                 runIntensity,
                 sample.CrouchWeight,
-                crouchJog);
+                crouchJog,
+                leadSignPre);
 
             // Knee pole strictly in the hip-knee-foot sagittal plane;
             // in idle half-kneel crouch & slow Walk Crouch, drop the trailing knee pole LOW so it skims close to deck!
             float stanceDutyPre = ParametricGaitModel.ComputeStanceDuty(runIntensity, sample.CrouchWeight, crouchJog);
             float highKneePre = ParametricGaitModel.EvaluateHighKneeLift(phase, stanceDutyPre, runIntensity, amount, sample.CrouchWeight);
-            float rearCrouchIdlePre = sideSign < 0f ? sample.CrouchWeight * (1f - amount) : 0f;
+            float rearCrouchIdlePre = (sideSign * leadSignPre) < 0f ? sample.CrouchWeight * (1f - amount) : 0f;
             float walkCrouchLowKnee = sample.CrouchWalkWeight * MathF.Max(0f, -MathF.Cos(phase * MathF.Tau));
-            float poleYPre = float.Lerp(0.20f + 0.55f * highKneePre - 0.30f * walkCrouchLowKnee, -0.55f, rearCrouchIdlePre);
+            float poleYPre = float.Lerp(0.20f + 0.62f * highKneePre - 0.30f * walkCrouchLowKnee, -0.55f, rearCrouchIdlePre);
             Vector3 poleDir = Vector3.Normalize(new Vector3(sideSign * sample.KneeSplayOut, poleYPre, 1.0f));
             RigPoseMath.SolveTwoBoneInCharSpace(rig, thigh, shin, foot, working, targetFoot, poleDir, weight: 1f);
         }
@@ -699,6 +712,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             walkSpeed = mv.WalkSpeed;
             runSpeed = mv.RunSpeed;
         }
+        float leadSignIk = loco.IdleLeadSign < 0f ? -1f : 1f;
         var sample = ParametricGaitModel.Evaluate(new ParametricGaitInput
         {
             Config = rootEntity.Has<ProceduralMotionConfigComponent>() ? rootEntity.Get<ProceduralMotionConfigComponent>() : null,
@@ -711,6 +725,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             Reverse = loco.Reverse,
             SideStep = loco.SideStep,
             GaitWeight = loco.GaitWeight,
+            IdleLeadSign = leadSignIk,
         });
 
         float strideScale = (loco.StrideScale > 0f ? loco.StrideScale : 1f) * SideStrideFactor(in loco);
@@ -753,7 +768,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                     baseOffset, legDir, bodyLeft, up, sideSign, warped,
                     limb.StrideLength * strideScale * (1f - LimpStrideCut * hurt),
                     limb.StrideHeight * sample.StrideHeightScale,
-                    amount, sample.StanceWidthAdd + LimpWiden * hurt, runIntensity, sample.CrouchWeight, crouchJog);
+                    amount, sample.StanceWidthAdd + LimpWiden * hurt, runIntensity, sample.CrouchWeight, crouchJog, leadSignIk);
             }
             else
             {
@@ -761,7 +776,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                     baseOffset, moveDir, bodyLeft, up, sideSign, phase,
                     limb.StrideLength * strideScale,
                     limb.StrideHeight * sample.StrideHeightScale,
-                    amount, sample.StanceWidthAdd, runIntensity, sample.CrouchWeight, crouchJog);
+                    amount, sample.StanceWidthAdd, runIntensity, sample.CrouchWeight, crouchJog, leadSignIk);
             }
 
             if (turning != Vector3.Zero)
@@ -790,14 +805,14 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                 if (foot && !spec.Claimed)
                 {
                     // Align knee pole on the hip-knee-foot plane, lifting HIGH forward during sprint high-knee flight,
-                    // dipping low on Walk Crouch trailing transfer, and dropping LOW on rear right knee in idle half-kneel crouch!
+                    // dipping low on Walk Crouch trailing transfer, and dropping LOW on trailing knee in idle half-kneel crouch!
                     float crouch01 = Math.Clamp(crouch, 0f, 1f);
-                    float rearCrouchIdle = sideSign < 0f ? crouch01 * (1f - amount) : 0f;
+                    float rearCrouchIdle = (sideSign * leadSignIk) < 0f ? crouch01 * (1f - amount) : 0f;
                     float walkCrouchDip = sample.CrouchWalkWeight * MathF.Max(0f, -MathF.Cos(phase * MathF.Tau));
                     Vector3 hipWorldOffset = Vector3.Transform(new Vector3(sideSign * hipX, 0f, 0f), rootRot);
                     Vector3 poleDir = Vector3.Normalize(bodyFwd * 0.85f + moveDir * 0.15f + bodyLeft * (sideSign * sample.KneeSplayOut));
-                    float poleUp = float.Lerp(0.48f - 0.14f * crouch01 - 0.20f * walkCrouchDip + 0.36f * highKnee, 0.05f, rearCrouchIdle);
-                    float poleFwd = float.Lerp(0.65f + 0.25f * highKnee, 0.42f, rearCrouchIdle);
+                    float poleUp = float.Lerp(0.48f - 0.14f * crouch01 - 0.20f * walkCrouchDip + 0.44f * highKnee, 0.05f, rearCrouchIdle);
+                    float poleFwd = float.Lerp(0.65f + 0.28f * highKnee, 0.42f, rearCrouchIdle);
                     Vector3 poleOffset = hipWorldOffset + up * poleUp + poleDir * poleFwd;
                     spec.PolePosition = rootPos + poleOffset.ToDouble();
                     spec.HasPole = true;
@@ -821,7 +836,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                     else if (PosedWorld(effector, working, out _, out Quaternion swingFootW))
                     {
                         spec.HasTargetRotation = true;
-                        spec.TargetRotation = Quaternion.Normalize(Quaternion.Slerp(footTargetW, swingFootW, 0.35f));
+                        spec.TargetRotation = Quaternion.Normalize(Quaternion.Slerp(footTargetW, swingFootW, 0.18f));
                     }
                     chainSource.Chains[chainIndex] = spec;
                 }
@@ -861,8 +876,11 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             Vector3 headTargetChar = posedHeadChar + new Vector3(hShiftX, hShiftY, hShiftZ);
             Vector3D<double> headTargetW = rootPos + Vector3.Transform(headTargetChar, rootRot).ToDouble();
 
-            // Apply head-first turn/acceleration anticipation + horizon stabilization directly onto the FABRIK head orientation!
-            Quaternion anticChar = ComposeCharEuler(hPitch, hYaw, hRoll);
+            // Apply head-first turn/acceleration anticipation + natural MGSV forward gaze pitch (+3° walk, +6° jog, +11° sprint, +10° crouch)
+            // so the head follows the athletic thoracic curve instead of rigidly kinking backward to 0°!
+            const float deg = MathF.PI / 180f;
+            float gaitHeadPitch = (3.0f * sample.WalkWeight + 6.5f * sample.JogWeight + 11.5f * sample.RunWeight + 9.5f * sample.CrouchWeight) * deg;
+            Quaternion anticChar = ComposeCharEuler(hPitch + gaitHeadPitch, hYaw, hRoll);
             Quaternion anticWorld = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(Quaternion.Inverse(rootRot), anticChar), rootRot));
             Quaternion headTargetRot = Quaternion.Normalize(Quaternion.Concatenate(restHeadRot, anticWorld));
             SetChainTarget(ref source, "head", headTargetW, hasPole: false, default, hasRot: true, headTargetRot, claimed: false);

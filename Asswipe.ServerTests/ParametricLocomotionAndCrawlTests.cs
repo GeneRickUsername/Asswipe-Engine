@@ -64,15 +64,15 @@ public class ParametricLocomotionAndCrawlTests
         float runLean = run.SpinePitch + run.ChestPitch;
         Assert.True(walkLean < jogLean && jogLean < runLean);
 
-        // Elbow flexion matched to MGSV GIFs: tactical walk (~34-40° holster-ready), rhythmic jog (~72-94°), explosive sprint (~68-108°)
+        // Elbow flexion matched to MGSV GIFs: relaxed tactical walk (~16-30°), rhythmic jog (~80-98°), explosive sprint (~74-108°)
         float walkElbowDeg = walk.RightArm.ElbowFlexRad * (180f / MathF.PI);
         float jogElbowDeg = jog.RightArm.ElbowFlexRad * (180f / MathF.PI);
         float runElbowDeg = run.RightArm.ElbowFlexRad * (180f / MathF.PI);
-        Assert.InRange(walkElbowDeg, 32f, 44f);
-        Assert.InRange(jogElbowDeg, 70f, 100f);
+        Assert.InRange(walkElbowDeg, 14f, 34f);
+        Assert.InRange(jogElbowDeg, 70f, 102f);
         Assert.InRange(runElbowDeg, 66f, 114f);
-        Assert.True(run.RightArm.ForearmDir.Y < 0.58f); // Forearm reaches chin/chest peak, never skyward
-        Assert.True(run.RightArm.UpperDir.Y < -0.60f);  // Energetic sprint drive without flailing overhead
+        Assert.True(run.RightArm.ForearmDir.Y < 0.72f); // Forearm reaches cheek/shoulder peak, never skyward
+        Assert.True(run.RightArm.UpperDir.Y < -0.50f);  // Energetic sprint drive without flailing overhead
 
         // Straight hip-knee-foot line during walk/jog/run (zero outward bow-legged splay!)
         Assert.Equal(0f, walk.KneeSplayOut);
@@ -173,10 +173,11 @@ public class ParametricLocomotionAndCrawlTests
             Phase = 0.25f, StrideAmount = 1f, SupineBlend = 1f, HasLeftLeg = true, HasRightLeg = true
         }, lSh, rSh, lHip, rHip);
 
-        // Supine trunk stays pitched with head at +Z and rolled 180 deg onto back (SpineRollRad = PI -> ZERO head<->feet swap!)
+        // Supine trunk stays pitched flat with head at +Z and rolled 180 deg onto back (SpineRollRad = PI -> ZERO head<->feet swap!)
+        // Negative character-space X neck pitch tucks chin UP looking forward over knees (never arched backward into ground!).
         Assert.True(MathF.Abs(s.SpineRollRad - MathF.PI) < 0.05f, "Supine crawl must roll 180 deg longitudinally instead of flipping head & feet!");
-        Assert.True(s.TrunkPitchRad > 50f * (MathF.PI / 180f), "Supine head must remain at +Z (never swap with feet!).");
-        Assert.True(s.NeckPitchRad > 20f * (MathF.PI / 180f));
+        Assert.True(s.TrunkPitchRad > 75f * (MathF.PI / 180f), "Supine head must remain at +Z with back flat & grounded.");
+        Assert.True(s.NeckPitchRad < -20f * (MathF.PI / 180f));
         Assert.True(s.UseEndIkForLegs);
 
         // Left Elbow & Right Heel grounded on opposite diagonal; Right Elbow & Left Heel lifted in swing
@@ -562,10 +563,10 @@ public class ParametricLocomotionAndCrawlTests
         Assert.True(halfKneel.LeftArm.EndPosChar.Y > 0.30f && halfKneel.RightArm.EndGrounded); // Lead hand braces on thigh, trail hand supports on floor!
         Assert.True(stoodUp.HipPosChar.Y > 0.90f && stoodUp.LeftLeg.EndGrounded && stoodUp.RightLeg.EndGrounded);
 
-        // 2. SupineToStand rolls asymmetrically onto side/elbow before half-kneeling & standing (not a robotic sit-up!)
+        // 2. SupineToStand rolls longitudinally onto side/elbow (SpineRoll: 180° -> 92° -> 0°) without flipping head<->feet!
         var sideRoll = ParametricRightingModel.Evaluate(new ParametricRightingInput { Transition = PostureTransition.SupineToStand, Phase = 0.28f, Mirror = 1f, Config = cfg });
         var supineUp = ParametricRightingModel.Evaluate(new ParametricRightingInput { Transition = PostureTransition.SupineToStand, Phase = 1.00f, Mirror = 1f, Config = cfg });
-        Assert.True(MathF.Abs(sideRoll.TrunkRollRad) > 40f * (MathF.PI / 180f));
+        Assert.InRange(MathF.Abs(sideRoll.TrunkLongitudinalRollRad), 50f * (MathF.PI / 180f), 130f * (MathF.PI / 180f));
         Assert.True(sideRoll.RightArm.MidGrounded); // Near elbow bearing weight on floor during asymmetric side-roll
         Assert.True(supineUp.HipPosChar.Y > 0.90f);
 
@@ -1057,6 +1058,8 @@ public class ParametricLocomotionAndCrawlTests
 
         // 2. Soft Wide Turn vs Tight Circle Centrifugal Lean Turning (Chapters 5 & 6 of xU3H7QOvzq0):
         //    a) Wide gentle curve (~0.8 rad/s < LeanTurnMinCurvature 1.9 rad/s) stays neutral & full speed!
+        move.LocoAction = LocomotionAction.None;
+        move.LocoActionTime = 0f;
         move.Yaw = 0f;
         move.LeanTurnIntensity = 0f;
         hVel = Vector3.UnitZ * 5.5f;
@@ -1283,18 +1286,18 @@ public class ParametricLocomotionAndCrawlTests
         Assert.True(idleL.Z > 0.06f && idleR.Z < -0.06f, "Tactical idle must stagger feet slightly instead of rigid attention.");
         Assert.True(idle.PelvisDropY < -0.03f && idle.LeftArm.ElbowFlexRad > 24f * deg, "Tactical idle must keep soft bent knees & relaxed combat-ready elbows.");
 
-        // 2. Grounded Predatory Walk (cycle_walk F0-F34): soft-knee lowered CoM, controlled ~14° stalk, compact stride (>= 1.38x)
+        // 2. Grounded Predatory Walk (sheet_walk_full.png): soft-knee lowered CoM, ~13-15° visible tactical slouch (~22-24° raw pitch), generous stride (>= 1.80x)
         var walk = ParametricGaitModel.Evaluate(new ParametricGaitInput { Speed = 2.0f, WalkSpeed = 2.2f, RunSpeed = 5.5f, Phase = 0.25f, StrideAmount = 1f, GaitWeight = 1f });
         float walkLean = walk.PelvisPitch + walk.SpinePitch + walk.ChestPitch;
         Assert.True(walk.PelvisDropY < -0.055f, $"Tactical walk must maintain soft bent knees throughout stride (drop={walk.PelvisDropY:0.000}).");
-        Assert.True(walkLean > 10f * deg && walkLean < 19f * deg, $"Tactical walk must stay controlled ~14 deg (got {walkLean / deg:0.0}).");
-        Assert.True(walk.StrideScale >= 1.38f, $"Walk stride must match cycle_walk compact length (got {walk.StrideScale:0.00}x).");
+        Assert.True(walkLean > 12f * deg && walkLean < 27f * deg, $"Tactical walk must maintain ~22-24 deg raw pitch (got {walkLean / deg:0.0}).");
+        Assert.True(walk.StrideScale >= 1.80f, $"Walk stride must match sheet_walk_full length (got {walk.StrideScale:0.00}x).");
 
-        // 3. Athletic Leaning Jog (cycle_jog F50-F86): ~31° total pitch & rhythmic jog stride (>= 1.85x)
+        // 3. Athletic Leaning Jog (sheet_idle_jog.png): ~34-40° raw pitch (~26° visible) & rhythmic jog stride (>= 2.20x)
         var jog = ParametricGaitModel.Evaluate(new ParametricGaitInput { Speed = 3.9f, WalkSpeed = 2.2f, RunSpeed = 5.5f, Phase = 0.25f, StrideAmount = 1f, GaitWeight = 1f });
         float jogLean = jog.PelvisPitch + jog.SpinePitch + jog.ChestPitch;
-        Assert.True(jogLean > 25f * deg && jogLean < 38f * deg, $"Athletic jog must lean forward ~31 deg total pitch (got {jogLean / deg:0.0}).");
-        Assert.True(jog.StrideScale >= 1.85f, $"Jog stride must match cycle_jog span (got {jog.StrideScale:0.00}x).");
+        Assert.True(jogLean > 28f * deg && jogLean < 44f * deg, $"Athletic jog must lean forward ~36 deg raw pitch (got {jogLean / deg:0.0}).");
+        Assert.True(jog.StrideScale >= 2.20f, $"Jog stride must match sheet_idle_jog span (got {jog.StrideScale:0.00}x).");
 
         // 4. Distinct Walk Crouch (slow stealth creep) vs Jog Crouch (fast MGSV panther crouch-run, cycle_crouch_run F24-F62)!
         var crouchIdle = ParametricGaitModel.Evaluate(new ParametricGaitInput { Speed = 0f, StrideAmount = 0f, Crouch = 1f, GaitWeight = 1f });

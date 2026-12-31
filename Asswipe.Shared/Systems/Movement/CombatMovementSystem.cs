@@ -639,13 +639,14 @@ public sealed class CombatMovementSystem : EntitySystem
         Vector3 preWish = WishDirection(entity, in move, intent, up, forward, right, free, frame);
         if (move.Grounded && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane or MovementMode.Crawl)
         {
+            float leadMirror = entity.Has<ProceduralLocomotionComponent>() && entity.Get<ProceduralLocomotionComponent>().IdleLeadSign < 0f ? -1f : 1f;
             if (intent.CrawlToggle)
             {
                 if (!move.CrawlHeld && move.PostureTransition is PostureTransition.None or PostureTransition.ProneToStand or PostureTransition.SupineToStand)
                 {
                     move.CrawlManual = true;
                     move.PostureBackGetUp = false;
-                    MovementManeuvers.StartPostureTransition(ref move, PostureTransition.StandToProne, mirror: 1f, endInCrouch: move.Crouch > 0.45f);
+                    MovementManeuvers.StartPostureTransition(ref move, PostureTransition.StandToProne, mirror: leadMirror, endInCrouch: move.Crouch > 0.45f);
                 }
                 else if (move.CrawlHeld && HasHeadroom(pos, up, 1.05f) && move.PostureTransition is PostureTransition.None or PostureTransition.StandToProne or PostureTransition.StandToSupine)
                 {
@@ -655,7 +656,7 @@ public sealed class CombatMovementSystem : EntitySystem
                     bool wantBack = rise == PostureTransition.ProneToStand && preWish.LengthSquared() > 0.04f && Vector3.Dot(preWish, forward) < -0.35f;
                     move.PostureBackGetUp = wantBack;
                     move.PostureBackTurnSign = wantBack && Vector3.Dot(preWish, -right) < 0f ? -1f : 1f;
-                    MovementManeuvers.StartPostureTransition(ref move, rise, mirror: 1f, endInCrouch: intent.Duck);
+                    MovementManeuvers.StartPostureTransition(ref move, rise, mirror: leadMirror, endInCrouch: intent.Duck);
                 }
             }
             else if (move.CrawlHeld && move.PostureTransition == PostureTransition.None && duckPressed && HasHeadroom(pos, up, 1.05f))
@@ -669,7 +670,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 bool wantBack = rise == PostureTransition.ProneToStand && preWish.LengthSquared() > 0.04f && Vector3.Dot(preWish, forward) < -0.35f;
                 move.PostureBackGetUp = wantBack;
                 move.PostureBackTurnSign = wantBack && Vector3.Dot(preWish, -right) < 0f ? -1f : 1f;
-                MovementManeuvers.StartPostureTransition(ref move, rise, mirror: 1f, endInCrouch: true);
+                MovementManeuvers.StartPostureTransition(ref move, rise, mirror: leadMirror, endInCrouch: true);
             }
             else if (move.CrawlHeld && move.PostureTransition == PostureTransition.None && intent.Jump && HasHeadroom(pos, up, 1.05f))
             {
@@ -681,7 +682,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 bool wantBack = rise == PostureTransition.ProneToStand && preWish.LengthSquared() > 0.04f && Vector3.Dot(preWish, forward) < -0.35f;
                 move.PostureBackGetUp = wantBack;
                 move.PostureBackTurnSign = wantBack && Vector3.Dot(preWish, -right) < 0f ? -1f : 1f;
-                MovementManeuvers.StartPostureTransition(ref move, rise, mirror: 1f, endInCrouch: false);
+                MovementManeuvers.StartPostureTransition(ref move, rise, mirror: leadMirror, endInCrouch: false);
                 intent.Jump = false;
                 move.Intent.Jump = false;
             }
@@ -1871,7 +1872,8 @@ public sealed class CombatMovementSystem : EntitySystem
                 bool wantBackShift = rise == PostureTransition.ProneToStand && wish.LengthSquared() > 0.04f && Vector3.Dot(wish, forward) < -0.35f;
                 move.PostureBackGetUp = wantBackShift;
                 move.PostureBackTurnSign = wantBackShift && Vector3.Dot(wish, -right) < 0f ? -1f : 1f;
-                MovementManeuvers.StartPostureTransition(ref move, rise, mirror: 1f, endInCrouch: false);
+                float shiftLead = hasLoco && entity.Get<ProceduralLocomotionComponent>().IdleLeadSign < 0f ? -1f : 1f;
+                MovementManeuvers.StartPostureTransition(ref move, rise, mirror: shiftLead, endInCrouch: false);
             }
             else if (crawlAds && !hasMoveInput)
             {
@@ -2807,13 +2809,16 @@ public sealed class CombatMovementSystem : EntitySystem
                 move.SustainedTurnTime = MathF.Max(0f, move.SustainedTurnTime - dt * 2.2f);
             }
 
-            // Hard Turn from near-rest (curSpd < 1.35 m/s, >105°): MGSV:TPP Front-Loaded Snap Turn!
+            // Hard Turn from near-rest (curSpd < 1.35 m/s, >105°): MGSV:TPP Front-Loaded Turn scaled by stance (much slower in Crouch!).
             // At moving speed (e.g. mashing WASD in a circle while on pivot cooldown), carve smoothly via lean-turning instead of braking!
             if (absErr > 105f * deg && curSpd < 1.35f)
             {
-                float snapRate = MathF.Max(6f, cfg.HardTurnSnapRate);
+                float crouch01 = Math.Clamp(move.Crouch, 0f, 1f);
+                float snapRate = MathF.Max(4f, cfg.HardTurnSnapRate) * float.Lerp(1.0f, 0.42f, crouch01);
                 float expStep = absErr * (1f - MathF.Exp(-snapRate * dt));
-                float stepMag = MathF.Min(absErr, MathF.Max(expStep, 540f * deg * dt));
+                float maxSnapDeg = float.Lerp(380f, 200f, crouch01);
+                float minSnapDeg = float.Lerp(310f, 165f, crouch01);
+                float stepMag = MathF.Min(absErr, Math.Clamp(expStep, minSnapDeg * deg * dt, maxSnapDeg * deg * dt));
                 move.Yaw = LaneMath.WrapAngle(move.Yaw + MathF.Sign(yawErr) * stepMag);
                 move.LeanTurnIntensity *= MathF.Exp(-bleedRate * 1.5f * dt);
 
@@ -2826,11 +2831,12 @@ public sealed class CombatMovementSystem : EntitySystem
             }
             else
             {
-                // Soft / Medium / Circular Turn: smooth continuous heading carve + MGSV:TPP Centrifugal Lean Turning!
-                // Boost turn rate smoothly on tight circular mashing (>75°) so character carves tightly without ever braking or running backwards!
-                float speedFrac = Math.Clamp(curSpd / MathF.Max(2f, move.RunSpeed), 0f, 1f);
-                float baseRateDeg = float.Lerp(660f, 430f, speedFrac);
-                float tightBoostDeg = absErr > 75f * deg ? float.Lerp(0f, 220f, Math.Clamp((absErr - 75f * deg) / (90f * deg), 0f, 1f)) : 0f;
+                // Soft / Medium / Circular Turn: stance- & gait-differentiated turn rate (Crouch < Sprint < Walk < Jog)!
+                float baseRateDeg = ComputeStanceGaitTurnRateDeg(in move, curSpd, speed);
+                float crouch01 = Math.Clamp(move.Crouch, 0f, 1f);
+                float tightBoostDeg = absErr > 75f * deg
+                    ? float.Lerp(0f, float.Lerp(55f, 22f, crouch01), Math.Clamp((absErr - 75f * deg) / (90f * deg), 0f, 1f))
+                    : 0f;
                 float maxTurn = MathF.Min(move.FacingTurnRate * deg, (baseRateDeg + tightBoostDeg) * deg) * dt;
                 float yawStep = Math.Clamp(yawErr, -maxTurn, maxTurn);
                 move.Yaw = LaneMath.WrapAngle(move.Yaw + yawStep);
@@ -3096,8 +3102,43 @@ public sealed class CombatMovementSystem : EntitySystem
         else _backpedal.Remove(entity);
 
         if (!move.HoldFacing && !move.SquaredUp) // off a wall the facing holds until landing (no righting toward the keys mid-air); squared up it faces the target
-            move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -move.MoveTurnRate * deg * dt, move.MoveTurnRate * deg * dt);
+        {
+            float rateDeg = MathF.Min(move.MoveTurnRate, ComputeStanceGaitTurnRateDeg(in move, hVel.Length(), speed));
+            move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -rateDeg * deg * dt, rateDeg * deg * dt);
+        }
         hVel = LaneMath.MoveTowards(hVel, dir * mag * spd, Rate(move, hVel.Length(), mag * spd) * dt);
+    }
+
+    /// <summary>
+    /// Computes the MGSV-style stance- and gait-differentiated heading turn rate (deg/s):
+    /// <list type="bullet">
+    /// <item><b>Crouch Walk / Idle</b>: deliberate stealth turning (~175°/s) rising to nimble Crouch Run (~245°/s).</item>
+    /// <item><b>Upright Walk</b>: controlled tactical turning (~310°/s).</item>
+    /// <item><b>Upright Jog</b>: agile responsive peak turning (~430°/s).</item>
+    /// <item><b>Upright Run / Sprint</b>: heavier high-momentum carving turn (~255°/s).</item>
+    /// </list>
+    /// </summary>
+    public static float ComputeStanceGaitTurnRateDeg(in CombatMovementComponent move, float currentSpeed, float targetSpeed)
+    {
+        float ws = MathF.Max(0.8f, move.WalkSpeed > 0.1f ? move.WalkSpeed : 2.2f);
+        float rs = MathF.Max(ws + 1.0f, move.RunSpeed > ws ? move.RunSpeed : 7.8f);
+        float jogSpeed = ws + (rs - ws) * 0.48f;
+        float effSpd = MathF.Max(MathF.Max(0f, currentSpeed), MathF.Max(0f, targetSpeed) * 0.65f);
+        float c = Math.Clamp(move.Crouch, 0f, 1f);
+
+        // Upright Walk -> Jog (agile peak!) -> Run/Sprint (heavy momentum curve!)
+        float walkToJog = Math.Clamp((effSpd - ws * 0.90f) / MathF.Max(0.5f, jogSpeed - ws * 0.90f), 0f, 1f);
+        walkToJog = walkToJog * walkToJog * (3f - 2f * walkToJog);
+        float jogToRun = Math.Clamp((effSpd - jogSpeed * 0.92f) / MathF.Max(0.5f, rs - jogSpeed * 0.92f), 0f, 1f);
+        jogToRun = jogToRun * jogToRun * (3f - 2f * jogToRun);
+        float uprightRate = float.Lerp(float.Lerp(310f, 430f, walkToJog), 255f, jogToRun);
+
+        // Crouch Walk (~175°/s) -> Crouch Run (~245°/s): grounded, never spins on a dime!
+        float crouchJog = Math.Clamp((effSpd - ws * 0.85f) / MathF.Max(0.5f, 3.55f - ws * 0.85f), 0f, 1f);
+        crouchJog = crouchJog * crouchJog * (3f - 2f * crouchJog);
+        float crouchRate = float.Lerp(175f, 245f, crouchJog);
+
+        return float.Lerp(uprightRate, crouchRate, c);
     }
 
     /// <summary>
