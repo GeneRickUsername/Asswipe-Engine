@@ -30,13 +30,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\Assets\**\*">
-      <Link>Assets\%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-
-  <ItemGroup>
     <Folder Include="Extension\" />
   </ItemGroup>
 </Project>

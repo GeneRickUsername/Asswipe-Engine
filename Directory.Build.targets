@@ -1,0 +1,48 @@
+<Project>
+  <!--
+    Link $(TargetDir)Assets directly to the repository's Assets/ folder during builds instead of copying ~107 MB
+    into every project's bin/ directory. Uses an NTFS directory junction on Windows (no admin rights required)
+    and a symlink on Linux/macOS. On `dotnet publish`, runtime assets are copied cleanly while excluding raw
+    CAD, Blender, and authoring script files.
+  -->
+  <PropertyGroup Condition="$(MSBuildProjectName.StartsWith('Asswipe.'))">
+    <_RepoAssetsDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)Assets'))</_RepoAssetsDir>
+    <_OutAssetsLink>$([System.IO.Path]::GetFullPath('$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(OutDir)', 'Assets'))'))</_OutAssetsLink>
+  </PropertyGroup>
+
+  <Target Name="LinkAssets"
+          AfterTargets="Build"
+          Condition="$(MSBuildProjectName.StartsWith('Asswipe.')) And Exists('$(_RepoAssetsDir)')">
+    <Exec Condition="$([MSBuild]::IsOSPlatform('Windows')) And !Exists('$(_OutAssetsLink)')"
+          Command="cmd /c mklink /J &quot;$(_OutAssetsLink)&quot; &quot;$(_RepoAssetsDir)&quot; &gt;nul"
+          StandardOutputImportance="Low" />
+    <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) And !Exists('$(_OutAssetsLink)')"
+          Command="ln -sfn &quot;$(_RepoAssetsDir)&quot; &quot;$(_OutAssetsLink)&quot;"
+          StandardOutputImportance="Low" />
+  </Target>
+
+  <!-- Safely unlink only the junction/symlink on clean; never deletes files inside the real Assets/ folder. -->
+  <Target Name="UnlinkAssets"
+          BeforeTargets="CoreClean"
+          Condition="$(MSBuildProjectName.StartsWith('Asswipe.')) And Exists('$(_OutAssetsLink)')">
+    <Exec Condition="$([MSBuild]::IsOSPlatform('Windows'))"
+          Command="cmd /c rmdir &quot;$(_OutAssetsLink)&quot; 2&gt;nul &amp; exit /b 0"
+          StandardOutputImportance="Low" />
+    <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
+          Command="sh -c 'if [ -L &quot;$1&quot; ]; then rm -f &quot;$1&quot;; fi' -- &quot;$(_OutAssetsLink)&quot;"
+          StandardOutputImportance="Low" />
+  </Target>
+
+  <!-- Standalone publish: copy runtime assets only, excluding raw CAD (.step/.FCStd), Blender (.blend/.blend1), and scripts. -->
+  <Target Name="CopyRuntimeAssetsOnPublish"
+          AfterTargets="Publish"
+          Condition="$(MSBuildProjectName.StartsWith('Asswipe.')) And Exists('$(_RepoAssetsDir)') And '$(PublishDir)' != ''">
+    <ItemGroup>
+      <_PublishRuntimeAssets Include="$(_RepoAssetsDir)\**\*"
+                             Exclude="$(_RepoAssetsDir)\**\*.step;$(_RepoAssetsDir)\**\*.stp;$(_RepoAssetsDir)\**\*.FCStd;$(_RepoAssetsDir)\**\*.FCStd1;$(_RepoAssetsDir)\**\*.blend;$(_RepoAssetsDir)\**\*.blend1;$(_RepoAssetsDir)\**\parts_step\**;$(_RepoAssetsDir)\**\*.py;$(_RepoAssetsDir)\**\*.pyc;$(_RepoAssetsDir)\**\__pycache__\**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PublishRuntimeAssets)"
+          DestinationFiles="@(_PublishRuntimeAssets->'$(PublishDir)Assets\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>
