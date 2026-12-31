@@ -1,4 +1,4 @@
-﻿using Xunit;
+using Xunit;
 
 namespace Asswipe.IntegrationTests;
 
@@ -10,7 +10,6 @@ namespace Asswipe.IntegrationTests;
 /// window, and strikes that lock the spot they go for in world space.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Game")] // one game at a time: two at once on a software renderer starve each other
 public sealed class ParryTests : IClassFixture<ParryRun>
 {
     private readonly ScenarioRun _run;

@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>A creature that is joined from parts, shot, bleeding and falling in the game.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class CreatureBodyPlayTests : IClassFixture<CreatureBodyRun>
 {
     private readonly ScenarioRun _run;

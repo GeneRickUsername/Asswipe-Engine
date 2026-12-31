@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>Restarting a map removes what was placed or dropped during the session.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class MapRestartTests : IClassFixture<MapRestartRun>
 {
     private readonly ScenarioRun _run;

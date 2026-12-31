@@ -1,7 +1,8 @@
 name: Integration tests
 
-# Runs Asswipe.IntegrationTests: the real game, headless (Xvfb + Mesa's lavapipe software Vulkan), driving gameplay
-# scenarios in the Arena and checking what happens. Each check shows up as a RESULT line in the job summary.
+# Runs Asswipe.ServerTests and Asswipe.IntegrationTests in Release mode.
+# Integration tests are sharded across parallel headless runners (Xvfb + Mesa lavapipe software Vulkan) with
+# cached NuGet packages, SPIR-V shaders, and Vulkan pipeline cache binaries.
 on:
   push:
     branches: [main]
@@ -17,7 +18,7 @@ on:
         required: false
         default: ''
       timeout:
-        description: 'Minutes each scenario may run (overrides the defaults: balance 25, fluids 12)'
+        description: 'Minutes each scenario may run (overrides defaults)'
         required: false
         default: ''
 
@@ -25,16 +26,42 @@ concurrency:
   group: integration-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
 jobs:
+  server-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          cache: true
+
+      - name: Build and run server tests (Release)
+        run: |
+          dotnet build Asswipe.ServerTests/Asswipe.ServerTests.csproj -c Release
+          # Silk.NET doesn't find bundled native libraries (Assimp) on Linux unless LD_LIBRARY_PATH includes runtimes/linux-x64/native.
+          export LD_LIBRARY_PATH="$PWD/Asswipe.ServerTests/bin/Release/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          dotnet test Asswipe.ServerTests/Asswipe.ServerTests.csproj -c Release --no-build
+
   integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     env:
-      DOTNET_NOLOGO: '1'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
       LP_PERF: no_rast_linear
       GALLIVM_PERF: no_aos_sampling
+      ASSWIPE_SHADER_CACHE: ${{ runner.temp }}/asswipe-shader-cache
+      INTEGRATION_PARALLEL: '2'
       BALANCE_ONLY: ${{ github.event.inputs.only }}
       BALANCE_SET: ${{ github.event.inputs.set }}
       INTEGRATION_TIMEOUT_MINUTES: ${{ github.event.inputs.timeout }}
@@ -44,55 +71,59 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+          cache: true
+
+      - name: Cache compiled SPIR-V shaders and Vulkan pipeline cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/asswipe-shader-cache
+          key: shader-cache-ubuntu24-v1-${{ hashFiles('Assets/Shaders/**') }}
+          restore-keys: |
+            shader-cache-ubuntu24-v1-
 
       - name: Install headless display and software Vulkan
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 vulkan-tools \
             libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libxext6 libxkbcommon-x11-0 libgl1 libegl1 libxrender1 libxxf86vm1 libx11-xcb1 libglfw3
-          ls /usr/share/vulkan/icd.d/
           vulkaninfo --summary 2>&1 | head -40 || true
 
       - name: Start a virtual display
         run: |
           Xvfb :99 -screen 0 1330x770x24 -nolisten tcp &
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
-          sleep 2
+          sleep 1
 
-      - name: Build
-        run: dotnet build Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj -c Debug
+      - name: Build (Release)
+        run: dotnet build Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj -c Release
 
-      - name: Run server tests
-        run: |
-          dotnet build Asswipe.ServerTests/Asswipe.ServerTests.csproj -c Debug
-          # Silk.NET doesn't find bundled native libraries (Assimp) on Linux unless LD_LIBRARY_PATH includes runtimes/linux-x64/native.
-          export LD_LIBRARY_PATH="$PWD/Asswipe.ServerTests/bin/Debug/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          dotnet test Asswipe.ServerTests/Asswipe.ServerTests.csproj --no-build
-
-      - name: Run integration tests
+      - name: Run integration tests (shard ${{ matrix.shard }}/4)
         run: |
           set -o pipefail
           # Silk.NET doesn't find the bundled native libraries (GLFW, Assimp, shaderc) on the runner; let the loader find them by name.
-          export LD_LIBRARY_PATH="$PWD/Asswipe.IntegrationTests/bin/Debug/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          ldd Asswipe.IntegrationTests/bin/Debug/net10.0/runtimes/linux-x64/native/libglfw.so.3 || true
-          dotnet Asswipe.IntegrationTests/bin/Debug/net10.0/Asswipe.IntegrationTests.dll -probe || true
-          dotnet test Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj --no-build \
-            --logger "trx;LogFileName=integration.trx" --results-directory TestResults 2>&1 | tee integration.log
+          export LD_LIBRARY_PATH="$PWD/Asswipe.IntegrationTests/bin/Release/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          DLL="Asswipe.IntegrationTests/bin/Release/net10.0/Asswipe.IntegrationTests.dll"
+          dotnet "$DLL" -probe || true
+          FILTER="$(dotnet "$DLL" -shard-filter ${{ matrix.shard }} 4)"
+          echo "Shard ${{ matrix.shard }} filter: $FILTER"
+          dotnet test Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj -c Release --no-build \
+            --filter "$FILTER" \
+            --logger "trx;LogFileName=integration-shard-${{ matrix.shard }}.trx" --results-directory TestResults 2>&1 | tee integration-shard-${{ matrix.shard }}.log
 
       - name: Summary
         if: always()
         run: |
           {
-            echo '### Integration test results'
+            echo '### Integration test results (shard ${{ matrix.shard }}/4)'
             echo '```'
-            grep -E '^RESULT|^  (down|caught|override)|Passed!|Failed!' integration.log | awk '!seen[$0]++' || echo 'no results (see the log artifact)'
+            grep -E '^RESULT|^  (down|caught|override)|Passed!|Failed!' integration-shard-${{ matrix.shard }}.log | awk '!seen[$0]++' || echo 'no results (see the log artifact)'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: integration-results
+          name: integration-results-shard-${{ matrix.shard }}
           path: |
-            integration.log
+            integration-shard-${{ matrix.shard }}.log
             TestResults/

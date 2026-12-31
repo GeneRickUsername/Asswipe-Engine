@@ -28,7 +28,7 @@ using Silk.NET.Vulkan;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Loads the Sky map and looks at the sea of its planet from above, from below and from far away.</summary>
-[Scenario("ocean", Small = true)]
+[Scenario("ocean", Small = true, Renders = true)]
 public static class OceanScenarios
 {
     private const int Water = 14;

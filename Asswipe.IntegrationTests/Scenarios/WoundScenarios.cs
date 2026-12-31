@@ -62,8 +62,6 @@ public static class WoundScenarios
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
         if (foe == Entity.Null) yield break;
         foe.Remove<AiComponent>(); // the script fights for it
-        // The engine holds physics off for its first 10 s: no ragdoll bodies before then.
-        for (float w = 0; w < 10.5f; w += ScenarioApp.LastDelta) yield return null;
 
         var spot = Pos(p) + new Vector3(-1.2f, 0, 0.9f);
         var foeSpot = Pos(p) + new Vector3(2.4f, 0, 0);

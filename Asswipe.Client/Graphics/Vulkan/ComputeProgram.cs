@@ -60,7 +60,7 @@ public sealed unsafe class ComputeProgram : IDisposable
                 SType = StructureType.ComputePipelineCreateInfo, Layout = _layout,
                 Stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = module, PName = entry },
             };
-            var result = vk.CreateComputePipelines(device, default, 1, &info, null, out made);
+            var result = vk.CreateComputePipelines(device, _vulkan.PipelineCache, 1, &info, null, out made);
             Marshal.FreeHGlobal((IntPtr)entry);
             vk.DestroyShaderModule(device, module, null);
             if (result != Result.Success) throw new Exception($"[ComputeProgram] Failed to create the pipeline of {path}.");

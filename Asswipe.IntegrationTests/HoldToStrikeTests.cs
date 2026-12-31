@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>The attack button in play (Arena): held it strikes and keeps striking, let go early it feints.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")] // one game at a time: two at once on a software renderer starve each other
 public sealed class HoldToStrikeTests : IClassFixture<HoldToStrikeRun>
 {
     private readonly ScenarioRun _run;

@@ -11,7 +11,7 @@ using Asswipe.Shared.Components.UI;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Goes from the options menu to Options > Graphics and presses every switch there.</summary>
-[Scenario("graphics-menu")]
+[Scenario("graphics-menu", Renders = true)]
 public static class GraphicsMenuScenarios
 {
     public static IEnumerator Run()

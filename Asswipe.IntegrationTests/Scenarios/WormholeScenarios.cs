@@ -30,7 +30,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Opens a wormhole between the open ends of two arenas in different spaces and sends a player, a falling body, a shot and
 /// something thrown through it.</summary>
-[Scenario("wormhole")]
+[Scenario("wormhole", Renders = true)]
 public static class WormholeScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -286,8 +286,6 @@ public static class WormholeScenarios
         // Back again, falling: the whole body goes, and keeps falling.
         spaces.Cross(player, middle + new Vector3D<double>(22.8, 0, -4), Quaternion.Identity);
         foreach (var _ in Wait(0.5f)) yield return null;
-        // Physics only starts 10 s after the game does.
-        foreach (var _ in Wait(6f)) yield return null;
         bool falling = Sys<FallSystem>().StartFlail(player, new Vector3(7, 3, 0));
         for (float t = 0; t < 2f && spaces.SlotOf(player) == slot; t += ScenarioApp.LastDelta) yield return null;
         for (int i = 0; i < 3; i++) yield return null;

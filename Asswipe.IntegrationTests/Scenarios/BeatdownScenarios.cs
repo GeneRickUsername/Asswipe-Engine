@@ -52,15 +52,11 @@ public static class BeatdownScenarios
         var reactions = Sys<HitReactionSystem>();
         Sys<WoundCareSystem>().Enabled = false;
 
-        // The engine holds physics off for its first 10 s: no ragdoll bodies before then. Keep the brains apart meanwhile.
         var start = Pos(p);
         var allyFar = start + new Vector3(0f, 0f, 30f);
-        for (float w = 0; w < 10.5f; w += ScenarioApp.LastDelta)
-        {
-            BalanceScenarios.Place(ally, allyFar, 0f);
-            BalanceScenarios.Place(foe, start + new Vector3(0f, 0f, -30f), 0f);
-            yield return null;
-        }
+        BalanceScenarios.Place(ally, allyFar, 0f);
+        BalanceScenarios.Place(foe, start + new Vector3(0f, 0f, -30f), 0f);
+        yield return null;
 
         // Kicks the foe throws at a target (a blow going out aimed at it: a move chained on from the last one skips the
         // windup), while that target lies on the floor.

@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>Dying in the real game is the same as typing <c>ghost</c>.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class DeathGhostTests : IClassFixture<DeathGhostRun>
 {
     private readonly ScenarioRun _run;

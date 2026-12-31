@@ -77,8 +77,6 @@ public static class CorpseScenarios
         Report.Check("arena", playing, sp.LastError ?? "");
         if (!playing) yield break;
         foreach (var _ in Frames(10)) yield return null;
-        // The engine holds physics off for its first 10 s; there is nothing to wait for here.
-        typeof(Core).GetField("_elapsedTime", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(ScenarioApp.C, 11.0);
 
         var brains = new List<Entity>();
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent>(), (Entity e) => brains.Add(e));

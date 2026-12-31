@@ -153,6 +153,15 @@ public abstract class EngineApp : EngineClass, IDisposable
         _animCaptureWaitFrames = 18;
     }
 
+    /// <summary>When false, skips the 60 FPS sleep cap (used by benchmarks and headless test scenarios).</summary>
+    protected virtual bool CapFrameRate => _benchMap == null;
+
+    /// <summary>When non-null, each main-loop iteration advances simulation by this fixed delta instead of wall-clock time.</summary>
+    protected virtual float? FixedFrameDelta => null;
+
+    /// <summary>When true, skips the Vulkan render/present pass for the current tick.</summary>
+    protected virtual bool SkipRenderThisFrame => false;
+
     public EngineApp(int width, int height, string title = "Asswipe Engine")
     {
         _title = title;
@@ -184,11 +193,18 @@ public abstract class EngineApp : EngineClass, IDisposable
                 long deltaTicks = currentTicks - previousTicks;
                 previousTicks = currentTicks;
 
-                // Calculate precise delta time in seconds
-                float dt = (float)(deltaTicks / frequency);
-
-                // Prevent huge delta time spikes if execution pauses/breakpoints hit
-                if (dt > 0.1f) dt = 0.016f;
+                // Calculate delta time in seconds (or deterministic fixed step for scenarios)
+                float dt;
+                if (FixedFrameDelta is { } fixedDt)
+                {
+                    dt = fixedDt;
+                }
+                else
+                {
+                    dt = (float)(deltaTicks / frequency);
+                    // Prevent huge delta time spikes if execution pauses/breakpoints hit
+                    if (dt > 0.1f) dt = 0.016f;
+                }
 
                 // --- 1. MEASURE INDEPENDENT LOGIC LOOP TIME ---
                 logicStopwatch.Restart();
@@ -198,7 +214,16 @@ public abstract class EngineApp : EngineClass, IDisposable
 
                 // --- 2. MEASURE INDEPENDENT RENDER LOOP TIME ---
                 renderStopwatch.Restart();
-                InternalRender(dt);
+                if (SkipRenderThisFrame)
+                {
+                    var ext = Vulkan.PrimaryTarget.Swapchain.Extent;
+                    RenderFrameContext.ViewportWidth = (int)ext.Width;
+                    RenderFrameContext.ViewportHeight = (int)ext.Height;
+                }
+                else
+                {
+                    InternalRender(dt);
+                }
                 renderStopwatch.Stop();
                 TimeSpan renderElapsedTime = renderStopwatch.Elapsed;
 
@@ -209,8 +234,8 @@ public abstract class EngineApp : EngineClass, IDisposable
                 // Close the profiler frame (logic + render CPU time, excluding the frame-cap sleep)
                 Core.SystemRegistry.Profiler.EndFrame(logicElapsedTime.TotalMilliseconds + renderElapsedTime.TotalMilliseconds);
 
-                // Frame throttling / CPU yield (skip artificial 60 FPS sleep during --bench300 so true uncapped FPS is measured)
-                if (_benchMap == null)
+                // Frame throttling / CPU yield (skip artificial 60 FPS sleep when uncapped)
+                if (CapFrameRate)
                 {
                     long elapsedPerFrame = stopwatch.ElapsedTicks - currentTicks;
                     long targetTicksPerFrame = (long)(frequency / 60.0); // Target ~60 FPS cap
@@ -312,6 +337,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);
+        Vulkan.SavePipelineCache();
 
         // Fonts (FontStashSharp) + widget renderer: must exist before systems register so [Dependency] resolves
         FontManager = new FontManager();

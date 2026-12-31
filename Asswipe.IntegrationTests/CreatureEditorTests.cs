@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>The Creature Editor in the game: putting organs in, sizing them, and hitting them after.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class CreatureEditorTests : IClassFixture<CreatureEditorRun>
 {
     private readonly ScenarioRun _run;

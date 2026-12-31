@@ -22,7 +22,7 @@ using Silk.NET.Vulkan;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Loads the Sky map, waits for the moon to come into view, and looks at what was drawn there.</summary>
-[Scenario("sky")]
+[Scenario("sky", Renders = true)]
 public static class SkyScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

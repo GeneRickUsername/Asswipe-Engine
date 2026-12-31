@@ -77,7 +77,8 @@ public class VulkanPipelineManager : EngineClass, IDisposable
             config,
             layouts,
             vertexBinding,
-            vertexAttributes
+            vertexAttributes,
+            _vulkan.PipelineCache
         );
 
         _pipelines[name] = (builder, builder.Pipeline, builder.PipelineLayout);
@@ -274,7 +275,8 @@ public class VulkanPipelineManager : EngineClass, IDisposable
                 config,
                 resolvedLayouts,
                 binding,
-                attributes
+                attributes,
+                _vulkan.PipelineCache
             );
 
             // 8. Register compiled pipeline into PipelineManager under prototype ID

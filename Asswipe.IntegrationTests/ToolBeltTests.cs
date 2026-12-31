@@ -10,7 +10,6 @@ public sealed class ToolBeltRun
 
 /// <summary>Clicking a belt, what is on it, and its loops, and showing what is on a belt nobody wears.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class ToolBeltTests(ToolBeltRun fixture) : IClassFixture<ToolBeltRun>
 {
     [Fact] public void ClickOnTheBandTakesTheBeltOffFull() => fixture.Run.Assert("belt.band");

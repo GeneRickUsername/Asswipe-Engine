@@ -35,15 +35,15 @@ namespace Asswipe.IntegrationTests.Scenarios;
 [Scenario("swim", Small = true)]
 public static class SwimScenarios
 {
-    /// <summary>Plays on without drawing, as <see cref="BuoyancyScenarios"/> does.</summary>
+    /// <summary>Plays on without drawing, advancing the network clock virtually so waves advance without wall-clock sleeps.</summary>
     static void Play(double seconds, Action? each = null)
     {
         var systems = ScenarioApp.C.SystemRegistry;
+        var clock = ScenarioApp.C.NetworkMessageManager.Clock;
         const float step = BepuPhysicsSystem.FixedStep;
-        var watch = Stopwatch.StartNew();
         for (int i = 0; i < seconds / step; i++)
         {
-            while (watch.Elapsed.TotalSeconds < i * step) Thread.Sleep(1);
+            clock.AdvanceVirtual(step);
             systems.RunMain(step);
             systems.RunPhysics(step);
             systems.RunPostPhysics(step);

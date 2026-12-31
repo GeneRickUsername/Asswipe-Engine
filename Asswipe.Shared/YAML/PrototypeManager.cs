@@ -21,34 +21,38 @@ public sealed partial class PrototypeManager : EngineClass
     private readonly IDeserializer _deserializer;
     private readonly ISerializer _serializer;
 
+    private static readonly Type[] ConverterTypes = typeof(PrototypeManager).Assembly.GetTypes()
+        .Where(t => typeof(IYamlTypeConverter).IsAssignableFrom(t)
+                 && !t.IsInterface
+                 && !t.IsAbstract
+                 && t.GetConstructor(Type.EmptyTypes) != null)
+        .ToArray();
+
+    private static IDeserializer CreateDeserializer()
+    {
+        var builder = new DeserializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .IgnoreUnmatchedProperties();
+        foreach (var converterType in ConverterTypes)
+            builder.WithTypeConverter((IYamlTypeConverter)Activator.CreateInstance(converterType)!);
+        return YamlPolymorphicAttribute.Register(builder).Build();
+    }
+
+    private static ISerializer CreateSerializer() =>
+        new SerializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+
     public PrototypeManager(World world, IComponentRegistry componentRegistry)
     {
         _world = world;
         ComponentRegistry = componentRegistry;
 
-        // 1. Build YamlDotNet instances once
-        var builder = new DeserializerBuilder()
-            .WithNamingConvention(CamelCaseNamingConvention.Instance)
-            .IgnoreUnmatchedProperties();
-
-        // Automatically discover and register all custom IYamlTypeConverters in the assembly
-        var converterTypes = typeof(PrototypeManager).Assembly.GetTypes()
-            .Where(t => typeof(IYamlTypeConverter).IsAssignableFrom(t)
-                     && !t.IsInterface
-                     && !t.IsAbstract
-                     && t.GetConstructor(Type.EmptyTypes) != null);
-
-        foreach (var converterType in converterTypes)
-        {
-            var converter = (IYamlTypeConverter)Activator.CreateInstance(converterType)!;
-            builder.WithTypeConverter(converter);
+        foreach (var converterType in ConverterTypes)
             LogInfo($"Registered YAML Type Converter: {converterType.Name}");
-        }
 
-        _deserializer = YamlPolymorphicAttribute.Register(builder).Build();
-        _serializer = new SerializerBuilder()
-            .WithNamingConvention(CamelCaseNamingConvention.Instance)
-            .Build();
+        _deserializer = CreateDeserializer();
+        _serializer = CreateSerializer();
 
         RegisterPrototypeTypes();
     }
@@ -85,55 +89,87 @@ public sealed partial class PrototypeManager : EngineClass
             return;
         }
 
-        var deferredEntityBlueprints = new List<EntityPrototype>();
+        string[] files = Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ||
+                        f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
-        foreach (string filePath in Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories)
-                     .Where(f => f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ||
-                                 f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)))
-        {
-            try
+        // Parse YAML files in parallel using per-thread YamlDotNet instances, then merge in deterministic file order.
+        var parsedEntities = new List<EntityPrototype>?[files.Length];
+        var parsedData = new List<(Type TargetType, IPrototype Proto)>?[files.Length];
+
+        Parallel.For(0, files.Length,
+            () => (Deserializer: CreateDeserializer(), Serializer: CreateSerializer()),
+            (i, _, state) =>
             {
-                string content = File.ReadAllText(filePath);
-                var rawList = _deserializer.Deserialize<List<Dictionary<string, object>>>(content);
-
-                if (rawList == null) continue;
-
-                foreach (var rawDoc in rawList)
+                string filePath = files[i];
+                try
                 {
-                    if (!rawDoc.TryGetValue("type", out object? rawType) || rawType is not string typeName)
+                    string content = File.ReadAllText(filePath);
+                    var rawList = state.Deserializer.Deserialize<List<Dictionary<string, object>>>(content);
+                    if (rawList == null) return state;
+
+                    List<EntityPrototype>? ents = null;
+                    List<(Type, IPrototype)>? data = null;
+
+                    foreach (var rawDoc in rawList)
                     {
-                        LogWarning($"Node missing string 'type' in '{filePath}'. Skipping.");
-                        continue;
+                        if (!rawDoc.TryGetValue("type", out object? rawType) || rawType is not string typeName)
+                        {
+                            LogWarning($"Node missing string 'type' in '{filePath}'. Skipping.");
+                            continue;
+                        }
+
+                        // 1. ENTITY BLUEPRINT ROUTE
+                        if (typeName.Equals("entity", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var bp = ParseBlueprintFromYamlData(rawDoc);
+                            if (bp != null)
+                            {
+                                ents ??= new();
+                                ents.Add(bp);
+                            }
+                        }
+                        // 2. DATA PROTOTYPE ROUTE (e.g. "ShaderPrototype")
+                        else if (_prototypeTypes.TryGetValue(char.ToUpperInvariant(typeName[0]) + typeName.Substring(1), out Type? targetType))
+                        {
+                            string yamlText = state.Serializer.Serialize(rawDoc);
+                            if (state.Deserializer.Deserialize(yamlText, targetType) is IPrototype dataProto)
+                            {
+                                data ??= new();
+                                data.Add((targetType, dataProto));
+                            }
+                        }
+                        else
+                        {
+                            LogWarning($"Unknown prototype type '{typeName}' in '{filePath}'.");
+                        }
                     }
 
-                    // 1. ENTITY BLUEPRINT ROUTE
-                    if (typeName.Equals("entity", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var bp = ParseBlueprintFromYamlData(rawDoc);
-                        if (bp != null)
-                        {
-                            deferredEntityBlueprints.Add(bp);
-                        }
-                    }
-                    // 2. DATA PROTOTYPE ROUTE (e.g. "ShaderPrototype")
-                    else if (_prototypeTypes.TryGetValue(char.ToUpperInvariant(typeName[0]) + typeName.Substring(1), out Type? targetType))
-                    {
-                        string yamlText = _serializer.Serialize(rawDoc);
-                        if (_deserializer.Deserialize(yamlText, targetType) is IPrototype dataProto)
-                        {
-                            _dataPrototypes[targetType][dataProto.ID] = dataProto;
-                            LogInfo($"Registered Data Prototype [{targetType.Name}]: '{dataProto.ID}'");
-                        }
-                    }
-                    else
-                    {
-                        LogWarning($"Unknown prototype type '{typeName}' in '{filePath}'.");
-                    }
+                    parsedEntities[i] = ents;
+                    parsedData[i] = data;
                 }
-            }
-            catch (Exception ex)
+                catch (Exception ex)
+                {
+                    LogError($"Failed to parse '{filePath}': {ex.Message}");
+                }
+                return state;
+            },
+            _ => { });
+
+        var deferredEntityBlueprints = new List<EntityPrototype>();
+        for (int i = 0; i < files.Length; i++)
+        {
+            if (parsedEntities[i] is { } ents)
+                deferredEntityBlueprints.AddRange(ents);
+            if (parsedData[i] is { } data)
             {
-                LogError($"Failed to parse '{filePath}': {ex.Message}");
+                foreach (var (targetType, dataProto) in data)
+                {
+                    _dataPrototypes[targetType][dataProto.ID] = dataProto;
+                    LogInfo($"Registered Data Prototype [{targetType.Name}]: '{dataProto.ID}'");
+                }
             }
         }
 

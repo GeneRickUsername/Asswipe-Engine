@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>The skill, talent and attribute commands in the real game, offline.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class TraitCommandTests : IClassFixture<TraitCommandRun>
 {
     private readonly ScenarioRun _run;

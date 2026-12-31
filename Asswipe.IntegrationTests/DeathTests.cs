@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
@@ -9,7 +9,6 @@ namespace Asswipe.IntegrationTests;
 /// blood's oxygen.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class DeathTests : IClassFixture<DeathRun>
 {
     private readonly ScenarioRun _run;

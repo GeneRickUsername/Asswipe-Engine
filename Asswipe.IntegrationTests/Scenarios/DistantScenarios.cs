@@ -28,7 +28,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Puts the player at the far mouth in the Sky map, almost 4 km from the world's origin, where floats step by a quarter of a millimetre. Nothing may shake there that doesn't at the
 /// origin, and the stars stay points.</summary>
-[Scenario("distant")]
+[Scenario("distant", Renders = true)]
 public static class DistantScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

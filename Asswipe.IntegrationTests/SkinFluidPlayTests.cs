@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>Blood and water on two bodies.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class SkinFluidPlayTests : IClassFixture<SkinFluidRun>
 {
     private readonly ScenarioRun _run;
