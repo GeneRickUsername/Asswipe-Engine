@@ -78,29 +78,49 @@ public static class CloseQuarters
     /// <summary>
     /// Brings a hand to <paramref name="goal"/> (world) from where the pose has it, by <paramref name="weight"/> (0..1, eased).
     /// Called at <see cref="PoseEvaluationStage.IkPriority"/>, so no guard or strike pose takes the arm back.
+    /// Auto-creates the hand chain if missing and clears PoseLock so FABRIK reliably pins onto the opponent's socket.
     /// </summary>
     public static void PlaceHand(in PoseEvaluationEvent ev, bool left, Vector3D<double> goal, float weight, Quaternion? turn = null)
     {
         var e = ev.RootEntity;
         string name = ArmBones(left)[2];
-        if (!e.Has<FabrikChainSourceComponent>() || e.Get<FabrikChainSourceComponent>().Chains is not { } chains
-            || !SkeletonHierarchy.BoneMap(e).TryGetValue(name, out var hand)) return;
+        if (!e.Has<FabrikChainSourceComponent>() || !SkeletonHierarchy.BoneMap(e).TryGetValue(name, out var hand)) return;
+        ref var source = ref e.Get<FabrikChainSourceComponent>();
+        source.Chains ??= new List<FabrikChainSpec>();
+        var chains = source.Chains;
+
+        int idx = -1;
         for (int i = 0; i < chains.Count; i++)
         {
-            if (chains[i].EndEffectorBone != name) continue;
-            Vector3 posed = RigPoseMath.CharPosition(e, hand, ev.WorkingBones);
-            if (!float.IsFinite(posed.X + posed.Y + posed.Z)) return;
-            var from = RigPoseMath.ToWorld(e, posed);
-            float w = weight * weight * (3f - 2f * weight);
-            var chain = chains[i];
-            chain.TargetPosition = from + (goal - from) * w;
-            chain.HasTargetRotation = turn != null;
-            if (turn is { } to) chain.TargetRotation = Quaternion.Slerp(FABRIKSolverSystem.ComputeWorldRotation(hand), to, w);
-            chain.TargetIsSocket = false;
-            chain.Claimed = true;
-            chains[i] = chain;
-            return;
+            if (chains[i].EndEffectorBone == name) { idx = i; break; }
         }
+        if (idx < 0)
+        {
+            chains.Add(new FabrikChainSpec
+            {
+                EndEffectorBone = name,
+                MaxChainLength = 2,
+                Iterations = 10,
+                Tolerance = 0.001f,
+                TargetRotation = Quaternion.Identity,
+                ResolvedEntities = new List<Entity>(3)
+            });
+            idx = chains.Count - 1;
+        }
+
+        Vector3 posed = RigPoseMath.CharPosition(e, hand, ev.WorkingBones);
+        if (!float.IsFinite(posed.X + posed.Y + posed.Z)) return;
+        var from = RigPoseMath.ToWorld(e, posed);
+        float w = Math.Clamp(weight, 0f, 1f);
+        w = w * w * (3f - 2f * w);
+        var chain = chains[idx];
+        chain.TargetPosition = from + (goal - from) * w;
+        chain.HasTargetRotation = turn != null;
+        if (turn is { } to) chain.TargetRotation = Quaternion.Slerp(FABRIKSolverSystem.ComputeWorldRotation(hand), to, w);
+        chain.TargetIsSocket = false;
+        chain.PoseLock = 0f;
+        chain.Claimed = true;
+        chains[idx] = chain;
     }
 
     /// <summary>An opposed roll of <paramref name="kind"/>, shown over the fighters. The margin is the actor's.</summary>

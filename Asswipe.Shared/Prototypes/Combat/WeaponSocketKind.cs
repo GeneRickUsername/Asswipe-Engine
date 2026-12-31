@@ -35,5 +35,9 @@ public enum WeaponSocketKind : byte
     FrontSight,
     /// <summary>Vehicle turret trunnion / pintle cradle socket where heavy weapons (tank guns, autocannons) mate to a turret mount.</summary>
     Mount,
+    /// <summary>Front sling swivel near the muzzle / front sight base / handguard where a 2-point strap attaches.</summary>
+    SlingFront,
+    /// <summary>Rear sling swivel near the buttstock toe / rear receiver where a 2-point strap attaches.</summary>
+    SlingRear,
 }
 

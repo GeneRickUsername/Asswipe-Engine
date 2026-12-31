@@ -52,6 +52,22 @@ public sealed class CombatWeaponrySystem : EntitySystem
         {
             ev.AttackRoll += w.MovesetPenalty; ev.DefenseRoll += w.MovesetPenalty; ev.Speed += w.MovesetPenalty;
         }
+        // Unfamiliar specialized combat style penalty (Nameless base stance is always 0 cost!).
+        if (e.Has<CombatStyleComponent>() && (mw == null || !mw.IsRanged))
+        {
+            ref readonly var style = ref e.Get<CombatStyleComponent>();
+            bool armed = mw != null && mw.Kind != WeaponKind.Unarmed;
+            string styleId = armed
+                ? CombatStyleCatalog.DerivationOf(style.SwordStyle).MovesetId
+                : CombatStyleCatalog.DerivationOf(style.UnarmedStyle).MovesetId;
+            bool proficient = e.Has<ProficienciesComponent>() && e.Get<ProficienciesComponent>().IsProficient(styleId);
+            if (!proficient)
+            {
+                var cost = style.CurrentCost(armed);
+                ev.AttackRoll += cost.AttackRollPenalty;
+                ev.DefenseRoll += cost.DefenseRollPenalty;
+            }
+        }
         return ev;
     }
 

@@ -3,13 +3,17 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
@@ -35,6 +39,10 @@ public sealed class ProceduralEditorSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private ProceduralAnimationSystem _procedural = default!;
     [Dependency] private WidgetInteractionSystem _interaction = default!;
+    [Dependency] private WeaponGripSystem _weaponGrips = default!;
+    [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private ScabbardPhysicsSystem _scabbards = default!;
+    [Dependency] private WeaponSlingSystem _slings = default!;
 
     public const string ScreenId = "ProceduralEditor";
     public const string DefaultPrototype = "PlayerCharacter";
@@ -42,6 +50,61 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     public enum PreviewMode
     {
+        WeaponAds,
+        WeaponLowReady,
+        WeaponHighReady,
+        WeaponHipfire,
+        WeaponRelaxedCarry,
+        WeaponPatrolSling,
+        WeaponBackSling,
+        WeaponShoulderSling,
+        WeaponDonSling,
+        WeaponSwimToBack,
+        SwordNamelessGuard,
+        SwordWestVomTag,
+        SwordWestOchs,
+        SwordWestPflug,
+        SwordWestAlber,
+        SwordWestHalfSword,
+        SwordWestZornhau,
+        SwordWestZwerchhau,
+        SwordWestMordhau,
+        SwordEastChudan,
+        SwordEastJodan,
+        SwordEastHasso,
+        SwordEastShomenUchi,
+        SwordEastKoteUchi,
+        SwordIaidoNukitsuke,
+        SwordIaidoNoto,
+        SwordWestDraw,
+        SwordWestStow,
+        UnarmedNamelessGuard,
+        UnarmedBoxingGuard,
+        UnarmedBoxingCross,
+        UnarmedMuayThaiRoundhouse,
+        UnarmedMuayThaiTeep,
+        UnarmedSpinningBackKick,
+        ClinchUnderhook,
+        ClinchHipThrowOGoshi,
+        ClinchSeoiNage,
+        ClinchOsotoGari,
+        ClinchFootSweep,
+        ClinchDoubleLeg,
+        ClinchThaiKnee,
+        AirFrontFlip,
+        AirBackFlip,
+        AirSideFlip,
+        AirFreefallArch,
+        AirPreImpactBrace,
+        ZeroGFloat,
+        FallFlail,
+        FallHeadShield,
+        FallUkemiBrace,
+        SwimBreaststroke,
+        SwimSidestroke,
+        SwimTread,
+        SwimUnderwater,
+        SwimFlail,
         LedgeClamber,
         LedgeHang,
         ExteriorClimb,
@@ -115,6 +178,10 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private int _helpRevision = -1;
 
     private Entity _preview = Entity.Null;
+    private Entity _previewSword = Entity.Null;
+    private HolsterSlot? _previewSwordHolster;
+    private bool _previewSwordSpawned;
+    private Entity _previewRifle = Entity.Null;
     private string _previewProto = string.Empty;
     private bool _rigReady;
     private readonly List<string> _protoIds = new();
@@ -223,6 +290,100 @@ public sealed class ProceduralEditorSystem : EntitySystem
             mv.CrawlSupine = mode == PreviewMode.BackCrawl;
             mv.CrawlSupineBlend = mode == PreviewMode.BackCrawl ? 1f : 0f;
             mv.Tilt = Vector2.Zero;
+            _procedural.PreviewAirGroundDist.Remove(_preview);
+            _procedural.PreviewFallRecovery.Remove(_preview);
+            _procedural.ResetAirPreviewBlend(_preview);
+            _scabbards.ResetWearer(_preview);
+            _slings.ResetWearer(_preview);
+            if (_preview.Has<CombatStyleComponent>())
+            {
+                ref var cs = ref _preview.Get<CombatStyleComponent>();
+                cs.PreviewOverride = IsCombatPreviewMode(mode);
+                if (cs.PreviewOverride)
+                    ConfigureCombatPreviewStyle(ref cs, mode, forcedCyclePhase >= 0f ? forcedCyclePhase : 0.45f);
+            }
+            if (IsWeaponHandlingPreviewMode(mode))
+            {
+                if (!_preview.Has<WeaponHandlingComponent>())
+                    AddComponent(_preview, WeaponHandlingComponent.Default);
+                ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+                ConfigureWeaponHandlingPreview(ref wh, mode, forcedCyclePhase >= 0f ? forcedCyclePhase : 0.45f);
+            }
+            else if (_preview.Has<WeaponHandlingComponent>())
+            {
+                ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+                wh.PreviewOverride = false;
+                wh.CarryPosture = WeaponCarryPosture.None;
+                wh.ActiveAction = WeaponHandlingAction.None;
+                wh.HasSolvedWeaponPose = false;
+            }
+            SyncPreviewSword(IsSwordPreviewMode(mode));
+            SyncPreviewRifle(IsWeaponHandlingPreviewMode(mode));
+            bool isAirFlip = mode is PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip;
+            bool isAirOther = mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace;
+            if (isAirFlip || isAirOther)
+            {
+                mv.Grounded = false;
+                mv.Crouch = 0f;
+                mv.CrawlHeld = false;
+                mv.CrawlWeight = 0f;
+                if (isAirFlip)
+                {
+                    mv.Mode = MovementMode.Airborne;
+                    mv.Maneuver = Maneuver.AirFlip;
+                    mv.RollPhase = forcedCyclePhase >= 0f ? forcedCyclePhase : 0.45f;
+                    mv.RollHeading = mode == PreviewMode.AirBackFlip ? MathF.PI : (mode == PreviewMode.AirSideFlip ? MathF.PI * 0.5f : 0f);
+                    mv.FlipFromRoll = false;
+                    mv.Velocity = Vector3.Zero;
+                }
+                else if (mode == PreviewMode.ZeroGFloat)
+                {
+                    mv.Mode = MovementMode.Float;
+                    mv.Maneuver = Maneuver.None;
+                    mv.Velocity = Vector3.Zero;
+                }
+                else if (mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace)
+                {
+                    mv.Mode = MovementMode.Airborne;
+                    mv.Maneuver = Maneuver.None;
+                    mv.Velocity = new Vector3(0f, -15.5f, 0f);
+                    _procedural.PreviewAirGroundDist[_preview] = mode == PreviewMode.AirPreImpactBrace ? 1.6f : 50f;
+                }
+                else
+                {
+                    mv.Mode = MovementMode.Airborne;
+                    mv.Maneuver = Maneuver.None;
+                    mv.Velocity = Vector3.Zero;
+                    _procedural.PreviewFallRecovery[_preview] = new ParametricFallRecoveryInput
+                    {
+                        Time = forcedCyclePhase >= 0f ? forcedCyclePhase * 1.2f : 0.3f,
+                        FlailWeight = mode == PreviewMode.FallFlail ? 1f : 0f,
+                        ProtectHeadWeight = mode == PreviewMode.FallHeadShield ? 0.5f : 0f,
+                        FaceShieldWeight = mode == PreviewMode.FallHeadShield ? 0.6f : 0f,
+                        BraceWeight = mode == PreviewMode.FallUkemiBrace ? 1f : 0f,
+                        ImpactDirChar = mode == PreviewMode.FallUkemiBrace && forcedCyclePhase > 0.5f ? -Vector3.UnitZ : Vector3.UnitZ,
+                    };
+                }
+            }
+            if (_preview.Has<SwimPoseStateComponent>())
+            {
+                ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+                bool isSwim = mode is PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimTread or PreviewMode.SwimUnderwater or PreviewMode.SwimFlail;
+                sw.PreviewOverride = isSwim;
+                sw.Weight = isSwim ? new Vector2(1f, 0f) : Vector2.Zero;
+                sw.Stroking = mode is PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimUnderwater ? new Vector2(1f, 0f) : Vector2.Zero;
+                sw.Aside = mode == PreviewMode.SwimSidestroke ? new Vector2(1f, 0f) : Vector2.Zero;
+                sw.Submerged = mode == PreviewMode.SwimUnderwater ? 1f : 0f;
+                sw.Down = mode == PreviewMode.SwimUnderwater ? new Vector2(28f * (MathF.PI / 180f), 0f) : Vector2.Zero;
+                sw.Flailing = mode == PreviewMode.SwimFlail ? new Vector2(1f, 0f) : Vector2.Zero;
+                if (isSwim)
+                {
+                    mv.Mode = MovementMode.Swim;
+                    mv.Grounded = false;
+                    if (forcedCyclePhase >= 0f)
+                        sw.Tread = sw.Stroke = sw.Flail = forcedCyclePhase;
+                }
+            }
             if (_preview.Has<ProceduralLocomotionComponent>())
             {
                 ref var l = ref _preview.Get<ProceduralLocomotionComponent>();
@@ -351,6 +512,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     private void DespawnPreview()
     {
+        SyncPreviewSword(false);
+        SyncPreviewRifle(false);
         if (SkeletonHierarchy.IsAlive(_preview)) DespawnEntity(_preview);
         _preview = Entity.Null;
         _rigReady = false;
@@ -469,6 +632,37 @@ public sealed class ProceduralEditorSystem : EntitySystem
         mv.PoleClimbTravel = 0f;
         mv.PoleKipPhase = 0f;
         mv.Mode = MovementMode.Free;
+        _procedural.PreviewAirGroundDist.Remove(_preview);
+        _procedural.PreviewFallRecovery.Remove(_preview);
+        if (_preview.Has<CombatStyleComponent>())
+        {
+            ref var cs = ref _preview.Get<CombatStyleComponent>();
+            cs.PreviewOverride = IsCombatPreviewMode(_mode);
+            cs.ActiveTechnique = CombatTechniqueKind.None;
+            cs.TechniquePhase = 0f;
+            cs.ClinchMove = CombatTechniqueKind.None;
+        }
+        SyncPreviewSword(IsSwordPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
+        {
+            ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+            wh.PreviewOverride = false;
+            wh.CarryPosture = WeaponCarryPosture.None;
+            wh.ActiveAction = WeaponHandlingAction.None;
+            wh.HasSolvedWeaponPose = false;
+        }
+        if (_preview.Has<SwimPoseStateComponent>())
+        {
+            ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+            sw.PreviewOverride = false;
+            sw.Weight = Vector2.Zero;
+            sw.Stroking = Vector2.Zero;
+            sw.Aside = Vector2.Zero;
+            sw.Down = Vector2.Zero;
+            sw.Flailing = Vector2.Zero;
+            sw.Submerged = 0f;
+        }
         if (_preview.Has<ScrambleStateComponent>())
         {
             ref var sc = ref _preview.Get<ScrambleStateComponent>();
@@ -541,6 +735,69 @@ public sealed class ProceduralEditorSystem : EntitySystem
             case PreviewMode.CrouchRun:
                 targetSpeed = cfg.CrouchRunSpeed > 1f ? cfg.CrouchRunSpeed : 3.85f;
                 targetCrouch = 1f;
+                break;
+            case PreviewMode.WeaponAds:
+            case PreviewMode.WeaponLowReady:
+            case PreviewMode.WeaponHighReady:
+            case PreviewMode.WeaponHipfire:
+            case PreviewMode.WeaponRelaxedCarry:
+            case PreviewMode.WeaponPatrolSling:
+            case PreviewMode.WeaponBackSling:
+            case PreviewMode.WeaponShoulderSling:
+            case PreviewMode.WeaponDonSling:
+            case PreviewMode.WeaponSwimToBack:
+                StepWeaponHandlingPreviewMode(ref mv, dt);
+                return;
+            case PreviewMode.SwordNamelessGuard:
+            case PreviewMode.SwordWestVomTag:
+            case PreviewMode.SwordWestOchs:
+            case PreviewMode.SwordWestPflug:
+            case PreviewMode.SwordWestAlber:
+            case PreviewMode.SwordWestHalfSword:
+            case PreviewMode.SwordWestZornhau:
+            case PreviewMode.SwordWestZwerchhau:
+            case PreviewMode.SwordWestMordhau:
+            case PreviewMode.SwordEastChudan:
+            case PreviewMode.SwordEastJodan:
+            case PreviewMode.SwordEastHasso:
+            case PreviewMode.SwordEastShomenUchi:
+            case PreviewMode.SwordEastKoteUchi:
+            case PreviewMode.SwordIaidoNukitsuke:
+            case PreviewMode.SwordIaidoNoto:
+            case PreviewMode.SwordWestDraw:
+            case PreviewMode.SwordWestStow:
+            case PreviewMode.UnarmedNamelessGuard:
+            case PreviewMode.UnarmedBoxingGuard:
+            case PreviewMode.UnarmedBoxingCross:
+            case PreviewMode.UnarmedMuayThaiRoundhouse:
+            case PreviewMode.UnarmedMuayThaiTeep:
+            case PreviewMode.UnarmedSpinningBackKick:
+            case PreviewMode.ClinchUnderhook:
+            case PreviewMode.ClinchHipThrowOGoshi:
+            case PreviewMode.ClinchSeoiNage:
+            case PreviewMode.ClinchOsotoGari:
+            case PreviewMode.ClinchFootSweep:
+            case PreviewMode.ClinchDoubleLeg:
+            case PreviewMode.ClinchThaiKnee:
+                StepCombatPreviewMode(ref mv, dt);
+                break;
+            case PreviewMode.AirFrontFlip:
+            case PreviewMode.AirBackFlip:
+            case PreviewMode.AirSideFlip:
+            case PreviewMode.AirFreefallArch:
+            case PreviewMode.AirPreImpactBrace:
+            case PreviewMode.ZeroGFloat:
+            case PreviewMode.FallFlail:
+            case PreviewMode.FallHeadShield:
+            case PreviewMode.FallUkemiBrace:
+                StepAirPreviewMode(ref mv, dt);
+                break;
+            case PreviewMode.SwimBreaststroke:
+            case PreviewMode.SwimSidestroke:
+            case PreviewMode.SwimTread:
+            case PreviewMode.SwimUnderwater:
+            case PreviewMode.SwimFlail:
+                StepSwimPreviewMode(ref mv, dt);
                 break;
             case PreviewMode.LedgeClamber:
             case PreviewMode.LedgeHang:
@@ -646,8 +903,29 @@ public sealed class ProceduralEditorSystem : EntitySystem
             or PreviewMode.PoleSwingLache or PreviewMode.PoleCornerWhip or PreviewMode.PoleClimb
             or PreviewMode.TrussInteriorCrawl or PreviewMode.UnderBeamSloth or PreviewMode.ExternalForceCling or PreviewMode.SlipFlailCatch
             or PreviewMode.LedgeClamber or PreviewMode.LedgeHang or PreviewMode.ExteriorClimb
-            or PreviewMode.CrawlMgsvAds or PreviewMode.CrawlBarrelRoll))
+            or PreviewMode.CrawlMgsvAds or PreviewMode.CrawlBarrelRoll
+            or PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimTread or PreviewMode.SwimUnderwater or PreviewMode.SwimFlail
+            or PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip
+            or PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat
+            or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace
+            or PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
+            or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto or PreviewMode.SwordWestDraw or PreviewMode.SwordWestStow
+            or PreviewMode.UnarmedNamelessGuard or PreviewMode.UnarmedBoxingGuard or PreviewMode.UnarmedBoxingCross or PreviewMode.UnarmedMuayThaiRoundhouse or PreviewMode.UnarmedMuayThaiTeep or PreviewMode.UnarmedSpinningBackKick
+            or PreviewMode.ClinchUnderhook or PreviewMode.ClinchHipThrowOGoshi or PreviewMode.ClinchSeoiNage or PreviewMode.ClinchOsotoGari or PreviewMode.ClinchFootSweep or PreviewMode.ClinchDoubleLeg or PreviewMode.ClinchThaiKnee))
         {
+            if (_preview.Has<CombatStyleComponent>())
+                _preview.Get<CombatStyleComponent>().PreviewOverride = false;
+            SyncPreviewSword(false);
+            _procedural.PreviewAirGroundDist.Remove(_preview);
+            _procedural.PreviewFallRecovery.Remove(_preview);
+            _procedural.ResetAirPreviewBlend(_preview);
+            _scabbards.ResetWearer(_preview);
+            if (_preview.Has<SwimPoseStateComponent>())
+            {
+                ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+                sw.PreviewOverride = false;
+                sw.Weight = Vector2.Zero;
+            }
             mv.Maneuver = Maneuver.None;
             mv.RollStyle = RollStyle.None;
             mv.Handstand = HandstandPhase.None;
@@ -681,7 +959,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             float hSpd = horizVel.Length();
             bool feetWalking = mv.Handstand == HandstandPhase.None && mv.PostureTransition == PostureTransition.None
                 && mv.LocoAction == LocomotionAction.None && mv.JumpPhase == JumpPhase.None
-                && mv.Mode is not (MovementMode.Vault or MovementMode.WallRun or MovementMode.PoleSwing or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb) && mv.TicTacTimer <= 0f
+                && mv.Mode is not (MovementMode.Vault or MovementMode.WallRun or MovementMode.PoleSwing or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb or MovementMode.Swim or MovementMode.Float or MovementMode.Airborne) && mv.TicTacTimer <= 0f
                 && (mv.Maneuver == Maneuver.None || (mv.Maneuver == Maneuver.Roll && mv.RollStyle == RollStyle.WalkDrive));
             loco.MoveSpeed = feetWalking ? hSpd : 0f;
             loco.PendingTravel += feetWalking ? hSpd * dt : 0f;
@@ -691,6 +969,458 @@ public sealed class ProceduralEditorSystem : EntitySystem
             loco.Reverse = false;
             _treadmillScroll = (_treadmillScroll + hSpd * dt) % 1.0f;
         }
+    }
+
+    private static bool IsWeaponHandlingPreviewMode(PreviewMode mode) => mode is
+        PreviewMode.WeaponAds or PreviewMode.WeaponLowReady or PreviewMode.WeaponHighReady or PreviewMode.WeaponHipfire
+        or PreviewMode.WeaponRelaxedCarry or PreviewMode.WeaponPatrolSling or PreviewMode.WeaponBackSling
+        or PreviewMode.WeaponShoulderSling or PreviewMode.WeaponDonSling or PreviewMode.WeaponSwimToBack;
+
+    private static void ConfigureWeaponHandlingPreview(ref WeaponHandlingComponent wh, PreviewMode mode, float phase)
+    {
+        wh.PreviewOverride = true;
+        wh.PreviewWeaponId = "M16";
+        wh.HasSling = true;
+        wh.ActionPhase = Math.Clamp(phase, 0f, 1f);
+        wh.ActiveAction = WeaponHandlingAction.None;
+        switch (mode)
+        {
+            case PreviewMode.WeaponAds: wh.CarryPosture = WeaponCarryPosture.Ads; break;
+            case PreviewMode.WeaponLowReady: wh.CarryPosture = WeaponCarryPosture.LowReady; break;
+            case PreviewMode.WeaponHighReady: wh.CarryPosture = WeaponCarryPosture.HighReady; break;
+            case PreviewMode.WeaponHipfire: wh.CarryPosture = WeaponCarryPosture.Hipfire; break;
+            case PreviewMode.WeaponRelaxedCarry: wh.CarryPosture = WeaponCarryPosture.RelaxedCarry; break;
+            case PreviewMode.WeaponPatrolSling: wh.CarryPosture = WeaponCarryPosture.PatrolSlingHang; break;
+            case PreviewMode.WeaponBackSling: wh.CarryPosture = WeaponCarryPosture.BackSlingCarry; break;
+            case PreviewMode.WeaponShoulderSling: wh.CarryPosture = WeaponCarryPosture.ShoulderSlingCarry; break;
+            case PreviewMode.WeaponDonSling:
+                wh.CarryPosture = WeaponCarryPosture.PatrolSlingHang;
+                wh.ActiveAction = WeaponHandlingAction.DonSlingLoopThrow;
+                break;
+            case PreviewMode.WeaponSwimToBack:
+                wh.CarryPosture = WeaponCarryPosture.BackSlingCarry;
+                wh.ActiveAction = WeaponHandlingAction.SwimToBackSling;
+                break;
+        }
+    }
+
+    private void SyncPreviewRifle(bool wantRifle)
+    {
+        if (!SkeletonHierarchy.IsAlive(_preview))
+        {
+            if (SkeletonHierarchy.IsAlive(_previewRifle)) DespawnEntity(_previewRifle);
+            _previewRifle = Entity.Null;
+            return;
+        }
+        if (wantRifle)
+        {
+            if (SkeletonHierarchy.IsAlive(_previewRifle) && new WeaponView(_preview).Held == _previewRifle) return;
+            if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
+            if (HandsSystem.All(_preview).Length == 0) return;
+            if (_weaponGrips.Give(_preview, "M16"))
+                _previewRifle = new WeaponView(_preview).Held;
+        }
+        else if (SkeletonHierarchy.IsAlive(_previewRifle))
+        {
+            _hands.LetGo(_preview, _previewRifle);
+            DespawnEntity(_previewRifle);
+            _previewRifle = Entity.Null;
+        }
+    }
+
+    private void StepWeaponHandlingPreviewMode(ref CombatMovementComponent mv, float dt)
+    {
+        mv.Maneuver = Maneuver.None;
+        mv.RollStyle = RollStyle.None;
+        mv.Handstand = HandstandPhase.None;
+        mv.PostureTransition = PostureTransition.None;
+        mv.LocoAction = LocomotionAction.None;
+        mv.JumpPhase = JumpPhase.None;
+        mv.VaultKind = VaultKind.None;
+        mv.PoleKind = PoleActionKind.None;
+        mv.TicTacTimer = 0f;
+        mv.CrawlHeld = false;
+        mv.CrawlWeight = 0f;
+        mv.Crouch = 0f;
+        mv.Grounded = true;
+        mv.Mode = MovementMode.Free;
+        _simVel = Vector3.Zero;
+        mv.Velocity = Vector3.Zero;
+        _procedural.PreviewAirGroundDist.Remove(_preview);
+        _procedural.PreviewFallRecovery.Remove(_preview);
+        if (_preview.Has<CombatStyleComponent>())
+            _preview.Get<CombatStyleComponent>().PreviewOverride = false;
+        if (_preview.Has<SwimPoseStateComponent>())
+        {
+            ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+            sw.PreviewOverride = false;
+            sw.Weight = Vector2.Zero;
+        }
+        SyncPreviewSword(false);
+        SyncPreviewRifle(true);
+        if (!_preview.Has<WeaponHandlingComponent>())
+            AddComponent(_preview, WeaponHandlingComponent.Default);
+        ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+        float phase = _forcedPhase >= 0f ? _forcedPhase : ((_modeTimer % 2.4f) / 2.1f);
+        ConfigureWeaponHandlingPreview(ref wh, _mode, Math.Clamp(phase, 0f, 1f));
+    }
+
+    private static bool IsCombatPreviewMode(PreviewMode mode) => mode is
+        PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
+        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto or PreviewMode.SwordWestDraw or PreviewMode.SwordWestStow
+        or PreviewMode.UnarmedNamelessGuard or PreviewMode.UnarmedBoxingGuard or PreviewMode.UnarmedBoxingCross or PreviewMode.UnarmedMuayThaiRoundhouse or PreviewMode.UnarmedMuayThaiTeep or PreviewMode.UnarmedSpinningBackKick
+        or PreviewMode.ClinchUnderhook or PreviewMode.ClinchHipThrowOGoshi or PreviewMode.ClinchSeoiNage or PreviewMode.ClinchOsotoGari or PreviewMode.ClinchFootSweep or PreviewMode.ClinchDoubleLeg or PreviewMode.ClinchThaiKnee;
+
+    private static bool IsSwordPreviewMode(PreviewMode mode) => mode is
+        PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
+        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto or PreviewMode.SwordWestDraw or PreviewMode.SwordWestStow;
+
+    private void SyncPreviewSword(bool wantSword)
+    {
+        if (!SkeletonHierarchy.IsAlive(_preview))
+        {
+            if (_previewSwordSpawned && SkeletonHierarchy.IsAlive(_previewSword)) DespawnEntity(_previewSword);
+            _previewSword = Entity.Null;
+            _previewSwordHolster = null;
+            _previewSwordSpawned = false;
+            return;
+        }
+        if (wantSword)
+        {
+            if (SkeletonHierarchy.IsAlive(_previewSword) && new WeaponView(_preview).Held == _previewSword) return;
+            if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
+            if (HandsSystem.All(_preview).Length == 0) return;
+
+            // Prefer drawing the ACTUAL sword sitting in the preview's belt scabbard so the scabbard becomes visibly EMPTY!
+            if (_preview.Has<HolsterComponent>() && _preview.Get<HolsterComponent>().Slots is { } slots)
+            {
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    var item = slots[i].Storage.Item;
+                    if (!SkeletonHierarchy.IsAlive(item) || !item.Has<WeaponItemComponent>()) continue;
+                    if (!string.Equals(item.Get<WeaponItemComponent>().Weapon, "Sword", StringComparison.OrdinalIgnoreCase)) continue;
+                    slots[i].Storage.Item = Entity.Null;
+                    if (_hands.Grip(_preview, item, HandsSystem.SelectFree(_preview, item)))
+                    {
+                        _previewSword = item;
+                        _previewSwordHolster = slots[i];
+                        _previewSwordSpawned = false;
+                        return;
+                    }
+                    slots[i].Storage.Item = item;
+                }
+            }
+            if (_weaponGrips.Give(_preview, "Sword"))
+            {
+                _previewSword = new WeaponView(_preview).Held;
+                _previewSwordHolster = null;
+                _previewSwordSpawned = true;
+            }
+        }
+        else
+        {
+            if (SkeletonHierarchy.IsAlive(_previewSword))
+            {
+                _hands.LetGo(_preview, _previewSword);
+                if (_previewSwordHolster != null && !_previewSwordSpawned)
+                    _previewSwordHolster.Storage.Item = _previewSword; // Stow cleanly back inside the dynamic scabbard!
+                else if (_previewSwordSpawned)
+                    DespawnEntity(_previewSword);
+            }
+            _previewSword = Entity.Null;
+            _previewSwordHolster = null;
+            _previewSwordSpawned = false;
+        }
+    }
+
+    private static void ConfigureCombatPreviewStyle(ref CombatStyleComponent cs, PreviewMode mode, float phase)
+    {
+        cs.PreviewOverride = true;
+        cs.PreviewArmed = IsSwordPreviewMode(mode);
+        cs.StanceWeight = 1f;
+        cs.TechniquePhase = Math.Clamp(phase, 0f, 1f);
+        switch (mode)
+        {
+            case PreviewMode.SwordNamelessGuard:
+                cs.SwordStyle = SwordSchool.Nameless; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.NamelessArmed; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordWestVomTag:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.VomTag; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordWestOchs:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Ochs; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordWestPflug:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Pflug; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordWestAlber:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Alber; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordWestHalfSword:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.HalfSword;
+                cs.ActiveGuard = CombatGuardKind.HalfSwordGuard; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordWestZornhau:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.VomTag; cs.ActiveTechnique = CombatTechniqueKind.Zornhau; break;
+            case PreviewMode.SwordWestZwerchhau:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Ochs; cs.ActiveTechnique = CombatTechniqueKind.Zwerchhau; break;
+            case PreviewMode.SwordWestMordhau:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.HalfSword;
+                cs.ActiveGuard = CombatGuardKind.HalfSwordGuard; cs.ActiveTechnique = CombatTechniqueKind.Mordhau; break;
+            case PreviewMode.SwordEastChudan:
+                cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordEastJodan:
+                cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Jodan; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordEastHasso:
+                cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Hasso; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.SwordEastShomenUchi:
+                cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.ShomenUchi; break;
+            case PreviewMode.SwordEastKoteUchi:
+                cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.KoteUchi; break;
+            case PreviewMode.SwordIaidoNukitsuke:
+                cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.OneHanded; cs.DrawStyle = WeaponDrawStyle.IaidoNukitsuke;
+                cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.Nukitsuke; break;
+            case PreviewMode.SwordIaidoNoto:
+                cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.OneHanded; cs.DrawStyle = WeaponDrawStyle.IaidoNukitsuke;
+                cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.StowWeapon; break;
+            case PreviewMode.SwordWestDraw:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded; cs.DrawStyle = WeaponDrawStyle.WesternCrossDraw;
+                cs.ActiveGuard = CombatGuardKind.Pflug; cs.ActiveTechnique = CombatTechniqueKind.DrawWeapon; break;
+            case PreviewMode.SwordWestStow:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded; cs.DrawStyle = WeaponDrawStyle.WesternCrossDraw;
+                cs.ActiveGuard = CombatGuardKind.Pflug; cs.ActiveTechnique = CombatTechniqueKind.StowWeapon; break;
+            case PreviewMode.UnarmedNamelessGuard:
+                cs.UnarmedStyle = UnarmedSchool.Nameless;
+                cs.ActiveGuard = CombatGuardKind.NamelessUnarmed; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.UnarmedBoxingGuard:
+                cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
+                cs.ActiveGuard = CombatGuardKind.BoxingHighGuard; cs.ActiveTechnique = CombatTechniqueKind.None; break;
+            case PreviewMode.UnarmedBoxingCross:
+                cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
+                cs.ActiveGuard = CombatGuardKind.BoxingHighGuard; cs.ActiveTechnique = CombatTechniqueKind.Cross; break;
+            case PreviewMode.UnarmedMuayThaiRoundhouse:
+                cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
+                cs.ActiveGuard = CombatGuardKind.MuayThaiLongGuard; cs.ActiveTechnique = CombatTechniqueKind.RoundhouseKick; break;
+            case PreviewMode.UnarmedMuayThaiTeep:
+                cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
+                cs.ActiveGuard = CombatGuardKind.MuayThaiLongGuard; cs.ActiveTechnique = CombatTechniqueKind.TeepPushKick; break;
+            case PreviewMode.UnarmedSpinningBackKick:
+                cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
+                cs.ActiveGuard = CombatGuardKind.MuayThaiLongGuard; cs.ActiveTechnique = CombatTechniqueKind.SpinningBackKick; break;
+            case PreviewMode.ClinchUnderhook:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.UnderhookClinch; break;
+            case PreviewMode.ClinchHipThrowOGoshi:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.HipThrowOGoshi; break;
+            case PreviewMode.ClinchSeoiNage:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.ShoulderThrowSeoiNage; break;
+            case PreviewMode.ClinchOsotoGari:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.OsotoGari; break;
+            case PreviewMode.ClinchFootSweep:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.FootSweepDeAshi; break;
+            case PreviewMode.ClinchDoubleLeg:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.DoubleLegTakedown; break;
+            case PreviewMode.ClinchThaiKnee:
+                cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
+                cs.ActiveGuard = CombatGuardKind.MuayThaiLongGuard; cs.ActiveTechnique = CombatTechniqueKind.ClinchKnee; break;
+        }
+    }
+
+    private void StepCombatPreviewMode(ref CombatMovementComponent mv, float dt)
+    {
+        mv.Maneuver = Maneuver.None;
+        mv.RollStyle = RollStyle.None;
+        mv.Handstand = HandstandPhase.None;
+        mv.PostureTransition = PostureTransition.None;
+        mv.LocoAction = LocomotionAction.None;
+        mv.JumpPhase = JumpPhase.None;
+        mv.VaultKind = VaultKind.None;
+        mv.PoleKind = PoleActionKind.None;
+        mv.TicTacTimer = 0f;
+        mv.CrawlHeld = false;
+        mv.CrawlWeight = 0f;
+        mv.Crouch = 0f;
+        mv.Grounded = true;
+        mv.Mode = MovementMode.Free;
+        _simVel = Vector3.Zero;
+        mv.Velocity = Vector3.Zero;
+        _procedural.PreviewAirGroundDist.Remove(_preview);
+        _procedural.PreviewFallRecovery.Remove(_preview);
+        if (_preview.Has<SwimPoseStateComponent>())
+        {
+            ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+            sw.PreviewOverride = false;
+            sw.Weight = Vector2.Zero;
+        }
+
+        SyncPreviewSword(IsSwordPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
+        {
+            ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+            wh.PreviewOverride = false;
+            wh.CarryPosture = WeaponCarryPosture.None;
+            wh.ActiveAction = WeaponHandlingAction.None;
+            wh.HasSolvedWeaponPose = false;
+        }
+        if (!_preview.Has<CombatStyleComponent>())
+            AddComponent(_preview, new CombatStyleComponent());
+        ref var cs = ref _preview.Get<CombatStyleComponent>();
+        float phase = _forcedPhase >= 0f ? _forcedPhase : ((_modeTimer % 1.25f) / 1.05f);
+        ConfigureCombatPreviewStyle(ref cs, _mode, Math.Clamp(phase, 0f, 1f));
+    }
+
+    private void StepAirPreviewMode(ref CombatMovementComponent mv, float dt)
+    {
+        mv.RollStyle = RollStyle.None;
+        mv.Handstand = HandstandPhase.None;
+        mv.PostureTransition = PostureTransition.None;
+        mv.LocoAction = LocomotionAction.None;
+        mv.JumpPhase = JumpPhase.None;
+        mv.VaultKind = VaultKind.None;
+        mv.PoleKind = PoleActionKind.None;
+        mv.TicTacTimer = 0f;
+        mv.CrawlHeld = false;
+        mv.CrawlWeight = 0f;
+        mv.CrawlAiming = false;
+        mv.CrawlBarrelRolling = false;
+        mv.Crouch = 0f;
+        mv.Grounded = false;
+        if (_preview.Has<SwimPoseStateComponent>())
+        {
+            ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+            sw.PreviewOverride = false;
+            sw.Weight = Vector2.Zero;
+        }
+        _procedural.PreviewAirGroundDist.Remove(_preview);
+        _procedural.PreviewFallRecovery.Remove(_preview);
+        if (_preview.Has<CombatStyleComponent>())
+        {
+            ref var cs = ref _preview.Get<CombatStyleComponent>();
+            cs.PreviewOverride = IsCombatPreviewMode(_mode);
+            cs.ActiveTechnique = CombatTechniqueKind.None;
+            cs.TechniquePhase = 0f;
+            cs.ClinchMove = CombatTechniqueKind.None;
+        }
+        SyncPreviewSword(IsSwordPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
+        {
+            ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+            wh.PreviewOverride = false;
+            wh.CarryPosture = WeaponCarryPosture.None;
+            wh.ActiveAction = WeaponHandlingAction.None;
+            wh.HasSolvedWeaponPose = false;
+        }
+
+        if (_mode is PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip)
+        {
+            mv.Mode = MovementMode.Airborne;
+            mv.Maneuver = Maneuver.AirFlip;
+            mv.FlipFromRoll = false;
+            mv.RollHeading = _mode == PreviewMode.AirBackFlip ? MathF.PI : (_mode == PreviewMode.AirSideFlip ? MathF.PI * 0.5f : 0f);
+            float phase = _forcedPhase >= 0f ? _forcedPhase : ((_modeTimer % 1.05f) / 0.72f);
+            mv.RollPhase = Math.Clamp(phase, 0f, 1f);
+            mv.RollAngle = ParametricAirModel.EvaluateFlipSpinAngleRad(mv.RollPhase) * (180f / MathF.PI);
+            _simVel = Vector3.Zero;
+            mv.Velocity = Vector3.Zero;
+        }
+        else if (_mode == PreviewMode.ZeroGFloat)
+        {
+            mv.Mode = MovementMode.Float;
+            mv.Maneuver = Maneuver.None;
+            _simVel = Vector3.Zero;
+            mv.Velocity = Vector3.Zero;
+        }
+        else if (_mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace)
+        {
+            mv.Mode = MovementMode.Airborne;
+            mv.Maneuver = Maneuver.None;
+            _simVel = new Vector3(0f, -15.5f, 0f);
+            mv.Velocity = _simVel;
+            _procedural.PreviewAirGroundDist[_preview] = _mode == PreviewMode.AirPreImpactBrace ? 1.6f : 50f;
+        }
+        else
+        {
+            mv.Mode = MovementMode.Airborne;
+            mv.Maneuver = Maneuver.None;
+            _simVel = Vector3.Zero;
+            mv.Velocity = Vector3.Zero;
+            float t = _forcedPhase >= 0f ? _forcedPhase * 1.2f : _modeTimer;
+            _procedural.PreviewFallRecovery[_preview] = new ParametricFallRecoveryInput
+            {
+                Time = t,
+                FlailWeight = _mode == PreviewMode.FallFlail ? 1f : 0f,
+                ProtectHeadWeight = _mode == PreviewMode.FallHeadShield ? 0.5f : 0f,
+                FaceShieldWeight = _mode == PreviewMode.FallHeadShield ? 0.6f : 0f,
+                BraceWeight = _mode == PreviewMode.FallUkemiBrace ? 1f : 0f,
+                ImpactDirChar = _mode == PreviewMode.FallUkemiBrace && (_forcedPhase > 0.5f || (_forcedPhase < 0f && ((int)(_modeTimer / 1.5f) & 1) == 1))
+                    ? -Vector3.UnitZ : Vector3.UnitZ,
+            };
+        }
+    }
+
+    private void StepSwimPreviewMode(ref CombatMovementComponent mv, float dt)
+    {
+        mv.Maneuver = Maneuver.None;
+        mv.RollStyle = RollStyle.None;
+        mv.Handstand = HandstandPhase.None;
+        mv.PostureTransition = PostureTransition.None;
+        mv.LocoAction = LocomotionAction.None;
+        mv.JumpPhase = JumpPhase.None;
+        mv.VaultKind = VaultKind.None;
+        mv.PoleKind = PoleActionKind.None;
+        mv.TicTacTimer = 0f;
+        mv.CrawlHeld = false;
+        mv.CrawlWeight = 0f;
+        mv.CrawlAiming = false;
+        mv.CrawlBarrelRolling = false;
+        mv.Crouch = 0f;
+        mv.Grounded = false;
+        mv.Mode = MovementMode.Swim;
+
+        if (!_preview.Has<SwimPoseStateComponent>())
+            AddComponent(_preview, new SwimPoseStateComponent());
+        ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+        sw.PreviewOverride = true;
+        sw.Weight = new Vector2(1f, 0f);
+        sw.Stroking = _mode is PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimUnderwater ? new Vector2(1f, 0f) : Vector2.Zero;
+        sw.Aside = _mode == PreviewMode.SwimSidestroke ? new Vector2(1f, 0f) : Vector2.Zero;
+        sw.Submerged = _mode == PreviewMode.SwimUnderwater ? 1f : 0f;
+        sw.Down = _mode == PreviewMode.SwimUnderwater ? new Vector2(28f * (MathF.PI / 180f), 0f) : Vector2.Zero;
+        sw.Flailing = _mode == PreviewMode.SwimFlail ? new Vector2(1f, 0f) : Vector2.Zero;
+
+        if (_forcedPhase >= 0f)
+        {
+            sw.Tread = sw.Stroke = sw.Flail = _forcedPhase;
+        }
+        else
+        {
+            sw.Tread = ParametricSwimModel.Wrap01(sw.Tread + dt * 0.95f);
+            sw.Stroke = ParametricSwimModel.Wrap01(sw.Stroke + dt * (_mode == PreviewMode.SwimSidestroke ? 0.78f : 0.85f));
+            sw.Flail = ParametricSwimModel.Wrap01(sw.Flail + dt * 1.85f);
+        }
+
+        float spd = _mode switch
+        {
+            PreviewMode.SwimBreaststroke => 1.5f,
+            PreviewMode.SwimSidestroke => 1.2f,
+            PreviewMode.SwimUnderwater => 1.4f,
+            _ => 0f,
+        };
+        _simVel = Vector3.UnitZ * spd;
+        mv.Velocity = _simVel;
     }
 
     private void StepClamberPreviewMode(ref CombatMovementComponent mv, float dt)
@@ -1833,7 +2563,9 @@ public sealed class ProceduralEditorSystem : EntitySystem
         {
             ref readonly var mv = ref _preview.Get<CombatMovementComponent>();
             var hasSnap = _procedural.DebugSnapshots.TryGetValue(_preview, out var snap);
-            string phase = mv.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb
+            string phase = mv.Mode == MovementMode.Swim && _preview.Has<SwimPoseStateComponent>()
+                ? $"Swim:{_mode} (tread={_preview.Get<SwimPoseStateComponent>().Tread:0.00}, stroke={_preview.Get<SwimPoseStateComponent>().Stroke:0.00})"
+                : mv.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb
                 ? $"Clamber:{mv.Mode} (prog={mv.ClimbProgress * 100f:0}%)"
                 : mv.CrawlBarrelRolling
                 ? $"MGSV Crawl BarrelRoll ({mv.CrawlBarrelRollTime / MathF.Max(0.1f, mv.CrawlBarrelRollDuration) * 100f:0}%)"

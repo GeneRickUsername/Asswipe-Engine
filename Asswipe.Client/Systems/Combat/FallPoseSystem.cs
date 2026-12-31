@@ -85,38 +85,25 @@ public sealed class FallPoseSystem : EntitySystem
     }
 
     /// <summary>
-    /// Catching the fall: the arms go out the way the body is going over, straight out in front (the catch pose) falling
-    /// forward, reaching back and down falling backward, the near arm out falling sideways. The ragdoll's motors track it, so
-    /// the hands really meet the floor first.
+    /// Zero-keyframe directional Ukemi fall-catch: flexed shock-absorbing arms extend forward on a forward fall,
+    /// slap out at 35-45 deg with chin tucked on a backward/sideways breakfall so the ragdoll's motors absorb impact safely.
     /// </summary>
     private static void PoseCatch(in PoseEvaluationEvent ev, in HitReactionComponent r)
     {
         Entity rig = ev.RootEntity;
         if (!rig.Has<TransformComponent>()) return;
-        var cfg = Config(rig);
         Vector3 local = Vector3.Transform(r.CatchDirection, Quaternion.Inverse(rig.Get<TransformComponent>().Rotation)); // +Z forward, +X left
         float w = Math.Clamp(r.Catch, 0f, 1f);
-        float fwd = local.Z, left = local.X;
-        float len = MathF.Sqrt(fwd * fwd + left * left);
-        if (len < 1e-3f) { fwd = -1f; left = 0f; len = 1f; } // no lean yet: a blow sends it back
-        fwd /= len; left /= len;
+        if (w <= 1e-3f) return;
+        if (new Vector2(local.X, local.Z).LengthSquared() < 1e-4f) local = -Vector3.UnitZ;
+
         var bones = SkeletonHierarchy.BoneMap(rig);
-        const float deg = MathF.PI / 180f;
-        if (fwd > 0f) ev.Blend(cfg.CatchPose, w * fwd);
-        if (fwd < 0f)
+        var sample = Asswipe.Shared.Animation.ParametricAirModel.EvaluateFallRecovery(new Asswipe.Shared.Animation.ParametricFallRecoveryInput
         {
-            // Backward: both arms reach back and down behind the hips, elbows nearly straight.
-            float back = cfg.CatchBackDegrees * w * -fwd;
-            float splay = cfg.CatchBackSplayDegrees * w * deg;
-            if (bones.TryGetValue(cfg.LeftArm, out var ul)) RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -back * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -splay));
-            if (bones.TryGetValue(cfg.RightArm, out var ur)) RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -back * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, splay));
-        }
-        if (MathF.Abs(left) > cfg.CatchSideThreshold)
-        {
-            // Sideways: the arm on that side goes out to meet the floor.
-            float side = cfg.CatchSideDegrees * w * MathF.Abs(left);
-            if (left > 0f && bones.TryGetValue(cfg.LeftArm, out var ul)) RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -side * deg));
-            if (left < 0f && bones.TryGetValue(cfg.RightArm, out var ur)) RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * deg));
-        }
+            BraceWeight = w,
+            ImpactDirChar = local,
+        });
+        if (sample.Active)
+            ProceduralAnimationSystem.ApplyAirSample(rig, Entity.Null, bones, ev.WorkingBones, in sample, w, applyRootRotation: false);
     }
 }

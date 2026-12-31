@@ -72,7 +72,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private bool _screenshotMapLoaded;
 
     private string? _animCaptureDir;
-    private bool _animCaptureCycles;
+    private string? _animCaptureSuiteId;
     private bool _animCaptureOpened;
     private int _animCaptureStep;
     private int _animCaptureWaitFrames;
@@ -144,13 +144,13 @@ public abstract class EngineApp : EngineClass, IDisposable
         _screenshotMapLoaded = false;
     }
 
-    public void ConfigureAnimRefCapture(string outDir, bool cyclesMode = false)
+    public void ConfigureAnimCapture(string suiteId, string outDir)
     {
+        _animCaptureSuiteId = suiteId;
         _animCaptureDir = outDir;
-        _animCaptureCycles = cyclesMode;
         _animCaptureOpened = false;
         _animCaptureStep = 0;
-        _animCaptureWaitFrames = cyclesMode ? 22 : 35;
+        _animCaptureWaitFrames = 18;
     }
 
     public EngineApp(int width, int height, string title = "Asswipe Engine")
@@ -752,9 +752,20 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private void StepAnimRefCapture(VulkanSwapchain swapchain)
     {
+        var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
+        if (string.IsNullOrWhiteSpace(_animCaptureSuiteId)
+            || proto.TryIndex<Asswipe.Shared.Prototypes.Animation.AnimCaptureSuitePrototype>(_animCaptureSuiteId) is not { } suite
+            || suite.Shots.Count == 0)
+        {
+            Console.WriteLine($"[AnimCapture] Unknown or empty animCaptureSuite prototype '{_animCaptureSuiteId}'.");
+            _animCaptureDir = null;
+            RequestClose();
+            return;
+        }
+
         var screens = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.UiScreenSystem>();
         var editor = IoCManager.Resolve<Asswipe.Client.Systems.Editor.ProceduralEditorSystem>();
-        int waitPerShot = _animCaptureCycles ? 22 : 35;
+        int waitPerShot = Math.Max(2, suite.WaitFrames);
         if (!_animCaptureOpened)
         {
             _animCaptureOpened = true;
@@ -770,75 +781,19 @@ public abstract class EngineApp : EngineClass, IDisposable
         }
         if (!editor.IsReadyForCapture) return;
 
-        // Clean reference-angle-matched shots (single refs OR 4-phase full-cycle motion strips for all 7 gaits + mantle):
-        (string Name, Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode Mode, float Yaw, float Pitch, float Dist, System.Numerics.Vector3 Focus, float Phase, float ActionT)[] shots = _animCaptureCycles
-        ? [
-            // 1. Walk (4 phases across full cycle matching walk_full.gif)
-            ("walk_0",       Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Walk,         -1.50f, 0.10f, 3.30f, new(0f, 0.96f, 0f),  0.00f, -1f),
-            ("walk_1",       Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Walk,         -1.50f, 0.10f, 3.30f, new(0f, 0.96f, 0f),  0.25f, -1f),
-            ("walk_2",       Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Walk,         -1.50f, 0.10f, 3.30f, new(0f, 0.96f, 0f),  0.50f, -1f),
-            ("walk_3",       Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Walk,         -1.50f, 0.10f, 3.30f, new(0f, 0.96f, 0f),  0.75f, -1f),
-            // 2. Jog (4 phases matching idle_jog.gif F55..F86)
-            ("jog_0",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Jog,          -1.50f, 0.10f, 3.30f, new(0f, 0.94f, 0f),  0.04f, -1f),
-            ("jog_1",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Jog,          -1.50f, 0.10f, 3.30f, new(0f, 0.94f, 0f),  0.28f, -1f),
-            ("jog_2",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Jog,          -1.50f, 0.10f, 3.30f, new(0f, 0.94f, 0f),  0.54f, -1f),
-            ("jog_3",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Jog,          -1.50f, 0.10f, 3.30f, new(0f, 0.94f, 0f),  0.78f, -1f),
-            // 3. Run / Sprint (4 phases matching ref.gif F0..F22)
-            ("sprint_0",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Run,          -1.50f, 0.10f, 3.35f, new(0f, 0.94f, 0f),  0.04f, -1f),
-            ("sprint_1",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Run,          -1.50f, 0.10f, 3.35f, new(0f, 0.94f, 0f),  0.28f, -1f),
-            ("sprint_2",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Run,          -1.50f, 0.10f, 3.35f, new(0f, 0.94f, 0f),  0.54f, -1f),
-            ("sprint_3",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Run,          -1.50f, 0.10f, 3.35f, new(0f, 0.94f, 0f),  0.78f, -1f),
-            // 4. Walk Crouch (4 phases — ultra-low stealth creep)
-            ("wcrouch_0",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchWalk,   -1.50f, 0.10f, 2.75f, new(0f, 0.58f, 0.08f), 0.00f, -1f),
-            ("wcrouch_1",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchWalk,   -1.50f, 0.10f, 2.75f, new(0f, 0.58f, 0.08f), 0.25f, -1f),
-            ("wcrouch_2",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchWalk,   -1.50f, 0.10f, 2.75f, new(0f, 0.58f, 0.08f), 0.50f, -1f),
-            ("wcrouch_3",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchWalk,   -1.50f, 0.10f, 2.75f, new(0f, 0.58f, 0.08f), 0.75f, -1f),
-            // 5. Jog Crouch / Crouch-Run (4 phases matching crouch.gif F24..F62)
-            ("jcrouch_0",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchRun,    -1.50f, 0.10f, 2.85f, new(0f, 0.64f, 0.08f), 0.04f, -1f),
-            ("jcrouch_1",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchRun,    -1.50f, 0.10f, 2.85f, new(0f, 0.64f, 0.08f), 0.28f, -1f),
-            ("jcrouch_2",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchRun,    -1.50f, 0.10f, 2.85f, new(0f, 0.64f, 0.08f), 0.54f, -1f),
-            ("jcrouch_3",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchRun,    -1.50f, 0.10f, 2.85f, new(0f, 0.64f, 0.08f), 0.78f, -1f),
-            // 6. Walk Crawl (4 phases — ultra-low belly-hugging stealth creep)
-            ("wcrawl_0",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WalkCrawl,     1.54f, 0.14f, 2.70f, new(0f, 0.20f, -0.05f), 0.02f, -1f),
-            ("wcrawl_1",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WalkCrawl,     1.54f, 0.14f, 2.70f, new(0f, 0.20f, -0.05f), 0.27f, -1f),
-            ("wcrawl_2",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WalkCrawl,     1.54f, 0.14f, 2.70f, new(0f, 0.20f, -0.05f), 0.52f, -1f),
-            ("wcrawl_3",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WalkCrawl,     1.54f, 0.14f, 2.70f, new(0f, 0.20f, -0.05f), 0.77f, -1f),
-            // 7. Fast Crawl (4 phases — lifted tabletop MGSV ladder crawl)
-            ("crawl_0",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FrontCrawl,    1.54f, 0.14f, 2.70f, new(0f, 0.24f, -0.05f), 0.02f, -1f),
-            ("crawl_1",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FrontCrawl,    1.54f, 0.14f, 2.70f, new(0f, 0.24f, -0.05f), 0.27f, -1f),
-            ("crawl_2",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FrontCrawl,    1.54f, 0.14f, 2.70f, new(0f, 0.24f, -0.05f), 0.52f, -1f),
-            ("crawl_3",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FrontCrawl,    1.54f, 0.14f, 2.70f, new(0f, 0.24f, -0.05f), 0.77f, -1f),
-            // 8. Wall Mantle (4 phases: Pull -> Hook -> Step-Over -> Top-Out matching mantle.gif)
-            ("mantle_0",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.LedgeClamber,  2.92f, 0.16f, 3.10f, new(0f, 0.88f, 0.10f), -1f, 1.15f * 0.26f),
-            ("mantle_1",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.LedgeClamber,  2.92f, 0.16f, 3.10f, new(0f, 0.88f, 0.10f), -1f, 1.15f * 0.46f),
-            ("mantle_2",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.LedgeClamber,  2.92f, 0.16f, 3.10f, new(0f, 0.88f, 0.10f), -1f, 1.15f * 0.74f),
-            ("mantle_3",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.LedgeClamber,  2.92f, 0.16f, 3.10f, new(0f, 0.88f, 0.10f), -1f, 1.15f * 0.94f),
-          ]
-        : [
-            ("01_idle",          Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Idle,         -1.15f, 0.12f, 3.35f, new(0f, 1.00f, 0f),  -1f,   -1f),
-            ("02_walk",          Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Walk,         -1.50f, 0.10f, 3.35f, new(0f, 0.98f, 0f),  0.04f, -1f),
-            ("03_jog",           Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Jog,          -1.50f, 0.10f, 3.35f, new(0f, 0.96f, 0f),  0.06f, -1f),
-            ("04_sprint",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Run,          -1.50f, 0.10f, 3.35f, new(0f, 0.94f, 0f),  0.28f, -1f),
-            ("05_crouch_idle",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Crouch,       -1.54f, 0.10f, 2.55f, new(0f, 0.54f, 0.06f), -1f, -1f),
-            ("06_crouch_walk",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.CrouchRun,    -1.50f, 0.10f, 2.75f, new(0f, 0.62f, 0.08f), 0.05f, -1f),
-            ("07_prone_crawl",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FrontCrawl,    1.54f, 0.12f, 2.70f, new(0f, 0.24f, -0.05f), 0.52f, -1f),
-            ("08_brake_pivot",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Pivot180,     -0.35f, 0.28f, 2.95f, new(0f, 0.66f, 0f),  -1f,   0.65f + 0.42f * 0.30f),
-            ("09_dolphin_dive",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.DolphinDive,  -1.45f, 0.14f, 3.35f, new(0f, 0.50f, 0.25f), -1f, 0.65f + 0.56f * 0.34f),
-            ("10_mantle_hook",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.LedgeClamber,  2.92f, 0.16f, 3.10f, new(0f, 0.88f, 0.10f), -1f, 1.15f * 0.46f),
-            ("11_mantle_step",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.LedgeClamber,  2.92f, 0.16f, 3.10f, new(0f, 0.88f, 0.10f), -1f, 1.15f * 0.74f),
-          ];
-
-        if (_animCaptureStep >= shots.Length)
+        if (_animCaptureStep >= suite.Shots.Count)
         {
             _animCaptureDir = null;
             RequestClose();
             return;
         }
 
-        var s = shots[_animCaptureStep];
+        var s = suite.Shots[_animCaptureStep];
+        if (!Enum.TryParse<Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode>(s.Mode, ignoreCase: true, out var mode))
+            mode = Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Idle;
         if (_animCaptureWaitFrames == waitPerShot)
         {
-            editor.SetCapturePose(s.Mode, s.Yaw, s.Pitch, s.Dist, s.Focus, s.Phase, s.ActionT, hideUi: true);
+            editor.SetCapturePose(mode, s.Yaw, s.Pitch, s.Dist, s.Focus, s.Phase, s.ActionT, hideUi: true);
         }
         if (--_animCaptureWaitFrames <= 0)
         {
@@ -855,7 +810,7 @@ public abstract class EngineApp : EngineClass, IDisposable
             }
             _animCaptureStep++;
             _animCaptureWaitFrames = waitPerShot;
-            if (_animCaptureStep >= shots.Length)
+            if (_animCaptureStep >= suite.Shots.Count)
             {
                 _animCaptureDir = null;
                 RequestClose();

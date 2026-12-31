@@ -128,6 +128,14 @@ public sealed class HolsterSystem : EntitySystem
 
         // ------------------------------------------------------------------ swapping: put away, then draw
         st.HeldSlot = weapons.Current;
+        bool hasCombatStyle = e.Has<CombatStyleComponent>();
+        if (hasCombatStyle && e.Get<CombatStyleComponent>().PreviewOverride)
+        {
+            foreach (var bone in st.Driven) Release(e, bone);
+            st.Driven.Clear();
+            return;
+        }
+        bool iaidoProceduralDraw = hasCombatStyle && e.Get<CombatStyleComponent>().DrawStyle == Asswipe.Shared.Combat.WeaponDrawStyle.IaidoNukitsuke;
         if (a.State == CombatActionState.Swapping && a.StateLength > 0f)
         {
             float t = Math.Clamp(a.StateTime / a.StateLength, 0f, 1f);
@@ -258,7 +266,7 @@ public sealed class HolsterSystem : EntitySystem
                     st.DrawSpring.Step(dt, readyLocalPos, readyLocalRot, out var outLocalPos, out var outLocalRot);
                     target = (frame.ToWorld(outLocalPos), Quaternion.Normalize(Quaternion.Concatenate(outLocalRot, frame.Rotation)));
                 }
-                if (hasFrom || hasTo) SetHand(e, handBone, target.P, target.R);
+                if ((hasFrom || hasTo) && !(iaidoProceduralDraw && (drawIsBlade || stowIsBlade))) SetHand(e, handBone, target.P, target.R);
             }
         }
         else
@@ -302,10 +310,9 @@ public sealed class HolsterSystem : EntitySystem
                 if (!st.GuardInit) { st.GuardPos = pos; st.GuardRot = rot; }
                 st.GuardPos = Vector3D.Lerp(st.GuardPos, pos, k);
                 st.GuardRot = Quaternion.Slerp(st.GuardRot, rot, k);
-                // Unarmed, a body whose holsters don't take the guard zones (the player) guards with the Atk_Guard key
-                // instead (ManeuverAnimationSystem).
-                bool fallback = weapon != null ? string.IsNullOrEmpty(a.GuardPoseId)
-                    : weapons.Current < 0 && e.Has<HolsterComponent>() && e.Get<HolsterComponent>().UnarmedGuardZones;
+                // Unified procedural combat (CombatStyleComponent) owns all melee guards cleanly; only legacy rigs without CombatStyle fall back to static BlockZone hand overrides.
+                bool fallback = !hasCombatStyle && (weapon != null ? string.IsNullOrEmpty(a.GuardPoseId)
+                    : weapons.Current < 0 && e.Has<HolsterComponent>() && e.Get<HolsterComponent>().UnarmedGuardZones);
                 if (fallback && !st.Swapping && a.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)
                     && a.Defense != AutoDefense.Intercept)
                     SetHand(e, NaturalWeaponsComponent.HandBoneOf(e, "hand.R"), st.GuardPos, st.GuardRot);

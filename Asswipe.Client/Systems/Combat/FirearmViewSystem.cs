@@ -969,6 +969,8 @@ public sealed class FirearmViewSystem : EntitySystem
             e.Has<FirearmComponent>() && e.Has<FirearmViewComponent>() && !e.Get<FirearmViewComponent>().FollowHand ||
             Proto.TryIndex<WeaponDefinitionPrototype>(hold.Item.Get<WeaponItemComponent>().Weapon) is not { } def ||
             def.FindSocket(name) is not { Kind: WeaponSocketKind.SupportHand } socket) return;
+        // Unified procedural combat owns two-handed & half-sword support hands on melee weapons directly.
+        if (e.Has<CombatStyleComponent>() && Proto.TryIndex<CombatWeaponPrototype>(def.ID) is { IsRanged: false }) return;
         var grip = def.FindSocket(WeaponSocketKind.Grip);
         var hand = NaturalWeaponsComponent.HandBoneOf(e, def.HandBone);
         var off = NaturalWeaponsComponent.HandBoneOf(e, def.SupportBone);

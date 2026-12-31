@@ -893,12 +893,12 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Intent.Jump = false;
         }
 
-        // Ctrl in the air: a flip (forward the way we fly, or to the side), with extra air control to adjust the landing.
-        // Overgrowth: the flip goes the way the keys push (forward, back, sideways or between), else the way we fly.
+        // Ctrl/Roll in the air: directional aerial flip (Front Flip, Back Flip, Left/Right Side Flip) from WASD wish,
+        // falling back to travel velocity (or facing when moving straight up/down)!
         if (rollPressed && !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver == Maneuver.None)
         {
-            // The air roll ignores the keys: it turns the way the body flies (or faces, flying straight up or down).
-            Vector3 dir = hVel.LengthSquared() > 0.25f ? Vector3.Normalize(hVel) : (free ? forward : frame.Along * move.Facing);
+            Vector3 dir = wish.LengthSquared() > 0.04f ? Vector3.Normalize(wish)
+                : (hVel.LengthSquared() > 0.25f ? Vector3.Normalize(hVel) : (free ? forward : frame.Along * move.Facing));
             MovementManeuvers.StartRoll(ref move, dir, hVel.Length(), forward, right, fromCrouch: false);
             move.Maneuver = Maneuver.AirFlip;
             move.FlipFromRoll = false;

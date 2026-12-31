@@ -42,13 +42,14 @@ namespace Asswipe.Client.Systems.Inventory;
 public sealed class InventorySystem : EntitySystem
 {
     [Dependency] private ArmorPieceSystem _pieces = default!;
+    [Dependency] private ScabbardPhysicsSystem _scabbards = default!;
     [Dependency] private MapBrushSystem _brushes = default!;
     [Dependency] private Asswipe.Systems.Physics.RagdollSystem _ragdolls = default!;
 
     private static readonly Vector4 PlaceholderColor = new(0.42f, 0.45f, 0.38f, 1f);
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
-    public override int Order => 42;
+    public override int Order => 38;
 
     /// <summary>What an applied inventory put on one entity.</summary>
     public sealed class Applied
@@ -399,8 +400,20 @@ public sealed class InventorySystem : EntitySystem
         else return false;
         var s = slots[slot];
         // Slots scale with the piece (a belt on a bigger body puts its pouches further out); their rotation does not.
-        position = piecePos + Vector3.Transform(s.Position * pieceScale, pieceRot).ToDouble();
-        rotation = Quaternion.Normalize(Quaternion.Concatenate(s.SafeRotation, pieceRot));
+        Vector3 localPos = s.Position * pieceScale;
+        Quaternion localRot = s.SafeRotation;
+        // Keep scabbard-stowed weapons & holster bores locked to the dynamic pendulum/collision-avoided scabbard!
+        if (s.Name.Contains("Scabbard", StringComparison.OrdinalIgnoreCase)
+            && _scabbards.TryGetDynamicOffset(container, out var hingeLocal, out var deltaRot))
+        {
+            // Mirror X onto left hip automatically when wearing in Iaido left-hip carry!
+            if (hingeLocal.X > 0f && localPos.X < 0f) localPos.X = -localPos.X;
+            Vector3 scaledHinge = hingeLocal * pieceScale;
+            localPos = scaledHinge + Vector3.Transform(localPos - scaledHinge, deltaRot);
+            localRot = Quaternion.Normalize(Quaternion.Concatenate(localRot, deltaRot));
+        }
+        position = piecePos + Vector3.Transform(localPos, pieceRot).ToDouble();
+        rotation = Quaternion.Normalize(Quaternion.Concatenate(localRot, pieceRot));
         return true;
     }
 

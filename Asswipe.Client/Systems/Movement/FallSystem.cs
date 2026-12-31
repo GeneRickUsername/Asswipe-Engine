@@ -557,65 +557,38 @@ public sealed class FallSystem : EntitySystem
         // Fighting to stay on its feet (HitReactionSystem's stumble): its own pose, not a fall's.
         if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().Stumbling) return;
 
+        _bones = SkeletonHierarchy.BoneMap(rig);
         if (state.Grounded)
         {
-            // On the floor: only what the reactions ask for, over whatever the body was doing (its tension relaxes the rest).
-            // The clutch (NerveSystem) owns the arms while it holds: the writhe pose and the arm swings give way to it.
-            float free = 1f - Math.Clamp(state.Clutch, 0f, 1f);
-            // In pain the legs go through the flail keys fast, kicking; the arms and trunk flail too where the clutch
-            // leaves them free (the hands stay on the wound).
-            if (state.Writhe > 0.001f)
+            // Zero-keyframe procedural grounded fall reactions: head/face shielding & pain writhing (leaving arms to NerveSystem clutch!).
+            var downSample = ParametricAirModel.EvaluateFallRecovery(new ParametricFallRecoveryInput
             {
-                BlendFlailCycle(ev, state.Time * WritheKickRate, state.Writhe * WritheLegWeight, RigPoseMath.IsLowerBody);
-                if (free > 0.01f) BlendFlailCycle(ev, state.Time * 0.6f, state.Writhe * 0.6f * free, NotLegs);
-            }
-            if (state.HeadGuard > 0.001f) ev.Blend(ProtectPose, state.HeadGuard * free);
-            if (state.FaceGuard > 0.001f) ev.Blend(FaceGuardPose, state.FaceGuard * free);
-            if (state.Writhe <= 0.01f) return;
-            // Writhing: uneven twisting and curling of the legs and trunk, the knees drawn up, rolling side to side; the
-            // arms flail too unless they are holding the wound.
-            _bones = SkeletonHierarchy.BoneMap(rig);
-            float w = state.Writhe, tt = state.Time;
-            Swing(rig, ev, "upper_arm.L", MathF.Sin(tt * 2.9f) * 45f * w * free);
-            Swing(rig, ev, "upper_arm.R", MathF.Sin(tt * 2.4f + 2f) * 45f * w * free);
-            // Kicking: each leg draws up and lashes out on its own quick, uneven beat (the feet thrash like a maniac's).
-            float kL = Kick(tt * WritheKickSpeed), kR = Kick(tt * WritheKickSpeed * 0.87f + 1.9f);
-            Swing(rig, ev, "thigh.L", (MathF.Sin(tt * 2.1f + 1f) * 15f + 25f + kL * 45f) * w);
-            Swing(rig, ev, "thigh.R", (MathF.Sin(tt * 1.8f + 3f) * 15f + 25f + kR * 45f) * w);
-            Swing(rig, ev, "shin.L", -(kL * 70f + 10f) * w);
-            Swing(rig, ev, "shin.R", -(kR * 70f + 10f) * w);
-            Swing(rig, ev, "spine", (MathF.Sin(tt * 1.5f) * 15f + 10f) * w);
-            Twist(rig, ev, "chest", MathF.Sin(tt * 1.1f + 0.5f) * 25f * w);
+                Time = state.Time,
+                ProtectHeadWeight = state.HeadGuard,
+                FaceShieldWeight = state.FaceGuard,
+                WritheWeight = state.Writhe,
+                ArmClutchWeight = Math.Clamp(state.Clutch, 0f, 1f),
+                ImpactDirChar = Vector3.UnitZ,
+            });
+            if (downSample.Active)
+                ProceduralAnimationSystem.ApplyAirSample(rig, Entity.Null, _bones, ev.WorkingBones, in downSample, downSample.BlendWeight, applyRootRotation: false);
             return;
         }
 
+        // Zero-keyframe procedural airborne active-ragdoll fall reactions (replaces legacy Fall_Flail_A/B/C, Fall_ProtectHead, Fall_Brace):
+        // seamless continuous blend across windmilling flail, defensive skull/face shield, and flexed-elbow impact brace!
         float flail = MathF.Max(0f, 1f - state.Protect - state.Brace - state.AirFaceGuard);
-        BlendFlailCycle(ev, state.Time, 1f);
-        if (state.Protect > 0.001f) ev.Blend(ProtectPose, state.Protect);
-        if (state.Brace > 0.001f) ev.Blend(BracePose, state.Brace);
-        if (state.AirFaceGuard > 0.001f)
+        var airSample = ParametricAirModel.EvaluateFallRecovery(new ParametricFallRecoveryInput
         {
-            ev.Blend(FaceGuardPose, state.AirFaceGuard);
-            _bones = SkeletonHierarchy.BoneMap(rig);
-            // Tuck chin & pull forearms/hands tightly across the face to shield it from impending ground impact.
-            float fg = state.AirFaceGuard;
-            Swing(rig, ev, "head", 22f * fg);
-            Swing(rig, ev, "neck", 14f * fg);
-            Swing(rig, ev, "upper_arm.L", 48f * fg);
-            Swing(rig, ev, "upper_arm.R", 48f * fg);
-            Swing(rig, ev, "forearm.L", 62f * fg);
-            Swing(rig, ev, "forearm.R", 62f * fg);
-        }
-
-        // Windmill on top of the flail pose: the arms swing round in opposite phase, the legs pedal.
-        if (flail <= 0.01f) return;
-        _bones = SkeletonHierarchy.BoneMap(rig);
-        float t = state.Time * 7.5f, swing = flail * FlailSwing;
-        if (swing <= 0.001f) return;
-        Swing(rig, ev, "upper_arm.L", MathF.Sin(t) * 55f * swing);
-        Swing(rig, ev, "upper_arm.R", MathF.Sin(t + MathF.PI) * 55f * swing);
-        Swing(rig, ev, "thigh.L", MathF.Sin(t * 0.8f) * 25f * swing);
-        Swing(rig, ev, "thigh.R", MathF.Sin(t * 0.8f + MathF.PI) * 25f * swing);
+            Time = state.Time,
+            FlailWeight = flail,
+            ProtectHeadWeight = state.Protect,
+            FaceShieldWeight = state.AirFaceGuard,
+            BraceWeight = state.Brace,
+            ImpactDirChar = Vector3.UnitZ,
+        });
+        if (airSample.Active)
+            ProceduralAnimationSystem.ApplyAirSample(rig, Entity.Null, _bones, ev.WorkingBones, in airSample, airSample.BlendWeight, applyRootRotation: false);
     }
 
     /// <summary>Which two flail keys are mixed at <paramref name="time"/> and how far between them (tests, debug).</summary>

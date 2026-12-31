@@ -40,6 +40,8 @@ public sealed class MeleeSweepSystem : EntitySystem
     private readonly Dictionary<Entity, Vector3> _tipVelocity = new();
     private readonly Dictionary<(Entity, string), Vector3D<double>> _lastBoneTip = new();
     private readonly Dictionary<(Entity, string), Vector3D<double>> _lastShapePos = new();
+    private readonly Dictionary<(Entity, string), (Vector3D<double> A, Vector3D<double> B)> _lastShapeSeg = new();
+    private readonly Dictionary<Entity, (Vector3D<double> Root, Vector3D<double> Tip)> _lastLimbSeg = new();
     /// <summary>The targets this frame's sweep touched (cleared before each sweep).</summary>
     private readonly HashSet<Entity> _touched = new();
     private float _dt;
@@ -121,30 +123,52 @@ public sealed class MeleeSweepSystem : EntitySystem
     {
         _lastTip.Remove(e);
         _tipVelocity.Remove(e);
+        _lastLimbSeg.Remove(e);
         _deadShapeKeys.Clear();
         foreach (var key in _lastShapePos.Keys) if (key.Item1 == e) _deadShapeKeys.Add(key);
         for (int i = 0; i < _deadShapeKeys.Count; i++) _lastShapePos.Remove(_deadShapeKeys[i]);
+        _deadShapeKeys.Clear();
+        foreach (var key in _lastShapeSeg.Keys) if (key.Item1 == e) _deadShapeKeys.Add(key);
+        for (int i = 0; i < _deadShapeKeys.Count; i++) _lastShapeSeg.Remove(_deadShapeKeys[i]);
         _deadBoneKeys.Clear();
         foreach (var key in _lastBoneTip.Keys) if (key.Item1 == e) _deadBoneKeys.Add(key);
         for (int i = 0; i < _deadBoneKeys.Count; i++) _lastBoneTip.Remove(_deadBoneKeys[i]);
     }
 
-    /// <summary>Sample the drawn blade before the first active step, never the end of a previous swing.</summary>
+    /// <summary>Sample the drawn blade or striking limb before the first active step, never the end of a previous swing.</summary>
     public void BeginSwing(Entity e, CombatWeaponPrototype? weapon, in CombatActionComponent action)
     {
         ForgetTips(e);
         var started = new StrikeStartedEvent();
         EventBus.Raise(e, ref started);
-        if (weapon == null || weapon.Kind == WeaponKind.Unarmed ||
-            CombatRules.CurrentAttack(weapon, action) is not { } attack ||
-            attack.Limb is not (AttackLimb.HandL or AttackLimb.HandR) ||
-            !_blades.TryBladeSegment(e, out _, out var tip, out _, out bool left) ||
-            left != CombatRules.LeftLimb(CombatRules.PhysicalLimb(e, attack.Limb))) return;
+        if (weapon == null) return;
 
-        _lastTip[e] = tip;
-        foreach (var shape in _blades.HitShapesOf(e))
-            if ((shape.B - shape.A).LengthSquared <= 1e-6)
-                _lastShapePos[(e, shape.Name)] = shape.B;
+        // Snapshot initial live weapon HitShapes (for zero-tunneling continuous capsule sweeps!)
+        if (weapon.Kind != WeaponKind.Unarmed && _blades.TryBladeSegment(e, out _, out var tip, out _, out _))
+        {
+            _lastTip[e] = tip;
+            foreach (var shape in _blades.HitShapesOf(e))
+            {
+                if ((shape.B - shape.A).LengthSquared <= 1e-6)
+                    _lastShapePos[(e, shape.Name)] = shape.B;
+                else
+                    _lastShapeSeg[(e, shape.Name)] = (shape.A, shape.B);
+            }
+            return;
+        }
+
+        // Snapshot initial unarmed striking limb segment (forearm->hand, upper_arm->forearm, thigh->shin, shin->foot)
+        AttackLimb limb = AttackLimb.HandR;
+        if (CombatRules.CurrentAttack(weapon, action) is { } atk) limb = atk.Limb;
+        else if (e.Has<CombatStyleComponent>() && e.Get<CombatStyleComponent>().ActiveTechnique != CombatTechniqueKind.None)
+            limb = CombatStyleCatalog.SpecOf(e.Get<CombatStyleComponent>().ActiveTechnique).Limb;
+
+        var phys = CombatRules.PhysicalLimb(e, limb);
+        if (TryStrikingCapsule(e, phys, out var r0, out var t0))
+        {
+            _lastLimbSeg[e] = (r0, t0);
+            _lastTip[e] = t0;
+        }
     }
 
     /// <summary>The active window's hit test and hit-list pruning for one frame.</summary>
@@ -171,9 +195,11 @@ public sealed class MeleeSweepSystem : EntitySystem
         if (w.Kind == WeaponKind.Unarmed && SweepPoseStrike(e, ref a, w, atk, facing)) return;
 
         var striking = CombatRules.PhysicalLimb(e, atk.Limb);
-        if ((atk.Upper != null || atk.Lower != null || atk.HasChain || atk.Pose.IsValid || atk.HasLegs)
-            && (CombatRules.LiveLimb(e, AttackAnimationSystem.RootBone(striking), AttackAnimationSystem.EffectorBone(striking), out var root, out var tip)
-                || _attackAnim.TryStrikeLimb(e, atk, a, out root, out tip)))
+        bool hasLiveLimb = TryStrikingCapsule(e, striking, out var root, out var tip)
+            || CombatRules.LiveLimb(e, AttackAnimationSystem.RootBone(striking), AttackAnimationSystem.EffectorBone(striking), out root, out tip)
+            || _attackAnim.TryStrikeLimb(e, atk, a, out root, out tip);
+
+        if (hasLiveLimb)
         {
             Vector3 limb = (tip - root).ToFloat();
             float limbLength = limb.Length();
@@ -181,30 +207,25 @@ public sealed class MeleeSweepSystem : EntitySystem
             var tipOut = tip + (dir * _reach.WeaponLength(e, w, striking)).ToDouble();
             float? bladeSweepRadius = null;
             bool drawnBlade = false;
-            // A weapon in the hand strikes with the blade as it is drawn: from its grip to its tip (the sockets and placement of the
-            // model), not a guess along the forearm. The arm behind it is not what hits.
+            // A weapon in the hand strikes with its real live 3D HitShapes / blade capsule (continuous sub-stepped collider sweep!).
             if (w.Kind != WeaponKind.Unarmed && atk.Limb is AttackLimb.HandL or AttackLimb.HandR
                 && _blades.TryBladeSegment(e, out var bladeGrip, out var bladeTip, out float bladeRadius, out bool bladeLeft) && bladeLeft == CombatRules.LeftLimb(striking))
             {
                 root = bladeGrip;
                 tipOut = bladeTip;
                 drawnBlade = true;
-                // The sweep is as thick as the blade's own edge shape, not the default fist-sized capsule.
                 if (Proto.TryIndex<WeaponDefinitionPrototype>(w.ID) is { } wdef)
                 {
                     for (int hi = 0; hi < wdef.HitShapes.Count; hi++)
                         if (!wdef.HitShapes[hi].IsPoint) { bladeSweepRadius = MathF.Max(cfg.MinBladeRadius, bladeRadius); break; }
                 }
             }
-            // Bare-handed, the blow is the fist (or foot) and the forearm (or shin) behind it, not the whole arm from the
-            // shoulder: a bent arm up close does not count as having landed.
-            if (w.Kind == WeaponKind.Unarmed) root = root + (tip - root) * cfg.UnarmedRootMidShare;
             if (_lastTip.TryGetValue(e, out var prev) && _dt > 1e-4f)
-            {
                 _tipVelocity[e] = ((tipOut - prev) / _dt).ToFloat();
-            }
-            else _tipVelocity.Remove(e);
-            // A weapon with hit shapes lands blows with those and only those: no makeshift grip-to-tip capsule beside them.
+            else
+                _tipVelocity.Remove(e);
+
+            // Drawn weapons with authored HitShapes sweep every capsule continuously across 4 sub-steps (zero tunneling!).
             if (drawnBlade)
             {
                 var shapes = _blades.HitShapesOf(e);
@@ -215,13 +236,29 @@ public sealed class MeleeSweepSystem : EntitySystem
                     return;
                 }
             }
-            bool hit = Cast(e, ref a, w, atk, root, tipOut, facing, cfg, bladeSweepRadius);
-            // The backup sweep (last tip to this tip) is for fists and limbs; a drawn blade's own sweep already covers its length,
-            // and a line across the whole arc of the swing is far bigger than the weapon.
-            if (!hit && !drawnBlade && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing, cfg, bladeSweepRadius);
+
+            // Continuous sub-stepped capsule collider sweep for unarmed limbs (and blades without authored HitShapes).
+            bool hit = false;
+            if (_lastLimbSeg.TryGetValue(e, out var prevSeg))
+            {
+                const int subSteps = 3;
+                for (int s = 1; s <= subSteps; s++)
+                {
+                    double alpha = s / (double)subSteps;
+                    var segA = Vector3D.Lerp(prevSeg.Root, root, alpha);
+                    var segB = Vector3D.Lerp(prevSeg.Tip, tipOut, alpha);
+                    if (Cast(e, ref a, w, atk, segA, segB, facing, cfg, bladeSweepRadius))
+                        hit = true;
+                }
+            }
+            else
+            {
+                hit = Cast(e, ref a, w, atk, root, tipOut, facing, cfg, bladeSweepRadius);
+            }
+            if (!hit && !drawnBlade && _lastTip.TryGetValue(e, out var last))
+                Cast(e, ref a, w, atk, last, tipOut, facing, cfg, bladeSweepRadius);
+            _lastLimbSeg[e] = (root, tipOut);
             _lastTip[e] = tipOut;
-            // The weapon's other hitting parts (pommel, a second edge) sweep too, each at its own radius and damage type; the
-            // main edge is the first capsule shape and was swept above.
             if (drawnBlade) SweepExtraShapes(e, ref a, w, atk, facing, null);
             return;
         }
@@ -229,6 +266,24 @@ public sealed class MeleeSweepSystem : EntitySystem
         _tipVelocity.Remove(e);
         var origin = t.Position + (CombatRules.Up(t) * CombatRules.HeightOf(atk.Height) - facing * cfg.FallbackCastBack).ToDouble();
         Cast(e, ref a, w, atk, origin, origin + (facing * (w.Reach + cfg.FallbackReachPadding)).ToDouble(), facing, cfg);
+    }
+
+    /// <summary>Exact anatomical collider capsule (proximal -> distal bone) for each striking limb.</summary>
+    private static bool TryStrikingCapsule(Entity e, AttackLimb limb, out Vector3D<double> a, out Vector3D<double> b)
+    {
+        (string rootBone, string tipBone) = limb switch
+        {
+            AttackLimb.HandL => ("forearm.L", "hand.L"),
+            AttackLimb.HandR => ("forearm.R", "hand.R"),
+            AttackLimb.ElbowL => ("upper_arm.L", "forearm.L"),
+            AttackLimb.ElbowR => ("upper_arm.R", "forearm.R"),
+            AttackLimb.KneeL => ("thigh.L", "shin.L"),
+            AttackLimb.KneeR => ("thigh.R", "shin.R"),
+            AttackLimb.FootL => ("shin.L", "foot.L"),
+            AttackLimb.FootR => ("shin.R", "foot.R"),
+            _ => ("forearm.R", "hand.R"),
+        };
+        return CombatRules.LiveLimb(e, rootBone, tipBone, out a, out b);
     }
 
     private void SweepExtraShapes(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing, List<BladeGeometrySystem.WorldHitShape>? precomputed, bool skipMain = true)
@@ -242,9 +297,33 @@ public sealed class MeleeSweepSystem : EntitySystem
             if (skipMain && capsule && !mainSkipped) { mainSkipped = true; continue; }
             var tip = sh.B;
             var key = (e, sh.Name);
-            if (capsule) Cast(e, ref a, w, atk, sh.A, tip, facing, cfg, MathF.Max(cfg.ExtraShapeMinRadius, sh.Radius), sh.Damage);
-            else if (_lastShapePos.TryGetValue(key, out var prev)) Cast(e, ref a, w, atk, prev, tip, facing, cfg, MathF.Max(cfg.ExtraShapeMinRadius, sh.Radius), sh.Damage);
-            if (!capsule) _lastShapePos[key] = tip;
+            float rad = MathF.Max(cfg.ExtraShapeMinRadius, sh.Radius);
+            if (capsule)
+            {
+                // Continuous sub-stepped capsule ribbon from previous frame's blade edge to current frame's blade edge!
+                if (_lastShapeSeg.TryGetValue(key, out var prevSeg))
+                {
+                    const int subSteps = 4;
+                    for (int s = 1; s <= subSteps; s++)
+                    {
+                        double alpha = s / (double)subSteps;
+                        var subA = Vector3D.Lerp(prevSeg.A, sh.A, alpha);
+                        var subB = Vector3D.Lerp(prevSeg.B, tip, alpha);
+                        Cast(e, ref a, w, atk, subA, subB, facing, cfg, rad, sh.Damage);
+                    }
+                }
+                else
+                {
+                    Cast(e, ref a, w, atk, sh.A, tip, facing, cfg, rad, sh.Damage);
+                }
+                _lastShapeSeg[key] = (sh.A, tip);
+            }
+            else
+            {
+                if (_lastShapePos.TryGetValue(key, out var prev))
+                    Cast(e, ref a, w, atk, prev, tip, facing, cfg, rad, sh.Damage);
+                _lastShapePos[key] = tip;
+            }
         }
     }
 

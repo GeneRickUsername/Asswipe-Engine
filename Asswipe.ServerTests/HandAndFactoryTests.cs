@@ -300,10 +300,12 @@ public sealed class HandAndFactoryTests
 
         var down = new Asswipe.Shared.Components.Movement.CombatMovementComponent();
         Asswipe.Shared.Movement.MovementManeuvers.StartRoll(ref down, fwd, 4.0f, fwd, right, fromCrouch: false);
+        down.RollStyle = Asswipe.Shared.Components.Movement.RollStyle.Tucked;
         Vector3 downVel = fwd * down.RollSpeed;
 
         var upMove = new Asswipe.Shared.Components.Movement.CombatMovementComponent();
         Asswipe.Shared.Movement.MovementManeuvers.StartRoll(ref upMove, fwd, 4.0f, fwd, right, fromCrouch: false);
+        upMove.RollStyle = Asswipe.Shared.Components.Movement.RollStyle.Tucked;
         Vector3 upVel = fwd * upMove.RollSpeed;
 
         var intent = new Asswipe.Shared.Components.Movement.MovementIntent { Roll = true };
@@ -325,6 +327,7 @@ public sealed class HandAndFactoryTests
         // 2. External sideways wind/impulse deflects roll velocity AND updates RollHeading to match!
         var side = new Asswipe.Shared.Components.Movement.CombatMovementComponent();
         Asswipe.Shared.Movement.MovementManeuvers.StartRoll(ref side, fwd, 3.5f, fwd, right, fromCrouch: false);
+        side.RollStyle = Asswipe.Shared.Components.Movement.RollStyle.Tucked;
         Vector3 sideVel = fwd * side.RollSpeed;
         var sSide = Asswipe.Shared.Movement.MovementManeuvers.ApplyRollForces(ref side, intent, up, up, Vector3.Zero, new Vector3(-25f, 0f, 0f), 0.2f, ref sideVel);
         Asswipe.Shared.Movement.MovementManeuvers.AdvanceRollFromVelocity(ref side, sideVel, sSide, fwd, right, 0.2f);

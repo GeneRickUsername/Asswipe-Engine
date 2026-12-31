@@ -50,18 +50,14 @@ public class Program
             app.ConfigureNetTest(address, user, pass, seconds, moveX);
         }
 
-        // CLI animation reference capture modes: --capture-anim-refs <outDir> | --capture-anim-cycles <outDir>
-        int animRefArg = Array.IndexOf(args, "--capture-anim-refs");
-        if (animRefArg >= 0)
+        // Data-driven animation capture suites (Assets/Prototypes/Animation/AnimCaptureSuites.yml):
+        // --capture-suite <SuiteId> <outDir>
+        int suiteArg = Array.IndexOf(args, "--capture-suite");
+        if (suiteArg >= 0)
         {
-            string outDir = animRefArg + 1 < args.Length ? args[animRefArg + 1] : "anim_refs";
-            app.ConfigureAnimRefCapture(outDir, cyclesMode: false);
-        }
-        int animCyclesArg = Array.IndexOf(args, "--capture-anim-cycles");
-        if (animCyclesArg >= 0)
-        {
-            string outDir = animCyclesArg + 1 < args.Length ? args[animCyclesArg + 1] : "anim_cycles";
-            app.ConfigureAnimRefCapture(outDir, cyclesMode: true);
+            string suiteId = suiteArg + 1 < args.Length ? args[suiteArg + 1] : "AnimRefs";
+            string outDir = suiteArg + 2 < args.Length ? args[suiteArg + 2] : suiteId.ToLowerInvariant();
+            app.ConfigureAnimCapture(suiteId, outDir);
         }
 
         app.InitializeAndRun();
