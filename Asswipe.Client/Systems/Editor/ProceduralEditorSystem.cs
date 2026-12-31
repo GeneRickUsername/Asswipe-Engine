@@ -42,6 +42,15 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     public enum PreviewMode
     {
+        AirFrontFlip,
+        AirBackFlip,
+        AirSideFlip,
+        AirFreefallArch,
+        AirPreImpactBrace,
+        ZeroGFloat,
+        FallFlail,
+        FallHeadShield,
+        FallUkemiBrace,
         SwimBreaststroke,
         SwimSidestroke,
         SwimTread,
@@ -228,6 +237,55 @@ public sealed class ProceduralEditorSystem : EntitySystem
             mv.CrawlSupine = mode == PreviewMode.BackCrawl;
             mv.CrawlSupineBlend = mode == PreviewMode.BackCrawl ? 1f : 0f;
             mv.Tilt = Vector2.Zero;
+            _procedural.PreviewAirGroundDist.Remove(_preview);
+            _procedural.PreviewFallRecovery.Remove(_preview);
+            _procedural.ResetAirPreviewBlend(_preview);
+            bool isAirFlip = mode is PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip;
+            bool isAirOther = mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace;
+            if (isAirFlip || isAirOther)
+            {
+                mv.Grounded = false;
+                mv.Crouch = 0f;
+                mv.CrawlHeld = false;
+                mv.CrawlWeight = 0f;
+                if (isAirFlip)
+                {
+                    mv.Mode = MovementMode.Airborne;
+                    mv.Maneuver = Maneuver.AirFlip;
+                    mv.RollPhase = forcedCyclePhase >= 0f ? forcedCyclePhase : 0.45f;
+                    mv.RollHeading = mode == PreviewMode.AirBackFlip ? MathF.PI : (mode == PreviewMode.AirSideFlip ? MathF.PI * 0.5f : 0f);
+                    mv.FlipFromRoll = false;
+                    mv.Velocity = Vector3.Zero;
+                }
+                else if (mode == PreviewMode.ZeroGFloat)
+                {
+                    mv.Mode = MovementMode.Float;
+                    mv.Maneuver = Maneuver.None;
+                    mv.Velocity = Vector3.Zero;
+                }
+                else if (mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace)
+                {
+                    mv.Mode = MovementMode.Airborne;
+                    mv.Maneuver = Maneuver.None;
+                    mv.Velocity = new Vector3(0f, -15.5f, 0f);
+                    _procedural.PreviewAirGroundDist[_preview] = mode == PreviewMode.AirPreImpactBrace ? 1.6f : 50f;
+                }
+                else
+                {
+                    mv.Mode = MovementMode.Airborne;
+                    mv.Maneuver = Maneuver.None;
+                    mv.Velocity = Vector3.Zero;
+                    _procedural.PreviewFallRecovery[_preview] = new ParametricFallRecoveryInput
+                    {
+                        Time = forcedCyclePhase >= 0f ? forcedCyclePhase * 1.2f : 0.3f,
+                        FlailWeight = mode == PreviewMode.FallFlail ? 1f : 0f,
+                        ProtectHeadWeight = mode == PreviewMode.FallHeadShield ? 0.5f : 0f,
+                        FaceShieldWeight = mode == PreviewMode.FallHeadShield ? 0.6f : 0f,
+                        BraceWeight = mode == PreviewMode.FallUkemiBrace ? 1f : 0f,
+                        ImpactDirChar = mode == PreviewMode.FallUkemiBrace && forcedCyclePhase > 0.5f ? -Vector3.UnitZ : Vector3.UnitZ,
+                    };
+                }
+            }
             if (_preview.Has<SwimPoseStateComponent>())
             {
                 ref var sw = ref _preview.Get<SwimPoseStateComponent>();
@@ -493,6 +551,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
         mv.PoleClimbTravel = 0f;
         mv.PoleKipPhase = 0f;
         mv.Mode = MovementMode.Free;
+        _procedural.PreviewAirGroundDist.Remove(_preview);
+        _procedural.PreviewFallRecovery.Remove(_preview);
         if (_preview.Has<SwimPoseStateComponent>())
         {
             ref var sw = ref _preview.Get<SwimPoseStateComponent>();
@@ -576,6 +636,17 @@ public sealed class ProceduralEditorSystem : EntitySystem
             case PreviewMode.CrouchRun:
                 targetSpeed = cfg.CrouchRunSpeed > 1f ? cfg.CrouchRunSpeed : 3.85f;
                 targetCrouch = 1f;
+                break;
+            case PreviewMode.AirFrontFlip:
+            case PreviewMode.AirBackFlip:
+            case PreviewMode.AirSideFlip:
+            case PreviewMode.AirFreefallArch:
+            case PreviewMode.AirPreImpactBrace:
+            case PreviewMode.ZeroGFloat:
+            case PreviewMode.FallFlail:
+            case PreviewMode.FallHeadShield:
+            case PreviewMode.FallUkemiBrace:
+                StepAirPreviewMode(ref mv, dt);
                 break;
             case PreviewMode.SwimBreaststroke:
             case PreviewMode.SwimSidestroke:
@@ -689,8 +760,14 @@ public sealed class ProceduralEditorSystem : EntitySystem
             or PreviewMode.TrussInteriorCrawl or PreviewMode.UnderBeamSloth or PreviewMode.ExternalForceCling or PreviewMode.SlipFlailCatch
             or PreviewMode.LedgeClamber or PreviewMode.LedgeHang or PreviewMode.ExteriorClimb
             or PreviewMode.CrawlMgsvAds or PreviewMode.CrawlBarrelRoll
-            or PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimTread or PreviewMode.SwimUnderwater or PreviewMode.SwimFlail))
+            or PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimTread or PreviewMode.SwimUnderwater or PreviewMode.SwimFlail
+            or PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip
+            or PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat
+            or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace))
         {
+            _procedural.PreviewAirGroundDist.Remove(_preview);
+            _procedural.PreviewFallRecovery.Remove(_preview);
+            _procedural.ResetAirPreviewBlend(_preview);
             if (_preview.Has<SwimPoseStateComponent>())
             {
                 ref var sw = ref _preview.Get<SwimPoseStateComponent>();
@@ -730,7 +807,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             float hSpd = horizVel.Length();
             bool feetWalking = mv.Handstand == HandstandPhase.None && mv.PostureTransition == PostureTransition.None
                 && mv.LocoAction == LocomotionAction.None && mv.JumpPhase == JumpPhase.None
-                && mv.Mode is not (MovementMode.Vault or MovementMode.WallRun or MovementMode.PoleSwing or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb or MovementMode.Swim) && mv.TicTacTimer <= 0f
+                && mv.Mode is not (MovementMode.Vault or MovementMode.WallRun or MovementMode.PoleSwing or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb or MovementMode.Swim or MovementMode.Float or MovementMode.Airborne) && mv.TicTacTimer <= 0f
                 && (mv.Maneuver == Maneuver.None || (mv.Maneuver == Maneuver.Roll && mv.RollStyle == RollStyle.WalkDrive));
             loco.MoveSpeed = feetWalking ? hSpd : 0f;
             loco.PendingTravel += feetWalking ? hSpd * dt : 0f;
@@ -739,6 +816,78 @@ public sealed class ProceduralEditorSystem : EntitySystem
             loco.Sneak = Math.Clamp(mv.Crouch, 0f, 1f);
             loco.Reverse = false;
             _treadmillScroll = (_treadmillScroll + hSpd * dt) % 1.0f;
+        }
+    }
+
+    private void StepAirPreviewMode(ref CombatMovementComponent mv, float dt)
+    {
+        mv.RollStyle = RollStyle.None;
+        mv.Handstand = HandstandPhase.None;
+        mv.PostureTransition = PostureTransition.None;
+        mv.LocoAction = LocomotionAction.None;
+        mv.JumpPhase = JumpPhase.None;
+        mv.VaultKind = VaultKind.None;
+        mv.PoleKind = PoleActionKind.None;
+        mv.TicTacTimer = 0f;
+        mv.CrawlHeld = false;
+        mv.CrawlWeight = 0f;
+        mv.CrawlAiming = false;
+        mv.CrawlBarrelRolling = false;
+        mv.Crouch = 0f;
+        mv.Grounded = false;
+        if (_preview.Has<SwimPoseStateComponent>())
+        {
+            ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+            sw.PreviewOverride = false;
+            sw.Weight = Vector2.Zero;
+        }
+        _procedural.PreviewAirGroundDist.Remove(_preview);
+        _procedural.PreviewFallRecovery.Remove(_preview);
+
+        if (_mode is PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip)
+        {
+            mv.Mode = MovementMode.Airborne;
+            mv.Maneuver = Maneuver.AirFlip;
+            mv.FlipFromRoll = false;
+            mv.RollHeading = _mode == PreviewMode.AirBackFlip ? MathF.PI : (_mode == PreviewMode.AirSideFlip ? MathF.PI * 0.5f : 0f);
+            float phase = _forcedPhase >= 0f ? _forcedPhase : ((_modeTimer % 1.05f) / 0.72f);
+            mv.RollPhase = Math.Clamp(phase, 0f, 1f);
+            mv.RollAngle = ParametricAirModel.EvaluateFlipSpinAngleRad(mv.RollPhase) * (180f / MathF.PI);
+            _simVel = Vector3.Zero;
+            mv.Velocity = Vector3.Zero;
+        }
+        else if (_mode == PreviewMode.ZeroGFloat)
+        {
+            mv.Mode = MovementMode.Float;
+            mv.Maneuver = Maneuver.None;
+            _simVel = Vector3.Zero;
+            mv.Velocity = Vector3.Zero;
+        }
+        else if (_mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace)
+        {
+            mv.Mode = MovementMode.Airborne;
+            mv.Maneuver = Maneuver.None;
+            _simVel = new Vector3(0f, -15.5f, 0f);
+            mv.Velocity = _simVel;
+            _procedural.PreviewAirGroundDist[_preview] = _mode == PreviewMode.AirPreImpactBrace ? 1.6f : 50f;
+        }
+        else
+        {
+            mv.Mode = MovementMode.Airborne;
+            mv.Maneuver = Maneuver.None;
+            _simVel = Vector3.Zero;
+            mv.Velocity = Vector3.Zero;
+            float t = _forcedPhase >= 0f ? _forcedPhase * 1.2f : _modeTimer;
+            _procedural.PreviewFallRecovery[_preview] = new ParametricFallRecoveryInput
+            {
+                Time = t,
+                FlailWeight = _mode == PreviewMode.FallFlail ? 1f : 0f,
+                ProtectHeadWeight = _mode == PreviewMode.FallHeadShield ? 0.5f : 0f,
+                FaceShieldWeight = _mode == PreviewMode.FallHeadShield ? 0.6f : 0f,
+                BraceWeight = _mode == PreviewMode.FallUkemiBrace ? 1f : 0f,
+                ImpactDirChar = _mode == PreviewMode.FallUkemiBrace && (_forcedPhase > 0.5f || (_forcedPhase < 0f && ((int)(_modeTimer / 1.5f) & 1) == 1))
+                    ? -Vector3.UnitZ : Vector3.UnitZ,
+            };
         }
     }
 

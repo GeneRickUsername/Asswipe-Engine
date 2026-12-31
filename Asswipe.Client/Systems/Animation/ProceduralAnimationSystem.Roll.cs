@@ -81,8 +81,8 @@ public sealed partial class ProceduralAnimationSystem
         {
             ref readonly var mv = ref rig.Get<CombatMovementComponent>();
             // During WalkDrive, keep normal walking locomotion active so feet keep walking until the DiveLeap launches!
-            activeRollPose = mv.Maneuver == Maneuver.AirFlip
-                || (mv.Maneuver == Maneuver.Roll && mv.RollStyle != RollStyle.WalkDrive);
+            // Maneuver.AirFlip is owned by ProceduralAnimationSystem.Air.cs (Yeadon/King aerial flip kinematics).
+            activeRollPose = mv.Maneuver == Maneuver.Roll && mv.RollStyle != RollStyle.WalkDrive;
         }
 
         if (!_rollStates.TryGetValue(rig, out var st))
@@ -112,8 +112,7 @@ public sealed partial class ProceduralAnimationSystem
         var rootBone = _grounding.RootBone(rig);
         if (rootBone == Entity.Null) return;
 
-        bool rolling = move.Maneuver == Maneuver.AirFlip
-            || (move.Maneuver == Maneuver.Roll && move.RollStyle != RollStyle.WalkDrive);
+        bool rolling = move.Maneuver == Maneuver.Roll && move.RollStyle != RollStyle.WalkDrive;
         if (!rolling)
         {
             if (_rollStates.TryGetValue(rig, out var st))

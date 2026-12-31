@@ -74,6 +74,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private string? _animCaptureDir;
     private bool _animCaptureCycles;
     private bool _animCaptureSwim;
+    private bool _animCaptureAir;
     private bool _animCaptureOpened;
     private int _animCaptureStep;
     private int _animCaptureWaitFrames;
@@ -145,14 +146,15 @@ public abstract class EngineApp : EngineClass, IDisposable
         _screenshotMapLoaded = false;
     }
 
-    public void ConfigureAnimRefCapture(string outDir, bool cyclesMode = false, bool swimMode = false)
+    public void ConfigureAnimRefCapture(string outDir, bool cyclesMode = false, bool swimMode = false, bool airMode = false)
     {
         _animCaptureDir = outDir;
         _animCaptureCycles = cyclesMode;
         _animCaptureSwim = swimMode;
+        _animCaptureAir = airMode;
         _animCaptureOpened = false;
         _animCaptureStep = 0;
-        _animCaptureWaitFrames = (cyclesMode || swimMode) ? 18 : 35;
+        _animCaptureWaitFrames = (cyclesMode || swimMode || airMode) ? 18 : 35;
     }
 
     public EngineApp(int width, int height, string title = "Asswipe Engine")
@@ -756,7 +758,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     {
         var screens = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.UiScreenSystem>();
         var editor = IoCManager.Resolve<Asswipe.Client.Systems.Editor.ProceduralEditorSystem>();
-        int waitPerShot = (_animCaptureCycles || _animCaptureSwim) ? 18 : 35;
+        int waitPerShot = (_animCaptureCycles || _animCaptureSwim || _animCaptureAir) ? 18 : 35;
         if (!_animCaptureOpened)
         {
             _animCaptureOpened = true;
@@ -772,8 +774,45 @@ public abstract class EngineApp : EngineClass, IDisposable
         }
         if (!editor.IsReadyForCapture) return;
 
-        // Clean reference-angle-matched shots (swim 6-phase strips, 4-phase gait strips, or single refs):
-        (string Name, Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode Mode, float Yaw, float Pitch, float Dist, System.Numerics.Vector3 Focus, float Phase, float ActionT)[] shots = _animCaptureSwim
+        // Clean reference-angle-matched shots (air 6-phase strips, swim 6-phase strips, 4-phase gait strips, or single refs):
+        (string Name, Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode Mode, float Yaw, float Pitch, float Dist, System.Numerics.Vector3 Focus, float Phase, float ActionT)[] shots = _animCaptureAir
+        ? [
+            // 1. Front Flip (6 phases matching ref_somersault.jpg — Set -> Pitch-In -> Tight Ball Tuck -> Late Tuck -> Open-Out -> Land Prep; facing RIGHT)
+            ("fflip_0",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirFrontFlip,      -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.06f, -1f),
+            ("fflip_1",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirFrontFlip,      -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.22f, -1f),
+            ("fflip_2",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirFrontFlip,      -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.42f, -1f),
+            ("fflip_3",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirFrontFlip,      -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.62f, -1f),
+            ("fflip_4",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirFrontFlip,      -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.80f, -1f),
+            ("fflip_5",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirFrontFlip,      -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.95f, -1f),
+            // 2. Back Flip (6 phases — Tall Arched Set -> Back Tuck -> Inverted -> Open-Out -> Land Prep; facing RIGHT)
+            ("bflip_0",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirBackFlip,       -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.06f, -1f),
+            ("bflip_1",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirBackFlip,       -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.22f, -1f),
+            ("bflip_2",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirBackFlip,       -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.42f, -1f),
+            ("bflip_3",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirBackFlip,       -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.62f, -1f),
+            ("bflip_4",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirBackFlip,       -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.80f, -1f),
+            ("bflip_5",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirBackFlip,       -1.57f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.95f, -1f),
+            // 3. Side Flip (6 phases viewed from Front — rolls cleanly sideways left!)
+            ("sflip_0",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirSideFlip,        0.00f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.06f, -1f),
+            ("sflip_1",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirSideFlip,        0.00f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.22f, -1f),
+            ("sflip_2",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirSideFlip,        0.00f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.42f, -1f),
+            ("sflip_3",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirSideFlip,        0.00f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.62f, -1f),
+            ("sflip_4",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirSideFlip,        0.00f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.80f, -1f),
+            ("sflip_5",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirSideFlip,        0.00f, 0.08f, 3.25f, new(0f, 0.96f, 0f), 0.95f, -1f),
+            // 4. Zero-G NASA-STD-3001 Neutral Body Posture (Side, Front, Top matching the 3 orthographic NASA diagrams in ref_nbp.png!)
+            ("nbp_side",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ZeroGFloat,        -1.57f, 0.06f, 3.05f, new(0f, 0.98f, 0.08f), 0.00f, -1f),
+            ("nbp_front", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ZeroGFloat,         0.00f, 0.06f, 3.05f, new(0f, 0.98f, 0.00f), 0.00f, -1f),
+            ("nbp_top",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ZeroGFloat,        -1.57f, 1.44f, 3.05f, new(0f, 0.98f, 0.12f), 0.00f, -1f),
+            // 5. High-Speed Freefall Belly-Arch (Side & 3/4) + Ground-Proximity Pre-Impact Spot & Brace
+            ("ff_arch_s", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirFreefallArch,   -1.57f, 0.10f, 3.25f, new(0f, 0.96f, 0f), 0.00f, -1f),
+            ("ff_arch_q", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirFreefallArch,   -0.65f, 0.45f, 3.25f, new(0f, 0.96f, 0f), 0.00f, -1f),
+            ("ff_brace",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.AirPreImpactBrace, -1.35f, 0.10f, 3.15f, new(0f, 0.96f, 0f), 0.00f, -1f),
+            // 6. Zero-Keyframe Fall Recovery (Tumbling Flail, Head/Face Shield, Forward & Backward Ukemi Breakfall)
+            ("rec_flail", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FallFlail,          0.45f, 0.12f, 3.15f, new(0f, 0.96f, 0f), 0.25f, -1f),
+            ("rec_shield",Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FallHeadShield,     0.45f, 0.12f, 2.95f, new(0f, 0.98f, 0f), 0.00f, -1f),
+            ("rec_uk_fwd",Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FallUkemiBrace,    -1.25f, 0.10f, 3.05f, new(0f, 0.96f, 0f), 0.20f, -1f),
+            ("rec_uk_bck",Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.FallUkemiBrace,    -1.25f, 0.10f, 3.05f, new(0f, 0.96f, 0f), 0.80f, -1f),
+          ]
+        : _animCaptureSwim
         ? [
             // 1. Breaststroke Side View (6 phases matching strip_breaststroke2.png — swimmer facing LEFT)
             ("breast_side_0",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 0.06f, 3.25f, new(0f, 0.92f, 0.00f), 0.05f, -1f),
