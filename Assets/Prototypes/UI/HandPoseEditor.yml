@@ -1,0 +1,346 @@
+# FABRIK Hand Position Authoring Editor (Definite & Procedural). Driven by HandPoseEditorSystem.
+- type: widget
+  id: HandPoseEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: HandPoseEditor
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  # Left column: Authored Hand Positions Library
+  - name: LibraryPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [244, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [8, 8, 8, 8]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.42, 0.56, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: "FABRIK HAND POSES"
+        font: stencil
+        fontSize: 16
+        color: [0.40, 0.85, 1.0, 1.0]
+    - widget: HRow
+      children:
+      - widget: PrimaryMenuButton
+        components:
+        - type: WidgetRect
+          size: [110, 26]
+        - type: WidgetText
+          text: "+ New Pose"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: handpose:new
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [54, 26]
+        - type: WidgetText
+          text: "Prev"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: handpose:prev
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [54, 26]
+        - type: WidgetText
+          text: "Next"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: handpose:next
+    - widget: MenuButton
+      name: HandSlot0
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:0
+    - widget: MenuButton
+      name: HandSlot1
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:1
+    - widget: MenuButton
+      name: HandSlot2
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:2
+    - widget: MenuButton
+      name: HandSlot3
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:3
+    - widget: MenuButton
+      name: HandSlot4
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:4
+    - widget: MenuButton
+      name: HandSlot5
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:5
+    - widget: MenuButton
+      name: HandSlot6
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:6
+    - widget: MenuButton
+      name: HandSlot7
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:7
+    - widget: MenuButton
+      name: HandSlot8
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:8
+    - widget: MenuButton
+      name: HandSlot9
+      components:
+      - type: WidgetRect
+        size: [228, 25]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+      - type: WidgetClickAction
+        action: handpose:slot:9
+  # Right panel: Definite / Procedural FABRIK Inspector
+  - name: InspectorPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      position: [-332, 12]
+      size: [320, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 6
+      padding: [10, 10, 10, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.07, 0.09, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.30, 0.42, 0.55, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      name: PoseIdLabel
+      components:
+      - type: WidgetText
+        text: "POSE: Hand_InspectReady_R"
+        font: stencil
+        fontSize: 16
+        color: [0.40, 0.85, 1.0, 1.0]
+    - widget: HRow
+      children:
+      - widget: PrimaryMenuButton
+        name: ModeButton
+        components:
+        - type: WidgetRect
+          size: [146, 30]
+        - type: WidgetText
+          text: "Mode: Definite (M)"
+          fontSize: 12
+        - type: WidgetClickAction
+          action: handpose:mode
+      - widget: MenuButton
+        name: RuleButton
+        components:
+        - type: WidgetRect
+          size: [146, 30]
+        - type: WidgetText
+          text: "Rule: Anchor (R)"
+          fontSize: 12
+        - type: WidgetClickAction
+          action: handpose:rule
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: HandButton
+        components:
+        - type: WidgetRect
+          size: [146, 28]
+        - type: WidgetText
+          text: "Hand: hand.R (H)"
+          fontSize: 12
+        - type: WidgetClickAction
+          action: handpose:hand
+      - widget: MenuButton
+        name: AnchorButton
+        components:
+        - type: WidgetRect
+          size: [146, 28]
+        - type: WidgetText
+          text: "Anchor: chest"
+          fontSize: 12
+        - type: WidgetClickAction
+          action: handpose:anchor
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: SocketButton
+        components:
+        - type: WidgetRect
+          size: [146, 28]
+        - type: WidgetText
+          text: "Socket: Palm"
+          fontSize: 12
+        - type: WidgetClickAction
+          action: handpose:socket
+      - widget: MenuButton
+        name: RotButton
+        components:
+        - type: WidgetRect
+          size: [146, 28]
+        - type: WidgetText
+          text: "Rotation: ON"
+          fontSize: 12
+        - type: WidgetClickAction
+          action: handpose:rot
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: RigidButton
+        components:
+        - type: WidgetRect
+          size: [95, 28]
+        - type: WidgetText
+          text: "Rigid: OFF"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: handpose:rigid
+      - widget: MenuButton
+        name: PoleButton
+        components:
+        - type: WidgetRect
+          size: [95, 28]
+        - type: WidgetText
+          text: "Pole: ON"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: handpose:pole-toggle
+      - widget: MenuButton
+        name: EditPoleButton
+        components:
+        - type: WidgetRect
+          size: [98, 28]
+        - type: WidgetText
+          text: "Gizmo: HAND (P)"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: handpose:edit-pole
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [146, 26]
+        - type: WidgetText
+          text: "Reach / Aim -"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: handpose:reach-down
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [146, 26]
+        - type: WidgetText
+          text: "Reach / Aim +"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: handpose:reach-up
+    - widget: Label
+      name: ParamLabel
+      components:
+      - type: WidgetText
+        text: "Pos: (0.00, 0.00, 0.00)"
+        fontSize: 11
+        color: [0.82, 0.88, 0.94, 1.0]
+    - widget: PrimaryMenuButton
+      components:
+      - type: WidgetRect
+        size: [298, 34]
+      - type: WidgetText
+        text: "Save All to YAML (Ctrl+S)"
+      - type: WidgetClickAction
+        action: handpose:save
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: "Ready."
+        fontSize: 11
+        color: [0.75, 0.86, 0.78, 1.0]
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [298, 32]
+      - type: WidgetText
+        text: "Back to Hub (Esc)"
+      - type: WidgetClickAction
+        action: handpose:close

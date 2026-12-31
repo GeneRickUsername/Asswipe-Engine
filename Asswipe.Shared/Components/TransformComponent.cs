@@ -1,15 +1,34 @@
 using System.Numerics;
+using Asswipe.Shared.Data.Space;
 using Silk.NET.Maths;
+using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components;
 
 public struct TransformComponent : IComponent
 {
-    public Vector3D<double> Position;
+    /// <summary>Where it is, as floats from the middle of its patch. For something with a parent: from the parent.</summary>
+    [YamlIgnore] public PatchPlace Place;
     public Quaternion Rotation;
     public Vector3 Scale;
 
-    public Matrix4X4<double> WorldMatrix;
+    [YamlIgnore] public PatchMatrix WorldPlace;
+
+    /// <summary><see cref="Place"/>, counted from the middle of the world.</summary>
+    [StandsFor(nameof(Place))]
+    public Vector3D<double> Position
+    {
+        readonly get => Place.World;
+        set => Place = PatchPlace.Of(value);
+    }
+
+    /// <summary><see cref="WorldPlace"/>, counted from the middle of the world.</summary>
+    [StandsFor(nameof(WorldPlace))]
+    public Matrix4X4<double> WorldMatrix
+    {
+        readonly get => WorldPlace.World;
+        set => WorldPlace = PatchMatrix.Of(value);
+    }
 
     public TransformComponent()
     {
@@ -23,11 +42,18 @@ public struct TransformComponent : IComponent
     {
         get
         {
-            // Convert float Scale to Vector3D<double>
-            Vector3D<double> scaleD = new(Scale.X, Scale.Y, Scale.Z);
-            // Create rotation matrix directly from Quaternion using Silk.NET's Matrix4X4.CreateFromQuaternion
-            Matrix4X4<double> rotationMatrix = Matrix4X4.CreateFromQuaternion(new Quaternion<double>(Rotation.X, Rotation.Y, Rotation.Z, Rotation.W));
-            return Matrix4X4.CreateScale(scaleD) * rotationMatrix * Matrix4X4.CreateTranslation(Position);
+            // Direct inline quaternion-to-matrix + scale + translation (avoids generic Matrix4X4.CreateFromQuaternion overhead across 20k+ bones/frame).
+            double qx = Rotation.X, qy = Rotation.Y, qz = Rotation.Z, qw = Rotation.W;
+            double xx = qx * qx, yy = qy * qy, zz = qz * qz;
+            double xy = qx * qy, xz = qx * qz, yz = qy * qz;
+            double wx = qw * qx, wy = qw * qy, wz = qw * qz;
+            double sx = Scale.X, sy = Scale.Y, sz = Scale.Z;
+            var at = Position;
+            return new Matrix4X4<double>(
+                sx * (1.0 - 2.0 * (yy + zz)), sx * (2.0 * (xy + wz)),       sx * (2.0 * (xz - wy)),       0.0,
+                sy * (2.0 * (xy - wz)),       sy * (1.0 - 2.0 * (xx + zz)), sy * (2.0 * (yz + wx)),       0.0,
+                sz * (2.0 * (xz + wy)),       sz * (2.0 * (yz - wx)),       sz * (1.0 - 2.0 * (xx + yy)), 0.0,
+                at.X,                         at.Y,                         at.Z,                         1.0);
         }
     }
 }

@@ -8,7 +8,7 @@ namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
 /// The weapon button: pick a weapon (or none) to show in the previewed character's hand while posing. The preview gets just
-/// that weapon in its loadout, drawn, so HeldWeaponViewSystem puts it at the hand's grip socket as in game. The preview's own
+/// that weapon in its preview, so WeaponPlacementSystem puts it at the hand's grip socket as in game. The preview's own
 /// IK chains are cleared for editing, so the hand chains' grip sockets are kept in <see cref="HolsterSystem.EditorSockets"/>.
 /// The pick stays when another prototype is loaded.
 /// </summary>
@@ -17,7 +17,7 @@ public sealed partial class AnimationEditorSystem
     /// <summary>The first entry of the weapon list: nothing in hand.</summary>
     public const string NoWeapon = "(none)";
 
-    [Dependency] private HeldWeaponViewSystem _heldView = default!;
+    [Dependency] private WeaponPlacementSystem _heldView = default!;
 
     private readonly List<string> _weaponIds = new() { NoWeapon };
     private int _weaponIndex;
@@ -50,6 +50,7 @@ public sealed partial class AnimationEditorSystem
         if (string.IsNullOrEmpty(id) || id == NoWeapon) id = string.Empty;
         else if (!_weaponIds.Contains(id)) { SetStatus($"No weapon '{id}' with a model."); return false; }
         _weaponId = id;
+        UpdateBladeReach();
         _weaponIndex = id.Length == 0 ? 0 : _weaponIds.IndexOf(id);
         EquipPreview();
         SetStatus(id.Length == 0 ? "No weapon in hand." : $"Holding {id}.");
@@ -57,32 +58,28 @@ public sealed partial class AnimationEditorSystem
         return true;
     }
 
-    private void StepWeapon(int dir)
-    {
-        if (_weaponIds.Count == 0) return;
-        _weaponIndex = (_weaponIndex + dir + _weaponIds.Count) % _weaponIds.Count;
-        SetWeapon(_weaponIds[_weaponIndex]);
-    }
-
     /// <summary>Gives the preview only the picked weapon, drawn (a shield goes in the off hand), and keeps its grip sockets.</summary>
     private void EquipPreview()
     {
         if (!SkeletonHierarchy.IsAlive(_preview)) return;
-        if (!_preview.Has<HandsComponent>()) AddComponent(_preview, new HandsComponent());
-        ref var l = ref _preview.Get<HandsComponent>();
-        if (l.Carried != null) foreach (var old in l.Carried) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
-        l.Clear();
-        if (!_preview.Has<HandsComponent>()) AddComponent(_preview, new HandsComponent());
-        _preview.Get<HandsComponent>().Offhand = default;
+        if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
+        if (!_preview.Has<WeaponPreviewComponent>()) AddComponent(_preview, new WeaponPreviewComponent { Item = Entity.Null });
+        var old = _preview.Get<WeaponPreviewComponent>().Item;
+        if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
+        _preview.Get<WeaponPreviewComponent>().Item = Entity.Null;
+        _preview.Get<NaturalWeaponsComponent>().Offhand = default;
         var weapon = _weaponId.Length > 0 ? Proto.TryIndex<CombatWeaponPrototype>(_weaponId) : null;
         if (weapon != null)
         {
-            if (weapon.Kind == WeaponKind.Shield) _preview.Get<HandsComponent>().Offhand = weapon.ID;
-            else l.Add(weapon.ID);
+            if (weapon.Kind == WeaponKind.Shield) _preview.Get<NaturalWeaponsComponent>().Offhand = weapon.ID;
+            else
+            {
+                var item = SpawnEntity();
+                AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = 1 });
+                _preview.Get<WeaponPreviewComponent>().Item = item;
+            }
         }
-        l.Wield = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
-        l.Current = l.Count > 0 ? 0 : -1;
-        l.Initialized = true;
+
 
         ClearSockets();
         foreach (var c in _authoredChains)

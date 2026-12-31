@@ -1,0 +1,45 @@
+- type: widget
+  id: BagGrid
+  components:
+  - type: WidgetRect
+    anchorMin: [1, 0.5]
+    anchorMax: [1, 0.5]
+    pivot: [1, 0.5]
+    position: [-20, 0]
+    size: [320, 250]
+  - type: WidgetPanel
+    color: [0.035, 0.043, 0.058, 0.96]
+    cornerRadius: 8
+  - type: WidgetInteractable
+  children:
+  - widget: MonoLabel
+    name: Caption
+    components:
+    - type: WidgetRect
+      position: [12, 6]
+      size: [260, 26]
+    - type: WidgetText
+      text: "BAG    Click cells to store/take"
+      fontSize: 13
+      color: [0.8, 0.91, 1, 1]
+  - widget: Button
+    name: CloseBagButton
+    components:
+    - type: WidgetRect
+      position: [288, 5]
+      size: [24, 24]
+    - type: WidgetText
+      text: "X"
+      fontSize: 12
+    - type: WidgetClickAction
+      action: bag:close
+
+- type: widget
+  id: BagCell
+  parent: Button
+  components:
+  - type: WidgetClickAction
+    action: bag:cell
+  - type: WidgetText
+    fontSize: 12
+    padding: [4, 6, 4, 6]

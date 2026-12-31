@@ -1,0 +1,83 @@
+# 75mm M3 Medium Tank Cannon — genuine editable weaponDefinition!
+# Editable directly in the Arms Workshop (breech block, firing pin, recoil recuperator spring, barrel, trunnion mount).
+# Mates onto any vehicle turret's trunnion cradle via its `Mount` socket so the breech extends into the turret crew cabin.
+- type: weaponDefinition
+  id: "TankGun75mm"
+  archetype: "Heavy"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Firearm
+    action: SemiAuto
+    feed: SingleShot
+    trigger: SingleAction
+    capacity: 1
+    spareMagazines: 24
+    manualSafety: true
+    lockOpenOnEmpty: true
+    startChambered: true
+    cycleTime: 3.8
+    recoilPitch: 0.012
+    recoilYaw: 0.002
+    kick: [0, 0.04, -0.32]
+    rise: 0.8
+  hitShapes:
+  - { name: Muzzle, from: Muzzle, radius: 0.06, wound: Crushing, damage: Blunt }
+  sockets:
+  - { name: "TrunnionMount", kind: Mount, position: [0, 0, 0], rotation: [0, 0, 0, 1] }
+  - { name: "Grip", kind: Grip, position: [-0.14, -0.06, -0.58], rotation: [0, 0, 0, 1], hand: "Palm" }
+  - { name: "SupportHand", kind: SupportHand, position: [0.16, -0.04, -0.52], rotation: [0, 0, 0, 1], hand: "Palm" }
+  - { name: "Muzzle", kind: Muzzle, position: [0, 0, 2.85], rotation: [0, 0, 0, 1] }
+  - { name: "Sight", kind: Sight, position: [-0.22, 0.06, -0.45], rotation: [0, 0, 0, 1] }
+  - { name: "FrontSight", kind: FrontSight, position: [-0.22, 0.06, 0.30], rotation: [0, 0, 0, 1] }
+  - { name: "EjectionPort", kind: EjectionPort, position: [0, -0.05, -0.78], rotation: [0, 0, 0, 1] }
+  - { name: "Trigger", kind: Trigger, position: [-0.14, -0.05, -0.55], rotation: [0, 0, 0, 1] }
+  - { name: "BreechHandle", kind: ActionHandle, position: [0.18, 0.04, -0.68], rotation: [0, 0, 0, 1], hand: "Palm" }
+  mechanism:
+    trigger: "Trigger"
+    handle: "BreechHandle"
+    bolt: "BreechBlock"
+    selectorPart: "Safety"
+    selector: [Semi, Safe]
+    pressCheckTravel: 0.04
+    fingerSpeed: 0.10
+    hold: { mass: 420.0, inertia: 180.0, stiffness: 85000, turnStiffness: 22000 }
+    parts:
+    - { name: "Trigger", motion: Slide, axis: [0, 0, -1], travel: 0.025, mass: 0.18, safetyLocks: true }
+    - { name: "BreechBlock", motion: Slide, axis: [0, -1, 0], travel: 0.14, mass: 26.0, spring: 1800, preload: 95, damping: 14.0 }
+    - { name: "BreechHandle", motion: Turn, arm: 0.16, axis: [1, 0, 0], travel: 0.14, mass: 2.2, spring: 140, preload: 12, damping: 3.5 }
+    - { name: "FiringPin", motion: Slide, axis: [0, 0, 1], travel: 0.028, mass: 0.45, spring: 2400, preload: 65, damping: 1.5 }
+    - { name: "RecoilCradle", motion: Slide, axis: [0, 0, -1], travel: 0.30, mass: 195.0, spring: 14500, preload: 1200, damping: 85.0 }
+    - { name: "Safety", motion: Turn, arm: 0.04, axis: [1, 0, 0], travel: 0.0314, mass: 0.08 }
+    links:
+    - { kind: Catch, part: "FiringPin", at: 0.022, by: "Trigger", release: 0.012, cut: "BreechBlock", cutAt: 0.02, needs: "BreechBlock" }
+    - { kind: Strike, part: "FiringPin", speed: 1.8, needs: "BreechBlock" }
+    - { kind: Drive, part: "RecoilCradle", impulse: 1650.0, delay: 0.002, seconds: 0.009 }
+    - { kind: Push, part: "BreechBlock", by: "RecoilCradle", at: 0.18, ratio: 1.2 }
+    - { kind: Push, part: "BreechHandle", by: "BreechBlock" }
+    - { kind: Eject, part: "BreechBlock", at: 0.10 }
+    - { kind: HoldOpen, part: "BreechBlock", at: 0.12 }
+  proceduralSprings:
+  - { name: "RecoilRecuperator", diameter: 0.078, length: 0.62, wireDiameter: 0.0115, coils: 16, drivenBy: "RecoilCradle", start: [0, -0.11, -0.25], axis: [0, 0, 1] }
+  - { name: "FiringPinSpring", diameter: 0.022, length: 0.095, wireDiameter: 0.0028, coils: 10, drivenBy: "FiringPin", start: [0, 0, -0.68], axis: [0, 0, 1] }
+  parts:
+  # Heavy armored mantlet rotor shield (sits right in the turret's MantletOpening)
+  - { name: "MantletShield", role: Frame, position: [0, 0, 0.04], size: [0.68, 0.34, 0.14], color: [0.24, 0.27, 0.21, 1] }
+  # 75mm L/40 rifled barrel projecting +2.85m forward
+  - { name: "BarrelTube", role: Frame, position: [0, 0, 1.45], size: [0.135, 0.135, 2.80], color: [0.20, 0.22, 0.19, 1] }
+  # Under-barrel hydro-spring recoil sleigh & recuperator cylinder
+  - { name: "RecoilSleigh", role: Frame, position: [0, -0.11, 0.20], size: [0.22, 0.14, 1.15], color: [0.18, 0.20, 0.22, 1] }
+  # Heavy steel breech ring inside the turret interior (-0.58m)
+  - { name: "BreechHousing", role: Frame, position: [0, 0, -0.56], size: [0.24, 0.24, 0.38], color: [0.22, 0.24, 0.26, 1] }
+  # Vertical sliding wedge breech block
+  - { name: "BreechWedge", role: Slide, position: [0, -0.02, -0.64], size: [0.16, 0.18, 0.10], color: [0.34, 0.36, 0.38, 1] }
+  # Crew recoil guard cage inside the turret
+  - { name: "RecoilGuard", role: Frame, position: [0, -0.08, -0.82], size: [0.28, 0.14, 0.40], color: [0.18, 0.20, 0.17, 1] }
+  actions:
+  - { name: "Cycle breech", step: RackSlide, duration: 1.2, keys: [] }
+  - { name: "Load 75mm shell", step: InsertMagazine, duration: 2.2, keys: [] }
+  - { name: "Safety", step: ToggleSafety, duration: 0.2, keys: [] }
+  materials:
+  - { type: Metal, colorA: [0.24, 0.27, 0.21], colorB: [0.18, 0.20, 0.16], colorC: [0.12, 0.14, 0.11] }
+  - { type: Metal, colorA: [0.34, 0.36, 0.39], colorB: [0.26, 0.28, 0.31], colorC: [0.18, 0.19, 0.21] }

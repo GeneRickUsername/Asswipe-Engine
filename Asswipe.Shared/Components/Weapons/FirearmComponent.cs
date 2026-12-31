@@ -52,6 +52,7 @@ public struct FirearmComponent : IComponent
     [YamlIgnore] public bool SlideLocked;
     [YamlIgnore] public bool HammerCocked;
     [YamlIgnore] public bool Safety;
+    [YamlIgnore] public JamKind Jam;
 
     [YamlIgnore] public float CycleLeft;
     [YamlIgnore] public FirearmStep Step;
@@ -67,6 +68,16 @@ public struct FirearmComponent : IComponent
     [YamlIgnore] public float CheckedTimeLeft;
     /// <summary>A step that was refused (wrong state) and why, for the HUD; cleared by the next accepted step.</summary>
     [YamlIgnore] public string Refused;
+    /// <summary>The magazine of this step is an item in the off hand, with <see cref="HandRounds"/> in it: it doesn't come from the pouch or go there.</summary>
+    [YamlIgnore] public bool ByHand;
+    [YamlIgnore] public int HandRounds;
+    /// <summary>The moving parts, when the weapon's definition has a mechanism; null: the plain rules of FirearmMechanics.</summary>
+    [YamlIgnore] public MechanismState? Mechanism;
+
+    // Bound to the local gun item before stepping. Never serialize local entity handles.
+    internal CartridgeFeed? Feed;
+    public readonly IReadOnlyList<Entity> LoadedCartridges => Feed?.Magazine ?? (IReadOnlyList<Entity>)Array.Empty<Entity>();
+    public readonly IReadOnlyList<Entity> ChamberedCartridges => Feed?.Chambers ?? Array.Empty<Entity>();
 
     public FirearmComponent()
     {

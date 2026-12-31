@@ -1,0 +1,20 @@
+# Lungs (Asswipe.Shared/Prototypes/Body/LungPrototype.cs). An organ of kind Lung names one with `lung:`; Human by default.
+#   takesIn      the gas it needs, and what the blood is loaded with
+#   worksAbove   pressure of that gas (kPa) from which it works fully
+#   stopsBelow   pressure of that gas (kPa) under which it does nothing
+#   givesBack    gas -> litres breathed out per litre taken in
+#   restUse      litres a minute the body takes in at rest
+#   mostUse      ... and at the most, fighting or running
+#   litresPerEffort  litres for all of the blood's oxygen spent by the limbs (walking comes to about 1 L a minute)
+#   mixSeconds   how fast the other gases in the blood follow the air: the time to get two thirds of the way
+#   keepsOut     gases that never pass into the blood
+- type: lung
+  id: Human
+  takesIn: Oxygen
+  worksAbove: 16
+  stopsBelow: 5
+  givesBack: { CarbonDioxide: 0.85 }
+  restUse: 0.3
+  mostUse: 3
+  litresPerEffort: 0.39
+  mixSeconds: 5

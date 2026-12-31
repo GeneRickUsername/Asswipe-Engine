@@ -69,6 +69,21 @@ public class VulkanSwapchain : IDisposable
         if (_width == 0 || _height == 0)
             return;
 
+        // Query surface capabilities BEFORE tearing down the live swapchain: during window minimize
+        // or rapid Win32 drag-resize, capabilities.CurrentExtent can temporarily report 0x0.
+        _context.khrSurface.GetPhysicalDeviceSurfaceCapabilities(_context.PhysicalDevice, _context.Surface, out var caps);
+        uint targetW = caps.CurrentExtent.Width != uint.MaxValue
+            ? caps.CurrentExtent.Width
+            : Math.Clamp(_width, caps.MinImageExtent.Width, caps.MaxImageExtent.Width);
+        uint targetH = caps.CurrentExtent.Height != uint.MaxValue
+            ? caps.CurrentExtent.Height
+            : Math.Clamp(_height, caps.MinImageExtent.Height, caps.MaxImageExtent.Height);
+        if (targetW == 0 || targetH == 0)
+        {
+            IsSizeDirty = true;
+            return;
+        }
+
         unsafe
         {
             _context.Vk.DeviceWaitIdle(_context.Device);
@@ -89,7 +104,7 @@ public class VulkanSwapchain : IDisposable
 
         unsafe
         {
-            if (oldSwapchain.Handle != 0)
+            if (oldSwapchain.Handle != 0 && oldSwapchain.Handle != Swapchain.Handle)
             {
                 _khrSwapchain.DestroySwapchain(_context.Device, oldSwapchain, null);
             }
@@ -139,8 +154,12 @@ public class VulkanSwapchain : IDisposable
 
         ImageFormat = surfaceFormat.Format;
 
-        uint width = Math.Clamp(_width, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width);
-        uint height = Math.Clamp(_height, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height);
+        uint width = capabilities.CurrentExtent.Width != uint.MaxValue
+            ? capabilities.CurrentExtent.Width
+            : Math.Clamp(_width, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width);
+        uint height = capabilities.CurrentExtent.Height != uint.MaxValue
+            ? capabilities.CurrentExtent.Height
+            : Math.Clamp(_height, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height);
 
         if (width == 0 || height == 0) return;
 
@@ -149,6 +168,24 @@ public class VulkanSwapchain : IDisposable
         uint imageCount = capabilities.MinImageCount + 1;
         if (capabilities.MaxImageCount > 0 && imageCount > capabilities.MaxImageCount)
             imageCount = capabilities.MaxImageCount;
+
+        uint modeCount = 0;
+        _context.khrSurface.GetPhysicalDeviceSurfacePresentModes(_context.PhysicalDevice, _context.Surface, &modeCount, null);
+        PresentModeKHR presentMode = PresentModeKHR.FifoKhr;
+        if (modeCount > 0)
+        {
+            PresentModeKHR* modes = stackalloc PresentModeKHR[(int)modeCount];
+            _context.khrSurface.GetPhysicalDeviceSurfacePresentModes(_context.PhysicalDevice, _context.Surface, &modeCount, modes);
+            // Prefer tear-free low-latency MailboxKhr (avoids 30 FPS half-refresh VSync stalls); fall back to FifoKhr.
+            for (int i = 0; i < modeCount; i++)
+            {
+                if (modes[i] == PresentModeKHR.MailboxKhr)
+                {
+                    presentMode = PresentModeKHR.MailboxKhr;
+                    break;
+                }
+            }
+        }
 
         SwapchainCreateInfoKHR createInfo = new SwapchainCreateInfoKHR
         {
@@ -159,11 +196,12 @@ public class VulkanSwapchain : IDisposable
             ImageColorSpace = surfaceFormat.ColorSpace,
             ImageExtent = Extent,
             ImageArrayLayers = 1,
-            ImageUsage = ImageUsageFlags.ColorAttachmentBit,
+            ImageUsage = ImageUsageFlags.ColorAttachmentBit
+                | (capabilities.SupportedUsageFlags.HasFlag(ImageUsageFlags.TransferSrcBit) ? ImageUsageFlags.TransferSrcBit : 0),
             ImageSharingMode = SharingMode.Exclusive,
             PreTransform = capabilities.CurrentTransform,
             CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
-            PresentMode = PresentModeKHR.FifoKhr,
+            PresentMode = presentMode,
             Clipped = true,
             OldSwapchain = oldSwapchain
         };

@@ -1,0 +1,93 @@
+# Mechanical & PowerNet doodads (BatteryBank, BatterySlot, HandCrank, AtmosSensor).
+# Mechanical cranks work immediately with zero console power; BatteryBank feeds PowerNet across a ship or station.
+
+- type: entity
+  id: BatteryBank
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 4000
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.7, 0.7, 0.7]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/console_frame.fbx"
+    offset: [0.0, 0.4, 0.0]
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.22, 0.36, 0.24]
+      colorB: [0.16, 0.26, 0.18]
+      colorC: [0.12, 0.18, 0.14]
+  - type: PowerSource
+    outputKw: 20.0
+    storedKwh: 40.0
+    maxStoredKwh: 40.0
+    maxDischargeKw: 35.0
+    maxChargeKw: 15.0
+    enabled: true
+  - type: Destructible
+    integrity: 100
+    maxIntegrity: 100
+    scatterSpeed: 5.5
+    explosive: true
+
+- type: entity
+  id: FittedBatterySlot
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/power_socket_small.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.10, 0.38, 0.16]
+      colorB: [0.08, 0.30, 0.12]
+      colorC: [0.05, 0.22, 0.09]
+  - type: MachineIndicator
+    kind: Lamp
+    net: power
+    threshold: 1.0
+    pivot: [-0.35, 1.24, 0.22]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    onColor: [0.2, 0.9, 0.3]
+  - type: BatterySlot
+    storedKwh: 2.5
+    maxStoredKwh: 2.5
+    outputKw: 4.0
+    level: 1.2
+    hasBattery: true
+
+- type: entity
+  id: FittedHandCrank
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.11, 0.11, 0.11]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.68, 0.56, 0.18]
+      colorB: [0.54, 0.44, 0.14]
+      colorC: [0.40, 0.32, 0.10]
+  - type: MachineControl
+    id: crank
+    kind: Rotary
+    pivot: [0.32, 1.12, 0.28]
+    axis: [0.0, 0.0, 1.0]
+    handle: [0.32, 1.26, 0.40]
+    mountDegrees: [0.0, 0.0, 0.0]
+    radius: 0.09
+    min: -3600
+    max: 3600
+    multiturn: true
+    damping: 8
+    grabStiffness: 240
+  - type: MechanicalCrank
+    net: crank
+    torqueGain: 0.08
+    maxOutput: 1.5

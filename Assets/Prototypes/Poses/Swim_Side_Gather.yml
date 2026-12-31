@@ -1,0 +1,40 @@
+# Sidestroke on the right side, the recovery: the hands meet at the chest, the legs open like scissors.
+# Upright as it is here; SwimAnimationSystem lays the body down for the strokes. Effectors in character space (+Z forward, +X left).
+- type: pose
+  id: "Swim_Side_Gather"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.2
+  handL: Hand_Open
+  handR: Hand_Open
+  bones:
+  - bone: "spine"
+    rotation: [-0.017452, 0, 0, 0.999848]
+  - bone: "chest"
+    rotation: [-0.026177, 0, 0, 0.999657]
+  - bone: "neck"
+    rotation: [-0.052336, 0, 0, 0.998630]
+  effectors:
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0.05, 1.42, 0.36]
+    pole: [0.7, 1.15, 0.1]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.09, 1.5, 0.34]
+    pole: [-0.7, 1.2, 0.1]
+  - bone: "foot.L"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0.2, 0.42, 0.42]
+    pole: [0.2, 0.8, 1.0]
+  - bone: "foot.R"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.14, 0.38, -0.36]
+    pole: [-0.15, 0.5, 0.7]

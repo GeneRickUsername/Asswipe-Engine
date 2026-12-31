@@ -14,7 +14,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// </summary>
 public sealed class WeaponReachSystem : EntitySystem
 {
-    [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private CombatWeaponrySystem _weaponry = default!;
 
     public static WeaponReachConfigComponent Config(Entity e) =>
         SkeletonHierarchy.IsAlive(e) && e.Has<WeaponReachConfigComponent>() ? e.Get<WeaponReachConfigComponent>() : new WeaponReachConfigComponent();
@@ -48,7 +48,7 @@ public sealed class WeaponReachSystem : EntitySystem
     }
 
     /// <summary>How much farther than bare hands the weapon <paramref name="e"/> holds reaches (m).</summary>
-    public float WeaponExtension(Entity e) => _combat.CurrentWeapon(e) is { } w ? MeleeLengthOf(w) : 0f;
+    public float WeaponExtension(Entity e) => _weaponry.CurrentWeapon(e) is { } w ? MeleeLengthOf(w) : 0f;
 
     /// <summary>
     /// The maximum range of what <paramref name="e"/> holds (m): its arm length plus the weapon's length (fists and claws

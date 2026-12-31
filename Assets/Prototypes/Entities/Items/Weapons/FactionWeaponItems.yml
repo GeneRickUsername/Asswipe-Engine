@@ -1,0 +1,140 @@
+# Spawnable weapon item entities for the three factions (Freedom Rangers, Terran Empire, Ruin Splicers).
+- type: entity
+  id: BlueHeavyRifleItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2400
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: WeaponItem
+    weapon: BlueHeavyRifle
+  - type: CombatWeapon
+    id: BlueHeavyRifle
+    kind: Firearm
+    graph: SpearGraph
+    drawTime: 0.6
+  - type: MeleeWeapon
+    massKg: 5.4
+    swingSpeed: 6
+    damageMultiplier: 1.4
+    damageType: Blunt
+    guardStrength: 24
+  - type: RangedWeapon
+    ammo: BlueHeavy50
+    magazineSize: 8
+    fireInterval: 0.42
+    reloadTime: 2.4
+  - type: CloseLook
+    size: [0.95, 0.52]
+    distance: 0.55
+    turnDegrees: [0, -125, 0]
+    tiltDegrees: 25
+    center: [0, 0.0, 0.14]
+
+- type: entity
+  id: RedBeltMGItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2800
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: WeaponItem
+    weapon: RedBeltMG
+  - type: CombatWeapon
+    id: RedBeltMG
+    kind: Firearm
+    graph: SpearGraph
+    drawTime: 0.65
+  - type: MeleeWeapon
+    massKg: 6.2
+    swingSpeed: 5.5
+    damageMultiplier: 1.4
+    damageType: Blunt
+    guardStrength: 24
+  - type: RangedWeapon
+    ammo: RedBelt556
+    magazineSize: 150
+    fireInterval: 0.052
+    reloadTime: 3.2
+  - type: CloseLook
+    size: [0.92, 0.52]
+    distance: 0.55
+    turnDegrees: [0, -125, 0]
+    tiltDegrees: 25
+    center: [0, 0.0, 0.14]
+
+- type: entity
+  id: PurpleLaserCarbineItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3200
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: WeaponItem
+    weapon: PurpleLaserCarbine
+  - type: CombatWeapon
+    id: PurpleLaserCarbine
+    kind: Firearm
+    graph: SpearGraph
+    drawTime: 0.45
+  - type: MeleeWeapon
+    massKg: 2.8
+    swingSpeed: 7.5
+    damageMultiplier: 1.1
+    damageType: Blunt
+    guardStrength: 18
+  - type: RangedWeapon
+    ammo: PurpleLaserBeam
+    magazineSize: 40
+    fireInterval: 0.085
+    reloadTime: 1.8
+  - type: CloseLook
+    size: [0.86, 0.5]
+    distance: 0.5
+    turnDegrees: [0, -125, 0]
+    tiltDegrees: 25
+    center: [0, 0.0, 0.13]
+
+- type: entity
+  id: PurplePlasmaLauncherItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3600
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: WeaponItem
+    weapon: PurplePlasmaLauncher
+  - type: CombatWeapon
+    id: PurplePlasmaLauncher
+    kind: Firearm
+    graph: SpearGraph
+    drawTime: 0.55
+  - type: MeleeWeapon
+    massKg: 4.1
+    swingSpeed: 6.5
+    damageMultiplier: 1.25
+    damageType: Blunt
+    guardStrength: 20
+  - type: RangedWeapon
+    ammo: PurplePlasmaBolt
+    magazineSize: 16
+    fireInterval: 0.35
+    reloadTime: 2.3
+  - type: CloseLook
+    size: [0.90, 0.52]
+    distance: 0.52
+    turnDegrees: [0, -125, 0]
+    tiltDegrees: 25
+    center: [0, 0.0, 0.13]

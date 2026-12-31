@@ -1,0 +1,64 @@
+# Things to sit on (Asswipe.Shared/Systems/Furniture/ChairSystem.cs). Alt-click one to sit down; Alt-click it again or jump to get up.
+#   seat    the top of the seat, where the hips go (m). A chair's front is +Z
+#   size, center            the box a click must hit
+#   solidSize, solidCenter  the box nothing walks or falls through, up to the seat
+#   reach   how near the middle of a body must be to the seat to sit down (m)
+#   buckle  it has a belt: whoever is knocked out or killed in it stays in. Without one they fall out
+#   sitTime how long sitting down takes (s)
+- type: entity
+  id: Chair
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 40
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Furniture/Placeholders/chair.glb"
+    offset: [0.0, 0.475, 0.0]
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.10, 0.16, 0.24]
+      colorB: [0.08, 0.13, 0.20]
+      colorC: [0.05, 0.08, 0.12]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Chair
+    seat: [0.0, 0.46, 0.0]
+    size: [0.5, 0.95, 0.52]
+    center: [0.0, 0.475, 0.0]
+    solidSize: [0.5, 0.46, 0.52]
+    solidCenter: [0.0, 0.23, 0.0]
+    reach: 1.6
+    buckle: false
+    sitTime: 0.6
+  # On a car: what its bolts take without harm and what tears it off at once (N), and what it weighs then (kg).
+  - type: Bolted
+    holds: 14000
+    breaks: 38000
+    mass: 25
+
+# A pilot's chair: the same with a belt, for ships and anything else that moves.
+- type: entity
+  id: PilotChair
+  parent: Chair
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 55
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.42, 0.10, 0.07]
+      colorB: [0.35, 0.08, 0.06]
+      colorC: [0.22, 0.05, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Chair
+    buckle: true

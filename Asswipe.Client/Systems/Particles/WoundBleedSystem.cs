@@ -5,6 +5,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Events.Combat;
 using Silk.NET.Maths;
 
@@ -28,6 +29,7 @@ public sealed class WoundBleedSystem : EntitySystem
 {
     [Dependency] private ParticleSystem _particles = default!;
     [Dependency] private BodyDamageSystem _damage = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 899; // just before the particles simulate
@@ -63,6 +65,8 @@ public sealed class WoundBleedSystem : EntitySystem
     public int JetDrops { get; private set; }
     public float LastJetSpeed { get; private set; }
 
+    [Dependency] private Asswipe.Client.Systems.Combat.DamageSystem _hitShapes = default!;
+
     private sealed class Wound
     {
         public Entity Target;
@@ -74,9 +78,12 @@ public sealed class WoundBleedSystem : EntitySystem
         public Bleed? Bleed;     // the circulation's bleed it shows
         public float Pending;
         public float JetPending;
+        public float SkinPending;
         public SkinPoint[] Spots = Array.Empty<SkinPoint>(); // where blood goes on the skin
         public uint Seed;
     }
+
+    private readonly List<(Entity, int)> _deadBleeds = new();
 
     /// <summary>Litres the circulation lost through open wounds so far (tests, debug).</summary>
     public float LitresBled { get; private set; }
@@ -84,16 +91,16 @@ public sealed class WoundBleedSystem : EntitySystem
     private readonly List<Wound> _wounds = new();
     private readonly Dictionary<(Entity, int), Wound> _byBleed = new();
     private readonly HashSet<(Entity, int)> _seen = new();
-    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
     private readonly QueryDescription _circulating = new QueryDescription().WithAll<CirculationComponent>();
     private readonly List<Entity> _scratch = new();
+    private int _skinLookupsThisFrame;
 
     /// <summary>Open wounds (tests, debug).</summary>
     public int WoundCount => _wounds.Count;
     /// <summary>Drips emitted so far (tests, debug).</summary>
     public int Drips { get; private set; }
     /// <summary>Where the last drip came from (world; tests, debug).</summary>
-    public Vector3 LastDrip { get; private set; }
+    public Vector3D<double> LastDrip { get; private set; }
 
     /// <summary>Without a circulation, the hit itself opens the wound.</summary>
     [Event]
@@ -116,9 +123,7 @@ public sealed class WoundBleedSystem : EntitySystem
 
     private Wound? Open(Entity target, string boneName, Vector3D<double> point, Vector3 direction, Vector3 cutAxis, float cutLength)
     {
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(target, _bones);
-        if (!_bones.TryGetValue(boneName, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return null;
+        if (!_hitShapes.BoneMap(target).TryGetValue(boneName, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return null;
         var world = SkeletonHierarchy.ComputeWorldMatrix(bone);
         if (!Matrix4X4.Invert(world, out var inv)) return null;
         var local = Vector3D.Transform(point, inv);
@@ -128,14 +133,21 @@ public sealed class WoundBleedSystem : EntitySystem
         Vector3 half = cutAxis * (cutLength * 0.5f);
         var cutLocal = Vector3D.TransformNormal(new Vector3D<double>(half.X, half.Y, half.Z), inv).ToFloat();
 
-        // Blood goes on the skin at the wound, or at points along a cut.
+        // Blood goes on the skin at the wound, or at points along a cut (only CPU-skin near camera & budgeted in large crowds).
+        var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
+        double skinRangeSq = _wounds.Count > 24 ? 8.0 * 8.0 : 18.0 * 18.0;
+        bool nearCam = (eye == default || (point - eye).LengthSquared <= skinRangeSq) && _skinLookupsThisFrame < 2;
         int points = cutLength > 0f ? Math.Max(1, CutBloodPoints) : 1;
-        var spots = new List<SkinPoint>(points);
-        for (int k = 0; k < points; k++)
+        var spots = nearCam ? new List<SkinPoint>(points) : null;
+        if (nearCam)
         {
-            float t = points == 1 ? 0f : -1f + 2f * k / (points - 1);
-            var at = point + new Vector3D<double>(half.X * t, half.Y * t, half.Z * t);
-            if (_damage.TryFindSkin(target, at, out var spot)) spots.Add(spot);
+            _skinLookupsThisFrame++;
+            for (int k = 0; k < points; k++)
+            {
+                float t = points == 1 ? 0f : -1f + 2f * k / (points - 1);
+                var at = point + new Vector3D<double>(half.X * t, half.Y * t, half.Z * t);
+                if (_damage.TryFindSkin(target, at, out var spot)) spots!.Add(spot);
+            }
         }
         return new Wound
         {
@@ -144,7 +156,7 @@ public sealed class WoundBleedSystem : EntitySystem
             Local = local.ToFloat(),
             CutLocal = cutLocal,
             Out = dirLocal.LengthSquared() > 1e-8f ? Vector3.Normalize(dirLocal) : Vector3.UnitY,
-            Spots = spots.ToArray(),
+            Spots = spots != null && spots.Count > 0 ? spots.ToArray() : Array.Empty<SkinPoint>(),
             Seed = (uint)(_wounds.Count * 2654435761u + 12345u),
         };
     }
@@ -173,44 +185,65 @@ public sealed class WoundBleedSystem : EntitySystem
             }
         }
         if (_byBleed.Count > _seen.Count)
-            foreach (var key in _byBleed.Keys.ToList())
-                if (!_seen.Contains(key))
-                {
-                    if (_byBleed[key] is { } w) _wounds.Remove(w);
-                    _byBleed.Remove(key);
-                }
+        {
+            _deadBleeds.Clear();
+            foreach (var key in _byBleed.Keys)
+                if (!_seen.Contains(key)) _deadBleeds.Add(key);
+            for (int i = 0; i < _deadBleeds.Count; i++)
+            {
+                var key = _deadBleeds[i];
+                if (_byBleed[key] is { } w) _wounds.Remove(w);
+                _byBleed.Remove(key);
+            }
+        }
+    }
+
+    private static Matrix4X4<double> BoneWorld(Entity bone)
+    {
+        var wm = bone.Get<Asswipe.Shared.Components.TransformComponent>().WorldMatrix;
+        return wm.M44 != 0.0 ? wm : SkeletonHierarchy.ComputeWorldMatrix(bone);
     }
 
     private void Spurt(Wound w, float rate, float pressure, float press)
     {
-        var world = SkeletonHierarchy.ComputeWorldMatrix(w.Bone);
+        var world = BoneWorld(w.Bone);
         if (!SkeletonHierarchy.IsFinite(world)) return;
         w.Seed = w.Seed * 1664525u + 1013904223u;
         float t = w.CutLocal == Vector3.Zero ? 0f : (w.Seed >> 8) / 16777216f * 2f - 1f;
         Vector3 local = w.Local + w.CutLocal * t;
-        Vector3 point = Vector3D.Transform(new Vector3D<double>(local.X, local.Y, local.Z), world).ToFloat();
+        var point = Vector3D.Transform(local.ToDouble(), world);
         Vector3 outDir = Vector3D.TransformNormal(new Vector3D<double>(w.Out.X, w.Out.Y, w.Out.Z), world).ToFloat();
         outDir = outDir.LengthSquared() > 1e-8f ? Vector3.Normalize(outDir) : Vector3.UnitY;
         // Faster with a stronger beat (this frame's rate against the reference) and the pressure left.
         float speed = JetSpeed * Math.Clamp(MathF.Sqrt(rate / MathF.Max(1e-4f, JetReferenceRate)), 0.3f, 1.6f) * Math.Clamp(MathF.Sqrt(pressure), 0.15f, 1f);
         speed *= 1f - PressedJetSlow * press; // squirts out between the fingers
-        int count = Math.Min(40, (int)w.JetPending);
-        w.JetPending -= count;
-        _particles.EmitBloodJet(point, Vector3.Normalize(outDir + new Vector3(0f, 0.15f, 0f)), count, speed, 0.08f + 0.45f * press, 1f / MathF.Max(1f, JetDropsPerLitre));
+        // Coalesce bursts after a long frame without carrying a catch-up backlog.
+        float samples = MathF.Floor(w.JetPending);
+        w.JetPending -= samples;
+        int count = (int)MathF.Min(8f, samples);
+        float litresPerDrop = samples / (count * MathF.Max(1f, JetDropsPerLitre));
+        _particles.EmitBloodJet(point, Vector3.Normalize(outDir + new Vector3(0f, 0.15f, 0f)), count, speed, 0.08f + 0.45f * press, litresPerDrop, w.Target);
         JetDrops += count;
         LastJetSpeed = speed;
     }
 
     public override void Update(float deltaTime)
     {
+        _skinLookupsThisFrame = 0;
         if (!(deltaTime > 0f)) return;
         float dt = MathF.Min(deltaTime, 0.1f);
-        if (Enabled) SyncBleeds();
+        if (Enabled && (_wounds.Count <= 24 || (Timing.CurFrame & 3u) == 0u)) SyncBleeds();
+
+        var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
+        bool hasCam = eye != default;
+        const double EmitRangeSq = 24.0 * 24.0;
 
         for (int i = _wounds.Count - 1; i >= 0; i--)
         {
             var w = _wounds[i];
             if (!SkeletonHierarchy.IsAlive(w.Bone) || !SkeletonHierarchy.IsAlive(w.Target)) { _wounds.RemoveAt(i); continue; }
+            bool farDrip = hasCam && w.Target.Has<Asswipe.Shared.Components.TransformComponent>()
+                && (w.Target.Get<Asswipe.Shared.Components.TransformComponent>().Position - eye).LengthSquared > EmitRangeSq;
 
             if (w.Bleed != null)
             {
@@ -219,6 +252,7 @@ public sealed class WoundBleedSystem : EntitySystem
                 w.Bleed.LostLastStep = 0f; // counted once, even if the circulation skips a frame
                 if (share <= 0f) continue;
                 LitresBled += share;
+                if (farDrip) continue;
                 if (w.Bleed.Arterial)
                 {
                     // An open artery: the blood leaves in a jet on each beat, at the pressure the heart still has.
@@ -227,14 +261,30 @@ public sealed class WoundBleedSystem : EntitySystem
                     float press = w.Bleed.Press;
                     float skin = share * (JetSkinShare + (PressedSkinShare - JetSkinShare) * press);
                     if (w.Spots.Length > 0)
-                        foreach (var spot in w.Spots) _damage.AddBlood(w.Target, spot, skin / w.Spots.Length);
+                    {
+                        w.SkinPending += skin;
+                        if (w.SkinPending >= 0.002f)
+                        {
+                            float flush = w.SkinPending / w.Spots.Length;
+                            w.SkinPending = 0f;
+                            for (int si = 0; si < w.Spots.Length; si++) _damage.AddBlood(w.Target, w.Spots[si], flush);
+                        }
+                    }
                     w.JetPending += (share - skin) * JetDropsPerLitre;
                     if (w.JetPending >= 1f) Spurt(w, share / dt, c.Pressure, press);
                     continue;
                 }
                 w.Pending += MathF.Min(share * DripsPerLitre, MaxDripRate * dt);
                 if (w.Spots.Length > 0)
-                    foreach (var spot in w.Spots) _damage.AddBlood(w.Target, spot, share / w.Spots.Length);
+                {
+                    w.SkinPending += share;
+                    if (w.SkinPending >= 0.002f)
+                    {
+                        float flush = w.SkinPending / w.Spots.Length;
+                        w.SkinPending = 0f;
+                        for (int si = 0; si < w.Spots.Length; si++) _damage.AddBlood(w.Target, w.Spots[si], flush);
+                    }
+                }
             }
             else
             {
@@ -244,22 +294,22 @@ public sealed class WoundBleedSystem : EntitySystem
             }
 
             if (w.Pending < 1f) continue;
-            var world = SkeletonHierarchy.ComputeWorldMatrix(w.Bone);
+            var world = BoneWorld(w.Bone);
             if (!SkeletonHierarchy.IsFinite(world)) continue;
             Vector3 outDir = Vector3D.TransformNormal(new Vector3D<double>(w.Out.X, w.Out.Y, w.Out.Z), world).ToFloat();
             if (outDir.LengthSquared() > 1e-8f) outDir = Vector3.Normalize(outDir);
             // Mostly down: the drips run off the wound and fall (the trail), with a little push out of it.
-            Vector3 drip = Vector3.Normalize(outDir * 0.5f - Vector3.UnitY);
-            while (w.Pending >= 1f)
+            Vector3 drip = Vector3.Normalize(outDir * 0.5f - _gravity.UpAt(world.GetTranslation()));
             {
-                w.Pending -= 1f;
+                float drops = MathF.Floor(w.Pending);
+                w.Pending -= drops;
                 // A cut drips from anywhere along it.
                 w.Seed = w.Seed * 1664525u + 1013904223u;
                 float t = w.CutLocal == Vector3.Zero ? 0f : (w.Seed >> 8) / 16777216f * 2f - 1f;
                 Vector3 local = w.Local + w.CutLocal * t;
-                Vector3 point = Vector3D.Transform(new Vector3D<double>(local.X, local.Y, local.Z), world).ToFloat();
+                var point = Vector3D.Transform(local.ToDouble(), world);
                 // A drip of a circulation's bleed carries its share of the litres lost; a wound without one, a nominal drip.
-                _particles.EmitBlood(point, drip, 0f, DripSpeed, w.Bleed != null ? 1f / MathF.Max(1f, DripsPerLitre) : -1f); // a few droplets per drip
+                _particles.EmitBlood(point, drip, 0f, DripSpeed, w.Bleed != null ? drops / MathF.Max(1f, DripsPerLitre) : -1f, source: w.Target); // one drop carrying the full drip volume
                 Drips++;
                 LastDrip = point;
             }

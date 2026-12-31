@@ -19,7 +19,10 @@ namespace Asswipe.Client.Engine.Actions;
 public static class InputActions
 {
     public const int SlotsPerAction = 2;
-    public const int FileVersion = 1;
+    public const int FileVersion = 3;
+
+    /// <summary>When true (default), pressing Crouch toggles crouch on/off; when false, Crouch requires holding the key. Configurable in Options > Controls.</summary>
+    public static bool CrouchToggle { get; private set; } = true;
 
     private static readonly ActionInfo[] Infos = BuildInfos();
     private static readonly InputBinding[,] Bindings = new InputBinding[Infos.Length, SlotsPerAction];
@@ -30,7 +33,7 @@ public static class InputActions
     public static IReadOnlyList<ActionInfo> All => Infos;
 
     /// <summary>Menu categories in order.</summary>
-    public static readonly string[] Categories = { "Movement", "Maneuvers", "Combat", "Firearm", "Camera" };
+    public static readonly string[] Categories = { "Movement", "Maneuvers", "Combat", "Firearm", "Camera", "Voice", "Interface", "Editor" };
 
     /// <summary>Bumped on every change (rebind, clear, reset, load).</summary>
     public static int Revision { get; private set; }
@@ -81,6 +84,37 @@ public static class InputActions
     /// <summary>-1, 0 or +1 from a pair of held actions.</summary>
     public static float Axis(GameAction negative, GameAction positive) => (IsDown(positive) ? 1f : 0f) - (IsDown(negative) ? 1f : 0f);
 
+    /// <summary>
+    /// Editor-screen query: ignores <see cref="Input.IsGameplayBlockedByUi"/> (which is true while any editor screen is open)
+    /// while still respecting UI text-field focus (<see cref="Input.IsKeyboardCapturedByUi"/>) and UI mouse capture
+    /// (<see cref="Input.IsMouseCapturedByUi"/>).
+    /// </summary>
+    public static bool IsDownInEditor(GameAction action)
+    {
+        EnsureLoaded();
+        for (int s = 0; s < SlotsPerAction; s++)
+            if (DownInEditor(Bindings[(int)action, s])) return true;
+        return false;
+    }
+
+    /// <summary>Edge-press version of <see cref="IsDownInEditor"/> for editor viewport and playback shortcuts.</summary>
+    public static bool IsPressedInEditor(GameAction action)
+    {
+        EnsureLoaded();
+        for (int s = 0; s < SlotsPerAction; s++)
+            if (PressedInEditor(Bindings[(int)action, s])) return true;
+        return false;
+    }
+
+    /// <summary>Edge-release version of <see cref="IsDownInEditor"/>.</summary>
+    public static bool IsReleasedInEditor(GameAction action)
+    {
+        EnsureLoaded();
+        for (int s = 0; s < SlotsPerAction; s++)
+            if (ReleasedInEditor(Bindings[(int)action, s])) return true;
+        return false;
+    }
+
     private static bool MouseBlocked => Input.IsMouseCapturedByUi || Input.IsGameplayBlockedByUi;
 
     private static bool Down(InputBinding b) => b.Kind switch
@@ -101,6 +135,27 @@ public static class InputActions
     {
         BindingKind.Key => Input.IsKeyReleased(b.Key),
         BindingKind.Mouse => !MouseBlocked && Input.IsMouseButtonReleased(b.Button),
+        _ => false,
+    };
+
+    private static bool DownInEditor(InputBinding b) => b.Kind switch
+    {
+        BindingKind.Key => !Input.IsKeyboardCapturedByUi && Input.IsKeyDownRaw(b.Key),
+        BindingKind.Mouse => !Input.IsMouseCapturedByUi && Input.IsMouseButtonDown(b.Button),
+        _ => false,
+    };
+
+    private static bool PressedInEditor(InputBinding b) => b.Kind switch
+    {
+        BindingKind.Key => !Input.IsKeyboardCapturedByUi && Input.IsKeyPressedRaw(b.Key),
+        BindingKind.Mouse => !Input.IsMouseCapturedByUi && Input.IsMouseButtonPressed(b.Button),
+        _ => false,
+    };
+
+    private static bool ReleasedInEditor(InputBinding b) => b.Kind switch
+    {
+        BindingKind.Key => !Input.IsKeyboardCapturedByUi && Input.IsKeyReleasedRaw(b.Key),
+        BindingKind.Mouse => !Input.IsMouseCapturedByUi && Input.IsMouseButtonReleased(b.Button),
         _ => false,
     };
 
@@ -178,9 +233,18 @@ public static class InputActions
         return list;
     }
 
+    public static void SetCrouchToggle(bool toggle)
+    {
+        EnsureLoaded();
+        if (CrouchToggle == toggle) return;
+        CrouchToggle = toggle;
+        Revision++;
+    }
+
     public static void ResetToDefaults()
     {
         for (int a = 0; a < Infos.Length; a++) ApplyDefaults(a);
+        CrouchToggle = true;
         _loaded = true;
         Revision++;
     }
@@ -229,6 +293,7 @@ public static class InputActions
     {
         _loaded = true;
         for (int a = 0; a < Infos.Length; a++) ApplyDefaults(a);
+        CrouchToggle = true;
         LastError = string.Empty;
         Revision++;
 
@@ -237,14 +302,38 @@ public static class InputActions
         try
         {
             var doc = new DeserializerBuilder().IgnoreUnmatchedProperties().Build().Deserialize<KeybindFile>(File.ReadAllText(path));
-            if (doc?.Bindings == null) return true;
+            if (doc == null) return true;
+            if (doc.CrouchToggle.HasValue) CrouchToggle = doc.CrouchToggle.Value;
+            if (doc.Bindings == null) return true;
             foreach (var (name, list) in doc.Bindings)
             {
-                if (!Enum.TryParse(name, ignoreCase: true, out GameAction action) || !Enum.IsDefined(action)) continue;
+                // HoldOn was half of Block: a key someone chose for that stays with it.
+                if (!Enum.TryParse(name == "Block" ? nameof(GameAction.HoldOn) : name, ignoreCase: true, out GameAction action) || !Enum.IsDefined(action)) continue;
                 int a = (int)action;
                 for (int s = 0; s < SlotsPerAction; s++)
                     Bindings[a, s] = list != null && s < list.Count && InputBinding.TryParse(list[s], out var b) ? b : InputBinding.None;
                 Compact(a);
+            }
+            // v1 -> v2 migration: LookClosely default moved from P to B. Preserve custom bindings, migrate legacy default P -> B.
+            if (doc.Version < 2)
+            {
+                int lookIdx = (int)GameAction.LookClosely;
+                if (Bindings[lookIdx, 0] == InputBinding.Of(Key.P) && Bindings[lookIdx, 1].IsNone)
+                    ApplyDefaults(lookIdx);
+            }
+            // v2 -> v3 migration: MGSV defaults (Ctrl = Crouch, C = Dive/Roll, Z/Tab = Crawl). Preserve custom bindings.
+            if (doc.Version < 3)
+            {
+                int crouchIdx = (int)GameAction.Crouch;
+                if (Bindings[crouchIdx, 0] == InputBinding.Of(Key.C) && Bindings[crouchIdx, 1].IsNone)
+                    ApplyDefaults(crouchIdx);
+                int rollIdx = (int)GameAction.Roll;
+                if (Bindings[rollIdx, 0] == InputBinding.Of(Key.ControlLeft)
+                    && (Bindings[rollIdx, 1] == InputBinding.Of(Key.ControlRight) || Bindings[rollIdx, 1].IsNone))
+                    ApplyDefaults(rollIdx);
+                int crawlIdx = (int)GameAction.Crawl;
+                if (Bindings[crawlIdx, 0] == InputBinding.Of(Key.Tab) && Bindings[crawlIdx, 1].IsNone)
+                    ApplyDefaults(crawlIdx);
             }
             return true;
         }
@@ -268,6 +357,7 @@ public static class InputActions
             sb.AppendLine("# Asswipe Engine key bindings, written by Options > Controls. Delete this file to restore the defaults.");
             sb.AppendLine("# Values are Silk.NET key names (W, ShiftLeft, Number1, ...) or Mouse:Left / Mouse:Right / Mouse:Middle.");
             sb.AppendLine($"version: {FileVersion}");
+            sb.AppendLine($"crouchToggle: {(CrouchToggle ? "true" : "false")}");
             sb.AppendLine("bindings:");
             for (int a = 0; a < Infos.Length; a++)
             {
@@ -290,6 +380,7 @@ public static class InputActions
     private sealed class KeybindFile
     {
         [YamlMember(Alias = "version")] public int Version { get; set; }
+        [YamlMember(Alias = "crouchToggle")] public bool? CrouchToggle { get; set; }
         [YamlMember(Alias = "bindings")] public Dictionary<string, List<string>>? Bindings { get; set; }
     }
 
@@ -301,8 +392,8 @@ public static class InputActions
     {
         static InputBinding K(Key k) => InputBinding.Of(k);
         static InputBinding M(MouseButton b) => InputBinding.Of(b);
-        const string Mv = "Movement", Mn = "Maneuvers", Cb = "Combat", Fa = "Firearm", Cam = "Camera";
-        const ActionContext G = ActionContext.Gameplay;
+        const string Mv = "Movement", Mn = "Maneuvers", Cb = "Combat", Fa = "Firearm", Cam = "Camera", Vc = "Voice", Ui = "Interface", Ed = "Editor";
+        const ActionContext G = ActionContext.Gameplay, E = ActionContext.Editor;
 
         var list = new List<ActionInfo>
         {
@@ -311,37 +402,55 @@ public static class InputActions
             new(GameAction.MoveLeft, "Move left", Mv, G, new[] { K(Key.A) }),
             new(GameAction.MoveRight, "Move right", Mv, G, new[] { K(Key.D) }),
             new(GameAction.Run, "Run", Mv, G, new[] { K(Key.ShiftLeft), K(Key.ShiftRight) }),
+            new(GameAction.SlowWalk, "Slow walk / sneak (toggle; slows movement and stance transitions)", Mv, G, new[] { K(Key.CapsLock) }),
             new(GameAction.Jump, "Jump / wall run (fly camera: up)", Mv, G, new[] { K(Key.Space) }),
-            new(GameAction.Crouch, "Crouch (hold)", Mv, G, new[] { K(Key.C) }),
+            new(GameAction.Crouch, "Crouch (+Shift: crouch-run; sprint: slide)", Mv, G, new[] { K(Key.ControlLeft), K(Key.ControlRight) }),
+            new(GameAction.Crawl, "Crawl / prone (toggle)", Mv, G, new[] { K(Key.Z), K(Key.Tab) }),
+            new(GameAction.ProneHide, "Prone head-down / hide (context toggle while prone)", Mv, G, new[] { K(Key.N) }),
+            new(GameAction.Handstand, "Handstand & balance test (toggle)", Mn, G, new[] { K(Key.H) }),
 
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.DodgeLeft, "Dodge leap left", Mn, G, new[] { K(Key.Q) }),
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.DodgeRight, "Dodge leap right", Mn, G, new[] { K(Key.E) }),
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.QuickDuck, "Quick duck", Mn, G, new[] { K(Key.F) }),
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.Backstep, "Backstep (back leap)", Mn, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
-            new(GameAction.Roll, "Roll / crouch (run: roll, air: flip, hold: crouch)", Mn, G, new[] { K(Key.ControlLeft), K(Key.ControlRight) }),
+            new(GameAction.Roll, "Dive / dive-roll (tap: MGSV dolphin dive to prone; hold: parkour roll)", Mn, G, new[] { K(Key.C) }),
+            new(GameAction.HoldOn, "Grab on (hold: hang from a ledge, or hold on to things while floating)", Mn, G, new[] { K(Key.F), K(Key.L) }),
             new(GameAction.Ragdoll, "Ragdoll (go limp; again: get up)", Mn, G, new[] { K(Key.Q) }),
             new(GameAction.PressWound, "Press on a wound (hold)", Mn, G, new[] { K(Key.E) }),
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.StanceDown, "Go prone through crouch and duck (Jump: get up)", Mv, G, new[] { K(Key.Tab) }),
 
-            new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
-            new(GameAction.HeavyAttack, "Grip (hold at a wall: grab it and climb; unbound)", Cb, G, System.Array.Empty<InputBinding>()),
+            new(GameAction.Attack, "Attack / fire (hold to strike, let go early to feint; hold to draw a bow)", Cb, G, new[] { M(MouseButton.Left) }),
             new(GameAction.Throw, "Throw (during a swing: cut to throw)", Cb, G, new[] { K(Key.T) }),
-            new(GameAction.Block, "Block / climb (at a wall: grab it and climb)", Cb, G, new[] { K(Key.F), K(Key.L) }),
+            new(GameAction.Grab, "Grab the opponent / let go (hold back: break free)", Cb, G, new[] { K(Key.G) }),
             new(GameAction.Reload, "Reload", Cb, G, new[] { K(Key.R) }),
             new(GameAction.Interact, "Interact (hold Alt, then click: grab what is in reach, or stow what is in hand)", Cb, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
             new(GameAction.SwitchHand, "Switch the active hand", Cb, G, new[] { K(Key.X) }),
+            new(GameAction.TurnPart, "Turn the part in hand flat or upright (with Interact held)", Cb, ActionContext.Interaction, new[] { K(Key.Z) }),
 
-            new(GameAction.EjectMagazine, "Drop magazine", Fa, ActionContext.Firearm, new[] { K(Key.G) }),
-            new(GameAction.InsertMagazine, "Insert magazine", Fa, ActionContext.Firearm, new[] { K(Key.Z) }),
-            new(GameAction.RackSlide, "Rack slide", Fa, ActionContext.Firearm, new[] { K(Key.R) }),
-            new(GameAction.SlideStop, "Slide stop", Fa, ActionContext.Firearm, new[] { K(Key.B) }),
-            new(GameAction.ToggleSafety, "Safety", Fa, ActionContext.Firearm, new[] { K(Key.N) }),
-            new(GameAction.PressCheck, "Press check", Fa, ActionContext.Firearm, new[] { K(Key.H) }),
-            new(GameAction.CockHammer, "Cock hammer", Fa, ActionContext.Firearm, new[] { K(Key.Y) }),
+            new(GameAction.ToggleWeaponXray, "Weapon X-ray shell view (toggle)", Fa, ActionContext.Firearm, new[] { K(Key.Y) }),
 
-            new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed)", Cam, G, new[] { M(MouseButton.Right) }),
-            new(GameAction.ToggleCamera, "Switch aim / side camera", Cam, G, new[] { K(Key.V) }),
+            new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed). With Interact held: clean, build or take apart with what is in hand", Cam, G, new[] { M(MouseButton.Right) }),
+            new(GameAction.ToggleCamera, "Switch first / third person", Cam, G, new[] { K(Key.V) }),
             new(GameAction.FlyDown, "Fly camera down", Cam, ActionContext.FlyCamera, new[] { K(Key.ControlLeft) }),
+
+            new(GameAction.Talk, "Talk (hold; only with push to talk on)", Vc, G, new[] { K(Key.K) }),
+            new(GameAction.MuteVoice, "Mute / unmute your microphone", Vc, G, new[] { K(Key.M) }),
+            new(GameAction.CommChannel, "Next channel of the comm unit you wear", Vc, G, new[] { K(Key.O) }),
+
+            new(GameAction.CharacterPanel, "Character panel (attributes, skills, talents, proficiencies, specializations)", Ui, G, new[] { K(Key.U) }),
+            new(GameAction.UseDevice, "Use the device in your hand (a PDA)", Ui, G, new[] { K(Key.I) }),
+            new(GameAction.LookClosely, "Look down at your hands / inspect held item (toggle)", Ui, G, new[] { K(Key.B) }),
+
+            new(GameAction.EditorOrbit, "Editor camera orbit (hold + drag)", Ed, E, new[] { M(MouseButton.Right) }),
+            new(GameAction.EditorPan, "Editor camera pan (hold + drag)", Ed, E, new[] { M(MouseButton.Middle), K(Key.N) }),
+            new(GameAction.EditorPlayPause, "Procedural editor: play / pause", Ed, E, new[] { K(Key.Space) }),
+            new(GameAction.EditorStepFrame, "Procedural editor: step one frame", Ed, E, new[] { K(Key.Period) }),
+            new(GameAction.EditorRestart, "Procedural editor: restart motion preset", Ed, E, new[] { K(Key.R) }),
+            new(GameAction.EditorSlowMo, "Procedural editor: cycle slow-motion speed", Ed, E, new[] { K(Key.T) }),
+            new(GameAction.EditorToggleOverlay, "Procedural editor: toggle CoM / IK overlay", Ed, E, new[] { K(Key.O) }),
+            new(GameAction.EditorCycleHeading, "Procedural editor: cycle roll heading", Ed, E, new[] { K(Key.H) }),
+            new(GameAction.EditorPrevMode, "Procedural editor: previous motion preset", Ed, E, new[] { K(Key.LeftBracket) }),
+            new(GameAction.EditorNextMode, "Procedural editor: next motion preset", Ed, E, new[] { K(Key.RightBracket) }),
         };
         list.Sort((x, y) => x.Action.CompareTo(y.Action));
         for (int i = 0; i < list.Count; i++)

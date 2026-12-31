@@ -65,6 +65,14 @@ public struct CirculationComponent : IComponent
     public float StarveRate;
     /// <summary>The oxygen below which organs begin to starve (before Constitution).</summary>
     public float OxygenLine;
+    /// <summary>Seconds of total oxygen deprivation before permanent hypoxic organ/brain damage begins (unconsciousness still sets in earlier).</summary>
+    public float HypoxiaGraceSeconds;
+    /// <summary>Accumulated hypoxic exposure (seconds below <see cref="OxygenLine"/>); recovers when oxygen returns.</summary>
+    [YamlIgnore] public float HypoxiaTime;
+    /// <summary>Seconds in which the blood's oxygen falls to a third (1/e) of the way to what the lungs keep up, and rises to it.
+    /// Without any air it reaches the 20% line after 1.6 times the fall.</summary>
+    public float SaturationFallTime;
+    public float SaturationRiseTime;
 
     [YamlIgnore] public float Blood;
     /// <summary>Total bleeding (litres/s), outside and inside, as of the last update.</summary>
@@ -128,8 +136,12 @@ public struct CirculationComponent : IComponent
         ClutchPress = 0.6f;
         FaintBlood = 0.72f;
         NoPerfusionBlood = 0.45f;
-        StarveRate = 4f;
+        StarveRate = 0.4f;
         OxygenLine = 0.2f;
+        HypoxiaGraceSeconds = 45f;
+        HypoxiaTime = 0f;
+        SaturationFallTime = 8f;
+        SaturationRiseTime = 2f;
         Blood = 5f;
         Bleeding = 0f;
         InternalBleeding = 0f;

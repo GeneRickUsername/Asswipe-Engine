@@ -10,6 +10,7 @@ namespace Asswipe.Shared.Maps;
 public static class MapFiles
 {
     public const string RuntimeDirectory = "Assets/Maps";
+    public const string ModulesDirectory = "Assets/Maps/Modules";
 
     public sealed record Entry(string FileName, string Path, string Name, int Format, int Objects, int PlayerSpawns, string Error)
     {
@@ -42,16 +43,53 @@ public static class MapFiles
         return list;
     }
 
-    /// <summary>Path of a map by id (file name without extension) or file name; null when it doesn't exist.</summary>
-    public static string? Resolve(string idOrPath, string directory = RuntimeDirectory)
+    /// <summary>Playable world maps plus stampable level modules in <c>Assets/Maps/Modules</c> (never crafts).</summary>
+    public static List<Entry> ListLevels(string directory = RuntimeDirectory)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<Entry>();
+        foreach (var e in List(directory))
+            if (seen.Add(e.Id)) list.Add(e);
+        if (string.Equals(directory, RuntimeDirectory, StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.GetFullPath(ModulesDirectory)))
+        {
+            foreach (var e in List(ModulesDirectory))
+                if (seen.Add(e.Id)) list.Add(e);
+        }
+        list.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FileName, b.FileName));
+        return list;
+    }
+
+    /// <summary>Path of a playable world map in <c>Assets/Maps</c> only (never resolves crafts or level modules).</summary>
+    public static string? ResolvePlayable(string idOrPath, string directory = RuntimeDirectory)
     {
         if (string.IsNullOrWhiteSpace(idOrPath)) return null;
-        if (File.Exists(idOrPath)) return Path.GetFullPath(idOrPath);
         string full = EnsureDirectory(directory);
         foreach (string ext in new[] { "", ".yml", ".yaml" })
         {
             string candidate = Path.Combine(full, idOrPath + ext);
             if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>Path of a map by id (file name without extension) or file name; checks playable Maps, then Modules, then Craft blueprints.</summary>
+    public static string? Resolve(string idOrPath, string directory = RuntimeDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(idOrPath)) return null;
+        if (File.Exists(idOrPath)) return Path.GetFullPath(idOrPath);
+        if (ResolvePlayable(idOrPath, directory) is { } playable) return playable;
+        if (string.Equals(directory, RuntimeDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            string modules = Path.GetFullPath(ModulesDirectory);
+            if (Directory.Exists(modules))
+            {
+                foreach (string ext in new[] { "", ".yml", ".yaml" })
+                {
+                    string candidate = Path.Combine(modules, idOrPath + ext);
+                    if (File.Exists(candidate)) return candidate;
+                }
+            }
+            return CraftFiles.Resolve(idOrPath);
         }
         return null;
     }

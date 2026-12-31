@@ -1,0 +1,166 @@
+# Power cables (Asswipe.Shared/Systems/Power/ShipPowerSystem.cs): they bring what the generators of the ship make to the net
+# they are on. When everyone together asks for more than there is, every cable gives less. Below 1 parts on a board stop.
+#   kilowatts   how much it asks for while it is connected
+#   level       the level it gives when it gets all of that
+
+# One to carry, and to fit in a machine of one's own.
+- type: entity
+  id: PowerCablePart
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 20
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/power_cable.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.5, 0.3, 0.02]
+      colorB: [0.5, 0.3, 0.02]
+      colorC: [0.5, 0.3, 0.02]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: PowerCablePart
+    fits: FittedPowerCable
+
+- type: entity
+  id: FittedPowerCable
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/power_socket_small.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.06, 0.01]
+      colorB: [0.1, 0.06, 0.01]
+      colorC: [0.1, 0.06, 0.01]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.95, 0.40, 0.00]
+      colorB: [0.76, 0.32, 0.00]
+      colorC: [0.57, 0.24, 0.00]
+  - type: MachineIndicator
+    kind: Lamp
+    net: power
+    threshold: 1
+    pivot: [0.0, 0.0, 0.025]
+    onColor: [1.0, 0.6, 0.05]
+  - type: PowerCable
+    kilowatts: 1
+    level: 1.2
+
+# A console that says how much of the power it asks for there is.
+- type: entity
+  id: PowerConsole
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1500
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/console_frame.fbx"
+    offset: [0.0, 0.4, 0.0]
+  - type: Machine
+    solidSize: [2.6, 1.6, 1.2]
+    solidCenter: [0.0, 0.8, 0.05]
+    interactRange: 1.8
+    pickCenter: [0.0, 1.4, 0.35]
+    pickRadius: 0.6
+    panelNormal: [0.0, 0.6, 0.8]
+    panelHalfSize: [0.82, 0.25]
+    controls: []
+    indicators: [PowerConsoleCable, PowerConsoleScreen]
+  - type: BoardBay
+    center: [0.0, 0.33, 0.402]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.45
+  - type: Board
+    parts: []
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.32, 0.33, 0.35]
+      colorB: [0.24, 0.24, 0.25]
+      colorC: [0.22, 0.15, 0.09]
+      dirty: 0.15
+      damage: 0.15
+
+- type: entity
+  id: PowerConsoleCable
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/power_socket.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.06, 0.01]
+      colorB: [0.1, 0.06, 0.01]
+      colorC: [0.1, 0.06, 0.01]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.95, 0.40, 0.00]
+      colorB: [0.76, 0.32, 0.00]
+      colorC: [0.57, 0.24, 0.00]
+  - type: MachineIndicator
+    kind: Lamp
+    net: power
+    pivot: [-0.5, 1.45, 0.36]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    threshold: 1
+    onColor: [1.0, 0.6, 0.05]
+  - type: PowerCable
+    kilowatts: 1
+    level: 100
+
+- type: entity
+  id: PowerConsoleScreen
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/screen_small.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.03, 0.02]
+      colorB: [0.02, 0.03, 0.02]
+      colorC: [0.02, 0.03, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Screen
+    size: [0.35, 0.081, 0.02]
+    net: power
+    pivot: [0.0, 1.68, -0.1]
+    threshold: 1
+    onText: "POWER {0:0}%"
+    offText: "NO POWER"

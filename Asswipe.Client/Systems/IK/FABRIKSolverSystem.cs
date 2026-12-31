@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.IK;
@@ -9,6 +10,8 @@ using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 
 namespace Asswipe.Systems.IK;
+
+public readonly record struct BeforeGripSolveEvent(Entity Rig);
 
 /// <summary>
 /// Solves every <see cref="FabrikChainSpec"/> on rigs with a <see cref="FabrikChainSourceComponent"/>.
@@ -29,6 +32,7 @@ namespace Asswipe.Systems.IK;
 /// </summary>
 public sealed partial class FABRIKSolverSystem : EntitySystem
 {
+    [Dependency] private Asswipe.Client.Systems.Animation.AnimationEvaluationSystem _cadence = default!;
     private const int MaxDefaultChainHops = 16;
 
     private readonly QueryDescription _sourceQueryDesc = new QueryDescription()
@@ -101,7 +105,16 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         _rigs.Clear();
         Core.World.Query(in _sourceQueryDesc, (Entity rig) => _rigs.Add(rig));
 
-        foreach (var rigEntity in _rigs) SolveRigChains(rigEntity);
+        foreach (var rigEntity in _rigs)
+        {
+            if (SkeletonHierarchy.IsAlive(rigEntity) && rigEntity.Has<RagdollComponent>())
+            {
+                ref readonly var rd = ref rigEntity.Get<RagdollComponent>();
+                if (rd.PhysicsOwnsPose || (rd.Mode == RagdollMode.Active && rd.PhysicsWeight >= 1f && !rd.HoldRoot && rd.Balance <= 0.01f))
+                    continue;
+            }
+            if (!_cadence.Deferred(rigEntity) && !_cadence.SkipSecondaryIk(rigEntity)) SolveRigChains(rigEntity, presentation: true);
+        }
 
         PurgeDeadRigs();
     }
@@ -113,16 +126,56 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     /// </summary>
     public void SolveRig(Entity rigEntity) => SolveRigChains(rigEntity);
 
-    private void SolveRigChains(Entity rigEntity)
+    private void SolveRigChains(Entity rigEntity, bool presentation = false)
     {
         if (!SkeletonHierarchy.IsAlive(rigEntity) || !rigEntity.Has<FabrikChainSourceComponent>()) return;
 
         ref var source = ref rigEntity.Get<FabrikChainSourceComponent>();
         if (source.Chains == null || source.Chains.Count == 0) return;
 
+        // Solve each chain once, deferring world-matrix propagation to ONE single rig propagation at the end
+        // (only propagating intermediate chains when a later grip pass explicitly depends on torso/primary grip).
+        bool hasStage1Or2 = false;
+        bool hasStage2 = false;
+        for (int i = 0; i < source.Chains.Count; i++)
+        {
+            var c = source.Chains[i];
+            if (c.Claimed && c.RigidGrip)
+            {
+                hasStage1Or2 = true;
+                if (c.SupportGrip) hasStage2 = true;
+            }
+        }
+        Vector3D<double> correction = default;
+        bool anySolved = SolvePass(rigEntity, 0, ref correction, propagateNow: hasStage1Or2);
+        if (presentation && hasStage1Or2)
+        {
+            var ev = new BeforeGripSolveEvent(rigEntity);
+            EventBus.Send(ref ev);
+        }
+        if (hasStage1Or2) anySolved |= SolvePass(rigEntity, 1, ref correction, propagateNow: hasStage2);
+        if (hasStage2) anySolved |= SolvePass(rigEntity, 2, ref correction, propagateNow: false);
+
+        // Single final subtree propagation for the entire rig after all chains have been solved once!
+        if (anySolved)
+        {
+            Matrix4X4<double> parentWorld = SkeletonHierarchy.TryGetParent(rigEntity, out Entity p)
+                ? SkeletonHierarchy.ComputeWorldMatrix(p)
+                : Matrix4X4<double>.Identity;
+            SkeletonHierarchy.PropagateWorldMatrices(rigEntity, parentWorld);
+        }
+    }
+
+    private bool SolvePass(Entity rigEntity, int pass, ref Vector3D<double> correction, bool propagateNow)
+    {
+        ref var source = ref rigEntity.Get<FabrikChainSourceComponent>();
+        if (source.Chains == null) return false;
+        bool solvedAny = false;
         for (int i = 0; i < source.Chains.Count; i++)
         {
             var spec = source.Chains[i];
+            int stage = !spec.Claimed || !spec.RigidGrip ? 0 : spec.SupportGrip ? 2 : 1;
+            if (stage != pass) continue;
 
             if (!TryEnsureResolvedChain(rigEntity, ref spec))
             {
@@ -132,15 +185,44 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             }
 
             // Step 3 of the pose pipeline (secondary IK) on top of the baked, lerped pose. A chain the pose owns
-            // (PoseLock 1) is left exactly as animated; a partly locked one is solved, then eased back toward the pose.
+            // (PoseLock 1) is left exactly as animated; a partly locked one is blended inline without a second propagation.
             float lockWeight = spec.EffectiveLock;
             LastLocks[(rigEntity, spec.EndEffectorBone)] = lockWeight;
             if (lockWeight >= 0.999f) { source.Chains[i] = spec; continue; }
             if (lockWeight > 0.001f) SnapshotChain(spec.ResolvedEntities);
-            SolveChain(rigEntity, ref spec, rigEntity == WatchedRig ? i : -1);
-            if (lockWeight > 0.001f) RestoreTowardSnapshot(spec.ResolvedEntities, lockWeight);
+            // Recompute the wrist from the actual contact point on each joint-limit iteration.
+            var original = spec.EffectorSocketPosition;
+            if (spec.Claimed && spec.ContactOffset is { } offset) spec.EffectorSocketPosition = offset;
+            var requested = spec.TargetPosition;
+            if (stage == 2) spec.TargetPosition += correction;
+            bool hadPole = spec.HasPole;
+            var originalPole = spec.PolePosition;
+            spec.GripPole = null;
+            SolveChain(rigEntity, ref spec, rigEntity == WatchedRig ? i : -1, propagateSubtree: false);
+            solvedAny = true;
+            if (stage != 0 && spec.HasPole) spec.GripPole = spec.PolePosition;
+            spec.HasPole = hadPole;
+            spec.PolePosition = originalPole;
+            if (lockWeight > 0.001f) BlendTowardSnapshotInline(spec.ResolvedEntities, lockWeight);
+            if (propagateNow && spec.ResolvedEntities is { Count: > 0 } sub)
+            {
+                Matrix4X4<double> pw = SkeletonHierarchy.TryGetParent(sub[0], out Entity sp)
+                    ? SkeletonHierarchy.ComputeWorldMatrix(sp)
+                    : Matrix4X4<double>.Identity;
+                SkeletonHierarchy.PropagateWorldMatrices(sub[0], pw);
+            }
+            if (stage == 1 && spec.TargetIsSocket && spec.ResolvedEntities is { Count: > 0 } links)
+            {
+                var hand = links[^1];
+                var actual = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation()
+                    + Vector3.Transform(spec.EffectorSocketPosition, ComputeWorldRotation(hand)).ToDouble();
+                correction = actual - requested;
+            }
+            spec.TargetPosition = requested;
+            spec.EffectorSocketPosition = original;
             source.Chains[i] = spec;
         }
+        return solvedAny;
     }
 
     /// <summary>The lock each chain was solved with last frame, by (rig, effector bone) (tests, debug).</summary>
@@ -154,18 +236,14 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         for (int i = 0; i < chain.Count; i++) _snapshot[i] = SafeNormalize(chain[i].Get<TransformComponent>().Rotation);
     }
 
-    /// <summary>Slerps the solved local rotations back toward the animated ones by <paramref name="weight"/>.</summary>
-    private void RestoreTowardSnapshot(List<Entity> chain, float weight)
+    /// <summary>Slerps the solved local rotations back toward the animated ones by <paramref name="weight"/> inline (no extra propagation).</summary>
+    private void BlendTowardSnapshotInline(List<Entity> chain, float weight)
     {
         for (int i = 0; i < chain.Count; i++)
         {
             ref var t = ref chain[i].Get<TransformComponent>();
             t.Rotation = Quaternion.Normalize(Quaternion.Slerp(SafeNormalize(t.Rotation), _snapshot[i], weight));
         }
-        Matrix4X4<double> parentWorld = SkeletonHierarchy.TryGetParent(chain[0], out Entity parent)
-            ? SkeletonHierarchy.ComputeWorldMatrix(parent)
-            : Matrix4X4<double>.Identity;
-        SkeletonHierarchy.PropagateWorldMatrices(chain[0], parentWorld);
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -314,7 +392,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     // Solve
     // ---------------------------------------------------------------------------------------------------------
 
-    private void SolveChain(Entity rigEntity, ref FabrikChainSpec spec, int watchIndex = -1)
+    private void SolveChain(Entity rigEntity, ref FabrikChainSpec spec, int watchIndex = -1, bool propagateSubtree = true)
     {
         var chain = spec.ResolvedEntities;
         int n = chain.Count;
@@ -363,9 +441,24 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         Vector3 target = (spec.TargetPosition - origin).ToFloat();
 
+        // The baked elbow carries the authored pole through shuffle, chest motion and mirroring.
+        // Derive it from this pose only. An explicit runtime pole always wins.
+        if (spec.RigidGrip && !spec.HasPole && n >= 3)
+        {
+            var shoulder = _positions[n - 3];
+            var bend = _positions[n - 2] - shoulder;
+            if (FabrikSolver.TryNormalize(_positions[n - 1] - shoulder, out var axis))
+                bend -= axis * Vector3.Dot(bend, axis);
+            if (bend.LengthSquared() > 0.0004f)
+            {
+                spec.HasPole = true;
+                spec.PolePosition = origin + (shoulder + Vector3.Normalize(bend) * 0.45f).ToDouble();
+            }
+        }
+
         if (n == 3 && spec.Solver != IKSolverKind.Fabrik)
         {
-            SolveTwoBoneChain(rigEntity, ref spec, chain, origin, target, parentOfRootRotation, rootParent, totalLength, watchIndex);
+            SolveTwoBoneChain(rigEntity, ref spec, chain, origin, target, parentOfRootRotation, rootParent, totalLength, watchIndex, propagateSubtree);
             return;
         }
 
@@ -385,7 +478,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             spec.Tolerance,
             _limits.AsSpan(0, n),
             _rootReference,
-            spec.DistributeBend);
+            spec.DistributeBend,
+            spec.HasPole ? (spec.PolePosition - origin).ToFloat() : null);
 
         if (result == FabrikSolver.Result.Skipped)
             return;
@@ -393,21 +487,39 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         if (spec.HasPole && double.IsFinite(spec.PolePosition.X))
             FabrikSolver.ApplyPole(_positions.AsSpan(0, n), (spec.PolePosition - origin).ToFloat());
 
+        // A clavicle makes a human arm a four-joint chain. Keep its FABRIK shoulder
+        // placement, then close the elbow analytically against the actual wrist target whenever a pole or rigid grip is active.
+        if ((spec.RigidGrip || spec.HasPole) && n > 3 && _limits[n - 2] is { Type: IKConstraintType.Hinge, AllowTwist: true } elbow &&
+            Vector3.DistanceSquared(_positions[n - 1], aimTarget) > spec.Tolerance * spec.Tolerance)
+        {
+            var settings = new FabrikSolver.TwoBoneSettings
+            {
+                MinBend = MathF.Max(0f, elbow.MinHingeRadians),
+                MaxBend = MathF.Max(elbow.MaxHingeRadians, -elbow.MinHingeRadians),
+                KeepCurrentPlane = true,
+                HasPole = spec.HasPole,
+                Pole = (spec.PolePosition - origin).ToFloat()
+            };
+            var arm = _positions.AsSpan(n - 3, 3);
+            result = FabrikSolver.SolveTwoBone(arm, _lengths.AsSpan(n - 3, 2), aimTarget,
+                settings, ReadOnlySpan<FabrikSolver.Capsule>.Empty, spec.Tolerance, out _);
+        }
+
         // The end bone's limit: its rotation (from the target) against the last link.
-        effectorWorld = LimitEnd(rigEntity, chain, n, effectorWorld);
+        if (!spec.RigidGrip) effectorWorld = LimitEnd(rigEntity, chain, n, effectorWorld);
         target = aimTarget;
 
         if (watchIndex >= 0) Record(watchIndex, chain, n, origin, target, Vector3.Zero, totalLength, result);
 
         ApplySolvedRotations(chain, n, parentOfRootRotation, effectorWorld);
 
-        // Make the solved pose visible to everything after us this frame by refreshing the chain root's whole subtree
-        // (fingers/toes included). This replaces tagging TransformDirtyComponent, which cost an archetype move per bone
-        // per frame and only took effect next frame.
-        Matrix4X4<double> rootParentWorld = SkeletonHierarchy.IsAlive(rootParent)
-            ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
-            : Matrix4X4<double>.Identity;
-        SkeletonHierarchy.PropagateWorldMatrices(chain[0], rootParentWorld);
+        if (propagateSubtree)
+        {
+            Matrix4X4<double> rootParentWorld = SkeletonHierarchy.IsAlive(rootParent)
+                ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
+                : Matrix4X4<double>.Identity;
+            SkeletonHierarchy.PropagateWorldMatrices(chain[0], rootParentWorld);
+        }
     }
 
     private void Record(int index, List<Entity> chain, int n, Vector3D<double> origin, Vector3 target, Vector3 bendNormal, float totalLength, FabrikSolver.Result result)
@@ -466,8 +578,10 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         return Quaternion.Normalize(Quaternion.Concatenate(effectorWorld.Value, FabrikSolver.FromToRotation(dir, limited)));
     }
 
-    /// <summary>Per-bone <see cref="IKJointConstraintComponent"/> first, then the rig's name-keyed list.</summary>
-    private static bool TryGetConstraint(Entity rigEntity, Entity bone, out IKJointConstraintComponent constraint)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<IKBoneConstraint>, Dictionary<string, IKJointConstraintComponent>> ConstraintCache = new();
+
+    /// <summary>Per-bone <see cref="IKJointConstraintComponent"/> first, then O(1)-cached lookup into the rig's name-keyed list.</summary>
+    internal static bool TryGetConstraint(Entity rigEntity, Entity bone, out IKJointConstraintComponent constraint)
     {
         if (bone.Has<IKJointConstraintComponent>())
         {
@@ -480,15 +594,15 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         if (list == null || list.Count == 0 || !bone.Has<BoneComponent>()) return false;
 
         string name = bone.Get<BoneComponent>().BoneName;
-        foreach (var entry in list)
+        var map = ConstraintCache.GetValue(list, static entries =>
         {
-            if (string.Equals(entry.BoneName, name, StringComparison.Ordinal))
-            {
-                constraint = entry.ToComponent();
-                return true;
-            }
-        }
-        return false;
+            var dict = new Dictionary<string, IKJointConstraintComponent>(entries.Count, StringComparer.Ordinal);
+            for (int i = 0; i < entries.Count; i++)
+                if (!string.IsNullOrEmpty(entries[i].BoneName))
+                    dict[entries[i].BoneName] = entries[i].ToComponent();
+            return dict;
+        });
+        return map.TryGetValue(name, out constraint);
     }
 
     private void ApplySolvedRotations(List<Entity> chain, int n, Quaternion parentOfRootRotation, Quaternion? effectorWorld)

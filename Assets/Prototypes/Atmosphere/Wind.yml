@@ -1,0 +1,17 @@
+# What wind through holes, doors and wormholes does (Asswipe.Shared/Systems/Atmosphere/WindSystem.cs). How fast the air flows is
+# flowScale in Assets/Prototypes/Blocks/RoomAir.yml.
+#   grip    how hard air takes hold of bodies and things: m^2 for each kg. A real person is 0.009, and this is about four times that,
+#           since the air itself only flows at a tenth of its real speed
+#   ride    the same for the air that someone on an open vehicle rides through, which goes by at its real speed
+#   least   slower air than this isn't a wind (m/s)
+#   slip    how far a push moves the feet of someone who stands (m/s for each m/s^2)
+#   most    the most openings of one grid that blow; the strongest count
+#   tell    the share a wind has to change by before everyone hears of it
+- type: windRules
+  id: Default
+  grip: 0.035
+  ride: 0.009
+  least: 0.3
+  slip: 0.15
+  most: 24
+  tell: 0.15

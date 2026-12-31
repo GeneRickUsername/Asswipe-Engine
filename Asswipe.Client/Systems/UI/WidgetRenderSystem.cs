@@ -1,22 +1,27 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.UI;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.UI;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Systems.UI;
 
 /// <summary>
 /// Overlay-phase system: walks widget trees in draw order and emits panels (<see cref="WidgetPanelComponent"/>)
 /// and text (<see cref="WidgetTextComponent"/>, via cached FontStashSharp fonts) into the <see cref="UiRenderer"/>,
-/// then records the UI pass on top of the swapchain image.
+/// then records the UI pass on top of the swapchain image. Panels in the world (<see cref="WorldPanelComponent"/>) are drawn
+/// earlier, into the lit scene, unless they are in front of it.
 /// </summary>
 public sealed class WidgetRenderSystem : EntitySystem
 {
     [Dependency] private UiRenderer _renderer = default!;
+    [Dependency] private EntityIconSystem _icons = default!;
     [Dependency] private FontManager _fonts = default!;
     [Dependency] private VulkanContext _vulkan = default!;
 
@@ -30,10 +35,41 @@ public sealed class WidgetRenderSystem : EntitySystem
         _renderer.BeginFrame(new Vector2(swapchain.Extent.Width, swapchain.Extent.Height));
 
         WidgetTree.CollectRoots(Core.World, _roots);
-        foreach (var root in _roots)
+        var eye = RenderFrameContext.Eye;
+        var view = RenderFrameContext.ViewFromEye.ToFloat();
+        foreach (var root in _roots) // those in the world come first
+        {
+            if (!root.Has<WorldPanelComponent>()) _renderer.EndPanels();
+            else
+            {
+                var panel = root.Get<WorldPanelComponent>();
+                if (!panel.InFront || !WorldPanels.Seen(in panel, in eye)) continue;
+                _renderer.BeginPanel(WorldPanels.Place(in panel, in eye, in view), panel.Pixels);
+            }
             DrawWidget(root);
+        }
+        _renderer.EndPanels();
 
         _renderer.Render(RenderFrameContext.CommandBuffer, swapchain);
+    }
+
+    /// <summary>Draws the panels that things in the world can hide into the lit scene (see <see cref="UiRenderer.RenderScene"/>), before its glass.</summary>
+    public void DrawInScene(CommandBuffer cmd)
+    {
+        var swapchain = _vulkan.PrimaryTarget.Swapchain;
+        _renderer.BeginScene(new Vector2(swapchain.Extent.Width, swapchain.Extent.Height));
+        WidgetTree.CollectRoots(Core.World, _roots);
+        var eye = RenderFrameContext.Eye;
+        var view = RenderFrameContext.ViewFromEye.ToFloat();
+        foreach (var root in _roots)
+        {
+            if (!root.Has<WorldPanelComponent>()) continue;
+            var panel = root.Get<WorldPanelComponent>();
+            if (panel.InFront || !WorldPanels.Seen(in panel, in eye)) continue;
+            _renderer.BeginPanel(WorldPanels.Place(in panel, in eye, in view), panel.Pixels);
+            DrawWidget(root);
+        }
+        _renderer.RenderScene(cmd, swapchain.CurrentFrame);
     }
 
     private void DrawWidget(Entity widget)
@@ -47,6 +83,14 @@ public sealed class WidgetRenderSystem : EntitySystem
         {
             var panel = widget.Get<WidgetPanelComponent>();
             _renderer.DrawRect(rect.ComputedPosition, rect.ComputedSize, panel.Color, panel.CornerRadius, panel.BorderThickness, panel.BorderColor);
+        }
+
+        if (widget.Has<WidgetImageComponent>())
+        {
+            var image = widget.Get<WidgetImageComponent>();
+            float side = MathF.Min(rect.ComputedSize.X, rect.ComputedSize.Y) - 2f * image.Inset;
+            if (!string.IsNullOrEmpty(image.Icon) && _icons.TryGet(image.Icon, out var page, out var uv0, out var uv1))
+                _renderer.DrawImage(page, rect.ComputedPosition + (rect.ComputedSize - new Vector2(side)) * 0.5f, new Vector2(side), uv0, uv1);
         }
 
         if (widget.Has<WidgetGraphComponent>())
@@ -87,6 +131,7 @@ public sealed class WidgetRenderSystem : EntitySystem
     {
         var field = widget.Get<WidgetTextInputComponent>();
         bool focused = widget.Has<WidgetInteractableComponent>() && widget.Get<WidgetInteractableComponent>().IsFocused;
+        if (field.Masked && text.Text != null) text.Text = new string('*', text.Text.Length);
 
         if (string.IsNullOrEmpty(text.Text))
         {

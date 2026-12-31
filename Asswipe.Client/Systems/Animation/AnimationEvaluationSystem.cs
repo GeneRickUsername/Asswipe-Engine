@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
@@ -41,33 +42,28 @@ namespace Asswipe.Client.Systems.Animation;
 public sealed partial class AnimationEvaluationSystem : EntitySystem
 {
     [Dependency] private PoseCache _poses = default!;
+    [Dependency] private Asswipe.Shared.Systems.TransformRecursionSystem _transforms = default!;
 
     private sealed class RigState
     {
         public Entity SkeletonRoot = Entity.Null;
         public readonly List<Entity> Bones = new();
+        public readonly Dictionary<string, Entity> ByName = new(StringComparer.Ordinal);
         public readonly List<string> BoneNames = new();
         public readonly Dictionary<string, BonePoseSample> Rest = new(StringComparer.Ordinal);
+        public BonePoseSample[] BasePose = [];
         public readonly RigSkeleton Skeleton = new();
         public BakedPoseSet? Baked;
+        public long AliveCheckedFrame = -1;
     }
 
+    private readonly record struct ArchetypeBakeKey(int BoneCount, string FirstBone, string LastBone, int ConstraintCount, float ScaleX, float ScaleY, float ScaleZ);
+    private readonly Dictionary<ArchetypeBakeKey, BakedPoseSet> _sharedBakes = new();
     private readonly Dictionary<Entity, RigState> _rigStates = new();
     private readonly Dictionary<string, BonePoseSample> _workingBones = new(StringComparer.Ordinal);
     private readonly List<Entity> _rigs = new();
     private readonly List<Entity> _deadRigs = new();
     private readonly List<Entity> _scratch = new();
-    private readonly HashSet<Entity> _ikBones = new();
-
-    /// <summary>
-    /// How much of last frame's solved rotation an IK-driven bone keeps as the solver's starting point (0 = start every
-    /// frame from the evaluated pose, 1 = pure warm start). FABRIK converges far better from its previous solution
-    /// (from-scratch solves out of a near-straight limb miss targets by decimetres), while the remainder keeps steering
-    /// the chain towards the animated pose, e.g. which way the knee bends. Bones outside active chains are always
-    /// written from the pose, so nothing else can accumulate drift.
-    /// </summary>
-    public float IkWarmStart { get; set; } = 0.85f;
-
     private readonly QueryDescription _animatedQuery = new QueryDescription()
         .WithAll<ChildrenComponent>()
         .WithAny<AnimationComponent, ProceduralLocomotionComponent, AnimationSneakComponent, AnimationFightComponent, AnimatedRigComponent>();
@@ -79,22 +75,32 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
 
     /// <summary>Number of rigs evaluated last frame (profiling / tests).</summary>
     public int EvaluatedRigs { get; private set; }
+    public int PhysicsPoses { get; private set; }
+    public double LayersMs, CommitMs, TargetsMs;
 
     public override void Update(float deltaTime)
     {
-        EvaluatedRigs = 0;
+        SkeletonHierarchy.AdvanceFrame();
+        EvaluatedRigs = PhysicsPoses = 0;
+        LayersMs = CommitMs = TargetsMs = 0;
         if (deltaTime <= 0f || !float.IsFinite(deltaTime)) return;
 
         // Collect first: event handlers may add components (structural changes) to the rig.
         _rigs.Clear();
         Core.World.Query(in _animatedQuery, (Entity rig) => _rigs.Add(rig));
 
+        BeginCadence(deltaTime);
+        _optional.Clear();
         foreach (var rig in _rigs)
         {
-            if (SkeletonHierarchy.IsAlive(rig))
-                EvaluateRig(rig, deltaTime);
+            if (!SkeletonHierarchy.IsAlive(rig)) continue;
+            // Fully limp bones are posed by physics, including while falling.
+            if (rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().PhysicsOwnsPose) { PhysicsPoses++; continue; }
+            float elapsed = deltaTime;
+            if (Due(rig, ref elapsed)) EvaluateRig(rig, elapsed);
         }
 
+        RunOptional();
         PurgeDeadRigs();
     }
 
@@ -104,20 +110,23 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         var state = GetRigState(rootEntity);
         if (state == null) return false;
 
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
         // 1. Rest pose
-        PoseMath.CopyInto(_workingBones, state.Rest);
+        state.Skeleton.Rest.AsSpan().CopyTo(state.BasePose);
+        bool published = false;
 
-        // 2. Base layer
+        // 2. Base layer (skipped on procedural locomotion rigs, which synthesize directly from rest pose).
         AnimationGraphPrototype? graph = null;
-        if (rootEntity.Has<AnimationComponent>())
+        if (rootEntity.Has<AnimationComponent>() && !rootEntity.Has<ProceduralLocomotionComponent>())
         {
             ref var anim = ref rootEntity.Get<AnimationComponent>();
             graph = anim.Graph.IsValid ? Proto.TryIndex<AnimationGraphPrototype>(anim.Graph.Id!) : null;
-            EvaluateBaseLayer(ref anim, graph, deltaTime, state);
+            EvaluateBaseLayer(ref anim, graph, deltaTime, state, ref published);
         }
+        if (!published) PublishBase(state);
 
         // 3. Layers through the event, in a fixed order
-        var ev = new PoseEvaluationEvent(rootEntity, deltaTime, PoseEvaluationStage.Locomotion, _poses, _workingBones, state.Rest, graph, state.Baked);
+        var ev = new PoseEvaluationEvent(rootEntity, deltaTime, PoseEvaluationStage.Locomotion, _poses, _workingBones, state.Rest, graph, state.Baked) { RigBones = state.ByName };
         EventBus.Send(ref ev);
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
@@ -136,25 +145,43 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
         // 4. Commit before IK targets are placed, so target code reading bone transforms sees the final pose.
+        LayersMs += System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        start = System.Diagnostics.Stopwatch.GetTimestamp();
         Commit(rootEntity, state);
-        ReleaseClaims(rootEntity);
+        CommitMs += System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
-        ev = ev with { Stage = PoseEvaluationStage.IkTargets };
-        EventBus.Send(ref ev);
-        if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
+        // Distant/off-screen AI rigs already have pre-baked effectors in their poses: skip redundant world-IK target stages!
+        if (!SkipSecondaryIk(rootEntity))
+        {
+            start = System.Diagnostics.Stopwatch.GetTimestamp();
+            ReleaseClaims(rootEntity);
 
-        ev = ev with { Stage = PoseEvaluationStage.IkOverrides };
-        EventBus.Send(ref ev);
-        if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
+            ev = ev with { Stage = PoseEvaluationStage.IkTargets };
+            EventBus.Send(ref ev);
+            if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
-        ev = ev with { Stage = PoseEvaluationStage.IkPriority };
-        EventBus.Send(ref ev);
+            ev = ev with { Stage = PoseEvaluationStage.IkOverrides };
+            EventBus.Send(ref ev);
+            if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
+            ev = ev with { Stage = PoseEvaluationStage.IkPriority };
+            EventBus.Send(ref ev);
+
+            TargetsMs += System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        }
         EvaluatedRigs++;
         return true;
     }
 
-    private void EvaluateBaseLayer(ref AnimationComponent anim, AnimationGraphPrototype? graph, float deltaTime, RigState state)
+    // Named overlays retain the event API. Publish once after the indexed blend.
+    private void PublishBase(RigState state)
+    {
+        _workingBones.Clear();
+        for (int i = 0; i < state.BasePose.Length; i++)
+            _workingBones.Add(state.BoneNames[i], state.BasePose[i]);
+    }
+
+    private void EvaluateBaseLayer(ref AnimationComponent anim, AnimationGraphPrototype? graph, float deltaTime, RigState state, ref bool published)
     {
         if (!anim.CurrentPose.IsValid && graph != null)
             anim.CurrentPose = graph.EntryPose;
@@ -209,12 +236,13 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         if (baked != null && (from != null || to != null))
         {
             float w = to == null ? 0f : anim.ActiveBlend.IsTimeDomain ? anim.BlendAlpha : anim.ActiveBlend.Evaluate(anim.BlendAlpha);
-            if (from != null && to != null) PoseBaking.BlendBaked(_workingBones, baked.Skeleton, from, to, w, baseWeight);
-            else if (from != null) PoseBaking.BlendBaked(_workingBones, baked.Skeleton, from, baseWeight);
-            else PoseBaking.BlendBaked(_workingBones, baked.Skeleton, to, w * baseWeight);
+            if (from != null && to != null) PoseBaking.BlendIndexed(state.BasePose, baked.Skeleton, from, to, w, baseWeight);
+            else PoseBaking.BlendIndexed(state.BasePose, baked.Skeleton, null, from ?? to, 1f, from != null ? baseWeight : w * baseWeight);
             return;
         }
 
+        PublishBase(state);
+        published = true;
         if (_poses.TryGet(anim.CurrentPose, out var fromPose))
             PoseMath.BlendPoseIntoWorking(_workingBones, fromPose, baseWeight);
 
@@ -266,8 +294,16 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
     {
         Entity skeletonRoot = rootEntity.Has<SkeletonComponent>() ? rootEntity.Get<SkeletonComponent>().RootBone : Entity.Null;
 
-        if (_rigStates.TryGetValue(rootEntity, out var state) && state.SkeletonRoot == skeletonRoot && AreBonesAlive(state))
-            return state;
+        if (_rigStates.TryGetValue(rootEntity, out var state) && state.SkeletonRoot == skeletonRoot)
+        {
+            if (state.AliveCheckedFrame == SkeletonHierarchy.FrameStamp)
+                return state;
+            if (AreBonesAlive(state))
+            {
+                state.AliveCheckedFrame = SkeletonHierarchy.FrameStamp;
+                return state;
+            }
+        }
 
         if (rootEntity.Has<SkeletonComponent>() && !SkeletonHierarchy.IsAlive(skeletonRoot))
             return null; // skeleton component without a live hierarchy yet
@@ -277,6 +313,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         state.Bones.Clear();
         state.BoneNames.Clear();
         state.Rest.Clear();
+        state.ByName.Clear();
 
         _scratch.Clear();
         SkeletonHierarchy.CollectSubtree(rootEntity, _scratch, includeRoot: false, bonesOnly: true);
@@ -286,6 +323,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             string name = bone.Get<BoneComponent>().BoneName;
             if (string.IsNullOrEmpty(name) || state.Rest.ContainsKey(name)) continue; // first bone in hierarchy order owns a duplicated name
 
+            state.ByName.Add(name, bone);
             state.Bones.Add(bone);
             state.BoneNames.Add(name);
             state.Rest[name] = PoseAuthoring.ToSample(bone.Get<TransformComponent>());
@@ -324,6 +362,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         }
 
         state.Skeleton.Build(state.BoneNames, parents, rest, top);
+        state.BasePose = new BonePoseSample[n];
         state.Skeleton.RootScale = rootEntity.Has<TransformComponent>() ? rootEntity.Get<TransformComponent>().Scale : Vector3.One;
         state.Skeleton.Constraints.Clear();
         if (rootEntity.Has<FabrikChainSourceComponent>() && rootEntity.Get<FabrikChainSourceComponent>().Constraints is { } list)
@@ -333,7 +372,21 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             if (state.Bones[i].Has<IKJointConstraintComponent>())
                 state.Skeleton.Constraints[state.BoneNames[i]] = state.Bones[i].Get<IKJointConstraintComponent>();
 
-        state.Baked = new BakedPoseSet(state.Skeleton, _poses, id => Proto.TryIndex<PosePrototype>(id));
+        var bakeKey = new ArchetypeBakeKey(
+            n,
+            n > 0 ? state.BoneNames[0] : string.Empty,
+            n > 0 ? state.BoneNames[n - 1] : string.Empty,
+            state.Skeleton.Constraints.Count,
+            MathF.Round(state.Skeleton.RootScale.X, 3),
+            MathF.Round(state.Skeleton.RootScale.Y, 3),
+            MathF.Round(state.Skeleton.RootScale.Z, 3));
+        if (!_sharedBakes.TryGetValue(bakeKey, out var sharedBake))
+        {
+            sharedBake = new BakedPoseSet(state.Skeleton, _poses, id => Proto.TryIndex<PosePrototype>(id));
+            _sharedBakes[bakeKey] = sharedBake;
+        }
+        state.Baked = sharedBake;
+        state.AliveCheckedFrame = SkeletonHierarchy.FrameStamp;
     }
 
     /// <summary>Clears last frame's target claims (and nothing else) before this frame's IK layers run.</summary>
@@ -347,6 +400,8 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             if (!chains[i].Claimed) continue;
             var c = chains[i];
             c.Claimed = false;
+            c.ContactOffset = null;
+            c.RigidGrip = c.SupportGrip = false;
             chains[i] = c;
         }
     }
@@ -361,9 +416,6 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
 
     private void Commit(Entity rootEntity, RigState state)
     {
-        CollectIkBones(rootEntity);
-        float warm = Math.Clamp(IkWarmStart, 0f, 1f);
-
         for (int i = 0; i < state.Bones.Count; i++)
         {
             if (!_workingBones.TryGetValue(state.BoneNames[i], out var sample))
@@ -375,11 +427,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
                 tr.Position = new Vector3D<double>(sample.Position.X, sample.Position.Y, sample.Position.Z);
             if (IsFinite(sample.Rotation) && sample.Rotation.LengthSquared() > 1e-12f)
             {
-                Quaternion posed = Quaternion.Normalize(sample.Rotation);
-                Quaternion solved = tr.Rotation;
-                tr.Rotation = warm > 0f && _ikBones.Contains(bone) && IsFinite(solved) && solved.LengthSquared() > 1e-12f
-                    ? Quaternion.Normalize(Quaternion.Slerp(posed, Quaternion.Normalize(solved), warm))
-                    : posed;
+                tr.Rotation = Quaternion.Normalize(sample.Rotation);
             }
             if (IsFinite(sample.Scale))
                 tr.Scale = sample.Scale;
@@ -392,30 +440,8 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             ? SkeletonHierarchy.ComputeWorldMatrix(parent)
             : Matrix4X4<double>.Identity;
         SkeletonHierarchy.PropagateWorldMatrices(rootEntity, parentWorld);
-    }
-
-    /// <summary>
-    /// Bones FABRIK solved last frame on this rig (resolved chains only). Closed-form two-bone chains are left out: they
-    /// need no warm start, and they take their bend plane from the animated pose (when the middle joint's limit leaves the
-    /// plane free), which last frame's solve must not override.
-    /// </summary>
-    private void CollectIkBones(Entity rootEntity)
-    {
-        _ikBones.Clear();
-        if (!rootEntity.Has<FabrikChainSourceComponent>()) return;
-
-        var chains = rootEntity.Get<FabrikChainSourceComponent>().Chains;
-        if (chains == null) return;
-
-        foreach (var chain in chains)
-        {
-            if (!chain.IsResolved || chain.ResolvedEntities == null) continue;
-            // A chain the pose owns starts from the pose: last frame's solve must not leak into it (knees flipping mid-roll).
-            if (chain.EffectiveLock > 0.001f) continue;
-            if (chain.ResolvedEntities.Count == 3 && chain.Solver != IKSolverKind.Fabrik) continue;
-            foreach (var bone in chain.ResolvedEntities)
-                _ikBones.Add(bone);
-        }
+        _transforms.ClearDirty(rootEntity);
+        if (rootEntity.Has<TransformDirtyComponent>()) RemoveComponent<TransformDirtyComponent>(rootEntity);
     }
 
     private void PurgeDeadRigs()

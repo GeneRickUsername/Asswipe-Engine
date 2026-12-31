@@ -1,4 +1,4 @@
-﻿using Xunit;
+using Xunit;
 
 namespace Asswipe.IntegrationTests;
 
@@ -15,5 +15,19 @@ public sealed class WeaponEditorModelTests : IClassFixture<WeaponEditorModelRun>
     [Fact] public void DropdownsOpenOneAtATime() { _run.Assert("weapon.dropdown-open"); _run.Assert("skeleton.dropdown-open"); _run.Assert("model.dropdown-open"); _run.Assert("model.dropdown-closed"); }
 
     [Fact] public void WeaponsDrawFromTheirModels() { _run.Assert("sword.model"); _run.Assert("pistol.model"); _run.Assert("model.swapped"); _run.Assert("model.none"); }
+
+    /// <summary>The palm is on the grip, the finger at the trigger, a part goes with the mouse, and then the weapon works.</summary>
+    [Theory]
+    [InlineData("M1911")]
+    [InlineData("M16")]
+    [InlineData("ColtPython")]
+    [InlineData("Bow")]
+    public void SkeletalWeaponsAreHeldAndWorked(string id)
+    {
+        _run.Assert($"skeletal.{id}.grip");
+        if (id != "Bow") _run.Assert($"skeletal.{id}.finger");
+        _run.Assert($"skeletal.{id}.drag");
+        _run.Assert($"skeletal.{id}.fires");
+    }
 }
 

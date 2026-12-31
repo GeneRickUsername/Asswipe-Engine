@@ -1,8 +1,0 @@
-# The pose graph the Knife fights from. A weapon names it with graph: KnifeGraph in its CombatWeapon component.
-- type: combatGraph
-  id: KnifeGraph
-  poseGraph:
-  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.15, next: [Stab, SlashWindup] }
-  - { name: Stab, stage: Strike, pose: Atk_Thrust, time: 0.07, hold: 0.04, aim: None, wound: Piercing, times: { Guard: 0.1 }, next: [Slash, SlashWindup] }
-  - { name: SlashWindup, stage: Windup, pose: Atk_SlashWindup, time: 0.07, next: [Slash] }
-  - { name: Slash, stage: Strike, pose: Atk_Slash, time: 0.07, hold: 0.04, aim: None, times: { Guard: 0.12 }, next: [Stab] }

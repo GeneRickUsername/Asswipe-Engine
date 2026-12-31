@@ -1,0 +1,62 @@
+# Every kind of chip (ChipPrototype). Pins go clockwise from the notch at the top left: one for each square on the edge
+# except the corners, so 4 x 3 has 6 and 6 x 4 has 12. Squares without a pin here stay empty.
+# A screen pin carries everything the chip draws, so one wire to a screen's in pin is enough. What is touched there comes
+# back on the mouse pin, and what is typed on a keyboard on the keys pin.
+#   number  what a wire calls it: a chip printer is told what to print by this
+#   mind    the entity with its data and behavior; item: the loose chip
+#   metal   pieces of scrap it takes to print, and seconds
+- type: chip
+  id: PdaChip
+  number: 1
+  name: PDA chip
+  width: 4
+  height: 3
+  mind: PdaChipMind
+  item: PdaChipItem
+  metal: 2
+  seconds: 10
+  pins:
+  - { id: power, way: Power }
+  - { id: keys, way: In }
+  - { id: mouse, way: In }
+  - { id: screen, way: Out }
+
+- type: chip
+  id: PrinterChip
+  number: 2
+  name: Printer chip
+  width: 6
+  height: 4
+  mind: PrinterChipMind
+  item: PrinterChipItem
+  metal: 6
+  seconds: 20
+  pins:
+  - { id: power, way: Power }
+  - { id: mouse, way: In }
+  - { id: metal, way: In }
+  - { id: progress, way: In }
+  - { id: screen, way: Out }
+  - { id: print, way: Out }
+
+# Its keys come from a numpad or a keyboard. The keys pin is last of the inputs, so that an OK is judged by the newest money.
+- type: chip
+  id: VendingChip
+  number: 3
+  name: Vending chip
+  width: 6
+  height: 4
+  mind: VendingChipMind
+  item: VendingChipItem
+  metal: 6
+  seconds: 20
+  pins:
+  - { id: power, way: Power }
+  - { id: coins, way: In }
+  - { id: price, way: In }
+  - { id: left, way: In }
+  - { id: keys, way: In }
+  - { id: screen, way: Out }
+  - { id: pick, way: Out }
+  - { id: take, way: Out }
+  - { id: vend, way: Out }

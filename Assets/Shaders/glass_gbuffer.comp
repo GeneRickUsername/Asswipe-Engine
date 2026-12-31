@@ -1,0 +1,144 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Stage 1 of Bent G-Buffer Glass (GlassPass.cs):
+// For every pixel covered by glass, bends the camera ray through one or more lenses of any size/curvature
+// and populates a full Fox-Engine Bent G-Buffer (u_BentRT0, u_BentRT1, u_BentRT2, u_BentPos, u_BentMeta)
+// so glass_shade.comp can run full Deferred PBR shading on refracted & magnified surfaces.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT u_Tlas;
+struct DirectLight { vec4 position, direction, color; mat4 lightViewProj; vec4 params; };
+layout(std430, set = 0, binding = 1) readonly buffer LightBuffer { DirectLight lights[]; };
+layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint activeLightCount; } u_Counts;
+#define HIT_THINGS 7
+#include "hit.glsl"
+#include "reflect.glsl"
+#define SKY_PARAMS 17
+#define SKY_TRANSMITTANCE 18
+#define SKY_VIEW 19
+#include "sky.glsl"
+#include "random.glsl"
+#define GLASS_SCENE u_Tlas
+#define GLASS_PASSES int(u_View.halo.z)
+#include "glass.glsl"
+
+vec3 SunShare(vec3 p, vec3 toSun) { return u_View.sun.rgb * SeaLeavesSun(p, toSun); }
+#include "bounce.glsl"
+#include "seen.glsl"
+
+layout(set = 0, binding = 20) uniform sampler2D u_GlassNormal; // xyz normal, w = +/- IOR (0: no glass)
+layout(set = 0, binding = 21) uniform sampler2D u_GlassColor;  // rgb transmission tint
+layout(set = 0, binding = 22) uniform sampler2D u_GlassDepth;  // reversed-Z glass depth
+
+layout(set = 0, binding = 23, rgba16f) uniform writeonly image2D u_BentRT0;  // albedo.rgb + glow (or lit u_Picture rgb on state 2)
+layout(set = 0, binding = 24, rgba16f) uniform writeonly image2D u_BentRT1;  // normal * 0.5 + 0.5 + viewRoughness
+layout(set = 0, binding = 25, rgba16f) uniform writeonly image2D u_BentRT2;  // roughness, specular, materialId / 255.0, translucency
+layout(set = 0, binding = 26, rgba32f) uniform writeonly image2D u_BentPos;  // bent worldPos.xyz (or sky dir) + state (0=none, 1=BentGBuf, 2=Picture, 3=Sky)
+layout(set = 0, binding = 27, rgba16f) uniform writeonly image2D u_BentMeta; // keptTint.rgb + Fresnel share
+
+const float FAR = 100000.0;
+
+bool SkyInPicture(vec3 dir, out vec3 light) {
+    vec4 clip = u_View.viewProj * vec4(dir, 0.0);
+    if (clip.w <= 0.0) return false;
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return false;
+    ivec2 pixel = ivec2(uv * vec2(textureSize(u_Depth, 0)));
+    if (texelFetch(u_Depth, pixel, 0).r > 0.0) return false;
+    light = imageLoad(u_Picture, pixel).rgb;
+    return true;
+}
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dim = imageSize(u_BentPos);
+    if (any(greaterThanEqual(at, dim))) return;
+
+    vec4 glass = texelFetch(u_GlassNormal, at, 0);
+    float depth = texelFetch(u_GlassDepth, at, 0).r;
+    if (glass.w == 0.0 || depth <= texelFetch(u_Depth, at, 0).r) {
+        imageStore(u_BentPos, at, vec4(0.0));
+        return;
+    }
+
+    vec2 uv = (vec2(at) + 0.5) / vec2(textureSize(u_Depth, 0));
+    vec3 p = ViewPlace(uv, depth);
+    vec3 v = p - u_View.camera.xyz;
+    float away = length(v);
+    v /= max(away, 1e-4);
+
+    vec3 nRaw = normalize(glass.xyz);
+    vec3 n = dot(nRaw, v) > 0.0 ? -nRaw : nRaw;
+    vec3 tint = texelFetch(u_GlassColor, at, 0).rgb;
+    float share = u_View.reflect_.z <= 0.0 ? 0.0 : (0.04 + 0.96 * pow(clamp(1.0 + dot(v, n), 0.0, 1.0), 5.0));
+
+    // Detect curved / magnifying optics via screen-space normal curvature or high-IOR / multi-element lenses.
+    // Flat non-magnifying windows (even IOR=1.5) reuse the full deferred picture (ground, ocean FFT, particles, puddles)!
+    vec4 gR = texelFetch(u_GlassNormal, min(at + ivec2(1, 0), dim - 1), 0);
+    vec4 gD = texelFetch(u_GlassNormal, min(at + ivec2(0, 1), dim - 1), 0);
+    float curve = (gR.w != 0.0 ? length(normalize(gR.xyz) - nRaw) : 0.0)
+                + (gD.w != 0.0 ? length(normalize(gD.xyz) - nRaw) : 0.0);
+
+    bool traced = u_View.ambient.w > 0.5;
+    if (!traced) {
+        vec3 pic = imageLoad(u_Picture, at).rgb;
+        imageStore(u_BentRT0, at, vec4(pic, 0.0));
+        imageStore(u_BentPos, at, vec4(p, 2.0));
+        imageStore(u_BentMeta, at, vec4(tint, share));
+        return;
+    }
+
+    // Small 0.15 mm push-off avoids skipping/z-fighting the far face of thin (~2 mm) curved scope lenses.
+    float off = min(0.00015 + away * 0.00005, 0.005);
+    GlassRay ray = GlassRayFrom(p - n * off, GlassBend(v, n, abs(glass.w)));
+    ray.kept = tint;
+    ray.larger = abs(glass.w);
+    // Entering a glass surface from the camera buffer always puts the ray inside that pane/lens until its far face exits.
+    ray.inside = true;
+    ray.left--;
+
+    Hit hit;
+    if (!GlassFollow(ray, 0.00015, FAR, hit)) {
+        // Bent ray escaped to sky (sun/moons/stars from picture if visible, else atmospheric sky radiance)
+        vec3 skyCol;
+        if (!SkyInPicture(ray.dir, skyCol)) skyCol = Sky(ray.dir) * u_View.camera.w;
+        imageStore(u_BentRT0, at, vec4(skyCol, 0.0));
+        imageStore(u_BentPos, at, vec4(ray.dir, 3.0));
+        imageStore(u_BentMeta, at, vec4(ray.kept, share));
+        return;
+    }
+
+    bool magnifying = curve > 0.0025 || ray.larger > 1.75 || ray.left < GLASS_PASSES - 1;
+    vec3 picLight;
+    if (!hit.glass && !magnifying && InPicture(ray.from, hit.normal, picLight)) {
+        // Non-magnifying refracted hit already visible in the full deferred picture -> reuse exact lit scene!
+        imageStore(u_BentRT0, at, vec4(picLight, 0.0));
+        imageStore(u_BentPos, at, vec4(ray.from, 2.0));
+        imageStore(u_BentMeta, at, vec4(ray.kept, share));
+        return;
+    }
+
+    // Write full Bent G-Buffer attributes for deferred PBR shading in glass_shade.comp!
+    vec3 bentN = hit.normal;
+    if (hit.water) {
+        vec3 up = length(u_View.up.xyz) > 0.5 ? normalize(u_View.up.xyz) : vec3(0.0, 1.0, 0.0);
+        float t = u_View.halo.y;
+        vec2 wp = ray.from.xz;
+        float w1 = HitNoise(wp * 0.22 + vec2(t * 0.55, t * 0.28)) - 0.5;
+        float w2 = HitNoise(wp * 0.85 + vec2(-t * 0.80, t * 0.65)) - 0.5;
+        float w3 = HitNoise(wp * 2.60 + vec2(t * 1.15, -t * 0.90)) - 0.5;
+        vec3 grad = vec3(w1 * 0.14 + w2 * 0.09 + w3 * 0.05, 0.0, w2 * 0.12 - w1 * 0.08 + w3 * 0.05);
+        bentN = normalize(up + grad);
+        if (dot(bentN, ray.dir) > 0.0) bentN = -bentN;
+    }
+
+    imageStore(u_BentRT0, at, vec4(hit.color, hit.glow));
+    imageStore(u_BentRT1, at, vec4(bentN * 0.5 + 0.5, hit.viewRoughness));
+    imageStore(u_BentRT2, at, vec4(hit.roughness, hit.specular, float(hit.materialId) / 255.0, hit.translucency));
+    imageStore(u_BentPos, at, vec4(ray.from, 1.0));
+    imageStore(u_BentMeta, at, vec4(ray.kept, share));
+}

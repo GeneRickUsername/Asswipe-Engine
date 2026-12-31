@@ -1,0 +1,67 @@
+# Boots that hold on to a hull where nothing else pulls (Asswipe.Shared/Systems/Gravity/MagneticBootSystem.cs). Both together pull
+# with 1.5 g, which is more than the crew ever feels of a ship's engines. They hold pressure as well.
+#   pull    in g
+#   reach   how far under the feet it still pulls (m)
+- type: entity
+  id: MagneticBootLeft
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 90
+  - type: Transform
+  - type: Item
+    size: Small
+  - type: ArmorPiece
+    name: "Left magnetic boot"
+    socket: "Foot.L"
+    bone: "foot.L"
+    panels:
+    - name: "Top"
+      position: [0.0, 0.08, 0.05]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.12, 0.18]
+      color: [0.25, 0.27, 0.32, 1.0]
+      order: 1
+      layers:
+      - material: "Leather"
+        thicknessMm: 2
+  - type: PressureProtection
+    covers: [foot.L]
+    most: 1000
+    tearsAt: 5
+    leaks: 0.5
+  - type: MagneticBoot
+    pull: 0.75
+    reach: 0.3
+
+- type: entity
+  id: MagneticBootRight
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 90
+  - type: Transform
+  - type: Item
+    size: Small
+  - type: ArmorPiece
+    name: "Right magnetic boot"
+    socket: "Foot.R"
+    bone: "foot.R"
+    panels:
+    - name: "Top"
+      position: [0.0, 0.08, 0.05]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.12, 0.18]
+      color: [0.25, 0.27, 0.32, 1.0]
+      order: 1
+      layers:
+      - material: "Leather"
+        thicknessMm: 2
+  - type: PressureProtection
+    covers: [foot.R]
+    most: 1000
+    tearsAt: 5
+    leaks: 0.5
+  - type: MagneticBoot
+    pull: 0.75
+    reach: 0.3

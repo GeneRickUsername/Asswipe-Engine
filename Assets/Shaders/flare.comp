@@ -1,0 +1,27 @@
+#version 460
+// Lens flares: light thrown back and forth between the lenses shows again across the middle of the picture, and as a ring. how: x from
+// how bright on, y the most that counts (the sun is far brighter than that).
+#include "effect.glsl"
+
+vec3 Get(vec2 uv) {
+    vec2 edge = smoothstep(vec2(0.0), vec2(0.08), uv) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - uv);
+    vec3 c = textureLod(u_A, clamp(uv, 0.0, 1.0), 0.0).rgb;
+    float bright = Bright(c);
+    return c * (clamp(bright - pc.how.x, 0.0, pc.how.y) / max(bright, 1e-4)) * edge.x * edge.y;
+}
+
+// Glass bends each colour a little differently.
+vec3 Split(vec2 uv, vec2 way, float by) { return vec3(Get(uv + way * by).r, Get(uv).g, Get(uv - way * by).b); }
+
+void main() {
+    if (Outside()) return;
+    const vec2 GHOSTS[6] = vec2[6](vec2(-1.0, 0.35), vec2(-0.55, 0.3), vec2(-0.3, 0.25), vec2(0.45, 0.2), vec2(-1.7, 0.2), vec2(0.7, 0.12)); // where along the line, how bright
+    const vec3 TINTS[6] = vec3[6](vec3(0.9, 0.8, 1.0), vec3(0.6, 1.0, 0.8), vec3(1.0, 0.7, 0.5), vec3(0.6, 0.8, 1.0), vec3(1.0, 0.6, 0.8), vec3(0.8, 1.0, 0.6));
+    vec2 uv = Uv(), from = uv - 0.5, way = normalize(from + 1e-5);
+    float aspect = float(imageSize(u_To).x) / float(imageSize(u_To).y);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 6; i++) sum += Split(0.5 + from / GHOSTS[i].x, way, 0.004) * GHOSTS[i].y * TINTS[i];
+    vec2 round_ = normalize(from * vec2(aspect, 1.0) + 1e-5) / vec2(aspect, 1.0);
+    sum += Split(uv - round_ * 0.42, way, 0.012) * 0.25 * smoothstep(0.1, 0.45, length(from * vec2(aspect, 1.0)));
+    imageStore(u_To, At(), vec4(sum, 1.0));
+}

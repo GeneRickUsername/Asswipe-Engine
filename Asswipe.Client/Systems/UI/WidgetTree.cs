@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.UI;
 using Asswipe.Shared.Components.UI;
 
 namespace Asswipe.Client.Systems.UI;
@@ -10,21 +11,22 @@ public static class WidgetTree
     private static readonly QueryDescription RootQuery = new QueryDescription()
         .WithAll<WidgetRootComponent, WidgetComponent, WidgetRectComponent>();
 
-    /// <summary>Fills <paramref name="roots"/> with widget roots in draw order (ascending layer, then creation order).</summary>
+    /// <summary>Fills <paramref name="roots"/> with widget roots in draw order: panels in the world, then the rest, each by ascending layer, then creation order.</summary>
     public static void CollectRoots(World world, List<Entity> roots)
     {
         roots.Clear();
-        var layers = new List<(Entity Entity, int Layer)>();
+        var layers = new List<(Entity Entity, bool Flat, int Layer)>();
 
-        world.Query(in RootQuery, (Entity entity, ref WidgetRootComponent root) => layers.Add((entity, root.Layer)));
+        world.Query(in RootQuery, (Entity entity, ref WidgetRootComponent root) => layers.Add((entity, !entity.Has<WorldPanelComponent>(), root.Layer)));
 
         layers.Sort((a, b) =>
         {
+            if (a.Flat != b.Flat) return a.Flat.CompareTo(b.Flat);
             int byLayer = a.Layer.CompareTo(b.Layer);
             return byLayer != 0 ? byLayer : a.Entity.Id.CompareTo(b.Entity.Id);
         });
 
-        foreach (var (entity, _) in layers)
+        foreach (var (entity, _, _) in layers)
             roots.Add(entity);
     }
 

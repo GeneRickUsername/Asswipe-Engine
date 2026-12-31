@@ -1,0 +1,218 @@
+# Modular Aircraft parts & starter LightScoutPlane (uses Metaball/Floater fuselage blending + 1D Alt-drag canopy hatch).
+
+- type: entity
+  id: PlaneCockpit
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Vehicles/tank_turret_top.glb"
+  - type: Machine
+    solidSize: [1.15, 0.95, 1.85]
+    solidCenter: [0.0, 0.48, 0.0]
+    interactRange: 2.2
+    pickCenter: [0.0, 0.50, 0.0]
+  - type: Hatch
+    tag: "CanopyHatch"
+    lidPivot: [0.0, 0.92, -0.65]
+    hingeAxis: [1.0, 0.0, 0.0]
+    openAngleDeg: 88.0
+    outsidePoint: [0.0, 1.35, -0.15]
+    insidePoint: [0.0, 0.15, 0.05]
+    turnedOutPoint: [0.0, 0.98, 0.0]
+    armorThicknessMm: 12.0
+    sealsAir: true
+    supportsTurnedOut: true
+    hasLockWheel: true
+    lidSize: [0.82, 0.05, 1.15]
+
+- type: entity
+  id: PlaneWingMain
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: AeroSurface
+    wingArea: 4.2
+    liftSlope: 4.8
+    dragCoeff: 0.038
+    stallAngleDeg: 18.0
+    controlRole: Aileron
+    maxDeflectionDeg: 22.0
+    liftNormal: [0.0, 1.0, 0.0]
+    chordAxis: [0.0, 0.0, -1.0]
+    visualSize: [2.90, 0.14, 1.35]
+
+- type: entity
+  id: PlaneWingDelta
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: AeroSurface
+    wingArea: 5.0
+    liftSlope: 4.1
+    dragCoeff: 0.032
+    stallAngleDeg: 24.0
+    controlRole: Aileron
+    maxDeflectionDeg: 24.0
+    liftNormal: [0.0, 1.0, 0.0]
+    chordAxis: [0.0, 0.0, -1.0]
+    visualSize: [2.40, 0.12, 2.20]
+
+- type: entity
+  id: PlaneTailHorizontal
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: AeroSurface
+    wingArea: 1.8
+    liftSlope: 4.5
+    dragCoeff: 0.035
+    stallAngleDeg: 20.0
+    controlRole: Elevator
+    maxDeflectionDeg: 26.0
+    liftNormal: [0.0, 1.0, 0.0]
+    chordAxis: [0.0, 0.0, -1.0]
+    visualSize: [1.90, 0.10, 0.72]
+
+- type: entity
+  id: PlaneTailVertical
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: AeroSurface
+    wingArea: 1.5
+    liftSlope: 4.4
+    dragCoeff: 0.034
+    stallAngleDeg: 20.0
+    controlRole: Rudder
+    maxDeflectionDeg: 24.0
+    liftNormal: [1.0, 0.0, 0.0]
+    chordAxis: [0.0, 0.0, -1.0]
+    visualSize: [0.10, 1.35, 0.95]
+
+- type: entity
+  id: PlanePropEngine
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: AeroPropulsor
+    maxThrustN: 9500.0
+    thrustAxis: [0.0, 0.0, -1.0]
+
+- type: entity
+  id: PlaneJetEngine
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: AeroPropulsor
+    maxThrustN: 18500.0
+    thrustAxis: [0.0, 0.0, -1.0]
+
+# Ready-to-fly starter Light Scout Plane (slim fuselage spine + Metaball/Floater blending + Cockpit + Wings + Tail + Prop).
+- type: entity
+  id: LightScoutPlane
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: PlaneSmooth
+    collide: true
+  - type: AcousticSurface
+    material: Metal
+  - type: Fuelled
+    litres: 85
+  - type: Assembly
+    parts:
+    - { proto: CarConsole, at: [0.0, 0.6, 1.1] }
+    - { proto: PilotChair, at: [0.0, 0.6, 0.3], turn: 180 }
+    - { proto: PlanePropEngine, at: [0.0, 0.8, 3.8], turn: 0 }
+    - { proto: CraftWingUnit, at: [0.9, 0.9, 0.4], turn: 0 }
+    - { proto: CraftWingUnit, at: [-0.9, 0.9, 0.4], turn: 180 }
+
+# Unified Car & Spacecraft modular metaball/floater parts.
+- type: entity
+  id: CarBodyFender
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: HullMetaball
+    blendRadius: 0.18
+    floaterBlend: 0.90
+    style: Stamped
+
+- type: entity
+  id: CarRollCage
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: HullMetaball
+    blendRadius: 0.12
+    floaterBlend: 0.80
+    style: Stamped
+
+- type: entity
+  id: ShipRocketThruster
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: AeroPropulsor
+    maxThrustN: 28000.0
+    thrustAxis: [0.0, 0.0, -1.0]
+    worksInVacuum: true
+
+- type: entity
+  id: ShipAirlockHatch
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Machine
+    solidSize: [1.20, 1.95, 0.25]
+    solidCenter: [0.0, 0.98, 0.0]
+    interactRange: 2.4
+    pickCenter: [0.0, 1.0, 0.0]
+  - type: Hatch
+    tag: "AirlockHatch"
+    lidPivot: [-0.55, 0.98, 0.0]
+    hingeAxis: [0.0, 1.0, 0.0]
+    openAngleDeg: 105.0
+    outsidePoint: [0.0, 0.1, 0.85]
+    insidePoint: [0.0, 0.1, -0.85]
+    turnedOutPoint: [0.0, 0.1, 0.0]
+    armorThicknessMm: 38.0
+    sealsAir: true
+    supportsTurnedOut: false
+    hasLockWheel: true
+    lidSize: [1.10, 1.90, 0.12]
+
+# Starter Orbital Shuttle (reusable spaceplane sharing the exact same metaball hull, wings, cockpit, airlock & vacuum thrusters).
+- type: entity
+  id: OrbitalShuttle
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: ShuttleHull
+    collide: true
+  - type: AcousticSurface
+    material: Metal
+  - type: Fuelled
+    litres: 240
+  - type: Assembly
+    parts:
+    - { proto: CarConsole, at: [0.0, 0.6, 1.8] }
+    - { proto: PilotChair, at: [0.0, 0.6, 1.0], turn: 180 }
+    - { proto: CraftWingUnit, at: [1.5, 0.7, -0.4], turn: 0 }
+    - { proto: CraftWingUnit, at: [-1.5, 0.7, -0.4], turn: 180 }
+    - { proto: ShipRocketThruster, at: [-0.7, 0.7, -4.4], turn: 0 }
+    - { proto: ShipRocketThruster, at: [0.7, 0.7, -4.4], turn: 0 }

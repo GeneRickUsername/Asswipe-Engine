@@ -1,0 +1,337 @@
+# Three-way faction weaponry:
+# - Blue: Heavy-hitting high-caliber rifles (BlueHeavyRifle, .50 heavy slugs)
+# - Red: Blistering belt-fed suppressive machine guns (RedBeltMG, 150-rd belt)
+# - Purple: Exotic laser & plasma energy weapons (PurpleLaserCarbine, PurplePlasmaLauncher)
+#
+# ARCHITECTURE NOTE:
+# Most firearms/weapons should be built from multiple rigid static meshes (receiver, barrel, magazine, bolt,
+# slide, hammer, trigger, sights, stock, grip, internals) moved by rigid transforms, reserving skeletal meshes
+# only for parts that actually deform/bend (slings, flexible ammo belts, leaf springs, organic components).
+# The m16.glb skeleton below is used only as a temporary articulated placeholder so magazines detach & internals animate.
+
+- type: weaponDefinition
+  id: "BlueHeavyRifle"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Firearm
+    action: SemiAuto
+    feed: DetachableMagazine
+    trigger: SingleAction
+    capacity: 8
+    spareMagazines: 3
+    manualSafety: true
+    lockOpenOnEmpty: true
+    startChambered: true
+    cycleTime: 0.42
+    recoilPitch: 0.068
+    recoilYaw: 0.018
+    kick: [0, 0.24, -2.4]
+    rise: 8.5
+  hitShapes:
+  - { name: Muzzle, from: Muzzle, radius: 0.032, wound: Crushing, damage: Blunt }
+  sockets:
+  - { name: "Grip", kind: Grip, position: [-0.012, -0.022, -0.056], rotation: [0.47315, 0.33197, 0.62434, 0.52548], hand: "Palm" }
+  - { name: "Handguard", kind: SupportHand, position: [0.011, 0.0525, 0.225], rotation: [-0.43251, 0.55941, 0.701, 0.09273], hand: "Palm" }
+  - { name: "Muzzle", kind: Muzzle, position: [0, 0.072, 0.546], rotation: [0, 0, 0, 1] }
+  - { name: "Optic", kind: Attachment, position: [0, 0.118, 0.03], rotation: [0, 0, 0, 1] }
+  - { name: "Sling", kind: Attachment, position: [0, 0.04, 0.08], rotation: [0, 0, 0, 1] }
+  - { name: "Sight", kind: Sight, position: [0, 0.1275, -0.03], rotation: [0, 0, 0, 1] }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.13, 0.452], rotation: [0, 0, 0, 1] }
+  - { name: "EjectionPort", kind: EjectionPort, position: [-0.0135, 0.072, 0.098], rotation: [0, 0, 0, 1] }
+  - { name: "MagazineWell", kind: Magazine, position: [0, 0.002, 0.109], rotation: [0, 0, 0, 1] }
+  - { name: "Trigger", kind: Trigger, position: [0, -0.001, 0.0305], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
+  - { name: "ChargingHandle", kind: ActionHandle, position: [0.018, 0.0905, -0.052], rotation: [-0.73155, 0.58376, -0.30551, 0.17527], bone: "handle", hand: "Fingers" }
+  - { name: "MagazineBody", kind: MagazineGrip, position: [0.0105, -0.055, 0.122], rotation: [0.47121, -0.72751, -0.2711, 0.41856], bone: "magazine", hand: "Palm" }
+  mechanism:
+    trigger: "Trigger"
+    handle: "ChargingHandle"
+    bolt: "Bolt"
+    magazine: "Magazine"
+    magazineItem: "M16Magazine"
+    selectorPart: "Selector"
+    selector: [Semi, Safe]
+    round: "round"
+    magazineRound: "magazine.round"
+    pressCheckTravel: 0.03
+    fingerSpeed: 0.08
+    hold: { mass: 5.2, inertia: 0.11, stiffness: 2800, turnStiffness: 110 }
+    parts:
+    - { name: "Trigger", bone: "trigger", motion: Turn, arm: 0.015, axis: [1, 0, 0], travel: 0.005, mass: 0.012, safetyLocks: true }
+    - { name: "Bolt", bone: "bolt", axis: [0, 0, -1], travel: 0.095, mass: 0.65, spring: 360, preload: 40, damping: 0.6 }
+    - { name: "ChargingHandle", bone: "handle", axis: [0, 0, -1], travel: 0.088, mass: 0.06, spring: 60, preload: 4, damping: 1 }
+    - { name: "Hammer", bone: "hammer", motion: Turn, arm: 0.025, axis: [-1, 0, 0], travel: 0.022, mass: 0.03, spring: 1600, preload: 16 }
+    - { name: "Selector", bone: "selector", motion: Turn, arm: 0.01, axis: [-1, 0, 0], travel: 0.0314, mass: 0.01 }
+    - { name: "Magazine", bone: "magazine", axis: [0, -0.98, 0.2], travel: 0.22, mass: 0.4 }
+    links:
+    - { kind: Catch, part: "Hammer", at: 0.018, by: "Trigger", release: 0.004, cut: "Bolt", cutAt: 0.01, needs: "Bolt" }
+    - { kind: Strike, part: "Hammer", speed: 2, needs: "Bolt" }
+    - { kind: Drive, part: "Bolt", impulse: 4.8, delay: 0.001, seconds: 0.0018 }
+    - { kind: Push, part: "Bolt", by: "Hammer", at: 0.002, ratio: 1.2 }
+    - { kind: Push, part: "ChargingHandle", by: "Bolt" }
+    - { kind: Eject, part: "Bolt", at: 0.055 }
+    - { kind: Feed, part: "Bolt", at: 0.07 }
+    - { kind: HoldOpen, part: "Bolt", at: 0.08 }
+  actions:
+  - { name: "Drop magazine", step: EjectMagazine, duration: 0.5, keys: [] }
+  - { name: "Seat magazine", step: InsertMagazine, duration: 1.1, keys: [] }
+  - { name: "Charging handle", step: RackSlide, duration: 0.85, keys: [] }
+  - { name: "Bolt catch", step: SlideStop, duration: 0.4, keys: [] }
+  - { name: "Selector", step: ToggleSafety, duration: 0.15, keys: [] }
+  - { name: "Check ammo", step: PressCheck, duration: 0.9, keys: [] }
+  parts: []
+  holster: "Back.Rifle"
+  skeleton: "Assets/Models/Weapons/Placeholders/m16.glb"
+  materials:
+  - { type: Metal, colorA: [0.14, 0.28, 0.58], colorB: [0.10, 0.22, 0.46], colorC: [0.08, 0.16, 0.34] }
+  - { type: Metal, colorA: [0.08, 0.09, 0.11], colorB: [0.06, 0.07, 0.09], colorC: [0.05, 0.055, 0.07] }
+  - { type: Plastic, colorA: [0.05, 0.07, 0.11], colorB: [0.04, 0.055, 0.09], colorC: [0.03, 0.04, 0.07] }
+  - { type: Metal, colorA: [0.22, 0.46, 0.88], colorB: [0.18, 0.38, 0.72], colorC: [0.14, 0.30, 0.56] }
+  - { type: Metal, colorA: [0.72, 0.52, 0.2], colorB: [0.576, 0.416, 0.16], colorC: [0.432, 0.312, 0.12] }
+  - { type: Metal, colorA: [0.6, 0.32, 0.2], colorB: [0.48, 0.256, 0.16], colorC: [0.36, 0.192, 0.12] }
+
+- type: weaponDefinition
+  id: "RedBeltMG"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Firearm
+    action: SemiAuto
+    feed: DetachableMagazine
+    trigger: SingleAction
+    capacity: 150
+    spareMagazines: 2
+    manualSafety: true
+    lockOpenOnEmpty: false
+    startChambered: true
+    cycleTime: 0.052
+    recoilPitch: 0.017
+    recoilYaw: 0.015
+    kick: [0, 0.08, -0.85]
+    rise: 2.4
+  hitShapes:
+  - { name: Muzzle, from: Muzzle, radius: 0.03, wound: Crushing, damage: Blunt }
+  sockets:
+  - { name: "Grip", kind: Grip, position: [-0.012, -0.022, -0.056], rotation: [0.47315, 0.33197, 0.62434, 0.52548], hand: "Palm" }
+  - { name: "Handguard", kind: SupportHand, position: [0.011, 0.0525, 0.225], rotation: [-0.43251, 0.55941, 0.701, 0.09273], hand: "Palm" }
+  - { name: "Muzzle", kind: Muzzle, position: [0, 0.072, 0.546], rotation: [0, 0, 0, 1] }
+  - { name: "Optic", kind: Attachment, position: [0, 0.118, 0.03], rotation: [0, 0, 0, 1] }
+  - { name: "Sling", kind: Attachment, position: [0, 0.04, 0.08], rotation: [0, 0, 0, 1] }
+  - { name: "Sight", kind: Sight, position: [0, 0.1275, -0.03], rotation: [0, 0, 0, 1] }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.13, 0.452], rotation: [0, 0, 0, 1] }
+  - { name: "EjectionPort", kind: EjectionPort, position: [-0.0135, 0.072, 0.098], rotation: [0, 0, 0, 1] }
+  - { name: "MagazineWell", kind: Magazine, position: [0, 0.002, 0.109], rotation: [0, 0, 0, 1] }
+  - { name: "Trigger", kind: Trigger, position: [0, -0.001, 0.0305], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
+  - { name: "ChargingHandle", kind: ActionHandle, position: [0.018, 0.0905, -0.052], rotation: [-0.73155, 0.58376, -0.30551, 0.17527], bone: "handle", hand: "Fingers" }
+  - { name: "MagazineBody", kind: MagazineGrip, position: [0.0105, -0.055, 0.122], rotation: [0.47121, -0.72751, -0.2711, 0.41856], bone: "magazine", hand: "Palm" }
+  mechanism:
+    trigger: "Trigger"
+    handle: "ChargingHandle"
+    bolt: "Bolt"
+    magazine: "Magazine"
+    magazineItem: "M16Magazine"
+    selectorPart: "Selector"
+    selector: [Auto, Semi, Safe]
+    round: "round"
+    magazineRound: "magazine.round"
+    pressCheckTravel: 0.03
+    fingerSpeed: 0.08
+    hold: { mass: 6.0, inertia: 0.12, stiffness: 2600, turnStiffness: 95 }
+    parts:
+    - { name: "Trigger", bone: "trigger", motion: Turn, arm: 0.015, axis: [1, 0, 0], travel: 0.005, mass: 0.01, safetyLocks: true }
+    - { name: "Bolt", bone: "bolt", axis: [0, 0, -1], travel: 0.095, mass: 0.40, spring: 420, preload: 36, damping: 0.45 }
+    - { name: "ChargingHandle", bone: "handle", axis: [0, 0, -1], travel: 0.088, mass: 0.05, spring: 60, preload: 4, damping: 1 }
+    - { name: "Hammer", bone: "hammer", motion: Turn, arm: 0.025, axis: [-1, 0, 0], travel: 0.022, mass: 0.025, spring: 1500, preload: 15 }
+    - { name: "Selector", bone: "selector", motion: Turn, arm: 0.01, axis: [-1, 0, 0], travel: 0.0314, mass: 0.01 }
+    - { name: "Magazine", bone: "magazine", axis: [0, -0.98, 0.2], travel: 0.22, mass: 0.6 }
+    links:
+    - { kind: Catch, part: "Hammer", at: 0.018, by: "Trigger", release: 0.004, cut: "Bolt", cutAt: 0.01, needs: "Bolt" }
+    - { kind: Catch, part: "Hammer", at: 0.018, by: "Bolt", release: 0.0005, below: true, modes: Auto }
+    - { kind: Strike, part: "Hammer", speed: 2, needs: "Bolt" }
+    - { kind: Drive, part: "Bolt", impulse: 3.6, delay: 0.001, seconds: 0.0015 }
+    - { kind: Push, part: "Bolt", by: "Hammer", at: 0.002, ratio: 1.2 }
+    - { kind: Push, part: "ChargingHandle", by: "Bolt" }
+    - { kind: Eject, part: "Bolt", at: 0.055 }
+    - { kind: Feed, part: "Bolt", at: 0.07 }
+  actions:
+  - { name: "Drop magazine", step: EjectMagazine, duration: 0.5, keys: [] }
+  - { name: "Seat magazine", step: InsertMagazine, duration: 1.1, keys: [] }
+  - { name: "Charging handle", step: RackSlide, duration: 0.8, keys: [] }
+  - { name: "Bolt catch", step: SlideStop, duration: 0.4, keys: [] }
+  - { name: "Selector", step: ToggleSafety, duration: 0.15, keys: [] }
+  - { name: "Check ammo", step: PressCheck, duration: 0.9, keys: [] }
+  parts: []
+  holster: "Back.Rifle"
+  skeleton: "Assets/Models/Weapons/Placeholders/m16.glb"
+  materials:
+  - { type: Metal, colorA: [0.58, 0.14, 0.14], colorB: [0.46, 0.10, 0.10], colorC: [0.34, 0.07, 0.07] }
+  - { type: Metal, colorA: [0.10, 0.08, 0.08], colorB: [0.08, 0.06, 0.06], colorC: [0.06, 0.045, 0.045] }
+  - { type: Plastic, colorA: [0.08, 0.03, 0.03], colorB: [0.06, 0.025, 0.025], colorC: [0.04, 0.02, 0.02] }
+  - { type: Metal, colorA: [0.82, 0.22, 0.18], colorB: [0.66, 0.17, 0.14], colorC: [0.50, 0.12, 0.10] }
+  - { type: Metal, colorA: [0.78, 0.58, 0.22], colorB: [0.62, 0.46, 0.17], colorC: [0.46, 0.34, 0.12] }
+  - { type: Metal, colorA: [0.6, 0.32, 0.2], colorB: [0.48, 0.256, 0.16], colorC: [0.36, 0.192, 0.12] }
+
+- type: weaponDefinition
+  id: "PurpleLaserCarbine"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Firearm
+    action: SemiAuto
+    feed: DetachableMagazine
+    trigger: SingleAction
+    capacity: 40
+    spareMagazines: 3
+    manualSafety: true
+    lockOpenOnEmpty: false
+    startChambered: true
+    cycleTime: 0.095
+    recoilPitch: 0.008
+    recoilYaw: 0.004
+    kick: [0, 0.02, -0.25]
+    rise: 0.8
+  hitShapes:
+  - { name: Muzzle, from: Muzzle, radius: 0.028, wound: Crushing, damage: Blunt }
+  sockets:
+  - { name: "Grip", kind: Grip, position: [-0.012, -0.022, -0.056], rotation: [0.47315, 0.33197, 0.62434, 0.52548], hand: "Palm" }
+  - { name: "Handguard", kind: SupportHand, position: [0.011, 0.0525, 0.225], rotation: [-0.43251, 0.55941, 0.701, 0.09273], hand: "Palm" }
+  - { name: "Muzzle", kind: Muzzle, position: [0, 0.072, 0.546], rotation: [0, 0, 0, 1] }
+  - { name: "Optic", kind: Attachment, position: [0, 0.118, 0.03], rotation: [0, 0, 0, 1] }
+  - { name: "Sling", kind: Attachment, position: [0, 0.04, 0.08], rotation: [0, 0, 0, 1] }
+  - { name: "Sight", kind: Sight, position: [0, 0.1275, -0.03], rotation: [0, 0, 0, 1] }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.13, 0.452], rotation: [0, 0, 0, 1] }
+  - { name: "EjectionPort", kind: EjectionPort, position: [-0.0135, 0.072, 0.098], rotation: [0, 0, 0, 1] }
+  - { name: "MagazineWell", kind: Magazine, position: [0, 0.002, 0.109], rotation: [0, 0, 0, 1] }
+  - { name: "Trigger", kind: Trigger, position: [0, -0.001, 0.0305], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
+  - { name: "ChargingHandle", kind: ActionHandle, position: [0.018, 0.0905, -0.052], rotation: [-0.73155, 0.58376, -0.30551, 0.17527], bone: "handle", hand: "Fingers" }
+  - { name: "MagazineBody", kind: MagazineGrip, position: [0.0105, -0.055, 0.122], rotation: [0.47121, -0.72751, -0.2711, 0.41856], bone: "magazine", hand: "Palm" }
+  mechanism:
+    trigger: "Trigger"
+    handle: "ChargingHandle"
+    bolt: "Bolt"
+    magazine: "Magazine"
+    magazineItem: "M16Magazine"
+    selectorPart: "Selector"
+    selector: [Auto, Semi, Safe]
+    round: "round"
+    magazineRound: "magazine.round"
+    pressCheckTravel: 0.03
+    fingerSpeed: 0.08
+    hold: { mass: 3.1, inertia: 0.06, stiffness: 2600, turnStiffness: 90 }
+    parts:
+    - { name: "Trigger", bone: "trigger", motion: Turn, arm: 0.015, axis: [1, 0, 0], travel: 0.005, mass: 0.01, safetyLocks: true }
+    - { name: "Bolt", bone: "bolt", axis: [0, 0, -1], travel: 0.095, mass: 0.35, spring: 320, preload: 30, damping: 0.5 }
+    - { name: "ChargingHandle", bone: "handle", axis: [0, 0, -1], travel: 0.088, mass: 0.05, spring: 60, preload: 4, damping: 1 }
+    - { name: "Hammer", bone: "hammer", motion: Turn, arm: 0.025, axis: [-1, 0, 0], travel: 0.022, mass: 0.025, spring: 1500, preload: 15 }
+    - { name: "Selector", bone: "selector", motion: Turn, arm: 0.01, axis: [-1, 0, 0], travel: 0.0314, mass: 0.01 }
+    - { name: "Magazine", bone: "magazine", axis: [0, -0.98, 0.2], travel: 0.22, mass: 0.25 }
+    links:
+    - { kind: Catch, part: "Hammer", at: 0.018, by: "Trigger", release: 0.004, cut: "Bolt", cutAt: 0.01, needs: "Bolt" }
+    - { kind: Catch, part: "Hammer", at: 0.018, by: "Bolt", release: 0.0005, below: true, modes: Auto }
+    - { kind: Strike, part: "Hammer", speed: 2, needs: "Bolt" }
+    - { kind: Drive, part: "Bolt", impulse: 3.0, delay: 0.001, seconds: 0.0015 }
+    - { kind: Push, part: "Bolt", by: "Hammer", at: 0.002, ratio: 1.2 }
+    - { kind: Push, part: "ChargingHandle", by: "Bolt" }
+    - { kind: Eject, part: "Bolt", at: 0.055 }
+    - { kind: Feed, part: "Bolt", at: 0.07 }
+  actions:
+  - { name: "Drop magazine", step: EjectMagazine, duration: 0.5, keys: [] }
+  - { name: "Seat magazine", step: InsertMagazine, duration: 1.1, keys: [] }
+  - { name: "Charging handle", step: RackSlide, duration: 0.8, keys: [] }
+  - { name: "Bolt catch", step: SlideStop, duration: 0.4, keys: [] }
+  - { name: "Selector", step: ToggleSafety, duration: 0.15, keys: [] }
+  - { name: "Check ammo", step: PressCheck, duration: 0.9, keys: [] }
+  parts: []
+  holster: "Back.Rifle"
+  skeleton: "Assets/Models/Weapons/Placeholders/m16.glb"
+  materials:
+  - { type: Metal, colorA: [0.42, 0.18, 0.62], colorB: [0.34, 0.14, 0.50], colorC: [0.26, 0.10, 0.38] }
+  - { type: Metal, colorA: [0.12, 0.11, 0.16], colorB: [0.09, 0.085, 0.13], colorC: [0.07, 0.065, 0.10] }
+  - { type: Plastic, colorA: [0.06, 0.04, 0.09], colorB: [0.045, 0.03, 0.07], colorC: [0.03, 0.02, 0.05] }
+  - { type: Metal, colorA: [0.76, 0.34, 0.98], colorB: [0.60, 0.26, 0.80], colorC: [0.46, 0.18, 0.62], glow: 2.2 }
+  - { type: Metal, colorA: [0.52, 0.85, 0.98], colorB: [0.40, 0.68, 0.80], colorC: [0.30, 0.52, 0.62], glow: 1.8 }
+  - { type: Metal, colorA: [0.76, 0.34, 0.98], colorB: [0.60, 0.26, 0.80], colorC: [0.46, 0.18, 0.62], glow: 1.5 }
+
+- type: weaponDefinition
+  id: "PurplePlasmaLauncher"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Firearm
+    action: SemiAuto
+    feed: DetachableMagazine
+    trigger: SingleAction
+    capacity: 16
+    spareMagazines: 2
+    manualSafety: true
+    lockOpenOnEmpty: false
+    startChambered: true
+    cycleTime: 0.28
+    recoilPitch: 0.032
+    recoilYaw: 0.01
+    kick: [0, 0.12, -1.2]
+    rise: 4.0
+  hitShapes:
+  - { name: Muzzle, from: Muzzle, radius: 0.032, wound: Crushing, damage: Blunt }
+  sockets:
+  - { name: "Grip", kind: Grip, position: [-0.012, -0.022, -0.056], rotation: [0.47315, 0.33197, 0.62434, 0.52548], hand: "Palm" }
+  - { name: "Handguard", kind: SupportHand, position: [0.011, 0.0525, 0.225], rotation: [-0.43251, 0.55941, 0.701, 0.09273], hand: "Palm" }
+  - { name: "Muzzle", kind: Muzzle, position: [0, 0.072, 0.546], rotation: [0, 0, 0, 1] }
+  - { name: "Optic", kind: Attachment, position: [0, 0.118, 0.03], rotation: [0, 0, 0, 1] }
+  - { name: "Sling", kind: Attachment, position: [0, 0.04, 0.08], rotation: [0, 0, 0, 1] }
+  - { name: "Sight", kind: Sight, position: [0, 0.1275, -0.03], rotation: [0, 0, 0, 1] }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.13, 0.452], rotation: [0, 0, 0, 1] }
+  - { name: "EjectionPort", kind: EjectionPort, position: [-0.0135, 0.072, 0.098], rotation: [0, 0, 0, 1] }
+  - { name: "MagazineWell", kind: Magazine, position: [0, 0.002, 0.109], rotation: [0, 0, 0, 1] }
+  - { name: "Trigger", kind: Trigger, position: [0, -0.001, 0.0305], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
+  - { name: "ChargingHandle", kind: ActionHandle, position: [0.018, 0.0905, -0.052], rotation: [-0.73155, 0.58376, -0.30551, 0.17527], bone: "handle", hand: "Fingers" }
+  - { name: "MagazineBody", kind: MagazineGrip, position: [0.0105, -0.055, 0.122], rotation: [0.47121, -0.72751, -0.2711, 0.41856], bone: "magazine", hand: "Palm" }
+  mechanism:
+    trigger: "Trigger"
+    handle: "ChargingHandle"
+    bolt: "Bolt"
+    magazine: "Magazine"
+    magazineItem: "M16Magazine"
+    selectorPart: "Selector"
+    selector: [Semi, Safe]
+    round: "round"
+    magazineRound: "magazine.round"
+    pressCheckTravel: 0.03
+    fingerSpeed: 0.08
+    hold: { mass: 4.0, inertia: 0.08, stiffness: 2600, turnStiffness: 95 }
+    parts:
+    - { name: "Trigger", bone: "trigger", motion: Turn, arm: 0.015, axis: [1, 0, 0], travel: 0.005, mass: 0.01, safetyLocks: true }
+    - { name: "Bolt", bone: "bolt", axis: [0, 0, -1], travel: 0.095, mass: 0.45, spring: 300, preload: 32, damping: 0.5 }
+    - { name: "ChargingHandle", bone: "handle", axis: [0, 0, -1], travel: 0.088, mass: 0.05, spring: 60, preload: 4, damping: 1 }
+    - { name: "Hammer", bone: "hammer", motion: Turn, arm: 0.025, axis: [-1, 0, 0], travel: 0.022, mass: 0.025, spring: 1500, preload: 15 }
+    - { name: "Selector", bone: "selector", motion: Turn, arm: 0.01, axis: [-1, 0, 0], travel: 0.0314, mass: 0.01 }
+    - { name: "Magazine", bone: "magazine", axis: [0, -0.98, 0.2], travel: 0.22, mass: 0.35 }
+    links:
+    - { kind: Catch, part: "Hammer", at: 0.018, by: "Trigger", release: 0.004, cut: "Bolt", cutAt: 0.01, needs: "Bolt" }
+    - { kind: Strike, part: "Hammer", speed: 2, needs: "Bolt" }
+    - { kind: Drive, part: "Bolt", impulse: 3.4, delay: 0.001, seconds: 0.0015 }
+    - { kind: Push, part: "Bolt", by: "Hammer", at: 0.002, ratio: 1.2 }
+    - { kind: Push, part: "ChargingHandle", by: "Bolt" }
+    - { kind: Eject, part: "Bolt", at: 0.055 }
+    - { kind: Feed, part: "Bolt", at: 0.07 }
+  actions:
+  - { name: "Drop magazine", step: EjectMagazine, duration: 0.5, keys: [] }
+  - { name: "Seat magazine", step: InsertMagazine, duration: 1.1, keys: [] }
+  - { name: "Charging handle", step: RackSlide, duration: 0.8, keys: [] }
+  - { name: "Bolt catch", step: SlideStop, duration: 0.4, keys: [] }
+  - { name: "Selector", step: ToggleSafety, duration: 0.15, keys: [] }
+  - { name: "Check ammo", step: PressCheck, duration: 0.9, keys: [] }
+  parts: []
+  holster: "Back.Rifle"
+  skeleton: "Assets/Models/Weapons/Placeholders/m16.glb"
+  materials:
+  - { type: Metal, colorA: [0.34, 0.14, 0.54], colorB: [0.28, 0.10, 0.44], colorC: [0.22, 0.08, 0.34] }
+  - { type: Metal, colorA: [0.14, 0.12, 0.18], colorB: [0.11, 0.095, 0.14], colorC: [0.08, 0.07, 0.11] }
+  - { type: Plastic, colorA: [0.05, 0.04, 0.08], colorB: [0.04, 0.03, 0.065], colorC: [0.03, 0.02, 0.05] }
+  - { type: Metal, colorA: [0.22, 0.92, 0.96], colorB: [0.18, 0.74, 0.80], colorC: [0.14, 0.56, 0.62], glow: 3.0 }
+  - { type: Metal, colorA: [0.84, 0.28, 0.98], colorB: [0.68, 0.22, 0.80], colorC: [0.52, 0.16, 0.62], glow: 2.4 }
+  - { type: Metal, colorA: [0.22, 0.92, 0.96], colorB: [0.18, 0.74, 0.80], colorC: [0.14, 0.56, 0.62], glow: 2.0 }

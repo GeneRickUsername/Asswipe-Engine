@@ -54,26 +54,31 @@ public sealed class CombatInputSystem : EntitySystem
         {
             if (!move.PlayerControlled) return;
             if (ragdollKey) _ragdollToggles.Add(e);
-            Read(ref move);
+            Read(e, ref move, e.Has<CharacterRigComponent>() && e.Get<CharacterRigComponent>().FirstPerson);
             if (e.Has<CombatActionComponent>())
             {
                 ReadCombat(ref e.Get<CombatActionComponent>());
-                // On a wall the block button is the grip: no guard (or swing) while climbing.
-                if (move.Mode is MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb)
+                if (Asswipe.Shared.Items.CloseLookView.Active(e) || Asswipe.Client.Systems.Hands.HandReachSystem.Busy(e))
+                {
+                    ref var input = ref e.Get<CombatActionComponent>().Intent;
+                    input.Attack = input.AttackHeld = input.Heavy = input.HoldToStrike = input.Throw = false;
+                }
+                // The hands are on the wall, or busy in the water: no swing while climbing or swimming. Nor from a chair.
+                if (move.Mode is MovementMode.Swim or MovementMode.Sit or MovementMode.Climb or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb)
                 {
                     ref var ci = ref e.Get<CombatActionComponent>().Intent;
-                    ci.Block = false; ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
+                    ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
                 }
             }
             if (e.Has<FirearmComponent>()) ReadFirearm(e);
             if (pressKey && e.Has<CirculationComponent>())
             {
-                // A hand on the wound: it cannot swing or guard at the same time.
+                // A hand on the wound: it cannot swing at the same time.
                 Asswipe.Client.Systems.Body.CirculationSystem.PressWound(e);
                 if (e.Has<CombatActionComponent>())
                 {
                     ref var ci = ref e.Get<CombatActionComponent>().Intent;
-                    ci.Block = false; ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
+                    ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
                 }
             }
         });
@@ -82,27 +87,69 @@ public sealed class CombatInputSystem : EntitySystem
     }
 
     private readonly List<Arch.Core.Entity> _ragdollToggles = new();
+    private readonly Dictionary<Entity, bool> _crouchToggled = new();
+    private readonly Dictionary<Entity, bool> _slowWalkToggled = new();
 
-    private void Read(ref CombatMovementComponent move)
+    private void Read(Entity entity, ref CombatMovementComponent move, bool firstPerson)
     {
         var intent = move.Intent;
         float x = InputActions.Axis(GameAction.MoveLeft, GameAction.MoveRight);
         float y = InputActions.Axis(GameAction.MoveBack, GameAction.MoveForward);
         intent.Move = new Vector2(x, y);
         intent.Run = InputActions.IsDown(GameAction.Run);
-        intent.Duck = InputActions.IsDown(GameAction.Crouch);
+        bool slowWalkCur = _slowWalkToggled.GetValueOrDefault(entity);
+        if (InputActions.IsPressed(GameAction.SlowWalk)) slowWalkCur = !slowWalkCur;
+        if (intent.Run) slowWalkCur = false; // Pressing Sprint cleanly exits SlowWalk!
+        _slowWalkToggled[entity] = slowWalkCur;
+        intent.SlowWalk = slowWalkCur;
+
+        bool crouchPressed = InputActions.IsPressed(GameAction.Crouch);
+        bool jumpPressed = InputActions.IsPressed(GameAction.Jump);
+        if (crouchPressed) intent.DuckPressed = true;
+        if (InputActions.CrouchToggle)
+        {
+            bool cur = _crouchToggled.GetValueOrDefault(entity);
+            // Clear crouch toggle automatically if entering diving, rolling, or flipping;
+            // Pressing Ctrl while prone/crawling rises straight into crouch and keeps crouch toggle ON through the rise!
+            if (move.LocoAction == LocomotionAction.DolphinDive || move.Maneuver is Maneuver.Roll or Maneuver.AirFlip)
+                cur = false;
+            else if (move.CrawlHeld && move.PostureTransition == PostureTransition.None)
+                cur = crouchPressed || intent.DuckPressed;
+            else if (crouchPressed)
+                cur = !cur;
+            bool stoodFromCrouch = false;
+            if (jumpPressed && cur)
+            {
+                cur = false;
+                stoodFromCrouch = true;
+            }
+            _crouchToggled[entity] = cur;
+            intent.Duck = cur;
+            if (jumpPressed && !stoodFromCrouch) intent.Jump = true;
+        }
+        else
+        {
+            _crouchToggled.Remove(entity);
+            intent.Duck = InputActions.IsDown(GameAction.Crouch);
+            if (jumpPressed) intent.Jump = true;
+        }
+
+        if (InputActions.IsPressed(GameAction.Crawl)) intent.CrawlToggle = true;
+        if (InputActions.IsPressed(GameAction.ProneHide)) intent.ProneHideToggle = true;
+        if (InputActions.IsPressed(GameAction.Handstand)) intent.HandstandToggle = true;
+        if (InputActions.IsPressed(GameAction.Roll)) intent.DiveTap = true;
         intent.Roll = InputActions.IsDown(GameAction.Roll);
-        // The right mouse button grabs walls as it always did: it is the heavy attack now, and block moved to F / L.
-        intent.Grip = InputActions.IsDown(GameAction.Block) || InputActions.IsDown(GameAction.HeavyAttack);
-        if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
+        intent.Grip = InputActions.IsDown(GameAction.HoldOn);
+        intent.Stoop = 0f;
+        intent.FaceLook = firstPerson; // the body is under the eyes
         move.Intent = intent;
     }
 
-    /// <summary>The character's current loadout slot is a firearm and it is not mid-swap.</summary>
+    /// <summary>The character's held weapon is a firearm and it is not mid-swap.</summary>
     public bool FirearmInHand(Entity e)
     {
-        if (!e.Has<HandsComponent>()) return true; // a firearm without a loadout is always in hand
-        var l = e.Get<HandsComponent>();
+        if (!e.Has<NaturalWeaponsComponent>()) return true; // a standalone firearm is always in hand
+        var l = new WeaponView(e);
         if (l.Current < 0 || l.Current >= l.Count) return false;
         if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Swapping) return false;
         var id = l.IdAt(l.Current);
@@ -110,54 +157,42 @@ public sealed class CombatInputSystem : EntitySystem
     }
 
     /// <summary>
-    /// Receiver-style handling while the firearm is in hand (default keys; all are actions): left mouse / J pulls the trigger (one press, one hammer fall),
-    /// G drops the magazine into the pouch, Z seats the fullest one, R racks the slide, B works the slide stop (release a
-    /// locked slide, or lock it open), N toggles the safety, H press-checks the chamber, Y thumbs the hammer back. The
-    /// combat layer's own attack and reload are taken off those inputs meanwhile.
+    /// Attack fires while aiming and starts melee otherwise. Inspecting the weapon reserves input for its parts.
     /// </summary>
     private void ReadFirearm(Entity e)
     {
         ref var f = ref e.Get<FirearmComponent>();
         var intent = f.Intent;
         intent.Drawn = FirearmInHand(e);
-        // A firearm only fires zoomed in: right mouse (aim down sights) held, then the attack button pulls the trigger.
-        bool zoomed = e.Has<AimComponent>() && e.Get<AimComponent>().Aiming;
-        intent.Trigger = intent.Drawn && zoomed && InputActions.IsDown(GameAction.Attack);
-        if (intent.Drawn && zoomed && InputActions.IsPressed(GameAction.Attack)) intent.Pull = true;
-        if (intent.Drawn)
-        {
-            foreach (var (action, step) in HandlingActions)
-                if (InputActions.IsPressed(action)) intent.Step = step;
-        }
+        // Sights change the pose. A button operating a gun part cannot also pull the trigger.
+        // If an opponent has gripped the weapon hand, it cannot aim or fire until freed.
+        bool free = !Asswipe.Client.Systems.Hands.HandReachSystem.Busy(e) && !InputActions.IsDown(GameAction.Interact) &&
+                    (!e.Has<HeldPartComponent>() || e.Get<HeldPartComponent>().ButtonUp) &&
+                    FreeLimbStrikeSystem.WeaponFree(e);
+        bool aiming = e.Has<AimComponent>() && e.Get<AimComponent>().Aiming;
+        bool swinging = e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State is
+            CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+        free &= !Asswipe.Shared.Items.CloseLookView.Active(e);
+        intent.Trigger = intent.Drawn && free && aiming && !swinging && InputActions.IsDown(GameAction.Attack);
+        if (intent.Drawn && free && aiming && !swinging && InputActions.IsPressed(GameAction.Attack)) intent.Pull = true;
         f.Intent = intent;
 
         if (intent.Drawn && e.Has<CombatActionComponent>())
         {
             ref var a = ref e.Get<CombatActionComponent>().Intent;
-            a.Attack = a.AttackHeld = a.Reload = false;
+            a.Reload = false;
+            if (aiming || !free || f.Busy) a.Attack = a.AttackHeld = a.HoldToStrike = a.Heavy = false;
         }
     }
 
-    public static readonly (GameAction Action, FirearmStep Step)[] HandlingActions =
-    {
-        (GameAction.EjectMagazine, FirearmStep.EjectMagazine),
-        (GameAction.InsertMagazine, FirearmStep.InsertMagazine),
-        (GameAction.RackSlide, FirearmStep.RackSlide),
-        (GameAction.SlideStop, FirearmStep.SlideStop),
-        (GameAction.ToggleSafety, FirearmStep.ToggleSafety),
-        (GameAction.PressCheck, FirearmStep.PressCheck),
-        (GameAction.CockHammer, FirearmStep.CockHammer),
-    };
-
-    /// <summary>J / left mouse attack (hold to draw a bow), K / right mouse heavy, T throw (during a swing's recovery: cut-to-throw),
-    /// F / L block (middle mouse too while the aim camera is off: that button is aim-down-sights otherwise), C duck, R reload,
-    /// Alt opens the item menu (draw and stow). Default keys; all are actions.</summary>
+    /// <summary>J / left mouse attack (hold to strike and keep striking, let go early to feint; hold to draw a bow), T throw (during a swing's recovery: cut-to-throw),
+    /// C duck, R reload,
+    /// G grab,
+    /// Alt opens the item menu (draw and stow). Default keys; all are actions. Blocking is automatic (DefenseSystem).</summary>
     private void ReadCombat(ref CombatActionComponent a)
     {
         var intent = a.Intent;
-        // With the aim camera, aim-down-sights is its own thing (AimCameraSystem); without it, that button blocks.
-        bool adsBlocks = !_aimCamera.Active && InputActions.IsDown(GameAction.AimDownSights);
-        if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = true;
+        if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = intent.HoldToStrike = true;
         intent.AttackHeld = InputActions.IsDown(GameAction.Attack);
         // The direction held picks among the move map's moves (forward and back win over the sides).
         intent.Direction = InputActions.IsDown(GameAction.MoveForward) ? MoveDirection.Forward
@@ -166,9 +201,9 @@ public sealed class CombatInputSystem : EntitySystem
             : InputActions.IsDown(GameAction.MoveRight) ? MoveDirection.Right
             : MoveDirection.Neutral;
         if (InputActions.IsPressed(GameAction.Throw)) intent.Throw = true;
-        intent.Block = InputActions.IsDown(GameAction.Block) || adsBlocks;
-        intent.Duck = InputActions.IsDown(GameAction.Crouch);
+        intent.Duck = InputActions.CrouchToggle ? InputActions.IsPressed(GameAction.Crouch) : InputActions.IsDown(GameAction.Crouch);
         if (InputActions.IsPressed(GameAction.Reload)) intent.Reload = true;
+        if (InputActions.IsPressed(GameAction.Grab)) intent.Grab = true;
         // Alt takes the mouse: a click is an interaction (AltClickSystem), not an attack.
         if (InputActions.IsDown(GameAction.Interact)) { intent.Attack = intent.AttackHeld = intent.Heavy = false; }
         a.Intent = intent;

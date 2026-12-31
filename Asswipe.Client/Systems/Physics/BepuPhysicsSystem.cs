@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -36,8 +37,10 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
     public const float FixedStep = 1f / 60f;
 
     /// <summary>Upper bound on steps per frame; time beyond it is dropped (slow motion instead of a spiral of death).</summary>
-    public const int MaxStepsPerFrame = 4;
+    public const int MaxStepsPerFrame = 2;
+    public int DroppedSteps { get; private set; }
 
+    [Dependency] private Spaces.PhysicsProxySystem _proxies = default!;
     private float _accumulator;
 
     /// <summary>Simulated time the next <see cref="Update"/> will advance for a frame of <paramref name="deltaTime"/> (0 when it will not step).</summary>
@@ -52,16 +55,11 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
     {
         _accumulator += deltaTime;
         int steps = (int)(_accumulator / FixedStep);
-        if (steps > MaxStepsPerFrame)
-        {
-            steps = MaxStepsPerFrame;
-            _accumulator = 0f;
-        }
-        else
-        {
-            _accumulator -= steps * FixedStep;
-        }
-        return steps;
+        // Discard excess whole steps, retaining the fractional phase. Never repay overload next frame.
+        _accumulator -= steps * FixedStep;
+        int cap = deltaTime > 0.025f ? 1 : MaxStepsPerFrame;
+        DroppedSteps = Math.Max(0, steps - cap);
+        return Math.Min(steps, cap);
     }
 
     public override void RegisterSystem()
@@ -76,11 +74,69 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         private readonly BepuPhysicsSystem _bepu;
         public BepuWorldQuery(BepuPhysicsSystem bepu) => _bepu = bepu;
 
-        public bool RaycastWorld(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit)
+        private struct AnyStatic : BepuUtilities.IBreakableForEach<CollidableReference>
         {
-            bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h);
-            hit = new WorldHit { Distance = h.Distance, Normal = h.Normal };
-            return ok;
+            public bool Found;
+            public bool LoopBody(CollidableReference hit)
+            {
+                Found |= hit.Mobility == CollidableMobility.Static;
+                return !Found;
+            }
+        }
+
+        public bool MayHitStatic(Vector3D<double> center, Vector3 half)
+        {
+            if (_bepu._physics is not { } physics) return true;
+            var at = physics.Places.In(center);
+            var query = new AnyStatic();
+            physics.Simulation.BroadPhase.GetOverlaps(at - half, at + half, ref query);
+            return query.Found || _bepu.Core.Ground?.MayHitGround(center, half) == true;
+        }
+
+        public bool RaycastWorld(Vector3D<double> origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit) => Cast(origin, direction, maxDistance, out hit, underPiles: false);
+
+        public bool RaycastUnderPiles(Vector3D<double> origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit) => Cast(origin, direction, maxDistance, out hit, underPiles: true);
+
+        private bool Cast(Vector3D<double> origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit, bool underPiles)
+        {
+            bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h, underPiles: underPiles);
+            Entity surface = ok ? _bepu.OwnerOf(h.Collidable) : Entity.Null;
+            hit = new WorldHit { Distance = h.Distance, Normal = h.Normal, Surface = surface };
+            // GroundColliderSystem already streams exact planet terrain triangles as ownerless Bepu statics near every
+            // character/body: if Bepu already hit an ownerless terrain mesh, skip the expensive PlanetGround noise march!
+            if (ok && surface == Entity.Null) return true;
+            if (maxDistance <= 0f || direction.LengthSquared() < 1e-12f || _bepu.Core.Ground is not { } ground
+                || !ground.Raycast(origin, System.Numerics.Vector3.Normalize(direction), ok ? h.Distance : maxDistance, out var below)) return ok;
+            hit = below;
+            return true;
+        }
+    }
+
+    private readonly List<Entity> _dirtyScratch = new();
+
+    [Event]
+    public void OnEntityBeforeDeleted(ref EntityBeforeDeletedEvent ev)
+    {
+        var e = ev.Entity;
+        if (e.Has<ColliderSetComponent>())
+        {
+            var set = e.Get<ColliderSetComponent>();
+            if (set.StaticCreated)
+            {
+                RemoveStatic(set.StaticHandle);
+                set.StaticCreated = false;
+                SetComponent(e, set);
+            }
+        }
+        if (e.Has<RigidBodyComponent>())
+        {
+            var body = e.Get<RigidBodyComponent>();
+            if (body.IsCreated && _physics.Simulation.Bodies.BodyExists(body.Handle))
+            {
+                _physics.Simulation.Bodies.Remove(body.Handle);
+                body.IsCreated = false;
+                SetComponent(e, body);
+            }
         }
     }
 
@@ -102,13 +158,19 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
             return;
 
         var body = ev.Entity.Get<RigidBodyComponent>();
-        if (body.IsCreated || _physics.Simulation.Bodies.BodyExists(body.Handle))
+        if (body.IsCreated && _physics.Simulation.Bodies.BodyExists(body.Handle))
         {
             _physics.Simulation.Bodies.Remove(body.Handle);
             body.IsCreated = false;
             SetComponent(ev.Entity, body);
         }
     }
+
+    public int StepsLastFrame { get; private set; }
+    public int ActiveBodies { get; private set; }
+    public double SolverMs { get; private set; }
+    public double CallbackMs { get; private set; }
+    public double ProxyMs { get; private set; }
 
     public override void Update(float deltaTime)
     {
@@ -121,14 +183,15 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
 
             float mass = body.Mass > 0f ? body.Mass : 1f;
             float speculativeMargin = body.SpeculativeMargin > 0f ? body.SpeculativeMargin : 0.05f;
-            var pose = new RigidPose(transform.Position.ToFloat(), transform.Rotation);
+            var place = new WorldPose(transform.Position, transform.Rotation);
+            var pose = _physics.Places.In(place);
 
             if (body.ShapeKind == RigidBodyShapeKind.Compound)
             {
                 // Several shapes from the entity's collider set in one compound body.
                 var set = entity.Has<ColliderSetComponent>() ? Proto.TryIndex<ColliderSetPrototype>(entity.Get<ColliderSetComponent>().Set) : null;
                 if (set == null || set.Colliders.Count == 0) return;
-                body.Handle = AddCompoundBody(set, pose, transform.Scale, body.MotionKind == RigidBodyMotionKind.Kinematic, speculativeMargin, out body.CenterOfMass);
+                body.Handle = AddCompoundBody(set, place, transform.Scale, body.MotionKind == RigidBodyMotionKind.Kinematic, speculativeMargin, out body.CenterOfMass);
                 body.IsCreated = true;
                 return;
             }
@@ -145,21 +208,39 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
             if (set.StaticCreated) return;
             var proto = Proto.TryIndex<ColliderSetPrototype>(set.Set);
             if (proto == null || proto.Colliders.Count == 0) return;
-            set.StaticHandle = AddStaticCollider(proto, transform.Position.ToFloat(), transform.Rotation, transform.Scale);
+            set.StaticHandle = AddStaticCollider(proto, transform.Position, transform.Rotation, transform.Scale);
             set.StaticCreated = true;
+            SetStaticOwner(set.StaticHandle, entity);
         });
 
         // =========================================================================
         // 2. PHYSICS EXECUTION & SYNC PASS
         // =========================================================================
+        StepsLastFrame = DroppedSteps = 0;
+        SolverMs = CallbackMs = ProxyMs = 0;
+        ActiveBodies = _physics.Simulation.Bodies.ActiveSet.Count;
         if (deltaTime <= 0f) return;
 
         // Fixed timestep: ragdoll joints and contacts are only stable with a bounded step, whatever the frame rate.
-        int steps = TakeSteps(deltaTime);
-        for (int i = 0; i < steps; i++)
-            _physics.Update(FixedStep);
+        int steps = StepsLastFrame = TakeSteps(deltaTime);
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
         if (steps == 0) return;
+        try
+        {
+            _proxies.Attach(steps * FixedStep);
+            for (int i = 0; i < steps; i++)
+            {
+                long before = System.Diagnostics.Stopwatch.GetTimestamp();
+                _physics.Update(FixedStep);
+                SolverMs += _physics.LastSolverMs;
+                CallbackMs += System.Diagnostics.Stopwatch.GetElapsedTime(before).TotalMilliseconds - _physics.LastSolverMs;
+                _proxies.CheckImpacts();
+            }
+        }
+        finally { _proxies.Detach(); }
+        ProxyMs = Math.Max(0, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds - SolverMs - CallbackMs);
 
+        _dirtyScratch.Clear();
         Core.World.Query(in _physicsUpdateQueryDesc, (Entity entity, ref RigidBodyComponent body, ref TransformComponent transform) =>
         {
             if (!body.IsCreated) return;
@@ -171,12 +252,15 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                 return;
 
             // Compound bodies sit at their centre of mass; the entity origin is that point moved back.
-            transform.Position = (bodyRef.Pose.Position - Vector3.Transform(body.CenterOfMass, bodyRef.Pose.Orientation)).ToDouble();
+            transform.Position = _physics.Places.Out(bodyRef.Pose.Position) - Vector3.Transform(body.CenterOfMass, bodyRef.Pose.Orientation).ToDouble();
             transform.Rotation = bodyRef.Pose.Orientation;
 
             if (!entity.Has<TransformDirtyComponent>())
-                AddComponent(entity, new TransformDirtyComponent());
+                _dirtyScratch.Add(entity);
         });
+        foreach (var entity in _dirtyScratch)
+            if (entity.IsAlive() && !entity.Has<TransformDirtyComponent>())
+                AddComponent(entity, new TransformDirtyComponent());
     }
 
     private BodyDescription CreateBodyDescription(
@@ -237,7 +321,8 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         where TShape : unmanaged, IConvexShape
     {
         TypedIndex shapeIndex = _physics.Simulation.Shapes.Add(shape);
-        var collidable = new CollidableDescription(shapeIndex, speculativeMargin);
+        // Small and fast things look along their whole way, or they would pass through a thin wall in one step.
+        var collidable = new CollidableDescription(shapeIndex, 0f, speculativeMargin, ContinuousDetection.Continuous());
         var activity = BodyDescription.GetDefaultActivity(shape);
 
         if (motionKind == RigidBodyMotionKind.Kinematic)

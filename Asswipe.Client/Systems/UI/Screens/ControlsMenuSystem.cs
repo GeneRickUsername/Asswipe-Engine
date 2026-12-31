@@ -40,6 +40,7 @@ public sealed class ControlsMenuSystem : EntitySystem
     private Entity _root = Entity.Null;
     private Entity _list = Entity.Null;
     private Entity _status = Entity.Null;
+    private Entity _crouchMode = Entity.Null;
     private readonly List<Entity> _rows = new();
     private readonly Queue<(string Action, Entity Widget)> _pending = new();
     private int _shownRevision = -1;
@@ -173,6 +174,14 @@ public sealed class ControlsMenuSystem : EntitySystem
                 Save($"{InputActions.Info(r).Label} reset to {InputActions.Describe(r)}.");
                 break;
 
+            case "crouchmode":
+                InputActions.SetCrouchToggle(!InputActions.CrouchToggle);
+                StopListening(null);
+                Save(InputActions.CrouchToggle
+                    ? $"Crouch mode: Toggle (tap {InputActions.Short(GameAction.Crouch)} to crouch / stand)."
+                    : $"Crouch mode: Hold (hold {InputActions.Short(GameAction.Crouch)} to crouch).");
+                break;
+
             case "resetall":
                 InputActions.ResetToDefaults();
                 StopListening(null);
@@ -190,6 +199,7 @@ public sealed class ControlsMenuSystem : EntitySystem
         _root = root;
         _list = Proto.FindWidget(root, "BindList");
         _status = Proto.FindWidget(root, "StatusLabel");
+        _crouchMode = Proto.FindWidget(root, "CrouchModeButton");
         _rows.Clear();
         Listening = null;
         Status = string.IsNullOrEmpty(InputActions.LastError) ? HelpText : InputActions.LastError;
@@ -198,7 +208,7 @@ public sealed class ControlsMenuSystem : EntitySystem
 
     private void Detach()
     {
-        _root = _list = _status = Entity.Null;
+        _root = _list = _status = _crouchMode = Entity.Null;
         _rows.Clear();
         Listening = null;
         _shownRevision = -1;
@@ -264,6 +274,7 @@ public sealed class ControlsMenuSystem : EntitySystem
                 tab.Get<WidgetStateColorsComponent>().Normal = category == Category ? TabSelected : TabNormal;
         }
 
+        SetText(_crouchMode, InputActions.CrouchToggle ? "Crouch: Toggle" : "Crouch: Hold");
         SetText(_status, Status);
     }
 

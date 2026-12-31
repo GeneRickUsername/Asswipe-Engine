@@ -1,0 +1,40 @@
+# Treading water, first key: the arms swept wide, the left leg ahead.
+# Upright as it is here; SwimAnimationSystem lays the body down for the strokes. Effectors in character space (+Z forward, +X left).
+- type: pose
+  id: "Swim_Tread_A"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.2
+  handL: Hand_Open
+  handR: Hand_Open
+  bones:
+  - bone: "spine"
+    rotation: [0.034899, 0, 0, 0.999391]
+  - bone: "chest"
+    rotation: [0.017452, 0, 0, 0.999848]
+  - bone: "neck"
+    rotation: [-0.034899, 0, 0, 0.999391]
+  effectors:
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0.55, 1.28, 0.28]
+    pole: [0.75, 1.2, -0.2]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.55, 1.28, 0.28]
+    pole: [-0.75, 1.2, -0.2]
+  - bone: "foot.L"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0.28, 0.36, 0.3]
+    pole: [0.4, 0.8, 0.9]
+  - bone: "foot.R"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.3, 0.3, -0.22]
+    pole: [-0.5, 0.7, 0.7]

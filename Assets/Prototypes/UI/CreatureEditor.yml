@@ -1,0 +1,268 @@
+# Creature Editor (Editor Selector > Creature Editor). CreatureEditorSystem drives every named widget.
+# Puts organs into a creature and moves, turns and sizes them. The outlines are the shapes that hits are tested against.
+# Actions:
+#   cre:creature-dropdown, cre:revert     the creature
+#   cre:organ-dropdown, cre:remove        the picked organ
+#   cre:kind-dropdown, cre:add                            put a new organ in with the mouse
+#   cre:place / cre:bone-dropdown / cre:pair / cre:rename move it with the mouse, hang it on a bone, make it two, name it
+#   cre:space / cre:mirror                     how the gizmo works
+#   cre:prop-*   the table of exact numbers (PropertyTable.cs)
+#   cre:save                                              write the organs into the creature, or make a new one
+- type: widget
+  id: CreatureEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: CreatureEditor
+    back: EditorSelector
+  children:
+  - name: Overlay                  # the outlines are drawn in here, under the panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: CREATURES
+        font: stencil
+        fontSize: 24
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: CreatureLabel
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetClickAction
+          action: cre:creature-dropdown
+    - widget: SmallButton
+      name: PartsButton
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetText
+        text: "Body parts"
+      - type: WidgetClickAction
+        action: screen:CreatureParts
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Put an organ in"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: KindLabel
+        components:
+        - type: WidgetRect
+          size: [196, 26]
+        - type: WidgetClickAction
+          action: cre:kind-dropdown
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: "Add"
+        - type: WidgetClickAction
+          action: cre:add
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Picked organ"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: OrganLabel
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetClickAction
+          action: cre:organ-dropdown
+    - widget: DimMonoLabel
+      name: SelectedLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PlaceButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Move with mouse"
+        - type: WidgetClickAction
+          action: cre:place
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Make a pair"
+        - type: WidgetClickAction
+          action: cre:pair
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: SpaceButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Axes: organ"
+        - type: WidgetClickAction
+          action: cre:space
+      - widget: SmallButton
+        name: MirrorButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Mirror: on"
+        - type: WidgetClickAction
+          action: cre:mirror
+    - name: PropTable              # every number as a row (PropertyTable.cs)
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+      - type: WidgetInteractable
+        blocksInput: true
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Bone and name"
+    - widget: AnimEditorDropButton
+      name: BoneLabel
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: cre:bone-dropdown
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: NameInput
+        components:
+        - type: WidgetRect
+          size: [196, 28]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: name (Enter)
+          action: cre:rename
+          maxLength: 64
+      - widget: DangerButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: "Remove"
+          fontSize: 14
+          padding: [10, 4, 10, 4]
+        - type: WidgetClickAction
+          action: cre:remove
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Save (another name makes a new creature)"
+    - widget: TextField
+      name: CreatureInput
+      components:
+      - type: WidgetRect
+        size: [300, 28]
+      - type: WidgetText
+        fontSize: 13
+        padding: [8, 4, 8, 4]
+      - type: WidgetTextInput
+        placeholder: creature name
+        action: cre:save
+        maxLength: 64
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Revert"
+        - type: WidgetClickAction
+          action: cre:revert
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Save"
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: cre:save
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+  - name: AimLabel
+    widget: DimMonoLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -32]
+    - type: WidgetText
+      text: ""
+      color: [1.0, 1.0, 1.0, 1.0]
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick an organ, drag arrows / rings / cubes   red = clips"
+

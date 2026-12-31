@@ -5,14 +5,12 @@
 # else keeps the animated pose's plane. Overlay: allowed hinge arc (green) and axis (magenta), cone rim, current bend
 # (white, red at a limit), solved bend axis (orange), reach circle, target and the effector-to-target miss line.
 # Actions:
-#   ik:proto-prev / ik:proto-next          pick the previewed entity prototype (those with IK chains)
-#   ik:chain-prev / ik:chain-next          pick the chain that is solved live
+#   ik:proto-dropdown / ik:chain-dropdown / ik:joint-dropdown   searchable lists (SearchMenu.yml): the previewed entity
+#                                          prototype (those with IK chains), the chain that is solved live, a joint of it
 #   ik:chain-add / ik:chain-remove         add a chain ending at the selected joint (two parents up) / remove the selected chain
-#   ik:joint-prev / ik:joint-next          pick a joint of that chain
-#   ik:prop-select / ik:prop-set / ik:prop-dec / ik:prop-inc   property table rows (joint limit and chain settings)
-#   ik:prop-prev / ik:prop-next / ik:val-dec / ik:val-inc        the same edits by keyboard-style stepping; ik:step fine/coarse
-#   ik:mode-prev / ik:mode-next            target: free (gizmo), orbit, reach or bend sweep
-#   ik:pause / ik:scrub-prev / ik:scrub-next / ik:target-reset
+#   ik:prop-select / ik:prop-set / ik:prop-open   property table rows (joint limit and chain settings)
+#   ik:mode-dropdown                       target: free (gizmo), orbit, reach or bend sweep
+#   ik:pause / ik:scrub-set (percent) / ik:target-reset
 #   ik:revert / ik:save                    reload from the prototype / write it back into the prototype's YAML
 
 - type: widget
@@ -69,46 +67,26 @@
         text: "Entity prototype"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: ik:proto-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: ProtoLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: ik:proto-next
+          action: ik:proto-dropdown
     - widget: AnimEditorSection
       components:
       - type: WidgetText
         text: "Chain (solved live)"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: ik:chain-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: ChainLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: ik:chain-next
+          action: ik:chain-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -133,23 +111,13 @@
         text: "Joint"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: ik:joint-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: JointLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: ik:joint-next
+          action: ik:joint-dropdown
     - widget: DimMonoLabel
       name: ReadoutLabel
       components:
@@ -164,23 +132,13 @@
         text: "Live preview target"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: ik:mode-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: ModeLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: ik:mode-next
+          action: ik:mode-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -192,23 +150,18 @@
           text: "Pause"
         - type: WidgetClickAction
           action: ik:pause
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: ik:scrub-prev
-      - widget: AnimEditorValue
+      - widget: TextField
         name: ScrubLabel
         components:
         - type: WidgetRect
-          size: [60, 26]
-      - widget: AnimEditorArrow
-        components:
+          size: [116, 26]
         - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: ik:scrub-next
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: "%"
+          action: ik:scrub-set
+          maxLength: 8
       - widget: SmallButton
         components:
         - type: WidgetRect
@@ -253,7 +206,7 @@
         action: screen:EditorSelector
 
   # Property table (PropertyTable.cs): every property of the selection as a row. Name (click selects) | value (type,
-  # Enter applies; mm/cm/deg read in the unit shown) | - | +. Wheel over the table scrolls it.
+  # Enter applies; mm/cm/deg read in the unit shown; or pick from a list). Wheel over the table scrolls it.
   - name: PropPanel
     components:
     - type: WidgetRect
@@ -277,18 +230,9 @@
       - widget: AnimEditorSection
         components:
         - type: WidgetRect
-          size: [244, 24]
+          size: [300, 24]
         - type: WidgetText
           text: "Limit and chain settings"
-      - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [48, 24]
-        - type: WidgetText
-          text: "fine"
-        - type: WidgetClickAction
-          action: ik:step
     - name: PropTable
       components:
       - type: WidgetRect

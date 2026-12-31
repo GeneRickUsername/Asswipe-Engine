@@ -1,5 +1,5 @@
 # Example of per-instance surface materials (MaterialComponent.slots). A triangle picks its slot through UV1.x of the
-# mesh (author it as the second UV map); cube.obj has none, so every triangle uses slot 0.
+# mesh (the second UV map), which goes from 0 to 1 over them; cube.obj has none, so every triangle uses slot 0.
 # type: Flesh | Metal | Leather | Wood | Plastic. Colours are linear RGB 0..1: colorA is the base, colorB shows where the
 # detail texture's red mask is set, colorC where its green mask is set. dirty / damage / dirt are 0..1.
 - type: entity

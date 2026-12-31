@@ -1,0 +1,59 @@
+# What the spawn menu's "Map parts" tab offers, and how the Map Editor handles.
+- type: mapEditorRules
+  id: Default
+
+- type: entity
+  id: MapFloor
+  parent: MapBrush
+  components:
+  - type: MapBrush
+    tag: Floor
+    size: [8, 0.5, 8]
+    color: [0.42, 0.43, 0.46, 1]
+
+- type: entity
+  id: MapWall
+  parent: MapBrush
+  components:
+  - type: MapBrush
+    tag: Wall
+    size: [8, 4, 0.5]
+    color: [0.55, 0.50, 0.45, 1]
+
+- type: entity
+  id: MapPlatform
+  parent: MapBrush
+  components:
+  - type: MapBrush
+    tag: Platform
+    size: [4, 0.3, 2.2]
+    color: [0.30, 0.45, 0.60, 1]
+
+- type: entity
+  id: MapRamp
+  parent: MapBrush
+  components:
+  - type: MapBrush
+    tag: Ramp
+    size: [4, 0.3, 2.2]
+    color: [0.30, 0.45, 0.60, 1]
+
+- type: entity
+  id: MapCover
+  parent: MapBrush
+  components:
+  - type: MapBrush
+    tag: Cover
+    size: [1, 1, 1]
+    color: [0.55, 0.38, 0.22, 1]
+
+- { type: spawnPart, id: Floor, title: Floor, entity: MapFloor, place: 1 }
+- { type: spawnPart, id: Wall, title: Wall, entity: MapWall, place: 2, lift: 2 }
+- { type: spawnPart, id: Platform, title: Platform, entity: MapPlatform, place: 3, lift: 1.25 }
+- { type: spawnPart, id: Ramp, title: Ramp, entity: MapRamp, place: 4, lift: 0.6, turn: [0, 0, 17] }
+- { type: spawnPart, id: Cover, title: Cover, entity: MapCover, place: 5, lift: 0.5 }
+- { type: spawnPart, id: Lane, title: Lane, entity: MapLane, place: 6 }
+- { type: spawnPart, id: Zone, title: Zone, entity: MapZone, place: 7, lift: 2 }
+- { type: spawnPart, id: Player, title: Player spawn, entity: PlayerSpawn, place: 8 }
+- { type: spawnPart, id: Enemy, title: Enemy spawn, entity: EnemySpawn, place: 9 }
+- { type: spawnPart, id: Item, title: Item spawn, entity: ItemSpawn, place: 10 }

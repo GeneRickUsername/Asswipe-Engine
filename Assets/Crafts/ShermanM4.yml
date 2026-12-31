@@ -1,0 +1,58 @@
+# Asswipe map (format 3): Continuous Sprocket-style Sherman M4A1 Medium Tank (ZERO BlockGrid!).
+# Features hollow cast rounded hull + real crew interior, rotating cast turret with genuine Arms-Workshop-editable
+# 75mm M3 cannon (TankGun75mmItem), adjustable VVSS bogie procedural tracks, Alt-drag driver & commander cupola hatches,
+# exterior optical camera pods & interior crew viewscreens.
+meta: { format: 3, nextUid: 12 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: "ShermanM4" }
+    - { type: Ship, hullCenter: [0, 1.25, 0], hullSize: [2.8, 2.7, 6.2] }
+- proto: CraftHullShermanCast
+  entities:
+  - uid: 2
+    components:
+    - { type: Transform, position: [0, 0.52, 0] }
+- proto: CraftShermanTurretAssembly
+  entities:
+  - uid: 3
+    components:
+    - { type: Transform, position: [0, 2.02, 0.08] }
+- proto: CraftTrackUnit
+  entities:
+  - uid: 4
+    components:
+    - { type: Transform, position: [-1.12, 0.56, 0] }
+  - uid: 5
+    components:
+    - { type: Transform, position: [1.12, 0.56, 0] }
+- proto: PilotChair
+  entities:
+  - uid: 6
+    components:
+    - { type: Transform, position: [-0.46, 0.72, 1.15] }
+  - uid: 7
+    components:
+    - { type: Transform, position: [0.32, 1.48, -0.05] }
+- proto: ExteriorCameraPod
+  entities:
+  - uid: 8
+    components:
+    - { type: Transform, position: [-0.48, 1.88, 1.55] }
+    - { type: ExteriorCameraPod, channel: "Driver", fovDeg: 72, magnification: 1.0 }
+  - uid: 9
+    components:
+    - { type: Transform, position: [-0.26, 2.48, 0.92] }
+    - { type: ExteriorCameraPod, channel: "Gunner", fovDeg: 42, magnification: 3.5 }
+- proto: InteriorViewScreen
+  entities:
+  - uid: 10
+    components:
+    - { type: Transform, position: [-0.46, 1.38, 1.62] }
+    - { type: InteriorViewScreen, channel: "Driver", label: "DRIVER PERISCOPE" }
+  - uid: 11
+    components:
+    - { type: Transform, position: [0.22, 2.18, 0.52] }
+    - { type: InteriorViewScreen, channel: "Gunner", label: "GUNNER 3.5X SIGHT" }

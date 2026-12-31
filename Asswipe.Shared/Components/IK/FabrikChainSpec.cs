@@ -58,6 +58,12 @@ public struct FabrikChainSpec
     /// the solver places the wrist so the socket lands on the target, oriented as asked.
     /// </summary>
     public bool TargetIsSocket;
+    /// <summary>Keep the claimed contact frame rigid through the final wrist solve.</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public bool RigidGrip;
+    [YamlDotNet.Serialization.YamlIgnore] public bool SupportGrip;
+    [YamlDotNet.Serialization.YamlIgnore] public Vector3D<double>? GripPole;
+    /// <summary>Offset of the actual contact point when a claim uses a different socket on this bone.</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public Vector3? ContactOffset;
 
     /// <summary>The effector's socket, in the effector bone's local space: position (m) and rotation.</summary>
     public Vector3 EffectorSocketPosition;
@@ -131,8 +137,6 @@ public struct FabrikChainSpec
 
     // Cached chain entities from Source/Root (0) to End-Effector (N-1), linked by ParentComponent.
     [YamlDotNet.Serialization.YamlIgnore] public bool IsResolved;
-    /// <summary>Last frame's body-avoidance turn of the bend plane (radians), so the limb keeps to the side it was on.</summary>
-    [YamlDotNet.Serialization.YamlIgnore] public float AvoidTurn;
     [YamlDotNet.Serialization.YamlIgnore] public List<Entity> ResolvedEntities;
 }
 

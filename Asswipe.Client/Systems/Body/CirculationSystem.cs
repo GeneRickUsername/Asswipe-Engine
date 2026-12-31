@@ -1,10 +1,13 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Body;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
 
 namespace Asswipe.Client.Systems.Body;
@@ -23,7 +26,7 @@ namespace Asswipe.Client.Systems.Body;
 /// <see cref="CirculationComponent.ArterialFloorRate"/>, pressed or not.</item>
 /// <item>The heart pumps with its efficiency (<see cref="BodySystem.Efficiency"/>: its integrity less pain shock). A stopped
 /// heart bleeds less (no pressure) but no oxygen reaches the tissues.</item>
-/// <item>Oxygen: the lungs (by their efficiency) load the blood, the limbs draw on it (<see cref="CirculationComponent.LimbDraw"/>,
+/// <item>Oxygen: the lungs (<see cref="BreathingComponent.Share"/>: how well they work, times the air) load the blood, the limbs draw on it (<see cref="CirculationComponent.LimbDraw"/>,
 /// organs first), and what reaches the tissues is that saturation times how undiluted the blood is (oxygenated blood against
 /// everything in the bloodstream) and the pump. NerveSystem rolls knockouts on it.</item>
 /// <item>Starvation, not death: under the oxygen line each organ loses health by its oxygen demand
@@ -48,14 +51,25 @@ public sealed class CirculationSystem : EntitySystem
         if (deltaTime <= 0f) return;
         _scratch.Clear();
         Core.World.Query(in _query, (Entity e) => _scratch.Add(e));
-        foreach (var rig in _scratch) Step(rig, deltaTime);
+        bool crowd = _scratch.Count > 40;
+        for (int i = 0; i < _scratch.Count; i++)
+        {
+            var rig = _scratch[i];
+            if (crowd && !(rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>() && rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().PlayerControlled))
+            {
+                if (((rig.Id + _frame) & 3) != 0) continue;
+                Step(rig, MathF.Min(0.15f, deltaTime * 4f));
+                continue;
+            }
+            Step(rig, deltaTime);
+        }
     }
 
     private void Step(Entity rig, float dt)
     {
         bool dead = rig.Has<DeadComponent>();
         float heart = dead ? 0f : _body.Efficiency(rig, OrganKind.Heart);
-        float lungs = _body.Efficiency(rig, OrganKind.Lung);
+        float lungs = rig.Has<BreathingComponent>() ? rig.Get<BreathingComponent>().Share : _body.Efficiency(rig, OrganKind.Lung);
         float pain = rig.Has<NerveComponent>() && rig.Get<NerveComponent>().InPain ? 1f : 0f;
 
         ref var c = ref rig.Get<CirculationComponent>();
@@ -124,9 +138,9 @@ public sealed class CirculationSystem : EntitySystem
         c.HeartRate = pump <= 0f ? 0f : (70f + pain * 0.5f + (1f - bloodFraction) * 140f) * MathF.Sqrt(pump);
 
         float perfusion = SmoothStep(c.NoPerfusionBlood, c.FaintBlood, bloodFraction);
-        float target = MathF.Min(1f, pump * 1.15f) * (0.35f + 0.65f * lungs) * perfusion;
+        float target = MathF.Min(1f, pump * 1.15f) * lungs * perfusion;
         // The lungs load the blood; the limbs draw on it, but organs come first: they never take it under the reserve.
-        float tau = target < c.Saturation ? 3f : 2f;
+        float tau = MathF.Max(0.01f, target < c.Saturation ? c.SaturationFallTime : c.SaturationRiseTime);
         c.Saturation += (target - c.Saturation) * (1f - MathF.Exp(-dt / tau));
         if (c.LimbDraw > 0f)
         {
@@ -137,7 +151,7 @@ public sealed class CirculationSystem : EntitySystem
         // What the tissues get: the saturation, diluted by everything else in the bloodstream (oxygenated blood against
         // all of its fluids; the body's own mix is 1).
         c.Oxygen = dead ? 0f : c.Saturation * Purity(rig);
-        if (!dead) Starve(rig, c, dt);
+        if (!dead) Starve(rig, ref c, dt);
     }
 
     /// <summary>Saturation the limbs cannot draw the blood under: the organs are served before the limbs.</summary>
@@ -156,7 +170,10 @@ public sealed class CirculationSystem : EntitySystem
         foreach (var x in _fluids.Containers(rig))
             if (string.Equals(x.Id, containerId, StringComparison.OrdinalIgnoreCase)) { container = x; break; }
         if (container == null) return 1f;
-        float total = container.Volume;
+        // Dissolved gas takes no room.
+        float total = 0f;
+        foreach (var (id, litres) in container.Contents)
+            if (Proto.TryIndex<FluidPrototype>(id) is not { State: SubstanceState.Gas }) total += litres;
         if (total <= 1e-5f) return 1f;
         float blood = container.Get(BloodstreamComponent.OxygenatedBlood) + container.Get(BloodstreamComponent.DeoxygenatedBlood);
         var def = container.Definition.Contents;
@@ -174,15 +191,24 @@ public sealed class CirculationSystem : EntitySystem
     /// Under the oxygen line (20%, divided by Constitution / 1001: a tougher body holds out lower) every organ loses health by
     /// its oxygen demand, more the less oxygen there is. The brain, the most demanding, ends the character when it is gone.
     /// </summary>
-    private void Starve(Entity rig, in CirculationComponent c, float dt)
+    private void Starve(Entity rig, ref CirculationComponent c, float dt)
     {
         float line = c.OxygenLine / MathF.Max(0.05f, AttributesComponent.ConstitutionScoreOf(rig) / AttributesComponent.Baseline);
-        if (c.Oxygen >= line) return;
+        if (c.Oxygen >= line)
+        {
+            c.HypoxiaTime = MathF.Max(0f, c.HypoxiaTime - dt * 2f);
+            return;
+        }
         float deficit = Math.Clamp((line - c.Oxygen) / MathF.Max(1e-3f, line), 0f, 1f);
+        c.HypoxiaTime += dt * deficit;
+        // Realistic hypoxic grace window: character blacks out first, permanent brain/organ damage ramps in after ~45s.
+        float grace = MathF.Max(0f, c.HypoxiaGraceSeconds);
+        if (c.HypoxiaTime <= grace) return;
+        float ramp = Math.Clamp((c.HypoxiaTime - grace) / 60f, 0.1f, 1f);
         foreach (var organ in _body.Organs(rig))
         {
             if (!SkeletonHierarchy.IsAlive(organ)) continue;
-            BodySystem.Wear(organ, deficit * organ.Get<OrganComponent>().OxygenDemand * c.StarveRate * dt, "oxygen starvation");
+            BodySystem.Wear(organ, deficit * ramp * organ.Get<OrganComponent>().OxygenDemand * c.StarveRate * dt, "oxygen starvation");
         }
     }
 
@@ -211,13 +237,18 @@ public sealed class CirculationSystem : EntitySystem
 
     /// <summary>
     /// Whether <paramref name="rig"/> can press on its wounds to slow the bleeding: alive, conscious enough, not dazed (a
-    /// knockout, concussion, coming round) and not in too much pain. No key, brain or clutch presses a wound otherwise.
+    /// knockout, concussion, coming round) and able to act, so not in pain. No key or brain presses a wound otherwise; a
+    /// clutch from pain still holds it a little.
     /// </summary>
     public static bool CanPressWound(Entity rig) => WhyCantPress(rig) == null;
 
     /// <summary>Why <paramref name="rig"/> can't press its wounds now ("unconscious", "dazed", "in too much pain",
     /// "dead"), or null when it can.</summary>
-    public static string? WhyCantPress(Entity rig)
+    public static string? WhyCantPress(Entity rig) =>
+        TooGoneToHold(rig) ?? (ActRules.CanAct(rig) ? null : "in too much pain");
+
+    /// <summary>Why not even a flinch could hold a wound: dead, out cold or dazed.</summary>
+    private static string? TooGoneToHold(Entity rig)
     {
         if (!SkeletonHierarchy.IsAlive(rig) || rig.Has<DeadComponent>()) return "dead";
         if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>() is { Dead: true } or { Dying: true }) return "dead";
@@ -283,7 +314,7 @@ public sealed class CirculationSystem : EntitySystem
                 if (worst != null && worst != held) { held = worst; c.Press = 0f; }
             }
         }
-        else if (!dead && rig.Has<NerveComponent>() && CanPressWound(rig))
+        else if (!dead && rig.Has<NerveComponent>() && TooGoneToHold(rig) == null)
         {
             var n = rig.Get<NerveComponent>();
             if (n.Clutch != ClutchHands.None && n.ClutchWeight > 0.3f && !string.IsNullOrEmpty(n.ClutchBone))
@@ -347,7 +378,7 @@ public sealed class CirculationSystem : EntitySystem
             WoundKind.Hacking => damage * c.BleedPerDamage * c.SlashBleedScale,
             WoundKind.Piercing => damage * c.BleedPerDamage * c.PierceBleedScale,
             _ => damage * c.BluntBleedPerDamage
-        };
+        } * ev.Bleeds;
         if (rate <= 0f) return;
         var bleed = new Bleed
         {
@@ -363,6 +394,29 @@ public sealed class CirculationSystem : EntitySystem
         };
         AddBleed(ref c, bleed);
         _lastBleed = (ev.Target, bleed, _frame);
+    }
+
+    /// <summary>A wound that had clotted bleeds again, less than it did at first.</summary>
+    [Event]
+    private void OnWoundReopened(Entity<CirculationComponent> ent, ref WoundReopenedEvent ev)
+    {
+        var wound = ev.Wound;
+        if (wound.Type.From is not { } kind || !SkeletonHierarchy.BoneMap(ent.Owner).TryGetValue(wound.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return;
+        ref var c = ref ent.Comp;
+        Init(ref c);
+        var world = SkeletonHierarchy.ComputeWorldMatrix(bone);
+        static Silk.NET.Maths.Vector3D<double> Wide(Vector3 v) => new(v.X, v.Y, v.Z);
+        var bleed = new Bleed
+        {
+            Id = c.NextBleedId++,
+            Kind = kind,
+            Rate = wound.Damage * ev.Share * c.BleedPerDamage * (kind == WoundKind.Hacking ? c.SlashBleedScale : c.PierceBleedScale),
+            Bone = wound.Bone,
+            Point = Silk.NET.Maths.Vector3D.Transform(Wide(wound.Local), world),
+            Direction = -Silk.NET.Maths.Vector3D.TransformNormal(Wide(wound.LocalOut), world).ToFloat(),
+        };
+        AddBleed(ref c, bleed);
+        wound.BleedId = bleed.Id;
     }
 
     /// <summary>How long a cut of <paramref name="damage"/> is along the skin (m).</summary>
@@ -392,7 +446,7 @@ public sealed class CirculationSystem : EntitySystem
         if (ev.Result.Wound != WoundKind.Crushing) return;
         ref var c = ref ev.Target.Get<CirculationComponent>();
         Init(ref c);
-        float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage;
+        float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage * ev.Result.Bleeds;
         c.InternalBleeding += add;
         c.Bleeding += add;
     }

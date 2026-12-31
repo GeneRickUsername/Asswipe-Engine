@@ -14,8 +14,8 @@ public sealed class AttackDefinition
     /// <summary>Multiplies the weapon's swing speed (momentum and energy).</summary>
     public float SpeedScale = 1f;
     public float DamageScale = 1f;
-    /// <summary>The wound this attack leaves (a sword's thrust: Piercing); unset: the weapon's.</summary>
-    public WoundKind? Wound;
+    /// <summary>The kind of damage this attack does (a sword's thrust: Piercing); unset: the weapon's.</summary>
+    public ProtoId<DamagePrototype> Wound;
     public AttackHeight Height = AttackHeight.Mid;
     /// <summary>
     /// The vital spot the strike's limb is aimed at with IK (CombatActionSystem's strike targeting): Jaw, Temple, Nose,
@@ -74,7 +74,7 @@ public sealed class AttackDefinition
 
     /// <summary>Where in the move graph the move sits: a starter from the guard, a variation of the move before it (the
     /// short list right after a move), or a chain attack (the longer list after a variation). The links a move offers are
-    /// its <see cref="Next"/> list; the tiers only say what kind of list that is (see CombatActionSystem.Moves).</summary>
+    /// its <see cref="Next"/> list; the tiers only say what kind of list that is (see MoveMapSystem).</summary>
     public MoveTier Tier = MoveTier.Auto;
 
     /// <summary>Share of the whole body's mass behind the blow at contact (0..1; less than 0: by the limb, a punch about

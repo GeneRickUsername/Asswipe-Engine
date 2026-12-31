@@ -1,0 +1,102 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// What is seen through the surface of the sea (SeaThroughPass.cs), added to the lit picture, which has only the foam and what is mirrored there.
+// From above that is the ground and whatever else is under water. The g-buffer was kept before the sea was drawn over it, and is lit here. From below
+// it is what a ray meets that the surface bends or, at flat angles, throws back.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT u_Tlas;
+struct DirectLight { vec4 position, direction, color; mat4 lightViewProj; vec4 params; };
+layout(std430, set = 0, binding = 1) readonly buffer LightBuffer { DirectLight lights[]; };
+layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint activeLightCount; } u_Counts;
+#define HIT_THINGS 7
+#include "hit.glsl"
+#include "reflect.glsl"
+#define SKY_PARAMS 17
+#define SKY_TRANSMITTANCE 18
+#define SKY_VIEW 19
+#include "sky.glsl"
+#include "random.glsl"
+#include "glow.glsl"
+#define GLASS_SCENE u_Tlas
+#define GLASS_PASSES int(u_View.halo.z)
+#include "glass.glsl"
+
+vec3 SunShare(vec3 p, vec3 toSun) { return u_View.sun.rgb * SeaLeavesSun(p, toSun); }
+#include "bounce.glsl"
+#include "seen.glsl"
+
+layout(set = 0, binding = 20) uniform sampler2D u_UnderColor; // the g-buffer without the sea
+layout(set = 0, binding = 21) uniform sampler2D u_UnderNormal;
+layout(set = 0, binding = 22) uniform sampler2D u_UnderDepth;
+
+const uint WATER = 14u;     // SurfaceLighting.yml
+const float FOAM = 0.85;    // ocean.frag
+const float FAR = 1000.0;   // no light gets this far through water (m)
+
+float Mirrors(float facing) { return 0.02 + 0.98 * pow(clamp(1.0 - facing, 0.0, 1.0), 5.0); }
+
+vec3 Through(vec3 light, float from, float down, float far) {
+    return WaterBetween(light, u_ProbePlaces.seaTakes.rgb, vec4(u_ProbePlaces.seaMurk.rgb * u_View.camera.w, u_ProbePlaces.seaTakes.w), from, down, far);
+}
+
+// The place under water at a pixel. False: there is none, or it stands out of the water in front of the surface.
+bool UnderAt(ivec2 pixel, float surface, out vec3 q) {
+    float depth = texelFetch(u_UnderDepth, pixel, 0).r;
+    q = vec3(0.0);
+    if (depth <= 0.0 || depth > surface) return false;
+    q = ViewPlace((vec2(pixel) + 0.5) / vec2(textureSize(u_Depth, 0)), depth);
+    return true;
+}
+
+vec3 FromAbove(ivec2 at, float surface, vec3 p, vec3 v, vec3 n, vec3 up) {
+    vec3 bent = refract(v, n, 1.0 / WATER_BENDS), q, moved;
+    float down = max(-dot(bent, up), 0.05);
+    if (!UnderAt(at, surface, q)) return Through(vec3(0.0), 0.0, down, FAR);
+    // The bent ray gets to about the same depth as the straight one, elsewhere.
+    ivec2 pixel = at, size = textureSize(u_Depth, 0);
+    vec4 clip = u_View.viewProj * vec4(p + bent * max(SeaOver(p) - SeaOver(q), 0.0) / down - u_View.camera.xyz, 1.0);
+    ivec2 there = ivec2((clip.xy / max(clip.w, 1e-6) * 0.5 + 0.5) * vec2(size));
+    if (clip.w > 0.0 && all(greaterThanEqual(there, ivec2(0))) && all(lessThan(there, size)) && UnderAt(there, surface, moved) && SeaOver(moved) < SeaOver(p)) {
+        pixel = there;
+        q = moved;
+    }
+    vec4 albedo = texelFetch(u_UnderColor, pixel, 0);
+    vec3 facing = normalize(texelFetch(u_UnderNormal, pixel, 0).rgb * 2.0 - 1.0), from = q + facing * distance(q, u_View.camera.xyz) * 0.002;
+    vec3 light = (LightOf(from, facing) + Around(from, facing) + GlowOf(albedo.a)) * albedo.rgb * u_View.camera.w;
+    return Through(light, 0.0, down, distance(p, q));
+}
+
+vec3 FromBelow(ivec2 at, vec3 p, vec3 v, vec3 n, vec3 up) {
+    vec3 bent = refract(v, n, WATER_BENDS), back = reflect(v, n), light = vec3(0.0);
+    float off = 0.01 + distance(p, u_View.camera.xyz) * 0.0002;
+    if (dot(bent, bent) < 0.5) {
+        GlassRay ray = GlassRayFrom(p + n * off, back);
+        bool met = Seen(ray, FAR, false, uvec3(at, 77u), light);
+        return Through(met ? light : vec3(0.0), 0.0, -dot(back, up), met ? ray.gone : FAR);
+    }
+    GlassRay ray = GlassRayFrom(p - n * off, bent);
+    Seen(ray, 10000.0, false, uvec3(at, 91u), light);
+    return mix(light, Through(vec3(0.0), 0.0, -dot(back, up), FAR), Mirrors(-dot(bent, n)));
+}
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, imageSize(u_Picture)))) return;
+    vec4 material = texelFetch(u_RT2, at, 0);
+    float depth = texelFetch(u_Depth, at, 0).r;
+    // Seas that can't be seen through have no 1 in the last.
+    if (uint(material.b * 255.0 + 0.5) != WATER || material.a < 0.5 || depth <= 0.0) return;
+    vec3 p = ViewPlace((vec2(at) + 0.5) / vec2(textureSize(u_Depth, 0)), depth), v = normalize(p - u_View.camera.xyz);
+    vec3 n = normalize(texelFetch(u_RT1, at, 0).rgb * 2.0 - 1.0), up = SeaUpAt(p);
+    bool below = dot(n, up) < 0.0;
+    if (dot(n, v) > -0.01) n = normalize(n - v * (dot(n, v) + 0.01));
+    vec3 light = below ? FromBelow(at, p, v, n, up) : FromAbove(at, depth, p, v, n, up) * (1.0 - Mirrors(-dot(v, n)));
+    vec4 before = imageLoad(u_Picture, at);
+    light *= 1.0 - clamp(texelFetch(u_RT0, at, 0).r / FOAM, 0.0, 1.0);
+    imageStore(u_Picture, at, vec4(min(before.rgb + max(light, vec3(0.0)), vec3(60000.0)), before.a));
+}

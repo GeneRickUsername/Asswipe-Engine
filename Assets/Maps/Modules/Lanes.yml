@@ -1,0 +1,71 @@
+# Asswipe map (format 3): Lanes combat corridor & pit built with continuous MapBrushes (ZERO BlockGrid!).
+meta: { format: 3, nextUid: 20 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Lanes, author: Asswipe, description: "Lane corridor and free-roam pit built with continuous brushes.", mode: arena, killHeight: -10 }
+- proto: MapBrush
+  entities:
+  - uid: 2
+    components:
+    - { type: MapName, name: laneFloor }
+    - { type: Transform, position: [0, -0.5, 0] }
+    - { type: MapBrush, size: [44, 1, 10], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 3
+    components:
+    - { type: MapName, name: pitFloor }
+    - { type: Transform, position: [32, -0.5, 0] }
+    - { type: MapBrush, size: [22, 1, 22], color: [0.32, 0.34, 0.38, 1] }
+- proto: MapLane
+  entities:
+  - uid: 11
+    components:
+    - { type: MapName, name: main }
+    - { type: LaneTrack, halfLength: 21, endMin: Block, endMax: Arena }
+- proto: MapZone
+  entities:
+  - uid: 12
+    components:
+    - { type: MapName, name: pit }
+    - { type: Transform, position: [32, 2, 0] }
+    - { type: FreeRoamZone, halfExtents: [10, 4, 10] }
+- proto: PlayerSpawn
+  entities:
+  - uid: 13
+    components:
+    - { type: MapName, name: p1 }
+    - { type: Transform, position: [-14, 0, 0], rotation: [0, 90, 0] }
+  - uid: 14
+    components:
+    - { type: MapName, name: p2 }
+    - { type: Transform, position: [-14, 0, 1.6], rotation: [0, 90, 0] }
+- proto: EnemySpawn
+  entities:
+  - uid: 15
+    components:
+    - { type: MapName, name: foe1 }
+    - { type: Transform, position: [4, 0, 0], rotation: [0, -90, 0] }
+    - { type: SpawnPoint, prototype: ArmoredFoe }
+  - uid: 16
+    components:
+    - { type: MapName, name: bug1 }
+    - { type: Transform, position: [33, 0, -3], rotation: [0, -90, 0] }
+    - { type: SpawnPoint, prototype: BigBug }
+- proto: LightSun
+  entities:
+  - uid: 17
+    components:
+    - { type: MapName, name: sun }
+    - { type: Transform, position: [0, 20, 0], rotation: [-50, 30, 0] }
+- proto: Light
+  entities:
+  - uid: 18
+    components:
+    - { type: MapName, name: lampWest }
+    - { type: Transform, position: [-10, 4, 3] }
+  - uid: 19
+    components:
+    - { type: MapName, name: lampPit }
+    - { type: Transform, position: [32, 5, 0] }

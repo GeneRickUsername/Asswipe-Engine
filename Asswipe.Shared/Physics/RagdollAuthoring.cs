@@ -90,6 +90,12 @@ public static class RagdollAuthoring
         return s.Trim('_', '.', ':');
     }
 
+    /// <summary>What a bone with this name usually is and how it moves, or null for a name that isn't known.</summary>
+    public static (HitZone Zone, BoneJointDefinition Joint)? UsualFor(string bone) => Match(bone) is not { } rule ? null : (rule.Zone, new BoneJointDefinition
+    {
+        Kind = rule.Joint, SwingLimitDegrees = rule.Swing, TwistMinDegrees = rule.TwistMin, TwistMaxDegrees = rule.TwistMax, HingeMinDegrees = rule.HingeMin, HingeMaxDegrees = rule.HingeMax,
+    });
+
     private static FitRule? Match(string bone)
     {
         string b = BaseName(bone);

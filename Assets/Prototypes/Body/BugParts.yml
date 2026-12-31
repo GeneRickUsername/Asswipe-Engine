@@ -1,0 +1,78 @@
+# What a big bug is built of (fields: HumanParts.yml). Its shell is its skeleton: chitin outside, and no bone to break.
+# On the back of the body the shell is thick, sloped and only there (normal, coverageDegrees, angleDegrees); the belly is
+# soft hide. Uses the hit shapes of the human rig until there is a bug mesh.
+
+- type: bodyPart
+  id: BugHead
+  layers:
+  - { material: Chitin, mm: 2.5, integrity: 40 }
+  - { material: Muscle, mm: 5, integrity: 20, holds: [Brain] }
+  inside: Viscera
+  insideHarm: 4
+
+- type: bodyPart
+  id: BugNeck
+  layers:
+  - { material: Chitin, mm: 1.2, integrity: 25 }
+  - { material: Muscle, mm: 60, integrity: 60 }
+
+- type: bodyPart
+  id: BugChest
+  layers:
+  - { material: Chitin, mm: 3.2, integrity: 70, normal: [0, 0.01147, -0.99993], coverageDegrees: 110, angleDegrees: 20 }
+  - { material: Skin,   mm: 3, integrity: 40 }
+  - { material: Muscle, mm: 28, integrity: 90, holds: [Heart, LungL, LungR] }
+  inside: Viscera
+
+- type: bodyPart
+  id: BugAbdomen
+  layers:
+  - { material: Chitin, mm: 3.2, integrity: 70, normal: [0, -0.14372, -0.98962], coverageDegrees: 110, angleDegrees: 20 }
+  - { material: Skin,   mm: 3, integrity: 40 }
+  - { material: Muscle, mm: 30, integrity: 90, holds: [Liver, Stomach] }
+  inside: Viscera
+
+- type: bodyPart
+  id: BugPelvis
+  layers:
+  - { material: Chitin, mm: 3.2, integrity: 70, normal: [0, -0.07954, -0.99683], coverageDegrees: 110, angleDegrees: 20 }
+  - { material: Skin,   mm: 3, integrity: 40 }
+  - { material: Muscle, mm: 116, integrity: 110 }
+
+- type: bodyPart
+  id: BugUpperArm
+  comesOff: true
+  layers:
+  - { material: Chitin, mm: 1.2, integrity: 25 }
+  - { material: Muscle, mm: 55, integrity: 70 }
+
+- type: bodyPart
+  id: BugForearm
+  layers:
+  - { material: Chitin, mm: 1.2, integrity: 25 }
+  - { material: Muscle, mm: 46, integrity: 60 }
+
+- type: bodyPart
+  id: BugHand
+  layers:
+  - { material: Chitin, mm: 1.2, integrity: 25 }
+  - { material: Muscle, mm: 43, integrity: 40 }
+
+- type: bodyPart
+  id: BugThigh
+  comesOff: true
+  layers:
+  - { material: Chitin, mm: 1.2, integrity: 25 }
+  - { material: Muscle, mm: 82, integrity: 90 }
+
+- type: bodyPart
+  id: BugShin
+  layers:
+  - { material: Chitin, mm: 1.2, integrity: 25 }
+  - { material: Muscle, mm: 60, integrity: 70 }
+
+- type: bodyPart
+  id: BugFoot
+  layers:
+  - { material: Chitin, mm: 1.2, integrity: 25 }
+  - { material: Muscle, mm: 38, integrity: 40 }

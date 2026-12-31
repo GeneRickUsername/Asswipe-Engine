@@ -8,8 +8,11 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Items;
 using Asswipe.Shared.Maps;
+using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Inventory;
 using Silk.NET.Maths;
@@ -28,7 +31,7 @@ namespace Asswipe.Client.Systems.Inventory;
 ///
 /// <list type="bullet">
 /// <item>Armor: each entry's piece is spawned and worn at its socket's bone and fit (<see cref="ArmorPieceSystem.Equip"/>).</item>
-/// <item>Weapons in container slots join the entity's Loadout and are carried at that slot: a holster slot is added for
+/// <item>Weapons stay in container slots. A holster socket is added for
 /// them and moved onto the container slot every frame, so the stowed weapon follows the belt or bandolier exactly, and
 /// swaps draw from it.</item>
 /// <item>Other items are spawned and kept at their slot.</item>
@@ -40,6 +43,7 @@ public sealed class InventorySystem : EntitySystem
 {
     [Dependency] private ArmorPieceSystem _pieces = default!;
     [Dependency] private MapBrushSystem _brushes = default!;
+    [Dependency] private Asswipe.Systems.Physics.RagdollSystem _ragdolls = default!;
 
     private static readonly Vector4 PlaceholderColor = new(0.42f, 0.45f, 0.38f, 1f);
 
@@ -53,7 +57,6 @@ public sealed class InventorySystem : EntitySystem
         public readonly Dictionary<string, Entity> PiecesBySocket = new(StringComparer.Ordinal);
         public readonly List<(Entity Item, Entity Container, int Slot)> Attached = new();
         public readonly List<(HolsterSlot Holster, Entity Container, int Slot)> Holsters = new();
-        public readonly List<string> AddedWeapons = new();
         public readonly List<string> Problems = new();
     }
 
@@ -80,9 +83,9 @@ public sealed class InventorySystem : EntitySystem
         TryLoadKit(e); // the skeleton is usually not up yet; Update retries
     }
 
-    /// <summary>True while <paramref name="e"/> has a LoadKit it has not been dressed from yet (spawned, rig loading).</summary>
+    /// <summary>True while <paramref name="e"/> has a LoadKit it has not been dressed from yet (spawned, rig loading). A server dresses its own bodies.</summary>
     public bool KitPending(Entity e) =>
-        SkeletonHierarchy.IsAlive(e) && e.Has<LoadKitComponent>() && e.Get<LoadKitComponent>().Inventory is { IsValid: true } id
+        SkeletonHierarchy.IsAlive(e) && e.Has<LoadKitComponent>() && !e.Has<NetworkIdComponent>() && e.Get<LoadKitComponent>().Inventory is { IsValid: true } id
         && (!_loaded.TryGetValue(e, out var done) || done != id.Id);
 
     /// <summary>Dresses <paramref name="e"/> from its LoadKit if it has not been yet and its rig is ready.</summary>
@@ -110,15 +113,29 @@ public sealed class InventorySystem : EntitySystem
         foreach (var e in _list) TryLoadKit(e);
 
         _stale.Clear();
+        var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
+        bool crowd = _applied.Count > 24 && eye != default;
+        uint frame = Timing.CurFrame;
         foreach (var (e, a) in _applied)
         {
             if (!SkeletonHierarchy.IsAlive(e)) { _stale.Add(e); continue; }
+            if (_ragdolls.IsWritebackSkipped(e)) continue;
+            if (crowd && e.Has<TransformComponent>())
+            {
+                double d2 = (e.Get<TransformComponent>().Position - eye).LengthSquared;
+                if (d2 > 22.0 * 22.0 && (((uint)e.Id + frame) & 3u) != 0u) continue;
+            }
             Follow(e, a);
         }
         foreach (var e in _stale) Forget(e);
-        // Forget entities that died or lost their LoadKit, so giving it back dresses them again.
-        if (_loaded.Count > 0 && _loaded.Keys.Any(k => !SkeletonHierarchy.IsAlive(k) || !k.Has<LoadKitComponent>()))
-            foreach (var k in _loaded.Keys.Where(k => !SkeletonHierarchy.IsAlive(k) || !k.Has<LoadKitComponent>()).ToList()) _loaded.Remove(k);
+        // Forget entities that died or lost their LoadKit periodically (zero per-frame LINQ churn).
+        if (_loaded.Count > 0 && (frame & 63u) == 0u)
+        {
+            _stale.Clear();
+            foreach (var k in _loaded.Keys)
+                if (!SkeletonHierarchy.IsAlive(k) || !k.Has<LoadKitComponent>()) _stale.Add(k);
+            for (int i = 0; i < _stale.Count; i++) _loaded.Remove(_stale[i]);
+        }
     }
 
     /// <summary>True once the rig's bones exist (the mesh has loaded).</summary>
@@ -182,10 +199,13 @@ public sealed class InventorySystem : EntitySystem
             var slots = container.Get<ContainerComponent>().Slots;
             int slot = slots.FindIndex(s => s.Name == item.Slot);
             if (slot < 0) { a.Problems.Add($"'{item.Item}': container at '{item.Container}' has no slot '{item.Slot}'"); continue; }
-            var weapon = Proto.TryIndex<CombatWeaponPrototype>(item.Item) ?? WeaponOfItemEntity(item.Item);
-            if (!slots[slot].Takes(item.Item, weapon)) a.Problems.Add($"slot '{item.Slot}' does not take '{item.Item}' (stored anyway)");
-            if (weapon != null) StowWeapon(e, a, weapon, item.Count, container, slot, slots[slot]);
-            else AttachItem(e, a, item.Item, container, slot);
+            var weapon = ItemFactory.WeaponOf(Proto, item.Item);
+            if (weapon == null && Proto.TryGetEntityPrototype(item.Item) == null) { a.Problems.Add($"'{item.Item}' is neither a weapon nor an entity"); continue; }
+            var stored = weapon != null ? ItemFactory.SpawnWeapon(Proto, Core.World, weapon, item.Count) : Proto.SpawnFromPrototype(item.Item);
+            if (!SkeletonHierarchy.IsAlive(stored)) { a.Problems.Add($"'{item.Item}' did not spawn"); continue; }
+            if (!slots[slot].Takes(stored, weapon) && !slots[slot].Takes(item.Item, weapon)) a.Problems.Add($"slot '{item.Slot}' does not take '{item.Item}' (stored anyway)");
+            if (weapon != null) AttachWeapon(e, a, stored, weapon, container, slot);
+            else AttachItem(a, stored, container, slot);
         }
 
         Follow(e, a);
@@ -193,34 +213,61 @@ public sealed class InventorySystem : EntitySystem
         return a;
     }
 
-    /// <summary>The combat weapon an item entity (<c>WeaponItem</c> component) stands for, or null.</summary>
-    private CombatWeaponPrototype? WeaponOfItemEntity(string entityId)
+    /// <summary>Puts an existing piece on the body at its armor socket of that name. False while the rig is loading.</summary>
+    public bool WearPiece(Entity body, Entity piece, string socketName)
     {
-        var proto = Proto.TryGetEntityPrototype(entityId);
-        if (proto == null || !proto.Components.TryGetValue("WeaponItem", out var c)) return null;
-        return c.TryGetValue("weapon", out var w) && w is string id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
+        if (!SkeletonReady(body)) return false;
+        if (!_applied.TryGetValue(body, out var a)) _applied[body] = a = new Applied();
+        var socket = body.Has<ArmorSocketsComponent>() ? body.Get<ArmorSocketsComponent>().Find(socketName) : null;
+        if (socket != null) _pieces.Wear(body, piece, socket.Bone, socket.Offset, socket.SafeRotation, socket.SafeScale);
+        else _pieces.Wear(body, piece);
+        a.PiecesBySocket[socketName] = piece;
+        TrackContents(body, piece);
+        return true;
     }
 
-    private void StowWeapon(Entity e, Applied a, CombatWeaponPrototype weapon, int count, Entity container, int slot, ContainerSlot def)
+    /// <summary>What a container already holds when it is put on goes along with its wearer from now on.</summary>
+    internal void TrackContents(Entity owner, Entity container)
     {
-        if (e.Has<HandsComponent>())
-        {
-            ref var l = ref e.Get<HandsComponent>();
-            if (l.IndexOf(weapon.ID) < 0)
-            {
-                a.AddedWeapons.Add(weapon.ID);
-                int n = weapon.Kind == WeaponKind.Firearm ? weapon.MagazineSize : weapon.Count > 0 ? weapon.Count : weapon.Kind == WeaponKind.Bow ? 20 : 1;
-                // The weapon is an item entity kept in the container's slot and carried by the loadout.
-                var item = SpawnEntity();
-                AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : n });
-                l.AddItem(item);
-                def.Item = item;
-            }
-        }
-        else a.Problems.Add($"weapon '{weapon.ID}' needs a Loadout on the entity to be drawn (shown in its slot only)");
+        if (!container.Has<ContainerComponent>()) return;
+        var slots = container.Get<ContainerComponent>().Slots;
+        for (int i = 0; i < slots.Count; i++)
+            if (SkeletonHierarchy.IsAlive(slots[i].Item)) TrackSlot(owner, container, i, slots[i].Item, WeaponOf(slots[i].Item));
+    }
 
+    /// <summary>The weapon an item is, or null.</summary>
+    public CombatWeaponPrototype? WeaponOf(Entity item) =>
+        item.Has<WeaponItemComponent>() ? Proto.TryIndex<CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon) : null;
+
+    /// <summary>Puts an existing item in a slot of a piece the body wears. False when it can't go there (yet).</summary>
+    public bool StoreInSlot(Entity body, Entity container, string slotName, Entity item)
+    {
+        if (AppliedTo(body) is not { } a || !a.PiecesBySocket.ContainsValue(container)) return false;
+        var slots = container.Get<ContainerComponent>().Slots;
+        int slot = slots.FindIndex(s => s.Name == slotName);
+        if (slot < 0 || SkeletonHierarchy.IsAlive(slots[slot].Item)) return false;
+        if (item.Has<WeaponItemComponent>() && Proto.TryIndex<CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon) is { } weapon)
+            AttachWeapon(body, a, item, weapon, container, slot);
+        else AttachItem(a, item, container, slot);
+        Follow(body, a);
+        return true;
+    }
+
+    private void AttachWeapon(Entity e, Applied a, Entity item, CombatWeaponPrototype weapon, Entity container, int slot)
+    {
+        var def = container.Get<ContainerComponent>().Slots[slot];
+        def.Item = item;
         if (!e.Has<HolsterComponent>()) AddComponent(e, new HolsterComponent());
         ref var h = ref e.Get<HolsterComponent>();
+        // The slot may have its holster from a weapon it held before.
+        int before = a.Holsters.FindIndex(entry => entry.Container == container && entry.Slot == slot);
+        if (before >= 0)
+        {
+            var old = a.Holsters[before].Holster;
+            if (old.Storage == def && old.Takes(weapon) && h.Slots.Contains(old)) return;
+            h.Slots.Remove(old);
+            a.Holsters.RemoveAt(before);
+        }
         var holster = new HolsterSlot
         {
             Name = $"{container.Get<ArmorPieceComponent>().Name}/{def.Name}",
@@ -228,22 +275,53 @@ public sealed class InventorySystem : EntitySystem
             Accepts = new List<WeaponKind> { weapon.Kind },
             OneHandedOnly = def.OneHandedOnly,
             Hand = def.Hand,
+            Storage = def,
             ReservedFor = weapon.ID
         };
         h.Slots.Insert(0, holster); // ahead of the body's own slots, so the weapon is assigned here
-        h.Assigned = null;
         a.Holsters.Add((holster, container, slot));
     }
 
-    private void AttachItem(Entity e, Applied a, string itemId, Entity container, int slot)
+    internal Applied Track(Entity owner)
     {
-        if (Proto.TryGetEntityPrototype(itemId) == null) { a.Problems.Add($"'{itemId}' is neither a weapon nor an entity"); return; }
-        var item = Proto.SpawnFromPrototype(itemId);
-        if (!SkeletonHierarchy.IsAlive(item)) { a.Problems.Add($"'{itemId}' did not spawn"); return; }
+        if (!_applied.TryGetValue(owner, out var applied)) _applied[owner] = applied = new Applied();
+        return applied;
+    }
+
+    internal void TrackSlot(Entity owner, Entity container, int index, Entity item, CombatWeaponPrototype? weapon)
+    {
+        var applied = Track(owner);
+        if (weapon != null)
+            AttachWeapon(owner, applied, item, weapon, container, index);
+        else applied.Attached.Add((item, container, index));
+    }
+
+    // Remove references owned by the kit without destroying the piece or its contents.
+    internal void RemoveWear(Entity owner, Entity piece)
+    {
+        _pieces.Unequip(piece);
+        if (AppliedTo(owner) is not { } applied) return;
+        foreach (var socket in applied.PiecesBySocket.Where(kv => kv.Value == piece).Select(kv => kv.Key).ToArray())
+            applied.PiecesBySocket.Remove(socket);
+        foreach (var entry in applied.Holsters)
+            if (entry.Container == piece && owner.Has<HolsterComponent>())
+                owner.Get<HolsterComponent>().Slots.Remove(entry.Holster);
+        applied.Holsters.RemoveAll(entry => entry.Container == piece);
+        applied.Attached.RemoveAll(entry => entry.Container == piece);
+    }
+
+    public void ForgetAttachment(Entity owner, Entity item)
+    {
+        AppliedTo(owner)?.Attached.RemoveAll(entry => entry.Item == item);
+    }
+
+    private void AttachItem(Applied a, Entity item, Entity container, int slot)
+    {
         if (!item.Has<TransformComponent>()) AddComponent(item, new TransformComponent { Scale = Vector3.One });
         // An item without a model is shown as a box of its Transform scale.
         if (!item.Has<RenderMeshComponent>() && !item.Has<LoadMeshComponent>() && _brushes.CubeMesh(PlaceholderColor) is var mesh && mesh != 0)
             AddComponent(item, new RenderMeshComponent { MeshId = mesh });
+        container.Get<ContainerComponent>().Slots[slot].Item = item;
         a.Attached.Add((item, container, slot));
     }
 
@@ -264,23 +342,10 @@ public sealed class InventorySystem : EntitySystem
                 ref var h = ref e.Get<HolsterComponent>();
                 foreach (var (holster, cont, slotIndex) in a.Holsters)
                 {
+                    if (SkeletonHierarchy.IsAlive(holster.Storage.Item)) DespawnEntity(holster.Storage.Item);
                     h.Slots.Remove(holster);
                     if (SkeletonHierarchy.IsAlive(cont) && cont.Has<ContainerComponent>() && slotIndex < cont.Get<ContainerComponent>().Slots.Count)
                         cont.Get<ContainerComponent>().Slots[slotIndex].Item = Entity.Null;
-                }
-                h.Assigned = null;
-            }
-            if (e.Has<HandsComponent>() && a.AddedWeapons.Count > 0)
-            {
-                ref var l = ref e.Get<HandsComponent>();
-                foreach (var w in a.AddedWeapons)
-                {
-                    int i = l.IndexOf(w);
-                    if (i < 0) continue;
-                    l.RemoveAt(i);
-                    if (l.Carried != null && i < l.Carried.Count) l.Carried.RemoveAt(i);
-                    if (l.Current == i) l.Current = -1;
-                    else if (l.Current > i) l.Current--;
                 }
             }
         }
@@ -290,8 +355,9 @@ public sealed class InventorySystem : EntitySystem
     private void Forget(Entity e)
     {
         if (!_applied.TryGetValue(e, out var a)) return;
-        foreach (var piece in a.PiecesBySocket.Values) if (SkeletonHierarchy.IsAlive(piece)) DespawnEntity(piece);
-        foreach (var (item, _, _) in a.Attached) if (SkeletonHierarchy.IsAlive(item)) DespawnEntity(item);
+        // A server's items come and go when it says so.
+        foreach (var gone in a.PiecesBySocket.Values.Concat(a.Attached.Select(entry => entry.Item)))
+            if (SkeletonHierarchy.IsAlive(gone) && !gone.Has<NetworkIdComponent>()) DespawnEntity(gone);
         _applied.Remove(e);
     }
 
@@ -322,12 +388,47 @@ public sealed class InventorySystem : EntitySystem
             piecePos = t.Position;
             pieceRot = t.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(t.Rotation) : Quaternion.Identity;
             pieceScale = ArmorSocket.SafeScaleOf(t.Scale);
+            if (container.Has<ParentComponent>())
+            {
+                // In a hand its transform is relative to the hand.
+                var world = SkeletonHierarchy.ComputeWorldMatrix(container);
+                piecePos = world.GetTranslation();
+                pieceRot = BoneColliderMath.ExtractRotation(world);
+            }
         }
         else return false;
         var s = slots[slot];
         // Slots scale with the piece (a belt on a bigger body puts its pouches further out); their rotation does not.
         position = piecePos + Vector3.Transform(s.Position * pieceScale, pieceRot).ToDouble();
         rotation = Quaternion.Normalize(Quaternion.Concatenate(s.SafeRotation, pieceRot));
+        return true;
+    }
+
+    /// <summary>Height (m) items lie at beside a container on the ground.</summary>
+    private const float LyingHeight = 0.03f;
+
+    /// <summary>
+    /// Where the item in a slot is shown. As <see cref="TrySlotWorld"/>, except that what hangs down from a container lying
+    /// on the ground lies flat instead, pointing away from it: hanging, it would be under the floor.
+    /// </summary>
+    public bool TryContentWorld(Entity container, int slot, out Vector3D<double> position, out Quaternion rotation)
+    {
+        if (!TrySlotWorld(container, slot, out position, out rotation)) return false;
+        if (container.Has<ParentComponent>() || !container.Has<TransformComponent>() ||
+            container.Has<ArmorPieceComponent>() && SkeletonHierarchy.IsAlive(container.Get<ArmorPieceComponent>().Wearer)) return true;
+        var lying = container.Get<TransformComponent>();
+        var turn = lying.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(lying.Rotation) : Quaternion.Identity;
+        var at = container.Get<ContainerComponent>().Slots[slot];
+        var place = at.Position * ArmorSocket.SafeScaleOf(lying.Scale);
+        var points = Vector3.Transform(Vector3.UnitZ, at.SafeRotation);
+        if (points.Y >= -0.1f) return true;
+        // The way it leans already, or else straight out.
+        var flat = points with { Y = 0f };
+        if (flat.LengthSquared() < 0.01f) flat = place with { Y = 0f };
+        flat = flat.LengthSquared() > 1e-6f ? Vector3.Normalize(flat) : Vector3.UnitZ;
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(points, flat)), MathF.Acos(Math.Clamp(Vector3.Dot(points, flat), -1f, 1f)));
+        position = lying.Position + Vector3.Transform(place with { Y = LyingHeight }, turn).ToDouble();
+        rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(at.SafeRotation, tilt), turn));
         return true;
     }
 
@@ -351,7 +452,10 @@ public sealed class InventorySystem : EntitySystem
             // HolsterSlot: bone position + offset in the rig's orientation; rotation relative to the rig.
             Vector3D<double> basePoint = frame.Origin;
             if (!string.IsNullOrEmpty(holster.Bone) && HolsterSystem.TryBone(e, holster.Bone, out var bone))
-                basePoint = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation();
+            {
+                var wm = bone.Get<TransformComponent>().WorldMatrix;
+                basePoint = (wm.M44 != 0.0 ? wm : SkeletonHierarchy.ComputeWorldMatrix(bone)).GetTranslation();
+            }
             holster.Position = Vector3.Transform((pos - basePoint).ToFloat(), inv);
             holster.Rotation = Quaternion.Normalize(Quaternion.Concatenate(rot, inv));
         }

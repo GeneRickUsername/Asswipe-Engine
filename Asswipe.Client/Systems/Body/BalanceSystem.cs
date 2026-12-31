@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
@@ -7,8 +8,11 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Items;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Data.Body;
+using Asswipe.Shared.Data.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Events.Combat;
@@ -22,7 +26,7 @@ namespace Asswipe.Client.Systems.Body;
 /// Dynamic balance for standing characters: the body as an inverted pendulum over its feet.
 /// <list type="bullet">
 /// <item><b>Centre of mass</b>: the mass-weighted centre of the ragdoll profile's bodies, at the animated bones, and the
-/// <b>base of support</b>: the strip between the two feet, a foot's half length wide.</item>
+/// <b>base of support</b>: the area between the feet, however many there are, and half a foot's length around it (FootSupport).</item>
 /// <item><b>Pushes</b>: hits (and clinch pulls, trips, a buckling knee: <see cref="Push"/>) give the centre of mass a
 /// velocity across the ground. Gravity tips it further the further it is off; the legs' muscles pull it back (stiffness by
 /// leg function and the pain's motor gain), and the body leans with it.</item>
@@ -42,6 +46,7 @@ public sealed class BalanceSystem : EntitySystem
 {
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private RagdollSystem _ragdolls = default!;
+    [Dependency] private AnimationEvaluationSystem _evaluation = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -72;
@@ -82,24 +87,14 @@ public sealed class BalanceSystem : EntitySystem
     /// <summary>Seconds after a get-up during which a push only makes the body step (no fall, no collapse).</summary>
     public float GetUpGrace { get; set; } = 0.9f;
 
-    public sealed class State
+    public sealed class State : StandingBalance
     {
-        /// <summary>Centre of mass offset from where the pose has it (m, world, across the ground), and its velocity.</summary>
-        public Vector3 Offset, Velocity;
-        public float StepLeft;
-        public int Steps;
-        public float CalmTime;
         /// <summary>0..1: how near the edge of balance (1 = at the edge), eased; poses the arms and the counter-lean.</summary>
         public float Alarm;
         public Vector3 CounterDir;
-        /// <summary>Last measures (tests, debug).</summary>
-        public Vector3 CenterOfMass, Capture;
-        public float Outside, Reach;
+        /// <summary>Last measure (tests, debug).</summary>
+        public Vector3 CenterOfMass;
         public bool Fell;
-        /// <summary>Seconds the feet cannot step (a sweep).</summary>
-        public float Hobbled;
-        /// <summary>Seconds of grace after getting up (it steps, but doesn't fall straight back down).</summary>
-        public float Grace;
         public bool WasGettingUp;
         /// <summary>A phase for the arms thrashing while the body is in pain.</summary>
         public float FlailPhase;
@@ -109,6 +104,8 @@ public sealed class BalanceSystem : EntitySystem
 
     private readonly Dictionary<Entity, State> _states = new();
     private readonly List<Entity> _scratch = new();
+    private readonly List<(Leg Leg, Vector3 At)> _feet = new();
+    private static readonly Leg Stick = new();
     private readonly List<(Entity Rig, Vector3 Velocity)> _falls = new();
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent, RagdollComponent>();
     private readonly Random _random = new(9137);
@@ -152,11 +149,21 @@ public sealed class BalanceSystem : EntitySystem
         float dt = MathF.Min(deltaTime, 0.05f);
         _scratch.Clear();
         Core.World.Query(in _query, (Entity e) => _scratch.Add(e));
+        bool crowd = _scratch.Count > 40;
+        uint frame = Timing.CurFrame;
         foreach (var rig in _scratch)
         {
-            if (!SkeletonHierarchy.IsAlive(rig)) continue;
+            if (!SkeletonHierarchy.IsAlive(rig) || rig.Has<DeadComponent>()) continue;
+            var rm = rig.Get<RagdollComponent>().Mode;
+            if (rm is RagdollMode.Active or RagdollMode.Limp) continue;
             if (!_states.TryGetValue(rig, out var s)) _states[rig] = s = new State();
-            Step(rig, s, dt);
+            // Skip 17-bone CoM balance math for calm, healthy, unpushed soldiers whose animation is deferred this frame!
+            if (_evaluation.Deferred(rig) && !s.Thrashing && s.Alarm < 1e-3f &&
+                s.Velocity.LengthSquared() < 1e-4f && s.Offset.LengthSquared() < 1e-4f && s.CalmTime > 0.25f)
+                continue;
+            if (crowd && !rig.Get<CombatMovementComponent>().PlayerControlled && (((uint)rig.Id + frame) & 1u) != 0u)
+                continue;
+            Step(rig, s, crowd && !rig.Get<CombatMovementComponent>().PlayerControlled ? MathF.Min(0.08f, dt * 2f) : dt);
         }
         // Falls outside the query: knockdowns add components.
         foreach (var (rig, v) in _falls)
@@ -176,7 +183,7 @@ public sealed class BalanceSystem : EntitySystem
         var mode = rig.Get<RagdollComponent>().Mode;
         if (mode is RagdollMode.Active or RagdollMode.Limp) return false;
         var move = rig.Get<CombatMovementComponent>();
-        if (move.Mode is MovementMode.Disabled or MovementMode.WallRun or MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb) return false;
+        if (move.Mode is MovementMode.Disabled or MovementMode.Float or MovementMode.Swim or MovementMode.Sit or MovementMode.WallRun or MovementMode.Climb or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb) return false;
         if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown) return false;
         return true;
     }
@@ -186,13 +193,19 @@ public sealed class BalanceSystem : EntitySystem
         ref var move = ref rig.Get<CombatMovementComponent>();
         var cond = rig.Has<LimbConditionComponent>() ? rig.Get<LimbConditionComponent>() : new LimbConditionComponent();
         // What the legs can stand on: mostly the better one (a hurt leg limps; one good leg still holds the body up).
-        float legs = cond.StandingLegs, gain = cond.MotorGain;
+        // A crutch makes up for some of what they lack.
+        float legs = LegsComponent.Strength(rig), gain = cond.MotorGain, without = 1f - CrutchComponent.Help(rig);
+        legs = 1f - (1f - legs) * without;
         float fL = cond.Function(Limb.LegL), fR = cond.Function(Limb.LegR);
 
         // The body's state shows whether pushed or not: the pace the legs allow, the knees sagging under pain, a limp.
-        move.SpeedFactor = (0.35f + 0.65f * legs) * (0.55f + 0.45f * gain) * (1f - LimpSlow * cond.Limp);
+        move.SpeedFactor = (0.35f + 0.65f * legs) * (1f - LimpSlow * LegsComponent.Limp(rig) * without);
 
-        bool standing = Enabled && Standing(rig) && !move.GettingUp && move.Woozy < 0.25f;
+        // Without legs it drags itself along, as fast as the arms can. Nothing is left to balance on.
+        bool crawls = LegsComponent.Standing(rig).Count == 0;
+        if (crawls) move.SpeedFactor = 0.5f * (cond.Function(Limb.ArmL) + cond.Function(Limb.ArmR));
+
+        bool standing = Enabled && !crawls && Standing(rig) && !move.GettingUp && move.Woozy < 0.25f;
         // Just up off the floor: a short grace, so a body doesn't fall straight back down on its first frame up.
         if (move.GettingUp) s.WasGettingUp = true;
         else if (s.WasGettingUp) { s.WasGettingUp = false; s.Grace = GetUpGrace; s.Steps = 0; }
@@ -206,12 +219,13 @@ public sealed class BalanceSystem : EntitySystem
         }
 
         Vector3 up = Up(rig);
-        if (!TryMeasure(rig, up, out Vector3 com, out Vector3 footL, out Vector3 footR, out float height))
+        if (!TryMeasure(rig, up, _feet, out Vector3 com, out float height))
         {
             move.RecoverWeight = 0f; move.BalanceLean = Vector2.Zero;
             return;
         }
         s.CenterOfMass = com;
+        int stepped = s.Steps;
 
         // Buckles: a badly hurt leg gives way now and then under the body's weight.
         ref var c = ref rig.Has<LimbConditionComponent>() ? ref rig.Get<LimbConditionComponent>() : ref _dummy;
@@ -219,20 +233,21 @@ public sealed class BalanceSystem : EntitySystem
         c.BuckleR = MathF.Max(0f, c.BuckleR - dt * 2.5f);
         if (rig.Has<LimbConditionComponent>() && move.Grounded)
         {
-            foreach (var (limb, f) in new[] { (Limb.LegL, fL), (Limb.LegR, fR) })
+            foreach (var (leg, at) in _feet)
             {
-                if (f >= BuckleFunction) continue;
+                float f = LegsComponent.Function(rig, leg);
+                if (f >= BuckleFunction || leg.Limb is not { } limb) continue;
                 float rate = (BuckleFunction - f) / BuckleFunction / MathF.Max(0.2f, BuckleInterval);
                 if (_random.NextSingle() >= rate * dt) continue;
                 if (limb == Limb.LegL) c.BuckleL = 1f; else c.BuckleR = 1f;
                 // The body drops toward the leg that gave.
-                Vector3 side = (limb == Limb.LegL ? footL : footR) - (footL + footR) * 0.5f;
+                Vector3 side = at - Middle(_feet);
                 side -= up * Vector3.Dot(side, up);
                 if (side.LengthSquared() > 1e-6f) s.Velocity += Vector3.Normalize(side) * (0.5f * (1f - f));
             }
         }
         float buckle = MathF.Max(c.BuckleL, c.BuckleR);
-        move.BodyCrouch = (1f - gain) * 0.45f + (1f - legs) * 0.15f + buckle * 0.4f;
+        move.BodyCrouch = (1f - legs) * 0.15f + buckle * 0.4f;
 
         // Too weak to stand: it goes down under its own weight.
         if (legs * gain < CollapseStrength && s.Grace <= 0f)
@@ -244,69 +259,26 @@ public sealed class BalanceSystem : EntitySystem
             return;
         }
 
-        s.Hobbled = MathF.Max(0f, s.Hobbled - dt);
-
-        // ----------------------------------------------------------- the pendulum
-        float g = 9.81f;
-        float h = MathF.Max(0.4f, height);
-        float stiffness = Stiffness * (0.25f + 0.75f * legs) * (0.3f + 0.7f * gain) * (1f - 0.6f * buckle);
-        Vector3 accel = s.Offset * (g / h - stiffness) - s.Velocity * Damping;
-        s.Velocity += accel * dt;
-        s.Velocity -= up * Vector3.Dot(s.Velocity, up);
-        s.Offset += s.Velocity * dt;
-        s.Offset -= up * Vector3.Dot(s.Offset, up);
-
-        // ----------------------------------------------------------- the base and the capture point
-        Vector3 comG = Flatten(com, up, footL);
-        Vector3 a = Flatten(footL, up, footL), b = Flatten(footR, up, footL);
-        float omega = MathF.Sqrt(g / h);
-        Vector3 capture = comG + s.Offset + s.Velocity / omega;
-        float baseOut = MathF.Max(0f, SegmentDistance(comG, a, b) - FootRadius);
-        float outside = MathF.Max(0f, SegmentDistance(capture, a, b) - FootRadius - baseOut);
-        float reach = MaxStep * (0.35f + 0.65f * legs) * (0.5f + 0.5f * gain);
-        s.Capture = capture; s.Outside = outside; s.Reach = reach;
-
-        if (s.StepLeft > 0f)
+        // ----------------------------------------------------------- the pendulum over the feet
+        Vector3 floor = _feet[0].At;
+        var tuning = new BalanceTuning
         {
-            // Stepping: the feet are going under the body, which takes the offset and the momentum out with it.
-            s.StepLeft -= dt;
-            float absorb = MathF.Min(1f, dt / MathF.Max(0.05f, StepTime) * 1.6f);
-            s.Offset *= 1f - absorb;
-            s.Velocity *= 1f - absorb * 0.85f;
-            move.RecoverWeight = 1f;
-            if (s.StepLeft <= 0f) move.RecoverWeight = 0f;
-        }
-        else if (outside > 0.02f)
+            Stiffness = Stiffness, Damping = Damping, FootRadius = FootRadius, MaxStep = MaxStep, StepTime = StepTime, MaxSteps = MaxSteps, MaxOffset = MaxOffset,
+        };
+        float localGravity = BodyCenterOfMass.GravityOf(rig);
+        var outcome = s.Step(tuning, new Stance(Flatten(com, up, floor), height, legs, gain, buckle), _feet.Select(f => f.At).ToList(), up, dt, localGravity);
+        if (outcome == BalanceOutcome.Falls)
         {
-            Vector3 toCapture = capture - comG;
-            float distance = toCapture.Length();
-            bool lost = distance > reach * 1.6f || s.Steps >= MaxSteps || s.Offset.Length() > MaxOffset || s.Hobbled > 0f;
-            // Just up off the floor: it steps instead of falling straight back down.
-            if (lost && s.Grace > 0f && s.Hobbled <= 0f) { lost = false; s.Steps = Math.Min(s.Steps, MaxSteps - 1); }
-            if (lost)
-            {
-                // Past saving: it falls the way it was going.
-                s.Fell = true;
-                _falls.Add((rig, s.Velocity * 1.2f + move.Velocity));
-                s.Offset = s.Velocity = Vector3.Zero;
-                s.Steps = 0;
-                move.RecoverWeight = 0f;
-                return;
-            }
-            // A recovery step: the feet go under the capture point, a little past it.
-            float stepLength = MathF.Min(reach, distance + 0.05f);
-            Vector3 dir = distance > 1e-4f ? toCapture / distance : Vector3.Zero;
-            float stepTime = StepTime;
-            move.RecoverVelocity = dir * (stepLength / MathF.Max(0.08f, stepTime));
-            move.RecoverWeight = 1f;
-            s.StepLeft = stepTime;
-            s.Steps++;
-            StepCount++;
+            // Past saving: it falls the way it was going.
+            s.Fell = true;
+            _falls.Add((rig, s.Velocity * 1.2f + move.Velocity));
+            s.Offset = s.Velocity = Vector3.Zero;
+            move.RecoverWeight = 0f;
+            return;
         }
-        else move.RecoverWeight = 0f;
-
-        s.CalmTime = s.Offset.LengthSquared() < 1e-4f && s.Velocity.LengthSquared() < 0.01f ? s.CalmTime + dt : 0f;
-        if (s.CalmTime > 0.4f) s.Steps = 0;
+        if (s.Steps > stepped) StepCount++;
+        move.RecoverWeight = outcome == BalanceOutcome.Steps ? 1f : 0f;
+        move.RecoverVelocity = s.StepVelocity;
 
         // In pain on its feet: the arms thrash (the pose overlay below); a hand holding the hurt place keeps it (clutch IK).
         bool thrashing = rig.Has<NerveComponent>() && rig.Get<NerveComponent>().InPain && !rig.Get<NerveComponent>().Unconscious;
@@ -325,12 +297,17 @@ public sealed class BalanceSystem : EntitySystem
         if (thrashing) move.BodyCrouch = MathF.Max(move.BodyCrouch, 0.15f);
         // A limp: the body leans off the hurt leg (toward the sound one).
         leanBody.Y += (fL - fR) * LimpLean * (move.Velocity.LengthSquared() > 0.25f ? 1f : 0.5f);
+        if (cond.Weakness > 0f)
+        {
+            float p = cond.SwayPhase, w = cond.Weakness;
+            leanBody += w * new Vector2(6f + 4f * MathF.Sin(1.3f * p), 7f * MathF.Sin(p) + 2f * MathF.Sin(2.7f * p));
+        }
         move.BalanceLean = leanBody;
 
-        float edge = Math.Clamp((s.Offset.Length() + s.Velocity.Length() / omega) / MathF.Max(0.05f, reach), 0f, 1f);
+        float edge = Math.Clamp((s.Offset.Length() + s.Velocity.Length() / s.Tips) / MathF.Max(0.05f, s.Reach), 0f, 1f);
         if (thrashing) edge = MathF.Max(edge, 0.5f);
         s.Alarm += (edge - s.Alarm) * MathF.Min(1f, dt * (edge > s.Alarm ? 14f : 4f));
-        Vector3 push = s.Offset + s.Velocity / omega;
+        Vector3 push = s.Offset + s.Velocity / s.Tips;
         if (push.LengthSquared() > 1e-6f) s.CounterDir = Vector3.Normalize(push);
     }
 
@@ -381,42 +358,37 @@ public sealed class BalanceSystem : EntitySystem
         return map;
     }
 
-    /// <summary>Centre of mass (world), both feet, and the centre of mass's height over the feet.</summary>
-    public bool TryMeasure(Entity rig, Vector3 up, out Vector3 com, out Vector3 footL, out Vector3 footR, out float height)
+    /// <summary>
+    /// Centre of mass and its height over the feet, and where the middle of each sole is, measured from the body's own place. A leg that is gone has none.
+    /// False for a body with nothing to stand on.
+    /// </summary>
+    public bool TryMeasure(Entity rig, Vector3 up, List<(Leg Leg, Vector3 At)> feet, out Vector3 com, out float height)
     {
-        com = footL = footR = default; height = 0f;
+        com = default; height = 0f;
+        feet.Clear();
         var bones = BonesOf(rig);
-        if (bones == null || !bones.TryGetValue("foot.L", out var fl) || !bones.TryGetValue("foot.R", out var fr)) return false;
-        if (!SkeletonHierarchy.IsAlive(fl) || !SkeletonHierarchy.IsAlive(fr)) return false;
-        footL = fl.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
-        footR = fr.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
-        // The foot bone is at the ankle: the sole's middle is halfway to the toes.
-        if (bones.TryGetValue("toe.L", out var tl) && SkeletonHierarchy.IsAlive(tl))
-            footL = (footL + tl.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat()) * 0.5f;
-        if (bones.TryGetValue("toe.R", out var tr) && SkeletonHierarchy.IsAlive(tr))
-            footR = (footR + tr.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat()) * 0.5f;
-
-        var profileId = rig.Get<RagdollComponent>().Profile;
-        var profile = profileId.IsValid ? Proto.TryIndex<RagdollProfilePrototype>(profileId.Id!) : null;
-        Vector3 sum = Vector3.Zero; float mass = 0f;
-        if (profile != null)
+        if (bones == null) return false;
+        var stands = rig.Get<TransformComponent>();
+        Vector3 Here(Vector3D<double> at) => (at - stands.Position).ToFloat();
+        Vector3? At(string bone) => bones.TryGetValue(bone, out var b) && SkeletonHierarchy.IsAlive(b) ? Here(b.Get<TransformComponent>().WorldMatrix.GetTranslation()) : null;
+        foreach (var leg in LegsComponent.Of(rig))
         {
-            foreach (var def in profile.Bodies)
-            {
-                if (!bones.TryGetValue(def.Bone, out var b) || !SkeletonHierarchy.IsAlive(b)) continue;
-                float m = MathF.Max(0f, def.MassFraction);
-                var center = BoneColliderMath.GetWorldPose(b.Get<TransformComponent>().WorldMatrix, def).Center.ToFloat();
-                sum += center * m; mass += m;
-            }
+            if (LegsComponent.Function(rig, leg) <= 0f || At(leg.Foot) is not { } ankle) continue;
+            // The foot bone is at the ankle: the sole's middle is halfway to the toes.
+            feet.Add((leg, At(leg.Toe) is { } toe ? (ankle + toe) * 0.5f : ankle));
         }
-        if (mass <= 0f)
+        if (feet.Count == 0) return false;
+        // A crutch stands on the ground beside the body, as one more foot.
+        foreach (var (crutch, left) in CrutchComponent.Of(rig))
+            feet.Add((Stick, Vector3.Transform(Vector3.UnitX * (left ? crutch.Side : -crutch.Side), stands.Rotation) + up * Vector3.Dot(feet[0].At, up)));
+
+        var profile = BodyCenterOfMass.ResolveProfile(rig, Proto);
+        if (!BodyCenterOfMass.TryComputeFromWorldSkeleton(rig, profile, out com, out _))
         {
             if (!bones.TryGetValue("spine", out var pelvis)) return false;
-            com = pelvis.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
+            com = Here(pelvis.Get<TransformComponent>().WorldMatrix.GetTranslation());
         }
-        else com = sum / mass;
-        Vector3 mid = (footL + footR) * 0.5f;
-        height = Vector3.Dot(com - mid, up);
+        height = Vector3.Dot(com - Middle(feet), up);
         return true;
     }
 
@@ -433,12 +405,7 @@ public sealed class BalanceSystem : EntitySystem
 
     private static Vector3 Flatten(Vector3 p, Vector3 up, Vector3 origin) => p - up * Vector3.Dot(p - origin, up);
 
-    private static float SegmentDistance(Vector3 p, Vector3 a, Vector3 b)
-    {
-        Vector3 ab = b - a;
-        float t = ab.LengthSquared() > 1e-8f ? Math.Clamp(Vector3.Dot(p - a, ab) / ab.LengthSquared(), 0f, 1f) : 0f;
-        return Vector3.Distance(p, a + ab * t);
-    }
+    private static Vector3 Middle(List<(Leg Leg, Vector3 At)> feet) => feet.Aggregate(Vector3.Zero, (sum, f) => sum + f.At) / feet.Count;
 
     private static Vector3 SafeNormalize(Vector3 v) => v.LengthSquared() > 1e-10f ? Vector3.Normalize(v) : Vector3.Zero;
 

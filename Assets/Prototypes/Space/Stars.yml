@@ -1,0 +1,18 @@
+# The stars, which are there all the time: behind the start menu and on every map (Asswipe.Client/Systems/Planet/StarSkySystem.cs).
+# Its rotation turns them. A map with a SkyPlace has planets and a sun as well, and turns the stars itself.
+#   bright, glint   how bright the stars and far planets are
+# The camera is what one looks through while there is no other, as at the start menu.
+- type: entity
+  id: StarSky
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: StarSky
+    bright: 1.0
+    glint: 30.0
+  - type: Camera
+    fieldOfView: 60.0
+    nearClip: 0.1
+    farClip: 10000
+    isActive: false

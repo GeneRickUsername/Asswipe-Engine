@@ -1,0 +1,12 @@
+# What could be built or taken apart under the cursor (BuildInputSystem).
+- type: widget
+  id: BuildHint
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 1.0]
+    anchorMax: [0.5, 1.0]
+    pivot: [0.5, 1.0]
+    position: [0, -125]
+    size: [640, 30]
+  - type: WidgetText
+    text: ""

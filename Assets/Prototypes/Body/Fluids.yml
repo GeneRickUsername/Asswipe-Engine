@@ -1,14 +1,21 @@
 # Body fluids (Asswipe.Shared/Prototypes/Body/FluidPrototype.cs). Fluid containers (FluidContainers on a character) hold
 # litres of these; FluidSystem reacts the fluids that share a container once a second.
 #   name        readout name
+#   state       Liquid (default), Gas or Powder; a gas is counted in the litres it fills at normal pressure
 #   color       RGBA for spills and UI
-#   density     kg per litre
+#   density     kg per litre (a gas: at normal pressure and 15 C)
+#   heatCapacity  kJ that warm 1 kg by 1 degree in a closed container (default 4.19, water)
+#   freezes, boils  a liquid: { into: fluid id, at: degrees Celsius at normal pressure, heat: kJ per kg }. Where it boils at
+#               another pressure follows from these
+#   dries       a liquid that dries into another one's vapor: { into: gas id, leaves: powder id, leavesShare: of its weight }.
+#               One that boils dries into what it boils into, and needs none of this
+#   solubility  a gas: litres a litre of blood takes up from air holding it at normal pressure (breathed in and out)
 #   filmThickness  how thick it lies on the ground (m): a puddle covers volume / thickness
+#   sticks      a powder that holds on to walls and ceilings; others fall off
 #   absorbable  the stomach passes it into the bloodstream
 #   digestsInto the stomach breaks it down into this fluid (nutrients)
 #   toxin       the liver filters it out of the bloodstream (spilled out of the body, with this fluid's own look)
-#   reactions   with: other fluid id, ratio: litres of it per litre of this one, rate: share of the limiting amount
-#               reacting per second, products: fluid id -> share of the reacted volume
+#   tags        kinds it counts as, for reactions that take any of them (Reactions/Reactions.yml)
 #   effects     entity effects (Asswipe.Shared/EntityEffects) the fluid applies, every tick, to the living body holding
 #               it, once per container it is in, scaled by the tick's seconds; each uses the fluid up itself.
 #               `type` names the effect class; `conditions` (all must hold) narrow it, e.g. InContainer { ids: [...] }
@@ -26,8 +33,20 @@
   name: Water
   color: [0.6, 0.75, 0.95, 0.4]
   density: 1.0
+  heatCapacity: 4.19
+  freezes: { into: Ice, at: 0, heat: 334 }
+  boils: { into: WaterVapor, at: 100, heat: 2260 }
   filmThickness: 0.0015
   absorbable: true
+
+- type: fluid
+  id: Ice
+  name: Ice
+  state: Powder
+  sticks: true
+  color: [0.8, 0.9, 1, 0.7]
+  density: 0.917
+  heatCapacity: 2.1
 
 - type: fluid
   id: HydrochloricAcid
@@ -47,12 +66,6 @@
     rate: 0.2
     into: Water
     conditions: [{ type: InContainer, ids: [Bloodstream] }]
-  # Dilutes into gastric acid: one litre of acid takes three of water.
-  reactions:
-  - with: Water
-    ratio: 3
-    rate: 0.2
-    products: { GastricAcid: 1 }
 
 - type: fluid
   id: GastricAcid
@@ -71,6 +84,21 @@
   - type: Neutralize
     rate: 0.2
     into: Water
+    conditions: [{ type: InContainer, ids: [Bloodstream] }]
+
+- type: fluid
+  id: Sepsis
+  name: Blood poison
+  toxin: true
+  color: [0.6, 0.65, 0.3, 0.7]
+  density: 1.02
+  # An infected wound puts it in the blood. A healthy liver keeps up with a small one.
+  effects:
+  - type: CausePain
+    perLitre: 40
+    conditions: [{ type: InContainer, ids: [Bloodstream] }]
+  - type: DamageOrgans
+    perLitre: 10
     conditions: [{ type: InContainer, ids: [Bloodstream] }]
 
 - type: fluid
@@ -105,18 +133,144 @@
 
 - type: fluid
   id: OxygenatedBlood
+  tags: [Blood]
   name: Oxygenated blood
   color: [0.75, 0.05, 0.04, 1]
   density: 1.06
+  dries: { into: WaterVapor, leaves: DriedBlood, leavesShare: 0.2 }
 
 - type: fluid
   id: DeoxygenatedBlood
+  tags: [Blood]
   name: Deoxygenated blood
   color: [0.4, 0.02, 0.05, 1]
   density: 1.06
+  dries: { into: WaterVapor, leaves: DriedBlood, leavesShare: 0.2 }
+
+- type: fluid
+  id: DriedBlood
+  tags: [Blood]
+  name: Dried blood
+  state: Powder
+  sticks: true
+  color: [0.2, 0.02, 0.02, 0.9]
+  density: 1.3
+  heatCapacity: 1.5
+
+# Powders to pile up, and what one of them makes with water.
+- type: fluid
+  id: Dust
+  name: Dust
+  state: Powder
+  color: [0.42, 0.38, 0.33, 1]
+  density: 1.5
+  heatCapacity: 0.8
+  filmThickness: 0.001
+
+- type: fluid
+  id: Sand
+  name: Sand
+  state: Powder
+  color: [0.76, 0.66, 0.45, 1]
+  density: 1.6
+  heatCapacity: 0.83
+
+- type: fluid
+  id: IronOre
+  name: Crushed iron ore
+  state: Powder
+  color: [0.38, 0.2, 0.14, 1]
+  density: 2.5
+  heatCapacity: 0.65
+  filmThickness: 0.01
+
+- type: fluid
+  id: Mud
+  name: Mud
+  color: [0.23, 0.17, 0.11, 1]
+  density: 1.25
+  heatCapacity: 2.8
+  filmThickness: 0.02
+  dries: { into: WaterVapor, leaves: Dust, leavesShare: 0.6 }
 
 - type: fluid
   id: CerebrospinalFluid
   name: Cerebrospinal fluid
   color: [0.9, 0.95, 1.0, 0.3]
   density: 1.007
+
+# Gases. Rooms (Assets/Prototypes/Blocks) hold these.
+- type: fluid
+  id: Oxygen
+  name: Oxygen
+  state: Gas
+  color: [0.7, 0.85, 1, 0.1]
+  density: 0.001353
+  heatCapacity: 0.66
+
+- type: fluid
+  id: Nitrogen
+  name: Nitrogen
+  state: Gas
+  color: [0.8, 0.85, 0.95, 0.05]
+  density: 0.001185
+  heatCapacity: 0.74
+  solubility: 0.014
+
+- type: fluid
+  id: CarbonDioxide
+  name: Carbon dioxide
+  state: Gas
+  color: [0.75, 0.75, 0.75, 0.15]
+  density: 0.001862
+  heatCapacity: 0.65
+  solubility: 0.57
+  # Harmless up to about 4 kPa of it in the air (0.11 L in 5 L of blood). Over that the head pounds and the organs suffer.
+  effects:
+  - type: CausePain
+    perLitre: 10
+    conditions:
+    - type: FluidAmount
+      min: 0.11
+  - type: DamageOrgans
+    perLitre: 4
+    conditions:
+    - type: FluidAmount
+      min: 0.11
+
+- type: fluid
+  id: WaterVapor
+  name: Water vapor
+  state: Gas
+  color: [0.9, 0.95, 1, 0.1]
+  density: 0.000762
+  heatCapacity: 1.4
+
+- type: fluid
+  id: Hydrogen
+  name: Hydrogen
+  state: Gas
+  color: [1, 0.95, 0.9, 0.05]
+  density: 0.0000853
+  heatCapacity: 10.1
+  solubility: 0.018
+
+# What engines burn (Cars/Cars.yml). It evaporates fast, and its vapor burns (Reactions/Reactions.yml).
+- type: fluid
+  id: Gasoline
+  name: Gasoline
+  toxin: true
+  color: [0.85, 0.7, 0.25, 0.45]
+  density: 0.745
+  heatCapacity: 2.2
+  boils: { into: GasolineVapor, at: 95, heat: 350 }
+  filmThickness: 0.0008
+
+- type: fluid
+  id: GasolineVapor
+  name: Gasoline vapor
+  state: Gas
+  color: [0.9, 0.85, 0.6, 0.1]
+  density: 0.00483
+  heatCapacity: 1.7
+  solubility: 0.02

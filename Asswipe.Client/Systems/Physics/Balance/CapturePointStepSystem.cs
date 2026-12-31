@@ -1,10 +1,13 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using BepuPhysics;
 
 namespace Asswipe.Systems.Physics;
@@ -119,22 +122,24 @@ public sealed class CapturePointStepSystem : EntitySystem
     private void Step(Entity e, ref ActiveRagdollRigComponent rig, ref BalanceMetricsComponent m, float dt)
     {
         if (!_ragdolls.TryGetCenterOfMass(e, out var com, out var vel, out float bodyMass)) return;
-        if (!rig.TryBody(ActiveRagdollJoint.Pelvis, out var pelvisBody)) return;
-        if (!rig.TryBody(ActiveRagdollJoint.AnkleL, out var footLBody) || !rig.TryBody(ActiveRagdollJoint.AnkleR, out var footRBody)) return;
+        if (!rig.TryBody(ActiveRagdollJoint.Pelvis, out var pelvisBody) || !_bepu.BodyExists(pelvisBody)) return;
+        if (!rig.TryBody(ActiveRagdollJoint.AnkleL, out var footLBody) || !rig.TryBody(ActiveRagdollJoint.AnkleR, out var footRBody)
+            || !_bepu.BodyExists(footLBody) || !_bepu.BodyExists(footRBody)) return;
         if (!_ragdolls.TryGetPoseFrames(e, out var physical, out var animated)) return;
         if (rig.LegLength <= 0f) Measure(e, ref rig, animated);
 
         // ------------------------------------------------------------------ measures
-        Vector3 gravity = _bepu.GravityAt(com);
+        m.CountFrom(_bepu.Origin);
+        Vector3 gravity = _bepu.GravityAt(_bepu.Out(com));
         float g = gravity.Length();
         Vector3 up = g > 1e-3f ? -gravity / g : Vector3.UnitY;
         if (g < 1e-3f) g = 9.81f;
         m.Up = up; m.Gravity = g;
         m.Time += dt;
 
-        Vector3 footL = _bepu.GetPose(footLBody).Position, footR = _bepu.GetPose(footRBody).Position;
+        Vector3 footL = _bepu.GetLocalPose(footLBody).Position, footR = _bepu.GetLocalPose(footRBody).Position;
         float ground;
-        if (_bepu.RaycastWorld(com, -up, 3f, out var floorHit)) ground = Vector3.Dot(com, up) - floorHit.Distance;
+        if (_bepu.RaycastWorld(_bepu.Out(com), -up, 3f, out var floorHit)) ground = Vector3.Dot(com, up) - floorHit.Distance;
         else ground = MathF.Min(Vector3.Dot(footL, up), Vector3.Dot(footR, up)) - rig.AnkleHeight;
         m.GroundHeight = ground;
         Vector3 Flat(Vector3 p) => p - up * (Vector3.Dot(p, up) - ground);
@@ -149,14 +154,18 @@ public sealed class CapturePointStepSystem : EntitySystem
         var pelvisPose = physical;
         m.PelvisAngularVelocity = _bepu.GetVelocity(pelvisBody).Angular;
         m.PelvisHeightRatio = rig.StandingPelvisHeight > 0f ? (Vector3.Dot(pelvisPose.Position, up) - ground) / rig.StandingPelvisHeight : 1f;
-        if (rig.TryBody(ActiveRagdollJoint.Chest, out var chestBody))
+        if (rig.TryBody(ActiveRagdollJoint.Chest, out var chestBody) && _bepu.BodyExists(chestBody))
         {
-            Vector3 trunk = _bepu.GetPose(chestBody).Position - pelvisPose.Position;
+            Vector3 trunk = _bepu.GetLocalPose(chestBody).Position - pelvisPose.Position;
             m.PelvisTiltAngle = trunk.LengthSquared() > 1e-6f ? MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(trunk), up), -1f, 1f)) * 180f / MathF.PI : 90f;
         }
 
+        // A leg that is gone holds nothing up, and can't step.
+        bool hasL = LimbConditionComponent.Works(e, Limb.LegL), hasR = LimbConditionComponent.Works(e, Limb.LegR);
         UpdateFoot(ref m.Left, footLBody, footL, Flat, dt, m.ActiveSwingFoot == SwingFoot.Left);
         UpdateFoot(ref m.Right, footRBody, footR, Flat, dt, m.ActiveSwingFoot == SwingFoot.Right);
+        m.Left.Contact &= hasL;
+        m.Right.Contact &= hasR;
 
         // ------------------------------------------------------------------ Base of Support
         bool downL = m.Left.Contact && m.ActiveSwingFoot != SwingFoot.Left;
@@ -191,7 +200,7 @@ public sealed class CapturePointStepSystem : EntitySystem
 
         if (m.ActiveSwingFoot == SwingFoot.None && m.Strategy is BalanceStrategy.CatchStep or BalanceStrategy.Stepping && (downL || downR))
         {
-            SwingFoot swing = ChooseSwing(m, downL, downR, cp, comG, Flat(footL), Flat(footR));
+            SwingFoot swing = hasL && hasR ? ChooseSwing(m, downL, downR, cp, comG, Flat(footL), Flat(footR)) : SwingFoot.None;
             if (swing != SwingFoot.None)
             {
                 Vector3 from = swing == SwingFoot.Left ? Flat(footL) : Flat(footR);
@@ -335,7 +344,7 @@ public sealed class CapturePointStepSystem : EntitySystem
         var instance = _ragdolls.InstanceOf(e);
         if (instance == null) return;
         Vector3 Bone(string name) => instance.Bones.TryGetValue(name, out var b) && SkeletonHierarchy.IsAlive(b)
-            ? SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat() : Vector3.Zero;
+            ? _bepu.In(SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation()) : Vector3.Zero;
         float Length(params string[] bones)
         {
             float sum = 0f;
@@ -344,10 +353,13 @@ public sealed class CapturePointStepSystem : EntitySystem
         }
         rig.LegLength = MathF.Max(0.4f, 0.5f * (Length("thigh.L", "shin.L", "foot.L") + Length("thigh.R", "shin.R", "foot.R")));
         rig.ArmLength = MathF.Max(0.3f, 0.5f * (Length("upper_arm.L", "forearm.L", "hand.L") + Length("upper_arm.R", "forearm.R", "hand.R")));
-        float floor = e.Has<TransformComponent>() ? (float)e.Get<TransformComponent>().Position.Y : Bone("foot.L").Y - 0.08f;
-        if (_bepu.RaycastWorld(animated.Position, -Vector3.UnitY, 3f, out var hit)) floor = animated.Position.Y - hit.Distance;
-        rig.StandingPelvisHeight = MathF.Max(0.3f, animated.Position.Y - floor);
-        rig.AnkleHeight = Math.Clamp(0.5f * (Bone("foot.L").Y + Bone("foot.R").Y) - floor, 0.03f, 0.15f);
+        // Heights are measured from the pelvis down.
+        Vector3 up = CombatMovementSystem.UpOf(e), pelvis = animated.Position;
+        float Below(Vector3 p) => Vector3.Dot(pelvis - p, up);
+        float floor = _bepu.RaycastWorld(_bepu.Out(pelvis), -up, 3f, out var hit) ? hit.Distance
+            : e.Has<TransformComponent>() ? Below(_bepu.In(e.Get<TransformComponent>().Position)) : Below(Bone("foot.L")) + 0.08f;
+        rig.StandingPelvisHeight = MathF.Max(0.3f, floor);
+        rig.AnkleHeight = Math.Clamp(floor - 0.5f * (Below(Bone("foot.L")) + Below(Bone("foot.R"))), 0.03f, 0.15f);
     }
 
     /// <summary>
@@ -433,7 +445,7 @@ public sealed class CapturePointStepSystem : EntitySystem
 
             float w = Math.Clamp(m.LegWeight, 0f, 1f);
             _claims.Take(e, spec);
-            spec.TargetPosition = mapped.ToDouble();
+            spec.TargetPosition = _bepu.Out(mapped);
             spec.TargetRotation = target;
             spec.HasTargetRotation = true;
             spec.HasPole = false;

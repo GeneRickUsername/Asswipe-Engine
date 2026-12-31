@@ -1,16 +1,20 @@
 # Collider Editor (Editor Selector > Collider Editor). ColliderEditorSystem drives every named widget.
-# Two modes (Mode button): bone colliders for skeletons, and a shape list for static meshes (see ColliderEditorSystem.Shapes.cs).
-# Edits a ragdollProfile (Assets/Prototypes/Ragdolls): one capsule/sphere/box/cylinder per bone with offset, rotation,
-# scale, hit zone, mass share and joint limits. Collider outlines and bone joints are drawn as dots over the 3D preview.
+# Works on every entity with a model, static or skeletal. The Edit list says what is edited:
+#   Bone colliders    a ragdollProfile (Assets/Prototypes/Ragdolls): one shape per bone with hit zone, mass share and joint
+#   Collider shapes   a colliderSet (Assets/Prototypes/ColliderSets): shapes in the entity's frame, linked on the entity
+#   Sockets           the entity's PanelSockets and ArmorSockets. Those made in Blender show too; one written here counts
+#                     instead of the model's of the same name (EntitySocketEditing.cs)
+# Every list is searchable (SearchMenu.yml) and every number is a field in the property table (PropertyTable.yml).
 # Actions:
-#   col:proto-prev / col:proto-next                 pick the previewed entity prototype
-#   col:profile-prev / col:profile-next             pick an existing profile (or the prototype's own)
-#   col:autofit / col:revert                        build colliders from the skeleton / reload the saved profile
-#   col:bone-prev / col:bone-next / col:bone-pick   choose a bone (bone-pick = clicking a joint dot in the viewport)
-#   col:body-add / col:body-remove / col:body-prev / col:body-next
-#   col:prop-prev / col:prop-next / col:val-dec / col:val-inc / col:step
+#   col:filter-dropdown / col:proto-dropdown        narrow the entities down, and pick one
+#   col:mode-dropdown / col:gizmo-space             what to edit; the gizmo's axes (its own or the world's)
+#   col:profile-dropdown                            pick an existing profile or collider set (or the entity's own)
+#   col:autofit / col:revert                        fit colliders to the skeleton or a box to the model / reload what was saved
+#   col:bone-dropdown / col:bone-pick               choose a bone (bone-pick = clicking a joint dot in the viewport)
+#   col:body-add / col:body-remove / col:body-dropdown   the list being edited: bodies, shapes or sockets
+#   col:prop-select / col:prop-set / col:prop-open  the selected one's property table
 #   col:sim-limp / col:sim-active / col:sim-poke / col:sim-reset   test the profile as a ragdoll on the preview
-#   col:save                                        write Assets/Prototypes/Ragdolls/<id>.yml and register it
+#   col:save                                        write the profile or set and register it, or the sockets on the entity
 
 # Overlay dot (collider outlines, bone joints). Never takes clicks.
 - type: widget
@@ -93,120 +97,99 @@
         clipChildren: true
       - type: WidgetText
         text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Entity"
+    - widget: AnimEditorDropButton
+      name: FilterLabel
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: col:filter-dropdown
+    - widget: AnimEditorDropButton
+      name: ProtoLabel
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: col:proto-dropdown
     - widget: HRow
       children:
-      - widget: SmallButton
-        name: ModeButton
+      - widget: AnimEditorDropButton
+        name: ModeLabel
         components:
         - type: WidgetRect
-          size: [148, 26]
-        - type: WidgetText
-          text: "Mode: bones"
+          size: [208, 26]
         - type: WidgetClickAction
-          action: col:mode
+          action: col:mode-dropdown
       - widget: SmallButton
         name: GizmoSpaceButton
         components:
         - type: WidgetRect
-          size: [148, 26]
+          size: [84, 26]
         - type: WidgetText
-          text: "Axes: shape"
+          text: "Axes: own"
         - type: WidgetClickAction
           action: col:gizmo-space
-    - widget: AnimEditorSection
+    - name: ProfileGroup
       components:
-      - type: WidgetText
-        text: "Entity prototype"
-    - widget: HRow
+      - type: WidgetRect
+        size: [0, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 4
       children:
-      - widget: AnimEditorArrow
+      - widget: AnimEditorSection
         components:
         - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: col:proto-prev
-      - widget: AnimEditorValue
-        name: ProtoLabel
-        components:
-        - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: col:proto-next
-    - widget: AnimEditorSection
-      components:
-      - type: WidgetText
-        text: "Ragdoll profile / collider set"
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: col:profile-prev
-      - widget: AnimEditorValue
+          text: "Ragdoll profile / collider set"
+      - widget: AnimEditorDropButton
         name: ProfileLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: col:profile-next
-    - widget: HRow
-      children:
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [148, 26]
-        - type: WidgetText
-          text: "Auto-fit skeleton"
-        - type: WidgetClickAction
-          action: col:autofit
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [148, 26]
-        - type: WidgetText
-          text: "Revert"
-        - type: WidgetClickAction
-          action: col:revert
+          action: col:profile-dropdown
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          name: AutoFitButton
+          components:
+          - type: WidgetRect
+            size: [146, 26]
+          - type: WidgetText
+            text: "Auto-fit skeleton"
+          - type: WidgetClickAction
+            action: col:autofit
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [146, 26]
+          - type: WidgetText
+            text: "Revert"
+          - type: WidgetClickAction
+            action: col:revert
     - widget: AnimEditorSection
+      name: ListTitle
       components:
       - type: WidgetText
         text: "Bodies"
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: col:bone-prev
-      - widget: AnimEditorValue
-        name: BoneLabel
-        components:
-        - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: col:bone-next
+    - widget: AnimEditorDropButton
+      name: BoneLabel
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: col:bone-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
         name: AddBodyButton
         components:
         - type: WidgetRect
-          size: [196, 26]
+          size: [192, 26]
         - type: WidgetText
           text: "Add / refit on bone"
         - type: WidgetClickAction
@@ -221,76 +204,20 @@
           padding: [10, 4, 10, 4]
         - type: WidgetClickAction
           action: col:body-remove
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: col:body-prev
-      - widget: AnimEditorValue
-        name: BodyLabel
-        components:
-        - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: col:body-next
-    - widget: AnimEditorSection
+    - widget: AnimEditorDropButton
+      name: BodyLabel
       components:
-      - type: WidgetText
-        text: "Selected body"
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: col:prop-prev
-      - widget: AnimEditorValue
-        name: PropLabel
-        components:
-        - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: col:prop-next
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: col:val-dec
-      - widget: AnimEditorValue
-        name: ValueLabel
-        components:
-        - type: WidgetRect
-          size: [176, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: col:val-inc
-      - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [48, 26]
-        - type: WidgetText
-          text: "fine"
-        - type: WidgetClickAction
-          action: col:step
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: col:body-dropdown
+    - name: PropTable                # rows are pooled in here (PropertyTable)
+      components:
+      - type: WidgetRect
+        size: [0, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
     - widget: DimMonoLabel
       name: SelectedLabel
       components:
@@ -299,55 +226,64 @@
         clipChildren: true
       - type: WidgetText
         text: ""
-    - widget: AnimEditorSection
+    - name: SimGroup
       components:
-      - type: WidgetText
-        text: "Test as ragdoll"
-    - widget: HRow
+      - type: WidgetRect
+        size: [0, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 4
       children:
-      - widget: SmallButton
+      - widget: AnimEditorSection
         components:
-        - type: WidgetRect
-          size: [70, 26]
         - type: WidgetText
-          text: "Limp"
-        - type: WidgetClickAction
-          action: col:sim-limp
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [70, 26]
-        - type: WidgetText
-          text: "Active"
-        - type: WidgetClickAction
-          action: col:sim-active
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [70, 26]
-        - type: WidgetText
-          text: "Poke"
-        - type: WidgetClickAction
-          action: col:sim-poke
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [70, 26]
-        - type: WidgetText
-          text: "Reset"
-        - type: WidgetClickAction
-          action: col:sim-reset
+          text: "Test as ragdoll"
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [69, 26]
+          - type: WidgetText
+            text: "Limp"
+          - type: WidgetClickAction
+            action: col:sim-limp
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [69, 26]
+          - type: WidgetText
+            text: "Active"
+          - type: WidgetClickAction
+            action: col:sim-active
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [69, 26]
+          - type: WidgetText
+            text: "Poke"
+          - type: WidgetClickAction
+            action: col:sim-poke
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [69, 26]
+          - type: WidgetText
+            text: "Reset"
+          - type: WidgetClickAction
+            action: col:sim-reset
     - widget: AnimEditorSection
+      name: SaveLabel
       components:
       - type: WidgetText
-        text: "Save"
+        text: "Save as"
     - widget: HRow
       children:
       - widget: TextField
         name: ProfileIdInput
         components:
         - type: WidgetRect
-          size: [196, 28]
+          size: [188, 28]
         - type: WidgetText
           fontSize: 13
           padding: [8, 4, 8, 4]
@@ -385,4 +321,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick body under cursor / click a joint dot   red = under cursor"
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick what is under the cursor / click a joint dot   red = under cursor"

@@ -111,6 +111,21 @@ public sealed class SkillRulesTests
         Assert.True(veryDifficultPasses < 700);
     }
 
+    [Theory]
+    [InlineData(3f, 1f, 0f)]
+    [InlineData(13f, 1f, 20f)]
+    [InlineData(13f, 2f, 7f)]
+    [InlineData(13f, 0.5f, 46f)]
+    public void LoadsAreLighterForTheStrong(float kilograms, float strength, float harder) =>
+        Assert.Equal(harder, new Asswipe.Shared.Prototypes.Movement.SwimRulesPrototype().Burden(kilograms, strength), 0.01f);
+
+    [Theory]
+    [InlineData(TaskDifficulty.Trivial, 1)]
+    [InlineData(TaskDifficulty.Easy, 2)]
+    [InlineData(TaskDifficulty.Difficult, 10)]
+    [InlineData(TaskDifficulty.VeryDifficult, 11)]
+    public void HarderTasksTeachMore(TaskDifficulty difficulty, int experience) => Assert.Equal(experience, SkillRules.Experience((int)difficulty));
+
     [Fact]
     public void ExperienceIsSpentOnTheImprovementRollAndTheSurplusKept()
     {
@@ -122,7 +137,7 @@ public sealed class SkillRulesTests
         int gain = SkillRules.TryImprove(ref random, ref mastery, ref experience, gap: 10);
         Assert.True(gain >= 1);
         Assert.Equal(30 + gain, mastery);
-        Assert.Equal(Math.Max(0, 40 - gain), experience);
+        Assert.Equal(30, experience); // gap (10) spent, surplus (30) kept
         int full = 100, xp = 500;
         Assert.Equal(0, SkillRules.TryImprove(ref random, ref full, ref xp, 10));
     }

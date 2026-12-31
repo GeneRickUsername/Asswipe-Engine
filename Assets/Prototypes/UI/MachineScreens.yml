@@ -1,0 +1,189 @@
+# What machines and devices show on their screens. These widgets are drawn in the world, behind a pane of glass (WorldPanel).
+
+# The page a chip draws (PageScreenViewSystem). When a held device is looked at, its picture comes out of the glass.
+- type: widget
+  id: PageScreenPanel
+  components:
+  - type: WidgetRect
+    anchorMax: [1, 1]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 0
+  - type: WidgetPanel
+    color: [0.03, 0.05, 0.06, 1.0]
+  - type: WidgetInteractable   # clicks on it don't swing a weapon
+  - type: ScreenPanel
+    columnWidth: 18
+    rowHeight: 40
+    margin: 24
+    textColor: [0.35, 1.0, 0.55, 1.0]
+    buttonColor: [1.0, 0.78, 0.25, 1.0]
+    pointedColor: [1.0, 0.95, 0.7, 1.0]
+    buttonBack: [0.16, 0.13, 0.05, 1.0]
+    pointedBack: [0.34, 0.27, 0.09, 1.0]
+    pane: ScreenPane
+  - type: ScreenLift
+    seconds: 0.2
+    mostHeight: 0.5
+    mostWidth: 0.6
+    gap: 0.06
+    rayWidth: 1.5
+    rayColor: [0.35, 1.0, 0.55, 0.35]
+
+- type: widget
+  id: PageScreenRow
+  components:
+  - type: WidgetRect
+    size: [0, 40]
+  - type: WidgetPanel
+    color: [0, 0, 0, 0]
+    cornerRadius: 6
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: glass:press
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 30
+    horizontalAlignment: Start
+    padding: [12, 0, 12, 0]
+
+# The rays from the glass to a picture that is out of it.
+- type: widget
+  id: ScreenRays
+  components:
+  - type: WidgetRect
+    anchorMax: [1, 1]
+  - type: WidgetCanvas
+
+# One line that says how a machine is doing (MachineScreenSystem).
+- type: widget
+  id: StatusScreenPanel
+  components:
+  - type: WidgetRect
+    anchorMax: [1, 1]
+  - type: WidgetPanel
+    color: [0.02, 0.04, 0.03, 1.0]
+  - type: ScreenPanel
+    columnWidth: 27
+    rowHeight: 60
+    margin: 30
+    lift: -0.001       # inside the rim
+    pane: ScreenPane
+    paneGap: 0.0005
+    paneThickness: 0.002
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 45
+    color: [0.35, 1.0, 0.55, 1.0]
+
+# The keys on a keyboard (KeyboardSystem).
+- type: widget
+  id: KeyboardPanel
+  components:
+  - type: WidgetRect
+    anchorMax: [1, 1]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 4
+    padding: [8, 6, 8, 6]
+  - type: WidgetPanel
+    color: [0.10, 0.11, 0.13, 1.0]
+  - type: ScreenPanel
+    columnWidth: 18
+    rowHeight: 40
+    margin: 16
+  children:
+  - { widget: KeyboardRow, name: Top, components: [{ type: WidgetText, text: "Q W E R T Y U I O P" }] }
+  - { widget: KeyboardRow, name: Middle, components: [{ type: WidgetText, text: "A S D F G H J K L" }] }
+  - { widget: KeyboardRow, name: Bottom, components: [{ type: WidgetText, text: "Z X C V B N M" }] }
+
+- type: widget
+  id: KeyboardRow
+  components:
+  - type: WidgetRect
+    size: [0, 34]
+  - type: WidgetPanel
+    color: [0.17, 0.18, 0.21, 1.0]
+    cornerRadius: 5
+  - type: WidgetText
+    font: mono
+    fontSize: 26
+    color: [0.85, 0.87, 0.92, 1.0]
+
+# The keys on a numpad (NumpadSystem), which fills it with a row of keys for each row it has.
+- type: widget
+  id: NumpadPanel
+  components:
+  - type: WidgetRect
+    anchorMax: [1, 1]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 0
+  - type: WidgetPanel
+    color: [0.05, 0.05, 0.06, 1.0]
+  - type: ScreenPanel
+    columnWidth: 60
+    rowHeight: 60
+    margin: 0
+    textColor: [0.85, 0.87, 0.92, 1.0]
+    pointedColor: [1.0, 0.95, 0.7, 1.0]
+    buttonBack: [0.17, 0.18, 0.21, 1.0]
+    pointedBack: [0.34, 0.27, 0.09, 1.0]
+
+- type: widget
+  id: NumpadRow
+  components:
+  - type: WidgetRect
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 0
+
+- type: widget
+  id: NumpadKey
+  components:
+  - type: WidgetRect
+  - type: WidgetPanel
+    cornerRadius: 10
+    borderColor: [0.05, 0.05, 0.06, 1.0]
+    borderThickness: 4
+  - type: WidgetText
+    font: mono
+    fontSize: 34
+
+# While a device is looked at or a machine's keyboard is in use: takes the letters, and says what to do.
+- type: widget
+  id: TypingBar
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 1.0]
+    anchorMax: [0.5, 1.0]
+    pivot: [0.5, 1.0]
+    position: [0, -90]
+    size: [420, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 6
+  - type: TypingBar
+    readHint: "Hold {0} and click a yellow button."
+    glassHint: "Click a yellow button."
+    typingHint: "Type. Enter is done."
+    darkHint: "It is dark: no chip, or no power."
+    keyboardHint: "Type. Escape, or another click on the keyboard, stops."
+  children:
+  - widget: TextField
+    name: Typing
+    visible: false
+    components:
+    - type: WidgetTextInput
+      placeholder: Type here
+      maxLength: 64
+  - widget: DimMonoLabel
+    name: Hint
+    components:
+    - type: WidgetRect
+      size: [0, 20]
+    - type: WidgetText
+      font: default
+      horizontalAlignment: Center

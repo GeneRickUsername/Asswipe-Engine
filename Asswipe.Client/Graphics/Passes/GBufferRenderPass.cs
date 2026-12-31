@@ -16,6 +16,8 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
 
     public VulkanBuffer InstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBoneSsbo { get; private set; }
+    /// <summary>Patches of planet ground drawn in one frame.</summary>
+    public const int MaxGroundPatchesPerFrame = 2048;
     public VulkanBuffer TerrainInstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBiomeSsbo { get; private set; }
 
@@ -24,14 +26,14 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
     public DescriptorPool SsboDescriptorPool { get; private set; }
     public DescriptorSet SkinningDescriptorSet { get; private set; }
 
-    /// <summary>Instances one frame can draw through <see cref="InstanceSsbo"/>.</summary>
-    public const int MaxInstancesPerFrame = 4096;
+    /// <summary>Instances one frame can draw through <see cref="InstanceSsbo"/> (sized for 300-player scenes).</summary>
+    public const int MaxInstancesPerFrame = 16384;
 
     /// <summary>Bone matrices one frame can upload (slot 0 of each frame region is a reserved identity).</summary>
-    public const int MaxBoneMatricesPerFrame = 16384;
+    public const int MaxBoneMatricesPerFrame = 65536;
 
     /// <summary>Material slots one frame can upload (4 per instance on average at the instance cap).</summary>
-    public const int MaxMaterialSlotsPerFrame = 16384;
+    public const int MaxMaterialSlotsPerFrame = 65536;
 
     /// <summary>
     /// The host-visible instance and bone SSBOs are split into one region per frame in flight, so the CPU never
@@ -74,7 +76,7 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
         );
 
         TerrainInstanceSsbo = _buffer.CreateBuffer(
-            size: 4096 * (ulong)Marshal.SizeOf<TerrainInstanceData>(),
+            size: FrameRegionCount * MaxGroundPatchesPerFrame * (ulong)Marshal.SizeOf<TerrainInstanceData>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );

@@ -1,0 +1,55 @@
+# Hybrid Procedural + Hard Garment: procedurally generated diagonal leather bandolier strap conforming
+# over the torso/shoulder with hard procedurally-revolved shotgun shells and a brass buckle mounted along it.
+- type: entity
+  id: ShotgunBandolier
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 35.0
+  - type: Transform
+  - type: ArmorPiece
+    name: "Shotgun bandolier"
+    socket: "Chest"
+    bone: "chest"
+    offset: [0.0, 0.0, 0.0]
+    rotation: [0.0, 0.0, 0.0, 1.0]
+    hidePanelBoxes: true
+    panels:
+    - name: "Bandolier strap"
+      position: [0.0, 0.0, 0.18]
+      rotation: [0.0, 0.0, 0.3827, 0.9239]
+      size: [0.07, 0.52]
+      color: [0.24, 0.15, 0.09, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 4.0
+  - type: Garment
+    layerOrder: 3
+    straps:
+    - name: "DiagonalStrap"
+      closedLoop: true
+      widthM: 0.058
+      thicknessM: 0.008
+      materialSlot: 0
+      color: [0.24, 0.15, 0.09, 1.0]
+      anchors:
+      - { bone: "chest", offset: [ 0.15,  0.22,  0.04] }  # left shoulder crest
+      - { bone: "chest", offset: [ 0.04,  0.04,  0.19] }  # upper front chest
+      - { bone: "chest", offset: [-0.14, -0.18,  0.14] }  # lower right ribs
+      - { bone: "chest", offset: [-0.19, -0.22, -0.02] }  # right hip side
+      - { bone: "chest", offset: [-0.04, -0.04, -0.17] }  # mid back
+      - { bone: "chest", offset: [ 0.14,  0.18, -0.12] }  # left shoulder blade
+      mountedHard:
+        count: 10
+        startT: 0.08
+        endT: 0.44
+        ammoId: "ShotgunSlug"
+        outwardOffset: 0.015
+    hardPieces:
+    - name: "BrassBuckle"
+      bone: "chest"
+      offset: [-0.14, -0.18, 0.16]
+      rotation: [0.0, 0.0, 0.3827, 0.9239]
+      size: [0.068, 0.045, 0.014]
+      color: [0.72, 0.56, 0.22, 1.0]

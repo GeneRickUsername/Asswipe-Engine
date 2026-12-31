@@ -1,0 +1,42 @@
+# 4D Curved-Space TLAS Ray-Traced Wormhole (WormholePass): integrates exact Morris-Thorne
+# 4D geodesics directly against the live Vulkan hardware TLAS (shadowSet1 / u_Scene). Zero cubemaps.
+- type: shader
+  id: wormhole_view
+  vertexShaderPath: Assets/Shaders/deferred_lighting.vert
+  fragmentShaderPath: Assets/Shaders/wormhole_view.frag
+  cullMode: None
+  depthTest: false
+  depthWrite: false
+  depthCompareOp: Always
+  blendEnable: false
+  additiveBlend: false
+  pushConstantSize: 16
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R16G16B16A16Sfloat
+  depthFormat: None
+  vertexLayout: None
+  descriptorLayouts:
+    - wormhole
+    - shadowSet1
+  shaderType: PostProcess
+
+- type: shader
+  id: wormhole_upsample
+  vertexShaderPath: Assets/Shaders/deferred_lighting.vert
+  fragmentShaderPath: Assets/Shaders/wormhole_upsample.frag
+  cullMode: None
+  depthTest: false
+  depthWrite: false
+  depthCompareOp: Always
+  blendEnable: false
+  additiveBlend: false
+  pushConstantSize: 16
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R16G16B16A16Sfloat
+  depthFormat: None
+  vertexLayout: None
+  descriptorLayouts:
+    - wormhole_upsample
+  shaderType: PostProcess

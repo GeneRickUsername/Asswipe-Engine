@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Graphics.Overlay;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -46,10 +47,17 @@ public sealed class EditorViewport
     private readonly List<Entity> _suspendedCameras = new();
 
     public float Yaw, Pitch = 0.15f, Distance = 3.2f;
-    public Vector3 FocusOffset = new(0f, 1.0f, 0f);
+    public Vector3D<double> PreciseFocus = new(0, 1, 0);
+    public Vector3 FocusOffset { get => PreciseFocus.ToFloat(); set => PreciseFocus = value.ToDouble(); }
     /// <summary>Furthest zoom (m). The Map Editor raises it to frame whole levels.</summary>
     public float MaxDistance = 40f;
 
+    /// <summary>What is up in the view: the turn from +Y to it. On the far side of a planet up isn't +Y.</summary>
+    public Quaternion Upright = Quaternion.Identity;
+
+    private const float NearShare = 0.001f, FarShare = 8f, NearClip = 0.05f, FarClip = 5000f;
+    /// <summary>How many radii away a framed ball fits the editors' 45 degree view, with room for the panel.</summary>
+    private const float FrameDistance = 3.4f;
     private const float OrbitSensitivity = 0.008f;
     private const float PanSensitivity = 0.0015f;
 
@@ -101,7 +109,7 @@ public sealed class EditorViewport
         if (!_sun.IsAlive()) _sun = EditorSun.Spawn(_owner, _proto);
         Camera = _owner.SpawnEntity();
         _owner.AddComponent(Camera, new TransformComponent());
-        _owner.AddComponent(Camera, new CameraComponent { FieldOfView = 45f, NearClip = 0.05f, FarClip = 5000f, IsActive = true });
+        _owner.AddComponent(Camera, new CameraComponent { FieldOfView = 45f, NearClip = NearClip, FarClip = FarClip, IsActive = true });
         Yaw = 0f;
         Pitch = 0.15f;
         Distance = 3.2f;
@@ -122,7 +130,7 @@ public sealed class EditorViewport
     }
 
     public Vector3D<double> Focus =>
-        (SkeletonHierarchy.IsAlive(Preview) ? PoseAuthoring.GetRigFrame(Preview).Origin : Origin) + FocusOffset.ToDouble();
+        (SkeletonHierarchy.IsAlive(Preview) ? PoseAuthoring.GetRigFrame(Preview).Origin : Origin) + PreciseFocus;
 
     public void UpdateCamera(bool blockMouse = false)
     {
@@ -131,29 +139,32 @@ public sealed class EditorViewport
         bool captured = blockMouse || Input.IsMouseCapturedByUi;
         Vector2 delta = Input.MouseDelta;
 
-        if (!captured && Input.IsMouseButtonDown(MouseButton.Right))
+        if (!captured && InputActions.IsDownInEditor(GameAction.EditorOrbit))
         {
             Yaw -= delta.X * OrbitSensitivity;
             Pitch = Math.Clamp(Pitch + delta.Y * OrbitSensitivity, -1.45f, 1.45f);
         }
 
-        if (!captured && Input.IsMouseButtonDown(MouseButton.Middle))
+        if (!captured && InputActions.IsDownInEditor(GameAction.EditorPan))
         {
             Basis(out _, out Vector3 right, out Vector3 up);
-            FocusOffset += (-right * delta.X + up * delta.Y) * (PanSensitivity * Distance);
+            PreciseFocus += ((-right * delta.X + up * delta.Y) * (PanSensitivity * Distance)).ToDouble();
         }
 
         if (!captured && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f)
-            Distance = Math.Clamp(Distance * MathF.Max(0.1f, 1f - Input.ScrollDelta.Y * 0.12f), 0.3f, MaxDistance);
+            Distance = Math.Clamp(Distance * MathF.Exp(-Input.ScrollDelta.Y * 0.14f), 0.3f, MaxDistance);
 
         Basis(out Vector3 forward, out Vector3 r, out Vector3 u);
         var look = new Matrix4x4(r.X, r.Y, r.Z, 0, u.X, u.Y, u.Z, 0, -forward.X, -forward.Y, -forward.Z, 0, 0, 0, 0, 1);
 
         ref var transform = ref Camera.Get<TransformComponent>();
-        transform.Position = Focus - (forward * Distance).ToDouble();
+        transform.Position = Focus - forward.ToDouble() * Distance;
         transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
         transform.Scale = Vector3.One;
         transform.WorldMatrix = transform.LocalMatrix;
+        // Zoomed out over a planet the near things don't matter and the far ones do.
+        ref var lens = ref Camera.Get<CameraComponent>();
+        (lens.NearClip, lens.FarClip) = (MathF.Max(NearClip, Distance * NearShare), MathF.Max(FarClip, Distance * FarShare));
         EditorSun.Follow(_sun, transform.Rotation);
     }
 
@@ -164,6 +175,28 @@ public sealed class EditorViewport
         forward = Vector3.Normalize(-offset);
         right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         up = Vector3.Cross(right, forward);
+        if (Upright.IsIdentity) return;
+        (forward, right, up) = (Vector3.Transform(forward, Upright), Vector3.Transform(right, Upright), Vector3.Transform(up, Upright));
+    }
+
+    /// <summary>Looks at <paramref name="center"/> (from the preview's origin) from where a ball of <paramref name="radius"/> (m) around it fills the view.</summary>
+    public void Frame(Vector3 center, float radius)
+    {
+        FocusOffset = center;
+        Distance = Math.Clamp(radius * FrameDistance, 0.3f, MaxDistance);
+    }
+
+    /// <summary>Moves the view and what it looks at.</summary>
+    public void Fly(Vector3 way) => PreciseFocus += way.ToDouble();
+
+    /// <summary>Turns the view where it is, instead of around what it looks at.</summary>
+    public void Look(Vector2 delta)
+    {
+        Basis(out Vector3 before, out _, out _);
+        Yaw -= delta.X * OrbitSensitivity * 0.5f;
+        Pitch = Math.Clamp(Pitch + delta.Y * OrbitSensitivity * 0.5f, -1.45f, 1.45f);
+        Basis(out Vector3 after, out _, out _);
+        PreciseFocus += (after - before).ToDouble() * Distance;
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -212,6 +245,7 @@ public sealed class EditorViewport
         if (e.Has<ProceduralLocomotionComponent>()) _owner.RemoveComponent<ProceduralLocomotionComponent>(e);
         if (e.Has<AnimationSneakComponent>()) _owner.RemoveComponent<AnimationSneakComponent>(e);
         if (e.Has<AnimationFightComponent>()) _owner.RemoveComponent<AnimationFightComponent>(e);
+        if (e.Has<SecondaryMotionComponent>()) _owner.RemoveComponent<SecondaryMotionComponent>(e);
         if (e.Has<PlayerComponent>()) _owner.RemoveComponent<PlayerComponent>(e);
         if (e.Has<CombatMovementComponent>())
             _owner.RemoveComponent<CombatMovementComponent>(e);
@@ -274,7 +308,7 @@ public sealed class EditorViewport
         Vector2 viewport = new(Input.FramebufferSize.X, Input.FramebufferSize.Y);
         if (viewport.X <= 0 || viewport.Y <= 0) return false;
 
-        Vector4 clip = Vector4.Transform(new Vector4(world.ToFloat(), 1f), RenderFrameContext.ViewProjectionMatrix);
+        Vector4 clip = Vector4.Transform(new Vector4((world - RenderFrameContext.Eye).ToFloat(), 1f), RenderFrameContext.ViewProjectionFrom(RenderFrameContext.Eye));
         if (clip.W <= 1e-4f || !float.IsFinite(clip.W)) return false;
 
         float x = clip.X / clip.W, y = clip.Y / clip.W;
@@ -284,27 +318,30 @@ public sealed class EditorViewport
         return true;
     }
 
-    public static bool TryMouseRay(out Vector3D<double> origin, out Vector3 direction)
+    public static bool TryMouseRay(out Vector3D<double> origin, out Vector3 direction) => TryRay(Input.MousePosition, out origin, out direction);
+
+    /// <summary>The ray through a pixel.</summary>
+    public static bool TryRay(Vector2 pixel, out Vector3D<double> origin, out Vector3 direction)
     {
         origin = default;
         direction = default;
         var size = Input.FramebufferSize;
-        if (size.X <= 0 || size.Y <= 0 || !Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out var inverse))
+        if (size.X <= 0 || size.Y <= 0 || !Matrix4x4.Invert(RenderFrameContext.ViewProjectionFrom(RenderFrameContext.Eye), out var inverse))
             return false;
 
-        float x = 2f * Input.MousePosition.X / size.X - 1f;
-        float y = 2f * Input.MousePosition.Y / size.Y - 1f;
-        // Reversed Z (CameraSystem): depth 1 is the near plane, 0 the far plane.
+        float x = 2f * pixel.X / size.X - 1f;
+        float y = 2f * pixel.Y / size.Y - 1f;
+        // Reversed Z. Two finite depths avoid losing the far point at astronomical scales.
         Vector4 near = Vector4.Transform(new Vector4(x, y, 1f, 1f), inverse);
-        Vector4 far = Vector4.Transform(new Vector4(x, y, 0f, 1f), inverse);
-        if (MathF.Abs(near.W) < 1e-9f || MathF.Abs(far.W) < 1e-9f) return false;
+        Vector4 far = Vector4.Transform(new Vector4(x, y, 0.5f, 1f), inverse);
+        if (near.W == 0f || far.W == 0f) return false;
 
         Vector3 n = new Vector3(near.X, near.Y, near.Z) / near.W;
         Vector3 f = new Vector3(far.X, far.Y, far.Z) / far.W;
         Vector3 d = f - n;
         if (d.LengthSquared() < 1e-12f || !float.IsFinite(d.X)) return false;
 
-        origin = n.ToDouble();
+        origin = RenderFrameContext.Eye + n.ToDouble();
         direction = Vector3.Normalize(d);
         return true;
     }

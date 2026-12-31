@@ -15,5 +15,11 @@ public struct AmmunitionComponent : IComponent
     public float DragCoefficient;        // Aerodynamic drag factor
     public float PenetrationFactor;      // Model-specific tuning / hardness modifier
 
+    // Exotic / energy weapon ballistics (Ruin Splicers)
+    public bool ZeroGravityDrop;
+    public float RangeFalloffStartM;
+    public float RangeFalloffEndM;
+    public float MinFalloffFactor;
+
     public bool IsSpentCasing;
 }

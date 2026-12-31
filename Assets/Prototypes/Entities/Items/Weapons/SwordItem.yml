@@ -2,10 +2,15 @@
 - type: entity
   id: SwordItem
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 28.8
   - type: Transform
     position: [0.0, 0.0, 0.0]
   - type: Item
     size: Medium
+  - type: Tool
+    ratings: { Cutting: 3, Prying: 2 }
   - type: WeaponItem
     weapon: Sword
   - type: CombatWeapon
@@ -43,3 +48,6 @@
     socketPair: [Edge, Point]
     throwable: true
     throwSpeed: 13
+  - type: CloseLook
+    size: [1.15, 0.44]
+    turnDegrees: [0, -90, 0]

@@ -1,0 +1,108 @@
+# Three-way faction AI squad troopers (Blue Heavy, Red Belt-Fed, Purple Laser & Plasma).
+# Each trooper automatically groups into S.T.A.L.K.E.R.-style squads with nearby same-faction allies via SquadAiSystem.
+
+- type: entity
+  id: BlueHeavyTrooper
+  parent: PlayerEntity
+  components:
+  - type: Faction
+    faction: Blue
+  - type: CombatMovement
+    playerControlled: false
+    velocityFacing: true
+    walkSpeed: 2.2
+    runSpeed: 5.5
+    runRampTime: 1.0
+    runRampDownTime: 1.0
+    acceleration: 18.0
+  - type: SquadMember
+  - type: Ai
+    team: 1
+    viewDistance: 45
+    memorySeconds: 12
+    aggression: 0.65
+    drawWeapons: true
+  - type: StartingWeapon
+    weapon: BlueHeavyRifle
+
+- type: entity
+  id: RedGunnerTrooper
+  parent: PlayerEntity
+  components:
+  - type: Faction
+    faction: Red
+  - type: CombatMovement
+    playerControlled: false
+    velocityFacing: true
+    walkSpeed: 2.2
+    runSpeed: 5.5
+    runRampTime: 1.0
+    runRampDownTime: 1.0
+    acceleration: 18.0
+  - type: SquadMember
+  - type: Ai
+    team: 2
+    viewDistance: 45
+    memorySeconds: 12
+    aggression: 0.8
+    drawWeapons: true
+  - type: StartingWeapon
+    weapon: RedBeltMG
+
+- type: entity
+  id: PurpleLaserTrooper
+  parent: PlayerEntity
+  components:
+  - type: Faction
+    faction: Purple
+  - type: CombatMovement
+    playerControlled: false
+    velocityFacing: true
+    walkSpeed: 2.2
+    runSpeed: 5.5
+    runRampTime: 1.0
+    runRampDownTime: 1.0
+    acceleration: 18.0
+  - type: SquadMember
+  - type: EnergyShield
+    maxShield: 110
+    rechargeDelay: 4.0
+    brokenRechargeDelay: 6.5
+    rechargeRate: 28
+  - type: Ai
+    team: 3
+    viewDistance: 48
+    memorySeconds: 14
+    aggression: 0.72
+    drawWeapons: true
+  - type: StartingWeapon
+    weapon: PurpleLaserCarbine
+
+- type: entity
+  id: PurplePlasmaTrooper
+  parent: PlayerEntity
+  components:
+  - type: Faction
+    faction: Purple
+  - type: CombatMovement
+    playerControlled: false
+    velocityFacing: true
+    walkSpeed: 2.2
+    runSpeed: 5.5
+    runRampTime: 1.0
+    runRampDownTime: 1.0
+    acceleration: 18.0
+  - type: SquadMember
+  - type: EnergyShield
+    maxShield: 190
+    rechargeDelay: 5.0
+    brokenRechargeDelay: 7.5
+    rechargeRate: 34
+  - type: Ai
+    team: 3
+    viewDistance: 45
+    memorySeconds: 14
+    aggression: 0.75
+    drawWeapons: true
+  - type: StartingWeapon
+    weapon: PurplePlasmaLauncher

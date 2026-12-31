@@ -13,5 +13,13 @@ public sealed class PoseStrikeEffector
     /// weapon's tip is what lands the blow, so <see cref="Offset"/> is the tip's offset from the band's point and the hand
     /// is sent to the vital spot plus the offset minus this. Zero: the bone itself lands it (fists, claws, feet).</summary>
     public Vector3 Tip;
+    /// <summary>Authored grip-to-contact vector in rig space. Zero for old poses and bare limbs.</summary>
+    public Vector3 BladeSpan;
+
+    public Vector3 Extension(float length)
+    {
+        float authored = BladeSpan.Length();
+        return authored > 1e-5f && length > 0f ? BladeSpan * (length / authored - 1f) : Vector3.Zero;
+    }
 }
 

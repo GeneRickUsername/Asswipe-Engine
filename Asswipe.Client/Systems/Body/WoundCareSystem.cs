@@ -39,6 +39,7 @@ public sealed class WoundCareSystem : EntitySystem
     private readonly List<(Entity E, Silk.NET.Maths.Vector3D<double> Pos, int Team)> _standing = new();
     private readonly List<Entity> _scratch = new();
     private float _time;
+    private float _careAccum;
 
     /// <summary>Who tended a wound in the last update (tests, debug).</summary>
     public readonly HashSet<Entity> Tending = new();
@@ -46,6 +47,9 @@ public sealed class WoundCareSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _time += MathF.Max(0f, deltaTime);
+        _careAccum += MathF.Max(0f, deltaTime);
+        if (_scratch.Count > 40 && _careAccum < 0.1f) return;
+        _careAccum = 0f;
         Tending.Clear();
         if (!Enabled) return;
 

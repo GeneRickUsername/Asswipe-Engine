@@ -4,15 +4,51 @@
 - type: entity
   id: HumanBody
   components:
+  - type: Hands
+  - type: ActiveHand
+  - type: HandReach
+  # Where the hands take hold, in the hand bone's axes (m): +Y along the fingers, +Z out of the palm. A weapon socket names one (hand:).
+  # Measured on the arm models: the palm's skin is 16 mm in front of the bone.
+  - type: HandSockets
+    sockets:
+    - { name: "Palm", bone: "hand.R", position: [0, 0.078, 0.016], rotation: [0, 0, 0, 1] }
+    - { name: "Palm", bone: "hand.L", position: [0, 0.078, 0.016], rotation: [0, 0, 0, 1] }
+    # The pads of the bent fingers: +Z out of the pads (back to the wrist), +Y along the bent fingers.
+    - { name: "Fingers", bone: "hand.R", position: [0.006, 0.122, 0.042], rotation: [0.70711, 0, 0, 0.70711] }
+    - { name: "Fingers", bone: "hand.L", position: [-0.006, 0.122, 0.042], rotation: [0.70711, 0, 0, 0.70711] }
+    # Fingers close from the open pose toward the fist until they touch what the hand holds.
+    openPose: "Hand_Open"
+    fistPose: "Hand_Fist"
+    fingers:
+    - { hand: "hand.R", bones: ["thumb.01.R", "thumb.02.R", "thumb.03.R"], tip: 0.045, radius: 0.009 }
+    - { hand: "hand.R", bones: ["f_index.01.R", "f_index.02.R", "f_index.03.R"], tip: 0.036, radius: 0.008, trigger: true }
+    - { hand: "hand.R", bones: ["f_middle.01.R", "f_middle.02.R", "f_middle.03.R"], tip: 0.035, radius: 0.008 }
+    - { hand: "hand.R", bones: ["f_ring.01.R", "f_ring.02.R", "f_ring.03.R"], tip: 0.03, radius: 0.008 }
+    - { hand: "hand.R", bones: ["f_pinky.01.R", "f_pinky.02.R", "f_pinky.03.R"], tip: 0.018, radius: 0.007 }
+    - { hand: "hand.L", bones: ["thumb.01.L", "thumb.02.L", "thumb.03.L"], tip: 0.045, radius: 0.009 }
+    - { hand: "hand.L", bones: ["f_index.01.L", "f_index.02.L", "f_index.03.L"], tip: 0.036, radius: 0.008, trigger: true }
+    - { hand: "hand.L", bones: ["f_middle.01.L", "f_middle.02.L", "f_middle.03.L"], tip: 0.035, radius: 0.008 }
+    - { hand: "hand.L", bones: ["f_ring.01.L", "f_ring.02.L", "f_ring.03.L"], tip: 0.03, radius: 0.008 }
+    - { hand: "hand.L", bones: ["f_pinky.01.L", "f_pinky.02.L", "f_pinky.03.L"], tip: 0.018, radius: 0.007 }
+  - type: HandRig
+    bones: [hand.R, hand.L]
+    left: [hand.L]
+    hips: hips
+    reach: 1.2
+    reachSeconds: 0.45
+    returnSeconds: 0.3
+    dropHeight: 0.35
+    crouch: 0.65
   - type: Transform
     position: [0.0, 1.0, 0.0]
-    # The mesh loader converts FBX units to metres (character.fbx is ~2.06 m tall), so no scale is needed here.
+    # The mesh loader converts model units to metres (the body is ~2.06 m tall), so no scale is needed here.
     # All IK/gait numbers below are in metres, relative to this entity.
     scale: [1.0, 1.0, 1.0]
+  # Put together from a head, a torso, arms and legs (Creatures/Human.yml).
   - type: LoadMesh
-    meshPath: "Assets/Models/character.fbx"
-  # Skin (see Materials/MaterialSamples.yml for the slot fields). One Flesh slot: every triangle's UV1.x clamps to it, so
-  # the whole body is skin until character.fbx paints other slot indices into its second UV map (then add slots here).
+    meshPath: "creature:Human"
+  # Skin (see Materials/MaterialSamples.yml for the slot fields). UV1.x, the second UV map, goes from 0 to 1 over the
+  # slots: the skin has 0 to 0.5, and the eye sockets, which are seen when an eye is out, the second half.
   # colorA is the base skin tone, colorB shows through the detail texture's red mask (flush, veins), colorC through its
   # green mask (freckles, blemishes). Linear RGB 0..1.
   - type: Material
@@ -24,6 +60,10 @@
       dirty: 0.0
       damage: 0.0
       dirt: 0.0
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
   # - type: RigidBody
   # Bone colliders (hit zones) and ragdoll joints, authored in Editor Selector > Skeleton Collider Editor.
   # Bodies only exist while a hit reaction or knockdown simulates part or all of the skeleton.
@@ -42,13 +82,25 @@
   # character is rocked (sways, stumbles after the sway, guard down) for woozyMaxTime..woozyMinTime seconds while the
   # daze wears off. Then, if the daze is still at fallAt or more, the legs give way over collapseTime and it lies out
   # cold for outTime; otherwise it rights itself and fights on. Past instantAt it drops at once.
-  # Close quarters (ClinchSystem): squared up inside engageDistance the two lock up, offset to the side and bladed;
-  # sockets (default: collar, shoulders, underarms, wrists, hips) are where the other's hands can grip.
+  # Grappling (ClinchSystem): a free hand takes hold of the nearest socket on the opponent (default: collar, shoulders,
+  # underarms, wrists, hips) in an opposed roll. Only the limbs the socket names are held; the rest can still fight.
   - type: Clinch
-    engageDistance: 0.78
     lateralOffset: 0.11
     bladeDegrees: 6
     gripForce: 450
+  # Out of guard (GuardRecoverySystem): -1 to attack and defense rolls until the fighter is settled in a valid guard again.
+  - type: GuardRecovery
+    attackPenalty: 1
+    defensePenalty: 1
+    settleTime: 0.35
+  # Binds (BindSystem): weapons or arms that meet too slowly to bounce apart stay in contact. Unset values are the defaults.
+  - type: Bind
+  - type: FreeLimbStrike
+  # Hold to strike (FeintSystem): let go before the strike meets something or is fully out, and it is pulled back to the guard.
+  - type: Feint
+    feintUntil: 0.75
+    returnTime: 0.2
+    minReturnTime: 0.08
   # Arm and leg damage (LimbConditionSystem): hurt limbs strike, guard and step weaker; pain takes muscle everywhere.
   - type: LimbCondition
     maxDamage: 60
@@ -67,19 +119,67 @@
   # Organs (BodySystem): one entity per organ, parented to its bone, with an ellipsoid hitbox in the bone's frame
   # (offset and halfExtents in metres; +X is the character's left, +Z its front on the spine bones).
   - type: Body
+    # The eyes are seen: shows is the loose part that is in the socket, showsAt how far its middle is from the hitbox's.
+    # Turned to look ahead, as the head bone leans.
+    # Eyes and ears (Body/Senses.yml) come before the brain, so that a wound that reached both says the brain.
     organs:
+    - { id: EyeL, kind: Eye, bone: head, offset: [0.0477, 0.1315, 0.0779], halfExtents: [0.014, 0.014, 0.014], rotation: [-0.19795, 0, 0, 0.98021], shows: EyePart, showsAt: [0, 0, -0.0288], maxHealth: 40, pain: 1.0, bleed: 0.0005 }
+    - { id: EyeR, kind: Eye, bone: head, offset: [-0.0477, 0.1315, 0.0779], halfExtents: [0.014, 0.014, 0.014], rotation: [-0.19795, 0, 0, 0.98021], shows: EyePart, showsAt: [0, 0, -0.0288], maxHealth: 40, pain: 1.0, bleed: 0.0005 }
+    - { id: EarL, kind: Ear, bone: head, offset: [0.078, 0.068, -0.031], halfExtents: [0.012, 0.028, 0.02], maxHealth: 40, pain: 0.6, bleed: 0.0005 }
+    - { id: EarR, kind: Ear, bone: head, offset: [-0.078, 0.068, -0.031], halfExtents: [0.012, 0.028, 0.02], maxHealth: 40, pain: 0.6, bleed: 0.0005 }
     - { id: Brain, kind: Brain, bone: head, offset: [0, 0.12, 0.0], halfExtents: [0.07, 0.065, 0.085], maxHealth: 30, pain: 1.0, bleed: 0.002 }
     - { id: Heart, kind: Heart, bone: chest, offset: [0.03, 0.11, 0.04], halfExtents: [0.05, 0.06, 0.045], maxHealth: 35, pain: 0.8, bleed: 0.012 }
     - { id: LungL, kind: Lung, bone: chest, offset: [0.09, 0.14, 0.0], halfExtents: [0.06, 0.09, 0.07], maxHealth: 45, pain: 0.5, bleed: 0.004 }
     - { id: LungR, kind: Lung, bone: chest, offset: [-0.09, 0.14, 0.0], halfExtents: [0.06, 0.09, 0.07], maxHealth: 45, pain: 0.5, bleed: 0.004 }
     - { id: Liver, kind: Liver, bone: spine, offset: [-0.06, 0.1, 0.02], halfExtents: [0.08, 0.05, 0.06], maxHealth: 50, pain: 0.7, bleed: 0.008 }
     - { id: Stomach, kind: Stomach, bone: spine, offset: [0.06, 0.07, 0.05], halfExtents: [0.07, 0.05, 0.05], maxHealth: 40, pain: 0.9, bleed: 0.004 }
+  # What each bone's part is built of (Assets/Prototypes/Body/HumanParts.yml): a hit goes through skin, connective tissue,
+  # muscle and bone, and what is left reaches the organs. Named without the side.
+  - type: BodyLayers
+    parts:
+      head: HumanHead
+      neck: HumanNeck
+      chest: HumanChest
+      spine: HumanAbdomen
+      hips: HumanPelvis
+      upper_arm: HumanUpperArm
+      forearm: HumanForearm
+      hand: HumanHand
+      thigh: HumanThigh
+      shin: HumanShin
+      foot: HumanFoot
   # Pain and consciousness (NerveSystem): a hit over Constitution x 0.02 damage rolls for pain or a knockout, and low
   # oxygen rolls for a knockout; the hands hold the wound while in pain.
   - type: Nerve
   # Blood and oxygen (CirculationSystem).
   - type: Circulation
     maxBlood: 5
+  # Breathing (BreathingSystem): the air at the head and the lungs decide how much oxygen the blood gets. What a lung
+  # breathes is its kind (Assets/Prototypes/Body/Lungs.yml): give an organ above `lung: <id>` for another than Human.
+  # Without air it holds its breath: holdSeconds at rest, less the harder it works. Air under suckedOut (kPa) takes the
+  # breath away, unless something covers the mouth.
+  - type: Breathing
+    holdSeconds: 180
+    refillSeconds: 4
+    holdsBelow: 0.25
+    suckedOut: 20
+  # What pressure the body can bear (kPa) and how it gets at each part (BodyPressureSystem). Under about 6 kPa water boils
+  # at body heat. Limbs are hurt where they are bare; the lungs and stomach through the nose and mouth; what lies behind a
+  # deep open wound through that. The heart, liver and brain are closed in. Suits, masks and hides: PressureProtection.
+  - type: PressureLimits
+    least: 6
+    most: 400
+    damage: 0.5
+    limbs:
+      ArmL: [upper_arm.L, forearm.L, hand.L]
+      ArmR: [upper_arm.R, forearm.R, hand.R]
+      LegL: [thigh.L, shin.L, foot.L]
+      LegR: [thigh.R, shin.R, foot.R]
+    organs:
+    - { kind: Lung, throughMouth: true, behind: chest }
+    - { kind: Stomach, throughMouth: true, behind: spine, strength: 0.5 }
+    - { kind: Heart, behind: chest }
+    - { kind: Liver, behind: spine }
   # Body fluids (FluidSystem, shared, ticks once a second; fluids are Assets/Prototypes/Body/Fluids.yml). The containers
   # only hold fluids: fluids in one container react, the stomach passes water and nutrients into the bloodstream, and the
   # spinal cavity makes its cerebrospinal fluid back. A container with an organ is attached to that organ and leaks (into
@@ -138,12 +238,29 @@
     handOffFace: 0.05
     footOffFace: 0.08
   - type: ClimbPoseState
-  # Wall-run pose (WallRunAnimationSystem): the lean off the wall, the pitch along the run and the feet's wheel. Every value is the default.
+  # Swimming (SwimAnimationSystem): the strokes, and the springs that go from one to the other. Every value is the default.
+  - type: SwimPoseConfig
+    tread: Tread
+    breast: Breast
+    side: Side
+    flail: Flail
+    frequency: 1.6
+    turnFrequency: 1.2
+    still: 0.25
+    swims: 0.8
+  - type: SwimPoseState
+  # Sitting in a chair (SitAnimationSystem): the pose, how high its hips are over the seat (m) and how fast it gets there (Hz).
+  - type: SitPoseConfig
+    pose: Sit
+    hipsOver: 0.11
+    frequency: 1.4
+  - type: SitPoseState
+  # Whether it stays up in deep water (SwimCheckSystem, Movement/Swimming.yml).
+  - type: Swimming
+  # Wall-run pose (WallRunAnimationSystem): the wall's push (which leans the body off it) and the feet's wheel. Every value is the default.
   - type: WallRunPoseConfig
-    sideLean: 28
-    climbLean: 14
-    runForwardLean: 10
-    pitchMax: 55
+    sidePush: 9.5
+    climbPush: 4.5
     footDrop: 0.55
     footLift: 0.18
     footThickness: 0.07
@@ -160,6 +277,7 @@
   # Guard (GuardAnimationSystem): the unarmed guard key and the spring that brings it in. Every value is the default.
   - type: GuardPoseConfig
     pose: Atk_Guard
+    transitionSeconds: 0.5
     frequency: 7
     damping: 0.8
   - type: GuardPoseState
@@ -262,6 +380,188 @@
     impulseScale: 0.8
     handChainShare: 0.55
     handBodyShare: 0.04
+  # Action-state fallbacks (CombatActionSystem). Every value is the default.
+  - type: CombatActionConfig
+    offLineLockout: 0.05
+    minSpeedScale: 0.05
+    defaultActiveTime: 0.1
+    defaultRecoveryTime: 0.2
+    guardLowerScale: 1.5
+    autoDefendFullWeight: 0.85
+  # Whether a character is up and fighting (CombatPostureSystem). Every value is the default.
+  - type: CombatPostureConfig
+    strikeMinHeadHeight: 0.95
+    strikeMaxTrunkTilt: 50
+    maxWoozy: 0.25
+    maxRagdollPhysicsWeight: 0.3
+    headBone: head
+    hipsBone: hips
+    chestBone: chest
+  # How a fighter finds the opponent in front of it (CombatTargetSystem). Every value is the default.
+  - type: CombatTargetConfig
+    unarmedTargetArc: 75
+    scanRange: 4
+    downKickRange: 2.4
+  # How a fighter handles what it holds (CombatWeaponrySystem). Every value is the default.
+  - type: CombatWeaponryConfig
+    defaultSwapDrawTime: 0.15
+    defaultDrawSeconds: 0.6
+    minDrawSeconds: 0.05
+    partialDrawSpeed: 0.3
+    drawSpeedSpan: 0.7
+    muzzleHeight: 1.4
+    muzzleForward: 0.3
+    fireRange: 300
+    reachMargin: 0.25
+    reachPadding: 0.3
+  # Pose-strike picking (StrikePoseSystem). Every value is the default.
+  - type: StrikePoseConfig
+    strikeDistanceTolerance: 0.3
+    closestVitalLimb: HandR
+    steerableBones: [hand.L, hand.R, foot.L, foot.R]
+    legBonePrefixes: [foot, shin]
+  # Strike targeting (StrikeAimSystem). Every value is the default.
+  - type: StrikeAimConfig
+    strikeTargeting: true
+    maxAimShift: 0.35
+    aimReachSlack: 1.05
+    strikeLock: false
+    directAimShare: 0.5
+    aimReleaseRate: 6
+  # Melee sweeps (MeleeSweepSystem). Every value is the default.
+  - type: MeleeSweepConfig
+    sweepRadius: 0.22
+    unarmedSweepRadius: 0.08
+    sweepFollowsBones: true
+    unarmedVelocityDamage: true
+    unarmedMinDamageScale: 0.1
+    unarmedMaxDamageScale: 2.5
+    glanceNormalShare: 0.35
+    unarmedRootMidShare: 0.5
+    poseRootMidShare: 0.5
+    footRadiusScale: 1.75
+    limbRadiusScale: 1.4
+    minBladeRadius: 0.06
+    extraShapeMinRadius: 0.03
+    maxSweepRecords: 64
+    fallbackCastBack: 0.1
+    fallbackReachPadding: 0.1
+    minLimbSpeedScale: 0.05
+    minNominalSpeed: 0.5
+    footBonePrefix: foot
+    headBone: head
+    forearmBonePrefix: forearm
+    shinBonePrefix: shin
+  # Move-map picking (MoveMapSystem). Every value is the default.
+  - type: MoveMapConfig
+    linkPoint: 0.45
+    downKickScore: 20
+    rangeScore: 10
+    directionScore: 3
+    anyDirectionScore: 1
+    outOfWindowPenalty: 0.5
+    signalStrikeShare: 0.75
+    minRate: 0.1
+  # Pose-graph tuning (PoseGraphSystem). Every value is the default.
+  - type: PoseGraphConfig
+    heavyMassScale: 1.6
+    heavyPowerScale: 1.35
+    minEdgeTime: 0.02
+    rollReachFloor: 1.2
+    rollReachSlack: 0.8
+  # Automatic defence (DefenseSystem, DefensePointSystem). Every value is the default.
+  - type: DefenseConfig
+    defendFrequency: 7
+    defendDamping: 0.9
+    checkRaiseScale: 1.3
+    blockReach: 0.36
+    manualBlockReaction: 0.5
+    interceptLead: 0.09
+    defendPointFollow: 18
+    bladeCrossNear: 0.7
+    bladeCrossFar: 1
+    interceptMid: 0.25
+    meetOnBladeMin: 0.6
+    activeContactShare: 0.4
+    activeBladeContactShare: 0.1
+    bladeLookAhead: 0.08
+    bladeLookAheadMax: 0.3
+    bladeGripAheadShare: 0.6
+    incomingArcDegrees: 70
+    minSpeedScale: 0.1
+    reactionSlack: 0.05
+    fallbackGuardRaise: 0.16
+    minLimbStrength: 0.25
+    manualBlockTimeShare: 0.6
+    lateBlockCooldown: 10
+    repickWeight: 0.5
+    lowFallbackHeight: 0.6
+    sideOffset: 0.12
+    minLowMeetHeight: 0.35
+    bareReachNear: 0.22
+    bareReachFar: 0.6
+    crossingThreshold: 0.05
+    fallbackActiveLength: 0.2
+    bindGrace: 0.6
+    minRate: 0.1
+    bladeCrossSmoothRate: 12
+    smoothMaxDistance: 1
+    smoothMinWeight: 0.02
+    interceptRiseWeight: 0.2
+    defendWeightMax: 1.1
+    releaseFrequencyScale: 0.7
+    releaseDamping: 1
+    releaseStopWeight: 0.01
+    releaseStopVelocity: 0.05
+    standingBlowLift: 0.2
+    blowSideOffset: 0.18
+    blowSideDeadzone: 0.08
+    bladeCrossForward: 0.7
+    bladeCrossUp: 0.55
+    bladeCrossSide: 0.6
+  # Parries, clashes and blade contact (ParrySystem, BladeContactSystem). Every value is the default.
+  - type: ParryConfig
+    blockMeetRaise: 0.1
+    shinHoldScale: 1.5
+    parryRestitution: 0.2
+    parryKickScale: 1.5
+    parryMaxPeak: 0.4
+    parryDefenderShare: 0.4
+    clashDamageScale: 0.35
+    parryGlance: 0.35
+    bladeContactSlack: 0.03
+    guardArmBones: [forearm.L, forearm.R]
+    behindGuardBones: [head, neck, chest]
+    leftHandBone: hand.L
+    rightHandBone: hand.R
+    leftArmBone: forearm.L
+    rightArmBone: forearm.R
+    minClosingSpeed: 0.5
+    weaponGuardExtraMass: 1.5
+    fleshMassShare: 0.04
+    minFleshMass: 1.5
+    minFleshDamage: 0.01
+    balancePushShare: 0.12
+    minBalanceMass: 20
+    bladeCrossTiming: 0.8
+    minBlockedRecovery: 0.3
+    minRecoveredEdgeTime: 0.1
+    fallbackSpringF: 6
+    fallbackSpringZeta: 0.7
+    fallbackSpringResponse: 0
+    placementOnLimb: 1
+    placementOff: 0.8
+    minGuardPower: 0.01
+    sideDeadzone: 0.05
+    minBladeContactLength: 0.05
+  # How a fighter staggers when a blow is defended or lands on hard armor (CombatReactionSystem). Every value is the default.
+  - type: StaggerConfig
+    recoilBone: forearm.R
+    recoilHeight: 1.2
+    minRecoilImpulse: 12
+    parryScale: 1
+    guardBreakScale: 1
+    armorRecoilScale: 0.5
   #- type: ChildSpawner
   #  children:
   #  - childProto
@@ -702,18 +1002,11 @@
     - { bone: "hand.L", softness: 0.35 }
     - { bone: "hand.R", softness: 0.35 }
     - { bone: "head", softness: 0.08 }
-  # Unarmed locomotion on the 13 keyframes (Assets/Prototypes/Poses), Overgrowth-style:
-  #   Idle, Crouch, Walk/Run/CrouchWalk x (Apart, Together), Roll_Side, Roll_Front, Jump_Up, Jump_Land, Flip.
-  # Each stride is two authored keys, feet apart (left foot forward) and feet together (legs passing); the other half of the
-  # cycle is the same two keys mirrored (the "_Mirror" ids, built by PoseCache). The four play as a loop with Catmull-Rom
-  # (cubic) interpolation, so the limbs keep their velocity through every key.
-  #
-  # Surveyor wheel: the phase advances with ground travel (syncPhaseToGroundTravel), one cycle = two steps of the foot
-  # strideLength x the tier's strideScale, so the feet never slide at any speed. Walk and run share that phase and are
-  # crossfaded by speed together with their stride sizes (a synchronized blend): any speed in between is a mix of both
-  # keys on a wheel of in-between size. Idle is the speed-0 tier; the crouch spring (CombatMovement) crossfades all of it
-  # with the crouch walk and the Crouch key. The bounce (bounceScale) is gravity over the step time, flatter when faster.
-  # restLocalOffset = the effector's rest position relative to this entity, in metres (the character faces +Z, left is +X).
+  # Live-tunable procedural motion parameters (editable in Procedural Motion Editor!).
+  - type: ProceduralMotionConfig
+  # Purely procedural locomotion (ProceduralAnimationSystem + ParametricGaitModel + ParametricCrawlModel):
+  # Zero authored locomotion/crouch/crawl keyframes — Walk, Jog, Run, Crouch, Crouch-Move, Front Crawl, and Back Crawl
+  # are generated continuously from ground-synced parametric curves and limb metrics below.
   - type: ProceduralLocomotion
     cycleSpeed: 0.9
     moveSpeed: 1.4
@@ -721,44 +1014,22 @@
     syncPhaseToGroundTravel: true
     idleSpeed: 0.15
     gaitWeight: 1.0
-    poseBlend: { curve: CatmullRom }
-    tierBlend: { curve: SmoothStep, frequency: 1.2, dampingRatio: 1.0 }
-    gaits:
-    - name: Idle
-      speed: 0.0
-      strideScale: 1.0
-      poses: [Idle]
-    - name: Walk
-      speed: 1.4
-      strideScale: 1.0
-      poses: [Walk_Apart, Walk_Together, Walk_Apart_Mirror, Walk_Together_Mirror]
-    - name: Run
-      speed: 5.5
-      strideScale: 2.2
-      poses: [Run_Apart, Run_Together, Run_Apart_Mirror, Run_Together_Mirror]
-    # Crouch walking: played instead of the gaits above by the crouch spring. The keys carry the crouch themselves.
-    sneakGaits:
-    - name: CrouchWalk
-      speed: 0.77
-      strideScale: 0.7
-      poses: [CrouchWalk_Apart, CrouchWalk_Together, CrouchWalk_Apart_Mirror, CrouchWalk_Together_Mirror]
+    tierBlend: { curve: SmoothStep, frequency: 5.0, dampingRatio: 1.0 }
     limbs:
     - role: LeftFoot
       endEffectorBone: "foot.L"
       phaseOffset: 0.0
       strideLength: 0.40
-      strideHeight: 0.12
+      strideHeight: 0.11
       lateralOffset: 0.0
-      restLocalOffset: [0.20, 0.17, -0.03]
+      restLocalOffset: [0.10, 0.11, -0.02]
     - role: RightFoot
       endEffectorBone: "foot.R"
       phaseOffset: 0.5
       strideLength: 0.40
-      strideHeight: 0.12
+      strideHeight: 0.11
       lateralOffset: 0.0
-      restLocalOffset: [-0.20, 0.17, -0.03]
-    # No hand limbs: the arms come from the keyframes and hang off the chest, so they follow the look twist and the
-    # acceleration tilt. Their IK chains above only solve when a layer claims a hand (grips, clutching, ledge grabs).
+      restLocalOffset: [-0.10, 0.11, -0.02]
   # Attribute scores (Attributes): 1001 is a baseline human in each. Strength is a log scale of max deadlift (101 = a gnat,
   # about 32 lb; 1001 = about 130 lb; 2051 = a superhuman, 675 lb) and scales clashes, knockback and blows. Agility scales
   # speed: strikes, guard raises and footwork. Constitution scales organ toughness and pain tolerance.

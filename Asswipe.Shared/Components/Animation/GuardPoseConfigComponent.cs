@@ -17,6 +17,7 @@ public struct GuardPoseConfigComponent : IComponent
     public ProtoId<PosePrototype> Pose = DefaultPose;
     /// <summary>Guard spring: natural frequency (Hz) and damping ratio (the hands snap up, with a little give).</summary>
     public float Frequency = 7f;
+    public float TransitionSeconds = 0.5f;
     public float Damping = 0.8f;
     /// <summary>The spring weight is clamped to 0..this; settled below these (weight, velocity) once the guard drops, its state is dropped.</summary>
     public float MaxWeight = 1.1f, SettleWeight = 1e-3f, SettleVelocity = 1e-2f;

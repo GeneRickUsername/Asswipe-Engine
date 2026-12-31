@@ -22,6 +22,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// its own ally, knocked down next to it gets the same (infighting); and an ally that strikes it becomes its target while
 /// still on its feet (a grudge). Every check prints a RESULT line (see <see cref="BeatdownTests"/>).
 /// </summary>
+[Scenario("beatdown")]
 public static class BeatdownScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -32,7 +33,7 @@ public static class BeatdownScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Arena");
+        bool playing = sp.PlayOnGround("Arena");
         Report.Check("arena", playing, sp.LastError ?? "");
         if (!playing) yield break;
         for (int i = 0; i < 60; i++) yield return null;

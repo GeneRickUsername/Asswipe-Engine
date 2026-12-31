@@ -1,0 +1,394 @@
+# A machine console (machine-interaction/DESIGN.md): the frame from Assets/Models/Machines/ConsoleFrame.blend, its
+# slanted panel facing +Z. Alt-click the panel to operate it. Its solid box is the frame's bounds.
+- type: entity
+  id: MachineConsole
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 900
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/console_frame.fbx"
+    offset: [0.0, 0.4, 0.0] # its origin is 0.4 m above its foot
+  - type: Machine
+    solidSize: [2.6, 1.6, 1.2]
+    solidCenter: [0.0, 0.8, 0.05]
+    interactRange: 1.8
+    pickCenter: [0.0, 1.4, 0.35]
+    pickRadius: 0.6
+    panelNormal: [0.0, 0.6, 0.8]
+    panelHalfSize: [0.82, 0.25]
+    controls: [MachineConsoleLever, MachineConsoleButton1, MachineConsoleButton2, MachineConsoleButton3, MachineConsoleButton4, MachineConsoleKnob, MachineConsoleReader]
+    indicators: [MachineConsoleArmedLamp, MachineConsoleGauge, MachineConsoleScreen]
+  # Its board, behind a screwed-on cover in the recess under the desk. It comes out past the desk's lip.
+  - type: BoardBay
+    center: [0.0, 0.33, 0.402]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.45
+  # One hand is enough: press button 1, then button 2 to arm, or press the reader while holding the console's key card (button 4 disarms), then pull the lever to fire "vend".
+  - type: Board
+    parts:
+    - { id: first, kind: Latch, in: [key_1, key_4], out: first }
+    - { id: second, kind: And, in: [first, key_2], out: second }
+    - { id: arm, kind: Or, in: [second, card], out: arm }
+    - { id: armed, kind: Latch, in: [arm, key_4], out: armed }
+    - { id: boost, kind: Amplifier, in: [lever], value: 2.0, out: boosted }
+    - { id: pulled, kind: Comparator, in: [boosted], value: 2.0, out: pulled }
+    - { id: go, kind: And, in: [armed, pulled], out: go }
+    - { id: vend, kind: Actuator, in: [go] }
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.32, 0.33, 0.35]
+      colorB: [0.24, 0.24, 0.25]
+      colorC: [0.22, 0.15, 0.09]
+      dirty: 0.15
+      damage: 0.15
+
+# The two halves of Assets/Models/Machines/Lever.blend. It turns about its local X axis at the origin.
+# Modelled about 3.4 units tall: placed at 0.1 scale.
+- type: entity
+  id: MachineLeverBase
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_base.fbx"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.07, 0.075, 0.085]
+      colorB: [0.05, 0.05, 0.06]
+      colorC: [0.12, 0.09, 0.06]
+
+# The console's controls, spawned by it. Positions are in the console's space; units are degrees (lever, knob) and m
+# (buttons). The lever and buttons move; the buttons and knob are stand-in boxes.
+- type: entity
+  id: MachineConsoleLever
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.45, 0.02, 0.02]
+      colorC: [0.35, 0.02, 0.01]
+  - type: MachineControl
+    id: lever
+    kind: Lever
+    pivot: [0.55, 1.384, 0.362]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.55, 1.534, 0.562]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.09
+    min: -20
+    max: 35
+    damping: 14
+    grabStiffness: 200
+  - type: DoodadOutput
+    pin: lever
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.5 }]
+
+- type: entity
+  id: MachineConsoleButton1
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: button_1
+    kind: Button
+    pivot: [0.02, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [0.02, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.035
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_1
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: MachineConsoleButton2
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: button_2
+    kind: Button
+    pivot: [0.11, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [0.11, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.035
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_2
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: MachineConsoleButton3
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: button_3
+    kind: Button
+    pivot: [0.2, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [0.2, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.035
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_3
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: MachineConsoleButton4
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/button.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: button_4
+    kind: Button
+    pivot: [0.29, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [0.29, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.035
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_4
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: MachineConsoleKnob
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/knob.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.90, 0.90, 0.90]
+      colorB: [0.72, 0.72, 0.72]
+      colorC: [0.54, 0.54, 0.54]
+  - type: MachineControl
+    id: knob
+    kind: Rotary
+    pivot: [0.15, 1.484, 0.312]
+    axis: [0.0, 0.6, 0.8]
+    handle: [0.15, 1.496, 0.328]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.06
+    min: -135
+    max: 135
+    damping: 14
+    grabStiffness: 200
+
+# Stand-in for a doodad that has no model yet: a plain box, sized by its placement's scale (m).
+- type: entity
+  id: MachinePlaceholderBox
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+
+
+# Lit while armed, and a needle for the boosted lever level (0 to 3; "vend" needs 2).
+- type: entity
+  id: MachineConsoleArmedLamp
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/lamp_small.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Lamp
+    net: armed
+    pivot: [0.29, 1.491, 0.322]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    onColor: [0.1, 1.0, 0.15]
+
+- type: entity
+  id: MachineConsoleGauge
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/gauge_needle.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.9, 0.9, 0.85]
+      colorB: [0.9, 0.9, 0.85]
+      colorC: [0.9, 0.9, 0.85]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Needle
+    net: boosted
+    pivot: [-0.05, 1.487, 0.321]
+    offset: [0.0, 0.028, -0.021]
+    axis: [0.0, 0.6, 0.8]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    minLevel: 0
+    maxLevel: 3
+    minAngle: 60
+    maxAngle: -60
+
+# The card reader, a flat dark slot left of the buttons, and the card it takes.
+- type: entity
+  id: MachineConsoleReader
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/card_reader.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.015, 0.015, 0.02]
+      colorB: [0.015, 0.015, 0.02]
+      colorC: [0.015, 0.015, 0.02]
+  - type: MachineControl
+    id: reader
+    kind: Button
+    pivot: [-0.12, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [-0.12, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.05
+    min: 0
+    max: 0.006
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: MachineSlot
+    accepts: console_key
+    pin: card
+
+- type: entity
+  id: ConsoleKeyCard
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 10
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/key_card.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.9, 0.7, 0.05]
+      colorB: [0.9, 0.7, 0.05]
+      colorC: [0.9, 0.7, 0.05]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: FloorItem
+  - type: Token
+    kind: console_key

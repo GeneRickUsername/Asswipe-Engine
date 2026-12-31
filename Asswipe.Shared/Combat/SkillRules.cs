@@ -41,17 +41,26 @@ public static class SkillRules
     /// A skill check: a d100p (which penetrates into a d20p, then d6s) moved by the task's difficulty. It succeeds by coming
     /// in under <paramref name="target"/>, the skill's mastery plus the ability modifier, or a universal skill's target.
     /// </summary>
-    public static bool Check(ref SharedRandom random, int target, TaskDifficulty difficulty, out int roll)
+    public static bool Check(ref SharedRandom random, int target, TaskDifficulty difficulty, out int roll) =>
+        Check(ref random, target, new DiceRoll(Die.D100, (int)difficulty), out roll);
+
+    /// <summary>A skill check with what the fighter rolls (<see cref="RollRules.For"/>).</summary>
+    public static bool Check(ref SharedRandom random, int target, DiceRoll dice, out int roll)
     {
-        roll = RollSystem.RollPenetrating(ref random, 100, out _) + (int)difficulty;
+        roll = dice.Roll(ref random);
         return roll < target;
     }
 
     /// <summary>An opposed check: both sides roll a d100p and add their skill mastery. A tie goes to the side that is not acting.</summary>
-    public static bool Opposed(ref SharedRandom random, int actorMastery, int resistMastery, out int actorTotal, out int resistTotal)
+    public static bool Opposed(ref SharedRandom random, int actorMastery, int resistMastery, out int actorTotal, out int resistTotal) =>
+        Opposed(ref random, new DiceRoll(Die.D100, Bonus: actorMastery), new DiceRoll(Die.D100, Bonus: resistMastery),
+            out actorTotal, out resistTotal);
+
+    /// <summary>An opposed check with what each side rolls (<see cref="RollRules.For"/>).</summary>
+    public static bool Opposed(ref SharedRandom random, DiceRoll actor, DiceRoll resist, out int actorTotal, out int resistTotal)
     {
-        actorTotal = RollSystem.RollPenetrating(ref random, 100, out _) + actorMastery;
-        resistTotal = RollSystem.RollPenetrating(ref random, 100, out _) + resistMastery;
+        actorTotal = actor.Roll(ref random);
+        resistTotal = resist.Roll(ref random);
         return actorTotal > resistTotal;
     }
 
@@ -60,15 +69,18 @@ public static class SkillRules
     /// is rolled and added to <paramref name="mastery"/> (to 100), and the same amount comes off the experience, so the
     /// surplus is not lost. Returns the amount gained (0 when the gap was not reached).
     /// </summary>
-    public static int TryImprove(ref SharedRandom random, ref int mastery, ref int experience, int gap)
+    public static int TryImprove(ref SharedRandom random, ref int mastery, ref int experience, int gap, DiceRoll? dice = null)
     {
         if (mastery >= MaxMastery || gap <= 0 || experience < gap) return 0;
-        int gain = RollSystem.RollPenetrating(ref random, ImproveSides(mastery), out _);
-        gain = Math.Min(gain, MaxMastery - mastery);
+        int gain = (dice ?? new DiceRoll(new Die(ImproveSides(mastery)))).Roll(ref random);
+        gain = Math.Clamp(gain, 0, MaxMastery - mastery);
         mastery += gain;
-        experience = Math.Max(0, experience - gain);
+        experience = Math.Max(0, experience - gap);
         return gain;
     }
+
+    /// <summary>What using a skill teaches, whether it worked or not: 1 for a trivial task, 10 for a difficult one.</summary>
+    public static int Experience(int difficulty) => Math.Max(1, (100 + difficulty) / 10);
 
     /// <summary>A move's timer after a speed specialization: 0.10 s off per point, but never below the connection's minimum.</summary>
     public static float ShavedTime(float time, int speedPoints, float minimumTime) =>

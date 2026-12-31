@@ -14,6 +14,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// Restart map in the Arena: an entity placed from the console and a weapon dropped on the floor are both gone after the
 /// restart. Every check prints a RESULT line (see <see cref="MapRestartTests"/>).
 /// </summary>
+[Scenario("map-restart")]
 public static class MapRestartScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

@@ -32,12 +32,14 @@ public class ArmorPlateDefinition
         Bone.Length > 0 ? string.Equals(Bone, bone, StringComparison.Ordinal) : Zones.Contains(zone);
 
     /// <summary>True when an outward surface normal (bone frame) lies inside the covered cone.</summary>
-    public bool CoversNormal(Vector3 localNormal)
+    public bool CoversNormal(Vector3 localNormal) => InCone(localNormal, Normal, CoverageDegrees);
+
+    /// <summary>True when a normal is within so many degrees of a facing.</summary>
+    public static bool InCone(Vector3 normal, Vector3 facing, float degrees)
     {
-        if (CoverageDegrees >= 179.9f) return true;
-        Vector3 n = Normal.LengthSquared() > 1e-8f ? Vector3.Normalize(Normal) : Vector3.UnitZ;
-        float cos = Vector3.Dot(Vector3.Normalize(localNormal), n);
-        return cos >= MathF.Cos(CoverageDegrees * MathF.PI / 180f);
+        if (degrees >= 179.9f) return true;
+        Vector3 n = facing.LengthSquared() > 1e-8f ? Vector3.Normalize(facing) : Vector3.UnitZ;
+        return Vector3.Dot(Vector3.Normalize(normal), n) >= MathF.Cos(degrees * MathF.PI / 180f);
     }
 
     public float TotalThicknessMm => Layers.Sum(l => l.ThicknessMm);

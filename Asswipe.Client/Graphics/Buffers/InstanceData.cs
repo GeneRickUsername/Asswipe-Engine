@@ -6,6 +6,7 @@ namespace Asswipe.Client.Graphics.Buffers;
 [StructLayout(LayoutKind.Sequential)]
 public struct InstanceData
 {
+    /// <summary>With world axes, from the origin of its scene (SceneGeometrySystem).</summary>
     public Matrix4x4 WorldMatrix;
     public uint BoneBufferOffset; // 0 for static meshes, or offset into bone palette SSBO
 
@@ -20,4 +21,8 @@ public struct InstanceData
     /// <c>BodyDamageTextures</c> array, sampled on UV0. 0 = none (layer 0 is kept blank).
     /// </summary>
     public uint DamageLayer;
+
+    /// <summary>How brightly it shines in its own colour (<see cref="Asswipe.Shared.Components.Graphics.GlowComponent"/>).</summary>
+    public float Glow;
+    private readonly Vector3 _padding;
 }

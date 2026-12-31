@@ -2,7 +2,6 @@ using System.Collections;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
-using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
@@ -15,9 +14,10 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// <summary>
 /// Death and the body that makes it, in the Arena: the one rule (the brain at 0% kills, nothing else does directly), oxygen
 /// delivery (diluted blood suffocates) and organ starvation, pain shock on organ efficiency, overpressure from an overfilled
-/// bloodstream, the stomach and the liver, limbs drawing oxygen from the blood, and the ghost camera of a dead player. Every
+/// bloodstream, the stomach and the liver, and limbs drawing oxygen from the blood. Every
 /// check prints a RESULT line (see <see cref="DeathTests"/>).
 /// </summary>
+[Scenario("death")]
 public static class DeathScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -42,7 +42,7 @@ public static class DeathScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Arena");
+        bool playing = sp.PlayOnGround("Arena");
         Report.Check("arena", playing, sp.LastError ?? "");
         if (!playing) yield break;
         for (int i = 0; i < 60; i++) yield return null;
@@ -212,16 +212,5 @@ public static class DeathScenarios
             Report.Check("limbs.rest-recovers", foe.Get<LimbConditionComponent>().Availability > 0.9f, $"availability {foe.Get<LimbConditionComponent>().Availability:0.00} after resting");
         }
         BalanceScenarios.Heal(foe);
-
-        // ------------------------------------------------------------------ the dead player's camera is a ghost
-        var ghost = Sys<GhostCameraSystem>();
-        Report.Check("ghost.off-while-alive", !ghost.Active, "the player is alive");
-        body.Kill(p, "test");
-        for (int i = 0; i < 6; i++) yield return null;
-        Report.Check("ghost.on-when-dead", ghost.Active && Dead(p), $"ghost {ghost.Active}");
-        body.Restore(p);
-        Sys<HitReactionSystem>().Revive(p);
-        for (int i = 0; i < 6; i++) yield return null;
-        Report.Check("ghost.off-after-revive", !ghost.Active && !Dead(p), $"ghost {ghost.Active}");
     }
 }

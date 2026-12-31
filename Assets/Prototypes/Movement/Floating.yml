@@ -1,0 +1,24 @@
+# How bodies move where nothing pulls (Asswipe.Shared/Systems/Movement/FloatMovementSystem.cs).
+#   reach                how far from its middle a body can push off or hold on to something (m)
+#   radius, head         half the width of a body, and how high its head is over its middle (m)
+#   pushSpeed, push      how fast hands move it along something (m/s), and how fast they bring it there (m/s^2)
+#   leap                 the speed of a push with the legs (m/s)
+#   steady               how fast hands that hold on stop a tumble (radians a second, each second)
+#   selfTurn, lookSlack  how fast a body turns itself the way it looks without touching anything (degrees a second), and how far
+#                        off its look can be before it does
+#   bounce               the share of its speed a body keeps when it bumps into something
+#   gyration, hitHeight  how far out its mass is on average, and how high over its middle a hit lands (m)
+- type: floatRules
+  id: Default
+  reach: 1.3
+  radius: 0.35
+  head: 0.8
+  pushSpeed: 2
+  push: 6
+  leap: 4
+  steady: 8
+  selfTurn: 60
+  lookSlack: 20
+  bounce: 0.2
+  gyration: 0.45
+  hitHeight: 0.35

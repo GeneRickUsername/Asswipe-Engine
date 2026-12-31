@@ -1,0 +1,7 @@
+# Comm units, and sound where there is little air. Every field and its default: CommRulesPrototype.cs.
+- type: commRules
+  id: Default
+  channels: 8
+  # Under this pressure (kPa) sound gets quieter, down to nothing in a vacuum. Within `touch` metres a body feels it anyway.
+  fullPressure: 20
+  touch: 1.2

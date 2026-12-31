@@ -13,10 +13,9 @@ public sealed class ItemRulesTests
         Assert.Equal(1f, ItemRules.HandlingSeconds(ItemSize.Medium));
         Assert.True(ItemRules.HandlingSeconds(ItemSize.Large) >= 2f);
         Assert.True(ItemRules.HandlingSeconds(ItemSize.Huge) >= ItemRules.HandlingSeconds(ItemSize.Large));
-        foreach (var s in Enum.GetValues<ItemSize>()) Assert.InRange(ItemRules.BagOpenSeconds(s), 1f, 2f);
         // The only cost of keeping an item in a bag is opening the bag.
-        Assert.Equal(ItemRules.HandlingSeconds(ItemSize.Small), ItemRules.RetrieveSeconds(ItemSize.Small, null));
-        Assert.Equal(ItemRules.HandlingSeconds(ItemSize.Small) + ItemRules.BagOpenSeconds(ItemSize.Medium), ItemRules.RetrieveSeconds(ItemSize.Small, ItemSize.Medium));
+        Assert.Equal(ItemRules.HandlingSeconds(ItemSize.Small), ItemRules.RetrieveSeconds(ItemSize.Small));
+        Assert.Equal(ItemRules.HandlingSeconds(ItemSize.Small) + 1f, ItemRules.RetrieveSeconds(ItemSize.Small, 1f));
     }
 
     [Fact]

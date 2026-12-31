@@ -1,0 +1,77 @@
+# What maps are built from (Assets/Maps). A map overrides only the fields it changes.
+- type: entity
+  id: MapSettings
+  components:
+  - type: MapInfo
+
+- type: entity
+  id: MapBrush
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: MapBrush
+    size: [4, 0.5, 4]
+    color: [0.55, 0.55, 0.58, 1]
+
+- type: entity
+  id: MapLane
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: LaneTrack
+
+- type: entity
+  id: MapZone
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: FreeRoamZone
+
+- type: entity
+  id: PlayerSpawn
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: SpawnPoint
+    kind: Player
+
+- type: entity
+  id: EnemySpawn
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: SpawnPoint
+    kind: Enemy
+    team: 1
+
+- type: entity
+  id: ItemSpawn
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: SpawnPoint
+    kind: Item
+
+# Opens another map as a space of its own. If that is a ship (Assets/Crafts/Shuttle.yml), it starts where this stands.
+- type: entity
+  id: MapSpace
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: MapSpace
+
+# Another level, stamped into this one (LevelStampSystem). It stands where its Transform is, or on a body of the solar system.
+- type: entity
+  id: LevelStamp
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: LevelStamp
+
+# A moon with ground: the map says which body it is and which planet prototype its ground is (SolarBodySystem).
+- type: entity
+  id: Moon
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: SolarBody

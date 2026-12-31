@@ -3,6 +3,7 @@ using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Engine;
@@ -11,14 +12,16 @@ namespace Asswipe.Systems;
 
 public sealed partial class LightGatherSystem : EntitySystem
 {
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
     [Dependency] private VulkanBufferManager _buffer = default!;
 
     // Arch: Define declarative QueryDescriptions instead of World.Query<...>()
-    private readonly QueryDescription _probeQueryDesc = new QueryDescription()
-        .WithAll<TransformComponent, LightProbeComponent>();
-
     private readonly QueryDescription _lightQueryDesc = new QueryDescription()
         .WithAll<TransformComponent, LightComponent>();
+
+    /// <summary>The lamps that light the space the camera is in, where they are and which way they point, for their glare.</summary>
+    public List<(Vector3 At, Vector3 Way, LightComponent Light)> Lamps { get; } = [];
 
     // Route to the Render phase in your SystemRegistry schedule
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -32,38 +35,13 @@ public sealed partial class LightGatherSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        Lamps.Clear();
         unsafe
         {
             // =========================================================================
-            // 1. GATHER LIGHT PROBES
+            // 1. GATHER GPU LIGHTS
             // =========================================================================
-            Core.World.Query(in _probeQueryDesc, (Entity entity, ref TransformComponent transform, ref LightProbeComponent probe) =>
-            {
-                ref var lightCtx = ref RenderFrameContext.LightBufferContext;
-
-                if (lightCtx.HostProbesPtr == null || lightCtx.ActiveProbeCount >= lightCtx.MaxProbes)
-                    return;
-
-                Vector3 worldPos = transform.WorldMatrix.GetTranslation().ToFloat();
-
-                ref GpuLightProbeData dst = ref *(lightCtx.HostProbesPtr + lightCtx.ActiveProbeCount);
-                dst.Position = new Vector4(worldPos, 1.0f);
-                dst.L0_0 = probe.L0_0;
-                dst.L1_m1 = probe.L1_m1;
-                dst.L1_0 = probe.L1_0;
-                dst.L1_p1 = probe.L1_p1;
-                dst.L2_m2 = probe.L2_m2;
-                dst.L2_m1 = probe.L2_m1;
-                dst.L2_0 = probe.L2_0;
-                dst.L2_p1 = probe.L2_p1;
-                dst.L2_p2 = probe.L2_p2;
-
-                lightCtx.ActiveProbeCount++;
-            });
-
-            // =========================================================================
-            // 2. GATHER GPU LIGHTS
-            // =========================================================================
+            int slot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(RenderFrameContext.Eye);
             Core.World.Query(in _lightQueryDesc, (Entity entity, ref TransformComponent transform, ref LightComponent lightComp) =>
             {
                 ref var lightCtx = ref RenderFrameContext.LightBufferContext;
@@ -71,8 +49,16 @@ public sealed partial class LightGatherSystem : EntitySystem
                 if (lightCtx.HostLightsPtr == null || lightCtx.ActiveLightCount >= lightCtx.MaxLights)
                     return;
 
-                Vector3 worldPos = transform.WorldMatrix.GetTranslation().ToFloat();
-                Vector3 worldDir = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, transform.WorldMatrix.ToFloat()));
+                var world = transform.WorldMatrix;
+                if (_spaces.Map.Several && _spaces.SlotOf(entity) is var at && at != slot)
+                {
+                    // The sun outside shines on a ship, but one aboard doesn't shine outside.
+                    if (!_ships.Between(at, slot, out var pose) || lightComp.LightType == LightType.Directional && !_ships.Inside(slot, at)) return;
+                    world *= pose.Matrix;
+                }
+
+                Vector3 worldPos = world.GetTranslation().ToFloat();
+                Vector3 worldDir = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, world.ToFloat()));
 
                 Matrix4x4 lightView = Matrix4x4.CreateLookAt(worldPos, worldPos + worldDir, Vector3.UnitY);
                 Matrix4x4 lightProj = Matrix4x4.Identity;
@@ -96,12 +82,13 @@ public sealed partial class LightGatherSystem : EntitySystem
                 dst.SpotParams = new Vector4(MathF.Cos(lightComp.InnerConeAngle), MathF.Cos(lightComp.OuterConeAngle), 0.005f, lightComp.ShadowIndex);
 
                 lightCtx.ActiveLightCount++;
+                if (lightComp.LightType != LightType.Directional && !lightComp.Unseen) Lamps.Add((worldPos, worldDir, lightComp));
             });
         }
 
         // =========================================================================
-        // 3. UPDATE GPU BUFFER COUNTS
+        // 2. UPDATE GPU BUFFER COUNTS
         // =========================================================================
-        _buffer.UpdateCounts(RenderFrameContext.LightBufferContext.ActiveProbeCount, RenderFrameContext.LightBufferContext.ActiveLightCount);
+        _buffer.UpdateCounts(RenderFrameContext.LightBufferContext.ActiveLightCount);
     }
 }

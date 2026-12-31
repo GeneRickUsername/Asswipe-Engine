@@ -1,0 +1,30 @@
+#version 460
+// Depth of field, first step: the picture at half the size, and how far each pixel is out of focus. The w is the radius of its blur in
+// pixels of this picture, below 0 in front of what is sharp.
+#include "effect.glsl"
+
+float Blur(ivec2 pixel, float height) {
+    float depth = texelFetch(u_Depth, pixel, 0).r;
+    float away = depth <= 0.0 ? 1e6 : dot(ViewPlace((vec2(pixel) + 0.5) / vec2(textureSize(u_Depth, 0)), depth) - u_View.camera.xyz, u_View.forward.xyz);
+    if (away > u_View.focus.y) return u_View.focus.z * height * (1.0 - u_View.focus.y / away);
+    if (away < u_View.focus.x) return -u_View.focus.w * height * min(u_View.focus.x / max(away, 0.05) - 1.0, 1.0);
+    return 0.0;
+}
+
+void main() {
+    if (Outside()) return;
+    ivec2 size = textureSize(u_A, 0), pixel = At() * 2;
+    float height = float(imageSize(u_To).y);
+    vec4 sum = vec4(0.0);
+    float least = 1e6, total = 0.0;
+    for (int i = 0; i < 4; i++) {
+        ivec2 there = min(pixel + ivec2(i & 1, i >> 1), size - 1);
+        vec3 light = texelFetch(u_A, there, 0).rgb;
+        float blur = Blur(there, height), weight = 1.0 / (1.0 + Bright(light)); // so that single bright pixels don't flicker
+        sum += vec4(light, 0.0) * weight;
+        total += weight;
+        // What is sharp stays so.
+        if (abs(blur) < abs(least)) least = blur;
+    }
+    imageStore(u_To, At(), vec4(sum.rgb / total, least));
+}

@@ -16,6 +16,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Silk.NET.Maths;
 using Asswipe.Shared.Components.IK;
@@ -28,6 +29,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// turn of the head and chest stays on top of the head look instead of being turned straight back to the foe. Every check
 /// prints a RESULT line (see <see cref="CombatPoseTests"/>).
 /// </summary>
+[Scenario("combat-pose")]
 public static class CombatPoseScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -70,7 +72,7 @@ public static class CombatPoseScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Arena");
+        bool playing = sp.PlayOnGround("Arena");
         Report.Check("arena", playing, sp.LastError ?? "");
         if (!playing) yield break;
         for (int i = 0; i < 60; i++) yield return null;
@@ -93,8 +95,8 @@ public static class CombatPoseScenarios
         if (rest == null || fist == null || !bones.ContainsKey("head")) yield break;
         bool wallCfg = p.Has<WallRunPoseConfigComponent>() && p.Has<WallRunPoseStateComponent>();
         var wc = wallCfg ? p.Get<WallRunPoseConfigComponent>() : default;
-        Report.Check("wallrun.config", wallCfg && wc.SideLean > 0f && wc.Stride > 0f && wc.FootDrop > 0f,
-            $"components {wallCfg}, side lean {wc.SideLean}, stride {wc.Stride}, foot drop {wc.FootDrop}");
+        Report.Check("wallrun.config", wallCfg && wc.SidePush > 0f && wc.Stride > 0f && wc.FootDrop > 0f,
+            $"components {wallCfg}, side push {wc.SidePush}, stride {wc.Stride}, foot drop {wc.FootDrop}");
         bool defCfg = p.Has<DefensePoseConfigComponent>();
         var dc = defCfg ? p.Get<DefensePoseConfigComponent>() : default;
         Report.Check("defense.config", defCfg && dc.ForearmHandRise > 0f && dc.ShinFootDrop > 0f && dc.HandLeftBone == "hand.L",

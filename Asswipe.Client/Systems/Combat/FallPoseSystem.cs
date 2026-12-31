@@ -1,4 +1,6 @@
 using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using Asswipe.Client.Systems.Animation;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
@@ -35,7 +37,7 @@ public sealed class FallPoseSystem : EntitySystem
         Vector3 dir = reaction.StumbleDirection;
         if (_ragdolls.TryGetDynamicBody(entity, cfg.HipsBody, out _, out var hips) && _ragdolls.TryGetDynamicBody(entity, cfg.ChestBody, out _, out var chest))
         {
-            Vector3 lean = chest - hips; lean.Y = 0f;
+            Vector3 lean = (chest - hips).ToFloat(); lean.Y = 0f;
             if (lean.LengthSquared() > 1e-4f) dir = Vector3.Normalize(lean);
             // while it balances the arms are ArmSelfPreservationSystem's (counter-balance, grab, brace): want stays 0
         }

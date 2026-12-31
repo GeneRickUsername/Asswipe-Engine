@@ -24,6 +24,18 @@ public enum DebugOverlayLayers
     Strikes = 1 << 8,
     /// <summary>Each armed fighter's blade as the contact test sees it (grip to tip, with its radius), lit red while it crosses another blade.</summary>
     Blades = 1 << 9,
-    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades,
+    Click = 1 << 10,
+    /// <summary>Where the sound rays bounce, and each playing sound's echoes.</summary>
+    Sound = 1 << 11,
+    Firearm = 1 << 12,
+    /// <summary>Unified mass-weighted Center of Mass, ground plumb line, foot support polygon, and CoM velocity vector.</summary>
+    Com = 1 << 13,
+    /// <summary>Unified Fall/Get-Up recovery phase halo, AirborneHold/HeldDown flags, standing strength, and gravity scaling.</summary>
+    Recovery = 1 << 14,
+    /// <summary>Weapon recoil &amp; handling: bore-over-grip lever arm, live rise/yaw/roll/hop vectors, weapon mass &amp; 1H/2H grip.</summary>
+    Recoil = 1 << 15,
+    /// <summary>Procedural animation &amp; roll overlay: CoM plumb line, hip-knee-foot alignment, pinned feet, elbow/knee poles, roll arch/spin axis &amp; head clearance.</summary>
+    Anim = 1 << 16,
+    All = Firearm | Click | Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades | Sound | Com | Recovery | Recoil | Anim,
 }
 

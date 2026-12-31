@@ -6,15 +6,24 @@
 // MGSV-era Fox Engine titles shipped with: a toe, a long linear section (colours keep their ratios there) and a
 // shoulder that rolls off to the display's peak.
 
+// Before that it adds what happens in the lens (PictureEffectsPass.cs). What it writes is encoded as sRGB, which fxaa.frag needs.
+
 layout(set = 0, binding = 0) uniform sampler2D u_Hdr;
+layout(set = 0, binding = 1) uniform sampler2D u_Bloom;
+layout(set = 0, binding = 2) uniform sampler2D u_Flare;
+layout(set = 0, binding = 3) uniform sampler2D u_Dirt;
 
 layout(push_constant) uniform Push {
     vec4 curve;  // x P max display brightness, y a contrast, z m start of the linear section, w l its length
-    vec4 curve2; // x c black tightness, y b pedestal, z = 1 to encode sRGB here (UNORM swapchain), w unused
+    vec4 curve2; // x c black tightness, y b pedestal, zw unused
+    vec4 lens;   // how strong: x bloom, y dirt on the lens, z flares, w how much darker the corners are
+    vec4 eyes, body, how, spot; // what the player's body does to the picture (body_view.glsl)
 } pc;
 
 layout(location = 0) in vec2 inUV;
 layout(location = 0) out vec4 out_Color;
+
+#include "body_view.glsl"
 
 vec3 GranTurismo(vec3 x) {
     float P = pc.curve.x, a = pc.curve.y, m = pc.curve.z, l = pc.curve.w;
@@ -41,7 +50,11 @@ vec3 LinearToSrgb(vec3 c) {
 
 void main() {
     vec3 hdr = max(texelFetch(u_Hdr, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));
-    vec3 ldr = clamp(GranTurismo(hdr), 0.0, 1.0);
-    if (pc.curve2.z > 0.5) ldr = LinearToSrgb(ldr);
-    out_Color = vec4(ldr, 1.0);
+    vec2 size = vec2(textureSize(u_Hdr, 0)), uv = gl_FragCoord.xy / size;
+    vec3 bloom = textureLod(u_Bloom, uv, 0.0).rgb, flare = textureLod(u_Flare, uv, 0.0).rgb;
+    float dirt = textureLod(u_Dirt, uv, 0.0).r;
+    hdr += bloom * pc.lens.x + (bloom + flare) * dirt * pc.lens.y + flare * pc.lens.z * (0.6 + dirt * 0.8);
+    vec2 off = uv - 0.5;
+    hdr *= 1.0 - pc.lens.w * smoothstep(0.1, 0.5, dot(off, off));
+    out_Color = vec4(LinearToSrgb(ThroughBody(clamp(GranTurismo(hdr), 0.0, 1.0), uv, size.x / size.y, pc.eyes, pc.body, pc.how, pc.spot)), 1.0);
 }

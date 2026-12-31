@@ -1,0 +1,36 @@
+# The Colt Python as a carried item (how it works: Weapons/ColtPython.yml).
+- type: entity
+  id: ColtPythonItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1500
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Small
+  - type: WeaponItem
+    weapon: ColtPython
+  - type: CombatWeapon
+    id: ColtPython
+    kind: Firearm
+    graph: KnifeGraph
+    drawTime: 0.25
+  - type: MeleeWeapon
+    massKg: 1.2
+    swingSpeed: 7
+    damageMultiplier: 1.2
+    damageType: Blunt
+    guardStrength: 10
+  - type: RangedWeapon
+    ammo: Revolver357
+    magazineSize: 6
+    fireInterval: 0.35
+    reloadTime: 2.6
+  # Seen from its left side and a little from behind, with room under it for the hand with the magazine.
+  - type: CloseLook
+    size: [0.52, 0.42]
+    distance: 0.45
+    turnDegrees: [0, -125, 0]
+    tiltDegrees: 25
+    center: [0, 0, 0.08]

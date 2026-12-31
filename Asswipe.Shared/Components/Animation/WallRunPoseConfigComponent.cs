@@ -3,8 +3,8 @@ using Asswipe.Shared.Movement;
 namespace Asswipe.Shared.Components.Animation;
 
 /// <summary>
-/// How a rig looks running on a wall (authored in the entity prototype, <c>- type: WallRunPoseConfig</c>): the lean off the
-/// wall, the in-plane pitch along the run, and the surveyor-wheel the feet run on. The values written here are the
+/// How a rig looks running on a wall (authored in the entity prototype, <c>- type: WallRunPoseConfig</c>): the push that leans it off the
+/// wall, and the surveyor-wheel the feet run on. The values written here are the
 /// fallbacks when a prototype leaves a field out; WallRunAnimationSystem reads everything from the component.
 /// </summary>
 public struct WallRunPoseConfigComponent : IComponent
@@ -17,19 +17,9 @@ public struct WallRunPoseConfigComponent : IComponent
     public float MaxWeight = 1.1f;
     /// <summary>Spring settled below these (weight, velocity) once off the wall: the state is dropped.</summary>
     public float SettleWeight = 1e-3f, SettleVelocity = 1e-2f;
-    /// <summary>Lean out from the wall about the hips (degrees): running along it, and going up it.</summary>
-    public float SideLean = 28f, ClimbLean = 14f;
-    /// <summary>Forward lean into a run along the wall (degrees).</summary>
-    public float RunForwardLean = 10f;
-
-    /// <summary>Most the body turns in the wall plane to point the pelvis up or down the run (degrees).</summary>
-    public float PitchMax = 55f;
-    /// <summary>Pitch spring on the wall (Hz, damping), and off it once the feet land (Hz, damping).</summary>
-    public float PitchFrequency = 3f, PitchDamping = 0.9f, PitchOutFrequency = 2.5f, PitchOutDamping = 1f;
-    /// <summary>In the air the pitch is held: its spring motion dies away at this rate (1/s).</summary>
-    public float PitchAirHoldRate = 8f;
-    /// <summary>Speed along the wall (m/s) under which the body does not pitch, and the pitch settles below these (degrees, deg/s).</summary>
-    public float PitchMinSpeed = 0.3f, PitchSettleAngle = 0.05f, PitchSettleVelocity = 0.05f, PitchMinApplied = 0.01f;
+    /// <summary>The wall's push out from the face at full speed (m/s^2), running along it and going up it. The body leans
+    /// off the wall by atan(push / gravity): 9.5 is 28 degrees and 4.5 is 14 at gravity 18.</summary>
+    public float SidePush = 9.5f, ClimbPush = 4.5f;
 
     /// <summary>The face is found by a ray from this far up the body (m), up to <see cref="FaceRayLength"/> (m); with no hit the distance is <see cref="FallbackFaceDistance"/>.</summary>
     public float FaceRayHeight = 0.95f, FaceRayLength = 2f, FallbackFaceDistance = 0.6f;

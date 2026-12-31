@@ -1,0 +1,67 @@
+# A creature that walks and fights with clay stand-ins: a long body on six legs, that bites.
+# A leg's "step" and a bone's "blow" have defaults for everything that isn't given (PartStep, PartBlow).
+- type: creaturePart
+  id: ClayCrawlerBody
+  kind: Torso
+  balls:
+  - { bone: hips, at: [0, 0.75, -0.55], radius: 0.17 }
+  - { bone: spine, at: [0, 0.78, -0.2], radius: 0.2 }
+  - { bone: chest, at: [0, 0.8, 0.25], radius: 0.2 }
+  - { bone: neck, at: [0, 0.9, 0.55], radius: 0.11 }
+  - { bone: head, at: [0, 0.98, 0.8], radius: 0.13 }
+  bones:
+  - { bone: hips, layers: HumanPelvis }
+  - { bone: spine, layers: HumanAbdomen }
+  - { bone: chest, layers: HumanChest }
+  - { bone: neck, layers: HumanNeck }
+  - { bone: head, layers: HumanHead, blow: { type: Blade, damage: 12, mass: 6, speed: 6, sharpness: 0.4, width: 0.12 } }
+  organs:
+  - { id: Brain, kind: Brain, bone: head, halfExtents: [0.05, 0.05, 0.05], maxHealth: 30, pain: 1, bleed: 0.002 }
+  - { id: Heart, kind: Heart, bone: chest, halfExtents: [0.05, 0.06, 0.05], maxHealth: 35, pain: 0.8, bleed: 0.012 }
+
+- type: creaturePart
+  id: ClayLeg
+  kind: Leg
+  open: true
+  sides: 14
+  # The knee is a little to the front of the leg, so it knows which way to bend.
+  balls:
+  - { bone: thigh.L, at: [0, 0, 0], radius: 0.075 }
+  - { bone: shin.L, at: [0, 0.34, 0.06], radius: 0.055 }
+  - { bone: foot.L, at: [0, 0.68, 0], radius: 0.05 }
+  bones:
+  - { bone: thigh.L, layers: HumanThigh }
+  - { bone: shin.L, layers: HumanShin }
+  - { bone: foot.L, layers: HumanFoot }
+
+- type: creature
+  id: ClayCrawler
+  body: ClayCrawlerBody
+  # Each leg goes out to the side and down, with its knee up.
+  parts:
+  - { part: ClayLeg, bone: chest, offset: [0.0800, -0.0601, 0.0221], rotation: [-0.6650, -0.5548, -0.4384, -0.2405], blend: 0.05, mirror: true }
+  - { part: ClayLeg, bone: spine, offset: [0.0800, 0.0790, 0.0235], rotation: [-0.6253, -0.6101, -0.3575, -0.3301], blend: 0.05, mirror: true }
+  - { part: ClayLeg, bone: hips, offset: [0.0800, 0.1005, -0.0014], rotation: [-0.6320, -0.6026, -0.3700, -0.3172], blend: 0.05, mirror: true }
+
+- type: entity
+  id: ClayCrawler
+  parent: ClayGrub
+  components:
+  - type: LoadMesh
+    meshPath: "creature:ClayCrawler"
+  - type: CombatMovement
+    playerControlled: false
+    velocityFacing: true
+    maxTilt: 3 # it leans on many legs, not on two
+    walkSpeed: 1.4
+    runSpeed: 3
+    jumpSpeed: 0
+    wallRunMaxTime: 0
+  # Its attack range comes from its reach.
+  - type: Ai
+    team: 1
+    viewDistance: 14
+    viewAngle: 70
+    aggression: 0.6
+    beatdown: false
+    drawWeapons: false

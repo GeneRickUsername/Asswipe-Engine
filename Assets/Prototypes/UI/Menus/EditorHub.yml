@@ -1,0 +1,166 @@
+# Categorized 2-column Studio Editor Hub (replaces the flat 10-button EditorSelector stack).
+
+- type: widget
+  id: EditorSelector
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: EditorSelector
+    back: MainMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [680, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: STUDIO EDITORS
+    - widget: Subtitle
+      components:
+      - type: WidgetText
+        text: Author worlds, stations, rigs, weapons, and armor.
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: WORLD & LEVELS
+    - widget: HRow
+      children:
+      - widget: PrimaryMenuButton
+        name: MapEditorButton
+        components:
+        - type: WidgetRect
+          size: [202, 46]
+        - type: WidgetText
+          text: Map Editor
+        - type: WidgetClickAction
+          action: screen:MapEditor
+      - widget: PrimaryMenuButton
+        name: FactoryFloorButton
+        components:
+        - type: WidgetRect
+          size: [202, 46]
+        - type: WidgetText
+          text: Factory Floor
+        - type: WidgetClickAction
+          action: screen:FactoryFloor
+      - widget: MenuButton
+        name: ColliderEditorButton
+        components:
+        - type: WidgetRect
+          size: [202, 46]
+        - type: WidgetText
+          text: Collider Editor
+        - type: WidgetClickAction
+          action: screen:ColliderEditor
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: RIGS, IK & CREATURES
+    - widget: HRow
+      children:
+      - widget: PrimaryMenuButton
+        name: ProceduralEditorButton
+        components:
+        - type: WidgetRect
+          size: [308, 44]
+        - type: WidgetText
+          text: Procedural Motion Editor
+        - type: WidgetClickAction
+          action: screen:ProceduralEditor
+      - widget: MenuButton
+        name: ConstraintsEditorButton
+        components:
+        - type: WidgetRect
+          size: [308, 44]
+        - type: WidgetText
+          text: IK Constraints Editor
+        - type: WidgetClickAction
+          action: screen:ConstraintsEditor
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: AnimationEditorButton
+        components:
+        - type: WidgetRect
+          size: [202, 44]
+        - type: WidgetText
+          text: Animation Editor
+        - type: WidgetClickAction
+          action: screen:AnimationEditor
+      - widget: PrimaryMenuButton
+        name: HandPoseEditorButton
+        components:
+        - type: WidgetRect
+          size: [202, 44]
+        - type: WidgetText
+          text: Hand Pose Editor
+        - type: WidgetClickAction
+          action: screen:HandPoseEditor
+      - widget: MenuButton
+        name: CreatureEditorButton
+        components:
+        - type: WidgetRect
+          size: [202, 44]
+        - type: WidgetText
+          text: Creature Editor
+        - type: WidgetClickAction
+          action: screen:CreatureEditor
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: WEAPONS, ARMOR & INVENTORY
+    - widget: HRow
+      children:
+      - widget: PrimaryMenuButton
+        name: ArmsWorkshopButton
+        components:
+        - type: WidgetRect
+          size: [308, 44]
+        - type: WidgetText
+          text: "Arms Workshop"
+        - type: WidgetClickAction
+          action: screen:ArmsWorkshop
+      - widget: PrimaryMenuButton
+        name: ArmorWorkshopButton
+        components:
+        - type: WidgetRect
+          size: [308, 44]
+        - type: WidgetText
+          text: "Armor Workshop"
+        - type: WidgetClickAction
+          action: screen:ArmorWorkshop
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: WeaponEditorButton
+        components:
+        - type: WidgetRect
+          size: [202, 44]
+        - type: WidgetText
+          text: Weapon Editor
+        - type: WidgetClickAction
+          action: screen:WeaponEditor
+      - widget: MenuButton
+        name: ArmorEditorButton
+        components:
+        - type: WidgetRect
+          size: [202, 44]
+        - type: WidgetText
+          text: Armor Editor
+        - type: WidgetClickAction
+          action: screen:ArmorEditor
+      - widget: MenuButton
+        name: InventoryEditorButton
+        components:
+        - type: WidgetRect
+          size: [202, 44]
+        - type: WidgetText
+          text: Inventory Editor
+        - type: WidgetClickAction
+          action: screen:InventoryEditor
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [140, 40]

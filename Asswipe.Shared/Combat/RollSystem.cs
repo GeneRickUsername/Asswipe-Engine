@@ -42,6 +42,13 @@ public static class RollSystem
         return total;
     }
 
+    /// <summary>A penetrating roll of a <see cref="Die"/>.</summary>
+    public static int RollPenetrating(ref SharedRandom random, Die die, out int firstDie, out bool penetrated, uint fallbackSeed = 0x2D1CEu)
+    {
+        Func<int, int> extraOf = die.ExtraSides > 0 ? _ => die.ExtraSides : ExtraSidesOf;
+        return RollPenetrating(ref random, die.Sides, extraOf, out penetrated, out firstDie, fallbackSeed);
+    }
+
     private static int RollPenetrating(ref SharedRandom random, int sides, Func<int, int> extraOf, out bool penetrated, uint fallbackSeed) =>
         RollPenetrating(ref random, sides, extraOf, out penetrated, out _, fallbackSeed);
 

@@ -1,0 +1,51 @@
+# Asswipe map (format 3): Continuous HullCage Atmospheric Plane with procedural airfoil wings (ZERO BlockGrid!).
+meta: { format: 3, nextUid: 15 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Plane, author: Asswipe, description: "A continuous smooth-hull atmospheric plane with procedural airfoil wings, refractive cockpit canopy, BatteryBank PowerNet, and 3-axis flight controls.", killHeight: -400 }
+    - { type: Ship, hullCenter: [0, 1.0, 0], hullSize: [13, 4, 10] }
+- proto: CraftHullPlaneSmooth
+  entities:
+  - uid: 2
+    components:
+    - { type: MapName, name: planeAirframe }
+    - { type: Transform, position: [0, 1.1, 0] }
+- proto: CraftWingUnit
+  entities:
+  - uid: 8
+    components:
+    - { type: Transform, position: [0.95, 1.05, 0.2] }
+  - uid: 9
+    components:
+    - { type: Transform, position: [-0.95, 1.05, 0.2], scale: [-1, 1, 1] }
+- proto: ShipHelm
+  entities:
+  - uid: 3
+    components:
+    - { type: Transform, position: [0, 0.45, -1.8] }
+    - { type: RadioTransceiver, channel: air_control, net: radio, tier: BasicWifi }
+- proto: BatteryBank
+  entities:
+  - uid: 4
+    components:
+    - { type: MapName, name: planeBattery }
+    - { type: Transform, position: [-0.65, 0.45, -0.6], rotation: [0, 90, 0] }
+- proto: PilotChair
+  entities:
+  - uid: 5
+    components:
+    - { type: Transform, position: [0, 0.45, -0.9], rotation: [0, 180, 0] }
+- proto: Light
+  entities:
+  - uid: 6
+    components:
+    - { type: Transform, position: [0, 1.8, -0.5] }
+    - { type: Light, intensity: 3.0, range: 10 }
+- proto: PlayerSpawn
+  entities:
+  - uid: 7
+    components:
+    - { type: Transform, position: [0, 0.5, 0.8], rotation: [0, 180, 0] }

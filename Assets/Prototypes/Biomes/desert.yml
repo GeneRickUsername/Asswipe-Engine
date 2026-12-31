@@ -1,5 +1,8 @@
 - type: biome
   id: desert
+  ground: Sand
+  colorB: [0.80, 0.66, 0.44, 1.0]
+  colorC: [0.95, 0.90, 0.74, 1.0]
   color: [0.90, 0.82, 0.58, 1.0]
-  percipitation: 0.05
+  precipitation: 0.05
   temperature: 105

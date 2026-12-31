@@ -147,8 +147,7 @@ public sealed partial class NerveSystem
         var pl = SkeletonHierarchy.ComputeWorldMatrix(l).GetTranslation();
         var pr = SkeletonHierarchy.ComputeWorldMatrix(r).GetTranslation();
         Vector3 across = (pl - pr).ToFloat();
-        Vector3 mid = ((pl + pr) * 0.5).ToFloat();
-        return Vector3.Dot(point.ToFloat() - mid, across) > 0f;
+        return Vector3.Dot((point - (pl + pr) * 0.5).ToFloat(), across) > 0f;
     }
 
     private static void StepClutch(Entity rig, ref NerveComponent n, float dt, bool dead)

@@ -96,12 +96,19 @@ public static class WeaponActions
     public static WeaponDefinitionPrototype Clone(WeaponDefinitionPrototype d) => new()
     {
         ID = d.ID,
+        Archetype = d.Archetype,
         Preview = d.Preview,
+        MeleeGraph = d.MeleeGraph,
         HandBone = d.HandBone,
         SupportBone = d.SupportBone,
         Function = (WeaponFunction)CloneShallow(d.Function),
-        Sockets = d.Sockets.Select(s => new WeaponSocketDefinition { Name = s.Name, Kind = s.Kind, Position = s.Position, Rotation = s.Rotation }).ToList(),
-        Parts = d.Parts.Select(p => new WeaponPartDefinition { Name = p.Name, Role = p.Role, Position = p.Position, Rotation = p.Rotation, Size = p.Size, Color = p.Color }).ToList(),
+        Melee = d.Melee == null ? null : DataYaml.Copy(d.Melee),
+        Mechanism = d.Mechanism == null ? null : DataYaml.Copy(d.Mechanism),
+        Bow = d.Bow == null ? null : DataYaml.Copy(d.Bow),
+        Skeleton = d.Skeleton,
+        Materials = d.Materials.ToList(),
+        Sockets = d.Sockets.Select(DataYaml.Copy).ToList(),
+        Parts = d.Parts.Select(DataYaml.Copy).ToList(),
         Actions = d.Actions.Select(Clone).ToList(),
         BlockRails = d.BlockRails.ToList(),
         HitShapes = d.HitShapes.Select(h => new WeaponHitShape { Name = h.Name, From = h.From, To = h.To, Radius = h.Radius, Damage = h.Damage, Wound = h.Wound }).ToList(),
@@ -110,6 +117,8 @@ public static class WeaponActions
         ModelPosition = d.ModelPosition,
         ModelRotation = d.ModelRotation,
         ModelScale = d.ModelScale,
+        ModularParts = d.ModularParts.Select(DataYaml.Copy).ToList(),
+        ProceduralSprings = d.ProceduralSprings.Select(DataYaml.Copy).ToList(),
     };
 
     public static WeaponActionDefinition Clone(WeaponActionDefinition a) => new()
@@ -145,6 +154,8 @@ public static class WeaponActions
         sb.Append("# Authored with the Weapon Editor. Weapon frame: +Z out of the muzzle, +Y up, +X right, metres.\n");
         sb.Append("- type: weaponDefinition\n");
         sb.Append("  id: ").Append(Quote(d.ID)).Append('\n');
+        if (d.Archetype.Length > 0) sb.Append("  archetype: ").Append(Quote(d.Archetype)).Append('\n');
+        if (d.MeleeGraph.Length > 0) sb.Append("  meleeGraph: ").Append(Quote(d.MeleeGraph)).Append('\n');
         sb.Append("  preview: ").Append(Quote(d.Preview)).Append('\n');
         sb.Append("  handBone: ").Append(Quote(d.HandBone)).Append('\n');
         sb.Append("  supportBone: ").Append(Quote(d.SupportBone)).Append('\n');
@@ -179,7 +190,25 @@ public static class WeaponActions
         sb.Append(d.Sockets.Count == 0 ? "  sockets: []\n" : "  sockets:\n");
         foreach (var s in d.Sockets)
             sb.Append("  - { name: ").Append(Quote(s.Name)).Append(", kind: ").Append(s.Kind).Append(", position: ").Append(V(s.Position))
-              .Append(", rotation: ").Append(Q(Quaternion.Normalize(s.Rotation))).Append(" }\n");
+              .Append(", rotation: ").Append(Q(Quaternion.Normalize(s.Rotation)))
+              .Append(s.MeleeGraph.Length > 0 ? ", meleeGraph: " + Quote(s.MeleeGraph) : "")
+              .Append(s.Bone.Length > 0 ? ", bone: " + Quote(s.Bone) : "").Append(s.Hand.Length > 0 ? ", hand: " + Quote(s.Hand) : "").Append(s.FingerGap > 0f ? ", fingerGap: " + F(s.FingerGap) : "").Append(" }\n");
+
+        if (d.Melee is { } melee)
+        {
+            sb.Append("  melee:\n");
+            DataYaml.Lines(sb, melee, "    ");
+        }
+        if (d.Bow is { } bow)
+        {
+            sb.Append("  bow:\n");
+            DataYaml.Lines(sb, bow, "    ");
+        }
+        if (d.Mechanism is { } mechanism)
+        {
+            sb.Append("  mechanism:\n");
+            DataYaml.Lines(sb, mechanism, "    ");
+        }
 
         if (d.HitShapes.Count > 0)
         {
@@ -196,15 +225,60 @@ public static class WeaponActions
         foreach (var p in d.Parts)
             sb.Append("  - { name: ").Append(Quote(p.Name)).Append(", role: ").Append(p.Role).Append(", position: ").Append(V(p.Position))
               .Append(", rotation: ").Append(Q(Quaternion.Normalize(p.Rotation))).Append(", size: ").Append(V(p.Size))
-              .Append(", color: [").Append(F(p.Color.X)).Append(", ").Append(F(p.Color.Y)).Append(", ").Append(F(p.Color.Z)).Append(", ").Append(F(p.Color.W)).Append("] }\n");
+              .Append(", color: [").Append(F(p.Color.X)).Append(", ").Append(F(p.Color.Y)).Append(", ").Append(F(p.Color.Z)).Append(", ").Append(F(p.Color.W)).Append(p.Bone.Length > 0 ? "], bone: " + Quote(p.Bone) + " }\n" : "] }\n");
 
         if (d.Holster.Length > 0) sb.Append("  holster: ").Append(Quote(d.Holster)).Append('\n');
+        if (d.Skeleton.Length > 0) sb.Append("  skeleton: ").Append(Quote(d.Skeleton)).Append('\n');
+        if (d.Materials.Count > 0)
+        {
+            sb.Append("  materials:\n");
+            foreach (var slot in d.Materials) sb.Append("  - ").Append(DataYaml.Inline(slot)).Append('\n');
+        }
         if (d.Model.Length > 0)
         {
             sb.Append("  model: ").Append(Quote(d.Model)).Append('\n');
             sb.Append("  modelPosition: ").Append(V(d.ModelPosition)).Append('\n');
             sb.Append("  modelRotation: ").Append(Q(Quaternion.Normalize(d.ModelRotation))).Append('\n');
             sb.Append("  modelScale: ").Append(V(d.ModelScale)).Append('\n');
+        }
+        if (d.ShellSpine is { Style: not ShellSpineStyle.None } sp)
+        {
+            sb.Append("  shellSpine:\n");
+            sb.Append("    style: ").Append(sp.Style).Append('\n');
+            sb.Append("    padding: ").Append(F(sp.Padding)).Append('\n');
+            sb.Append("    blendRadius: ").Append(F(sp.BlendRadius)).Append('\n');
+            if (sp.ControlPoints.Count > 0)
+            {
+                sb.Append("    controlPoints:\n");
+                foreach (var cp in sp.ControlPoints) sb.Append("    - ").Append(V(cp)).Append('\n');
+            }
+            if (sp.ControlScales.Count > 0)
+            {
+                sb.Append("    controlScales:\n");
+                foreach (var cs in sp.ControlScales) sb.Append("    - ").Append(V(cs)).Append('\n');
+            }
+        }
+        if (d.ModularParts.Count > 0)
+        {
+            sb.Append("  modularParts:\n");
+            foreach (var mp in d.ModularParts)
+                sb.Append("  - { label: ").Append(Quote(mp.Label)).Append(", meshPath: ").Append(Quote(mp.MeshPath))
+                  .Append(", position: ").Append(V(mp.Position)).Append(", rotation: ").Append(Q(Quaternion.Normalize(mp.Rotation)))
+                  .Append(", scale: ").Append(V(mp.Scale)).Append(" }\n");
+        }
+        if (d.ProceduralSprings.Count > 0)
+        {
+            sb.Append("  proceduralSprings:\n");
+            foreach (var spr in d.ProceduralSprings)
+                sb.Append("  - { name: ").Append(Quote(spr.Name))
+                  .Append(", start: ").Append(V(spr.Start))
+                  .Append(", axis: ").Append(V(spr.Axis))
+                  .Append(", diameter: ").Append(F(spr.Diameter))
+                  .Append(", length: ").Append(F(spr.Length))
+                  .Append(", wireDiameter: ").Append(F(spr.WireDiameter))
+                  .Append(", coils: ").Append(F(spr.Coils))
+                  .Append(", drivenBy: ").Append(Quote(spr.DrivenBy))
+                  .Append(", color: ").Append(V(spr.Color)).Append(" }\n");
         }
         if (d.BlockRails.Count > 0)
         {

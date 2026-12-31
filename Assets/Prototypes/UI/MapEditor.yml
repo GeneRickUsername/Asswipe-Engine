@@ -1,13 +1,8 @@
-# Map Editor (Editor Selector > Map Editor). MapEditorSystem drives every named widget and builds the map live in the
-# world (MapSystem, no characters). Saves Assets/Maps/<id>.yml (format 2, see Asswipe.Shared/Maps/MapDocument.cs).
-# Viewport: click to select, drag (left mouse) to move on the object's height plane, arrows / PageUp / PageDown nudge by
-# the grid, [ and ] turn 15 deg (Shift: 90), Tab cycles objects, F frames the selection, G changes the grid, Delete,
-# Ctrl+D duplicate, Ctrl+S save. Camera: RMB orbit, MMB pan, wheel zoom.
-# Actions:
-#   map:file-prev / map:file-next / map:load / map:new / map:save / map:id (submit) / map:name (submit) / map:play
-#   map:add-floor / -wall / -platform / -ramp / -cover / -lane / -zone / -player / -enemy / -prop
-#   map:sel-prev / map:sel-next / map:duplicate / map:delete / map:focus
-#   map:prop-select / map:prop-dec / map:prop-inc / map:prop-set (the property table) / map:step / map:grid
+# Map Editor — 3-Zone Studio Workbench layout:
+#   TopBar:    Map selector, File ops (New/Save/Play), Undo/Redo, Spawn, Grid, View presets, Editor Switcher, Exit
+#   LeftDock:  Scene metadata (ID/Name), Status/Count, Selection picker & actions, Viewport tools
+#   RightDock: Dedicated Properties inspector (never clips or crowds the left dock)
+#   BottomBar: Compact hotkey bar
 - type: widget
   id: MapEditor
   components:
@@ -16,43 +11,199 @@
     anchorMax: [1, 1]
   - type: UiScreen
     screenId: MapEditor
-    back: EditorSelector
   children:
   - name: Overlay
     components:
     - type: WidgetRect
       anchorMin: [0, 0]
       anchorMax: [1, 1]
-  - name: Panel
+
+  # --- TOP WORKBENCH BAR --------------------------------------------------------------------------------
+  - name: TopBar
     components:
     - type: WidgetRect
       anchorMin: [0, 0]
-      anchorMax: [0, 0]
-      position: [12, 12]
-      size: [336, 0]
+      anchorMax: [1, 0]
+      position: [0, 0]
+      size: [0, 44]
     - type: WidgetLayout
-      direction: Vertical
-      spacing: 4
-      padding: [12, 8, 12, 10]
+      direction: Horizontal
+      spacing: 6
+      padding: [12, 8, 12, 8]
+      crossAlignment: Center
     - type: WidgetPanel
-      color: [0.06, 0.06, 0.07, 0.94]
-      cornerRadius: 8
+      color: [0.06, 0.07, 0.09, 0.96]
+      cornerRadius: 0
       borderThickness: 1
-      borderColor: [0.28, 0.28, 0.30, 1.0]
+      borderColor: [0.22, 0.26, 0.34, 1.0]
     - type: WidgetInteractable
     children:
     - widget: Label
       components:
+      - type: WidgetRect
+        size: [126, 28]
       - type: WidgetText
         text: MAP EDITOR
         font: stencil
-        fontSize: 24
-        color: [1.0, 0.78, 0.25, 1.0]
+        fontSize: 20
+        color: [1.0, 0.76, 0.24, 1.0]
+    - widget: SmallButton
+      name: MapLabel
+      components:
+      - type: WidgetRect
+        size: [176, 28]
+      - type: WidgetText
+        text: "Select map  v"
+      - type: WidgetClickAction
+        action: map:files-dropdown
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [56, 28]
+      - type: WidgetText
+        text: "Reload"
+      - type: WidgetClickAction
+        action: map:load
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [48, 28]
+      - type: WidgetText
+        text: "New"
+      - type: WidgetClickAction
+        action: map:new
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [54, 28]
+      - type: WidgetText
+        text: "Save"
+      - type: WidgetClickAction
+        action: map:save
+    - widget: PrimaryMenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 28]
+      - type: WidgetText
+        text: "Play"
+        fontSize: 14
+        horizontalAlignment: Center
+        padding: [4, 0, 4, 0]
+      - type: WidgetClickAction
+        action: map:play
+    - widget: SmallButton
+      name: UndoButton
+      components:
+      - type: WidgetRect
+        size: [52, 28]
+      - type: WidgetText
+        text: "Undo"
+      - type: WidgetClickAction
+        action: map:undo
+    - widget: SmallButton
+      name: RedoButton
+      components:
+      - type: WidgetRect
+        size: [52, 28]
+      - type: WidgetText
+        text: "Redo"
+      - type: WidgetClickAction
+        action: map:redo
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [92, 28]
+      - type: WidgetText
+        text: "Spawn (F7)"
+      - type: WidgetClickAction
+        action: map:spawn
+    - widget: SmallButton
+      name: GridLabel
+      components:
+      - type: WidgetRect
+        size: [96, 28]
+      - type: WidgetText
+        text: "Grid"
+      - type: WidgetClickAction
+        action: map:grid-dropdown
+    - widget: SmallButton
+      name: GizmoSpaceButton
+      components:
+      - type: WidgetRect
+        size: [84, 28]
+      - type: WidgetText
+        text: "Local (X)"
+      - type: WidgetClickAction
+        action: map:gizmo-space
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [62, 28]
+      - type: WidgetText
+        text: "System"
+      - type: WidgetClickAction
+        action: map:view-system
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [58, 28]
+      - type: WidgetText
+        text: "Planet"
+      - type: WidgetClickAction
+        action: map:view-planet
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [48, 28]
+      - type: WidgetText
+        text: "Map"
+      - type: WidgetClickAction
+        action: map:view-level
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [66, 28]
+      - type: WidgetText
+        text: "Editors"
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+    - widget: DangerButton
+      components:
+      - type: WidgetRect
+        size: [54, 28]
+      - type: WidgetText
+        text: "Exit"
+      - type: WidgetClickAction
+        action: map:close
+
+  # --- LEFT SCENE & TOOLS DOCK --------------------------------------------------------------------------
+  - name: LeftDock
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [10, 54]
+      size: [272, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 6
+      padding: [12, 10, 12, 12]
+    - type: WidgetPanel
+      color: [0.065, 0.075, 0.095, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.22, 0.26, 0.34, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: "MAP INFO"
     - widget: DimMonoLabel
       name: StatusLabel
       components:
       - type: WidgetRect
-        size: [312, 34]
+        size: [248, 34]
         clipChildren: true
       - type: WidgetText
         text: ""
@@ -60,72 +211,15 @@
       name: CountLabel
       components:
       - type: WidgetRect
-        size: [312, 30]
+        size: [248, 28]
         clipChildren: true
       - type: WidgetText
         text: ""
-    - widget: AnimEditorSection
-      components:
-      - type: WidgetText
-        text: "Map files (Assets/Maps)"
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: map:file-prev
-      - widget: AnimEditorValue
-        name: MapLabel
-        components:
-        - type: WidgetRect
-          size: [244, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: map:file-next
-    - widget: HRow
-      children:
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [72, 26]
-        - type: WidgetText
-          text: "Load"
-        - type: WidgetClickAction
-          action: map:load
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [72, 26]
-        - type: WidgetText
-          text: "New"
-        - type: WidgetClickAction
-          action: map:new
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [72, 26]
-        - type: WidgetText
-          text: "Save"
-        - type: WidgetClickAction
-          action: map:save
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [72, 26]
-        - type: WidgetText
-          text: "Play"
-        - type: WidgetClickAction
-          action: map:play
     - widget: TextField
       name: MapIdInput
       components:
       - type: WidgetRect
-        size: [312, 28]
+        size: [248, 28]
       - type: WidgetText
         fontSize: 13
         padding: [8, 4, 8, 4]
@@ -137,7 +231,7 @@
       name: MapNameInput
       components:
       - type: WidgetRect
-        size: [312, 28]
+        size: [248, 28]
       - type: WidgetText
         fontSize: 13
         padding: [8, 4, 8, 4]
@@ -145,123 +239,31 @@
         placeholder: display name (Enter sets)
         action: map:name
         maxLength: 64
-    - widget: AnimEditorSection
+    - widget: DimMonoLabel
+      name: WhereLabel
+      components:
+      - type: WidgetRect
+        size: [248, 18]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: SectionHeader
       components:
       - type: WidgetText
-        text: "Add (at the screen centre, on the grid)"
-    - widget: HRow
-      children:
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [54, 26]
-        - type: WidgetText
-          text: "Floor"
-        - type: WidgetClickAction
-          action: map:add-floor
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [52, 26]
-        - type: WidgetText
-          text: "Wall"
-        - type: WidgetClickAction
-          action: map:add-wall
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [64, 26]
-        - type: WidgetText
-          text: "Platform"
-        - type: WidgetClickAction
-          action: map:add-platform
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [54, 26]
-        - type: WidgetText
-          text: "Ramp"
-        - type: WidgetClickAction
-          action: map:add-ramp
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [52, 26]
-        - type: WidgetText
-          text: "Cover"
-        - type: WidgetClickAction
-          action: map:add-cover
-    - widget: HRow
-      children:
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [54, 26]
-        - type: WidgetText
-          text: "Lane"
-        - type: WidgetClickAction
-          action: map:add-lane
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [54, 26]
-        - type: WidgetText
-          text: "Zone"
-        - type: WidgetClickAction
-          action: map:add-zone
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [58, 26]
-        - type: WidgetText
-          text: "Player"
-        - type: WidgetClickAction
-          action: map:add-player
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [58, 26]
-        - type: WidgetText
-          text: "Enemy"
-        - type: WidgetClickAction
-          action: map:add-enemy
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [52, 26]
-        - type: WidgetText
-          text: "Prop"
-        - type: WidgetClickAction
-          action: map:add-prop
-    - widget: AnimEditorSection
+        text: "SELECTION & OUTLINER"
+    - widget: AnimEditorDropButton
+      name: SelectionLabel
       components:
-      - type: WidgetText
-        text: "Selection (click, drag, arrows, [ ])"
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: map:sel-prev
-      - widget: AnimEditorValue
-        name: SelectionLabel
-        components:
-        - type: WidgetRect
-          size: [244, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: map:sel-next
+      - type: WidgetRect
+        size: [248, 28]
+      - type: WidgetClickAction
+        action: map:sel-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [96, 26]
+          size: [76, 26]
         - type: WidgetText
           text: "Frame (F)"
         - type: WidgetClickAction
@@ -269,7 +271,7 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [100, 26]
+          size: [82, 26]
         - type: WidgetText
           text: "Duplicate"
         - type: WidgetClickAction
@@ -277,64 +279,123 @@
       - widget: DangerButton
         components:
         - type: WidgetRect
-          size: [100, 26]
+          size: [74, 26]
         - type: WidgetText
           text: "Delete"
         - type: WidgetClickAction
           action: map:delete
-    - widget: AnimEditorSection
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [120, 26]
+        - type: WidgetText
+          text: "Into level"
+        - type: WidgetClickAction
+          action: map:into
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [120, 26]
+        - type: WidgetText
+          text: "Back out"
+        - type: WidgetClickAction
+          action: map:out
+    - widget: SectionHeader
       components:
       - type: WidgetText
-        text: "Properties"
-    # Every property of the selection, one row each: the arrows step it (x10 with "Step x10"), click the value to type.
+        text: "VIEWPORT TOOLS"
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: HandsButton
+        components:
+        - type: WidgetRect
+          size: [120, 26]
+        - type: WidgetText
+          text: "Hands: off"
+        - type: WidgetClickAction
+          action: map:hands
+      - widget: SmallButton
+        name: FlyButton
+        components:
+        - type: WidgetRect
+          size: [120, 26]
+        - type: WidgetText
+          text: "Look (V)"
+        - type: WidgetClickAction
+          action: map:fly
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [120, 26]
+        - type: WidgetText
+          text: "Ruler"
+        - type: WidgetClickAction
+          action: map:ruler
+      - widget: SmallButton
+        name: TimeButton
+        components:
+        - type: WidgetRect
+          size: [120, 26]
+        - type: WidgetText
+          text: "Time x1"
+        - type: WidgetClickAction
+          action: map:time-dropdown
+
+  # --- RIGHT INSPECTOR DOCK -----------------------------------------------------------------------------
+  - name: RightDock
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-10, 54]
+      size: [332, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 6
+      padding: [10, 10, 10, 12]
+    - type: WidgetPanel
+      color: [0.065, 0.075, 0.095, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.22, 0.26, 0.34, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: "INSPECTOR / PROPERTIES"
     - name: PropTable
       components:
       - type: WidgetRect
-        size: [310, 0]
+        size: [312, 0]
         clipChildren: true
       - type: WidgetLayout
         direction: Vertical
-        spacing: 1
-        padding: [0, 2, 0, 2]
+        spacing: 2
+        padding: [2, 4, 2, 4]
       - type: WidgetPanel
-        color: [0.04, 0.04, 0.045, 1.0]
-    - widget: HRow
-      children:
-      - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [150, 26]
-        - type: WidgetText
-          text: "Step x1"
-        - type: WidgetClickAction
-          action: map:step
-      - widget: SmallButton
-        name: GridLabel
-        components:
-        - type: WidgetRect
-          size: [158, 26]
-        - type: WidgetText
-          text: "Grid"
-        - type: WidgetClickAction
-          action: map:grid
-    - widget: HRow
-      children:
-      - widget: BackButton
-        components:
-        - type: WidgetRect
-          size: [312, 30]
-        - type: WidgetClickAction
-          action: screen:EditorSelector
+        color: [0.04, 0.048, 0.062, 1.0]
+        cornerRadius: 5
+
+  # --- BOTTOM HOTKEY BAR --------------------------------------------------------------------------------
   - widget: DimMonoLabel
     name: HelpLabel
     components:
     - type: WidgetRect
-      anchorMin: [1, 1]
-      anchorMax: [1, 1]
-      pivot: [1, 1]
-      position: [-12, -12]
-      size: [560, 20]
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -8]
+      size: [860, 22]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.85]
+      cornerRadius: 4
     - type: WidgetText
-      text: "Click select | drag move | arrows/PgUp/PgDn nudge | [ ] turn | Tab next | F frame | Del | Ctrl+D | Ctrl+S | RMB orbit, MMB pan, wheel zoom"
-      horizontalAlignment: End
+      text: "Click select | Gizmo drag | X Local/World | Ctrl+Z/Y Undo/Redo | F7 Spawn | Tab next | F frame | Ctrl+D dup | Ctrl+S save | WASD+RMB fly"
+      horizontalAlignment: Center

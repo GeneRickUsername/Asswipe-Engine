@@ -21,6 +21,11 @@
     runRampDownTime: 0.8
     acceleration: 18.0
     deceleration: 12.0
+    # Out of a fight the body tips before it gets going: the feet push this hard (m/s^2) to speed up or turn and to brake
+    # (10 leans 29 degrees). instantPush is the share that starts at once; raise it toward 1 if the controls feel late.
+    pushAccel: 10.0
+    brakeAccel: 10.0
+    instantPush: 0.6
     jumpSpeed: 5.2
     # Landings press the crouch spring down (crouch velocity per m/s of fall speed); the spring then pushes back up.
     landingCompression: 12.0       # crouch-spring velocity per m/s of landing speed
@@ -31,6 +36,8 @@
     ledgeGrab: true
   - type: CharacterRig
     poleHeight: 1.55
+    eyeHeight: 1.65
+    eyeForward: 0.19
     poleLength: 2.6
     adsPoleLength: 1.0
     shoulderOffset: 0.5
@@ -39,17 +46,23 @@
     adsFieldOfView: 48
     minPitch: -70
     maxPitch: 75
-    aimRange: 300
+    aimRange: 100
     lookSensitivity: 0.0025
     shoulderHeight: 1.42
   - type: Aim
+  # Rear sight distance from the head effector, in metres.
+  - type: AimSockets
+    shoulder: { bone: "upper_arm.R", offset: [0, 0, 0] }
+    eye: { bone: "head", offset: [-0.032, 0.07, 0.09] }
+    sightDistance: 0.30
+    reachUse: 0.87
+    minConvergence: 2.5
   # Unarmed fighting (CombatActionSystem): left mouse strikes with the Fists (Combat/Weapons/Fists.yml), picking by range: the
   # jab-cross-hook combo up close, the kick (its longer reach and lunge) when the opponent is further out. Right mouse
   # holds the guard (Atk_Guard key), or grabs and climbs a wall the keys push into. No weapon slots of its own: the
   # sword belt's kit adds the Sword (and its scabbard as the holster) once the body is up.
-  - type: Hands
+  - type: NaturalWeapons
     unarmed: Fists
-    carry: []
   - type: CombatAction
   # Guard zones (rig frame: +X left, +Y up, +Z forward): hits landing in the zone the guard covers are blocked.
   - type: BlockZones
@@ -57,20 +70,8 @@
     - { name: "High", center: [0.0, 1.70, 0.30], halfExtents: [0.32, 0.18, 0.30], guardHand: [-0.18, 1.72, 0.32], guardForward: [1.0, 0.15, 0.0], guardUp: [0.0, 1.0, 0.2] }
     - { name: "Mid", center: [0.0, 1.25, 0.32], halfExtents: [0.32, 0.22, 0.30], guardHand: [-0.15, 1.12, 0.36], guardForward: [0.25, 1.0, 0.05], guardUp: [0.0, 0.0, 1.0] }
     - { name: "Low", center: [0.0, 0.75, 0.30], halfExtents: [0.32, 0.28, 0.30], guardHand: [-0.15, 1.0, 0.35], guardForward: [0.2, -1.0, 0.15], guardUp: [0.0, 0.0, 1.0] }
-  # Receiver-style handgun (FirearmSystem): every part of its state is explicit and each handling step is its own key
-  # while the Pistol slot is in hand (3): LMB fire, G drop the magazine, Z seat one, R rack, B slide stop, N safety,
-  # H press check, Y cock the hammer. Spawns with a full magazine in and an empty chamber: rack before the first shot.
-  # - type: Firearm
-  #   ammo: Pistol9mm
-  #   magazineCapacity: 15
-  #   spareMagazines: 2
-  #   startChambered: false
-  #   recoilPitch: 0.05
-  #   recoilYaw: 0.02
-  #   adsRecoilScale: 0.6
-  #   range: 300
   # The kit the player spawns with (Assets/Prototypes/Inventories/PlayerKit.yml, authored in Editor Selector > Inventory
-  # Editor): breastplate, helmet and a belt carrying the knives, the pistol and a canteen. InventorySystem dresses the
+  # Editor): breastplate, helmet and a belt carrying the M1911 and a canteen. InventorySystem dresses the
   # character from it as soon as its skeleton is up after MapSystem.SpawnCharacter. Only the player loads it, so
   # enemies that also inherit PlayerEntity stay as they are.
   # - type: LoadKit
@@ -81,4 +82,11 @@
     inventory: SwordBeltKit
   - type: ArmorSockets
     sockets:
+    - { name: "Chest", bone: "chest", offset: [0.0, 0.02, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] }
+    - { name: "Head", bone: "head", offset: [-0.0063, 0.0926, -0.0008], rotation: [-0.1752, -0.6546, 0.091, 0.7298], scale: [1.625, 1.0, 1.325] }
     - { name: "Waist", bone: "hips", offset: [0.0, 0.1227, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.275, 1.0, 1.3] }
+    - { name: "Back", bone: "chest" }
+    - { name: "Hand.L", bone: "hand.L" }
+    - { name: "Hand.R", bone: "hand.R" }
+    - { name: "Foot.L", bone: "foot.L" }
+    - { name: "Foot.R", bone: "foot.R" }

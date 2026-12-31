@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Engine.Actions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
@@ -56,7 +57,7 @@ public sealed partial class WeaponEditorViewportSystem : EntitySystem
         // Clicks that land on widgets belong to the UI, not the viewport
         bool uiCaptured = Input.IsMouseCapturedByUi;
 
-        bool rightDown = Input.IsMouseButtonDown(MouseButton.Right) && !uiCaptured;
+        bool rightDown = InputActions.IsDownInEditor(GameAction.EditorOrbit) && !uiCaptured;
         if (rightDown)
         {
             _isOrbiting = true;

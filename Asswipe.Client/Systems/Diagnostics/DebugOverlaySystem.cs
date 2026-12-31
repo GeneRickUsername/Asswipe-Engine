@@ -1,7 +1,11 @@
-﻿using System.Numerics;
+﻿using Asswipe.Shared.Data.Gravity;
+using System.Numerics;
+using Asswipe.Client.Systems.Inventory;
+using Asswipe.Shared.Components.UI;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Overlay;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.Audio;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Engine.Extensions;
@@ -11,8 +15,14 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Systems.Movement;
+using Asswipe.Shared.Systems.Weapons;
 using Asswipe.Shared.Movement;
+using Asswipe.Shared.Weapons;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Diagnostics;
@@ -32,6 +42,8 @@ public sealed class DebugOverlaySystem : EntitySystem
     [Dependency] private BladeGeometrySystem _blades = default!;
     [Dependency] private SecondaryMotionSystem _secondary = default!;
     [Dependency] private WeaponDynamicsSystem _weaponDynamics = default!;
+    [Dependency] private SoundOverlay _soundOverlay = default!;
+    [Dependency] private ProceduralAnimationSystem _procAnim = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Overlay;
     public override int Order => -10;
@@ -39,6 +51,67 @@ public sealed class DebugOverlaySystem : EntitySystem
     public const string CanvasWidget = "DebugOverlayCanvas";
 
     public DebugOverlayLayers Layers;
+    [Dependency] private WearSystem _wear = default!;
+    [Dependency] private AltClickSystem _click = default!;
+    private Entity _clickPanel = Entity.Null;
+    public bool ClickPanelVisible => _clickPanel.IsAlive() && _clickPanel.Get<WidgetComponent>().Visible;
+
+    private Entity _contactPanel = Entity.Null;
+
+    private void DrawClick()
+    {
+        bool enabled = (Layers & DebugOverlayLayers.Click) != 0;
+        if (_contactPanel.IsAlive()) _contactPanel.Get<WidgetComponent>().Visible = false;
+        _click.Inspect = enabled;
+        if (!enabled)
+        {
+            if (_clickPanel.IsAlive()) _clickPanel.Get<WidgetComponent>().Visible = false;
+            return;
+        }
+        if (!_clickPanel.IsAlive()) _clickPanel = Proto.SpawnWidget("DebugClickPanel", layer: 4);
+        if (!_clickPanel.IsAlive()) return;
+        _clickPanel.Get<WidgetComponent>().Visible = true;
+        void Row(string name, string value)
+        {
+            var row = Proto.FindWidget(_clickPanel, name);
+            if (row.IsAlive()) row.Get<WidgetTextComponent>().Text = value;
+        }
+        int split = _click.Hover.IndexOf('\n');
+        Row("Input", split < 0 ? _click.Hover : _click.Hover[..split]);
+        Row("Hover", "Aim    " + _click.Hover[(split + 1)..]);
+        Row("Last", "Last   " + _click.Last);
+        var actor = _click.LocalPlayer();
+        var (side, along) = Upright.Floor(actor != Entity.Null && actor.Has<TransformComponent>() ? CombatMovementSystem.UpOf(actor) : Vector3.UnitY);
+        if (actor != Entity.Null && _click.Feet is { } feet && _click.Radius > 0)
+        {
+            if (actor != Entity.Null && actor.Has<Asswipe.Shared.Components.Inventory.ArmorSocketsComponent>())
+                foreach (var socket in actor.Get<Asswipe.Shared.Components.Inventory.ArmorSocketsComponent>().Sockets)
+                    if (_wear.SocketPoint(actor, socket, out var center)) Pen.Point(center, SkeletonColor, 7f);
+            var rig = Asswipe.Client.Systems.Hands.HandReachSystem.Config(actor);
+            var up = CombatMovementSystem.UpOf(actor).ToDouble();
+            var bottom = feet - up * rig.ReachBelow;
+            var top = feet + up * rig.ReachHeight;
+            Pen.Circle(bottom, side, along, _click.Radius, LaneColor, 48);
+            Pen.Circle(top, side, along, _click.Radius, LaneColor, 48);
+            foreach (var axis in new[] { side, -side, along, -along })
+            {
+                var offset = (axis * _click.Radius).ToDouble();
+                Pen.Line(bottom + offset, top + offset, LaneColor);
+            }
+            if (_click.Marker is { } point)
+            {
+                var color = _click.InRange ? SpringTargetColor : AimColor;
+                Pen.Line(feet, point, color);
+                Pen.Point(point, color, 10);
+                if (_click.RayPoint is { } ray)
+                {
+                    Pen.Line(ray, point, SkeletonColor);
+                    Pen.Point(ray, SkeletonColor, 5);
+                }
+            }
+        }
+        if (_click.LastMarker is { } last) Pen.Circle(last, side, along, 0.09f, IkColor);
+    }
 
     public OverlayPen Pen { get; } = new();
     private Entity _canvas = Entity.Null;
@@ -74,6 +147,8 @@ public sealed class DebugOverlaySystem : EntitySystem
     private static readonly QueryDescription Chains = new QueryDescription().WithAll<FabrikChainSourceComponent, TransformComponent>();
     private static readonly QueryDescription Aims = new QueryDescription().WithAll<AimComponent, TransformComponent>();
     private static readonly QueryDescription Movers = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
+    private static readonly QueryDescription Reactors = new QueryDescription().WithAll<HitReactionComponent, TransformComponent>();
+    private static readonly QueryDescription FirearmViewers = new QueryDescription().WithAll<FirearmComponent, FirearmViewComponent, TransformComponent>();
     private static readonly QueryDescription Tracks = new QueryDescription().WithAll<LaneTrackComponent, TransformComponent>();
     private static readonly QueryDescription Zones = new QueryDescription().WithAll<FreeRoamZoneComponent, TransformComponent>();
 
@@ -85,8 +160,8 @@ public sealed class DebugOverlaySystem : EntitySystem
     public override void RegisterSystem()
     {
         RegisterSweepRadius();
-        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|binds|strikes|all|off]",
-            "Toggle debug drawing over the game (lines drawn on top, no occlusion tests).", ctx =>
+        _console.Commands.Register("overlay", "overlay [anim|com|recovery|recoil|roadmap|skeleton|ik|aim|firearm|lanes|trajectory|sweeps|springs|blades|click|strikes|sound|all|off]",
+            "Toggle debug drawing over the game (lines drawn on top, no occlusion tests). 'anim' shows procedural locomotion/roll/feet/poles; 'roadmap' toggles anim+com+recovery+recoil.", ctx =>
             {
                 if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}"); return; }
                 foreach (var arg in ctx.Args)
@@ -95,6 +170,7 @@ public sealed class DebugOverlaySystem : EntitySystem
                     {
                         case "off": case "none": Layers = DebugOverlayLayers.None; break;
                         case "all": Layers = DebugOverlayLayers.All; break;
+                        case "roadmap": Layers ^= DebugOverlayLayers.Anim | DebugOverlayLayers.Com | DebugOverlayLayers.Recovery | DebugOverlayLayers.Recoil; break;
                         default:
                             if (!Enum.TryParse<DebugOverlayLayers>(arg, true, out var layer)) { ctx.Error($"Unknown overlay layer '{arg}'."); return; }
                             Layers ^= layer;
@@ -121,10 +197,19 @@ public sealed class DebugOverlaySystem : EntitySystem
             });
     }
 
+    private static readonly QueryDescription Scramblers = new QueryDescription().WithAll<CombatMovementComponent, ScrambleStateComponent, TransformComponent>();
+
     public override void Update(float deltaTime)
     {
-        if (Layers == DebugOverlayLayers.None)
+        bool anyScrambling = false;
+        Core.World.Query(in Scramblers, (ref CombatMovementComponent m) =>
         {
+            if (m.Mode == MovementMode.Scramble) anyScrambling = true;
+        });
+
+        if (Layers == DebugOverlayLayers.None && !anyScrambling)
+        {
+            DrawClick();
             if (_canvas.IsAlive()) OverlayPen.Clear(_canvas);
             return;
         }
@@ -135,15 +220,273 @@ public sealed class DebugOverlaySystem : EntitySystem
         }
 
         Pen.Begin(this, _canvas);
+        if (anyScrambling || (Layers & DebugOverlayLayers.Ik) != 0) DrawScrambleOverlay();
+        if (Layers == DebugOverlayLayers.None) return;
+
+        DrawClick();
 
         if ((Layers & DebugOverlayLayers.Lanes) != 0) DrawLanes();
-        if ((Layers & (DebugOverlayLayers.Skeleton | DebugOverlayLayers.Ik)) != 0) DrawRigs();
+        if ((Layers & (DebugOverlayLayers.Skeleton | DebugOverlayLayers.Ik | DebugOverlayLayers.Firearm)) != 0) DrawRigs();
         if ((Layers & DebugOverlayLayers.Aim) != 0) DrawAims();
         if ((Layers & DebugOverlayLayers.Trajectory) != 0) DrawTrajectories();
         if ((Layers & DebugOverlayLayers.Sweeps) != 0) DrawSweeps();
         if ((Layers & DebugOverlayLayers.Springs) != 0) DrawSprings(); else _springTrails.Clear();
         if ((Layers & DebugOverlayLayers.Strikes) != 0) DrawStrikeTargets();
         if ((Layers & DebugOverlayLayers.Blades) != 0) DrawBlades();
+        if ((Layers & DebugOverlayLayers.Sound) != 0) _soundOverlay.Draw(Pen);
+        if ((Layers & DebugOverlayLayers.Com) != 0) DrawCom();
+        if ((Layers & DebugOverlayLayers.Recovery) != 0) DrawRecovery();
+        if ((Layers & DebugOverlayLayers.Recoil) != 0) DrawRecoil();
+        if ((Layers & DebugOverlayLayers.Anim) != 0) DrawAnim();
+    }
+
+    /// <summary>
+    /// Draws the unified mass-weighted Center of Mass (<see cref="BodyCenterOfMass"/>), vertical plumb line to ground,
+    /// foot support base, CoM velocity vector, and local-player gravity/CoM readout.
+    /// </summary>
+    private void DrawCom()
+    {
+        var comGold = new Vector4(1.0f, 0.86f, 0.18f, 1.0f);
+        var velCyan = new Vector4(0.25f, 0.92f, 1.0f, 0.95f);
+        var okGreen = new Vector4(0.30f, 1.0f, 0.48f, 0.95f);
+        var warnRed = new Vector4(1.0f, 0.30f, 0.25f, 0.95f);
+
+        string localLine1 = string.Empty, localLine2 = string.Empty;
+        _entities.Clear();
+        Core.World.Query(in Movers, (Entity e) => _entities.Add(e));
+        foreach (var e in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(e)) continue;
+            var t = e.Get<TransformComponent>();
+            var move = e.Get<CombatMovementComponent>();
+            Vector3 up = CombatMovementSystem.UpOf(e);
+            var (side, along) = Upright.Floor(up);
+            var profile = BodyCenterOfMass.ResolveProfile(e, Proto);
+
+            Vector3 comOffset;
+            float comH;
+            if (BodyCenterOfMass.TryComputeFromWorldSkeleton(e, profile, out var worldOff, out _))
+            {
+                comOffset = worldOff;
+                comH = Vector3.Dot(worldOff, up);
+            }
+            else
+            {
+                comH = BodyCenterOfMass.PostureHeightEstimate(in move);
+                comOffset = up * comH;
+            }
+
+            Vector3D<double> comW = t.Position + comOffset.ToDouble();
+            Vector3D<double> plumbFoot = comW - (up * MathF.Max(0.05f, comH)).ToDouble();
+
+            // Support base from actual foot bones when available
+            _boneMap.Clear();
+            SkeletonHierarchy.BuildBoneNameMap(e, _boneMap);
+            Vector3D<double> supportCenter = t.Position;
+            float supportRadius = 0.24f;
+            if (_boneMap.TryGetValue("foot.L", out var fL) && _boneMap.TryGetValue("foot.R", out var fR)
+                && SkeletonHierarchy.IsAlive(fL) && SkeletonHierarchy.IsAlive(fR))
+            {
+                var pL = fL.Get<TransformComponent>().WorldMatrix.GetTranslation();
+                var pR = fR.Get<TransformComponent>().WorldMatrix.GetTranslation();
+                supportCenter = (pL + pR) * 0.5;
+                supportRadius = MathF.Max(0.18f, (float)((pL - pR).Length * 0.5) + 0.10f);
+                Pen.Line(pL, pR, okGreen with { W = 0.7f }, 2f);
+                Pen.Point(pL, okGreen, 6f);
+                Pen.Point(pR, okGreen, 6f);
+            }
+
+            Vector3 leanVec = (plumbFoot - supportCenter).ToFloat();
+            leanVec -= up * Vector3.Dot(leanVec, up);
+            float leanDist = leanVec.Length();
+            bool balanced = leanDist <= supportRadius;
+            var ringCol = balanced ? okGreen : warnRed;
+
+            // Draw CoM 3D cross + dot, plumb line, support circle & velocity arrow
+            const double r = 0.08;
+            Pen.Line(comW - (side * (float)r).ToDouble(), comW + (side * (float)r).ToDouble(), comGold, 2.2f);
+            Pen.Line(comW - (along * (float)r).ToDouble(), comW + (along * (float)r).ToDouble(), comGold, 2.2f);
+            Pen.Line(comW - (up * (float)r).ToDouble(), comW + (up * (float)r).ToDouble(), comGold, 2.2f);
+            Pen.Point(comW, comGold, 10f);
+            Pen.Line(comW, plumbFoot, ringCol, 1.8f);
+            Pen.Point(plumbFoot, ringCol, 7f);
+            Pen.Circle(supportCenter + (up * 0.02f).ToDouble(), side, along, supportRadius, ringCol with { W = 0.65f }, 24, 1.5f);
+
+            if (move.Velocity.LengthSquared() > 0.01f)
+                Pen.Arrow(comW, comW + (move.Velocity * 0.28f).ToDouble(), velCyan, 2.4f);
+
+            if (move.PlayerControlled)
+            {
+                float g = BodyCenterOfMass.GravityOf(e);
+                float gScale = BodyCenterOfMass.GravityVelocityScale(g);
+                localLine1 = $"[CoM] H:{comH:0.00}m | Lean:{leanDist * 100f:0.0}cm/{supportRadius * 100f:0}cm ({(balanced ? "BALANCED" : "TIPPING")})";
+                localLine2 = $"Vel:{move.Velocity.Length():0.00}m/s | Mode:{move.Mode} | g:{g:0.00}m/s2 ({gScale:0.00}x)";
+            }
+        }
+        if (localLine1.Length > 0) ShowTelemetryHud("Overlay: Unified CoM", localLine1, localLine2);
+    }
+
+    /// <summary>
+    /// Draws the unified Fall/Get-Up recovery phase (<see cref="FallRecoveryPhase"/>) halo, AirborneHold / HeldDown
+    /// flags, ground clearance probe, and standing strength readout.
+    /// </summary>
+    private void DrawRecovery()
+    {
+        string localLine1 = string.Empty, localLine2 = string.Empty;
+        _entities.Clear();
+        Core.World.Query(in Reactors, (Entity e) => _entities.Add(e));
+        foreach (var e in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(e)) continue;
+            var rx = e.Get<HitReactionComponent>();
+            var t = e.Get<TransformComponent>();
+            Vector3 up = CombatMovementSystem.UpOf(e);
+            var (side, along) = Upright.Floor(up);
+
+            Vector4 col = rx.RecoveryPhase switch
+            {
+                FallRecoveryPhase.Standing     => new Vector4(0.32f, 0.92f, 0.48f, 0.65f),
+                FallRecoveryPhase.Stumbling    => new Vector4(1.0f, 0.88f, 0.22f, 0.95f),
+                FallRecoveryPhase.AirborneFall => new Vector4(0.95f, 0.30f, 1.0f, 1.0f),
+                FallRecoveryPhase.GroundedDown => new Vector4(1.0f, 0.52f, 0.18f, 0.95f),
+                FallRecoveryPhase.Righting     => new Vector4(0.22f, 0.92f, 1.0f, 1.0f),
+                FallRecoveryPhase.Struggling   => new Vector4(1.0f, 0.22f, 0.22f, 1.0f),
+                FallRecoveryPhase.Rising       => new Vector4(0.55f, 1.0f, 0.32f, 1.0f),
+                _ => SkeletonColor
+            };
+
+            Vector3D<double> center = t.Position + (up * 0.65f).ToDouble();
+            Pen.Circle(center, side, along, 0.38f, col, 24, rx.RecoveryPhase == FallRecoveryPhase.Standing ? 1.4f : 2.8f);
+            if (rx.AirborneHold) Pen.Arrow(center, center + (up * 0.55f).ToDouble(), new Vector4(0.95f, 0.30f, 1.0f, 1f), 2.5f);
+            if (rx.HeldDown) Pen.Line(center - (side * 0.35f).ToDouble(), center + (side * 0.35f).ToDouble(), SweepHitColor, 3.0f);
+
+            if (e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().PlayerControlled)
+            {
+                float g = BodyCenterOfMass.GravityOf(e);
+                float gScale = BodyCenterOfMass.GravityVelocityScale(g);
+                float strength = GetUpSystem.StandingStrength(e);
+                localLine1 = $"[Recovery] Phase:{rx.RecoveryPhase} | Down:{rx.DownTime:0.00}s | Still:{rx.StillTime:0.00}/{rx.GetUpDelay:0.00}s";
+                localLine2 = $"Strength:{strength:0.00} | AirHold:{rx.AirborneHold} | HeldDown:{rx.HeldDown} | gScale:{gScale:0.00}x";
+            }
+        }
+        if (localLine1.Length > 0 && (Layers & DebugOverlayLayers.Com) == 0)
+            ShowTelemetryHud("Overlay: Fall / Get-Up Recovery", localLine1, localLine2);
+    }
+
+    /// <summary>
+    /// Draws live firearm recoil &amp; mass/inertia handling: bore-over-grip lever arm, live pitch/yaw/roll &amp; linear
+    /// kick displacement vectors, and local-player mass &amp; one-handed/two-handed readout.
+    /// </summary>
+    private void DrawRecoil()
+    {
+        var boreCol = new Vector4(1.0f, 0.85f, 0.22f, 0.95f);
+        var kickCol = new Vector4(1.0f, 0.25f, 0.85f, 1.0f);
+        var riseCol = new Vector4(1.0f, 0.45f, 0.15f, 1.0f);
+
+        string localLine1 = string.Empty, localLine2 = string.Empty;
+        _entities.Clear();
+        Core.World.Query(in FirearmViewers, (Entity e) => _entities.Add(e));
+        foreach (var e in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(e)) continue;
+            var f = e.Get<FirearmComponent>();
+            var v = e.Get<FirearmViewComponent>();
+            if (!f.Drawn) continue;
+
+            // Bore-over-grip lever arm & live muzzle direction
+            Pen.Line(v.GripPosition, v.MuzzlePosition, boreCol, 2.2f);
+            Pen.Point(v.GripPosition, boreCol, 7f);
+            Pen.Point(v.MuzzlePosition, riseCol, 7f);
+
+            // Amplify live recoil kick vector so impulse/settling is immediately visible in real time
+            Vector3 worldKick = Vector3.Transform(v.KickOffset, v.GripRotation);
+            if (worldKick.LengthSquared() > 1e-6f)
+                Pen.Arrow(v.GripPosition, v.GripPosition + (worldKick * 6.0f).ToDouble(), kickCol, 3.0f);
+
+            // Muzzle rise & yaw deflection indicator at muzzle
+            Vector3 gunUp = Vector3.Transform(Vector3.UnitY, v.GripRotation);
+            Vector3 gunRight = Vector3.Transform(Vector3.UnitX, v.GripRotation);
+            Vector3 angularTip = gunUp * (v.Rise * 0.45f) + gunRight * (v.YawKick * 0.45f);
+            if (angularTip.LengthSquared() > 1e-6f)
+                Pen.Arrow(v.MuzzlePosition, v.MuzzlePosition + angularTip.ToDouble(), riseCol, 2.6f);
+
+            if (e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().PlayerControlled)
+            {
+                var def = FirearmSystem.DefinitionFor(e, Proto);
+                var combatWeapon = v.Item.IsAlive() && v.Item.Has<WeaponItemComponent>()
+                    ? Proto.TryIndex<CombatWeaponPrototype>(v.Item.Get<WeaponItemComponent>().Weapon)
+                    : null;
+                var mass = FirearmRecoilModel.ResolveMass(def, combatWeapon);
+                bool twoHanded = v.Reached >= 0.85f && v.Close <= 0.5f;
+                const float rad2Deg = 180f / MathF.PI;
+                localLine1 = $"[Recoil] {def?.ID ?? "Firearm"} | Mass:{mass.MassKg:0.0}kg | {(twoHanded ? "2H" : "1H (HIGH RECOIL)")}";
+                localLine2 = $"Rise:{v.Rise * rad2Deg:+0.0;-0.0;0.0}deg Yaw:{v.YawKick * rad2Deg:+0.0;-0.0;0.0}deg Roll:{v.RollKick * rad2Deg:+0.0;-0.0;0.0}deg | Kick:{v.KickOffset.Length() * 100f:0.0}cm";
+            }
+        }
+        if (localLine1.Length > 0 && (Layers & (DebugOverlayLayers.Com | DebugOverlayLayers.Recovery)) == 0)
+            ShowTelemetryHud("Overlay: Firearm Recoil & Mass", localLine1, localLine2);
+    }
+
+    private void ShowTelemetryHud(string title, string line1, string line2)
+    {
+        if ((Layers & DebugOverlayLayers.Click) != 0) return;
+        if (!_contactPanel.IsAlive()) _contactPanel = Proto.SpawnWidget("DebugClickPanel", layer: 4);
+        if (!_contactPanel.IsAlive()) return;
+        _contactPanel.Get<WidgetComponent>().Visible = true;
+        void Row(string name, string value)
+        {
+            var row = Proto.FindWidget(_contactPanel, name);
+            if (row.IsAlive()) row.Get<WidgetTextComponent>().Text = value;
+        }
+        Row("Input", title);
+        Row("Hover", line1);
+        Row("Last", line2);
+    }
+
+    private void DrawScrambleOverlay()
+    {
+        var handLCol = new Vector4(0.15f, 0.95f, 1.0f, 1.0f);
+        var handRCol = new Vector4(0.25f, 0.55f, 1.0f, 1.0f);
+        var footLCol = new Vector4(0.25f, 1.0f, 0.45f, 1.0f);
+        var footRCol = new Vector4(1.0f, 0.92f, 0.20f, 1.0f);
+        var stepCol  = new Vector4(1.0f, 0.48f, 0.10f, 1.0f);
+        var normCol  = new Vector4(1.0f, 1.0f, 1.0f, 0.90f);
+
+        Core.World.Query(in Scramblers, (Entity e, ref CombatMovementComponent move, ref ScrambleStateComponent st, ref TransformComponent t) =>
+        {
+            if (move.Mode != MovementMode.Scramble) return;
+            Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
+            Vector3 right = Vector3.Transform(Vector3.UnitX, t.Rotation);
+            Vector3D<double> chest = t.Position + (up * 1.05f).ToDouble();
+            Vector3D<double> hips = t.Position + (up * 0.55f).ToDouble();
+
+            // WallNormal arrow + torso clearance ring
+            if (move.WallNormal.LengthSquared() > 1e-4f)
+                Pen.Line(chest, chest + (Vector3.Normalize(move.WallNormal) * 0.65f).ToDouble(), normCol, 2.5f);
+            Pen.Circle(chest, right, Vector3.Transform(Vector3.UnitZ, t.Rotation), ScrambleMovementSystem.ScrambleTorsoRadius, new Vector4(1f, 1f, 1f, 0.35f), 20);
+
+            void DrawHold(in ScrambleHold h, Vector3D<double> socket, Vector4 col, bool stepping)
+            {
+                if (!h.Valid) return;
+                Vector4 c = stepping ? stepCol : col;
+                Pen.Line(socket, h.WorldPoint, c, stepping ? 2.5f : 1.8f);
+                Pen.Point(h.WorldPoint, c, stepping ? 11f : 9f);
+                Pen.Line(h.WorldPoint, h.WorldPoint + (h.Normal * 0.22f).ToDouble(), normCol, 1.5f);
+                if (h.StepProgress < 0.999f)
+                {
+                    Pen.Line(h.PrevWorldPoint, h.WorldPoint, stepCol, 2.0f);
+                    float u = Math.Clamp(h.StepProgress, 0f, 1f);
+                    float lift = MathF.Sin(u * MathF.PI) * 0.14f;
+                    var cur = Vector3D.Lerp(h.PrevWorldPoint, h.WorldPoint, u) + (h.Normal * lift).ToDouble();
+                    Pen.Point(cur, stepCol, 10f);
+                }
+            }
+
+            DrawHold(in st.HandL, chest - (right * 0.22f).ToDouble(), handLCol, st.ActiveStepLimb == 0);
+            DrawHold(in st.HandR, chest + (right * 0.22f).ToDouble(), handRCol, st.ActiveStepLimb == 1);
+            DrawHold(in st.FootL, hips  - (right * 0.18f).ToDouble(), footLCol, st.ActiveStepLimb == 2);
+            DrawHold(in st.FootR, hips  + (right * 0.18f).ToDouble(), footRCol, st.ActiveStepLimb == 3);
+        });
     }
 
     private static readonly QueryDescription Fighters = new QueryDescription().WithAll<CombatActionComponent, TransformComponent>();
@@ -161,7 +504,7 @@ public sealed class DebugOverlaySystem : EntitySystem
         Core.World.Query(in Fighters, (Entity e) => _entities.Add(e));
         var segs = new List<(Entity E, Vector3 A, Vector3 B, float R)>();
         foreach (var e in _entities)
-            if (SkeletonHierarchy.IsAlive(e) && _blades.TryBladeSegment(e, out var g, out var tip, out float r, out _)) segs.Add((e, g, tip, r));
+            if (SkeletonHierarchy.IsAlive(e) && _blades.TryBladeSegment(e, out var g, out var tip, out float r, out _)) segs.Add((e, g.ToFloat(), tip.ToFloat(), r));
         for (int i = 0; i < segs.Count; i++)
         {
             var (e, a, b, r) = segs[i];
@@ -201,7 +544,7 @@ public sealed class DebugOverlaySystem : EntitySystem
             Pen.Line(point - new Vector3D<double>(0, r, 0), point + new Vector3D<double>(0, r, 0), color, 2f);
             Pen.Line(point - new Vector3D<double>(0, 0, r), point + new Vector3D<double>(0, 0, r), color, 2f);
             Pen.Point(point, color, 10f);
-            Pen.Line(e.Get<TransformComponent>().Position + new Vector3D<double>(0, 1.2, 0), point, color with { W = color.W * 0.4f }, 1f);
+            Pen.Line(CombatMovementSystem.Above(e, 1.2f), point, color with { W = color.W * 0.4f }, 1f);
         }
     }
 
@@ -242,32 +585,32 @@ public sealed class DebugOverlaySystem : EntitySystem
         foreach (var (rig, left, offset, velocity, onLine) in _weaponSprings)
         {
             if (offset == Vector3.Zero) continue;
-            Vector3 anchor;
+            Vector3D<double> anchor;
             if (rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>() is { Defense: not AutoDefense.None } a
                 && (a.DefendSide >= 0f) == left)
-                anchor = a.DefendPoint - offset;
+                anchor = a.DefendPoint - offset.ToDouble();
             else
             {
                 _boneMap.Clear();
                 SkeletonHierarchy.BuildBoneNameMap(rig, _boneMap);
                 if (!_boneMap.TryGetValue(left ? "hand.L" : "hand.R", out var hand)) continue;
-                anchor = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation().ToFloat();
+                anchor = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation();
             }
-            Vector3 tip = anchor + offset;
+            var tip = anchor + offset.ToDouble();
             var key = (rig, WeaponTrailBase + (left ? 1 : 0));
             _trailSeen.Add(key);
             if (!_springTrails.TryGetValue(key, out var trail)) _springTrails[key] = trail = new Queue<Vector3D<double>>();
-            trail.Enqueue(tip.ToDouble());
+            trail.Enqueue(tip);
             while (trail.Count > Math.Max(2, SpringTrailLength)) trail.Dequeue();
             if (_trailBuffer.Length < trail.Count) _trailBuffer = new Vector3D<double>[trail.Count];
             int n = 0;
             foreach (var p in trail) _trailBuffer[n++] = p;
             Pen.Polyline(_trailBuffer.AsSpan(0, n), SpringTipColor with { W = 0.45f }, 1.5f);
 
-            Pen.Line(anchor.ToDouble(), tip.ToDouble(), onLine ? LaneColor with { W = 0.95f } : SweepHitColor, 3f);
-            Pen.Arrow(tip.ToDouble(), (tip + velocity * 0.1f).ToDouble(), SweepMissColor, 2f);
-            Pen.Point(anchor.ToDouble(), SpringTargetColor, 8f);
-            Pen.Point(tip.ToDouble(), SpringTipColor, 8f);
+            Pen.Line(anchor, tip, onLine ? LaneColor with { W = 0.95f } : SweepHitColor, 3f);
+            Pen.Arrow(tip, tip + (velocity * 0.1f).ToDouble(), SweepMissColor, 2f);
+            Pen.Point(anchor, SpringTargetColor, 8f);
+            Pen.Point(tip, SpringTipColor, 8f);
         }
     }
 
@@ -306,6 +649,7 @@ public sealed class DebugOverlaySystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(rig)) continue;
 
+            if ((Layers & DebugOverlayLayers.Firearm) != 0) DrawContacts(rig);
             if ((Layers & DebugOverlayLayers.Skeleton) != 0)
             {
                 _bones.Clear();
@@ -337,6 +681,51 @@ public sealed class DebugOverlaySystem : EntitySystem
         }
     }
 
+    private void DrawContacts(Entity rig)
+    {
+        if (!rig.Has<FabrikChainSourceComponent>() || rig.Get<FabrikChainSourceComponent>().Chains is not { } chains) return;
+        bool local = (Layers & DebugOverlayLayers.Click) == 0 && rig.Has<CombatMovementComponent>() &&
+            rig.Get<CombatMovementComponent>().PlayerControlled;
+        string contacts = "";
+        foreach (var c in chains)
+        {
+            if (!c.Claimed || !(c.RigidGrip || c.ContactOffset.HasValue) || c.ResolvedEntities is not { Count: > 0 } links) continue;
+            var end = links[^1];
+            if (!SkeletonHierarchy.IsAlive(end)) continue;
+            var at = SkeletonHierarchy.ComputeWorldMatrix(end).GetTranslation();
+            if (c.TargetIsSocket)
+                at += Vector3.Transform(c.ContactOffset ?? c.EffectorSocketPosition,
+                    Asswipe.Systems.IK.FABRIKSolverSystem.ComputeWorldRotation(end)).ToDouble();
+            if (local) contacts += $"{c.EndEffectorBone} {(at - c.TargetPosition).Length * 1000:0} mm   ";
+            Pen.Point(c.TargetPosition, new Vector4(0, 1, 1, 1), 9f);
+            Pen.Point(at, new Vector4(1, 1, 0, 1), 6f);
+            Pen.Line(at, c.TargetPosition, SweepHitColor, 2f);
+            if (c.GripPole is { } pole && links.Count >= 2)
+                Pen.Line(SkeletonHierarchy.ComputeWorldMatrix(links[^2]).GetTranslation(), pole, new Vector4(1, 0, 1, 1), 2f);
+        }
+        void Row(string name, string value)
+        {
+            if (!local || !_contactPanel.IsAlive()) return;
+            var row = Proto.FindWidget(_contactPanel, name);
+            if (row.IsAlive()) row.Get<WidgetTextComponent>().Text = value;
+        }
+        if (local && contacts.Length > 0)
+        {
+            if (!_contactPanel.IsAlive()) _contactPanel = Proto.SpawnWidget("DebugClickPanel", layer: 4);
+            if (_contactPanel.IsAlive()) _contactPanel.Get<WidgetComponent>().Visible = true;
+            Row("Input", "Distance from requested contact");
+            Row("Hover", contacts);
+            Row("Last", "");
+        }
+        if (!rig.Has<FirearmViewComponent>()) return;
+        var gun = rig.Get<FirearmViewComponent>();
+        if (!gun.SocketAimed || gun.FollowHand || gun.Close > 0f || !rig.Has<AimComponent>() || !rig.Get<AimComponent>().OnSights) return;
+        var error = MathF.Acos(Math.Clamp(Vector3.Dot(gun.SightDirection, gun.AimLine), -1f, 1f));
+        Row("Last", $"Sight angle {error * 180f / MathF.PI:0.00} deg   Rear to eye target {(gun.SightPosition - gun.AimEye).Length * 100:0.0} cm");
+        Pen.Line(gun.AimEye, gun.AimPoint, new Vector4(0, 1, 0, 1), 2f);
+        Pen.Line(gun.SightPosition, gun.SightPosition + (gun.SightDirection * 5f).ToDouble(), SweepHitColor, 2f);
+    }
+
     private void DrawAims()
     {
         _entities.Clear();
@@ -345,8 +734,8 @@ public sealed class DebugOverlaySystem : EntitySystem
         {
             var aim = e.Get<AimComponent>();
             if (!aim.Initialized || aim.Direction.LengthSquared() < 0.5f) continue;
-            var origin = aim.Origin.ToDouble();
-            var end = aim.HasTarget ? aim.Target.ToDouble() : origin + (aim.Direction * MathF.Max(1f, aim.TargetDistance)).ToDouble();
+            var origin = aim.Origin;
+            var end = aim.HasTarget ? aim.Target : origin + (aim.Direction * MathF.Max(1f, aim.TargetDistance)).ToDouble();
             Pen.Line(origin, end, AimColor, 2f);
             Pen.Point(end, AimColor, 7f);
         }
@@ -404,9 +793,144 @@ public sealed class DebugOverlaySystem : EntitySystem
             for (int i = 0; i <= n; i++)
             {
                 float t = horizon * i / n;
-                _path[i] = pos + (move.Velocity * t - up * (0.5f * move.Gravity * t * t)).ToDouble();
+                _path[i] = pos + (move.Velocity * t - up * (0.5f * move.Gravity * move.Weight * t * t)).ToDouble();
             }
             Pen.Polyline(_path, TrajectoryColor, 2f);
+        }
+    }
+
+    private static readonly Vector4 AnimPinColor = new(0.25f, 1f, 0.35f, 0.98f);
+    private static readonly Vector4 AnimSwingColor = new(1f, 0.65f, 0.2f, 0.95f);
+    private static readonly Vector4 AnimLegLineColor = new(0.35f, 0.95f, 1f, 0.95f);
+    private static readonly Vector4 AnimArmLineColor = new(1f, 0.45f, 0.95f, 0.95f);
+    private static readonly Vector4 AnimRollAxisColor = new(0.95f, 0.25f, 1f, 0.98f);
+
+    /// <summary>
+    /// Procedural animation &amp; roll 3D overlay (`overlay anim`):
+    /// draws live CoM + ground plumb + travel line, Hip->Knee->Foot alignment, world-pinned feet (green) vs swinging (orange),
+    /// knee poles, Shoulder->Elbow->Hand bend lines, locked roll heading arrow, roll spin axis, and head-crown floor clearance.
+    /// </summary>
+    private void DrawAnim()
+    {
+        _entities.Clear();
+        Core.World.Query(in Movers, (Entity e) => _entities.Add(e));
+        foreach (var rig in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<SkeletonComponent>()) continue;
+            var rootWorld = SkeletonHierarchy.ComputeWorldMatrix(rig);
+            if (!SkeletonHierarchy.IsFinite(rootWorld)) continue;
+            var rootPos = rootWorld.GetTranslation();
+            var rootRot = rig.Get<TransformComponent>().Rotation;
+            if (rootRot.LengthSquared() < 1e-8f) rootRot = Quaternion.Identity;
+            rootRot = Quaternion.Normalize(rootRot);
+            Vector3 up = Vector3.Transform(Vector3.UnitY, rootRot);
+            Vector3 fwd = Vector3.Transform(Vector3.UnitZ, rootRot);
+            Vector3 left = Vector3.Transform(Vector3.UnitX, rootRot);
+
+            var bones = SkeletonHierarchy.BoneMap(rig);
+            Vector3D<double> BoneWorld(string name, out bool ok)
+            {
+                if (bones.TryGetValue(name, out var b) && SkeletonHierarchy.IsAlive(b))
+                {
+                    ok = true;
+                    return SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation();
+                }
+                ok = false;
+                return rootPos;
+            }
+
+            // 1. Travel centerline & forward direction arrow on the ground.
+            Pen.Arrow(rootPos + (up * 0.02f).ToDouble(), rootPos + (fwd * 0.85f + up * 0.02f).ToDouble(), LaneArenaEndColor, 2f);
+
+            // 2. Hip -> Knee -> Foot straight alignment lines & Shoulder -> Elbow -> Hand bend lines.
+            foreach (var (hipN, kneeN, footN) in new[] { ("thigh.L", "shin.L", "foot.L"), ("thigh.R", "shin.R", "foot.R") })
+            {
+                var hp = BoneWorld(hipN, out bool hOk);
+                var kp = BoneWorld(kneeN, out bool kOk);
+                var fp = BoneWorld(footN, out bool fOk);
+                if (hOk && kOk) Pen.Line(hp, kp, AnimLegLineColor, 2.5f);
+                if (kOk && fOk) Pen.Line(kp, fp, AnimLegLineColor, 2.5f);
+                // Vertical plumb line straight down from hip joint so you can immediately check straight hip-knee-foot alignment!
+                if (hOk)
+                {
+                    float hAbove = Vector3.Dot((hp - rootPos).ToFloat(), up);
+                    Pen.Line(hp, hp - (up * hAbove).ToDouble(), new Vector4(0.35f, 0.95f, 1f, 0.35f), 1.2f);
+                }
+            }
+            foreach (var (shN, elN, haN) in new[] { ("upper_arm.L", "forearm.L", "hand.L"), ("upper_arm.R", "forearm.R", "hand.R") })
+            {
+                var sp = BoneWorld(shN, out bool sOk);
+                var ep = BoneWorld(elN, out bool eOk);
+                var hp = BoneWorld(haN, out bool hOk);
+                if (sOk && eOk) Pen.Line(sp, ep, AnimArmLineColor, 2.5f);
+                if (eOk && hOk) Pen.Line(ep, hp, AnimArmLineColor, 2.5f);
+                if (eOk) Pen.Point(ep, AnimArmLineColor, 6f);
+            }
+
+            // 3. Telemetry snapshot: CoM plumb, pinned feet, knee poles, roll spin axis, heading, and head clearance!
+            if (_procAnim.DebugSnapshots.TryGetValue(rig, out var snap))
+            {
+                var comWorld = rootPos + Vector3.Transform(snap.ComChar, rootRot).ToDouble();
+                float comH = Vector3.Dot((comWorld - rootPos).ToFloat(), up);
+                var comGround = comWorld - (up * comH).ToDouble();
+                Pen.Point(comWorld, IkColor, 9f);
+                Pen.Line(comWorld, comGround, IkColor, 2f);
+                Pen.Circle(comGround + (up * 0.015f).ToDouble(), left, fwd, 0.07f, IkColor, 16);
+                // Horizontal CoM offset from root origin (should stay centered on travel line when stopped!).
+                Pen.Line(rootPos + (up * 0.02f).ToDouble(), comGround + (up * 0.02f).ToDouble(), AimColor, 2f);
+
+                // Pinned stance feet (green ring) vs swinging feet (orange dot) + knee poles.
+                if (snap.LeftFootTargetWorld != default)
+                {
+                    var col = snap.LeftFootPinned ? AnimPinColor : AnimSwingColor;
+                    Pen.Point(snap.LeftFootTargetWorld, col, 8f);
+                    if (snap.LeftFootPinned) Pen.Circle(snap.LeftFootTargetWorld, left, fwd, 0.09f, col, 16);
+                    if (snap.LeftKneePoleWorld != default) Pen.Point(snap.LeftKneePoleWorld, SkeletonColor, 5f);
+                }
+                if (snap.RightFootTargetWorld != default)
+                {
+                    var col = snap.RightFootPinned ? AnimPinColor : AnimSwingColor;
+                    Pen.Point(snap.RightFootTargetWorld, col, 8f);
+                    if (snap.RightFootPinned) Pen.Circle(snap.RightFootTargetWorld, left, fwd, 0.09f, col, 16);
+                    if (snap.RightKneePoleWorld != default) Pen.Point(snap.RightKneePoleWorld, SkeletonColor, 5f);
+                }
+
+                // Handstand planted hands (bright green rings on the ground + support base line between palms!)
+                if (snap.Handstanding)
+                {
+                    var hCol = snap.HandsPlanted ? AnimPinColor : AnimSwingColor;
+                    if (snap.LeftHandTargetWorld != default)
+                    {
+                        Pen.Point(snap.LeftHandTargetWorld, hCol, 9f);
+                        if (snap.HandsPlanted) Pen.Circle(snap.LeftHandTargetWorld, left, fwd, 0.09f, hCol, 16);
+                    }
+                    if (snap.RightHandTargetWorld != default)
+                    {
+                        Pen.Point(snap.RightHandTargetWorld, hCol, 9f);
+                        if (snap.HandsPlanted) Pen.Circle(snap.RightHandTargetWorld, left, fwd, 0.09f, hCol, 16);
+                    }
+                    if (snap.HandsPlanted && snap.LeftHandTargetWorld != default && snap.RightHandTargetWorld != default)
+                        Pen.Line(snap.LeftHandTargetWorld, snap.RightHandTargetWorld, AnimPinColor, 2.5f);
+                }
+
+                // Roll geometry: locked heading arrow, spin axis through CoM, and head-crown floor clearance ring!
+                if (snap.Rolling)
+                {
+                    Vector3 rollDirChar = new(MathF.Sin(snap.RollHeadingRad), 0f, MathF.Cos(snap.RollHeadingRad));
+                    Vector3 rollDirWorld = Vector3.Transform(rollDirChar, rootRot);
+                    Vector3 spinAxisWorld = Vector3.Transform(snap.RollSpinAxisChar, rootRot);
+                    Pen.Arrow(rootPos + (up * 0.04f).ToDouble(), rootPos + (rollDirWorld * 1.15f + up * 0.04f).ToDouble(), AnimPinColor, 3f);
+                    Pen.Line(comWorld - (spinAxisWorld * 0.55f).ToDouble(), comWorld + (spinAxisWorld * 0.55f).ToDouble(), AnimRollAxisColor, 3f);
+
+                    var headW = BoneWorld("head", out bool headOk);
+                    if (headOk)
+                    {
+                        var headCol = snap.HeadClearance >= 0.025f ? AnimPinColor : AimColor;
+                        Pen.Circle(headW, left, fwd, 0.12f, headCol, 20);
+                        Pen.Line(headW, headW - (up * MathF.Max(0f, snap.HeadClearance)).ToDouble(), headCol, 2f);
+                    }
+                }
+            }
         }
     }
 }

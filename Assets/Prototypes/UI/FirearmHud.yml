@@ -35,7 +35,7 @@
       position: [0, 30]
       size: [0, 24]
     - type: WidgetText
-      text: "LMB fire | G drop mag | Z insert mag | R rack | B slide stop | N safety | H press check | Y cock | RMB aim"
+      text: ""
       font: mono
       fontSize: 13
       horizontalAlignment: Start

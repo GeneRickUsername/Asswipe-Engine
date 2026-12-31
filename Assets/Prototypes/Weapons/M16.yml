@@ -1,0 +1,89 @@
+# Placeholder AR: gas drives the bolt, 30 rounds of 5.56, safe, semi and auto.
+# Weapon frame: +Z out of the muzzle, +Y up, -X the shooter's right, metres. A socket with a bone goes with that part.
+# mechanism: docs in WeaponMechanism.cs, MechanismPart.cs and MechanismLink.cs. Edit it in the Weapon Editor (Mechanism tab).
+- type: weaponDefinition
+  id: "M16"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Firearm
+    action: SemiAuto
+    feed: DetachableMagazine
+    trigger: SingleAction
+    capacity: 30
+    spareMagazines: 2
+    manualSafety: true
+    lockOpenOnEmpty: true
+    startChambered: false
+    cycleTime: 0.08
+    recoilPitch: 0.022
+    recoilYaw: 0.012
+    kick: [0, 0.1, -1.1]
+    rise: 3
+  hitShapes:
+  - { name: Muzzle, from: Muzzle, radius: 0.028, wound: Crushing, damage: Blunt }
+  sockets:
+  - { name: Bayonet, kind: Attachment, position: [0, 0.044, 0.537] }
+  - { name: Optic, kind: Attachment, position: [0, 0.118, 0.03] }
+  - { name: Sling, kind: Attachment, position: [0, 0.04, 0.08] }
+  - { name: "Grip", kind: Grip, position: [-0.012, -0.022, -0.056], rotation: [0.47315, 0.33197, 0.62434, 0.52548], hand: "Palm" }
+  - { name: "Handguard", kind: SupportHand, position: [0.011, 0.0525, 0.225], rotation: [-0.43251, 0.55941, 0.701, 0.09273], hand: "Palm" }
+  - { name: "Trigger", kind: Trigger, position: [0, -0.001, 0.0305], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
+  - { name: "Muzzle", kind: Muzzle, position: [0, 0.072, 0.546], rotation: [0, 0, 0, 1] }
+  - { name: "Sight", kind: Sight, position: [0, 0.1275, -0.03], rotation: [0, 0, 0, 1] }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.13, 0.452], rotation: [0, 0, 0, 1] }
+  - { name: "EjectionPort", kind: EjectionPort, position: [-0.0135, 0.072, 0.098], rotation: [0, 0, 0, 1] }
+  - { name: "MagazineWell", kind: Magazine, position: [0, 0.002, 0.109], rotation: [0, 0, 0, 1] }
+  - { name: "ChargingHandle", kind: ActionHandle, position: [0.018, 0.0905, -0.052], rotation: [-0.73155, 0.58376, -0.30551, 0.17527], bone: "handle", hand: "Fingers" }
+  - { name: "MagazineBody", kind: MagazineGrip, position: [0.0105, -0.055, 0.122], rotation: [0.47121, -0.72751, -0.2711, 0.41856], bone: "magazine", hand: "Palm" }
+  mechanism:
+    trigger: "Trigger"
+    handle: "ChargingHandle"
+    bolt: "Bolt"
+    magazine: "Magazine"
+    magazineItem: "M16Magazine"
+    selectorPart: "Selector"
+    selector: [Semi, Auto, Safe]
+    round: "round"
+    magazineRound: "magazine.round"
+    pressCheckTravel: 0.03
+    fingerSpeed: 0.08
+    hold: { mass: 3.6, inertia: 0.07, stiffness: 2600, turnStiffness: 90 }
+    parts:
+    - { name: "Trigger", bone: "trigger", motion: Turn, arm: 0.015, axis: [1, 0, 0], travel: 0.005, mass: 0.01, safetyLocks: true }
+    - { name: "Bolt", bone: "bolt", axis: [0, 0, -1], travel: 0.095, mass: 0.45, spring: 300, preload: 32, damping: 0.5 }
+    - { name: "ChargingHandle", bone: "handle", axis: [0, 0, -1], travel: 0.088, mass: 0.05, spring: 60, preload: 4, damping: 1 }
+    - { name: "Hammer", bone: "hammer", motion: Turn, arm: 0.025, axis: [-1, 0, 0], travel: 0.022, mass: 0.025, spring: 1500, preload: 15 }
+    - { name: "Selector", bone: "selector", motion: Turn, arm: 0.01, axis: [-1, 0, 0], travel: 0.0314, mass: 0.01 }
+    - { name: "Magazine", bone: "magazine", axis: [0, -0.98, 0.2], travel: 0.22, mass: 0.3 }
+    links:
+    - { kind: Catch, part: "Hammer", at: 0.018, by: "Trigger", release: 0.004, cut: "Bolt", cutAt: 0.01, needs: "Bolt" }
+    # The auto sear: on auto the bolt itself lets the hammer go, when it is closed again.
+    - { kind: Catch, part: "Hammer", at: 0.018, by: "Bolt", release: 0.0005, below: true, modes: Auto }
+    - { kind: Strike, part: "Hammer", speed: 2, needs: "Bolt" }
+    # The gas gets to the carrier once the bullet is past the port.
+    - { kind: Drive, part: "Bolt", impulse: 3.3, delay: 0.001, seconds: 0.0015 }
+    - { kind: Push, part: "Bolt", by: "Hammer", at: 0.002, ratio: 1.2 }
+    - { kind: Push, part: "ChargingHandle", by: "Bolt" }
+    - { kind: Eject, part: "Bolt", at: 0.055 }
+    - { kind: Feed, part: "Bolt", at: 0.07 }
+    - { kind: HoldOpen, part: "Bolt", at: 0.08 }
+  parts: []
+  holster: "Back.Rifle"
+  skeleton: "Assets/Models/Weapons/Placeholders/m16.glb"
+  materials:
+  - { type: Metal, colorA: [0.16, 0.17, 0.19], colorB: [0.128, 0.136, 0.152], colorC: [0.096, 0.102, 0.114] }
+  - { type: Metal, colorA: [0.07, 0.07, 0.08], colorB: [0.056, 0.056, 0.064], colorC: [0.042, 0.042, 0.048] }
+  - { type: Plastic, colorA: [0.035, 0.035, 0.04], colorB: [0.028, 0.028, 0.032], colorC: [0.021, 0.021, 0.024] }
+  - { type: Metal, colorA: [0.16, 0.17, 0.19], colorB: [0.128, 0.136, 0.152], colorC: [0.096, 0.102, 0.114] }
+  - { type: Metal, colorA: [0.72, 0.52, 0.2], colorB: [0.576, 0.416, 0.16], colorC: [0.432, 0.312, 0.12] }
+  - { type: Metal, colorA: [0.6, 0.32, 0.2], colorB: [0.48, 0.256, 0.16], colorC: [0.36, 0.192, 0.12] }
+  # How long each handling step takes. The parts and the hands move by the mechanism, so there are no keys.
+  actions:
+  - { name: "Drop magazine", step: EjectMagazine, duration: 0.5, keys: [] }
+  - { name: "Seat magazine", step: InsertMagazine, duration: 1.1, keys: [] }
+  - { name: "Charging handle", step: RackSlide, duration: 0.8, keys: [] }
+  - { name: "Bolt catch", step: SlideStop, duration: 0.4, keys: [] }
+  - { name: "Selector", step: ToggleSafety, duration: 0.15, keys: [] }
+  - { name: "Check ammo", step: PressCheck, duration: 0.9, keys: [] }

@@ -1,0 +1,25 @@
+#version 460
+// Glare: what the lens makes of each light, added to the bloom. As in Metal Gear Solid V: a middle so bright that it is white, a wide soft
+// glow, and a long thin streak from side to side, both in the light's own colour. how: x how many times longer half the streak is than the glow
+// is wide.
+#include "effect.glsl"
+#include "glare.glsl"
+
+void main() {
+    if (Outside()) return;
+    vec2 uv = Uv(), shape = vec2(imageSize(u_To)) / float(imageSize(u_To).y);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < u_Glares.count.x; i++) {
+        Light lamp = u_Glares.lights[i];
+        vec2 off = abs(uv - lamp.seen.xy) * shape;
+        float wide = lamp.light.w, far = wide * pc.how.x;
+        if (lamp.seen.z <= 0.0 || off.y >= wide || off.x >= max(wide, far)) continue;
+        float r = length(off), size = max(lamp.seen.w, 0.012), near = r / size, edge = max(1.0 - r / wide, 0.0);
+        float middle = edge * edge / (1.0 + near * near), glow = edge * edge * edge * 0.2;
+        float end = max(1.0 - off.x / max(far, 1e-4), 0.0), thin = off.y / 0.004, soft = off.y / 0.03;
+        float streak = end * end * (0.45 * exp(-thin * thin) + 0.13 * exp(-soft * soft));
+        vec3 light = lamp.light.rgb;
+        sum += lamp.seen.z * (mix(light, vec3(Bright(light)), 0.7) * middle + light * (glow + streak));
+    }
+    if (sum != vec3(0.0)) imageStore(u_To, At(), vec4(imageLoad(u_To, At()).rgb + sum * u_View.camera.w, 1.0));
+}

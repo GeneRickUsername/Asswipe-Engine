@@ -1,0 +1,593 @@
+# A machine from loose parts (machine-interaction/DESIGN.md section 29, steps in Building/Steps.yml): a box frame, sheets
+# around it, holes in its front, and what goes in them. Bought and built machines work the same from there on.
+- type: entity
+  id: MachineFrame
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 40
+  - type: BuildPart
+    id: MachineFrame
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/box_frame.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.5, 0.52, 0.55]
+      colorB: [0.5, 0.52, 0.55]
+      colorC: [0.5, 0.52, 0.55]
+
+- type: entity
+  id: LooseShell
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 90
+  - type: BuildPart
+    id: LooseShell
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/machine_shell.glb"
+    offset: [0.0, 0.5, 0.0]
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.42, 0.44, 0.48]
+      colorB: [0.42, 0.44, 0.48]
+      colorC: [0.42, 0.44, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+
+- type: entity
+  id: MachineShell
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 120
+  - type: BuildPart
+    id: MachineShell
+  - type: MachineShell
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/machine_shell.glb"
+    offset: [0.0, 0.5, 0.0]
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.55, 0.57, 0.6]
+      colorB: [0.55, 0.57, 0.6]
+      colorC: [0.55, 0.57, 0.6]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Machine
+    solidSize: [1.0, 1.0, 1.0]
+    solidCenter: [0.0, 0.5, 0.0]
+    interactRange: 1.8
+    pickCenter: [0.0, 0.81, 0.5]
+    pickRadius: 0.35
+    panelNormal: [0.0, 0.0, 1.0]
+    panelHalfSize: [0.45, 0.16]
+
+- type: entity
+  id: BoardMount
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 5
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_mount.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.35, 0.36, 0.4]
+      colorB: [0.35, 0.36, 0.4]
+      colorC: [0.35, 0.36, 0.4]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium
+  - type: BuildMaterial
+    material: BoardMount
+    count: 1
+
+- type: entity
+  id: ButtonDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/button_loose.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.6, 0.05, 0.04]
+      colorB: [0.6, 0.05, 0.04]
+      colorC: [0.6, 0.05, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: ButtonDoodad
+    fits: FittedButton
+
+- type: entity
+  id: SwitchDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/switch_loose.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.25, 0.6]
+      colorB: [0.05, 0.25, 0.6]
+      colorC: [0.05, 0.25, 0.6]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: SwitchDoodad
+    fits: FittedSwitch
+
+- type: entity
+  id: LeverDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 6
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/lever_loose.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.55, 0.03, 0.02]
+      colorC: [0.55, 0.03, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: LeverDoodad
+    fits: FittedLever
+
+- type: entity
+  id: LampDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/lamp_loose.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.5, 0.15]
+      colorB: [0.1, 0.5, 0.15]
+      colorC: [0.1, 0.5, 0.15]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: LampDoodad
+    fits: FittedLamp
+
+# What those become in a machine, as if their hole were at the bottom middle of its front.
+- type: entity
+  id: FittedButton
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/button_large.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.6, 0.05, 0.04]
+      colorB: [0.6, 0.05, 0.04]
+      colorC: [0.6, 0.05, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: button
+    kind: Button
+    pivot: [0.0, 0.0, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.525]
+    radius: 0.045
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: button
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: FittedSwitch
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/switch.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.25, 0.6]
+      colorB: [0.05, 0.25, 0.6]
+      colorC: [0.05, 0.25, 0.6]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: switch
+    kind: Button
+    latching: true
+    pivot: [0.0, 0.0, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.525]
+    radius: 0.045
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: switch
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: FittedLever
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.55, 0.03, 0.02]
+      colorC: [0.55, 0.03, 0.02]
+  - type: MachineControl
+    id: lever
+    kind: Lever
+    pivot: [0.0, 0.0, 0.5]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.0, 0.075, 0.6]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.06
+    min: -20
+    max: 35
+    damping: 14
+    grabStiffness: 200
+  - type: DoodadOutput
+    pin: lever
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.5 }]
+
+- type: entity
+  id: FittedLamp
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/lamp.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Lamp
+    net: lamp
+    pivot: [0.0, 0.0, 0.51]
+    onColor: [0.1, 1.0, 0.15]
+
+- type: entity
+  id: PageScreenDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 80
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/screen_page.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.06, 0.08]
+      colorB: [0.04, 0.048, 0.064]
+      colorC: [0.03, 0.036, 0.048]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Medium
+  - type: DoodadItem
+    id: PageScreenDoodad
+    fits: FittedPageScreen
+
+- type: entity
+  id: FittedPageScreen
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: MachineIndicator
+    kind: Page
+    net: screen_in
+    pivot: [0.0, 0.0, 0.503]
+  - type: PageScreen
+    mouse: mouse
+    size: [0.3, 0.2]
+    columns: 20
+    rows: 10
+
+# Click it at a machine and type: the letters go down its wire, to a chip's keys pin.
+- type: entity
+  id: KeyboardDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 25
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.1, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.11, 0.13]
+      colorB: [0.08, 0.088, 0.104]
+      colorC: [0.06, 0.066, 0.078]
+  - type: Item
+    size: Medium
+  - type: DoodadItem
+    id: KeyboardDoodad
+    fits: FittedKeyboard
+
+- type: entity
+  id: FittedKeyboard
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.1, 0.02]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.11, 0.13]
+      colorB: [0.08, 0.088, 0.104]
+      colorC: [0.06, 0.066, 0.078]
+  - type: MachineControl
+    id: keyboard
+    kind: Button
+    pivot: [0.0, 0.0, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.525]
+    radius: 0.1
+    min: 0
+    max: 0.004
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: Keyboard
+    pin: keys
+    size: [0.3, 0.1]
+
+# Number keys that are pressed one by one with the hand. They send what a keyboard would, to a chip's keys pin.
+- type: entity
+  id: NumpadDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 12
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/numpad.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: NumpadDoodad
+    fits: FittedNumpad
+
+- type: entity
+  id: FittedNumpad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/numpad.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: numpad
+    kind: Button
+    pivot: [0.0, 0.0, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.52]
+    radius: 0.125
+    min: 0
+    max: 0.004
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: Keyboard
+    pin: keys
+    size: [0.15, 0.2]
+  - type: Numpad
+    columns: 3
+    keys:
+    - { label: "1", code: 49 }
+    - { label: "2", code: 50 }
+    - { label: "3", code: 51 }
+    - { label: "4", code: 52 }
+    - { label: "5", code: 53 }
+    - { label: "6", code: 54 }
+    - { label: "7", code: 55 }
+    - { label: "8", code: 56 }
+    - { label: "9", code: 57 }
+    - { label: "<", code: 8 }
+    - { label: "0", code: 48 }
+    - { label: OK, code: 13 }
+
+# Click it with coins in hand to put them in, and with none to get back what wasn't spent. It says how much there is to
+# spend on its coins wire, and a number that comes up on its take wire is spent. The coins all stay in the cash box behind it,
+# also when it is unscrewed. A pulse on its unlock wire unlocks the box, and then a click with empty hands opens it.
+- type: entity
+  id: CoinHolderDoodad
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 30
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coin_holder.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.45, 0.34, 0.08]
+      colorB: [0.36, 0.27, 0.06]
+      colorC: [0.27, 0.20, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: CoinHolderDoodad
+    fits: FittedCoinHolder
+
+- type: entity
+  id: FittedCoinHolder
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coin_holder.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.45, 0.34, 0.08]
+      colorB: [0.36, 0.27, 0.06]
+      colorC: [0.27, 0.20, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: MachineControl
+    id: coin_holder
+    kind: Button
+    pivot: [0.0, 0.0, 0.52]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.54]
+    radius: 0.06
+    min: 0
+    max: 0.004
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: CoinHolder
+    pin: coins
+    take: take
+    money: OldEnglish
+  # Pulse unlock on the board and what is in it can be reached. Another pulse locks it.
+  - type: CashBox
+    unlock: unlock
+  - type: InventoryGrid
+    width: 6
+    height: 4

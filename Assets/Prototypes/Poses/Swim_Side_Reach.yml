@@ -1,0 +1,40 @@
+# Sidestroke on the right side, the glide: right arm ahead, left arm along the body, legs together.
+# Upright as it is here; SwimAnimationSystem lays the body down for the strokes. Effectors in character space (+Z forward, +X left).
+- type: pose
+  id: "Swim_Side_Reach"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.2
+  handL: Hand_Open
+  handR: Hand_Open
+  bones:
+  - bone: "spine"
+    rotation: [-0.017452, 0, 0, 0.999848]
+  - bone: "chest"
+    rotation: [-0.026177, 0, 0, 0.999657]
+  - bone: "neck"
+    rotation: [-0.052336, 0, 0, 0.998630]
+  effectors:
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0.27, 0.98, 0.12]
+    pole: [0.6, 1.2, -0.4]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.14, 2.1, 0.12]
+    pole: [-0.7, 1.8, 0.3]
+  - bone: "foot.L"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0.17, 0.12, 0.0]
+    pole: [0.12, 0.6, 0.9]
+  - bone: "foot.R"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.17, 0.12, 0.0]
+    pole: [-0.12, 0.6, 0.9]

@@ -2,7 +2,7 @@
 # lighting pass reads this table by ID for the specular colour, metalness, fresnel and sub-surface scattering.
 #
 # G-buffer layout:
-#   RT0  RGB albedo                A opacity / transmittance (1 = opaque)
+#   RT0  RGB albedo                A how much it glows (glow.glsl, 1 = not at all)
 #   RT1  RGB normal                A view-dependent roughness coefficient
 #   RT2  R roughness  G specular   B material ID   A sub-surface scattering translucency
 #   Depth 32-bit float, reversed Z (1 = near, 0 = far / sky)
@@ -54,6 +54,21 @@
 - type: surfaceLighting
   id: Plastic
   materialId: 5
+  fresnel: 1.0
+  specular: 0.5
+
+# Never in the g-buffer (glass.frag, glass.comp).
+- type: surfaceLighting
+  id: Glass
+  materialId: 6
+  fresnel: 1.0
+  specular: 0.5                   # 4% reflectance
+
+# The sea (terrain.frag): not a surface type either.
+- type: surfaceLighting
+  id: Water
+  materialId: 14
+  specularTint: [0.5, 0.5, 0.5]   # water reflects 2%
   fresnel: 1.0
   specular: 0.5
 

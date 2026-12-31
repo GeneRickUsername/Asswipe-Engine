@@ -16,6 +16,8 @@ public class Program
 
         var server = new GameServer(map);
         server.Start();
+        Console.WriteLine($"[Server] Accounts: {GameServer.AccountsPath}");
+        Console.WriteLine("[Server] Console commands: " + ServerNetworkManager.CommandList);
 
         // 2. Setup graceful shutdown synchronization
         using var shutdownEvent = new ManualResetEventSlim(false);
@@ -41,6 +43,7 @@ public class Program
                     shutdownEvent.Set();
                     break;
                 }
+                if (!string.IsNullOrWhiteSpace(input)) server.NetworkManager.QueueCommand(input);
             }
         })
         {

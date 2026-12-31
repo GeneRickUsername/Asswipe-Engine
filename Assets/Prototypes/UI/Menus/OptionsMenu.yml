@@ -1,0 +1,616 @@
+# Options screens with a shared top tab bar (Controls | Audio | Graphics | Diagnostics) for 1-click switching.
+
+- type: widget
+  id: OptionsMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: OptionsMenu
+    back: MainMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [680, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: OPTIONS
+    - widget: Subtitle
+      components:
+      - type: WidgetText
+        text: All settings are saved automatically as you adjust them.
+    - widget: HRow
+      children:
+      - widget: OptionsTabButton
+        name: ControlsButton
+        components:
+        - type: WidgetText
+          text: Controls
+        - type: WidgetClickAction
+          action: screen:ControlsMenu
+      - widget: OptionsTabButton
+        name: AudioButton
+        components:
+        - type: WidgetText
+          text: Audio
+        - type: WidgetClickAction
+          action: screen:AudioMenu
+      - widget: OptionsTabButton
+        name: GraphicsButton
+        components:
+        - type: WidgetText
+          text: Graphics
+        - type: WidgetClickAction
+          action: screen:GraphicsMenu
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Diagnostics
+        - type: WidgetPanel
+          color: [0.20, 0.24, 0.32, 1.0]
+          borderColor: [1.0, 0.76, 0.24, 0.9]
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: DIAGNOSTICS & PROFILERS
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Toggle Frame Graph (F3)
+      - type: WidgetClickAction
+        action: visualizer:toggle:FrameGraph
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Toggle System Profiler
+      - type: WidgetClickAction
+        action: visualizer:toggle:SystemProfiler
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Toggle Entity Profiler
+      - type: WidgetClickAction
+        action: visualizer:toggle:EntityProfiler
+    - widget: BackButton
+      name: OptionsBackButton
+      components:
+      - type: WidgetRect
+        size: [140, 40]
+
+# --- Controls -------------------------------------------------------------------------------------------
+
+- type: widget
+  id: KeyButton
+  parent: Button
+  components:
+  - type: WidgetRect
+    size: [150, 0]
+  - type: WidgetText
+    fontSize: 14
+    font: mono
+    padding: [8, 4, 8, 4]
+  - type: WidgetClickAction
+    action: ""
+
+- type: widget
+  id: KeybindRow
+  components:
+  - type: WidgetRect
+    size: [0, 32]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 6
+    padding: [8, 0, 8, 0]
+    crossAlignment: Stretch
+  - type: WidgetPanel
+    color: [0.10, 0.115, 0.145, 1.0]
+    cornerRadius: 4
+  - type: ListRow
+    list: keybinds
+  children:
+  - widget: Label
+    name: ActionCell
+    components:
+    - type: WidgetRect
+      size: [380, 0]
+    - type: WidgetText
+      text: ""
+      fontSize: 14
+  - widget: KeyButton
+    name: PrimaryButton
+  - widget: KeyButton
+    name: SecondaryButton
+  - widget: KeyButton
+    name: ResetButton
+    components:
+    - type: WidgetRect
+      size: [70, 0]
+    - type: WidgetText
+      text: Reset
+      font: default
+
+- type: widget
+  id: ControlsMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: ControlsMenu
+    back: OptionsMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [880, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: OPTIONS / CONTROLS
+    - widget: HRow
+      children:
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Controls
+        - type: WidgetPanel
+          color: [0.20, 0.24, 0.32, 1.0]
+          borderColor: [1.0, 0.76, 0.24, 0.9]
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Audio
+        - type: WidgetClickAction
+          action: screen:AudioMenu
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Graphics
+        - type: WidgetClickAction
+          action: screen:GraphicsMenu
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Diagnostics
+        - type: WidgetClickAction
+          action: screen:OptionsMenu
+    - widget: HRow
+      name: Tabs
+      components:
+      - type: WidgetLayout
+        spacing: 6
+      children:
+      - widget: Button
+        name: TabMovement
+        components:
+        - type: WidgetRect
+          size: [97, 32]
+        - type: WidgetText
+          text: Movement
+        - type: WidgetClickAction
+          action: keys:tab:Movement
+      - widget: Button
+        name: TabManeuvers
+        components:
+        - type: WidgetRect
+          size: [97, 32]
+        - type: WidgetText
+          text: Maneuvers
+        - type: WidgetClickAction
+          action: keys:tab:Maneuvers
+      - widget: Button
+        name: TabCombat
+        components:
+        - type: WidgetRect
+          size: [97, 32]
+        - type: WidgetText
+          text: Combat
+        - type: WidgetClickAction
+          action: keys:tab:Combat
+      - widget: Button
+        name: TabFirearm
+        components:
+        - type: WidgetRect
+          size: [97, 32]
+        - type: WidgetText
+          text: Firearm
+        - type: WidgetClickAction
+          action: keys:tab:Firearm
+      - widget: Button
+        name: TabCamera
+        components:
+        - type: WidgetRect
+          size: [97, 32]
+        - type: WidgetText
+          text: Camera
+        - type: WidgetClickAction
+          action: keys:tab:Camera
+      - widget: Button
+        name: TabVoice
+        components:
+        - type: WidgetRect
+          size: [97, 32]
+        - type: WidgetText
+          text: Voice
+        - type: WidgetClickAction
+          action: keys:tab:Voice
+      - widget: Button
+        name: TabInterface
+        components:
+        - type: WidgetRect
+          size: [97, 32]
+        - type: WidgetText
+          text: Interface
+        - type: WidgetClickAction
+          action: keys:tab:Interface
+      - widget: Button
+        name: TabEditor
+        components:
+        - type: WidgetRect
+          size: [97, 32]
+        - type: WidgetText
+          text: Editor
+        - type: WidgetClickAction
+          action: keys:tab:Editor
+    - widget: HRow
+      name: Header
+      components:
+      - type: WidgetLayout
+        spacing: 6
+        padding: [8, 0, 8, 0]
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [380, 0]
+        - type: WidgetText
+          text: Action
+          color: [1.0, 0.76, 0.24, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [150, 0]
+        - type: WidgetText
+          text: Primary
+          color: [1.0, 0.76, 0.24, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [150, 0]
+        - type: WidgetText
+          text: Secondary
+          color: [1.0, 0.76, 0.24, 1.0]
+    - name: BindList
+      components:
+      - type: WidgetRect
+        size: [0, 380]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 3
+        padding: [6, 6, 6, 6]
+      - type: WidgetPanel
+        color: [0.045, 0.052, 0.068, 1.0]
+        cornerRadius: 6
+        borderThickness: 1
+        borderColor: [0.18, 0.21, 0.28, 1.0]
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: "Click a binding to change it. Esc cancels, Backspace clears."
+        color: [0.65, 0.70, 0.78, 1.0]
+        fontSize: 14
+    - widget: HRow
+      children:
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [140, 40]
+        - type: WidgetText
+          text: Back
+        - type: WidgetClickAction
+          action: screen:OptionsMenu
+      - widget: Button
+        name: CrouchModeButton
+        components:
+        - type: WidgetRect
+          size: [210, 40]
+        - type: WidgetText
+          text: "Crouch: Toggle"
+        - type: WidgetClickAction
+          action: keys:crouchmode
+      - widget: DangerButton
+        name: ResetAllButton
+        components:
+        - type: WidgetRect
+          size: [240, 40]
+        - type: WidgetText
+          text: Reset all to defaults
+        - type: WidgetClickAction
+          action: keys:resetall
+
+# --- Audio ----------------------------------------------------------------------------------------------
+
+- type: widget
+  id: Slider
+  components:
+  - type: WidgetRect
+    size: [300, 0]
+  - type: WidgetPanel
+    color: [0.045, 0.052, 0.068, 1.0]
+    cornerRadius: 4
+    borderThickness: 1
+    borderColor: [0.26, 0.30, 0.38, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetSlider
+    step: 0.05
+  children:
+  - name: Fill
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 1]
+    - type: WidgetPanel
+      color: [0.92, 0.68, 0.20, 1.0]
+      cornerRadius: 4
+
+- type: widget
+  id: SliderRow
+  parent: HRow
+  components:
+  - type: WidgetRect
+    size: [0, 30]
+  children:
+  - widget: Label
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [220, 0]
+  - widget: Slider
+    name: Slider
+  - widget: Label
+    name: Value
+    components:
+    - type: WidgetRect
+      size: [64, 0]
+
+- type: widget
+  id: DeviceRow
+  parent: HRow
+  components:
+  - type: WidgetRect
+    size: [0, 34]
+  children:
+  - widget: Label
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [120, 0]
+  - widget: Button
+    name: Previous
+    components:
+    - type: WidgetRect
+      size: [40, 0]
+    - type: WidgetText
+      text: "<"
+    - type: WidgetClickAction
+      action: ""
+  - widget: Label
+    name: Device
+    components:
+    - type: WidgetRect
+      size: [376, 0]
+      clipChildren: true
+    - type: WidgetText
+      text: ""
+      fontSize: 14
+  - widget: Button
+    name: Next
+    components:
+    - type: WidgetRect
+      size: [40, 0]
+    - type: WidgetText
+      text: ">"
+    - type: WidgetClickAction
+      action: ""
+
+- type: widget
+  id: AudioMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: AudioMenu
+    back: OptionsMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [680, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: OPTIONS / AUDIO
+    - widget: HRow
+      children:
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Controls
+        - type: WidgetClickAction
+          action: screen:ControlsMenu
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Audio
+        - type: WidgetPanel
+          color: [0.20, 0.24, 0.32, 1.0]
+          borderColor: [1.0, 0.76, 0.24, 0.9]
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Graphics
+        - type: WidgetClickAction
+          action: screen:GraphicsMenu
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Diagnostics
+        - type: WidgetClickAction
+          action: screen:OptionsMenu
+    - name: SliderList
+      components:
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 8
+    - name: DeviceList
+      components:
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 8
+    - widget: HRow
+      children:
+      - widget: Button
+        name: MuteButton
+        components:
+        - type: WidgetRect
+          size: [200, 38]
+        - type: WidgetClickAction
+          action: audio:mute
+      - widget: Button
+        name: ModeButton
+        components:
+        - type: WidgetRect
+          size: [200, 38]
+        - type: WidgetClickAction
+          action: audio:mode
+      - widget: Button
+        name: TestButton
+        components:
+        - type: WidgetRect
+          size: [208, 38]
+        - type: WidgetClickAction
+          action: audio:test
+    - name: Level
+      components:
+      - type: WidgetRect
+        size: [0, 12]
+      - type: WidgetPanel
+        color: [0.045, 0.052, 0.068, 1.0]
+        cornerRadius: 4
+      children:
+      - name: LevelFill
+        components:
+        - type: WidgetRect
+          anchorMin: [0, 0]
+          anchorMax: [0, 1]
+        - type: WidgetPanel
+          color: [0.28, 0.78, 0.38, 1.0]
+          cornerRadius: 4
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.65, 0.70, 0.78, 1.0]
+        fontSize: 14
+    - widget: Button
+      components:
+      - type: WidgetRect
+        size: [140, 40]
+      - type: WidgetText
+        text: Back
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
+
+# --- Graphics -------------------------------------------------------------------------------------------
+
+- type: widget
+  id: SwitchRow
+  parent: HRow
+  components:
+  - type: WidgetRect
+    size: [0, 34]
+  children:
+  - widget: Label
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [340, 0]
+  - widget: Button
+    name: Switch
+    components:
+    - type: WidgetRect
+      size: [140, 0]
+    - type: WidgetText
+      text: ""
+    - type: WidgetClickAction
+      action: ""
+
+- type: widget
+  id: GraphicsMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: GraphicsMenu
+    back: OptionsMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [680, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: OPTIONS / GRAPHICS
+    - widget: HRow
+      children:
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Controls
+        - type: WidgetClickAction
+          action: screen:ControlsMenu
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Audio
+        - type: WidgetClickAction
+          action: screen:AudioMenu
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Graphics
+        - type: WidgetPanel
+          color: [0.20, 0.24, 0.32, 1.0]
+          borderColor: [1.0, 0.76, 0.24, 0.9]
+      - widget: OptionsTabButton
+        components:
+        - type: WidgetText
+          text: Diagnostics
+        - type: WidgetClickAction
+          action: screen:OptionsMenu
+    - name: SwitchList
+      components:
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 8
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.65, 0.70, 0.78, 1.0]
+        fontSize: 14
+    - widget: Button
+      components:
+      - type: WidgetRect
+        size: [140, 40]
+      - type: WidgetText
+        text: Back
+      - type: WidgetClickAction
+        action: screen:OptionsMenu

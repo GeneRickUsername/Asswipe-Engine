@@ -8,6 +8,5 @@
   - { socket: "Head", item: "SteelHelmet" }
   - { socket: "Waist", item: "LeatherBelt" }
   items:
-  - { container: "Waist", slot: "Knife sheath", item: "ThrowingKnives" }
-  - { container: "Waist", slot: "Holster", item: "Pistol" }
+  - { container: "Waist", slot: "Holster", item: "M1911Item" }
   - { container: "Waist", slot: "Pouch.L", item: "Canteen" }

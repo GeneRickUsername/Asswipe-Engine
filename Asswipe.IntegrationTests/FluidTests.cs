@@ -28,7 +28,23 @@ public sealed class FluidTests : IClassFixture<FluidRun>
 
     [Fact] public void BloodDropsPoolAndVanishOnLanding() { _run.Assert("drops.emitted"); _run.Assert("drops.pool"); _run.Assert("drops.vanish"); }
 
-    [Fact] public void TinyPuddlesEvaporate() { _run.Assert("puddles.tiny-evaporate"); _run.Assert("puddles.big-stay"); }
+    [Fact] public void LandedDropsStayAndPoolsSpread() { _run.Assert("spill.kept"); _run.Assert("spill.spreads"); }
+
+    [Fact] public void TheShadersFieldMatchesTheOneInCSharp() => _run.Assert("glob.field");
+
+    [Fact] public void PoolsAreDrawnAtTheirLevelOncePerPixel() { _run.Assert("glob.pool"); _run.Assert("glob.under"); }
+
+    [Fact] public void CoveredFloorIsDrawnWithoutGaps() => _run.Assert("glob.film");
+
+    [Fact] public void PuddlesAndPoolsAreDrawnInTheGame() { _run.Assert("glob.drawn"); _run.Assert("glob.pools"); }
+
+    [Fact] public void AMopSoaksUpBloodAndWringsOutIntoABucket() { _run.Assert("clean.held"); _run.Assert("clean.mop"); _run.Assert("clean.wring"); }
+
+    [Fact] public void AHeapLiftsWhoStandsThere() => _run.Assert("pile.lifts");
+
+    [Fact] public void BoardWorkGoesByToolRatings() { _run.Assert("tool.wrong"); _run.Assert("tool.screws"); _run.Assert("tool.knife-cuts-wires"); }
+
+    [Fact] public void AMasterworkKnifeCountsForAllFourNumbers() => _run.Assert("quality.counts");
 
     [Fact] public void SkinFluidIsAmountInBAndTypeInA() { _run.Assert("skin.painted"); _run.Assert("skin.channels"); }
 

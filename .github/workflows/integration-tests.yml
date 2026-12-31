@@ -62,6 +62,9 @@ jobs:
       - name: Build
         run: dotnet build Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj -c Debug
 
+      - name: Run server tests
+        run: dotnet test Asswipe.ServerTests/Asswipe.ServerTests.csproj
+
       - name: Run integration tests
         run: |
           set -o pipefail

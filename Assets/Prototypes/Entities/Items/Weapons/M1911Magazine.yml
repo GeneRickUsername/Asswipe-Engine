@@ -1,0 +1,24 @@
+# A full magazine for the M1911. Its center is where the middle of the model is in the gun's frame when it is in the gun.
+- type: entity
+  id: M1911Magazine
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 25
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Weapons/Placeholders/m1911_magazine.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.16, 0.17, 0.19], colorB: [0.128, 0.136, 0.152], colorC: [0.096, 0.102, 0.114] }
+    - { type: Metal, colorA: [0.07, 0.07, 0.08], colorB: [0.056, 0.056, 0.064], colorC: [0.042, 0.042, 0.048] }
+    - { type: Wood, colorA: [0.3, 0.15, 0.07], colorB: [0.24, 0.12, 0.056], colorC: [0.18, 0.09, 0.042] }
+    - { type: Metal, colorA: [0.72, 0.52, 0.2], colorB: [0.576, 0.416, 0.16], colorC: [0.432, 0.312, 0.12] }
+    - { type: Metal, colorA: [0.6, 0.32, 0.2], colorB: [0.48, 0.256, 0.16], colorC: [0.36, 0.192, 0.12] }
+  - type: Item
+    size: Small
+  - type: MagazineItem
+    weapon: M1911
+    rounds: 7
+    center: [0.0, -0.035, -0.0224]

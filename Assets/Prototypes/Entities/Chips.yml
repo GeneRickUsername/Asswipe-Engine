@@ -1,0 +1,192 @@
+# Chips (machine-interaction/DESIGN.md section 30): each has a mind (its data and what its system looks for) and a loose
+# item. Sizes, pins and what they cost are in Machines/Chips.yml.
+- type: entity
+  id: PdaChipMind
+  components:
+  - type: NotPossessable
+  - type: Chip
+    kind: PdaChip
+  - type: ChipDisplay
+  - type: PdaChip
+    emptyPage: 100
+    notePage: 101
+    writePage: 102
+
+- type: entity
+  id: PrinterChipMind
+  components:
+  - type: NotPossessable
+  - type: Chip
+    kind: PrinterChip
+  - type: ChipDisplay
+  - type: PrinterChip
+    pickPage: 200
+    busyPage: 201
+    shortPage: 202
+
+- type: entity
+  id: VendingChipMind
+  components:
+  - type: NotPossessable
+  - type: Chip
+    kind: VendingChip
+  - type: ChipDisplay
+  - type: VendingChip
+    idlePage: 300
+    typePage: 301
+    pickPage: 302
+    soldPage: 303
+    wrongPage: 304
+    emptyPage: 305
+    shortPage: 306
+    mostDigits: 2
+
+- type: entity
+  id: PdaChipItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 40
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/chip_4x3.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.08, 0.08, 0.1]
+      colorB: [0.064, 0.064, 0.08]
+      colorC: [0.048, 0.048, 0.06]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    id: chip
+    kind: Chip
+    chip: PdaChip
+
+- type: entity
+  id: PrinterChipItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 60
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/chip_6x4.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.08, 0.08, 0.1]
+      colorB: [0.064, 0.064, 0.08]
+      colorC: [0.048, 0.048, 0.06]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    id: chip
+    kind: Chip
+    chip: PrinterChip
+
+- type: entity
+  id: VendingChipItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 45
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/chip_6x4.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.08, 0.08, 0.1]
+      colorB: [0.064, 0.064, 0.08]
+      colorC: [0.048, 0.048, 0.06]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    id: chip
+    kind: Chip
+    chip: VendingChip
+
+# A small computer to carry. I looks at its screen; a screwdriver takes its chip out, and any 4 x 3 chip goes in.
+- type: entity
+  id: Pda
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 120
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/pda.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.16, 0.18, 0.22]
+      colorB: [0.128, 0.144, 0.176]
+      colorC: [0.096, 0.108, 0.132]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.95, 0.40, 0.00]
+      colorB: [0.76, 0.32, 0.00]
+      colorC: [0.57, 0.24, 0.00]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: CloseLook
+    size: [0.09, 0.2]   # some room under it, for the typing bar
+  - type: Machine
+    interactRange: 0
+    pickRadius: 0   # it is picked up, not stood at
+    indicators: [PdaScreen]
+  - type: ChipSocket
+    part: chip
+    width: 4
+    height: 3
+    nets: [power, keys, mouse, screen]
+  - type: Board
+    parts:
+    - { id: battery, kind: Source, value: 1.2, out: power }
+    - { id: chip, kind: Chip, chip: PdaChip, pins: { power: power, keys: keys, mouse: mouse, screen: screen } }
+
+- type: entity
+  id: PdaScreen
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: MachineIndicator
+    kind: Page
+    net: screen
+    pivot: [0.0, 0.012, 0.0095]
+  - type: PageScreen
+    mouse: mouse
+    keys: keys
+    size: [0.08, 0.12]
+    columns: 20
+    rows: 14

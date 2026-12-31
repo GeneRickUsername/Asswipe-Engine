@@ -1,0 +1,137 @@
+# Authored FABRIK hand positions (Definite & Procedural). Editable in Studio > Hand Pose Editor.
+- type: handPosition
+  id: Hand_InspectReady_R
+  handBone: hand.R
+  socket: Palm
+  mode: Definite
+  anchorBone: chest
+  position: [0.16, 0.14, 0.36]
+  rotationDegrees: [-28, 12, 18]
+  useRotation: true
+  rigidGrip: true
+  mirrorForLeftHand: true
+  pole: [0.36, 1.05, 0.08]
+  fingerPose: Hand_Open
+  blendSpeed: 12
+
+- type: handPosition
+  id: Hand_HipRest_R
+  handBone: hand.R
+  socket: Palm
+  mode: Definite
+  anchorBone: hips
+  position: [0.24, -0.05, 0.12]
+  rotationDegrees: [15, -10, -25]
+  useRotation: true
+  rigidGrip: false
+  mirrorForLeftHand: true
+  pole: [0.38, 0.95, -0.10]
+  blendSpeed: 10
+
+- type: handPosition
+  id: Hand_GuardHigh_R
+  handBone: hand.R
+  socket: Palm
+  mode: Definite
+  anchorBone: chest
+  position: [0.14, 0.24, 0.30]
+  rotationDegrees: [-15, -20, 10]
+  useRotation: true
+  rigidGrip: true
+  mirrorForLeftHand: true
+  pole: [0.34, 1.12, 0.15]
+  fingerPose: Hand_Fist
+  blendSpeed: 14
+
+- type: handPosition
+  id: Hand_Salute_R
+  handBone: hand.R
+  socket: Palm
+  mode: Definite
+  anchorBone: head
+  position: [0.13, 0.09, 0.10]
+  rotationDegrees: [10, -35, 75]
+  useRotation: true
+  rigidGrip: false
+  mirrorForLeftHand: false
+  pole: [0.42, 1.32, 0.06]
+  fingerPose: Hand_Open
+  blendSpeed: 12
+
+- type: handPosition
+  id: Hand_CursorManipulate_Off
+  handBone: hand.L
+  socket: Fingers
+  mode: Procedural
+  rule: CursorPlane
+  anchorBone: chest
+  position: [-0.08, 0.0, 0.04]
+  rotationDegrees: [-15, 25, 0]
+  useRotation: true
+  rigidGrip: false
+  mirrorForLeftHand: true
+  reachRadius: 0.30
+  cursorPlaneOffset: 0.045
+  springStiffness: 190
+  springDamping: 22
+  blendSpeed: 14
+
+- type: handPosition
+  id: Hand_EyesInspect_Active
+  handBone: hand.R
+  socket: Palm
+  mode: Procedural
+  rule: CameraOffset
+  anchorBone: head
+  position: [0.06, -0.07, 0.36]
+  rotationDegrees: [-30, 15, 20]
+  useRotation: true
+  rigidGrip: true
+  mirrorForLeftHand: true
+  reachRadius: 0.35
+  blendSpeed: 12
+
+- type: handPosition
+  id: Hand_SupportMirror_Off
+  handBone: hand.L
+  socket: Palm
+  mode: Procedural
+  rule: OppositeHand
+  anchorBone: chest
+  position: [-0.14, -0.02, 0.05]
+  rotationDegrees: [0, 35, 0]
+  useRotation: true
+  rigidGrip: false
+  mirrorForLeftHand: true
+  blendSpeed: 12
+
+- type: handPosition
+  id: Hand_AimReach_R
+  handBone: hand.R
+  socket: Palm
+  mode: Procedural
+  rule: TargetAim
+  anchorBone: chest
+  position: [0.05, -0.04, 0.0]
+  rotationDegrees: [0, 0, 0]
+  useRotation: true
+  rigidGrip: true
+  mirrorForLeftHand: true
+  aimDistance: 0.44
+  blendSpeed: 14
+
+- type: handPosition
+  id: Hand_ChestIdleSway_R
+  handBone: hand.R
+  socket: Palm
+  mode: Procedural
+  rule: AnchorRelative
+  anchorBone: chest
+  position: [0.22, -0.10, 0.20]
+  rotationDegrees: [10, 0, -10]
+  useRotation: true
+  rigidGrip: false
+  mirrorForLeftHand: true
+  swayAmplitude: 0.015
+  swayFrequency: 0.35
+  blendSpeed: 8

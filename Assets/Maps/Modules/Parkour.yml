@@ -1,0 +1,47 @@
+# Asswipe map (format 3): Continuous MapBrush & FrameGraph Parkour Course (ZERO BlockGrid!).
+meta: { format: 3, nextUid: 10 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Parkour, author: Asswipe, description: "Parkour course built with continuous platforms, wall-run corridors, and climbable FrameGraph trusses.", mode: sandbox, killHeight: -30 }
+- proto: MapBrush
+  entities:
+  - uid: 2
+    components:
+    - { type: MapName, name: parkourDeck }
+    - { type: Transform, position: [0, -0.5, 10] }
+    - { type: MapBrush, size: [18, 1, 26], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 5
+    components:
+    - { type: MapName, name: wallRunLeft }
+    - { type: Transform, position: [-3.5, 2.5, 12] }
+    - { type: MapBrush, size: [1, 5, 10], color: [0.42, 0.44, 0.48, 1] }
+  - uid: 6
+    components:
+    - { type: MapName, name: wallRunRight }
+    - { type: Transform, position: [3.5, 2.5, 12] }
+    - { type: MapBrush, size: [1, 5, 10], color: [0.42, 0.44, 0.48, 1] }
+  - uid: 7
+    components:
+    - { type: MapName, name: towerTop }
+    - { type: Transform, position: [0, 5.2, 20] }
+    - { type: MapBrush, size: [9, 0.6, 6], color: [0.46, 0.48, 0.52, 1] }
+- proto: CraftFrameChassis
+  entities:
+  - uid: 8
+    components:
+    - { type: MapName, name: climbTowerTruss }
+    - { type: Transform, position: [0, 0.2, 19.5], scale: [1.6, 6.4, 0.9] }
+- proto: LightSun
+  entities:
+  - uid: 3
+    components:
+    - { type: Transform, position: [0, 12, 0], rotation: [-40, 20, 0] }
+    - { type: Light, intensity: 2.5 }
+- proto: PlayerSpawn
+  entities:
+  - uid: 4
+    components:
+    - { type: Transform, position: [0, 0.2, 1.5], rotation: [0, 0, 0] }

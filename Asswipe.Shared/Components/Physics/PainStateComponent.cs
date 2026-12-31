@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Silk.NET.Maths;
 using BepuPhysics;
 using YamlDotNet.Serialization;
 
@@ -18,6 +19,6 @@ public struct PainStateComponent : IComponent
     /// <summary>The struck joint and its parents up to the pelvis: the joints that go compliant.</summary>
     [YamlIgnore] public ulong InjuredJoints;
     /// <summary>World hit point when the hit landed (before the bodies existed).</summary>
-    [YamlIgnore] public Vector3 WorldHitPoint;
+    [YamlIgnore] public Vector3D<double> WorldHitPoint;
 }
 

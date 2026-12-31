@@ -1,0 +1,181 @@
+using System.Globalization;
+using System.Numerics;
+using Asswipe.Client.Systems.UI;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Maps;
+using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.YAML;
+
+namespace Asswipe.Client.Systems.Editor;
+
+/// <summary>The rows of the Map Editor's property table: every field of the selected object.</summary>
+public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager Proto, SolarBodySystem bodies)
+{
+    public static readonly (string Name, Vector4 Color)[] Palette =
+    {
+        ("Concrete", new(0.42f, 0.43f, 0.46f, 1f)), ("Stone", new(0.55f, 0.50f, 0.45f, 1f)), ("Steel", new(0.30f, 0.45f, 0.60f, 1f)),
+        ("Wood", new(0.55f, 0.38f, 0.22f, 1f)), ("Rust", new(0.50f, 0.30f, 0.30f, 1f)), ("Dirt", new(0.36f, 0.33f, 0.30f, 1f)),
+        ("Moss", new(0.30f, 0.45f, 0.28f, 1f)), ("White", new(0.85f, 0.85f, 0.85f, 1f)), ("Hazard", new(0.85f, 0.65f, 0.10f, 1f)),
+    };
+
+    private readonly List<PropertyTable.Row> _props = new();
+    private readonly List<string> _characterProtos = new();
+    private readonly List<string> _allProtos = new();
+
+    public IReadOnlyList<PropertyTable.Row> Rows => _props;
+
+    /// <summary>Reads again which prototypes there are.</summary>
+    /// <param name="mapOnly">Says which aren't offered as props.</param>
+    public void List(Func<string, bool> mapOnly)
+    {
+        _characterProtos.Clear();
+        _allProtos.Clear();
+        foreach (var id in Proto.EntityPrototypeIds.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!mapOnly(id)) _allProtos.Add(id);
+            if (Proto.TryGetEntityPrototype(id) is { } p && p.Components.Keys.Any(k => string.Equals(k, "CombatMovement", StringComparison.OrdinalIgnoreCase))) _characterProtos.Add(id);
+        }
+    }
+
+    /// <summary>A row: typing sets it.</summary>
+    private PropertyTable.Row Prop(string name, Func<string> show, Action<float>? number = null, Func<string, bool>? text = null) =>
+        new(name, show, number, text);
+
+    public void BuildOrbit(MapEntity settings, string id)
+    {
+        var solar = editor.Core.SystemRegistry.GetSystem<SolarSystemSystem>();
+        var sky = Proto.Get<SkyPlaceComponent>(settings);
+        if (solar.Find(sky) is not { } system) return;
+        int index = system.IndexOf(id);
+        if (index < 0) return;
+        var orbit = new MapOrbitProperties(system, sky, settings, index);
+        _props.AddRange(orbit.Rows());
+    }
+
+    /// <summary>Lists the rows of an object. They read and write its entry of the map.</summary>
+    public void Build(MapEntity? of, MapObjectKind? kind)
+    {
+        _props.Clear();
+        if (of is not { } e) return;
+        string F(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+        void Vec(string name, Func<Vector3> get, Action<Vector3> set, float min = float.MinValue)
+        {
+            _props.Add(Prop(name + " X", () => F(get().X), v => set(get() with { X = MathF.Max(min, v) })));
+            _props.Add(Prop(name + " Y", () => F(get().Y), v => set(get() with { Y = MathF.Max(min, v) })));
+            _props.Add(Prop(name + " Z", () => F(get().Z), v => set(get() with { Z = MathF.Max(min, v) })));
+        }
+        float Num(float v, float lo, float hi) => Math.Clamp(v, lo, hi);
+        Vector3 Euler() => Proto.GetEuler(e);
+        void SetEuler(Vector3 v) => Proto.SetEuler(e, new Vector3(MapEditorSystem.Wrap(v.X), MapEditorSystem.Wrap(v.Y), MapEditorSystem.Wrap(v.Z)));
+        void Yaw() => _props.Add(Prop("Yaw", () => F(Euler().Y), v => SetEuler(Euler() with { Y = v })));
+        // An optional readable name; the uid is what identifies the entity.
+        _props.Add(Prop("Name", () => MapEditorSystem.NameOf(e).Length == 0 ? "(none)" : MapEditorSystem.NameOf(e), null, t => { editor.SetName(e, t.Trim()); return true; }));
+        if (kind != MapObjectKind.Stamp || Proto.Get<LevelStampComponent>(e).On.Length == 0) Vec("Position", () => editor.PositionOf(e), v => editor.SetPosition(e, v));
+
+        switch (kind)
+        {
+            case MapObjectKind.Brush:
+            {
+                MapBrushComponent B() => Proto.Get<MapBrushComponent>(e);
+                void Set(ComponentEdit<MapBrushComponent> edit) => Proto.Edit(e, edit);
+                Vec("Size", () => B().Size, v => Set((ref MapBrushComponent b) => b.Size = v), 0.05f);
+                Vec("Rotation", Euler, SetEuler);
+                _props.Add(PropertyTable.Row.Of("Colour", () => Palette.FirstOrDefault(p => p.Color == B().Color).Name ?? "custom",
+                    () => Palette.Select(p => p.Name).ToList(), name => Set((ref MapBrushComponent b) => b.Color = Palette.First(p => p.Name == name).Color)));
+                void Channel(string name, Func<Vector4, float> get, Func<Vector4, float, Vector4> with)
+                {
+                    void Put(float v) { var color = with(B().Color, Num(v, 0f, 1f)); Set((ref MapBrushComponent b) => b.Color = color); }
+                    _props.Add(Prop(name, () => F(get(B().Color)), Put));
+                }
+                Channel("Colour R", c => c.X, (c, v) => c with { X = v });
+                Channel("Colour G", c => c.Y, (c, v) => c with { Y = v });
+                Channel("Colour B", c => c.Z, (c, v) => c with { Z = v });
+                Channel("Opacity", c => c.W, (c, v) => c with { W = v });
+                _props.Add(PropertyTable.Row.Of("Tag", () => B().Tag, v => Set((ref MapBrushComponent b) => b.Tag = v)));
+                _props.Add(PropertyTable.Row.Flag("Collide", () => B().Collide, v => Set((ref MapBrushComponent b) => b.Collide = v)));
+                _props.Add(PropertyTable.Row.Flag("Visible", () => B().Visible, v => Set((ref MapBrushComponent b) => b.Visible = v)));
+                break;
+            }
+            case MapObjectKind.Lane:
+            {
+                LaneTrackComponent L() => Proto.Get<LaneTrackComponent>(e);
+                void Set(ComponentEdit<LaneTrackComponent> edit) => Proto.Edit(e, edit);
+                void Count(int v) => Set((ref LaneTrackComponent l) => l.LaneCount = Math.Clamp(v, 1, 9));
+                void Width(float v) => Set((ref LaneTrackComponent l) => l.LaneWidth = MathF.Max(0.4f, v));
+                void Half(float v) => Set((ref LaneTrackComponent l) => l.HalfLength = MathF.Max(0f, v));
+                Yaw();
+                _props.Add(Prop("Lanes", () => L().LaneCount.ToString(), v => Count((int)MathF.Round(v))));
+                _props.Add(Prop("Lane width", () => F(L().LaneWidth), Width));
+                _props.Add(Prop("Half length", () => L().HalfLength <= 0 ? "endless" : F(L().HalfLength), Half));
+                void End(string name, int side, Action<LaneEndMode> set) =>
+                    _props.Add(new(name, () => editor.EndLabel(e, side), Choices: Enum.GetNames<LaneEndMode>, Choose: i => set(Enum.GetValues<LaneEndMode>()[i])));
+                End("-X end", -1, v => Set((ref LaneTrackComponent l) => l.EndMin = v));
+                End("+X end", +1, v => Set((ref LaneTrackComponent l) => l.EndMax = v));
+                break;
+            }
+            case MapObjectKind.Zone:
+                Vec("Half extents", () => Proto.Get<FreeRoamZoneComponent>(e).HalfExtents, v => Proto.Edit(e, (ref FreeRoamZoneComponent z) => z.HalfExtents = v), 0.5f);
+                Yaw();
+                break;
+            case MapObjectKind.Spawn:
+            {
+                SpawnPointComponent S() => Proto.Get<SpawnPointComponent>(e);
+                void Set(ComponentEdit<SpawnPointComponent> edit) => Proto.Edit(e, edit);
+                void Team(int v) => Set((ref SpawnPointComponent s) => s.Team = Math.Clamp(v, 0, 8));
+                Yaw();
+                _props.Add(PropertyTable.Row.Of("Kind", () => S().Kind, v => Set((ref SpawnPointComponent s) => s.Kind = v)));
+                _props.Add(Prop("Team", () => S().Team.ToString(), v => Team((int)MathF.Round(v))));
+                const string usual = "(default)";
+                _props.Add(PropertyTable.Row.Of("Prototype", () => S().Prototype.Length == 0 ? usual : S().Prototype,
+                    () => (S().Kind == SpawnKind.Item ? _allProtos : _characterProtos).Prepend(usual).ToList(),
+                    v => Set((ref SpawnPointComponent s) => s.Prototype = v == usual ? string.Empty : v)));
+                break;
+            }
+            case MapObjectKind.Stamp:
+                Stamp(e);
+                break;
+            case MapObjectKind.Prop:
+            {
+                Vector3 Scale() => Proto.Get<TransformComponent>(e).Scale;
+                void SetScale(Vector3 v) => Proto.Edit(e, (ref TransformComponent t) => t.Scale = v);
+                Vec("Rotation", Euler, SetEuler);
+                _props.Add(Prop("Scale", () => F(Scale().X), v => SetScale(new Vector3(MathF.Max(0.05f, v)))));
+                Vec("Scale", Scale, SetScale, 0.05f);
+                _props.Add(PropertyTable.Row.Of("Prototype", () => e.Proto, () => _allProtos, v => e.Proto = v));
+                break;
+            }
+        }
+    }
+
+    private void Stamp(MapEntity e)
+    {
+        LevelStampComponent S() => Proto.Get<LevelStampComponent>(e);
+        void Set(ComponentEdit<LevelStampComponent> edit) => Proto.Edit(e, edit);
+        string F(double v) => v.ToString("0.#######", CultureInfo.InvariantCulture);
+        void Row(string name, Func<double> get, Action<double> set) => _props.Add(Prop(name, () => F(get()), v => set(v)));
+        float Around(double v) => (float)Math.IEEERemainder(v, 360.0);
+
+        var levels = MapFiles.ListLevels().Where(f => f.Valid && f.Id != editor.MapId).Select(f => f.Id).ToList();
+        _props.Add(PropertyTable.Row.Of("Level", () => S().Level, () => levels, v => Set((ref LevelStampComponent s) => s.Level = v)));
+        var on = bodies.Landable().ToList();
+        const string stands = "(where it stands)";
+        _props.Add(PropertyTable.Row.Of("On", () => S().On.Length == 0 ? stands : S().On, () => on.Prepend(stands).ToList(),
+            v => Set((ref LevelStampComponent s) => s.On = v == stands ? string.Empty : v)));
+        if (S().On.Length > 0)
+        {
+            Row("Latitude", () => S().Latitude, v => Set((ref LevelStampComponent s) => s.Latitude = Math.Clamp(v, -90.0, 90.0)));
+            Row("Longitude", () => S().Longitude, v => Set((ref LevelStampComponent s) => s.Longitude = Math.IEEERemainder(v, 360.0)));
+            Row("Height", () => S().Height, v => Set((ref LevelStampComponent s) => s.Height = v));
+        }
+        Row("Heading", () => S().Heading, v => Set((ref LevelStampComponent s) => s.Heading = Around(v)));
+        Row("Tilt up", () => S().Pitch, v => Set((ref LevelStampComponent s) => s.Pitch = Around(v)));
+        Row("Tilt over", () => S().Roll, v => Set((ref LevelStampComponent s) => s.Roll = Around(v)));
+        Row("Speed east", () => S().Velocity.X, v => Set((ref LevelStampComponent s) => s.Velocity.X = (float)v));
+        Row("Speed up", () => S().Velocity.Y, v => Set((ref LevelStampComponent s) => s.Velocity.Y = (float)v));
+        Row("Speed north", () => S().Velocity.Z, v => Set((ref LevelStampComponent s) => s.Velocity.Z = (float)v));
+    }
+}

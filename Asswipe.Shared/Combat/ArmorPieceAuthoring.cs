@@ -1,3 +1,4 @@
+using Asswipe.Shared.Prototypes.Body;
 using System.Numerics;
 using System.Text;
 using Asswipe.Shared.Components.Combat;
@@ -50,6 +51,8 @@ public static class ArmorPieceAuthoring
             {
                 o.Add(pk + "- material: " + Quote(l.Material.Id ?? string.Empty));
                 o.Add(pk + "  thicknessMm: " + F(l.ThicknessMm));
+                if (l.Porosity > 0f) o.Add(pk + "  porosity: " + F(l.Porosity));
+                if (l.GapMm2 > 0f) o.Add(pk + "  gapMm2: " + F(l.GapMm2));
             }
         }
         return o;
@@ -123,10 +126,10 @@ public static class ArmorPieceAuthoring
         AngleDegrees = p.AngleDegrees,
         Order = p.Order,
         CoverageDegrees = p.CoverageDegrees,
-        Layers = p.Layers.Select(l => new ArmorLayerDefinition { Material = l.Material, ThicknessMm = l.ThicknessMm }).ToList()
+        Layers = p.Layers.Select(l => l.Clone()).ToList()
     };
 
     /// <summary>Panel mass (kg) from its area and layers.</summary>
-    public static float PanelMassKg(ArmorPanelDefinition p, Func<string, ArmorMaterialPrototype?> materials) =>
+    public static float PanelMassKg(ArmorPanelDefinition p, Func<string, LayerMaterialPrototype?> materials) =>
         p.Layers.Sum(l => l.Material.IsValid && materials(l.Material.Id!) is { } m ? p.AreaM2 * l.ThicknessMm / 1000f * m.Density : 0f);
 }

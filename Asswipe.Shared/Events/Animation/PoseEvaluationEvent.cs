@@ -48,7 +48,8 @@ public record struct PoseEvaluationEvent(
     public readonly PoseLookup Lookup => new(Poses, Baked, MirrorPoses);
 
     /// <summary>The rig's bones by name (the shared per-rig map, <see cref="SkeletonHierarchy.BoneMap"/>). Read only.</summary>
-    public readonly Dictionary<string, Entity> Bones => SkeletonHierarchy.BoneMap(RootEntity);
+    public Dictionary<string, Entity>? RigBones { get; init; }
+    public readonly Dictionary<string, Entity> Bones => RigBones ?? SkeletonHierarchy.BoneMap(RootEntity);
 
     /// <summary>The baked pose for this rig, when there is one.</summary>
     public readonly BakedPose? Bake(ProtoId<PosePrototype> id) => Baked != null && Baked.TryGet(id, out var b) ? b : null;

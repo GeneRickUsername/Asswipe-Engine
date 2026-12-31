@@ -1,3 +1,7 @@
+using Asswipe.Shared.Components.Hands;
+using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Diagnostics;
+using Asswipe.Client.Systems.Inventory;
 using System.Collections;
 using System.Numerics;
 using Arch.Core;
@@ -11,6 +15,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
@@ -30,6 +35,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// riposte window opens, nobody is staggered. The foe's strike locks the spot it goes for in the world. Last, both with
 /// swords. Every check prints a RESULT line (see <see cref="ParryTests"/>).
 /// </summary>
+[Scenario("parry")]
 public static class ParryScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -233,13 +239,17 @@ public static class ParryScenarios
 
         // ------------------------------------------------------------------ in play: setup
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Arena");
+        bool playing = sp.PlayOnGround("Arena");
         Report.Check("arena", playing, sp.LastError ?? "");
         if (!playing) yield break;
         for (int i = 0; i < 60; i++) yield return null;
         var p = Player;
         Entity foe = Entity.Null;
-        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatActionComponent, BodyComponent>(), (Entity e) => { if (foe == Entity.Null) foe = e; });
+        // This exercise requires a jaw-aimed cross. The arena also contains a creature whose swipe has Aim=None.
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatActionComponent, BodyComponent>(), (Entity e) =>
+        {
+            if (foe == Entity.Null && !e.Get<AiComponent>().DrawOnly && NaturalWeaponsComponent.UnarmedOf(e).Id == fists.ID) foe = e;
+        });
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
         if (foe == Entity.Null || p == Entity.Null) yield break;
         foe.Remove<AiComponent>();
@@ -263,6 +273,9 @@ public static class ParryScenarios
         for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, foeSpot, yaw + MathF.PI); FoeInGuard(); yield return null; }
         int parriesBefore = combat.ParryCount;
         int stumblesBefore = Sys<HitReactionSystem>().HitStumbles;
+        // Exercise the defended branch of the real roll. The first d20s are 2, 10, 19
+        // so a move-selection draw before the opposed roll still leaves a defended strike.
+        foe.Get<CombatActionComponent>().Random = new SharedRandom(1433);
         foe.Get<CombatActionComponent>().Intent.Heavy = true;
         var states = new System.Text.StringBuilder();
         var trace = new System.Text.StringBuilder();
@@ -273,7 +286,6 @@ public static class ParryScenarios
         for (float t = 0; t < 4f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, foeSpot, yaw + MathF.PI);
-            p.Get<CombatActionComponent>().Intent.Block = true;
             yield return null;
             var fa = foe.Get<CombatActionComponent>();
             if (fa.State != last) { states.Append($"{fa.State}@{t:0.00} "); last = fa.State; }
@@ -299,17 +311,16 @@ public static class ParryScenarios
         Report.Check("play.parry", combat.ParryCount > parriesBefore && lp.Attacker == foe && lp.Defender == p && lp.Impulse > 0f, $"parries {combat.ParryCount - parriesBefore}, by the player on the foe's blow {lp.Defender == p}");
         Report.Check("play.no-bind", !staggered,
             $"the foe is neither held nor staggered: {states}");
-        Report.Check("play.knocked-off-line", offLine && peakOffset > 0.01f && peakOffset <= combat.ParryMaxPeak + 0.05f && lockout > 0f,
-            $"foe's weapon knocked {peakOffset:0.00} m (never past {combat.ParryMaxPeak:0.00}), locked out while off its line {lockout > 0f}");
+        float parryMaxPeak = ParrySystem.Config(p).ParryMaxPeak;
+        Report.Check("play.knocked-off-line", offLine && peakOffset > 0.01f && peakOffset <= parryMaxPeak + 0.05f && lockout > 0f,
+            $"foe's weapon knocked {peakOffset:0.00} m (never past {parryMaxPeak:0.00}), locked out while off its line {lockout > 0f}");
         Report.Check("play.recovers", pastLine && offLineFor > 0.01f && offLineFor < 2.5f, $"back on its line after {offLineFor:0.00} s, from the spring");
         Report.Check("play.riposte-window", counterOpen, $"the player's counter window opened on the foe's blow: {counterOpen}");
         Report.Check("play.no-stumble", Sys<HitReactionSystem>().HitStumbles == stumblesBefore && !p.Get<HitReactionComponent>().Stumbling && !foe.Get<HitReactionComponent>().Stumbling,
             $"fist on fist leaves both on their feet: stumbles {Sys<HitReactionSystem>().HitStumbles - stumblesBefore}");
         Report.Check("play.not-thrown", Vector3.Distance(Pos(p), spotBefore) < 0.6f, $"the defender stayed at their spot ({Vector3.Distance(Pos(p), spotBefore):0.00} m)");
 
-        // ------------------------------------------------------------------ strike lock
-        // A cross thrown, and the player stepped half a metre aside during the windup: the strike keeps going for where the
-        // jaw was when it started.
+        // A shuffle should move the aim. An evade on the next step should freeze that last sample.
         // The parry bruised both fists: wait for the foe to stop flinching and its weapon to be back on line before it strikes.
         Sys<DamageSystem>().Restore(foe);
         Sys<BodySystem>().Restore(foe);
@@ -319,47 +330,53 @@ public static class ParryScenarios
         p.Get<CombatActionComponent>().AutoDefend = false;
         foe.Get<CombatActionComponent>().AimLocked = false;
         foe.Get<CombatActionComponent>().Intent.Heavy = true;
-        Vector3D<double> locked = default;
-        bool gotLock = false, stepped = false, held = true;
+        Vector3D<double> initialAim = default, beforeDodge = default;
+        bool trackingStarted = false, tracked = false, locked = false;
         float drift = 0f;
         int samples = 0;
-        var aside = spot + new Vector3(0f, 0f, 0.5f);
+        var shuffle = spot + new Vector3(0f, 0f, 0.15f);
+        var aside = spot + new Vector3(0f, 0f, 0.65f);
         for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta)
         {
             Hold(foe, foeSpot, yaw + MathF.PI); FoeInGuard();
-            Hold(p, stepped ? aside : spot, yaw);
+            Hold(p, tracked ? aside : trackingStarted ? shuffle : spot, yaw);
+            p.Get<CombatMovementComponent>().EvadeTime = tracked && !locked ? 0.35f : 0f;
             yield return null;
             var fa = foe.Get<CombatActionComponent>();
-            if (!gotLock && fa.AimLocked && combat.LastLock.Attacker == foe) { locked = combat.LastLock.Point; gotLock = true; stepped = true; continue; }
-            if (gotLock && fa.State == CombatActionState.Windup && combat.LastAim.Attacker == foe)
+            if (trackingStarted && fa.State is CombatActionState.Recovery or CombatActionState.Idle) break;
+            if (fa.State is not (CombatActionState.Windup or CombatActionState.Active) || fa.AimBone == null) continue;
+            if (!trackingStarted) { initialAim = fa.AimVital; trackingStarted = true; continue; }
+            if (!tracked)
             {
-                drift = MathF.Max(drift, (float)(combat.LastAim.Point - locked).Length);
-                samples++;
-                held &= fa.AimLockPoint == locked;
+                if (!fa.AimLocked && (fa.AimVital - initialAim).Length > 0.08)
+                {
+                    tracked = true;
+                    beforeDodge = fa.AimVital;
+                }
+                continue;
             }
-            if (gotLock && samples > 0 && fa.State is CombatActionState.Recovery or CombatActionState.Idle) break;
+            if (locked) samples++;
+            locked = fa.AimLocked && fa.AimLockPoint == beforeDodge;
+            drift = MathF.Max(drift, (float)(fa.AimVital - beforeDodge).Length);
         }
-        bool jawMoved = Sys<VitalPointSystem>().TryVitalPoint(p, "Jaw", fists.PoseNode("Cross")!, out var jawNow) && (jawNow - locked).Length > 0.3;
-        Report.Info($"lock: locked {gotLock} at {V(locked.ToFloat())}, aim drifted {drift:0.000} m off it over {samples} windup frames, jaw now {(jawNow - locked).Length:0.00} m away");
-        Report.Check("lock.world", gotLock && held && samples > 0 && drift < 1e-3f && jawMoved, $"locked {gotLock}, held {held}, aim drift {drift:0.000} m over {samples} frames, jaw moved off it {jawMoved}");
+        p.Get<CombatMovementComponent>().EvadeTime = 0f;
+        Report.Check("lock.world", tracked && locked && samples > 0 && drift < 1e-3f,
+            $"tracked shuffle {tracked}, locked on evade {locked}, drift {drift:0.000} m over {samples} frames after evade");
         p.Get<CombatActionComponent>().AutoDefend = true;
 
         // ------------------------------------------------------------------ blades: a slash parried by the guarding sword
-        static void Arm(Entity e)
+        void Arm(Entity e)
         {
-            ref var l = ref e.Get<HandsComponent>();
-            l.SetOnly("Sword");
-            l.Carried = null;
-            l.Wield = "Sword";
-            l.Current = 0;
-            l.Initialized = true;
+            var weapons = new WeaponView(e);
+            if (weapons.ItemAt(weapons.IndexOf("Sword")) is { } swordItem)
+                Sys<WeaponGripSystem>().Swap(e, weapons.Held, swordItem);
+            else Sys<WeaponGripSystem>().Give(e, "Sword");
         }
         Arm(p); Arm(foe);
         var swordGap = spot + ahead * 2.0f;  // moved back once to break the bind
         for (float t = 0; t < 2.5f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
-            p.Get<CombatActionComponent>().Intent.Block = true;
             yield return null;
         }
         {
@@ -382,7 +399,6 @@ public static class ParryScenarios
         for (float t = 0; t < 3f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
-            p.Get<CombatActionComponent>().Intent.Block = true;
             yield return null;
             var fs = foe.Get<CombatActionComponent>();
             if (fs.State != bladeLast) { bladeStates.Append($"{fs.State}@{t:0.00} "); bladeLast = fs.State; }
@@ -401,11 +417,12 @@ public static class ParryScenarios
             $"parries {combat.ParryCount - bladeBefore}, edge on edge, parried {bp.Parried}, the foe's blade knocked off its line {bladeOff}");
         {
             var hs = Sys<BladeGeometrySystem>().HitShapesOf(foe);
-            var edge = hs.FirstOrDefault(h => h.Name == "Edge");
-            var pommel = hs.FirstOrDefault(h => h.Name == "Pommel");
-            Report.Check("shapes.world", hs.Count == 2 && edge.Damage == DamageType.Blade && pommel.Damage == DamageType.Blunt
-                && Vector3.Distance(edge.A, edge.B) > 0.5f && pommel.A == pommel.B,
-                $"the drawn sword's hit shapes: {hs.Count} (edge {Vector3.Distance(edge.A, edge.B):0.00} m {edge.Damage} r {edge.Radius:0.00}, pommel {pommel.Damage} r {pommel.Radius:0.00} at a point)");
+            var definition = combat.Proto.TryIndex<WeaponDefinitionPrototype>("Sword")!;
+            bool matches = hs.Count == definition.HitShapes.Count && definition.HitShapes.All(shape =>
+                hs.Any(h => h.Name == shape.Name && h.Damage == shape.Damage && h.Radius == shape.Radius
+                    && (h.A == h.B) == shape.IsPoint));
+            Report.Check("shapes.world", matches && hs.Any(h => h.Damage == DamageType.Blade && (h.A - h.B).Length > 0.5f)
+                && hs.Any(h => h.A == h.B), $"drawn sword shapes {hs.Count}, authored {definition.HitShapes.Count}, match {matches}");
         }
         Report.Check("blade.wear", combat.WearTally.TryGetValue("Sword", out float wear) && wear > 0f, $"the clash worked out wear for the swords ({wear:0.000}); items stay indestructible");
 
@@ -426,9 +443,11 @@ public static class ParryScenarios
             bool farTaken = wield.TryPickUp(p, far);
             int carriedBefore = wield.CarriedWeapons(p).Count;
             bool taken = wield.TryPickUp(p, at);
+            taken &= at.Has<FloorItemComponent>();
+            while (HandReachSystem.Busy(p)) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
             bool carried = wield.CarriedWeapons(p).Count == carriedBefore + 1 && wield.CarriedWeapons(p).Exists(c => c.Id == "WarHammer");
             Report.Check("world.pickup", seen && !farTaken && taken && carried && !at.Has<FloorItemComponent>() && far.Has<FloorItemComponent>(),
-                $"seen {seen}, far one refused {!farTaken}, near one taken {taken}, carried {carried}");
+                $"seen {seen}, far one refused {!farTaken}, near one taken {taken}, carried {carried}, free {hands.FreeHands(p)}, held {wield.WieldedId(p)}");
             // Hands: the two-handed hammer fills both, so a knife on the floor cannot be taken until it is let go.
             var knife = combat.Proto.SpawnFromPrototype("KnifeItem");
             var plank = combat.Proto.SpawnFromPrototype("SwordItem");
@@ -438,11 +457,71 @@ public static class ParryScenarios
             bool bothHeld = hands.FreeHands(p) == 0 && hands.HeldIn(p, true) == at && hands.HeldIn(p, false) == at;
             bool full = !wield.TryPickUp(p, knife);
             hands.LetGo(p, at);
-            bool grabbed = wield.TryPickUp(p, knife) && wield.TryPickUp(p, plank) && hands.FreeHands(p) == 0;
-            bool plain = HandsSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));
-            Report.Check("hands.hold", bothHeld && full && grabbed && plain && !HandsSystem.IsImprovised(knife),
+            bool grabbed = wield.TryPickUp(p, knife);
+            while (HandReachSystem.Busy(p)) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+            grabbed &= !wield.TryPickUp(p, plank) && hands.SwitchHand(p) && wield.TryPickUp(p, plank);
+            while (HandReachSystem.Busy(p)) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+            grabbed &= hands.FreeHands(p) == 0;
+            bool plain = WeaponGripSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));
+            Report.Check("hands.hold", bothHeld && full && grabbed && plain && !WeaponGripSystem.IsImprovised(knife),
                 $"two-handed fills both {bothHeld}, hands full refuses {full}, let go then two one-handers {grabbed}, a bare item is improvised {plain}");
             if (SkeletonHierarchy.IsAlive(far)) ScenarioApp.C.World.Destroy(far);
+        }
+
+        {
+            var reach = Sys<HandReachSystem>();
+            var hierarchy = Sys<Asswipe.Client.Systems.EntityHierarchySystem>();
+            var world = ScenarioApp.C.World;
+            var owner = world.Create(new TransformComponent(), new HandsComponent(), new ActiveHandComponent());
+            var hand = world.Create(new TransformComponent(), new HandComponent());
+            var item = world.Create(new TransformComponent(), new ItemComponent());
+            hierarchy.AttachChild(owner, hand);
+            bool started = reach.Grab(owner, item);
+            item.Get<TransformComponent>().Position = new(9, 0, 0);
+            yield return null;
+            bool cancelled = !HandReachSystem.Busy(owner) && hands.FreeHands(owner) == 1;
+            item.Get<TransformComponent>().Position = new(0.3, 0, 0);
+            hierarchy.AttachChild(owner, item);
+            bool attached = !reach.Grab(owner, item);
+            hierarchy.DetachChild(owner, item);
+            var picker = Sys<AltClickSystem>();
+            var overlay = Sys<DebugOverlaySystem>();
+            var previous = overlay.Layers;
+            overlay.Layers = DebugOverlayLayers.Click;
+            yield return null;
+            yield return null;
+            bool visible = overlay.ClickPanelVisible && picker.Inspect;
+            overlay.Layers = DebugOverlayLayers.None;
+            yield return null;
+            bool cleared = !overlay.ClickPanelVisible && !picker.Inspect;
+            overlay.Layers = previous;
+            var origin = new Vector3D<double>(0.3, 2, 0);
+            var hover = picker.Resolve(owner, origin, -Vector3.UnitY, false);
+            bool preview = hover.Contains($"Item #{item.Id}") && !HandReachSystem.Busy(owner)
+                && picker.Marker is { } hit && hit.X == 0.3;
+            var result = picker.Resolve(owner, origin, -Vector3.UnitY, true);
+            bool retry = HandReachSystem.Busy(owner);
+            Report.Check("hands.click", visible && cleared && preview && retry && result.Contains("pickup started"),
+                $"visible {visible}, cleared {cleared}, preview {preview}, click {result}");
+            for (int i = 0; i < 180 && HandReachSystem.Busy(owner); i++) yield return null;
+            hierarchy.DetachChild(owner, hand);
+            bool retained = HandsSystem.All(owner).Length == 0 && HandsSystem.Held(hand) == item &&
+                SkeletonHierarchy.TryGetParent(item, out var parent) && parent == hand;
+            hierarchy.AttachChild(owner, hand);
+            bool drop = reach.DropHeld(owner, new(0.6, 0, 0));
+            bool fell = false;
+            for (int i = 0; i < 180 && (HandReachSystem.Busy(owner) || item.Has<FloorItemComponent>() && item.Get<FloorItemComponent>().Falling); i++)
+            {
+                yield return null;
+                fell |= item.Has<FloorItemComponent>() && item.Get<FloorItemComponent>().Falling;
+            }
+            var end = item.Get<TransformComponent>().Position;
+            Report.Check("hands.loose", started && cancelled && attached && retry && retained && drop && fell &&
+                hands.FreeHands(owner) == 1 && end.Y == 0 && end.X == 0.6 && !item.Has<ParentComponent>(),
+                $"start {started}, cancelled {cancelled}, attached refused {attached}, retry {retry}, retained {retained}, drop {drop}, fell {fell}, end {end}");
+            world.Destroy(item);
+            world.Destroy(hand);
+            world.Destroy(owner);
         }
 
         // ------------------------------------------------------------------ no knockdown: a floor-level blow is a hard stumble

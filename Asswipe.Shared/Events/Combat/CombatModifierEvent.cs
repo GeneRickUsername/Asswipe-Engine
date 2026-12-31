@@ -13,10 +13,12 @@ public struct CombatModifierEvent
     public int DefenseRoll;
     /// <summary>Flat speed: each point takes time off a pose transition (down to the transition's least time).</summary>
     public int Speed;
+    /// <summary>Added to the damage of a blow with the weapon in hand, before armor.</summary>
+    public int Damage;
 
     public CombatModifierEvent(Entity target)
     {
         Target = target;
-        AttackRoll = DefenseRoll = Speed = 0;
+        AttackRoll = DefenseRoll = Speed = Damage = 0;
     }
 }

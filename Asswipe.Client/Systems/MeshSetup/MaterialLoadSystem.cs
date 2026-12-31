@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Graphics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Passes;
@@ -16,8 +17,13 @@ public sealed partial class MaterialLoadSystem : EntitySystem
     [Dependency] private VulkanTextureManager _texture = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
+    [Dependency] private VulkanMaterialManager _material = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+
+    /// <summary>Resource names that stand for the generated planet ground texture arrays.</summary>
+    public const string GroundDetailResource = "GroundDetailArray";
+    public const string GroundNormalHeightResource = "GroundNormalHeightArray";
 
     public override void RegisterSystem() { }
 
@@ -28,10 +34,10 @@ public sealed partial class MaterialLoadSystem : EntitySystem
             return;
 
         ref var matComp = ref ev.Entity.Get<MaterialComponent>();
-        if (matComp.ResourcePaths == null || matComp.ResourcePaths.Length == 0)
+        if (matComp.ResourcePaths == null || matComp.ResourcePaths.Count == 0)
         {
             // Surface-material-only components (Slots, no descriptor resources) need no descriptor set of their own.
-            if (matComp.Slots is { Length: > 0 })
+            if (matComp.Slots is { Count: > 0 })
                 return;
 
             LogError($"Material ResourcePaths are empty for entity {ev.Entity.Id}");
@@ -42,6 +48,10 @@ public sealed partial class MaterialLoadSystem : EntitySystem
         foreach (var path in matComp.ResourcePaths)
         {
             if (string.IsNullOrEmpty(path)) continue;
+
+            // Built-in texture arrays are generated in memory, not loaded from a path
+            if (path is GroundDetailResource or GroundNormalHeightResource)
+                continue;
 
             // Skip disk checks for SSBOs or buffers since they are GPU memory objects, not files
             if (path.Contains("SSBO", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".ssbo", StringComparison.OrdinalIgnoreCase))
@@ -77,7 +87,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
     // Zero logic in Update - fully event-driven via Observer
     public override void Update(float deltaTime) { }
 
-    public unsafe DescriptorSet BuildDescriptorSetFromComponent(ProtoId<DescriptorSetPrototype> protoId, string[] resourcePaths, DescriptorSetLayout layout)
+    public unsafe DescriptorSet BuildDescriptorSetFromComponent(ProtoId<DescriptorSetPrototype> protoId, List<string> resourcePaths, DescriptorSetLayout layout)
     {
         // 1. Fetch the prototype schema dynamically
         if (!Proto._dataPrototypes.TryGetValue(typeof(DescriptorSetPrototype), out var dict) ||
@@ -108,7 +118,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
 
         int validWrites = 0;
 
-        for (int i = 0; i < count && i < resourcePaths.Length; i++)
+        for (int i = 0; i < count && i < resourcePaths.Count; i++)
         {
             var bindingConfig = bindings[i];
             string path = resourcePaths[i];
@@ -128,8 +138,18 @@ public sealed partial class MaterialLoadSystem : EntitySystem
 
             if (vkType == DescriptorType.CombinedImageSampler)
             {
-                uint texID = _texture.GetOrLoad(path);
-                var texAsset = _texture.Get(texID)!;
+                VulkanTextureAsset texAsset;
+                if (path is GroundDetailResource or GroundNormalHeightResource)
+                {
+                    _material.EnsureGroundTextures();
+                    texAsset = _texture.GetTexture(path == GroundDetailResource
+                        ? _material.GroundDetailArrayId
+                        : _material.GroundNormalHeightArrayId)!;
+                }
+                else
+                {
+                    texAsset = _texture.Get(_texture.GetOrLoad(path))!;
+                }
 
                 imageInfos[validWrites] = new DescriptorImageInfo
                 {

@@ -1,4 +1,6 @@
 ﻿using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using BepuPhysics;
@@ -9,8 +11,8 @@ using BepuUtilities;
 namespace Asswipe.Systems.Physics;
 
 /// <summary>
-/// Ragdoll body/joint API on top of the shared simulation. All poses here are world-space floats (the same space
-/// RigidBodyComponent bodies use; the origin shift system keeps the active area near the origin).
+/// Ragdoll body/joint API on top of the shared simulation. Poses and points here are places in the world;
+/// inside the simulation they are floats counted from <see cref="PhysicsPlaces.Origin"/>.
 /// </summary>
 public sealed partial class BepuPhysicsSystem
 {
@@ -25,7 +27,7 @@ public sealed partial class BepuPhysicsSystem
     // Bodies
     // ---------------------------------------------------------------------------------------------------------
 
-    public ColliderBody AddColliderBody(BoneColliderDefinition def, in RigidPose pose, float mass, bool kinematic, int collisionGroup, float speculativeMargin = 0.02f,
+    public ColliderBody AddColliderBody(BoneColliderDefinition def, in WorldPose place, float mass, bool kinematic, int collisionGroup, float speculativeMargin = 0.02f,
         int collisionMember = -1, ulong collisionIgnore = 0UL, bool proxy = false)
     {
         mass = MathF.Max(mass, 0.05f);
@@ -66,6 +68,7 @@ public sealed partial class BepuPhysicsSystem
             }
         }
 
+        var pose = _physics.Places.In(place);
         var collidable = new CollidableDescription(shapeIndex, speculativeMargin);
         var activity = new BodyActivityDescription(0.01f);
         var description = kinematic
@@ -89,6 +92,7 @@ public sealed partial class BepuPhysicsSystem
                 if (attached.Count == 0) break;
                 var handle = attached[attached.Count - 1].ConnectingConstraintHandle;
                 _grips.Remove(handle);
+                _physics.Places.Forget(handle);
                 _physics.Simulation.Solver.Remove(handle);
             }
             _physics.CollisionGroups.Clear(body.Handle);
@@ -107,30 +111,65 @@ public sealed partial class BepuPhysicsSystem
         body.Kinematic = kinematic;
     }
 
-    public RigidPose GetPose(BodyHandle handle) => _physics.Simulation.Bodies[handle].Pose;
+    public bool BodyExists(BodyHandle handle) => handle.Value >= 0 && _physics.Simulation.Bodies.BodyExists(handle);
 
-    public BodyVelocity GetVelocity(BodyHandle handle) => _physics.Simulation.Bodies[handle].Velocity;
+    public WorldPose GetPose(BodyHandle handle) => BodyExists(handle) ? _physics.Places.Out(_physics.Simulation.Bodies[handle].Pose) : new WorldPose(_physics.Places.Origin, Quaternion.Identity);
+
+    /// <summary>A pose as the simulation has it, for sums between bodies: floats, counted from <see cref="PhysicsPlaces.Origin"/>, so only good for this step.</summary>
+    public RigidPose GetLocalPose(BodyHandle handle) => BodyExists(handle) ? _physics.Simulation.Bodies[handle].Pose : RigidPose.Identity;
+
+    /// <summary>A place in the world as the simulation counts it, and back.</summary>
+    public Vector3 In(in Vector3D<double> world) => _physics.Places.In(world);
+    public Vector3D<double> Out(Vector3 local) => _physics.Places.Out(local);
+    public Vector3D<double> Origin => _physics.Places.Origin;
+
+    public void Wake(BodyHandle handle) { if (BodyExists(handle)) _physics.Simulation.Awakener.AwakenBody(handle); }
+
+    public BodyVelocity GetVelocity(BodyHandle handle) => BodyExists(handle) ? _physics.Simulation.Bodies[handle].Velocity : default;
 
     public void SetVelocity(BodyHandle handle, in BodyVelocity velocity)
     {
+        if (!BodyExists(handle)) return;
         var reference = _physics.Simulation.Bodies[handle];
-        reference.Velocity = velocity;
+        reference.Velocity = ClampVelocity(velocity);
         reference.Awake = true;
     }
 
-    public void Teleport(BodyHandle handle, in RigidPose pose)
+    private const float MaxRagdollLinearSpeed = 45f;
+    private const float MaxRagdollAngularSpeed = 30f;
+
+    private static BodyVelocity ClampVelocity(in BodyVelocity v)
     {
+        Vector3 lin = float.IsFinite(v.Linear.X) && float.IsFinite(v.Linear.Y) && float.IsFinite(v.Linear.Z) ? v.Linear : Vector3.Zero;
+        Vector3 ang = float.IsFinite(v.Angular.X) && float.IsFinite(v.Angular.Y) && float.IsFinite(v.Angular.Z) ? v.Angular : Vector3.Zero;
+        float linSq = lin.LengthSquared();
+        if (linSq > MaxRagdollLinearSpeed * MaxRagdollLinearSpeed) lin *= MaxRagdollLinearSpeed / MathF.Sqrt(linSq);
+        float angSq = ang.LengthSquared();
+        if (angSq > MaxRagdollAngularSpeed * MaxRagdollAngularSpeed) ang *= MaxRagdollAngularSpeed / MathF.Sqrt(angSq);
+        return new BodyVelocity(lin, ang);
+    }
+
+    public void Teleport(BodyHandle handle, in WorldPose pose)
+    {
+        if (!BodyExists(handle)) return;
+        if (!double.IsFinite(pose.Position.X) || !double.IsFinite(pose.Position.Y) || !double.IsFinite(pose.Position.Z)) return;
         var reference = _physics.Simulation.Bodies[handle];
-        reference.Pose = pose;
         reference.Awake = true;
+        var local = _physics.Places.In(pose);
+        if (!float.IsFinite(local.Orientation.W) || local.Orientation.LengthSquared() < 1e-6f) local.Orientation = Quaternion.Identity;
+        else local.Orientation = Quaternion.Normalize(local.Orientation);
+        reference.Pose = local;
+        reference.UpdateBounds();
     }
 
     /// <summary>
-    /// Kinematic bodies (and dynamic ones driven along the animation, like character proxies): sets the velocity that moves the body onto <paramref name="target"/> over the next step, so contacts
-    /// see real motion instead of a teleport. Snaps when the gap is too big to be motion (spawns, origin shifts).
+    /// Kinematic bodies (and dynamic ones driven along the animation, like character proxies): sets the velocity that moves the body onto <paramref name="place"/> over the next step, so contacts
+    /// see real motion instead of a teleport. Snaps when the gap is too big to be motion (spawns).
     /// </summary>
-    public void DriveKinematic(BodyHandle handle, in RigidPose target, float dt)
+    public void DriveKinematic(BodyHandle handle, in WorldPose place, float dt)
     {
+        if (!BodyExists(handle)) return;
+        var target = _physics.Places.In(place);
         var reference = _physics.Simulation.Bodies[handle];
         if (dt <= 1e-5f || Vector3.DistanceSquared(reference.Pose.Position, target.Position) > 4f)
         {
@@ -147,13 +186,14 @@ public sealed partial class BepuPhysicsSystem
         float sinHalf = axis.Length();
         Vector3 angular = sinHalf > 1e-6f ? axis / sinHalf * (2f * MathF.Atan2(sinHalf, delta.W) / dt) : Vector3.Zero;
 
-        reference.Velocity = new BodyVelocity(linear, angular);
+        reference.Velocity = ClampVelocity(new BodyVelocity(linear, angular));
         reference.Awake = true;
     }
 
     /// <summary>True when the body has at least one contact constraint (it touches something this step).</summary>
     public bool HasContact(BodyHandle handle)
     {
+        if (!BodyExists(handle)) return false;
         var sim = _physics.Simulation;
         var constraints = sim.Bodies[handle].Constraints;
         for (int i = 0; i < constraints.Count; i++)
@@ -164,13 +204,24 @@ public sealed partial class BepuPhysicsSystem
         return false;
     }
 
-    /// <summary>Gravity acceleration at a point (planets, or the flat fallback).</summary>
-    public Vector3 GravityAt(Vector3 position) => _physics.GravityCallbacks.GravityAt(position);
+    /// <summary>False once physics has put the body to sleep (with everything jointed to it).</summary>
+    public bool IsAwake(BodyHandle handle) => BodyExists(handle) && _physics.Simulation.Bodies[handle].Awake;
 
-    public void ApplyImpulse(BodyHandle handle, Vector3 impulse, Vector3 worldPoint)
+    /// <summary>Everything that pushes a body at rest there (m/s²): gravity, wind and a place that moves.</summary>
+    public Vector3 PushAt(in Vector3D<double> position) =>
+        _physics.GravityCallbacks.GravityAt(position) + _physics.GravityCallbacks.Field.DriftAt(position, Vector3.Zero);
+
+    /// <summary>Gravity acceleration at a point (planets, or the flat fallback).</summary>
+    public Vector3 GravityAt(in Vector3D<double> position) => _physics.GravityCallbacks.GravityAt(position);
+
+    public void ApplyImpulse(BodyHandle handle, Vector3 impulse, in Vector3D<double> worldPoint)
     {
+        if (!BodyExists(handle)) return;
+        if (!float.IsFinite(impulse.X) || !float.IsFinite(impulse.Y) || !float.IsFinite(impulse.Z)) return;
+        if (!double.IsFinite(worldPoint.X) || !double.IsFinite(worldPoint.Y) || !double.IsFinite(worldPoint.Z)) return;
         var reference = _physics.Simulation.Bodies[handle];
-        reference.ApplyImpulse(impulse, worldPoint - reference.Pose.Position);
+        reference.ApplyImpulse(impulse, _physics.Places.In(worldPoint) - reference.Pose.Position);
+        reference.Velocity = ClampVelocity(reference.Velocity);
         reference.Awake = true;
     }
 
@@ -179,15 +230,16 @@ public sealed partial class BepuPhysicsSystem
     // ---------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Connects <paramref name="child"/> to <paramref name="parent"/> at <paramref name="pivot"/> (the child bone's head).
+    /// Connects <paramref name="child"/> to <paramref name="parent"/> at <paramref name="place"/> (the child bone's head).
     /// <paramref name="childBoneRotation"/> is the child bone's world rotation, the frame
     /// <see cref="BoneJointDefinition.HingeAxis"/> is expressed in. Limits are measured from the skeleton's rest pose when
     /// <paramref name="restRelative"/> is given (the child body's rest orientation in the parent body's frame), so they
     /// mean the same whatever pose the ragdoll starts in; without it, from the bodies' current poses.
     /// </summary>
-    public RagdollJointHandles AddRagdollJoint(BodyHandle parent, BodyHandle child, Vector3 pivot, Quaternion childBoneRotation, BoneJointDefinition joint,
+    public RagdollJointHandles AddRagdollJoint(BodyHandle parent, BodyHandle child, in Vector3D<double> place, Quaternion childBoneRotation, BoneJointDefinition joint,
         Quaternion? restRelative = null)
     {
+        Vector3 pivot = _physics.Places.In(place);
         var sim = _physics.Simulation;
         RigidPose a = sim.Bodies[parent].Pose, b = sim.Bodies[child].Pose;
         Quaternion invA = Quaternion.Inverse(a.Orientation), invB = Quaternion.Inverse(b.Orientation);
@@ -197,7 +249,7 @@ public sealed partial class BepuPhysicsSystem
             : b.Orientation;
         Quaternion invBRest = Quaternion.Inverse(bRest);
         var handles = new RagdollJointHandles { Kind = joint.Kind, RestRelative = Quaternion.Normalize(Quaternion.Concatenate(bRest, invA)) };
-        var rigid = new SpringSettings(30f, 1f);
+        var rigid = new SpringSettings(20f, 1f);
 
         if (joint.Kind == RagdollJointKind.Fixed)
         {
@@ -279,23 +331,38 @@ public sealed partial class BepuPhysicsSystem
         {
             TargetRelativeRotationLocalA = Quaternion.Concatenate(b.Orientation, invA),
             SpringSettings = new SpringSettings(12f, 1f),
-            ServoSettings = new ServoSettings(float.MaxValue, 0f, 0f)
+            ServoSettings = new ServoSettings(16f, 0f, 0f)
         });
+        EnablePassive(handles, parent, child, true);
+        return handles;
+    }
+
+    internal void EnablePassive(RagdollJointHandles handles, BodyHandle parent, BodyHandle child, bool enabled)
+    {
+        if (enabled == handles.Tension.HasValue) return;
+        var solver = _physics.Simulation.Solver;
+        if (!enabled)
+        {
+            if (handles.Tension is { } tension) solver.Remove(tension);
+            if (handles.Brake is { } brake) solver.Remove(brake);
+            handles.Tension = handles.Brake = null;
+            handles.Braking = false;
+            handles.AppliedTension = null;
+            return;
+        }
         // Tension: starts off too; RagdollSystem sets the neutral target and its (small) strength.
-        handles.Tension = sim.Solver.Add(parent, child, new AngularServo
+        handles.Tension = solver.Add(parent, child, new AngularServo
         {
             TargetRelativeRotationLocalA = handles.RestRelative,
             SpringSettings = new SpringSettings(3f, 1f),
-            ServoSettings = new ServoSettings(float.MaxValue, 0f, 0f)
+            ServoSettings = new ServoSettings(8f, 0f, 0f)
         });
-        handles.Brake = sim.Solver.Add(parent, child, new AngularAxisMotor
+        handles.Brake = solver.Add(parent, child, new AngularAxisMotor
         {
             LocalAxisA = Vector3.UnitX,
             TargetVelocity = 0f,
             Settings = new MotorSettings(0f, 1f)
         });
-
-        return handles;
     }
 
     /// <summary>
@@ -307,11 +374,14 @@ public sealed partial class BepuPhysicsSystem
     {
         if (joint.Brake is not { } brake) return;
         bool on = damping > 1e-3f && axisLocalA.LengthSquared() > 0.5f;
+        if (!on && !joint.Braking) return;
+        joint.Braking = on;
+        float maxBrakeTorque = Math.Clamp(damping * 2.5f, 0f, 80f);
         _physics.Simulation.Solver.ApplyDescription(brake, new AngularAxisMotor
         {
             LocalAxisA = on ? Vector3.Normalize(axisLocalA) : Vector3.UnitX,
             TargetVelocity = 0f,
-            Settings = on ? new MotorSettings(float.MaxValue, damping) : new MotorSettings(0f, 1f)
+            Settings = on ? new MotorSettings(maxBrakeTorque, damping) : new MotorSettings(0f, 1f)
         });
     }
 
@@ -322,11 +392,13 @@ public sealed partial class BepuPhysicsSystem
     public void SetJointTension(RagdollJointHandles joint, Quaternion neutralRelative, float maxTorque, float frequency)
     {
         if (joint.Tension is not { } servo) return;
+        if (joint.AppliedTension == (neutralRelative, maxTorque, frequency)) return;
+        joint.AppliedTension = (neutralRelative, maxTorque, frequency);
         _physics.Simulation.Solver.ApplyDescription(servo, new AngularServo
         {
             TargetRelativeRotationLocalA = Quaternion.Normalize(neutralRelative),
             SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
-            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxTorque))
+            ServoSettings = new ServoSettings(8f, 0f, MathF.Max(0f, maxTorque))
         });
     }
 
@@ -350,11 +422,13 @@ public sealed partial class BepuPhysicsSystem
             Symmetric3x3.TransformWithoutOverlap(axis, invP, out var ip);
             k += Vector3.Dot(axis, ip);
         }
-        if (k <= 1e-9f) return;
+        if (k <= 1e-9f || !float.IsFinite(deltaRate)) return;
+        deltaRate = Math.Clamp(deltaRate, -15f, 15f);
         Vector3 impulse = axis * (deltaRate / k);
         c.ApplyAngularImpulse(impulse);
+        c.Velocity = ClampVelocity(c.Velocity);
         c.Awake = true;
-        if (p is { } pr) { pr.ApplyAngularImpulse(-impulse); pr.Awake = true; }
+        if (p is { } pr) { pr.ApplyAngularImpulse(-impulse); pr.Velocity = ClampVelocity(pr.Velocity); pr.Awake = true; }
     }
 
     /// <summary>
@@ -364,9 +438,10 @@ public sealed partial class BepuPhysicsSystem
     /// </summary>
     public void ApplyInternalAngularImpulse(BodyHandle a, BodyHandle b, Vector3 angularImpulse)
     {
+        if (!float.IsFinite(angularImpulse.X) || !float.IsFinite(angularImpulse.Y) || !float.IsFinite(angularImpulse.Z)) return;
         var bodies = _physics.Simulation.Bodies;
-        if (bodies.BodyExists(a) && !bodies[a].Kinematic) { var r = bodies[a]; r.ApplyAngularImpulse(angularImpulse); r.Awake = true; }
-        if (bodies.BodyExists(b) && !bodies[b].Kinematic) { var r = bodies[b]; r.ApplyAngularImpulse(-angularImpulse); r.Awake = true; }
+        if (bodies.BodyExists(a) && !bodies[a].Kinematic) { var r = bodies[a]; r.ApplyAngularImpulse(angularImpulse); r.Velocity = ClampVelocity(r.Velocity); r.Awake = true; }
+        if (bodies.BodyExists(b) && !bodies[b].Kinematic) { var r = bodies[b]; r.ApplyAngularImpulse(-angularImpulse); r.Velocity = ClampVelocity(r.Velocity); r.Awake = true; }
     }
 
     /// <summary>Adds to a body's velocity (linear and angular, world).</summary>
@@ -374,7 +449,7 @@ public sealed partial class BepuPhysicsSystem
     {
         var reference = _physics.Simulation.Bodies[handle];
         var v = reference.Velocity;
-        reference.Velocity = new BodyVelocity(v.Linear + linear, v.Angular + angular);
+        reference.Velocity = ClampVelocity(new BodyVelocity(v.Linear + linear, v.Angular + angular));
         reference.Awake = true;
     }
 
@@ -382,14 +457,32 @@ public sealed partial class BepuPhysicsSystem
     /// Pose matching: drives the child towards <paramref name="targetRelative"/> (child orientation in the parent body's frame)
     /// with at most <paramref name="maxTorque"/> NÂ·m. Zero torque is a limp joint.
     /// </summary>
+    internal void EnableMuscle(RagdollJointHandles joint, BodyHandle parent, BodyHandle child, bool enabled)
+    {
+        if (enabled == joint.Servo.HasValue) return;
+        var solver = _physics.Simulation.Solver;
+        if (joint.Servo is { } handle)
+        {
+            solver.Remove(handle);
+            joint.Servo = null;
+            return;
+        }
+        joint.Servo = solver.Add(parent, child, new AngularServo
+        {
+            TargetRelativeRotationLocalA = Quaternion.Identity,
+            SpringSettings = new SpringSettings(12f, 1f),
+            ServoSettings = new ServoSettings(16f, 0f, 0f)
+        });
+    }
+
     public void SetJointMotor(RagdollJointHandles joint, Quaternion targetRelative, float maxTorque, float frequency = 12f, float dampingRatio = 1f)
     {
         if (joint.Servo is not { } servo) return;
         _physics.Simulation.Solver.ApplyDescription(servo, new AngularServo
         {
             TargetRelativeRotationLocalA = Quaternion.Normalize(targetRelative),
-            SpringSettings = new SpringSettings(MathF.Max(1f, frequency), MathF.Max(0.05f, dampingRatio)),
-            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxTorque))
+            SpringSettings = new SpringSettings(Math.Clamp(frequency, 1f, 20f), MathF.Max(0.2f, dampingRatio)),
+            ServoSettings = new ServoSettings(16f, 0f, MathF.Max(0f, maxTorque))
         });
     }
 
@@ -406,30 +499,36 @@ public sealed partial class BepuPhysicsSystem
     /// target: a grip (a hand on an opponent's collar or wrist). <paramref name="maxForce"/> is the most it pulls with (N),
     /// <paramref name="frequency"/> its stiffness (Hz).
     /// </summary>
-    public ConstraintHandle AddTether(BodyHandle body, Vector3 localOffset, Vector3 target, float maxForce, float frequency = 5f) =>
-        _physics.Simulation.Solver.Add(body, new OneBodyLinearServo
+    public ConstraintHandle AddTether(BodyHandle body, Vector3 localOffset, in Vector3D<double> target, float maxForce, float frequency = 5f)
+    {
+        var handle = _physics.Simulation.Solver.Add(body, new OneBodyLinearServo
         {
             LocalOffset = localOffset,
-            Target = target,
+            Target = _physics.Places.In(target),
             SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
-            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxForce))
+            ServoSettings = new ServoSettings(20f, 0f, MathF.Max(0f, maxForce))
         });
+        _physics.Places.Tether(handle, target);
+        return handle;
+    }
 
-    public void SetTether(ConstraintHandle handle, Vector3 localOffset, Vector3 target, float maxForce, float frequency = 5f)
+    public void SetTether(ConstraintHandle handle, Vector3 localOffset, in Vector3D<double> target, float maxForce, float frequency = 5f)
     {
         if (!_physics.Simulation.Solver.ConstraintExists(handle)) return;
+        _physics.Places.Tether(handle, target);
         _physics.Simulation.Solver.ApplyDescription(handle, new OneBodyLinearServo
         {
             LocalOffset = localOffset,
-            Target = target,
+            Target = _physics.Places.In(target),
             SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
-            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxForce))
+            ServoSettings = new ServoSettings(20f, 0f, MathF.Max(0f, maxForce))
         });
     }
 
-    /// <summary>A hand's hold on another body: a ball socket at <paramref name="worldPoint"/> between the two.</summary>
-    public ConstraintHandle AddGrip(BodyHandle hand, BodyHandle other, Vector3 worldPoint, float frequency = 30f)
+    /// <summary>A hand's hold on another body: a ball socket at <paramref name="place"/> between the two.</summary>
+    public ConstraintHandle AddGrip(BodyHandle hand, BodyHandle other, in Vector3D<double> place, float frequency = 30f)
     {
+        Vector3 worldPoint = _physics.Places.In(place);
         var sim = _physics.Simulation;
         RigidPose a = sim.Bodies[hand].Pose, b = sim.Bodies[other].Pose;
         return sim.Solver.Add(hand, other, new BallSocket
@@ -460,15 +559,15 @@ public sealed partial class BepuPhysicsSystem
         {
             TargetOrientation = Quaternion.Normalize(target),
             SpringSettings = new SpringSettings(6f, 1f),
-            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxTorque))
+            ServoSettings = new ServoSettings(16f, 0f, MathF.Max(0f, maxTorque))
         });
 
     public void SetBalanceServo(ConstraintHandle handle, Quaternion target, float maxTorque, float frequency = 6f) =>
         _physics.Simulation.Solver.ApplyDescription(handle, new OneBodyAngularServo
         {
             TargetOrientation = Quaternion.Normalize(target),
-            SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
-            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxTorque))
+            SpringSettings = new SpringSettings(Math.Clamp(frequency, 0.5f, 16f), 1f),
+            ServoSettings = new ServoSettings(16f, 0f, MathF.Max(0f, maxTorque))
         });
 
     private readonly HashSet<ConstraintHandle> _grips = new();
@@ -493,6 +592,7 @@ public sealed partial class BepuPhysicsSystem
 
     public void RemoveConstraint(ConstraintHandle handle)
     {
+        _physics.Places.Forget(handle);
         if (_physics.Simulation.Solver.ConstraintExists(handle))
             _physics.Simulation.Solver.Remove(handle);
     }
@@ -501,24 +601,22 @@ public sealed partial class BepuPhysicsSystem
     // Statics (editor test floors)
     // ---------------------------------------------------------------------------------------------------------
 
-    public StaticHandle AddStaticBox(Vector3 center, Vector3 size)
-    {
-        var shape = _physics.Simulation.Shapes.Add(new Box(size.X, size.Y, size.Z));
-        return _physics.Simulation.Statics.Add(new StaticDescription(center, shape));
-    }
+    public StaticHandle AddStaticBox(in Vector3D<double> center, Vector3 size) => AddStaticBox(center, Quaternion.Identity, size);
 
     /// <summary>A rotated static box (map geometry).</summary>
-    public StaticHandle AddStaticBox(Vector3 center, Quaternion rotation, Vector3 size)
+    public StaticHandle AddStaticBox(in Vector3D<double> center, Quaternion rotation, Vector3 size)
     {
         var shape = _physics.Simulation.Shapes.Add(new Box(size.X, size.Y, size.Z));
-        return _physics.Simulation.Statics.Add(new StaticDescription(new RigidPose(center, Quaternion.Normalize(rotation)), shape));
+        return _physics.Places.AddStatic(center, Quaternion.Normalize(rotation), shape);
     }
 
     public void RemoveStatic(StaticHandle handle)
     {
+        _staticOwners.Remove(handle);
+        _piles.Remove(handle);
         if (!_physics.Simulation.Statics.StaticExists(handle)) return;
         var shape = _physics.Simulation.Statics[handle].Shape;
-        _physics.Simulation.Statics.Remove(handle);
+        _physics.Places.RemoveStatic(handle);
         _physics.Simulation.Shapes.RemoveAndDispose(shape, _physics.BufferPool);
     }
 }

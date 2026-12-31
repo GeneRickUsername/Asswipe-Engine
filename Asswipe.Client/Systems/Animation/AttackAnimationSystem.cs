@@ -1,3 +1,4 @@
+using static Asswipe.Client.Systems.Attack.AttackPoseLayers;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
@@ -40,7 +41,9 @@ namespace Asswipe.Client.Systems.Animation;
 /// </summary>
 public sealed partial class AttackAnimationSystem : EntitySystem
 {
-    [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private CombatWeaponrySystem _weaponry = default!;
+    [Dependency] private StrikePoseSystem _strikePoses = default!;
+    [Dependency] private BladeContactSystem _bladeContact = default!;
     [Dependency] private StrikeContactSystem _contacts = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
     [Dependency] private PoseCache _poses = default!;
@@ -57,29 +60,15 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
-    /// <summary>
-    /// Crossfade (s) when one attack takes over from another (a combo step, a cancel) or an attack is cut short: the pose
-    /// the arms were in is held over the new layer and fades out over this time, so they never jump between keys.
-    /// </summary>
-    public float TransitionTime = 0.18f;
-
-    private readonly RigMap<(CombatActionState State, int Combo, bool Heavy, int Chain)> _seen = new();
-    private readonly RigMap<(CompiledPose Pose, float Weight)> _fade = new();
-
-    /// <summary>Last frame's crossfade weight for a rig (tests, debug).</summary>
-    public float CarryWeight(Entity rig) => _fade.TryGetValue(rig, out var c) ? c.Weight : 0f;
-
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
         if (ev.Stage != PoseEvaluationStage.OverlayPose) { Evaluate(ref ev); return; }
         Entity rig = ev.RootEntity;
-        if (rig.Has<CombatActionComponent>()) WatchTransitions(rig, rig.Get<CombatActionComponent>());
-        bool moving = _fade.ContainsKey(rig) || (rig.Has<CombatActionComponent>() && Attacking(rig.Get<CombatActionComponent>().State));
+        bool moving = rig.Has<CombatActionComponent>() && Attacking(rig.Get<CombatActionComponent>().State);
         Entity head = moving ? HeadBone(rig) : Entity.Null;
         Quaternion before = head != Entity.Null ? CharRotation(rig, head, ev.WorkingBones) : Quaternion.Identity;
         Evaluate(ref ev);
-        BlendCarry(rig, ev);
         RecordHeadOffset(rig, head, before, ev.WorkingBones);
     }
 
@@ -125,35 +114,10 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
 
-    /// <summary>A new attack starting (from rest, mid recovery, or chained), or one cut off before its recovery: hold the
-    /// pose the body was in (last frame's final pose) and fade it out over <see cref="TransitionTime"/>.</summary>
-    private void WatchTransitions(Entity rig, in CombatActionComponent a)
-    {
-        (CombatActionState State, int Combo, bool Heavy, int Chain) now = (a.State, a.ComboIndex, a.HeavyAttack, a.ChainCount);
-        if (!_seen.TryGetValue(rig, out var was)) { _seen[rig] = now; return; }
-        if (was == now) return;
-        _seen[rig] = now;
-        bool started = Attacking(now.State) && (!Attacking(was.State) || now.State == CombatActionState.Windup && was.State != CombatActionState.Windup
-            || now.Combo != was.Combo || now.Heavy != was.Heavy || now.Chain != was.Chain);
-        bool cut = Attacking(was.State) && was.State != CombatActionState.Recovery && !Attacking(now.State);
-        if (!started && !cut) return;
-        if (TransitionTime <= 0f) return;
-        _fade[rig] = (_evaluation.CaptureCurrentSnapshot(rig, "attack-carry", TransitionTime), 1f);
-    }
-
-    private void BlendCarry(Entity rig, in PoseEvaluationEvent ev)
-    {
-        if (!_fade.TryGetValue(rig, out var c)) return;
-        float w = c.Weight;
-        ev.Blend(c.Pose, w * w * (3f - 2f * w), RigPoseMath.IsUpperBodyAndHips);
-        w -= MathF.Max(0f, ev.DeltaTime) / TransitionTime;
-        if (w <= 0f) _fade.Remove(rig); else _fade[rig] = (c.Pose, w);
-    }
-
     private void Evaluate(ref PoseEvaluationEvent ev)
     {
         // A weapon held in the left hand plays its right-handed animations mirrored.
-        ev.MirrorPoses = HandsComponent.LeadsLeft(ev.RootEntity);
+        ev.MirrorPoses = NaturalWeaponsComponent.LeadsLeft(ev.RootEntity);
         try { EvaluateCore(ref ev); }
         finally { ev.MirrorPoses = false; }
     }
@@ -170,7 +134,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             return;
         }
 
-        var weapon = _combat.CurrentWeapon(rig);
+        var weapon = _weaponry.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
         if (attack == null) return;
         if (weapon != null && weapon.IsPoseGraph)
@@ -183,7 +147,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
         if (attack.HasChain)
         {
-            if (ev.Stage == PoseEvaluationStage.OverlayPose) ApplyChain(rig, ev, attack, action);
+            if (ev.Stage == PoseEvaluationStage.OverlayPose) ApplyChain(ev, attack, action);
             else if (ev.Stage == PoseEvaluationStage.IkOverrides) PlaceTargets(rig, attack, ev);
             return;
         }
@@ -223,11 +187,17 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 strike = Smooth(Math.Clamp(t / 0.75f, 0f, 1f));
                 break;
             case CombatActionState.Recovery:
-                // Follow-through, then out to locomotion: the strike holds (and overshoots along windup -> strike) over the
-                // first FollowHold of the recovery before it eases back. The windup fades with the strike: it sits under it,
-                // so it only shows on bones the strike pose leaves alone.
-                float fade = RecoveryFade(t);
-                windup = strike = fade;
+                // Follow-through, then out to locomotion: blend directly from strike back to stance/locomotion without
+                // re-blending windup underneath (which leaked up to 25% windup mid-recovery).
+                float fade = RecoveryFade(a, t);
+                if (a.Feinting)
+                {
+                    windup = fade;
+                    strike = fade * a.FeintReach;
+                    break;
+                }
+                windup = 0f;
+                strike = fade;
                 follow = MathF.Sin(MathF.PI * Math.Clamp(t / (FollowHold + 0.2f), 0f, 1f));
                 break;
         }
@@ -245,7 +215,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         {
             CombatActionState.Windup => a.ChainCount > 1 ? 1f : Smooth(t),
             CombatActionState.Active => 1f,
-            CombatActionState.Recovery => RecoveryFade(t),
+            CombatActionState.Recovery => RecoveryFade(a, t),
             _ => 0f,
         };
     }
@@ -264,17 +234,22 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// <summary>Share of the recovery the strike holds for (the follow-through) before it eases back to the stance.</summary>
     public const float FollowHold = 0.3f;
 
+    /// <summary>A feint comes straight back, with nothing held out and no follow-through.</summary>
+    private static float RecoveryFade(in CombatActionComponent a, float t) => a.Feinting ? 1f - Smooth(t) : RecoveryFade(t);
+
+    /// <summary>How far (0..1) the body is into the pose a pose graph's windup or strike goes to.</summary>
+    public static float PoseReach(in CombatActionComponent a)
+    {
+        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        return Smooth(a.State == CombatActionState.Active ? Math.Clamp(t / 0.75f, 0f, 1f) : t);
+    }
+
     private static float RecoveryFade(float t) => 1f - Smooth(Math.Clamp((t - FollowHold) / (1f - FollowHold), 0f, 1f));
 
     /// <summary>Effector bone of a limb.</summary>
     /// <summary>The limb an attack strikes with on this body: a left-handed weapon swings from the left arm.</summary>
     public static AttackLimb LimbOf(Entity rig, AttackDefinition attack) =>
-        attack.Limb switch
-        {
-            AttackLimb.HandR when HandsComponent.LeadsLeft(rig) => AttackLimb.HandL,
-            AttackLimb.ElbowR when HandsComponent.LeadsLeft(rig) => AttackLimb.ElbowL,
-            _ => attack.Limb,
-        };
+        CombatRules.PhysicalLimb(rig, attack.Limb);
 
     public static string EffectorBone(AttackLimb limb) => limb switch
     {
@@ -325,7 +300,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         PoseMath.CopyInto(_strikeWorking, rest);
         float time = AttackChain.ChainTime(attack, action.State, action.StateTime);
         AttackChain.Sample(attack, time, out int from, out int to, out float w);
-        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), attack, from, to, w, default);
+        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), NaturalWeaponsComponent.LeadsLeft(rig)), attack, from, to, w);
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
         LowerOntoDown(rig, attack, root, ref tip);
@@ -372,10 +347,13 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             var lowered = foot;
             if (LowerOntoDown(rig, attack, hip, ref lowered)) { var drop = lowered - foot; tip += drop; root += drop; }
         }
-        if (action.PoseAim && CombatActionSystem.Steerable(limb.Bone))
+        if (action.PoseAim && StrikePoseSystem.Steerable(rig, limb.Bone)
+            && _strikePoses.PoseStrikeOf(attack, rig)?.Aims(limb.Bone) != false)
         {
             float k = Math.Clamp(action.AimWeight * Math.Clamp(strike, 0f, 1f), 0f, 1f);
-            tip += (CombatActionSystem.PoseAimHand(rig, action, limb) - tip) * k;
+            tip += limb.Tip.LengthSquared() > 1e-6f
+                ? StrikeAimSystem.AimShift(rig, action, strike).ToDouble()
+                : (CombatActionSystem.PoseAimHand(rig, action, limb) - tip) * k;
         }
         return IsFinite(root) && IsFinite(tip);
     }
@@ -393,7 +371,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (attack.Pose.IsValid || attack.HasLegs)
         {
             // Pose graph: from the pose it comes from (the windup, or wherever it was), out to the strike's pose.
-            var w = _combat.CurrentWeapon(rig);
+            var w = _weaponry.CurrentWeapon(rig);
             AttackDefinition? from = null;
             if (w != null && w.IsPoseGraph && rig.Has<CombatActionComponent>())
             {
@@ -402,14 +380,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 if (fi >= 0 && fi < w.PoseGraph.Count && !ReferenceEquals(w.PoseGraph[fi], attack)) from = w.PoseGraph[fi];
                 from ??= CombatActionSystem.GuardNodeOf(w, act);
             }
-            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), from, 1f);
-            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), attack, strike);
+            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), NaturalWeaponsComponent.LeadsLeft(rig)), from, 1f);
+            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), NaturalWeaponsComponent.LeadsLeft(rig)), attack, strike);
         }
         else
             foreach (var (half, mask) in new[] { (attack.Upper, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
             {
                 if (half == null) continue;
-                var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig));
+                var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), NaturalWeaponsComponent.LeadsLeft(rig));
                 if (half.Windup.IsValid && lookup.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
                 if (half.Strike.IsValid && lookup.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
             }
@@ -462,17 +440,21 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private readonly HashSet<Entity> _poledRigs = new();
 
-    /// <summary>The pole vector the move's pose authors for a foot's chain (its knee bends toward it), in the world; mirrored with the pose.</summary>
-    private bool LegPole(Entity rig, AttackDefinition node, string foot, out Vector3D<double> pole)
+    /// <summary>
+    /// Where a foot chain's knee is guided to, in the world, when the move's pose authors a pole for that foot: where the
+    /// blended pose has the knee this frame. The pose is baked with its pole, so the knee ends up on the authored side, and
+    /// gets there with the rest of the body instead of jumping at the start of the move.
+    /// </summary>
+    private bool LegPole(Entity rig, AttackDefinition node, string foot, in PoseEvaluationEvent ev, out Vector3D<double> pole)
     {
         pole = default;
         if (!node.Pose.IsValid || node.Pose.Id is not { Length: > 0 } id) return false;
-        if (HandsComponent.LeadsLeft(rig)) id = PoseCache.MirroredId(id);
+        if (NaturalWeaponsComponent.LeadsLeft(rig)) id = PoseCache.MirroredId(id);
         _poses.TryGet(id, out _); // loads (and registers a mirror)
         var proto = Proto.TryIndex<PosePrototype>(id);
-        var effector = proto?.Effectors.FirstOrDefault(x => x != null && x.Bone == foot && x.Pole.HasValue);
-        if (effector == null) return false;
-        pole = RigPoseMath.ToWorld(rig, effector.Pole!.Value);
+        if (proto?.Effectors.Any(x => x != null && x.Bone == foot && x.Pole.HasValue) != true) return false;
+        if (!_bones.TryGetValue(foot == "foot.L" ? "shin.L" : "shin.R", out var knee) || !SkeletonHierarchy.IsAlive(knee)) return false;
+        pole = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, knee, ev.WorkingBones));
         return IsFinite(pole);
     }
 
@@ -497,8 +479,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
         _bones = SkeletonHierarchy.BoneMap(rig);
         string striker = EffectorBone(LimbOf(rig, attack));
-        // A strike pose aims every fist or foot it stores (a clap: both hands) at the vital spot plus its offset.
-        var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _combat.PoseStrikeOf(attack) : null;
+        // Auto aims every contact. A manual target leaves secondary contacts in their authored pose.
+        var authored = !attack.HasChain ? _strikePoses.PoseStrikeOf(attack, rig) : null;
+        var poseStrike = rig.Get<CombatActionComponent>().PoseAim ? authored : null;
         for (int i = 0; i < chains.Count; i++)
         {
             string name = chains[i].EndEffectorBone;
@@ -514,8 +497,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             // A foot is only claimed when it strikes (a kick) or is aimed: the other foot stays on the gait's target, planted on the
             // ground (TurnStepAnimationSystem), instead of being pinned to the body by the pose, which slid it over the floor.
             bool posed = name == striker || (arm && upper) || (leg && lower && attack.HasChain) || aimed != null;
-            // The legs take their knees' direction from the pose (its effector's pole), whether or not the foot itself is posed.
-            if (leg && LegPole(rig, attack, name, out var legPole))
+            // The legs take their knees' direction from the blended pose, whether or not the foot itself is posed.
+            if (leg && LegPole(rig, attack, name, ev, out var legPole))
             {
                 var poled = chains[i];
                 poled.HasPole = true; poled.PolePosition = legPole;
@@ -527,15 +510,24 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
+            // Strike targets are bone positions. Never inherit a guard socket rotation.
+            spec.HasTargetRotation = false;
+            spec.TargetIsSocket = false;
             // Strike targeting: the striking fist or foot is solved toward the vital spot it is after, in step with the strike.
-            if (aimed != null)
+            if (aimed != null && poseStrike!.Aims(name))
             {
                 ref readonly var actP = ref rig.Get<CombatActionComponent>();
                 Weights(actP, out _, out float strikeP, out _);
-                float k = Math.Clamp(actP.AimWeight * Math.Clamp(strikeP, 0f, 1f), 0f, 1f);
-                spec.TargetPosition += (CombatActionSystem.PoseAimHand(rig, actP, aimed) - spec.TargetPosition) * k;
+                // Aim moves the wrist only. Keep its authored local rotation as contact bends the elbow.
+                if (aimed.Tip.LengthSquared() > 1e-6f)
+                    spec.TargetPosition += StrikeAimSystem.AimShift(rig, actP, strikeP).ToDouble();
+                else
+                {
+                    float k = Math.Clamp(actP.AimWeight * Math.Clamp(strikeP, 0f, 1f), 0f, 1f);
+                    spec.TargetPosition += (CombatActionSystem.PoseAimHand(rig, actP, aimed) - spec.TargetPosition) * k;
+                }
             }
-            else if (name == striker && !attack.HasChain && rig.Has<CombatActionComponent>())
+            else if (name == striker && poseStrike == null && !attack.HasChain && rig.Has<CombatActionComponent>())
             {
                 ref readonly var act0 = ref rig.Get<CombatActionComponent>();
                 Weights(act0, out _, out float strikeW, out _);
@@ -565,10 +557,16 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 if (past > 0) spec.TargetPosition -= new Vector3D<double>(along.X, along.Y, along.Z) * past;
                 LastContactClamp = (float)Math.Max(0, past);
             }
+            // Solve blade wrist orientation after contact clamping so the wrist aligns with the actual clamped hand position.
+            if (arm && authored?.Effectors.FirstOrDefault(x => x.Bone == name && x.BladeSpan != Vector3.Zero) is { } blade)
+            {
+                Weights(rig.Get<CombatActionComponent>(), out _, out float blend, out _);
+                SolveBladeWrist(rig, blade, RigPoseMath.CharMatrix(rig, bone, ev.WorkingBones), blend, ref spec);
+            }
             // Knocked off its line by a parry: the weapon (or fist) is where the pose puts it plus its second-order offset.
             if (name == striker)
             {
-                var knocked = _combat.WeaponOffsetOf(rig, LimbOf(rig, attack));
+                var knocked = _bladeContact.WeaponOffsetOf(rig, LimbOf(rig, attack));
                 if (knocked != Vector3.Zero) spec.TargetPosition += new Vector3D<double>(knocked.X, knocked.Y, knocked.Z);
             }
             chains[i] = spec;
@@ -582,13 +580,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// <summary>Last pose graph blend (tests, debug): from, to and the weight of the pose being moved to.</summary>
     public (string From, string To, float Weight) LastGraph = (string.Empty, string.Empty, 0f);
 
-    /// <summary>Blends a pose graph node over the working pose: its pose on the upper body, its leg pose on the legs.</summary>
-    private static void BlendNode(Dictionary<string, BonePoseSample> working, PoseLookup poses, AttackDefinition node, float weight)
-    {
-        if (weight <= 0f) return;
-        if (node.Pose.IsValid && poses.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight, node.HasLegs ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
-        if (node.HasLegs && poses.TryGet(node.LegsPose, out var legs)) RigPoseMath.BlendMasked(working, legs, weight, RigPoseMath.IsLegsLayer);
-    }
 
     /// <summary>
     /// Pose graph: the body moves from one pose to the next. Into a windup or a strike, the pose it is coming from blends
@@ -620,9 +611,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             case CombatActionState.Recovery:
             {
                 float len = MathF.Max(1e-3f, a.StateLength);
-                float hold = MathF.Min(to.Hold, len * 0.9f);
+                float hold = a.Feinting ? 0f : MathF.Min(to.Hold, len * 0.9f);
                 float back = Smooth(Math.Clamp((a.StateTime - hold) / MathF.Max(1e-3f, len - hold), 0f, 1f));
-                var ret = w.ReturnNode(to, guard);
+                var ret = a.Feinting ? guard : w.ReturnNode(to, guard);
                 if (ret != null && ret.Stage != PoseStage.Guard)
                 {
                     // Into a recovery pose.
@@ -631,9 +622,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 }
                 else
                 {
-                    // Back to the guard: the strike eases out over the guard stance underneath it.
-                    if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f - back);
-                    BlendNode(ev.WorkingBones, ev.Lookup, to, 1f - back);
+                    // Back to the guard: ease directly out from the strike pose (no windup leak mid-recovery).
+                    if (a.Feinting && from != null) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f - back);
+                    BlendNode(ev.WorkingBones, ev.Lookup, to, a.Feinting ? (1f - back) * a.FeintReach : 1f - back);
                 }
                 LastGraph = (to.Name, ret?.Name ?? string.Empty, back);
                 break;
@@ -650,73 +641,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// locomotion), the eased weight, and the authored chain time.</summary>
     public (int From, int To, float Weight, float Time) LastChain = (-1, -1, 0f, 0f);
 
-    /// <summary>The pose a rig's previous chain was leaving when a new attack took over, faded out under the new chain's first step.</summary>
-    private readonly record struct Carry(AttackPoseStep Step, float Weight);
-
-    private readonly RigMap<(AttackDefinition Attack, int From, int To, float Weight)> _lastChain = new();
-    private readonly RigMap<Carry> _carry = new();
-
-    private static Func<string, bool> MaskOf(AttackBody body) => body switch
-    {
-        AttackBody.Upper => RigPoseMath.IsUpperBodyAndHips,
-        AttackBody.Lower => RigPoseMath.IsLegsLayer,
-        _ => FullBody,
-    };
-
-    private static readonly Func<string, bool> FullBody = RigPoseMath.IsFullBody;
-
-    /// <summary>
-    /// Plays the attack's pose chain over the working pose. Each step blends in from the step before it (the first from
-    /// locomotion) over its own duration and ease; after the last step the chain eases back to locomotion over
-    /// <see cref="AttackDefinition.Return"/>. A combo link that starts while the previous chain is still showing fades the
-    /// previous pose out under the new first step instead of snapping to locomotion.
-    /// </summary>
-    private void ApplyChain(Entity rig, in PoseEvaluationEvent ev, AttackDefinition attack, in CombatActionComponent action)
+    /// <summary>Evaluate the authored chain from the gameplay clock, including its return to locomotion.</summary>
+    private void ApplyChain(in PoseEvaluationEvent ev, AttackDefinition attack, in CombatActionComponent action)
     {
         float time = AttackChain.ChainTime(attack, action.State, action.StateTime);
         AttackChain.Sample(attack, time, out int from, out int to, out float w);
 
-        if (_lastChain.TryGetValue(rig, out var last) && !ReferenceEquals(last.Attack, attack))
-        {
-            // A new attack took over: carry what the old chain was showing.
-            var steps = last.Attack.Steps;
-            if (last.To >= 0 && last.To < steps.Count) _carry[rig] = new Carry(steps[last.To], last.Weight);
-            else if (last.To < 0 && last.From >= 0 && last.From < steps.Count) _carry[rig] = new Carry(steps[last.From], 1f - last.Weight);
-            else _carry.Remove(rig);
-        }
-        if (from >= 0) _carry.Remove(rig);
-        Carry carry = _carry.TryGetValue(rig, out var c) ? c : default;
-
-        BlendChain(ev.WorkingBones, ev.Lookup, attack, from, to, w, carry);
-        _lastChain[rig] = (attack, from, to, w);
+        BlendChain(ev.WorkingBones, ev.Lookup, attack, from, to, w);
         LastChain = (from, to, w, time);
         Last = (0f, to >= 0 && attack.Steps[to].Strike ? w : 0f, true, true);
-    }
-
-    private static void BlendChain(Dictionary<string, BonePoseSample> working, PoseLookup poses, AttackDefinition attack, int from, int to, float w, Carry carry)
-    {
-        var steps = attack.Steps;
-        if (to >= 0)
-        {
-            if (from >= 0) BlendStep(working, poses, steps[from], 1f);
-            else if (carry.Step != null) BlendStep(working, poses, carry.Step, carry.Weight * (1f - w));
-            BlendStep(working, poses, steps[to], w);
-        }
-        else if (from >= 0)
-        {
-            BlendStep(working, poses, steps[from], 1f - w);
-        }
-    }
-
-    private static void BlendStep(Dictionary<string, BonePoseSample> working, PoseLookup poses, AttackPoseStep step, float weight)
-    {
-        if (weight <= 0f) return;
-        if (step.Legs.IsValid)
-        {
-            if (step.Pose.IsValid && poses.TryGet(step.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight * step.Weight, RigPoseMath.IsUpperBody);
-            if (poses.TryGet(step.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight * step.Weight, RigPoseMath.IsLegsLayer);
-            return;
-        }
-        if (step.Pose.IsValid && poses.TryGet(step.Pose, out var pose)) RigPoseMath.BlendMasked(working, pose, weight * step.Weight, MaskOf(step.Body));
     }
 }

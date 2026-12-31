@@ -20,6 +20,9 @@ public struct WidgetTextInputComponent : IComponent
     /// <summary>Characters never inserted (e.g. the console toggle key).</summary>
     public string BlockedCharacters;
 
+    /// <summary>Draw asterisks instead of the value (passwords).</summary>
+    public bool Masked;
+
     /// <summary>Select the whole value when the field gains focus, so typing replaces it (inspector fields).</summary>
     public bool SelectAllOnFocus;
 

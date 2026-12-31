@@ -1,5 +1,8 @@
 - type: biome
   id: grassland
+  ground: Grass
+  colorB: [0.45, 0.62, 0.22, 1.0]
+  colorC: [0.42, 0.32, 0.20, 1.0]
   color: [0.30, 0.58, 0.25, 1.0]
-  percipitation: 0.50
+  precipitation: 0.50
   temperature: 30

@@ -1,5 +1,8 @@
 using System.Numerics;
+using Silk.NET.Maths;
 
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Data.Gravity;
 using BepuPhysics;
 using BepuUtilities;
 
@@ -10,14 +13,14 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
     public float LinearDamping;
     public float AngularDamping;
 
-    // Buffer containing active planet positions/masses for the current frame
-    public PlanetGravityData[] Planets;
-    public int ActivePlanetCount;
+    /// <summary>What pulls, and where. Nothing until the client's GravitySystem hands over its own.</summary>
+    public GravityField Field;
 
-    /// <summary>
-    /// Uniform gravity (m/s²) used when no planet is active, e.g. flat arena maps. Without it ragdolls would float.
-    /// </summary>
-    public Vector3 FallbackGravity;
+    /// <summary>What 1 g does to a loose thing (m/s²).</summary>
+    public float Acceleration;
+
+    /// <summary>The place in the world that is zero in the simulation.</summary>
+    public Vector3D<double> Origin;
 
     private Vector<float> _linearDampingDt;
     private Vector<float> _angularDampingDt;
@@ -26,9 +29,8 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
     {
         LinearDamping = linearDamping;
         AngularDamping = angularDamping;
-        Planets = Array.Empty<PlanetGravityData>();
-        ActivePlanetCount = 0;
-        FallbackGravity = new Vector3(0f, -9.81f, 0f);
+        Field = new GravityField();
+        Acceleration = 9.81f;
         _linearDampingDt = default;
         _angularDampingDt = default;
     }
@@ -55,49 +57,15 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
         Vector<float> dt,
         ref BodyVelocityWide velocity)
     {
-        // Vectorized accumulation for linear acceleration across SIMD lanes
+        // Each body asks for itself: what pulls it depends on where it is.
         Vector3Wide accumulatedAccel = default;
-
-        if (ActivePlanetCount > 0)
+        for (int lane = 0; lane < Vector<int>.Count; lane++)
         {
-            for (int p = 0; p < ActivePlanetCount; p++)
-            {
-                ref readonly var planet = ref Planets[p];
-
-                // Broadcast planet center to SIMD wide vectors
-                Vector3Wide planetCenter;
-                planetCenter.X = new Vector<float>(planet.Center.X);
-                planetCenter.Y = new Vector<float>(planet.Center.Y);
-                planetCenter.Z = new Vector<float>(planet.Center.Z);
-
-                // Vector towards planet center: planetCenter - bodyPosition
-                Vector3Wide.Subtract(planetCenter, position, out var dirToPlanet);
-                Vector3Wide.Length(dirToPlanet, out var distance);
-
-                // Safeguard against divide-by-zero at planet core
-                Vector<float> safeDistance = Vector.Max(new Vector<float>(1e-4f), distance);
-
-                // Normalize direction
-                Vector3Wide.Scale(dirToPlanet, Vector<float>.One / safeDistance, out var normalizedDir);
-
-                // Constant surface gravity approximation or inverse-square law:
-                // Option A: Constant gravity strength towards planet center
-                Vector<float> accelMag = new Vector<float>(planet.GravitationalParameter);
-
-                // Option B (Uncomment for Inverse-Square Gravity G*M / r^2):
-                // Vector<float> accelMag = new Vector<float>(planet.GravitationalParameter) / (safeDistance * safeDistance);
-
-                // Accumulate acceleration: direction * gravityMagnitude
-                Vector3Wide.Scale(normalizedDir, accelMag, out var planetAccel);
-                Vector3Wide.Add(accumulatedAccel, planetAccel, out accumulatedAccel);
-            }
-        }
-
-        else
-        {
-            accumulatedAccel.X = new Vector<float>(FallbackGravity.X);
-            accumulatedAccel.Y = new Vector<float>(FallbackGravity.Y);
-            accumulatedAccel.Z = new Vector<float>(FallbackGravity.Z);
+            if (integrationMask[lane] == 0) continue;
+            Vector3Wide.ReadSlot(ref position, lane, out var at);
+            Vector3Wide.ReadSlot(ref velocity.Linear, lane, out var moves);
+            var place = Origin + at.ToDouble();
+            Vector3Wide.WriteSlot(Field.At(place, moves) * Acceleration + Field.DriftAt(place, moves), lane, ref accumulatedAccel);
         }
 
         // Apply linear damping and accumulated gravity velocity change (a * dt)
@@ -106,17 +74,6 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
         velocity.Angular = velocity.Angular * _angularDampingDt;
     }
 
-    /// <summary>Gravity acceleration at <paramref name="position"/>, the same field the integrator applies.</summary>
-    public readonly Vector3 GravityAt(Vector3 position)
-    {
-        if (ActivePlanetCount <= 0) return FallbackGravity;
-        Vector3 sum = Vector3.Zero;
-        for (int p = 0; p < ActivePlanetCount; p++)
-        {
-            Vector3 d = Planets[p].Center - position;
-            float len = d.Length();
-            if (len > 1e-4f) sum += d / len * Planets[p].GravitationalParameter;
-        }
-        return sum;
-    }
+    /// <summary>Gravity acceleration at a place in the world, the same field the integrator applies.</summary>
+    public readonly Vector3 GravityAt(in Vector3D<double> position) => Field.At(position) * Acceleration;
 }

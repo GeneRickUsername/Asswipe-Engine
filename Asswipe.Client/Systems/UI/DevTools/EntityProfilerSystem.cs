@@ -5,6 +5,7 @@ using Asswipe.Client.Engine;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Client.Systems.UI.DevTools;
@@ -177,6 +178,9 @@ public sealed class EntityProfilerSystem : EntitySystem
                 break;
             case "entities:addcomp":
                 AddComponent(text.Trim());
+                break;
+            case "inspector:mirror-gait":
+                GaitInspector.Toggle(_selected, widget);
                 break;
             case "inspector:set":
                 SetField(widget, text);
@@ -516,18 +520,21 @@ public sealed class EntityProfilerSystem : EntitySystem
             if (remove.IsAlive()) remove.Get<ListRowComponent>().Key = type.FullName ?? type.Name;
             _inspectorRows.Add(header);
 
-            foreach (FieldInfo field in ComponentEditor.GetFields(type))
+            if (component is ProceduralLocomotionComponent locomotion)
+                GaitInspector.AddRows(Proto, inspector, _inspectorRows, locomotion);
+
+            foreach (var field in ComponentEditor.GetFields(type))
             {
                 Entity row = Proto.SpawnWidget("InspectorField", parent: inspector);
                 SetText(row, "FieldName", field.Name);
-                SetText(row, "FieldType", TypeName(field.FieldType));
+                SetText(row, "FieldType", TypeName(field.Type));
                 if (row.Has<WidgetPanelComponent>()) row.Get<WidgetPanelComponent>().Color = stripe++ % 2 == 0 ? StripeEven : StripeOdd;
 
                 Entity value = Proto.FindWidget(row, "Value");
                 if (value.IsAlive())
                 {
                     value.Get<ListRowComponent>().Key = $"{type.FullName}|{field.Name}";
-                    bool editable = ComponentEditor.IsEditable(field.FieldType) && !field.IsInitOnly;
+                    bool editable = ComponentEditor.IsEditable(field.Type) && !field.ReadOnly;
                     value.Get<WidgetInteractableComponent>().Enabled = editable;
                     value.Get<WidgetTextComponent>().Color = editable ? ValueEditable : ValueReadOnly;
                 }
@@ -546,6 +553,7 @@ public sealed class EntityProfilerSystem : EntitySystem
 
         foreach (var row in _inspectorRows)
         {
+            if (row.IsAlive() && row.Has<ListRowComponent>() && GaitInspector.Refresh(_selected, row)) continue;
             Entity value = row.IsAlive() ? Proto.FindWidget(row, "Value") : Entity.Null;
             if (!value.IsAlive() || value == focused) continue; // never overwrite what the user is typing
 
@@ -553,7 +561,7 @@ public sealed class EntityProfilerSystem : EntitySystem
             int bar = key.IndexOf('|');
             if (bar < 0 || !byName.TryGetValue(key[..bar], out var component)) continue;
 
-            var field = component.GetType().GetField(key[(bar + 1)..]);
+            var field = ComponentEditor.GetFields(component.GetType()).FirstOrDefault(f => f.Name == key[(bar + 1)..]);
             if (field != null)
                 value.Get<WidgetTextComponent>().Text = ComponentEditor.Format(field.GetValue(component));
         }

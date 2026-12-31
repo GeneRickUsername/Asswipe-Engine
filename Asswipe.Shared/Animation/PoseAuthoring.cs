@@ -193,12 +193,27 @@ public static class PoseAuthoring
             sb.Append("  strike:\n");
             sb.Append("    band: ").Append(strike.Band.ToString()).Append('\n');
             sb.Append("    distance: ").Append(F(strike.Distance)).Append('\n');
+            if (strike.EffectiveHeight is { } height)
+                sb.Append("    effectiveHeight: ").Append(F(height)).Append('\n');
+            if (strike.Radius > 0f)
+            {
+                sb.Append("    center: ").Append(V(strike.Center)).Append('\n');
+                sb.Append("    radius: ").Append(F(strike.Radius)).Append('\n');
+            }
+            if (strike.ActiveTarget() is { Length: > 0 } target)
+                sb.Append("    targetBone: ").Append(target).Append('\n');
             if (strike.Effectors.Count == 0) sb.Append("    effectors: []\n");
             else
             {
                 sb.Append("    effectors:\n");
                 foreach (var e in strike.Effectors)
-                    sb.Append("    - { bone: ").Append(Quote(e.Bone)).Append(", offset: ").Append(V(e.Offset)).Append(" }\n");
+                {
+                    sb.Append("    - { bone: ").Append(Quote(e.Bone)).Append(", offset: ").Append(V(e.Offset));
+                    // A weapon's tip lands the blow: without this a reload sends the hand where the tip should go.
+                    if (e.BladeSpan != Vector3.Zero) sb.Append(", bladeSpan: ").Append(V(e.BladeSpan));
+                    if (e.Tip != Vector3.Zero) sb.Append(", tip: ").Append(V(e.Tip));
+                    sb.Append(" }\n");
+                }
             }
         }
 

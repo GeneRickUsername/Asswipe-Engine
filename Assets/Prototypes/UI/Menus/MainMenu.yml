@@ -1,0 +1,77 @@
+# Left-anchored main menu rail leaving the live 3D starfield visible on the right.
+
+- type: widget
+  id: MainMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: MainMenu
+  - type: WidgetPanel
+    color: [0.02, 0.025, 0.035, 0.10]
+  children:
+  - widget: RailPanel
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: ASSWIPE
+        fontSize: 44
+    - widget: Subtitle
+      name: VersionLabel
+      components:
+      - type: WidgetText
+        text: "Procedural Physics & Station Sandbox\nPress ` for developer console"
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: PLAY
+    - widget: PrimaryMenuButton
+      name: SinglePlayerButton
+      components:
+      - type: WidgetText
+        text: Single Player
+      - type: WidgetClickAction
+        action: screen:SinglePlayer
+    - widget: MenuButton
+      name: ServerBrowserButton
+      components:
+      - type: WidgetText
+        text: Server Browser
+      - type: WidgetClickAction
+        action: screen:ServerBrowser
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: CREATE
+    - widget: MenuButton
+      name: MapEditorQuickButton
+      components:
+      - type: WidgetText
+        text: Map Editor
+      - type: WidgetClickAction
+        action: screen:MapEditor
+    - widget: MenuButton
+      name: EditorSelectorButton
+      components:
+      - type: WidgetText
+        text: All Editors & Tools
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: SYSTEM
+    - widget: MenuButton
+      name: OptionsButton
+      components:
+      - type: WidgetText
+        text: Options
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
+    - widget: DangerMenuButton
+      name: QuitButton
+      components:
+      - type: WidgetText
+        text: Quit
+      - type: WidgetClickAction
+        action: quit

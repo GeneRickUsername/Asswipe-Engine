@@ -20,12 +20,25 @@ public sealed class UiBatchList<TTexture> where TTexture : class
 
     public IReadOnlyList<Batch> Batches => _batches;
 
-    public void Clear() => _batches.Clear();
+    private bool _apart;
+
+    public void Clear()
+    {
+        _batches.Clear();
+        _apart = false;
+    }
+
+    /// <summary>The next quad starts a new batch, whatever its texture. Returns the index that batch will have.</summary>
+    public int Break()
+    {
+        _apart = true;
+        return _batches.Count;
+    }
 
     /// <summary>Adds the quad at <paramref name="quadIndex"/> (the next one in draw order). <paramref name="texture"/> null = a flat shape.</summary>
     public void Add(TTexture? texture, int quadIndex)
     {
-        if (_batches.Count > 0)
+        if (_batches.Count > 0 && !_apart)
         {
             var last = _batches[^1];
             if (texture == null || last.Texture == null || ReferenceEquals(last.Texture, texture))
@@ -36,6 +49,7 @@ public sealed class UiBatchList<TTexture> where TTexture : class
                 return;
             }
         }
+        _apart = false;
         _batches.Add(new Batch { Texture = texture, FirstQuad = quadIndex, QuadCount = 1 });
     }
 }

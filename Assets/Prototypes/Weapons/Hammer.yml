@@ -1,39 +1,12 @@
-# Authored with the Weapon Editor. Weapon frame: +Z out of the muzzle, +Y up, +X right, metres.
-# Two-handed war hammer (combat stats: Combat/Weapons/Hammer.yml). +Z runs up the haft to the head; the striking face
-# points +Y. Carried across the back (the "Back" holster takes two-handed weapons).
 - type: weaponDefinition
-  id: "Hammer"
-  preview: "PlayerEntity"
-  handBone: "hand.R"
-  supportBone: "hand.L"
+  id: Hammer
+  preview: PlayerEntity
   function:
     kind: Blunt
-    reach: 1.4
-    guardArcDegrees: 90
-  sockets:
-  - { name: "Grip", kind: Grip, position: [0, 0, 0], rotation: [0, 0, 0, 1] }
-  - { name: "SupportHand", kind: SupportHand, position: [0, 0, 0.22], rotation: [0, 0, 0, 1] }
-  - { name: "Face", kind: Edge, position: [0, 0.09, 0.66], rotation: [0, 0, 0, 1] }
-  parts:
-  - { name: "Haft", role: Frame, position: [0, 0, 0.27], rotation: [0, 0, 0, 1], size: [0.032, 0.032, 0.82], color: [0.42, 0.27, 0.15, 1] }
-  - { name: "Head", role: Frame, position: [0, 0.02, 0.66], rotation: [0, 0, 0, 1], size: [0.07, 0.18, 0.08], color: [0.3, 0.3, 0.32, 1] }
-  - { name: "Spike", role: Frame, position: [0, -0.1, 0.66], rotation: [0, 0, 0, 1], size: [0.03, 0.08, 0.03], color: [0.3, 0.3, 0.32, 1] }
-  - { name: "Wrap", role: Frame, position: [0, 0, 0.0], rotation: [0, 0, 0, 1], size: [0.038, 0.038, 0.16], color: [0.15, 0.1, 0.07, 1] }
-  holster: "Back"
-  # Drawn in game from the saved hammer model (its +Y haft turned onto +Z).
   model: "Assets/Models/hammer.obj"
-  modelPosition: [0, 0, -0.1]
-  modelRotation: [0.7071068, 0, 0, 0.7071068]
-  modelScale: [2.6, 2.6, 1.3]
-  blockRails:
-  - { name: "Haft", start: [0, 0, 0.08], end: [0, 0, 0.6], radius: 0.025 }
-  - { name: "Head", start: [0, -0.1, 0.66], end: [0, 0.11, 0.66], radius: 0.045, absorb: 1.1, canParry: false }
-  actions:
-  - name: "Swing"
-    loop: true
-    duration: 0.9
-    keys:
-    - { time: 0 }
-    - { time: 0.3, cant: -70 }
-    - { time: 0.45, cant: 55, event: "Strike" }
-    - { time: 0.9 }
+  sockets:
+  - { name: Grip, kind: Grip, position: [0, 0.055, 0] }
+  - { name: Brace, kind: SupportHand, position: [0, 0.18, 0], hand: Palm }
+  - { name: Head, kind: Edge, position: [0, 0.275, 0.13] }
+  hitShapes:
+  - { name: Head, from: Head, radius: 0.04, wound: Crushing, damage: Blunt }

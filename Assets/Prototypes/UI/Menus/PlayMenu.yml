@@ -1,0 +1,396 @@
+# Single Player map picker and Multiplayer Server Browser.
+
+- type: widget
+  id: ServerRow
+  components:
+  - type: WidgetRect
+    size: [0, 32]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 0
+    padding: [10, 0, 10, 0]
+  - type: WidgetPanel
+    cornerRadius: 4
+  - type: WidgetStateColors
+    normal: [0.10, 0.115, 0.145, 1.0]
+    hovered: [0.16, 0.185, 0.23, 1.0]
+    pressed: [0.08, 0.09, 0.115, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: server:select
+  - type: ListRow
+    list: servers
+  children:
+  - widget: Label
+    name: NameCell
+    components:
+    - type: WidgetRect
+      size: [280, 0]
+    - type: WidgetText
+      text: ""
+  - widget: Label
+    name: AddressCell
+    components:
+    - type: WidgetRect
+      size: [190, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 13
+  - widget: Label
+    name: PlayersCell
+    components:
+    - type: WidgetRect
+      size: [72, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 13
+  - widget: Label
+    name: PingCell
+    components:
+    - type: WidgetRect
+      size: [60, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 13
+
+- type: widget
+  id: ServerBrowser
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: ServerBrowser
+    back: MainMenu
+  children:
+  - name: LoginColumn
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 0.5]
+      anchorMax: [0.5, 0.5]
+      pivot: [1, 0.5]
+      position: [-348, 0]
+      size: [280, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 8
+    children:
+    - widget: MenuPanel
+      name: LoginPanel
+      components:
+      - type: WidgetLayout
+        spacing: 8
+        padding: [18, 16, 18, 18]
+      children:
+      - widget: Label
+        components:
+        - type: WidgetText
+          text: ACCOUNT
+          font: stencil
+          fontSize: 22
+          color: [1.0, 0.76, 0.24, 1.0]
+      - widget: TextField
+        name: UsernameInput
+        components:
+        - type: WidgetTextInput
+          placeholder: Username
+          action: server:connect
+          maxLength: 24
+      - widget: TextField
+        name: PasswordInput
+        components:
+        - type: WidgetTextInput
+          placeholder: Password
+          action: server:connect
+          maxLength: 128
+          masked: true
+      - widget: Label
+        components:
+        - type: WidgetText
+          text: "A new username is registered\nautomatically when you join."
+          fontSize: 13
+          color: [0.60, 0.65, 0.74, 1.0]
+    - widget: Label
+      name: LoginError
+      components:
+      - type: WidgetRect
+        size: [0, 110]
+      - type: WidgetText
+        text: ""
+        fontSize: 14
+        verticalAlignment: Start
+        color: [0.95, 0.30, 0.26, 1.0]
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [672, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: SERVER BROWSER
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: Searching the LAN...
+        color: [0.60, 0.65, 0.74, 1.0]
+        font: mono
+        fontSize: 13
+    - widget: HRow
+      name: Header
+      components:
+      - type: WidgetLayout
+        spacing: 0
+        padding: [10, 0, 10, 0]
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [280, 0]
+        - type: WidgetText
+          text: Name
+          color: [1.0, 0.76, 0.24, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [190, 0]
+        - type: WidgetText
+          text: Address
+          color: [1.0, 0.76, 0.24, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [72, 0]
+        - type: WidgetText
+          text: Players
+          color: [1.0, 0.76, 0.24, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [60, 0]
+        - type: WidgetText
+          text: Ping
+          color: [1.0, 0.76, 0.24, 1.0]
+    - name: ServerList
+      components:
+      - type: WidgetRect
+        size: [0, 272]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 3
+        padding: [6, 6, 6, 6]
+      - type: WidgetPanel
+        color: [0.045, 0.052, 0.068, 1.0]
+        cornerRadius: 6
+        borderThickness: 1
+        borderColor: [0.18, 0.21, 0.28, 1.0]
+    - widget: Label
+      name: EmptyLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.55, 0.60, 0.68, 1.0]
+        horizontalAlignment: Center
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: AddressInput
+        components:
+        - type: WidgetRect
+          size: [490, 34]
+        - type: WidgetTextInput
+          placeholder: host:port  (Enter to query)
+          action: server:address
+          maxLength: 128
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [118, 34]
+        - type: WidgetText
+          text: Query
+        - type: WidgetClickAction
+          action: server:query
+    - widget: HRow
+      children:
+      - widget: BackButton
+        components:
+        - type: WidgetRect
+          size: [140, 40]
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [140, 40]
+        - type: WidgetText
+          text: Refresh
+        - type: WidgetClickAction
+          action: server:refresh
+      - widget: PrimaryMenuButton
+        name: ConnectButton
+        components:
+        - type: WidgetRect
+          size: [320, 40]
+        - type: WidgetText
+          text: Connect
+          horizontalAlignment: Center
+        - type: WidgetClickAction
+          action: server:connect
+
+- type: widget
+  id: MapRow
+  components:
+  - type: WidgetRect
+    size: [0, 34]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 0
+    padding: [10, 0, 10, 0]
+  - type: WidgetPanel
+    cornerRadius: 4
+  - type: WidgetStateColors
+    normal: [0.10, 0.115, 0.145, 1.0]
+    hovered: [0.16, 0.185, 0.23, 1.0]
+    pressed: [0.08, 0.09, 0.115, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: sp:select
+  - type: ListRow
+    list: maps
+  children:
+  - widget: Label
+    name: NameCell
+    components:
+    - type: WidgetRect
+      size: [280, 0]
+    - type: WidgetText
+      text: ""
+  - widget: Label
+    name: FileCell
+    components:
+    - type: WidgetRect
+      size: [220, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 13
+  - widget: Label
+    name: InfoCell
+    components:
+    - type: WidgetRect
+      size: [150, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 13
+
+- type: widget
+  id: SinglePlayer
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: SinglePlayer
+    back: MainMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [724, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: SINGLE PLAYER
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: Scanning Assets/Maps...
+        color: [0.60, 0.65, 0.74, 1.0]
+        font: mono
+        fontSize: 13
+    - widget: HRow
+      name: Header
+      components:
+      - type: WidgetLayout
+        spacing: 0
+        padding: [10, 0, 10, 0]
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [280, 0]
+        - type: WidgetText
+          text: Map
+          color: [1.0, 0.76, 0.24, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [220, 0]
+        - type: WidgetText
+          text: File
+          color: [1.0, 0.76, 0.24, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [150, 0]
+        - type: WidgetText
+          text: Info
+          color: [1.0, 0.76, 0.24, 1.0]
+    - name: MapList
+      components:
+      - type: WidgetRect
+        size: [0, 320]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 3
+        padding: [6, 6, 6, 6]
+      - type: WidgetPanel
+        color: [0.045, 0.052, 0.068, 1.0]
+        cornerRadius: 6
+        borderThickness: 1
+        borderColor: [0.18, 0.21, 0.28, 1.0]
+    - widget: Label
+      name: EmptyLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.55, 0.60, 0.68, 1.0]
+        horizontalAlignment: Center
+    - widget: Label
+      name: DetailsLabel
+      components:
+      - type: WidgetRect
+        size: [0, 44]
+      - type: WidgetText
+        text: ""
+        fontSize: 14
+        color: [0.78, 0.82, 0.88, 1.0]
+    - widget: HRow
+      children:
+      - widget: BackButton
+        components:
+        - type: WidgetRect
+          size: [140, 42]
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [140, 42]
+        - type: WidgetText
+          text: Refresh
+        - type: WidgetClickAction
+          action: sp:refresh
+      - widget: PrimaryMenuButton
+        name: PlayButton
+        components:
+        - type: WidgetRect
+          size: [372, 42]
+        - type: WidgetText
+          text: Launch Map
+          horizontalAlignment: Center
+        - type: WidgetClickAction
+          action: sp:play

@@ -13,6 +13,8 @@ public struct OrganComponent : IComponent
     /// <summary>Centre in the bone's rotation frame (metres, bone scale ignored).</summary>
     public Vector3 Offset;
     public Vector3 HalfExtents;
+    /// <summary>How the ellipsoid is turned in the bone's rotation frame.</summary>
+    public Quaternion Rotation;
     public float Health;
     public float MaxHealth;
     public float PainScale;
@@ -26,8 +28,19 @@ public struct OrganComponent : IComponent
     /// <summary>What last hurt it ("trauma", "oxygen starvation", "overpressure", "toxin"): the cause of death if it is the brain.</summary>
     public string? LastCause;
 
-    /// <summary>0 (destroyed) .. 1 (healthy).</summary>
-    public readonly float Function => MaxHealth <= 0f ? 1f : Math.Clamp(Health / MaxHealth, 0f, 1f);
+    /// <summary>It was taken out, or put in but not joined yet. Either way it does nothing.</summary>
+    public bool Out, Loose;
+    /// <summary>It doesn't heal, and does nothing without power.</summary>
+    public bool Machine;
+    /// <summary>Seconds of power left, and with a full battery.</summary>
+    public float Charge, MostCharge;
+    /// <summary>How well it does its job when it is whole. Flesh is 1.</summary>
+    public float Strength;
+    /// <summary>What it becomes when it is taken out. Empty: the usual item for flesh.</summary>
+    public string Item;
+
+    /// <summary>How well it works, 0 (destroyed, out, or without power) .. 1 (healthy).</summary>
+    public readonly float Function => Out || Loose || Machine && Charge <= 0f ? 0f : MaxHealth <= 0f ? 1f : Math.Clamp(Health / MaxHealth, 0f, 1f) * (Machine ? Strength : 1f);
     public readonly bool Destroyed => Health <= 0f;
 
     /// <summary>

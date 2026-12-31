@@ -58,19 +58,19 @@ public sealed class LegAlignmentSystem : EntitySystem
         Core.World.Query(in _query, (Entity rig) => _rigs.Add(rig));
         foreach (var rig in _rigs)
         {
-            if (!SkeletonHierarchy.IsAlive(rig)) continue;
+            if (!SkeletonHierarchy.IsAlive(rig) || rig.Has<CreatureRigComponent>()) continue;
+            if (_evaluation.Deferred(rig)) continue;
             if (rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Mode != RagdollMode.Animated) continue;
             var rest = _evaluation.GetRestPose(rig);
             if (rest == null) continue;
-            _names.Clear();
-            SkeletonHierarchy.BuildBoneNameMap(rig, _names);
-            foreach (var side in Sides) Align(rig, side, rest);
+            var names = SkeletonHierarchy.BoneMap(rig);
+            foreach (var side in Sides) Align(rig, side, rest, names);
         }
     }
 
     private static readonly string[] Sides = { "L", "R" };
 
-    private void Align(Entity rig, string side, IReadOnlyDictionary<string, BonePoseSample> rest)
+    private void Align(Entity rig, string side, IReadOnlyDictionary<string, BonePoseSample> rest, Dictionary<string, Entity> names)
     {
         // Out of a ragdoll the legs are the lying pose's (the recovery snapshot): the constraint grows in as it fades.
         float weight = 1f;
@@ -79,8 +79,16 @@ public sealed class LegAlignmentSystem : EntitySystem
             var fight = rig.Get<AnimationFightComponent>();
             if (fight.TemporaryRecoveryPose != null) { float w = Math.Clamp(fight.Weight, 0f, 1f); weight = 1f - w * w * (3f - 2f * w); }
         }
-        if (!_names.TryGetValue("thigh." + side, out var thigh) || !_names.TryGetValue("shin." + side, out var shin)
-            || !_names.TryGetValue("foot." + side, out var foot) || !_names.TryGetValue("toe." + side, out var toe)) return;
+        // Yield during active combat strikes/kicks so LegAlignment never twists a kicking leg off its authored arc.
+        if (rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>() &&
+            rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().State is
+                Asswipe.Shared.Components.Combat.CombatActionState.Windup or
+                Asswipe.Shared.Components.Combat.CombatActionState.Active or
+                Asswipe.Shared.Components.Combat.CombatActionState.Recovery)
+            return;
+
+        if (!names.TryGetValue("thigh." + side, out var thigh) || !names.TryGetValue("shin." + side, out var shin)
+            || !names.TryGetValue("foot." + side, out var foot) || !names.TryGetValue("toe." + side, out var toe)) return;
         if (!rest.TryGetValue("foot." + side, out var footRest)) return;
 
         // ---- foot roll, in the shin's frame: the twist about the foot's length beyond the rest pose's, clamped
@@ -103,7 +111,10 @@ public sealed class LegAlignmentSystem : EntitySystem
         }
 
         // ---- knee over the foot: turn the leg about the hip-ankle line
-        Vector3 hip = P(thigh), knee = P(shin), ankle = P(foot), toeP = P(toe);
+        // Measured from the hip.
+        var from = SkeletonHierarchy.ComputeWorldMatrix(thigh).GetTranslation();
+        Vector3 P(Entity bone) => (SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation() - from).ToFloat();
+        Vector3 hip = Vector3.Zero, knee = P(shin), ankle = P(foot), toeP = P(toe);
         Vector3 axis = ankle - hip;
         float kneeOff = 0f;
         if (axis.LengthSquared() > 1e-4f)
@@ -127,9 +138,12 @@ public sealed class LegAlignmentSystem : EntitySystem
                 if (angle > MathF.PI / 2f) angle -= MathF.PI;
                 else if (angle < -MathF.PI / 2f) angle += MathF.PI;
                 kneeOff = angle * 180f / MathF.PI;
+                // Clamp knee-over-foot twist to a sane anatomical cone (+/-32 deg) so twisted combat/strafe feet never
+                // override the knee pole vector and spin knees sideways/outwards.
+                float clampedAngle = Math.Clamp(angle, -0.56f, 0.56f);
                 // Near 90 degrees the fold flips sides, so the turn eases out between 60 and 90 (continuous through it).
                 float edge = Math.Clamp((90f - MathF.Abs(kneeOff)) / 30f, 0f, 1f);
-                turn = angle * Math.Clamp(KneeFollow, 0f, 1f) * weight * defined * edge * edge * (3f - 2f * edge);
+                turn = clampedAngle * Math.Clamp(KneeFollow, 0f, 1f) * weight * defined * edge * edge * (3f - 2f * edge);
             }
             // And the knee swings at a limb's speed, never a jump: the applied turn changes by at most MaxKneeSpeed (also
             // on the way back to none).
@@ -149,8 +163,6 @@ public sealed class LegAlignmentSystem : EntitySystem
         }
         Last[(rig, side)] = (kneeOff, roll * 180f / MathF.PI);
     }
-
-    private static Vector3 P(Entity bone) => SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation().ToFloat();
 
     private static void SetWorldRotation(Entity bone, Quaternion world)
     {

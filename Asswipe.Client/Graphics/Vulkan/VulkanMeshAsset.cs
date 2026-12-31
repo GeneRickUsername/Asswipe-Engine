@@ -19,6 +19,11 @@ namespace Asswipe.Client.Graphics.Vulkan
         // BLAS properties for Ray Tracing
         public VulkanBLAS? Blas { get; set; }
         public ulong BlasDeviceAddress { get; set; }
+        public ulong VertexDeviceAddress { get; set; }
+        public ulong IndexDeviceAddress { get; set; }
+
+        /// <summary>Its buffers belong to a <see cref="VulkanPatchPool"/>, and this gives them back instead of freeing them.</summary>
+        public Action? GiveBack { get; init; }
 
         public int RefCount { get; private set; } = 1;
         public AssimpSkeletonData? SkeletonData { get; }
@@ -28,6 +33,10 @@ namespace Asswipe.Client.Graphics.Vulkan
 
         /// <summary>CPU copy of a skinned mesh's triangle list (for painting per-body damage textures in UV space).</summary>
         public uint[]? SkinSourceIndices { get; set; }
+
+        /// <summary>Local-space bounding sphere for fast G-buffer frustum culling (Radius &lt;= 0 disables culling).</summary>
+        public Vector3 BoundsCenter { get; set; }
+        public float BoundsRadius { get; set; }
         public VulkanMeshAsset(Vk vk, Device device, Buffer vBuffer, DeviceMemory vMem, Buffer iBuffer, DeviceMemory iMem, uint indexCount, VulkanBLAS? blas = null, ulong blasDeviceAddress = 0, AssimpSkeletonData? skeletonData = null)
         {
             _vk = vk;
@@ -47,6 +56,11 @@ namespace Asswipe.Client.Graphics.Vulkan
 
         public void Dispose()
         {
+            if (GiveBack != null)
+            {
+                GiveBack();
+                return;
+            }
             unsafe
             {
                 Blas?.Dispose();

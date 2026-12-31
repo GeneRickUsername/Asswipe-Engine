@@ -10,6 +10,10 @@ public class NetworkMessageManager : EngineClass
     private readonly Dictionary<Type, ushort> _typeToId = new();
     private readonly Dictionary<Type, Delegate> _handlers = new();
 
+    public NetworkClock Clock { get; } = new();
+    /// <summary>While a message is handled: the server time its sender stamped it with.</summary>
+    public TimeSpan SentAt { get; private set; }
+
     /// <summary>
     /// Scans an assembly for all INetworkMessage types, sorts them deterministically, and registers them.
     /// </summary>
@@ -73,9 +77,10 @@ public class NetworkMessageManager : EngineClass
         }
 
         var writer = new NetDataWriter();
-        // Same framing both ways: a PacketType byte first (the receivers route on it), then the message id.
+        // Same framing both ways: a PacketType byte first (the receivers route on it), then the message id and the time.
         writer.Put((byte)PacketType.Message);
         writer.Put(messageId);
+        writer.Put(NetworkClock.ToStep(Clock.Now));
         message.Serialize(writer);
 
         if (peer != null)
@@ -91,9 +96,10 @@ public class NetworkMessageManager : EngineClass
     /// <summary>Dispatches a message; <paramref name="reader"/> is positioned after the <see cref="PacketType.Message"/> byte.</summary>
     public void InvokeHandler(NetPeer? peer, NetDataReader reader)
     {
-        if (reader.AvailableBytes < sizeof(ushort)) return;
+        if (reader.AvailableBytes < sizeof(ushort) + sizeof(uint)) return;
 
         ushort messageId = reader.GetUShort();
+        SentAt = NetworkClock.FromStep(reader.GetUInt());
 
         if (_factories.TryGetValue(messageId, out var factory))
         {

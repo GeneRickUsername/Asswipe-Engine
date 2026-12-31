@@ -30,15 +30,11 @@
     runSpeed: 3.8
     jumpSpeed: 3.5
     wallRunMaxTime: 0
-  # Unarmed focus: sword and shield switched off; it fights with its fists.
-  # - type: Loadout
-  #   slots: [Sword]
-  #   offhand: RoundShield
-  #   unarmed: Fists
-  #   start: 0
-  - type: Hands
+  - type: NaturalWeapons
     unarmed: Fists
-    carry: []
+  # The sword starts sheathed.
+  - type: LoadKit
+    inventory: SwordBeltKit
   - type: CombatAction
     staggerTime: 0.6
   # Brain (AiSystem): sweeps its look across the view, remembers any enemy it sees (entity and position), walks or runs to
