@@ -205,10 +205,10 @@ public sealed partial class ProceduralAnimationSystem
                 Quaternion gRot = gripSock != null && gripSock.Rotation.LengthSquared() > 1e-6f
                     ? Quaternion.Normalize(gripSock.Rotation) : Quaternion.Identity;
                 if (mirror) gRot = WeaponPlacementSystem.FlipX(gRot);
-                TryGetEffectorSocket(rig, rHand, out Vector3 effPos, out Quaternion effRot);
+                TryGetNamedHandSocket(rig, rHand, gripSock?.Hand, out Vector3 sockPos, out Quaternion sockRot);
                 Quaternion palmCharRot = Quaternion.Normalize(Quaternion.Concatenate(gRot, sample.WeaponRotChar));
-                handRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(effRot), palmCharRot));
-                target -= Vector3.Transform(effPos, handRot);
+                handRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(sockRot), palmCharRot));
+                target -= Vector3.Transform(sockPos, handRot);
                 setRot = true;
             }
             RigPoseMath.SolveTwoBoneInCharSpace(rig, rua, rfa, rha, working, target, rLimb.PoleDir, upperW);
@@ -226,10 +226,10 @@ public sealed partial class ProceduralAnimationSystem
                 Quaternion sRot = suppSock != null && suppSock.Rotation.LengthSquared() > 1e-6f
                     ? Quaternion.Normalize(suppSock.Rotation) : Quaternion.Identity;
                 if (mirror) sRot = WeaponPlacementSystem.FlipX(sRot);
-                TryGetEffectorSocket(rig, lHand, out Vector3 effPos, out Quaternion effRot);
+                TryGetNamedHandSocket(rig, lHand, suppSock?.Hand, out Vector3 sockPos, out Quaternion sockRot);
                 Quaternion palmCharRot = Quaternion.Normalize(Quaternion.Concatenate(sRot, sample.WeaponRotChar));
-                handRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(effRot), palmCharRot));
-                target -= Vector3.Transform(effPos, handRot);
+                handRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(sockRot), palmCharRot));
+                target -= Vector3.Transform(sockPos, handRot);
                 setRot = true;
             }
             RigPoseMath.SolveTwoBoneInCharSpace(rig, lua, lfa, lha, working, target, lLimb.PoleDir, upperW);
@@ -239,5 +239,23 @@ public sealed partial class ProceduralAnimationSystem
         // 4. Procedural finger curl (firm pistol-grip / handguard wrap when holding, relaxed open when hands-free!)
         if (sample.LeftHandCurl > 0.01f) CurlOneHand(working, ".L", 1f, sample.LeftHandCurl * upperW);
         if (sample.RightHandCurl > 0.01f) CurlOneHand(working, ".R", -1f, sample.RightHandCurl * upperW);
+    }
+
+    /// <summary>
+    /// Resolves the named hand socket (<see cref="Asswipe.Shared.Components.Hands.HandSocketsComponent"/>, e.g. "Palm" or "Fingers")
+    /// matching <see cref="HandSockets.TryWorld"/> so weapon grips authored against <c>hand: "Palm"</c> align anatomically
+    /// without inheriting the generic sword effector's 90-degree rotation!
+    /// </summary>
+    private static void TryGetNamedHandSocket(Entity rig, string handBone, string? socketName, out Vector3 pos, out Quaternion rot)
+    {
+        if (!string.IsNullOrEmpty(socketName) &&
+            rig.Has<Asswipe.Shared.Components.Hands.HandSocketsComponent>() &&
+            rig.Get<Asswipe.Shared.Components.Hands.HandSocketsComponent>().Find(handBone, socketName) is { } sock)
+        {
+            pos = sock.Position;
+            rot = sock.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(sock.Rotation) : Quaternion.Identity;
+            return;
+        }
+        TryGetEffectorSocket(rig, handBone, out pos, out rot);
     }
 }
