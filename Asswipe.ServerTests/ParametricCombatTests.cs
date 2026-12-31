@@ -182,4 +182,71 @@ public class ParametricCombatTests
         Assert.Equal(CombatTechniqueKind.ShomenUchi, eastSword.Kind);
         Assert.Equal(CombatTechniqueKind.Stich, halfSwordStich.Kind);
     }
+
+    [Fact]
+    public void NamelessBaseStance_HasZeroFamiliarityCost_WhileUntrainedSpecializedStylesIncurPenalties()
+    {
+        var comp = new Asswipe.Shared.Components.Combat.CombatStyleComponent(); // Defaults to Nameless!
+        Assert.Equal(SwordSchool.Nameless, comp.SwordStyle);
+        Assert.Equal(UnarmedSchool.Nameless, comp.UnarmedStyle);
+
+        var namelessArmed = comp.CurrentCost(armed: true);
+        var namelessUnarmed = comp.CurrentCost(armed: false);
+        Assert.Equal(StyleFamiliarityCost.Mastered, namelessArmed);
+        Assert.Equal(StyleFamiliarityCost.Mastered, namelessUnarmed);
+
+        // Switching to untrained WesternLongsword incurs slower windup/recovery, reduced damage, extra stamina, roll penalties & form sloppiness!
+        comp.SwordStyle = SwordSchool.WesternLongsword;
+        var untrained = comp.CurrentCost(armed: true);
+        Assert.True(untrained.WindupMult > 1.25f);
+        Assert.True(untrained.RecoveryMult > 1.30f);
+        Assert.True(untrained.DamageMult < 0.80f);
+        Assert.True(untrained.StaminaMult > 1.40f);
+        Assert.True(untrained.AttackRollPenalty <= -2);
+        Assert.True(untrained.FormSloppiness > 0.80f);
+
+        // Practice improves familiarity organically until mastery reaches zero penalty!
+        for (int i = 0; i < 80; i++) comp.RecordPractice(armed: true, 0.02f);
+        var mastered = comp.CurrentCost(armed: true);
+        Assert.Equal(StyleFamiliarityCost.Mastered, mastered);
+    }
+
+    [Fact]
+    public void OGoshiAndSeoiNage_RotateStanceFeetWithPelvisSoLegsNeverCrossOrClip()
+    {
+        foreach (var tech in new[] { CombatTechniqueKind.HipThrowOGoshi, CombatTechniqueKind.ShoulderThrowSeoiNage })
+        {
+            foreach (float p in new[] { 0.45f, 0.55f, 0.78f })
+            {
+                var s = ParametricCombatModel.Evaluate(BaseInput(
+                    unarmed: UnarmedSchool.JudoRingen, guard: CombatGuardKind.WrestlingStance,
+                    tech: tech, phase: p, armed: false));
+                // Horizontal separation between left & right feet must remain wide (>= 0.35m) with ZERO crossing!
+                Vector2 fL = new(s.LeftLeg.EndTarget.X, s.LeftLeg.EndTarget.Z);
+                Vector2 fR = new(s.RightLeg.EndTarget.X, s.RightLeg.EndTarget.Z);
+                Assert.True((fL - fR).Length() >= 0.35f, $"{tech} p={p}: feet too close {(fL - fR).Length():0.00}m");
+
+                // Left foot must stay on the rotated +X hip side (same hemisphere as rotated left hip offset!)
+                float c = MathF.Cos(s.PelvisYawRad), sn = MathF.Sin(s.PelvisYawRad);
+                Vector2 rotatedLeftAxis = new(c, -sn);
+                float sepAlongHipAxis = Vector2.Dot(fL - fR, rotatedLeftAxis);
+                Assert.True(sepAlongHipAxis > 0.30f, $"{tech} p={p}: legs crossed! dot={sepAlongHipAxis:0.00}");
+            }
+        }
+    }
+
+    [Fact]
+    public void MuayThaiRoundhouse_ExtendsKickingLegCleanlyAndBalancesOverStandingFoot()
+    {
+        var kick = ParametricCombatModel.Evaluate(BaseInput(
+            unarmed: UnarmedSchool.BoxingMuayThai, guard: CombatGuardKind.MuayThaiLongGuard,
+            tech: CombatTechniqueKind.RoundhouseKick, phase: 0.52f, armed: false));
+
+        // Pelvis shifts cleanly toward standing left foot (+X) for balance, and kicking right leg extends >= 0.72m from pelvis!
+        Assert.True(kick.PelvisOffset.X > 0.08f);
+        Vector3 pelvisPos = new(kick.PelvisOffset.X, 0.96f + kick.PelvisOffset.Y, kick.PelvisOffset.Z);
+        float reach = (kick.RightLeg.EndTarget - pelvisPos).Length();
+        Assert.True(reach > 0.72f, $"Roundhouse kick folded too tight: reach={reach:0.00}m");
+        Assert.True(kick.RightLeg.EndTarget.Y > 1.20f);
+    }
 }

@@ -48,25 +48,34 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     public enum PreviewMode
     {
+        SwordNamelessGuard,
         SwordWestVomTag,
         SwordWestOchs,
         SwordWestPflug,
         SwordWestAlber,
         SwordWestHalfSword,
         SwordWestZornhau,
+        SwordWestZwerchhau,
+        SwordWestMordhau,
         SwordEastChudan,
         SwordEastJodan,
         SwordEastHasso,
         SwordEastShomenUchi,
+        SwordEastKoteUchi,
         SwordIaidoNukitsuke,
         SwordIaidoNoto,
+        UnarmedNamelessGuard,
         UnarmedBoxingGuard,
         UnarmedBoxingCross,
         UnarmedMuayThaiRoundhouse,
         UnarmedMuayThaiTeep,
+        UnarmedSpinningBackKick,
         ClinchUnderhook,
         ClinchHipThrowOGoshi,
+        ClinchSeoiNage,
+        ClinchOsotoGari,
         ClinchFootSweep,
+        ClinchDoubleLeg,
         ClinchThaiKnee,
         AirFrontFlip,
         AirBackFlip,
@@ -682,25 +691,34 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 targetSpeed = cfg.CrouchRunSpeed > 1f ? cfg.CrouchRunSpeed : 3.85f;
                 targetCrouch = 1f;
                 break;
+            case PreviewMode.SwordNamelessGuard:
             case PreviewMode.SwordWestVomTag:
             case PreviewMode.SwordWestOchs:
             case PreviewMode.SwordWestPflug:
             case PreviewMode.SwordWestAlber:
             case PreviewMode.SwordWestHalfSword:
             case PreviewMode.SwordWestZornhau:
+            case PreviewMode.SwordWestZwerchhau:
+            case PreviewMode.SwordWestMordhau:
             case PreviewMode.SwordEastChudan:
             case PreviewMode.SwordEastJodan:
             case PreviewMode.SwordEastHasso:
             case PreviewMode.SwordEastShomenUchi:
+            case PreviewMode.SwordEastKoteUchi:
             case PreviewMode.SwordIaidoNukitsuke:
             case PreviewMode.SwordIaidoNoto:
+            case PreviewMode.UnarmedNamelessGuard:
             case PreviewMode.UnarmedBoxingGuard:
             case PreviewMode.UnarmedBoxingCross:
             case PreviewMode.UnarmedMuayThaiRoundhouse:
             case PreviewMode.UnarmedMuayThaiTeep:
+            case PreviewMode.UnarmedSpinningBackKick:
             case PreviewMode.ClinchUnderhook:
             case PreviewMode.ClinchHipThrowOGoshi:
+            case PreviewMode.ClinchSeoiNage:
+            case PreviewMode.ClinchOsotoGari:
             case PreviewMode.ClinchFootSweep:
+            case PreviewMode.ClinchDoubleLeg:
             case PreviewMode.ClinchThaiKnee:
                 StepCombatPreviewMode(ref mv, dt);
                 break;
@@ -831,10 +849,10 @@ public sealed class ProceduralEditorSystem : EntitySystem
             or PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip
             or PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat
             or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace
-            or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau
-            or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto
-            or PreviewMode.UnarmedBoxingGuard or PreviewMode.UnarmedBoxingCross or PreviewMode.UnarmedMuayThaiRoundhouse or PreviewMode.UnarmedMuayThaiTeep
-            or PreviewMode.ClinchUnderhook or PreviewMode.ClinchHipThrowOGoshi or PreviewMode.ClinchFootSweep or PreviewMode.ClinchThaiKnee))
+            or PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
+            or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto
+            or PreviewMode.UnarmedNamelessGuard or PreviewMode.UnarmedBoxingGuard or PreviewMode.UnarmedBoxingCross or PreviewMode.UnarmedMuayThaiRoundhouse or PreviewMode.UnarmedMuayThaiTeep or PreviewMode.UnarmedSpinningBackKick
+            or PreviewMode.ClinchUnderhook or PreviewMode.ClinchHipThrowOGoshi or PreviewMode.ClinchSeoiNage or PreviewMode.ClinchOsotoGari or PreviewMode.ClinchFootSweep or PreviewMode.ClinchDoubleLeg or PreviewMode.ClinchThaiKnee))
         {
             if (_preview.Has<CombatStyleComponent>())
                 _preview.Get<CombatStyleComponent>().PreviewOverride = false;
@@ -894,14 +912,14 @@ public sealed class ProceduralEditorSystem : EntitySystem
     }
 
     private static bool IsCombatPreviewMode(PreviewMode mode) => mode is
-        PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau
-        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto
-        or PreviewMode.UnarmedBoxingGuard or PreviewMode.UnarmedBoxingCross or PreviewMode.UnarmedMuayThaiRoundhouse or PreviewMode.UnarmedMuayThaiTeep
-        or PreviewMode.ClinchUnderhook or PreviewMode.ClinchHipThrowOGoshi or PreviewMode.ClinchFootSweep or PreviewMode.ClinchThaiKnee;
+        PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
+        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto
+        or PreviewMode.UnarmedNamelessGuard or PreviewMode.UnarmedBoxingGuard or PreviewMode.UnarmedBoxingCross or PreviewMode.UnarmedMuayThaiRoundhouse or PreviewMode.UnarmedMuayThaiTeep or PreviewMode.UnarmedSpinningBackKick
+        or PreviewMode.ClinchUnderhook or PreviewMode.ClinchHipThrowOGoshi or PreviewMode.ClinchSeoiNage or PreviewMode.ClinchOsotoGari or PreviewMode.ClinchFootSweep or PreviewMode.ClinchDoubleLeg or PreviewMode.ClinchThaiKnee;
 
     private static bool IsSwordPreviewMode(PreviewMode mode) => mode is
-        PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau
-        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto;
+        PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
+        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto;
 
     private void SyncPreviewSword(bool wantSword)
     {
@@ -937,6 +955,9 @@ public sealed class ProceduralEditorSystem : EntitySystem
         cs.TechniquePhase = Math.Clamp(phase, 0f, 1f);
         switch (mode)
         {
+            case PreviewMode.SwordNamelessGuard:
+                cs.SwordStyle = SwordSchool.Nameless; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.NamelessArmed; cs.ActiveTechnique = CombatTechniqueKind.None; break;
             case PreviewMode.SwordWestVomTag:
                 cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
                 cs.ActiveGuard = CombatGuardKind.VomTag; cs.ActiveTechnique = CombatTechniqueKind.None; break;
@@ -955,6 +976,12 @@ public sealed class ProceduralEditorSystem : EntitySystem
             case PreviewMode.SwordWestZornhau:
                 cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
                 cs.ActiveGuard = CombatGuardKind.VomTag; cs.ActiveTechnique = CombatTechniqueKind.Zornhau; break;
+            case PreviewMode.SwordWestZwerchhau:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Ochs; cs.ActiveTechnique = CombatTechniqueKind.Zwerchhau; break;
+            case PreviewMode.SwordWestMordhau:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.HalfSword;
+                cs.ActiveGuard = CombatGuardKind.HalfSwordGuard; cs.ActiveTechnique = CombatTechniqueKind.Mordhau; break;
             case PreviewMode.SwordEastChudan:
                 cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.TwoHanded;
                 cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.None; break;
@@ -967,12 +994,18 @@ public sealed class ProceduralEditorSystem : EntitySystem
             case PreviewMode.SwordEastShomenUchi:
                 cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.TwoHanded;
                 cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.ShomenUchi; break;
+            case PreviewMode.SwordEastKoteUchi:
+                cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.TwoHanded;
+                cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.KoteUchi; break;
             case PreviewMode.SwordIaidoNukitsuke:
                 cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.OneHanded; cs.DrawStyle = WeaponDrawStyle.IaidoNukitsuke;
                 cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.Nukitsuke; break;
             case PreviewMode.SwordIaidoNoto:
                 cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.OneHanded; cs.DrawStyle = WeaponDrawStyle.IaidoNukitsuke;
                 cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.StowWeapon; break;
+            case PreviewMode.UnarmedNamelessGuard:
+                cs.UnarmedStyle = UnarmedSchool.Nameless;
+                cs.ActiveGuard = CombatGuardKind.NamelessUnarmed; cs.ActiveTechnique = CombatTechniqueKind.None; break;
             case PreviewMode.UnarmedBoxingGuard:
                 cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
                 cs.ActiveGuard = CombatGuardKind.BoxingHighGuard; cs.ActiveTechnique = CombatTechniqueKind.None; break;
@@ -985,15 +1018,27 @@ public sealed class ProceduralEditorSystem : EntitySystem
             case PreviewMode.UnarmedMuayThaiTeep:
                 cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
                 cs.ActiveGuard = CombatGuardKind.MuayThaiLongGuard; cs.ActiveTechnique = CombatTechniqueKind.TeepPushKick; break;
+            case PreviewMode.UnarmedSpinningBackKick:
+                cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
+                cs.ActiveGuard = CombatGuardKind.MuayThaiLongGuard; cs.ActiveTechnique = CombatTechniqueKind.SpinningBackKick; break;
             case PreviewMode.ClinchUnderhook:
                 cs.UnarmedStyle = UnarmedSchool.JudoRingen;
                 cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.UnderhookClinch; break;
             case PreviewMode.ClinchHipThrowOGoshi:
                 cs.UnarmedStyle = UnarmedSchool.JudoRingen;
                 cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.HipThrowOGoshi; break;
+            case PreviewMode.ClinchSeoiNage:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.ShoulderThrowSeoiNage; break;
+            case PreviewMode.ClinchOsotoGari:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.OsotoGari; break;
             case PreviewMode.ClinchFootSweep:
                 cs.UnarmedStyle = UnarmedSchool.JudoRingen;
                 cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.FootSweepDeAshi; break;
+            case PreviewMode.ClinchDoubleLeg:
+                cs.UnarmedStyle = UnarmedSchool.JudoRingen;
+                cs.ActiveGuard = CombatGuardKind.WrestlingStance; cs.ActiveTechnique = CombatTechniqueKind.DoubleLegTakedown; break;
             case PreviewMode.ClinchThaiKnee:
                 cs.UnarmedStyle = UnarmedSchool.BoxingMuayThai;
                 cs.ActiveGuard = CombatGuardKind.MuayThaiLongGuard; cs.ActiveTechnique = CombatTechniqueKind.ClinchKnee; break;

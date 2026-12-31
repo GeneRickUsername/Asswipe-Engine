@@ -223,6 +223,22 @@ public sealed partial class ProceduralAnimationSystem
 
         bool mirror = !style.PreviewOverride && NaturalWeaponsComponent.LeadsLeft(rig);
 
+        // Compute unfamiliar-style cost (Nameless always 0; specialized schools incur visible form sloppiness until mastered!)
+        StyleFamiliarityCost famCost;
+        if (style.PreviewOverride)
+        {
+            famCost = style.PreviewFamiliarity >= 0f
+                ? (armed
+                    ? CombatStyleCatalog.ComputeFamiliarityCost(style.PreviewFamiliarity, CombatStyleCatalog.DerivationOf(style.SwordStyle))
+                    : CombatStyleCatalog.ComputeFamiliarityCost(style.PreviewFamiliarity, CombatStyleCatalog.DerivationOf(style.UnarmedStyle)))
+                : StyleFamiliarityCost.Mastered;
+        }
+        else
+        {
+            famCost = style.CurrentCost(armed);
+        }
+        style.ActiveCost = famCost;
+
         var sample = ParametricCombatModel.Evaluate(new ParametricCombatInput
         {
             SwordStyle = style.SwordStyle,
@@ -236,6 +252,7 @@ public sealed partial class ProceduralAnimationSystem
             InClinch = inClinch,
             Mirror = mirror,
             SupportSocketOffsetZ = supportOffsetZ,
+            FormSloppiness = famCost.FormSloppiness,
             HipY = m.HipY,
             HipX = m.HipX,
             FootY = m.FootY,
@@ -250,15 +267,19 @@ public sealed partial class ProceduralAnimationSystem
             return;
         }
 
-        // Blend legs cleanly with locomotion: full-body stances/kicks/throws/previews own legs 100%,
+        // Blend legs cleanly with locomotion: full-body stances/kicks/throws/spins/previews own legs 100%,
         // while walking/running in guard or swinging lets gait legs keep stepping smoothly underneath!
         float strideAmount = (!style.PreviewOverride && rig.Has<ProceduralLocomotionComponent>())
             ? Math.Clamp(rig.Get<ProceduralLocomotionComponent>().StrideAmount, 0f, 1f)
             : 0f;
         bool fullBodyMove = style.PreviewOverride || inClinch || technique is
             CombatTechniqueKind.RoundhouseKick or CombatTechniqueKind.TeepPushKick
-            or CombatTechniqueKind.ClinchKnee or CombatTechniqueKind.HipThrowOGoshi
-            or CombatTechniqueKind.FootSweepDeAshi or CombatTechniqueKind.Nukitsuke;
+            or CombatTechniqueKind.LowCalfKick or CombatTechniqueKind.SpinningBackKick
+            or CombatTechniqueKind.ClinchKnee or CombatTechniqueKind.FlyingKnee
+            or CombatTechniqueKind.HipThrowOGoshi or CombatTechniqueKind.ShoulderThrowSeoiNage
+            or CombatTechniqueKind.OsotoGari or CombatTechniqueKind.FootSweepDeAshi
+            or CombatTechniqueKind.DoubleLegTakedown or CombatTechniqueKind.Nukitsuke
+            or CombatTechniqueKind.SpinningBackfist or CombatTechniqueKind.SpinningElbow;
         float legW = sample.DriveLegs
             ? (fullBodyMove ? w : w * (1f - 0.85f * strideAmount))
             : 0f;
@@ -299,13 +320,15 @@ public sealed partial class ProceduralAnimationSystem
             RigPoseMath.RotateBoneInCharSpace(rig, head, working, ComposeCharEuler(sample.HeadPitchRad * upperW, sample.HeadYawRad * upperW, 0f));
 
         // 3. Stance, passing-step, pivot, and kicking legs (2-bone IK + ground-referenced flat/pivoted ankles)
+        //    Align grounded foot yaw smoothly with high-yaw turns/throws (O-Goshi, Seoi-Nage, Spins) so ankles never twist 150 deg!
+        float groundedFootYaw = MathF.Abs(sample.PelvisYawRad) > 0.55f ? sample.PelvisYawRad : sample.PelvisYawRad * 0.45f;
         if (legW > 0.02f)
         {
             if (bones.TryGetValue("thigh.L", out var lth) && bones.TryGetValue("shin.L", out var lsh) && bones.TryGetValue("foot.L", out var lft))
             {
                 RigPoseMath.SolveTwoBoneInCharSpace(rig, lth, lsh, lft, working, sample.LeftLeg.EndTarget, sample.LeftLeg.PoleDir, legW);
                 if (sample.LeftFootGrounded)
-                    AlignFootToCharGroundPitch(rig, lft, working, rest, sample.LeftLeg.AnklePitchRad, legW);
+                    AlignFootToCharGroundPitch(rig, lft, working, rest, sample.LeftLeg.AnklePitchRad, legW, groundedFootYaw);
                 else
                     RigPoseMath.RotateBoneInCharSpace(rig, lft, working, Quaternion.CreateFromAxisAngle(Vector3.UnitX, sample.LeftLeg.AnklePitchRad * legW));
             }
@@ -313,7 +336,7 @@ public sealed partial class ProceduralAnimationSystem
             {
                 RigPoseMath.SolveTwoBoneInCharSpace(rig, rth, rsh, rft, working, sample.RightLeg.EndTarget, sample.RightLeg.PoleDir, legW);
                 if (sample.RightFootGrounded)
-                    AlignFootToCharGroundPitch(rig, rft, working, rest, sample.RightLeg.AnklePitchRad, legW);
+                    AlignFootToCharGroundPitch(rig, rft, working, rest, sample.RightLeg.AnklePitchRad, legW, groundedFootYaw);
                 else
                     RigPoseMath.RotateBoneInCharSpace(rig, rft, working, Quaternion.CreateFromAxisAngle(Vector3.UnitX, sample.RightLeg.AnklePitchRad * legW));
             }

@@ -22,6 +22,8 @@ public struct ParametricCombatInput
     public bool Mirror;
     /// <summary>Distance (m) from primary grip socket to support hand socket along weapon +Z (-0.11m pommel, +0.22m half-sword choke grip).</summary>
     public float SupportSocketOffsetZ;
+    /// <summary>0..1 posture/edge sloppiness incurred when attempting an unfamiliar specialized style (0 = Nameless or mastered).</summary>
+    public float FormSloppiness;
     /// <summary>Measured skeleton dimensions (m).</summary>
     public float HipY, HipX, FootY, ShoulderHalfWidth, ArmLength, LegLength;
 }
@@ -112,20 +114,40 @@ public static class ParametricCombatModel
             result = EvaluateDrawOrStow(in input, in guardSample, hipY, hipX, footY, shW, armLen, legLen);
         }
         else if (input.Technique is CombatTechniqueKind.CollarTieClinch or CombatTechniqueKind.UnderhookClinch
-                 or CombatTechniqueKind.HipThrowOGoshi or CombatTechniqueKind.FootSweepDeAshi
+                 or CombatTechniqueKind.HipThrowOGoshi or CombatTechniqueKind.ShoulderThrowSeoiNage
+                 or CombatTechniqueKind.OsotoGari or CombatTechniqueKind.FootSweepDeAshi
+                 or CombatTechniqueKind.DoubleLegTakedown or CombatTechniqueKind.ArmDrag
                  or CombatTechniqueKind.ClinchShove or CombatTechniqueKind.WeaponStripDisarm)
         {
             result = EvaluateClinch(in input, hipY, hipX, footY, shW, armLen, legLen);
         }
         else if (input.Technique is CombatTechniqueKind.Jab or CombatTechniqueKind.Cross or CombatTechniqueKind.LeadHook
-                 or CombatTechniqueKind.Uppercut or CombatTechniqueKind.ElbowSlash or CombatTechniqueKind.ClinchKnee
-                 or CombatTechniqueKind.TeepPushKick or CombatTechniqueKind.RoundhouseKick)
+                 or CombatTechniqueKind.Uppercut or CombatTechniqueKind.NamelessHaymaker or CombatTechniqueKind.OverhandRight
+                 or CombatTechniqueKind.BodyHook or CombatTechniqueKind.SpinningBackfist or CombatTechniqueKind.ElbowSlash
+                 or CombatTechniqueKind.SpinningElbow or CombatTechniqueKind.ClinchKnee or CombatTechniqueKind.FlyingKnee
+                 or CombatTechniqueKind.TeepPushKick or CombatTechniqueKind.RoundhouseKick
+                 or CombatTechniqueKind.LowCalfKick or CombatTechniqueKind.SpinningBackKick)
         {
             result = EvaluateUnarmedStrike(in input, in guardSample, hipY, hipX, footY, shW, armLen, legLen);
         }
         else
         {
             result = EvaluateSwordStrike(in input, in guardSample, hipY, hipX, footY, shW, armLen, legLen);
+        }
+
+        // Unfamiliar specialized style cost: visibly looser posture, slightly off-angle edge alignment, and telegraphed guard drop!
+        float slop = Math.Clamp(input.FormSloppiness, 0f, 1f);
+        if (slop > 0.01f)
+        {
+            result.PelvisPitchRad += 4.5f * Deg * slop;
+            result.SpinePitchRad += 3.5f * Deg * slop;
+            result.RightArm.EndTarget.Y -= 0.04f * slop * (hipY / 0.96f);
+            if (result.HasBladeOrientation)
+            {
+                // Slight mistimed edge roll (poor Hasuji / Schneid) until trained!
+                Quaternion wobble = Quaternion.CreateFromAxisAngle(NormalizeSafe(result.BladeDir, Vector3.UnitZ), 14f * Deg * slop * MathF.Sin(input.Phase * MathF.Tau + 0.7f));
+                result.EdgeNormal = NormalizeSafe(Vector3.Transform(result.EdgeNormal, wobble), Vector3.UnitY);
+            }
         }
 
         // Enforce two-handed / half-sword support hand locking directly along the live blade vector!
@@ -176,6 +198,28 @@ public static class ParametricCombatModel
 
         switch (guard)
         {
+            // --- UNIVERSAL "NAMELESS" FOUNDATION (All specialized movesets derive from this natural stance!) ---
+            case CombatGuardKind.NamelessArmed:
+                // Natural athletic mid-guard: moderate 18-deg blading, comfortable balanced footing, blade held intuitively mid-high!
+                dropY = -0.09f * sH; pelvPitch = 7f * Deg; pelvYaw = -18f * Deg; spinePitch = 4f * Deg; chestPitch = 3f * Deg; chestYaw = 8f * Deg;
+                leftFootZ = +0.24f * sH; rightFootZ = -0.22f * sH; stanceX = hipX + 0.06f * sH;
+                rHand = new(-0.12f * sH, 1.14f * sH, 0.34f * sH);
+                rArmPole = NormalizeSafe(new(-0.74f, -0.58f, +0.18f), -Vector3.UnitX);
+                bladeDir = NormalizeSafe(new(+0.10f, +0.52f, +0.85f), Vector3.UnitZ);
+                edgeNorm = NormalizeSafe(new(-0.08f, +0.85f, -0.52f), Vector3.UnitY);
+                break;
+
+            case CombatGuardKind.NamelessUnarmed:
+                // Instinctive natural street/brawler stance: looser hands up by chest/chin, balanced square footing!
+                dropY = -0.08f * sH; pelvPitch = 6f * Deg; pelvYaw = -16f * Deg; spinePitch = 4f * Deg; chestPitch = 3f * Deg; chestYaw = 6f * Deg;
+                leftFootZ = +0.22f * sH; rightFootZ = -0.20f * sH; stanceX = hipX + 0.06f * sH;
+                rHand = new(-0.18f * sH, 1.32f * sH, 0.38f * sH);
+                lHand = new(+0.18f * sH, 1.34f * sH, 0.46f * sH);
+                rArmPole = NormalizeSafe(new(-0.56f, -0.78f, +0.26f), -Vector3.UnitY);
+                lArmPole = NormalizeSafe(new(+0.56f, -0.78f, +0.26f), -Vector3.UnitY);
+                hasBlade = false; lockTwoHand = false; lCurl = 0.78f; rCurl = 0.82f;
+                break;
+
             // --- WESTERN LONGSWORD (Liechtenauer / Fiore: low wide bladed passing stance, lever grip!) ---
             case CombatGuardKind.VomTag:
                 // Hilt high by right shoulder/ear, blade angled back-up 48 deg ready for Zornhau!
@@ -227,6 +271,34 @@ public static class ParametricCombatModel
                 supOff = 0.26f;
                 break;
 
+            case CombatGuardKind.Kron:
+                // Crown high parry guard: hilt raised centered in front of forehead, crossguard catching overhead cuts!
+                dropY = -0.12f * sH; pelvPitch = 8f * Deg; pelvYaw = -22f * Deg; chestYaw = 10f * Deg;
+                leftFootZ = +0.30f * sH; rightFootZ = -0.26f * sH; stanceX = hipX + 0.09f * sH;
+                rHand = new(-0.02f * sH, 1.62f * sH, 0.36f * sH);
+                rArmPole = NormalizeSafe(new(-0.78f, -0.36f, +0.50f), -Vector3.UnitX);
+                bladeDir = NormalizeSafe(new(0.0f, +0.92f, +0.39f), Vector3.UnitY);
+                edgeNorm = NormalizeSafe(new(0.0f, -0.39f, +0.92f), Vector3.UnitZ);
+                break;
+
+            case CombatGuardKind.Nebenhut:
+                // Tail/Side guard: deeply bladed, hilt dropped behind right hip with point trailing low-back for explosive Unterhau!
+                dropY = -0.16f * sH; pelvPitch = 12f * Deg; pelvYaw = -44f * Deg; chestYaw = 16f * Deg;
+                leftFootZ = +0.36f * sH; rightFootZ = -0.30f * sH; stanceX = hipX + 0.10f * sH;
+                rHand = new(-0.28f * sH, 0.90f * sH, 0.04f * sH);
+                bladeDir = NormalizeSafe(new(-0.18f, -0.70f, -0.69f), -Vector3.UnitY);
+                edgeNorm = NormalizeSafe(new(0.0f, +0.70f, -0.71f), Vector3.UnitY);
+                break;
+
+            case CombatGuardKind.Schrankhut:
+                // Crossed low guard: hands crossed to left hip, point angled down-right deflecting low thrusts!
+                dropY = -0.15f * sH; pelvPitch = 12f * Deg; pelvYaw = +26f * Deg; chestYaw = -12f * Deg;
+                leftFootZ = -0.26f * sH; rightFootZ = +0.34f * sH; stanceX = hipX + 0.09f * sH;
+                rHand = new(+0.22f * sH, 0.98f * sH, 0.30f * sH);
+                bladeDir = NormalizeSafe(new(-0.34f, -0.62f, +0.70f), Vector3.UnitZ);
+                edgeNorm = NormalizeSafe(new(+0.50f, +0.70f, +0.50f), Vector3.UnitY);
+                break;
+
             // --- EASTERN KENJUTSU / KENDO (Squared upright suri-ashi stance, centered tanden core!) ---
             case CombatGuardKind.Chudan:
                 // Squared upright hips, right foot forward, left heel poised, hands centered in front of navel, kissaki at eyes!
@@ -274,6 +346,16 @@ public static class ParametricCombatModel
                 rHand = new(-0.28f * sH, 0.96f * sH, -0.08f * sH);
                 bladeDir = NormalizeSafe(new(-0.22f, -0.26f, -0.94f), -Vector3.UnitZ);
                 edgeNorm = NormalizeSafe(new(0.0f, +0.96f, -0.26f), Vector3.UnitY);
+                break;
+
+            case CombatGuardKind.Kasumi:
+                // Mist high-cross Kenjutsu guard: hands raised by right temple, blade held nearly horizontal aiming past left brow!
+                dropY = -0.09f * sH; pelvPitch = 5f * Deg; pelvYaw = -16f * Deg; spinePitch = 2f * Deg; chestPitch = 2f * Deg; chestYaw = 8f * Deg;
+                leftFootZ = +0.26f * sH; rightFootZ = -0.24f * sH; stanceX = hipX + 0.06f * sH;
+                rHand = new(-0.16f * sH, 1.56f * sH, 0.26f * sH);
+                rArmPole = NormalizeSafe(new(-0.78f, -0.34f, +0.52f), -Vector3.UnitX);
+                bladeDir = NormalizeSafe(new(+0.26f, -0.08f, +0.96f), Vector3.UnitZ);
+                edgeNorm = NormalizeSafe(new(+0.92f, +0.34f, -0.20f), Vector3.UnitX);
                 break;
 
             // --- UNARMED GUARDS (Boxing High Guard, Muay Thai Long Guard, Judo/Ringen Wrestling Stance) ---
@@ -392,22 +474,71 @@ public static class ParametricCombatModel
 
         switch (input.Technique)
         {
+            case CombatTechniqueKind.NamelessChop:
             case CombatTechniqueKind.Zornhau:
             case CombatTechniqueKind.Kesagiri:
-                // Crushing diagonal downward cleave from right shoulder (Vom Tag / Hasso) across centerline to full Langort extension!
+                // Crushing diagonal downward cleave from right shoulder across centerline to full forward extension!
                 coilHand = new(-0.26f * sH, 1.64f * sH, 0.24f * sH);
-                midHand  = new(-0.04f * sH, 1.32f * sH, 0.84f * sH); // Full athletic forward extension ahead of chest!
-                endHand  = new(+0.22f * sH, 0.96f * sH, 0.68f * sH); // Crisp low-left Pflug follow-through ahead of hip!
+                midHand  = new(-0.04f * sH, 1.32f * sH, 0.84f * sH);
+                endHand  = new(+0.22f * sH, 0.96f * sH, 0.68f * sH);
                 coilBlade = NormalizeSafe(new(-0.18f, +0.72f, -0.66f), Vector3.UnitY);
                 midBlade  = NormalizeSafe(new(+0.14f, +0.16f, +0.97f), Vector3.UnitZ);
                 endBlade  = NormalizeSafe(new(+0.38f, -0.34f, +0.86f), Vector3.UnitZ);
-                // True diagonal cutting edge aligned with the cut plane (+left, -down)!
                 edgeNorm  = NormalizeSafe(new(+0.58f, -0.58f, +0.56f), Vector3.UnitZ);
                 coilYaw = -34f * Deg; endYaw = +26f * Deg; stepZ = 0.14f * sH;
                 break;
 
+            case CombatTechniqueKind.Zwerchhau:
+                // German Meisterhau Helicopter / Thwart Cut: hands whip HIGH above brow sweeping blade horizontally across with thumb-grip short edge!
+                coilHand = new(-0.22f * sH, 1.56f * sH, 0.26f * sH);
+                midHand  = new(+0.02f * sH, 1.62f * sH, 0.72f * sH); // High overhead hand protection!
+                endHand  = new(+0.26f * sH, 1.56f * sH, 0.56f * sH);
+                coilBlade = NormalizeSafe(new(-0.82f, +0.18f, +0.54f), -Vector3.UnitX);
+                midBlade  = NormalizeSafe(new(+0.10f, +0.04f, +0.99f), Vector3.UnitZ);
+                endBlade  = NormalizeSafe(new(+0.88f, -0.06f, +0.46f), Vector3.UnitX);
+                edgeNorm  = NormalizeSafe(new(+0.92f, -0.10f, -0.36f), Vector3.UnitX);
+                coilYaw = -36f * Deg; endYaw = +34f * Deg; stepZ = 0.12f * sH;
+                break;
+
+            case CombatTechniqueKind.Krumphau:
+                // German Crooked Cut: stepping off-line right while crossing forearms to beat opponent's blade sideways!
+                coilHand = new(-0.24f * sH, 1.52f * sH, 0.28f * sH);
+                midHand  = new(+0.14f * sH, 1.24f * sH, 0.80f * sH);
+                endHand  = new(+0.28f * sH, 1.02f * sH, 0.64f * sH);
+                coilBlade = NormalizeSafe(new(-0.35f, +0.76f, +0.54f), Vector3.UnitY);
+                midBlade  = NormalizeSafe(new(+0.52f, -0.22f, +0.82f), Vector3.UnitZ);
+                endBlade  = NormalizeSafe(new(+0.62f, -0.44f, +0.65f), Vector3.UnitZ);
+                edgeNorm  = NormalizeSafe(new(+0.72f, -0.58f, +0.36f), Vector3.UnitX);
+                coilYaw = -26f * Deg; endYaw = +38f * Deg; stepZ = 0.14f * sH;
+                break;
+
+            case CombatTechniqueKind.Schielhau:
+                // German Squinting Cut: crisp short-edge plunge from high right down through opponent's shoulder line!
+                coilHand = new(-0.18f * sH, 1.66f * sH, 0.26f * sH);
+                midHand  = new(-0.02f * sH, 1.44f * sH, 0.84f * sH);
+                endHand  = new(+0.08f * sH, 1.24f * sH, 0.78f * sH);
+                coilBlade = NormalizeSafe(new(-0.12f, +0.82f, -0.56f), Vector3.UnitY);
+                midBlade  = NormalizeSafe(new(+0.06f, -0.10f, +0.99f), Vector3.UnitZ);
+                endBlade  = NormalizeSafe(new(+0.16f, -0.28f, +0.94f), Vector3.UnitZ);
+                edgeNorm  = NormalizeSafe(new(+0.38f, -0.88f, +0.26f), -Vector3.UnitY);
+                coilYaw = -24f * Deg; endYaw = +20f * Deg; stepZ = 0.15f * sH;
+                break;
+
+            case CombatTechniqueKind.Mordhau:
+                // Murder-Stroke (Mordhau): blade held clearly out in front with inverted grip, swinging heavy crossguard/pommel downward!
+                coilHand = new(-0.20f * sH, 1.72f * sH, 0.34f * sH);
+                midHand  = new(-0.04f * sH, 1.38f * sH, 0.84f * sH);
+                endHand  = new(+0.12f * sH, 1.04f * sH, 0.70f * sH);
+                coilBlade = NormalizeSafe(new(-0.34f, -0.78f, +0.52f), -Vector3.UnitY);
+                midBlade  = NormalizeSafe(new(-0.42f, -0.62f, +0.66f), -Vector3.UnitY);
+                endBlade  = NormalizeSafe(new(-0.26f, -0.34f, +0.90f), Vector3.UnitZ);
+                edgeNorm  = NormalizeSafe(new(0f, -0.92f, +0.38f), -Vector3.UnitY);
+                coilYaw = -30f * Deg; endYaw = +24f * Deg; stepZ = 0.14f * sH;
+                break;
+
+            case CombatTechniqueKind.Scheitelhau:
             case CombatTechniqueKind.ShomenUchi:
-                // Japanese Jodan overhead vertical cleave straight down centerline with upright Kendo spine & full arm extension!
+                // Vertical overhead scalp/men cleave straight down centerline with upright spine & full arm extension!
                 coilHand = new(-0.02f * sH, 1.84f * sH, 0.22f * sH);
                 midHand  = new(-0.02f * sH, 1.38f * sH, 0.86f * sH);
                 endHand  = new(-0.02f * sH, 1.04f * sH, 0.76f * sH);
@@ -418,9 +549,35 @@ public static class ParametricCombatModel
                 coilYaw = -8f * Deg; endYaw = +4f * Deg; stepZ = 0.14f * sH;
                 break;
 
+            case CombatTechniqueKind.KoteUchi:
+                // Kendo lightning wrist-snap strike: minimal telegraph, crisp tight drop straight onto opponent's forearm!
+                coilHand = new(-0.04f * sH, 1.46f * sH, 0.42f * sH);
+                midHand  = new(-0.02f * sH, 1.24f * sH, 0.84f * sH);
+                endHand  = new(-0.02f * sH, 1.12f * sH, 0.80f * sH);
+                coilBlade = NormalizeSafe(new(0f, +0.76f, +0.65f), Vector3.UnitY);
+                midBlade  = NormalizeSafe(new(0f, +0.10f, +0.99f), Vector3.UnitZ);
+                endBlade  = NormalizeSafe(new(0f, -0.10f, +0.99f), Vector3.UnitZ);
+                edgeNorm  = NormalizeSafe(new(0f, -0.98f, +0.18f), -Vector3.UnitY);
+                coilYaw = -6f * Deg; endYaw = +4f * Deg; stepZ = 0.12f * sH;
+                break;
+
+            case CombatTechniqueKind.DoUchi:
+                // Kendo low torso/rib sweep: drop hips, whip blade horizontally across waist level from high-right to low-left!
+                coilHand = new(-0.28f * sH, 1.44f * sH, 0.24f * sH);
+                midHand  = new(-0.04f * sH, 1.06f * sH, 0.84f * sH);
+                endHand  = new(+0.32f * sH, 0.96f * sH, 0.56f * sH);
+                coilBlade = NormalizeSafe(new(-0.56f, +0.58f, +0.58f), Vector3.UnitY);
+                midBlade  = NormalizeSafe(new(+0.18f, -0.04f, +0.98f), Vector3.UnitZ);
+                endBlade  = NormalizeSafe(new(+0.86f, -0.06f, +0.50f), Vector3.UnitX);
+                edgeNorm  = NormalizeSafe(new(+0.92f, -0.22f, -0.32f), Vector3.UnitX);
+                coilYaw = -36f * Deg; endYaw = +38f * Deg; stepZ = 0.14f * sH;
+                break;
+
+            case CombatTechniqueKind.NamelessRising:
             case CombatTechniqueKind.Unterhau:
             case CombatTechniqueKind.GyakuKesa:
-                // Rising diagonal cut from low right hip upward across centerline to high left!
+            case CombatTechniqueKind.Kiriage:
+                // Rising cut from low hip upward across centerline to high guard!
                 coilHand = new(-0.24f * sH, 0.90f * sH, 0.26f * sH);
                 midHand  = new(-0.02f * sH, 1.24f * sH, 0.84f * sH);
                 endHand  = new(+0.22f * sH, 1.56f * sH, 0.66f * sH);
@@ -431,6 +588,7 @@ public static class ParametricCombatModel
                 coilYaw = -30f * Deg; endYaw = +28f * Deg; stepZ = 0.12f * sH;
                 break;
 
+            case CombatTechniqueKind.NamelessSweep:
             case CombatTechniqueKind.Mittelhau:
             case CombatTechniqueKind.Suihei:
                 // Level horizontal waist/neck cut from right flank sweeping wide across front to left!
@@ -444,8 +602,20 @@ public static class ParametricCombatModel
                 coilYaw = -40f * Deg; endYaw = +36f * Deg; stepZ = 0.12f * sH;
                 break;
 
+            case CombatTechniqueKind.KatateTsuki:
+                // Explosive one-handed extended throat thrust (left arm whips back for counterbalance & extra 20cm reach!)
+                coilHand = new(-0.14f * sH, 1.18f * sH, 0.30f * sH);
+                midHand  = new(-0.04f * sH, 1.32f * sH, 0.94f * sH);
+                endHand  = new(-0.02f * sH, 1.34f * sH, 1.00f * sH);
+                coilBlade = NormalizeSafe(new(+0.04f, +0.14f, +0.99f), Vector3.UnitZ);
+                midBlade  = NormalizeSafe(new(0f, +0.06f, +0.99f), Vector3.UnitZ);
+                endBlade  = NormalizeSafe(new(0f, +0.04f, +0.99f), Vector3.UnitZ);
+                edgeNorm  = Vector3.UnitY;
+                coilYaw = -32f * Deg; endYaw = +34f * Deg; stepZ = 0.18f * sH;
+                break;
+
             case CombatTechniqueKind.PommelStrike:
-                // Close-range Mordhau/Pommel jolt: hilt drives sharply forward-up into opponent's visor!
+                // Close-range Pommel jolt: hilt drives sharply forward-up into opponent's visor!
                 coilHand = new(-0.20f * sH, 1.12f * sH, 0.24f * sH);
                 midHand  = new(-0.04f * sH, 1.40f * sH, 0.78f * sH);
                 endHand  = new(+0.06f * sH, 1.44f * sH, 0.70f * sH);
@@ -456,10 +626,10 @@ public static class ParametricCombatModel
                 coilYaw = -22f * Deg; endYaw = +20f * Deg; stepZ = 0.10f * sH;
                 break;
 
-            default: // Stich / Tsuki (Explosive Longpoint Centerline Thrust!)
+            default: // NamelessThrust / Stich / Tsuki (Explosive Longpoint Centerline Thrust!)
                 coilHand = new(-0.14f * sH, 1.16f * sH, 0.28f * sH);
                 midHand  = new(-0.04f * sH, 1.26f * sH, 0.84f * sH);
-                endHand  = new(-0.02f * sH, 1.28f * sH, 0.90f * sH); // Deep forward lunge thrust!
+                endHand  = new(-0.02f * sH, 1.28f * sH, 0.90f * sH);
                 coilBlade = NormalizeSafe(new(+0.06f, +0.16f, +0.98f), Vector3.UnitZ);
                 midBlade  = NormalizeSafe(new(+0.02f, +0.08f, +0.99f), Vector3.UnitZ);
                 endBlade  = NormalizeSafe(new(0f, +0.06f, +0.99f), Vector3.UnitZ);
@@ -507,6 +677,12 @@ public static class ParametricCombatModel
         s.BladeDir = NormalizeSafe(Vector3.Lerp(guard.BladeDir, bladeArc, strikeEnv), Vector3.UnitZ);
         s.EdgeNormal = NormalizeSafe(Vector3.Lerp(guard.EdgeNormal, edgeNorm, strikeEnv), Vector3.UnitY);
         if (input.GripStyle == WeaponGripStyle.ReverseGrip) s.BladeDir = -s.BladeDir;
+        if (input.Technique == CombatTechniqueKind.KatateTsuki)
+        {
+            s.LockSupportToWeapon = false;
+            s.LeftArm.EndTarget = Vector3.Lerp(guard.LeftArm.EndTarget, new Vector3(+0.38f * sH, 1.06f * sH, -0.22f * sH), cutU * strikeEnv);
+            s.LeftArm.PoleDir = NormalizeSafe(new(+0.78f, -0.45f, -0.42f), Vector3.UnitX);
+        }
         s.RightHandCurl = 0.95f;
         return s;
     }
@@ -771,35 +947,169 @@ public static class ParametricCombatModel
                 s.RightArm.PoleDir = NormalizeSafe(new(-0.55f, -0.78f, +0.28f), -Vector3.UnitY);
                 break;
 
-            case CombatTechniqueKind.RoundhouseKick:
-                // Muay Thai High Shin Roundhouse Kick (ref_roundhouse.jpg!):
-                // Supporting foot pivots open, hips turn +72 deg sideways, torso counter-leans AWAY (+26 deg roll, -12 deg back pitch),
-                // kicking leg extends STRAIGHT & LONG diagonally up-forward across target height, kicking-side arm whips outward-back!
-                s.PelvisOffset = new Vector3(+0.08f * snap * sH, -0.04f * sH, +0.02f * snap * sH);
-                s.PelvisYawRad = float.Lerp(-14f * Deg, +72f * Deg, hipDrive);
-                s.PelvisPitchRad = -12f * Deg * snap; // Counter-lean AWAY from kick (never hunching forward over the leg!)
-                s.PelvisRollRad = +26f * Deg * snap;  // Tilt upper body left to raise kicking hip high!
-                s.SpinePitchRad = -4f * Deg * snap;
-                s.ChestPitchRad = 0f;
-                s.ChestYawRad = +12f * Deg * hipDrive;
-                s.SpineRollRad = +12f * Deg * snap;
-                s.NeckPitchRad = +12f * Deg * snap;
-                s.HeadPitchRad = +8f * Deg * snap;
-                s.LeftLeg.EndTarget = new Vector3(+hipX + 0.04f * sH, footY, +0.04f * sH);
-                s.LeftLeg.AnklePitchRad = 18f * Deg * snap;
+            case CombatTechniqueKind.NamelessHaymaker:
+            case CombatTechniqueKind.OverhandRight:
+                // Ducking looping overhand right bomb: slip head left & drop hips while throwing wide arcing right over opponent's guard!
+                s.PelvisOffset = new Vector3(+0.12f * hipDrive * sH, -0.18f * hipDrive * sH, +0.12f * hipDrive * sH);
+                s.PelvisYawRad = float.Lerp(-38f * Deg, +40f * Deg, hipDrive);
+                s.PelvisRollRad = +18f * Deg * hipDrive; // Slip head off centerline to the left!
+                s.PelvisPitchRad = 18f * Deg * hipDrive;
+                s.ChestYawRad = +24f * Deg * hipDrive;
+                s.RightLeg.AnklePitchRad = 32f * Deg * hipDrive;
+                s.RightArm.EndTarget = QuadBezier(
+                    new Vector3(-0.38f * sH, 1.38f * sH, 0.24f * sH),
+                    new Vector3(-0.22f * sH, 1.62f * sH, 0.68f * sH),
+                    new Vector3(+0.06f * sH, 1.36f * sH, 0.96f * sH),
+                    Smooth01((p - 0.14f) / 0.46f));
+                s.RightArm.PoleDir = NormalizeSafe(new(-0.84f, +0.40f, +0.36f), -Vector3.UnitX);
+                s.LeftArm.EndTarget = new Vector3(+0.20f * sH, 1.36f * sH, 0.42f * sH);
+                s.LeftArm.PoleDir = NormalizeSafe(new(+0.48f, -0.82f, +0.30f), -Vector3.UnitY);
+                break;
+
+            case CombatTechniqueKind.BodyHook:
+                // Deep dipping left liver hook: drop level under punches and dig upward-inward into opponent's floating ribs!
+                s.PelvisOffset = new Vector3(+0.08f * hipDrive * sH, -0.22f * hipDrive * sH, +0.10f * hipDrive * sH);
+                s.PelvisYawRad = float.Lerp(-12f * Deg, -46f * Deg, hipDrive);
+                s.PelvisRollRad = -14f * Deg * hipDrive;
+                s.ChestYawRad = -24f * Deg * hipDrive;
+                s.LeftArm.EndTarget = QuadBezier(
+                    new Vector3(+0.38f * sH, 0.98f * sH, 0.34f * sH),
+                    new Vector3(+0.22f * sH, 1.08f * sH, 0.72f * sH),
+                    new Vector3(-0.10f * sH, 1.18f * sH, 0.76f * sH),
+                    Smooth01((p - 0.14f) / 0.46f));
+                s.LeftArm.PoleDir = NormalizeSafe(new(+0.78f, -0.52f, +0.34f), Vector3.UnitX);
+                s.RightArm.EndTarget = new Vector3(-0.14f * sH, 1.34f * sH, 0.40f * sH);
+                s.RightArm.PoleDir = NormalizeSafe(new(-0.48f, -0.82f, +0.30f), -Vector3.UnitY);
+                break;
+
+            case CombatTechniqueKind.SpinningBackfist:
+            case CombatTechniqueKind.SpinningElbow:
+            {
+                // Explosive 360-deg rotational spin strike (feet rotate cleanly with pelvis so legs NEVER cross!)
+                float spinU = Smooth01((p - 0.10f) / 0.62f);
+                float spinYaw = 360f * Deg * spinU;
+                s.PelvisOffset = new Vector3(0f, -0.10f * sH, +0.12f * snap * sH);
+                s.PelvisYawRad = spinYaw;
+                s.ChestYawRad = 22f * Deg * snap;
+                SetRotatedStanceFeet(ref s, spinYaw, hipX + 0.08f * sH, footY, +0.18f * sH, -0.16f * sH);
+                bool isElbow = input.Technique == CombatTechniqueKind.SpinningElbow;
+                Vector3 localHand = isElbow ? new Vector3(+0.18f * sH, 1.44f * sH, 0.56f * sH) : new Vector3(-0.08f * sH, 1.48f * sH, 0.96f * sH);
+                s.RightArm.EndTarget = Vector3.Lerp(RotateY(guard.RightArm.EndTarget, spinYaw), localHand, snap);
+                s.RightArm.PoleDir = isElbow
+                    ? NormalizeSafe(new(-0.42f, +0.26f, +0.86f), Vector3.UnitZ)
+                    : NormalizeSafe(new(-0.74f, +0.18f, +0.64f), -Vector3.UnitX);
+                s.LeftArm.EndTarget = RotateY(new Vector3(+0.16f * sH, 1.42f * sH, 0.36f * sH), spinYaw);
+                s.LeftArm.PoleDir = RotateY(NormalizeSafe(new(+0.50f, -0.80f, +0.32f), Vector3.UnitX), spinYaw);
+                break;
+            }
+
+            case CombatTechniqueKind.FlyingKnee:
+                // Explosive airborne leaping knee strike: full vertical launch driving right knee straight to opponent's chin!
+                float airArc = Pulse(p, 0.14f, 0.50f, 0.88f);
+                s.PelvisOffset = new Vector3(0f, (-0.14f * (1f - airArc) + 0.42f * airArc) * sH, +0.22f * airArc * sH);
+                s.PelvisPitchRad = -14f * Deg * airArc;
+                s.LeftFootGrounded = airArc < 0.08f;
+                s.RightFootGrounded = airArc < 0.08f;
+                s.LeftLeg.EndTarget = new Vector3(+hipX + 0.04f * sH, footY + 0.38f * airArc * sH, -0.26f * airArc * sH);
+                s.LeftLeg.AnklePitchRad = 45f * Deg * airArc;
+                s.RightLeg.EndTarget = Vector3.Lerp(guard.RightLeg.EndTarget, new Vector3(-0.04f * sH, 1.32f * sH, 0.32f * sH), airArc);
+                s.RightLeg.PoleDir = NormalizeSafe(new(-0.04f, +0.46f, +0.88f), Vector3.UnitZ);
+                s.RightLeg.AnklePitchRad = 52f * Deg * airArc;
+                s.LeftArm.EndTarget = new Vector3(+0.22f * sH, 1.64f * sH, 0.56f * sH);
+                s.RightArm.EndTarget = new Vector3(-0.34f * sH, 1.36f * sH, -0.06f * sH);
+                s.LeftArm.PoleDir = NormalizeSafe(new(+0.55f, -0.75f, +0.36f), Vector3.UnitX);
+                s.RightArm.PoleDir = NormalizeSafe(new(-0.82f, -0.45f, -0.35f), -Vector3.UnitX);
+                break;
+
+            case CombatTechniqueKind.LowCalfKick:
+                // Chopping Muay Thai / MMA low shin kick slicing horizontally across opponent's lead calf/thigh!
+                s.PelvisOffset = new Vector3(+0.10f * snap * sH, -0.06f * sH, +0.06f * snap * sH);
+                s.PelvisYawRad = float.Lerp(-16f * Deg, +56f * Deg, hipDrive);
+                s.PelvisRollRad = +12f * Deg * snap;
+                s.ChestYawRad = +14f * Deg * hipDrive;
+                s.LeftLeg.EndTarget = new Vector3(+hipX + 0.04f * sH, footY, +0.06f * sH);
                 s.RightFootGrounded = false;
-                Vector3 rhChamber = new(-0.44f * sH, 0.96f * sH, 0.34f * sH);
-                Vector3 rhImpact  = new(-0.04f * sH, 1.38f * sH, 0.92f * sH); // Straight extended shin whip at rib/head height!
-                s.RightLeg.EndTarget = Vector3.Lerp(guard.RightLeg.EndTarget, Vector3.Lerp(rhChamber, rhImpact, snap), hipDrive);
-                s.RightLeg.PoleDir = NormalizeSafe(new(-0.78f, +0.46f, +0.42f), -Vector3.UnitX); // Turned-over horizontal kicking knee!
-                s.RightLeg.AnklePitchRad = 52f * Deg * snap; // Sleek plantarflexed instep/shin strike!
-                // Iconic Muay Thai right-arm counterweight whip outward-back while left hand protects jaw cleanly!
-                s.RightArm.EndTarget = Vector3.Lerp(guard.RightArm.EndTarget, new Vector3(-0.56f * sH, 1.18f * sH, -0.18f * sH), snap);
-                s.RightArm.PoleDir = NormalizeSafe(new(-0.88f, -0.40f, -0.25f), -Vector3.UnitX);
-                s.LeftArm.EndTarget = new Vector3(+0.22f * sH, 1.46f * sH, 0.44f * sH);
-                s.LeftArm.PoleDir = NormalizeSafe(new(+0.60f, -0.74f, +0.30f), Vector3.UnitX);
+                s.RightLeg.EndTarget = QuadBezier(
+                    new Vector3(-0.46f * sH, 0.36f * sH, +0.12f * sH),
+                    new Vector3(-0.28f * sH, 0.44f * sH, +0.62f * sH),
+                    new Vector3(+0.14f * sH, 0.46f * sH, +0.86f * sH),
+                    Smooth01((p - 0.14f) / 0.46f));
+                s.RightLeg.PoleDir = NormalizeSafe(new(-0.86f, +0.24f, +0.44f), -Vector3.UnitX);
+                s.RightLeg.AnklePitchRad = 46f * Deg * snap;
+                s.RightArm.EndTarget = Vector3.Lerp(guard.RightArm.EndTarget, new Vector3(-0.48f * sH, 1.06f * sH, -0.14f * sH), snap);
+                s.RightArm.PoleDir = NormalizeSafe(new(-0.86f, -0.44f, -0.24f), -Vector3.UnitX);
+                s.LeftArm.EndTarget = new Vector3(+0.16f * sH, 1.46f * sH, 0.46f * sH);
+                s.LeftArm.PoleDir = NormalizeSafe(new(+0.50f, -0.80f, +0.32f), Vector3.UnitX);
+                break;
+
+            case CombatTechniqueKind.SpinningBackKick:
+            {
+                // Rotational rear horse/back thrust kick: spin 165 deg looking over right shoulder, drive right heel straight into opponent's solar plexus (+Z)!
+                float spinW = Pulse(p, 0.08f, 0.52f, 0.96f);
+                float kickYaw = 162f * Deg * spinW;
+                s.PelvisOffset = new Vector3(+0.08f * spinW * sH, -0.06f * sH, -0.06f * spinW * sH);
+                s.PelvisYawRad = kickYaw;
+                s.PelvisPitchRad = 24f * Deg * spinW; // Counter-lean torso away (toward -Z in rotated frame = forward in rotated frame!)
+                s.SpinePitchRad = 10f * Deg * spinW;
+                s.ChestYawRad = -24f * Deg * spinW;
+                s.LeftLeg.EndTarget = new Vector3(+hipX + 0.06f * sH, footY, 0.00f);
+                s.LeftLeg.PoleDir = RotateY(NormalizeSafe(new(+0.12f, 0.25f, 0.96f), Vector3.UnitZ), kickYaw);
+                s.RightFootGrounded = false;
+                Vector3 bkChamber = new(-0.10f * sH, 0.72f * sH, 0.14f * sH);
+                Vector3 bkThrust  = new(-0.04f * sH, 1.06f * sH, 0.96f * sH); // Laser-straight rear heel thrust (+Z)!
+                s.RightLeg.EndTarget = Vector3.Lerp(guard.RightLeg.EndTarget, Vector3.Lerp(bkChamber, bkThrust, snap), spinW);
+                s.RightLeg.PoleDir = NormalizeSafe(new(-0.16f, -0.78f, +0.60f), -Vector3.UnitY); // Knee pointing down for true straight back kick!
+                s.RightLeg.AnklePitchRad = -22f * Deg * snap; // Heel flexed straight back into target!
+                s.LeftArm.EndTarget = RotateY(new Vector3(+0.22f * sH, 1.38f * sH, 0.34f * sH), kickYaw);
+                s.RightArm.EndTarget = RotateY(new Vector3(-0.26f * sH, 1.36f * sH, 0.30f * sH), kickYaw);
+                s.LeftArm.PoleDir = RotateY(NormalizeSafe(new(+0.62f, -0.72f, +0.30f), Vector3.UnitX), kickYaw);
+                s.RightArm.PoleDir = RotateY(NormalizeSafe(new(-0.62f, -0.72f, +0.30f), -Vector3.UnitX), kickYaw);
+                break;
+            }
+
+            case CombatTechniqueKind.RoundhouseKick:
+            {
+                // Muay Thai High Shin Roundhouse Kick (ref_roundhouse.jpg):
+                // Balance pelvis directly over left standing foot, pivot hips +78 deg open, counter-lean upper torso LEFT AWAY
+                // (-Z roll rotates +Y toward +X left!) so torso & kicking leg form ONE straight athletic line across target height!
+                float kickEnv = Pulse(p, 0.06f, 0.52f, 0.96f);
+                float extU = Smooth01((p - 0.24f) / 0.28f) * (1f - Smooth01((p - 0.64f) / 0.30f));
+                s.PelvisOffset = new Vector3(+0.14f * kickEnv * sH, -0.02f * sH, 0.00f);
+                s.PelvisYawRad = float.Lerp(-14f * Deg, +78f * Deg, kickEnv);
+                s.PelvisPitchRad = -6f * Deg * kickEnv;
+                s.PelvisRollRad = -24f * Deg * kickEnv; // Negative Z-roll tilts +Y torso LEFT (+X), AWAY from kicking right leg!
+                s.SpinePitchRad = -3f * Deg * kickEnv;
+                s.ChestPitchRad = 0f;
+                s.ChestYawRad = +8f * Deg * kickEnv;
+                s.SpineRollRad = -10f * Deg * kickEnv;
+                s.NeckPitchRad = +6f * Deg * kickEnv;
+                s.HeadPitchRad = +4f * Deg * kickEnv;
+
+                // Standing left pillar straight under shifted left hip, pivoted open!
+                s.LeftLeg.EndTarget = new Vector3(+hipX + 0.08f * sH, footY, 0.00f);
+                s.LeftLeg.PoleDir = NormalizeSafe(new(+0.82f, +0.20f, +0.54f), Vector3.UnitX);
+                s.LeftLeg.AnklePitchRad = 16f * Deg * kickEnv;
+
+                // Kicking right leg: chamber wide-out -> FULL straight horizontal baseball-bat shin extension (100% legLen)!
+                s.RightFootGrounded = false;
+                Vector3 hipR = new(s.PelvisOffset.X - hipX * MathF.Cos(s.PelvisYawRad), hipY + s.PelvisOffset.Y, s.PelvisOffset.Z + hipX * MathF.Sin(s.PelvisYawRad));
+                Vector3 kickDir = NormalizeSafe(new Vector3(-0.04f, +0.42f, +0.91f), Vector3.UnitZ);
+                Vector3 rhChamber = hipR + NormalizeSafe(new Vector3(-0.74f, +0.26f, +0.62f), -Vector3.UnitX) * (legLen * 0.66f);
+                Vector3 rhImpact  = hipR + kickDir * (legLen * 1.00f); // Straight extended shin/instep whip — zero bent knee!
+                s.RightLeg.EndTarget = extU > 0.01f
+                    ? Vector3.Lerp(rhChamber, rhImpact, extU)
+                    : Vector3.Lerp(guard.RightLeg.EndTarget, rhChamber, kickEnv);
+                s.RightLeg.PoleDir = NormalizeSafe(new(-0.88f, +0.34f, +0.32f), -Vector3.UnitX); // Turned-over horizontal hip!
+                s.RightLeg.AnklePitchRad = 58f * Deg * kickEnv; // Sleek plantarflexed instep!
+
+                // Iconic Muay Thai right-arm straight counterweight whip outward-downward; left hand guarding jaw cleanly!
+                s.RightArm.EndTarget = Vector3.Lerp(guard.RightArm.EndTarget, new Vector3(-0.56f * sH, 1.04f * sH, -0.18f * sH), kickEnv);
+                s.RightArm.PoleDir = NormalizeSafe(new(-0.92f, -0.34f, -0.18f), -Vector3.UnitX);
+                s.LeftArm.EndTarget = new Vector3(+0.26f * sH, 1.44f * sH, 0.44f * sH);
+                s.LeftArm.PoleDir = NormalizeSafe(new(+0.62f, -0.72f, +0.30f), Vector3.UnitX);
                 s.LeftHandCurl = 0.28f; s.RightHandCurl = 0.25f;
                 break;
+            }
         }
 
         // Keep head & eyes tracking opponent (+Z) throughout rotational strikes & kicks!
@@ -855,29 +1165,110 @@ public static class ParametricCombatModel
                 break;
 
             case CombatTechniqueKind.HipThrowOGoshi:
+            {
                 // Judo O-Goshi (ref_ogoshi.jpg):
                 // 0.00..0.44 Tsukuri (pivot 152 deg turning back into opponent's belly, drop hips DEEP below CoM, right arm wraps waist!)
                 // 0.44..0.82 Kake (explosive leg extension hoisting opponent over hip fulcrum while pulling sleeve diagonally forward-down!)
                 float entryU = Smooth01(p / 0.42f);
                 float hoistU = Smooth01((p - 0.42f) / 0.38f);
                 float hipDrop = float.Lerp(-0.34f, -0.10f, hoistU) * entryU * sH;
-                s.PelvisOffset = new Vector3(0f, hipDrop, 0.10f * entryU * sH);
-                s.PelvisYawRad = 152f * Deg * entryU; // Back turned cleanly into opponent's CoM (+Z)!
+                float yaw = 152f * Deg * entryU;
+                s.PelvisOffset = new Vector3(0f, hipDrop, 0.08f * entryU * sH);
+                s.PelvisYawRad = yaw;
                 s.PelvisPitchRad = float.Lerp(16f * Deg, 36f * Deg, hoistU) * entryU;
                 s.SpinePitchRad = (10f + 12f * hoistU) * Deg;
                 s.ChestPitchRad = 6f * Deg;
                 s.ChestYawRad = 18f * Deg * hoistU;
-                // Feet planted wide & parallel under dropped hips for maximum squat hoist power!
-                s.LeftLeg.EndTarget = new Vector3(+hipX + 0.12f * sH, footY, +0.10f * sH);
-                s.RightLeg.EndTarget = new Vector3(-hipX - 0.12f * sH, footY, -0.04f * sH);
-                // In the 152-deg rotated frame, tori's chest faces -Z and opponent is behind tori's back (+Z):
-                // Right arm wraps around opponent's waist (+Z side); left arm pulls opponent's sleeve downward-across in front of tori's chest (-Z)!
-                s.RightArm.EndTarget = Vector3.Lerp(new Vector3(-0.18f * sH, 1.18f * sH, +0.58f * sH), new Vector3(+0.12f * sH, 1.00f * sH, +0.28f * sH), entryU);
-                s.RightArm.PoleDir = NormalizeSafe(new(+0.65f, -0.58f, +0.48f), Vector3.UnitX);
-                s.LeftArm.EndTarget = Vector3.Lerp(new Vector3(+0.22f * sH, 1.24f * sH, +0.52f * sH), new Vector3(-0.20f * sH, 0.96f * sH, -0.46f * sH), MathF.Max(entryU * 0.65f, hoistU));
-                s.LeftArm.PoleDir = NormalizeSafe(new(-0.55f, -0.64f, -0.54f), -Vector3.UnitX);
+                // Rotate BOTH wide squat feet AND knee poles strictly with PelvisYawRad so left/right legs NEVER cross or clip!
+                SetRotatedStanceFeet(ref s, yaw, hipX + 0.13f * sH, footY, +0.06f * sH, -0.04f * sH);
+                // In rotated frame (chest faces -Z, opponent behind tori's back at +Z):
+                // Right arm wraps around opponent's waist (+Z side); left arm pulls sleeve downward-across in front of tori's chest (-Z)!
+                s.RightArm.EndTarget = Vector3.Lerp(new Vector3(-0.18f * sH, 1.18f * sH, +0.58f * sH), new Vector3(+0.18f * sH, 0.98f * sH, +0.34f * sH), entryU);
+                s.RightArm.PoleDir = RotateY(NormalizeSafe(new(-0.72f, -0.52f, -0.45f), -Vector3.UnitX), yaw);
+                s.LeftArm.EndTarget = Vector3.Lerp(new Vector3(+0.22f * sH, 1.24f * sH, +0.52f * sH), new Vector3(-0.24f * sH, 0.94f * sH, -0.48f * sH), MathF.Max(entryU * 0.65f, hoistU));
+                s.LeftArm.PoleDir = RotateY(NormalizeSafe(new(+0.62f, -0.60f, +0.50f), Vector3.UnitX), yaw);
                 s.LeftHandCurl = 0.88f; s.RightHandCurl = 0.85f;
                 break;
+            }
+
+            case CombatTechniqueKind.ShoulderThrowSeoiNage:
+            {
+                // Judo Ippon Seoi Nage: ultra-deep drop squat (back turned 160 deg) clamping opponent's arm tightly over right shoulder!
+                float entryU = Smooth01(p / 0.42f);
+                float hoistU = Smooth01((p - 0.42f) / 0.38f);
+                float yaw = 160f * Deg * entryU;
+                s.PelvisOffset = new Vector3(0f, float.Lerp(-0.42f, -0.14f, hoistU) * entryU * sH, 0.10f * entryU * sH);
+                s.PelvisYawRad = yaw;
+                s.PelvisPitchRad = float.Lerp(20f * Deg, 46f * Deg, hoistU) * entryU;
+                s.SpinePitchRad = (14f + 16f * hoistU) * Deg;
+                SetRotatedStanceFeet(ref s, yaw, hipX + 0.14f * sH, footY, +0.08f * sH, -0.06f * sH);
+                // Both hands pull tightly downward in front of tori's rotated chest (-Z) clamping opponent's shoulder over tori's back!
+                s.RightArm.EndTarget = RotateY(new Vector3(-0.14f * sH, 1.12f * sH, +0.44f * sH), yaw);
+                s.LeftArm.EndTarget  = RotateY(new Vector3(+0.10f * sH, 1.04f * sH, +0.48f * sH), yaw);
+                s.RightArm.PoleDir = RotateY(NormalizeSafe(new(-0.62f, -0.66f, +0.42f), -Vector3.UnitX), yaw);
+                s.LeftArm.PoleDir  = RotateY(NormalizeSafe(new(+0.62f, -0.66f, +0.42f), Vector3.UnitX), yaw);
+                s.LeftHandCurl = 0.92f; s.RightHandCurl = 0.92f;
+                break;
+            }
+
+            case CombatTechniqueKind.OsotoGari:
+            {
+                // Judo Osoto-Gari (Major Outer Reap): deep step past opponent's hip, swing right leg high forward then reap sharply backward (-Z)!
+                float liftU = Pulse(p, 0.08f, 0.36f, 0.56f);
+                float reapU = Smooth01((p - 0.36f) / 0.42f);
+                s.PelvisOffset = new Vector3(+0.10f * sH, -0.08f * sH, +0.16f * reapU * sH);
+                s.PelvisPitchRad = float.Lerp(-8f * Deg, +28f * Deg, reapU);
+                s.SpinePitchRad = 12f * Deg * reapU;
+                s.PelvisYawRad = -14f * Deg + 22f * Deg * reapU;
+                s.LeftLeg.EndTarget = new Vector3(+hipX + 0.08f * sH, footY, +0.20f * sH);
+                s.RightFootGrounded = false;
+                Vector3 osotoUp   = new(-0.18f * sH, 0.62f * sH, +0.62f * sH);
+                Vector3 osotoReap = new(-0.18f * sH, 0.52f * sH, -0.58f * sH); // Powerful backward reap sweeping uke's leg out!
+                s.RightLeg.EndTarget = p < 0.36f
+                    ? Vector3.Lerp(new Vector3(-hipX - 0.08f * sH, footY, -0.20f * sH), osotoUp, liftU)
+                    : Vector3.Lerp(osotoUp, osotoReap, reapU);
+                s.RightLeg.PoleDir = NormalizeSafe(new(-0.22f, +0.22f, +0.94f), Vector3.UnitZ);
+                s.RightLeg.AnklePitchRad = 42f * Deg;
+                s.LeftArm.EndTarget = new Vector3(+0.20f * sH, 1.24f * sH, 0.72f * sH);
+                s.RightArm.EndTarget = new Vector3(-0.14f * sH, 1.38f * sH, 0.80f * sH); // Driving opponent's collar backward-down!
+                s.LeftArm.PoleDir = NormalizeSafe(new(+0.60f, -0.68f, +0.42f), Vector3.UnitX);
+                s.RightArm.PoleDir = NormalizeSafe(new(-0.60f, -0.68f, +0.42f), -Vector3.UnitX);
+                s.LeftHandCurl = 0.85f; s.RightHandCurl = 0.85f;
+                break;
+            }
+
+            case CombatTechniqueKind.DoubleLegTakedown:
+            {
+                // Freestyle Wrestling Double-Leg Shoot: deep penetration step dropping front knee close to deck, chest driving forward, arms scooping behind both knees!
+                float shootU = Pulse(p, 0.08f, 0.48f, 0.94f);
+                s.PelvisOffset = new Vector3(0f, -0.44f * shootU * sH, +0.22f * shootU * sH);
+                s.PelvisPitchRad = 32f * Deg * shootU;
+                s.SpinePitchRad = 12f * Deg * shootU;
+                s.NeckPitchRad = -24f * Deg * shootU; // Head UP driving into opponent's ribs (never head-down)!
+                s.HeadPitchRad = -18f * Deg * shootU;
+                s.LeftLeg.EndTarget = new Vector3(+hipX + 0.10f * sH, footY, +0.44f * sH);
+                s.RightLeg.EndTarget = new Vector3(-hipX - 0.10f * sH, footY, -0.34f * sH);
+                s.RightLeg.AnklePitchRad = 52f * Deg * shootU; // Trailing drive foot pushing off toes!
+                s.LeftArm.EndTarget  = new Vector3(+0.22f * sH, 0.72f * sH, 0.86f * sH);
+                s.RightArm.EndTarget = new Vector3(-0.22f * sH, 0.72f * sH, 0.86f * sH);
+                s.LeftArm.PoleDir  = NormalizeSafe(new(+0.68f, -0.58f, +0.44f), Vector3.UnitX);
+                s.RightArm.PoleDir = NormalizeSafe(new(-0.68f, -0.58f, +0.44f), -Vector3.UnitX);
+                s.LeftHandCurl = 0.82f; s.RightHandCurl = 0.82f;
+                break;
+            }
+
+            case CombatTechniqueKind.ArmDrag:
+            {
+                // 2-on-1 Cross-Body Wrestling Arm Drag: snap opponent's wrist across hip while stepping cleanly outside to their back!
+                s.PelvisOffset = new Vector3(-0.14f * act * sH, -0.16f * sH, +0.10f * act * sH);
+                s.PelvisYawRad = float.Lerp(-10f * Deg, +42f * Deg, act);
+                s.LeftArm.EndTarget  = Vector3.Lerp(new Vector3(+0.18f * sH, 1.24f * sH, 0.74f * sH), new Vector3(+0.36f * sH, 1.06f * sH, 0.34f * sH), act);
+                s.RightArm.EndTarget = Vector3.Lerp(new Vector3(-0.04f * sH, 1.32f * sH, 0.78f * sH), new Vector3(+0.22f * sH, 1.22f * sH, 0.56f * sH), act);
+                s.LeftArm.PoleDir  = NormalizeSafe(new(+0.72f, -0.56f, +0.40f), Vector3.UnitX);
+                s.RightArm.PoleDir = NormalizeSafe(new(-0.56f, -0.70f, +0.44f), -Vector3.UnitX);
+                s.LeftHandCurl = 0.88f; s.RightHandCurl = 0.88f;
+                break;
+            }
 
             case CombatTechniqueKind.FootSweepDeAshi:
                 // Judo De-Ashi-Barai Foot Sweep: hands steer/off-balance opponent's shoulders while right instep sweeps low across ankle!
@@ -973,6 +1364,31 @@ public static class ParametricCombatModel
             LeftHandCurl = s.RightHandCurl,
             RightHandCurl = s.LeftHandCurl,
         };
+    }
+
+    /// <summary>Rotates a character-space vector around +Y by <paramref name="yawRad"/> (matching ComposeCharEuler Y-yaw).</summary>
+    private static Vector3 RotateY(Vector3 v, float yawRad)
+    {
+        if (MathF.Abs(yawRad) < 1e-4f) return v;
+        float c = MathF.Cos(yawRad);
+        float s = MathF.Sin(yawRad);
+        return new Vector3(v.X * c + v.Z * s, v.Y, -v.X * s + v.Z * c);
+    }
+
+    /// <summary>
+    /// Places left &amp; right stance feet and forward knee poles in the pelvis-rotated frame so high-yaw spins and
+    /// throws (O-Goshi, Seoi-Nage, Spinning Backfist/Elbow) NEVER cross or clip the legs through each other!
+    /// </summary>
+    private static void SetRotatedStanceFeet(ref ParametricCombatSample s, float yawRad, float halfWidth, float footY, float leftLocalZ, float rightLocalZ)
+    {
+        Vector3 lLocal = new(+halfWidth, footY, leftLocalZ);
+        Vector3 rLocal = new(-halfWidth, footY, rightLocalZ);
+        Vector3 lRot = RotateY(lLocal, yawRad);
+        Vector3 rRot = RotateY(rLocal, yawRad);
+        s.LeftLeg.EndTarget = new Vector3(s.PelvisOffset.X + lRot.X, footY, s.PelvisOffset.Z + lRot.Z);
+        s.RightLeg.EndTarget = new Vector3(s.PelvisOffset.X + rRot.X, footY, s.PelvisOffset.Z + rRot.Z);
+        s.LeftLeg.PoleDir = RotateY(NormalizeSafe(new Vector3(+0.22f, 0.20f, 0.95f), Vector3.UnitZ), yawRad);
+        s.RightLeg.PoleDir = RotateY(NormalizeSafe(new Vector3(-0.22f, 0.20f, 0.95f), Vector3.UnitZ), yawRad);
     }
 
     private static Vector3 QuadBezier(Vector3 a, Vector3 b, Vector3 c, float t)

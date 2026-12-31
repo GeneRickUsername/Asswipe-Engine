@@ -779,38 +779,48 @@ public abstract class EngineApp : EngineClass, IDisposable
         // Clean reference-angle-matched shots (air 6-phase strips, swim 6-phase strips, 4-phase gait strips, or single refs):
         (string Name, Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode Mode, float Yaw, float Pitch, float Dist, System.Numerics.Vector3 Focus, float Phase, float ActionT)[] shots = _animCaptureCombat
         ? [
-            // 1. Western HEMA Longsword Guards (3/4 front-right view so blade angle, passing stance, and both hands read cleanly!)
+            // 0. Universal "Nameless" Default Stances + New High-Variety Showcase Moves
+            ("nameless_sw",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordNamelessGuard,      -0.90f, 0.10f, 3.20f, new(0f, 1.02f, 0.08f), 0.00f, -1f),
+            ("nameless_un",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedNamelessGuard,    -0.85f, 0.10f, 2.95f, new(0f, 1.00f, 0.05f), 0.00f, -1f),
+            ("west_zwerch",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestZwerchhau,      -0.75f, 0.10f, 3.30f, new(0f, 1.10f, 0.10f), 0.52f, -1f),
+            ("west_mordhau",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestMordhau,        -0.85f, 0.10f, 3.30f, new(0f, 1.08f, 0.10f), 0.45f, -1f),
+            ("east_kote",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastKoteUchi,       -1.15f, 0.10f, 3.30f, new(0f, 1.05f, 0.10f), 0.52f, -1f),
+            ("spin_backkick", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedSpinningBackKick, -1.25f, 0.10f, 3.15f, new(0f, 0.98f, 0.08f), 0.52f, -1f),
+            ("seoi_nage",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ClinchSeoiNage,          -0.95f, 0.10f, 3.05f, new(0f, 0.85f, 0.05f), 0.50f, -1f),
+            ("osoto_gari",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ClinchOsotoGari,         -1.25f, 0.10f, 3.10f, new(0f, 0.95f, 0.05f), 0.65f, -1f),
+            ("double_leg",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ClinchDoubleLeg,         -1.25f, 0.10f, 3.05f, new(0f, 0.78f, 0.15f), 0.48f, -1f),
+            // 1. Western HEMA Longsword Guards
             ("west_vomtag",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestVomTag,         -0.85f, 0.10f, 3.25f, new(0f, 1.05f, 0.05f), 0.00f, -1f),
             ("west_ochs",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestOchs,           -0.85f, 0.10f, 3.25f, new(0f, 1.05f, 0.05f), 0.00f, -1f),
             ("west_pflug",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestPflug,          -0.95f, 0.10f, 3.25f, new(0f, 1.00f, 0.10f), 0.00f, -1f),
             ("west_alber",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestAlber,          -0.95f, 0.10f, 3.25f, new(0f, 0.96f, 0.10f), 0.00f, -1f),
             ("west_halfsw",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestHalfSword,      -1.00f, 0.10f, 3.15f, new(0f, 0.98f, 0.12f), 0.00f, -1f),
-            // 2. Western Zornhau Wrath Cut (4 phases: High Chamber -> Mid Cleave -> Extension/Impact -> Low Pflug Recovery)
+            // 2. Western Zornhau Wrath Cut
             ("zorn_0",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestZornhau,        -0.75f, 0.10f, 3.35f, new(0f, 1.05f, 0.10f), 0.28f, -1f),
             ("zorn_1",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestZornhau,        -0.75f, 0.10f, 3.35f, new(0f, 1.05f, 0.10f), 0.48f, -1f),
             ("zorn_2",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestZornhau,        -0.75f, 0.10f, 3.35f, new(0f, 1.05f, 0.10f), 0.64f, -1f),
             ("zorn_3",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestZornhau,        -0.75f, 0.10f, 3.35f, new(0f, 1.05f, 0.10f), 0.85f, -1f),
-            // 3. Eastern Kenjutsu / Kendo Guards (Chudan, Jodan, Hasso) + 3-phase Shomen-Uchi vertical cleave
+            // 3. Eastern Kenjutsu / Kendo Guards + Shomen-Uchi
             ("east_chudan",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastChudan,         -0.88f, 0.10f, 3.25f, new(0f, 1.05f, 0.10f), 0.00f, -1f),
             ("east_jodan",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastJodan,          -0.88f, 0.10f, 3.35f, new(0f, 1.15f, 0.05f), 0.00f, -1f),
             ("east_hasso",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastHasso,          -0.70f, 0.10f, 3.30f, new(0f, 1.10f, 0.05f), 0.00f, -1f),
             ("shomen_0",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastShomenUchi,     -1.20f, 0.10f, 3.35f, new(0f, 1.10f, 0.10f), 0.30f, -1f),
             ("shomen_1",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastShomenUchi,     -1.20f, 0.10f, 3.35f, new(0f, 1.10f, 0.10f), 0.50f, -1f),
             ("shomen_2",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastShomenUchi,     -1.20f, 0.10f, 3.35f, new(0f, 1.10f, 0.10f), 0.66f, -1f),
-            // 4. Iaido Nukitsuke (Saya-biki draw-cut, 3 phases) + Reverse Thumb-Guided Noto Sheathing (2 phases)
+            // 4. Iaido Nukitsuke + Noto
             ("iaido_draw_0",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,     -0.65f, 0.10f, 3.25f, new(0f, 1.00f, 0.08f), 0.25f, -1f),
             ("iaido_draw_1",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,     -0.65f, 0.10f, 3.25f, new(0f, 1.00f, 0.08f), 0.55f, -1f),
             ("iaido_draw_2",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,     -0.65f, 0.10f, 3.25f, new(0f, 1.00f, 0.08f), 0.80f, -1f),
             ("iaido_noto_0",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNoto,           0.75f, 0.10f, 3.15f, new(0f, 1.00f, 0.05f), 0.45f, -1f),
             ("iaido_noto_1",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNoto,           0.75f, 0.10f, 3.15f, new(0f, 1.00f, 0.05f), 0.80f, -1f),
-            // 5. Unarmed Striking: Boxing High Guard, Rear Cross (2 phases), Muay Thai Shin Roundhouse (2 phases), Teep
+            // 5. Unarmed Striking (clean side-profile camera on Roundhouse Impact matching REF Muay Thai Roundhouse!)
             ("box_guard",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedBoxingGuard,      -0.85f, 0.10f, 2.95f, new(0f, 1.00f, 0.05f), 0.00f, -1f),
             ("box_cross_0",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedBoxingCross,      -1.20f, 0.10f, 3.05f, new(0f, 1.00f, 0.10f), 0.25f, -1f),
             ("box_cross_1",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedBoxingCross,      -1.20f, 0.10f, 3.05f, new(0f, 1.00f, 0.10f), 0.56f, -1f),
-            ("mt_kick_0",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedMuayThaiRoundhouse,-0.75f, 0.10f, 3.15f, new(0f, 1.00f, 0.05f), 0.26f, -1f),
-            ("mt_kick_1",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedMuayThaiRoundhouse,-0.75f, 0.10f, 3.15f, new(0f, 1.00f, 0.05f), 0.55f, -1f),
+            ("mt_kick_0",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedMuayThaiRoundhouse,-1.25f, 0.10f, 3.20f, new(0f, 1.00f, 0.08f), 0.26f, -1f),
+            ("mt_kick_1",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedMuayThaiRoundhouse,-1.25f, 0.10f, 3.20f, new(0f, 1.00f, 0.08f), 0.52f, -1f),
             ("mt_teep",       Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedMuayThaiTeep,     -1.35f, 0.10f, 3.10f, new(0f, 0.98f, 0.10f), 0.55f, -1f),
-            // 6. Clinch & Grappling: Underhook Clinch, Thai Plum Knee, Judo O-Goshi Hip Throw (3 phases), De-Ashi-Barai Foot Sweep
+            // 6. Clinch & Grappling (with fixed non-crossing O-Goshi!)
             ("clinch_hook",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ClinchUnderhook,         -1.10f, 0.10f, 2.95f, new(0f, 0.92f, 0.10f), 0.50f, -1f),
             ("clinch_knee",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ClinchThaiKnee,          -1.25f, 0.10f, 3.00f, new(0f, 0.96f, 0.10f), 0.54f, -1f),
             ("ogoshi_0",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.ClinchHipThrowOGoshi,    -0.85f, 0.10f, 3.05f, new(0f, 0.92f, 0.05f), 0.22f, -1f),

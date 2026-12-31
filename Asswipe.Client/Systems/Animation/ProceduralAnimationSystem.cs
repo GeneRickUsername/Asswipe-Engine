@@ -366,7 +366,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
     /// </summary>
     internal static void AlignFootToCharGroundPitch(
         Entity rig, Entity bone, Dictionary<string, BonePoseSample> working,
-        IReadOnlyDictionary<string, BonePoseSample>? rest, float groundPitchRad, float weight = 1f)
+        IReadOnlyDictionary<string, BonePoseSample>? rest, float groundPitchRad, float weight = 1f, float groundYawRad = 0f)
     {
         if (rest == null || rest.Count == 0 || weight <= 1e-4f || !SkeletonHierarchy.IsAlive(bone) || !bone.Has<BoneComponent>())
             return;
@@ -382,6 +382,8 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         Quaternion targetCharRot = MathF.Abs(groundPitchRad) > 1e-4f
             ? Quaternion.Normalize(Quaternion.Concatenate(restCharRot, Quaternion.CreateFromAxisAngle(Vector3.UnitX, groundPitchRad)))
             : restCharRot;
+        if (MathF.Abs(groundYawRad) > 1e-4f)
+            targetCharRot = Quaternion.Normalize(Quaternion.Concatenate(targetCharRot, Quaternion.CreateFromAxisAngle(Vector3.UnitY, groundYawRad)));
 
         Matrix4x4 parentChar = parent == rig ? Matrix4x4.Identity : RigPoseMath.CharMatrix(rig, parent, working);
         if (!Matrix4x4.Decompose(parentChar, out _, out Quaternion parentRot, out _)) return;
