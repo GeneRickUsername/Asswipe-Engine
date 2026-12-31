@@ -81,6 +81,12 @@ public class Program
             string outDir = combatCyclesArg + 1 < args.Length ? args[combatCyclesArg + 1] : "combat_cycles";
             app.ConfigureAnimRefCapture(outDir, cyclesMode: false, swimMode: false, airMode: false, combatMode: true);
         }
+        int weaponHandlingArg = Array.IndexOf(args, "--capture-weapon-handling");
+        if (weaponHandlingArg >= 0)
+        {
+            string outDir = weaponHandlingArg + 1 < args.Length ? args[weaponHandlingArg + 1] : "weapon_handling";
+            app.ConfigureAnimRefCapture(outDir, weaponHandlingMode: true);
+        }
 
         app.InitializeAndRun();
     }

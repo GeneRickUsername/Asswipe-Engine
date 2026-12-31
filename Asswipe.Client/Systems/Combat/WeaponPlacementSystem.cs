@@ -223,6 +223,28 @@ public sealed class WeaponPlacementSystem : EntitySystem
             }
             if (i == held)
             {
+                // Generic procedural weapon handling override (ADS / LowReady / HighReady / PatrolSlingHang / BackSling / Loop-Throw):
+                // places the real 3D weapon directly at the solved character-space pose so hands, sights, and 2-point sling stay 100% locked!
+                if (e.Has<WeaponHandlingComponent>() && e.Get<WeaponHandlingComponent>() is { HasSolvedWeaponPose: true } wh)
+                {
+                    bool whMirror = !wh.PreviewOverride && NaturalWeaponsComponent.WieldsLeft(e);
+                    ref readonly var rt = ref e.Get<TransformComponent>();
+                    Quaternion rigRot = rt.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(rt.Rotation) : Quaternion.Identity;
+                    Vector3D<double> wOrigin = rt.Position + Vector3.Transform(wh.SolvedWeaponPosChar, rigRot).ToDouble();
+                    Quaternion wRot = Quaternion.Normalize(Quaternion.Concatenate(wh.SolvedWeaponRotChar, rigRot));
+
+                    var gSock = def.FindSocket(WeaponSocketKind.Grip);
+                    Quaternion gLocalRot = gSock?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(gSock!.Rotation) : Quaternion.Identity;
+                    Vector3 gLocalPos = gSock?.Position ?? Vector3.Zero;
+                    if (whMirror) { gLocalRot = FlipX(gLocalRot); gLocalPos = FlipX(gLocalPos); }
+                    Vector3D<double> gWorldPos = wOrigin + Vector3.Transform(gLocalPos, wRot).ToDouble();
+                    Quaternion gWorldRot = Quaternion.Normalize(Quaternion.Concatenate(gLocalRot, wRot));
+                    var placeWhere = wh.WeaponInHands ? Where.InHand : Where.Holstered;
+                    Place(e, i, def, gWorldPos, gWorldRot, placeWhere, placed, whMirror);
+                    AddRails(def, gWorldPos, gWorldRot, rails, whMirror);
+                    continue;
+                }
+
                 // The same parent hand and socket drive every held item, including firearms.
                 string bone = NaturalWeaponsComponent.HandBoneOf(e, def.HandBone);
                 bool lefty = NaturalWeaponsComponent.WieldsLeft(e);

@@ -31,6 +31,8 @@
   - { name: "Handguard", kind: SupportHand, position: [0.011, 0.0525, 0.225], rotation: [-0.43251, 0.55941, 0.701, 0.09273], hand: "Palm" }
   - { name: "Trigger", kind: Trigger, position: [0, -0.001, 0.0305], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
   - { name: "Muzzle", kind: Muzzle, position: [0, 0.072, 0.546], rotation: [0, 0, 0, 1] }
+  - { name: "SlingFront", kind: SlingFront, position: [0, 0.037, 0.437], rotation: [0, 0, 0, 1] }
+  - { name: "SlingRear", kind: SlingRear, position: [0, -0.034, -0.245], rotation: [0, 0, 0, 1] }
   - { name: "Sight", kind: Sight, position: [0, 0.1275, -0.03], rotation: [0, 0, 0, 1] }
   - { name: "FrontSight", kind: FrontSight, position: [0, 0.13, 0.452], rotation: [0, 0, 0, 1] }
   - { name: "EjectionPort", kind: EjectionPort, position: [-0.0135, 0.072, 0.098], rotation: [0, 0, 0, 1] }

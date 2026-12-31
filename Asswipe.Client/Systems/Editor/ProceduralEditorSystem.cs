@@ -42,6 +42,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     [Dependency] private WeaponGripSystem _weaponGrips = default!;
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private ScabbardPhysicsSystem _scabbards = default!;
+    [Dependency] private WeaponSlingSystem _slings = default!;
 
     public const string ScreenId = "ProceduralEditor";
     public const string DefaultPrototype = "PlayerCharacter";
@@ -49,6 +50,16 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     public enum PreviewMode
     {
+        WeaponAds,
+        WeaponLowReady,
+        WeaponHighReady,
+        WeaponHipfire,
+        WeaponRelaxedCarry,
+        WeaponPatrolSling,
+        WeaponBackSling,
+        WeaponShoulderSling,
+        WeaponDonSling,
+        WeaponSwimToBack,
         SwordNamelessGuard,
         SwordWestVomTag,
         SwordWestOchs,
@@ -170,6 +181,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private Entity _previewSword = Entity.Null;
     private HolsterSlot? _previewSwordHolster;
     private bool _previewSwordSpawned;
+    private Entity _previewRifle = Entity.Null;
     private string _previewProto = string.Empty;
     private bool _rigReady;
     private readonly List<string> _protoIds = new();
@@ -282,6 +294,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             _procedural.PreviewFallRecovery.Remove(_preview);
             _procedural.ResetAirPreviewBlend(_preview);
             _scabbards.ResetWearer(_preview);
+            _slings.ResetWearer(_preview);
             if (_preview.Has<CombatStyleComponent>())
             {
                 ref var cs = ref _preview.Get<CombatStyleComponent>();
@@ -289,7 +302,23 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 if (cs.PreviewOverride)
                     ConfigureCombatPreviewStyle(ref cs, mode, forcedCyclePhase >= 0f ? forcedCyclePhase : 0.45f);
             }
+            if (IsWeaponHandlingPreviewMode(mode))
+            {
+                if (!_preview.Has<WeaponHandlingComponent>())
+                    AddComponent(_preview, WeaponHandlingComponent.Default);
+                ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+                ConfigureWeaponHandlingPreview(ref wh, mode, forcedCyclePhase >= 0f ? forcedCyclePhase : 0.45f);
+            }
+            else if (_preview.Has<WeaponHandlingComponent>())
+            {
+                ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+                wh.PreviewOverride = false;
+                wh.CarryPosture = WeaponCarryPosture.None;
+                wh.ActiveAction = WeaponHandlingAction.None;
+                wh.HasSolvedWeaponPose = false;
+            }
             SyncPreviewSword(IsSwordPreviewMode(mode));
+            SyncPreviewRifle(IsWeaponHandlingPreviewMode(mode));
             bool isAirFlip = mode is PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip;
             bool isAirOther = mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace;
             if (isAirFlip || isAirOther)
@@ -484,6 +513,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private void DespawnPreview()
     {
         SyncPreviewSword(false);
+        SyncPreviewRifle(false);
         if (SkeletonHierarchy.IsAlive(_preview)) DespawnEntity(_preview);
         _preview = Entity.Null;
         _rigReady = false;
@@ -613,6 +643,15 @@ public sealed class ProceduralEditorSystem : EntitySystem
             cs.ClinchMove = CombatTechniqueKind.None;
         }
         SyncPreviewSword(IsSwordPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
+        {
+            ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+            wh.PreviewOverride = false;
+            wh.CarryPosture = WeaponCarryPosture.None;
+            wh.ActiveAction = WeaponHandlingAction.None;
+            wh.HasSolvedWeaponPose = false;
+        }
         if (_preview.Has<SwimPoseStateComponent>())
         {
             ref var sw = ref _preview.Get<SwimPoseStateComponent>();
@@ -697,6 +736,18 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 targetSpeed = cfg.CrouchRunSpeed > 1f ? cfg.CrouchRunSpeed : 3.85f;
                 targetCrouch = 1f;
                 break;
+            case PreviewMode.WeaponAds:
+            case PreviewMode.WeaponLowReady:
+            case PreviewMode.WeaponHighReady:
+            case PreviewMode.WeaponHipfire:
+            case PreviewMode.WeaponRelaxedCarry:
+            case PreviewMode.WeaponPatrolSling:
+            case PreviewMode.WeaponBackSling:
+            case PreviewMode.WeaponShoulderSling:
+            case PreviewMode.WeaponDonSling:
+            case PreviewMode.WeaponSwimToBack:
+                StepWeaponHandlingPreviewMode(ref mv, dt);
+                return;
             case PreviewMode.SwordNamelessGuard:
             case PreviewMode.SwordWestVomTag:
             case PreviewMode.SwordWestOchs:
@@ -920,6 +971,100 @@ public sealed class ProceduralEditorSystem : EntitySystem
         }
     }
 
+    private static bool IsWeaponHandlingPreviewMode(PreviewMode mode) => mode is
+        PreviewMode.WeaponAds or PreviewMode.WeaponLowReady or PreviewMode.WeaponHighReady or PreviewMode.WeaponHipfire
+        or PreviewMode.WeaponRelaxedCarry or PreviewMode.WeaponPatrolSling or PreviewMode.WeaponBackSling
+        or PreviewMode.WeaponShoulderSling or PreviewMode.WeaponDonSling or PreviewMode.WeaponSwimToBack;
+
+    private static void ConfigureWeaponHandlingPreview(ref WeaponHandlingComponent wh, PreviewMode mode, float phase)
+    {
+        wh.PreviewOverride = true;
+        wh.PreviewWeaponId = "M16";
+        wh.HasSling = true;
+        wh.ActionPhase = Math.Clamp(phase, 0f, 1f);
+        wh.ActiveAction = WeaponHandlingAction.None;
+        switch (mode)
+        {
+            case PreviewMode.WeaponAds: wh.CarryPosture = WeaponCarryPosture.Ads; break;
+            case PreviewMode.WeaponLowReady: wh.CarryPosture = WeaponCarryPosture.LowReady; break;
+            case PreviewMode.WeaponHighReady: wh.CarryPosture = WeaponCarryPosture.HighReady; break;
+            case PreviewMode.WeaponHipfire: wh.CarryPosture = WeaponCarryPosture.Hipfire; break;
+            case PreviewMode.WeaponRelaxedCarry: wh.CarryPosture = WeaponCarryPosture.RelaxedCarry; break;
+            case PreviewMode.WeaponPatrolSling: wh.CarryPosture = WeaponCarryPosture.PatrolSlingHang; break;
+            case PreviewMode.WeaponBackSling: wh.CarryPosture = WeaponCarryPosture.BackSlingCarry; break;
+            case PreviewMode.WeaponShoulderSling: wh.CarryPosture = WeaponCarryPosture.ShoulderSlingCarry; break;
+            case PreviewMode.WeaponDonSling:
+                wh.CarryPosture = WeaponCarryPosture.PatrolSlingHang;
+                wh.ActiveAction = WeaponHandlingAction.DonSlingLoopThrow;
+                break;
+            case PreviewMode.WeaponSwimToBack:
+                wh.CarryPosture = WeaponCarryPosture.BackSlingCarry;
+                wh.ActiveAction = WeaponHandlingAction.SwimToBackSling;
+                break;
+        }
+    }
+
+    private void SyncPreviewRifle(bool wantRifle)
+    {
+        if (!SkeletonHierarchy.IsAlive(_preview))
+        {
+            if (SkeletonHierarchy.IsAlive(_previewRifle)) DespawnEntity(_previewRifle);
+            _previewRifle = Entity.Null;
+            return;
+        }
+        if (wantRifle)
+        {
+            if (SkeletonHierarchy.IsAlive(_previewRifle) && new WeaponView(_preview).Held == _previewRifle) return;
+            if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
+            if (HandsSystem.All(_preview).Length == 0) return;
+            if (_weaponGrips.Give(_preview, "M16"))
+                _previewRifle = new WeaponView(_preview).Held;
+        }
+        else if (SkeletonHierarchy.IsAlive(_previewRifle))
+        {
+            _hands.LetGo(_preview, _previewRifle);
+            DespawnEntity(_previewRifle);
+            _previewRifle = Entity.Null;
+        }
+    }
+
+    private void StepWeaponHandlingPreviewMode(ref CombatMovementComponent mv, float dt)
+    {
+        mv.Maneuver = Maneuver.None;
+        mv.RollStyle = RollStyle.None;
+        mv.Handstand = HandstandPhase.None;
+        mv.PostureTransition = PostureTransition.None;
+        mv.LocoAction = LocomotionAction.None;
+        mv.JumpPhase = JumpPhase.None;
+        mv.VaultKind = VaultKind.None;
+        mv.PoleKind = PoleActionKind.None;
+        mv.TicTacTimer = 0f;
+        mv.CrawlHeld = false;
+        mv.CrawlWeight = 0f;
+        mv.Crouch = 0f;
+        mv.Grounded = true;
+        mv.Mode = MovementMode.Free;
+        _simVel = Vector3.Zero;
+        mv.Velocity = Vector3.Zero;
+        _procedural.PreviewAirGroundDist.Remove(_preview);
+        _procedural.PreviewFallRecovery.Remove(_preview);
+        if (_preview.Has<CombatStyleComponent>())
+            _preview.Get<CombatStyleComponent>().PreviewOverride = false;
+        if (_preview.Has<SwimPoseStateComponent>())
+        {
+            ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+            sw.PreviewOverride = false;
+            sw.Weight = Vector2.Zero;
+        }
+        SyncPreviewSword(false);
+        SyncPreviewRifle(true);
+        if (!_preview.Has<WeaponHandlingComponent>())
+            AddComponent(_preview, WeaponHandlingComponent.Default);
+        ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+        float phase = _forcedPhase >= 0f ? _forcedPhase : ((_modeTimer % 2.4f) / 2.1f);
+        ConfigureWeaponHandlingPreview(ref wh, _mode, Math.Clamp(phase, 0f, 1f));
+    }
+
     private static bool IsCombatPreviewMode(PreviewMode mode) => mode is
         PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
         or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto or PreviewMode.SwordWestDraw or PreviewMode.SwordWestStow
@@ -1120,6 +1265,15 @@ public sealed class ProceduralEditorSystem : EntitySystem
         }
 
         SyncPreviewSword(IsSwordPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
+        {
+            ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+            wh.PreviewOverride = false;
+            wh.CarryPosture = WeaponCarryPosture.None;
+            wh.ActiveAction = WeaponHandlingAction.None;
+            wh.HasSolvedWeaponPose = false;
+        }
         if (!_preview.Has<CombatStyleComponent>())
             AddComponent(_preview, new CombatStyleComponent());
         ref var cs = ref _preview.Get<CombatStyleComponent>();
@@ -1160,6 +1314,15 @@ public sealed class ProceduralEditorSystem : EntitySystem
             cs.ClinchMove = CombatTechniqueKind.None;
         }
         SyncPreviewSword(IsSwordPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
+        {
+            ref var wh = ref _preview.Get<WeaponHandlingComponent>();
+            wh.PreviewOverride = false;
+            wh.CarryPosture = WeaponCarryPosture.None;
+            wh.ActiveAction = WeaponHandlingAction.None;
+            wh.HasSolvedWeaponPose = false;
+        }
 
         if (_mode is PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip)
         {

@@ -76,6 +76,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private bool _animCaptureSwim;
     private bool _animCaptureAir;
     private bool _animCaptureCombat;
+    private bool _animCaptureWeaponHandling;
     private bool _animCaptureOpened;
     private int _animCaptureStep;
     private int _animCaptureWaitFrames;
@@ -147,16 +148,17 @@ public abstract class EngineApp : EngineClass, IDisposable
         _screenshotMapLoaded = false;
     }
 
-    public void ConfigureAnimRefCapture(string outDir, bool cyclesMode = false, bool swimMode = false, bool airMode = false, bool combatMode = false)
+    public void ConfigureAnimRefCapture(string outDir, bool cyclesMode = false, bool swimMode = false, bool airMode = false, bool combatMode = false, bool weaponHandlingMode = false)
     {
         _animCaptureDir = outDir;
         _animCaptureCycles = cyclesMode;
         _animCaptureSwim = swimMode;
         _animCaptureAir = airMode;
         _animCaptureCombat = combatMode;
+        _animCaptureWeaponHandling = weaponHandlingMode;
         _animCaptureOpened = false;
         _animCaptureStep = 0;
-        _animCaptureWaitFrames = (cyclesMode || swimMode || airMode || combatMode) ? 18 : 35;
+        _animCaptureWaitFrames = (cyclesMode || swimMode || airMode || combatMode || weaponHandlingMode) ? 18 : 35;
     }
 
     public EngineApp(int width, int height, string title = "Asswipe Engine")
@@ -777,7 +779,34 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (!editor.IsReadyForCapture) return;
 
         // Clean reference-angle-matched shots (air 6-phase strips, swim 6-phase strips, 4-phase gait strips, or single refs):
-        (string Name, Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode Mode, float Yaw, float Pitch, float Dist, System.Numerics.Vector3 Focus, float Phase, float ActionT)[] shots = _animCaptureCombat
+        (string Name, Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode Mode, float Yaw, float Pitch, float Dist, System.Numerics.Vector3 Focus, float Phase, float ActionT)[] shots = _animCaptureWeaponHandling
+        ? [
+            // 1. M16 Aiming (ADS side, front-left 3/4, front-right 3/4) + Low Ready & High Ready & Hipfire
+            ("ads_side",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponAds,           -1.45f, 0.08f, 2.75f, new(0f, 1.24f, 0.16f), 0.00f, -1f),
+            ("ads_front_l",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponAds,            0.78f, 0.08f, 2.70f, new(0f, 1.24f, 0.16f), 0.00f, -1f),
+            ("ads_front_r",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponAds,           -0.68f, 0.08f, 2.70f, new(0f, 1.24f, 0.16f), 0.00f, -1f),
+            ("low_ready",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponLowReady,      -0.85f, 0.10f, 2.95f, new(0f, 1.12f, 0.12f), 0.00f, -1f),
+            ("high_ready",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponHighReady,     -1.05f, 0.10f, 2.85f, new(0f, 1.16f, 0.14f), 0.00f, -1f),
+            ("hipfire",       Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponHipfire,       -1.05f, 0.10f, 2.95f, new(0f, 1.12f, 0.12f), 0.00f, -1f),
+            // 2. Generic Carry & 2-Point Sling Wear Postures (Relaxed, Patrol Hang, Back Sling Front/Rear, American Shoulder)
+            ("carry_relaxed", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponRelaxedCarry,  -0.65f, 0.10f, 2.95f, new(0f, 1.08f, 0.10f), 0.00f, -1f),
+            ("patrol_front",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponPatrolSling,   -0.25f, 0.08f, 2.85f, new(0f, 1.12f, 0.06f), 0.00f, -1f),
+            ("patrol_back_v", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponPatrolSling,    2.75f, 0.10f, 2.85f, new(0f, 1.14f, 0.00f), 0.00f, -1f),
+            ("back_sling_b",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponBackSling,      2.90f, 0.08f, 2.85f, new(0f, 1.14f, -0.06f), 0.00f, -1f),
+            ("back_sling_f",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponBackSling,     -0.20f, 0.08f, 2.85f, new(0f, 1.14f, 0.04f), 0.00f, -1f),
+            ("shoulder_carry",Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponShoulderSling, -0.95f, 0.08f, 2.95f, new(0f, 1.14f, 0.00f), 0.00f, -1f),
+            // 3. 2-Point Sling "Loop-Throw / Swim-Through" Donning Sequence (5 phases!)
+            ("don_0_open",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponDonSling,       0.42f, 0.08f, 2.95f, new(0f, 1.16f, 0.10f), 0.18f, -1f),
+            ("don_1_lift",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponDonSling,       0.42f, 0.08f, 2.95f, new(0f, 1.24f, 0.10f), 0.36f, -1f),
+            ("don_2_swim",    Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponDonSling,       0.42f, 0.08f, 2.95f, new(0f, 1.26f, 0.10f), 0.50f, -1f),
+            ("don_3_settle",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponDonSling,       0.32f, 0.08f, 2.90f, new(0f, 1.18f, 0.08f), 0.72f, -1f),
+            ("don_4_cinch",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponDonSling,       0.20f, 0.08f, 2.85f, new(0f, 1.14f, 0.06f), 0.96f, -1f),
+            // 4. Front-to-Back Sling Stow Transition (3 phases!)
+            ("toback_0",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponSwimToBack,    -0.85f, 0.08f, 3.00f, new(0f, 1.18f, 0.05f), 0.25f, -1f),
+            ("toback_1",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponSwimToBack,    -1.25f, 0.08f, 3.00f, new(0f, 1.22f, 0.02f), 0.55f, -1f),
+            ("toback_2",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.WeaponSwimToBack,     2.85f, 0.08f, 2.90f, new(0f, 1.16f, -0.04f), 0.95f, -1f),
+          ]
+        : _animCaptureCombat
         ? [
             // 0. Universal "Nameless" Default Stances + New High-Variety Showcase Moves
             ("nameless_sw",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordNamelessGuard,      -0.90f, 0.10f, 3.20f, new(0f, 1.02f, 0.08f), 0.00f, -1f),
