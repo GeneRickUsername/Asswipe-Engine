@@ -1,11 +1,13 @@
 using System.Numerics;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Combat;
+using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Combat;
 using Xunit;
 
 namespace Asswipe.ServerTests;
 
+[Collection("Core")]
 public class WeaponHandlingAndSlingTests
 {
     private static SlingBodyCapsule[] DefaultBodyCapsules() =>
@@ -124,5 +126,28 @@ public class WeaponHandlingAndSlingTests
         Assert.Equal(WeaponSlingTopology.OpenLoopFront, donOpen.SlingTopology);
         Assert.Equal(WeaponSlingTopology.PassingOverHead, donSwim.SlingTopology);
         Assert.True(donSwim.LeftArm.EndTarget.Y > 1.48f, $"Support arm must swim high through overhead loop, got Y={donSwim.LeftArm.EndTarget.Y:0.00}");
+    }
+
+    [Fact]
+    public void AnimCaptureSuitesYaml_LoadsAllSuitesCleanlyViaPrototypeManager()
+    {
+        using var core = new Asswipe.Shared.Engine.Core(server: true);
+        core.Initialize(Path.Combine(Directory.GetCurrentDirectory(), "Assets", "Prototypes"));
+
+        string[] expectedSuites = ["WeaponHandling", "CombatCycles", "AirCycles", "SwimCycles", "AnimCycles", "AnimRefs"];
+        foreach (string id in expectedSuites)
+        {
+            var suite = core.PrototypeManager.TryIndex<AnimCaptureSuitePrototype>(id);
+            Assert.NotNull(suite);
+            Assert.Equal(id, suite!.ID);
+            Assert.True(suite.WaitFrames >= 2, $"Suite '{id}' must specify valid waitFrames");
+            Assert.NotEmpty(suite.Shots);
+            foreach (var shot in suite.Shots)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(shot.Name), $"Shot in '{id}' has empty name");
+                Assert.False(string.IsNullOrWhiteSpace(shot.Mode), $"Shot '{shot.Name}' in '{id}' has empty mode");
+                Assert.True(shot.Dist > 0.5f, $"Shot '{shot.Name}' in '{id}' has invalid dist={shot.Dist}");
+            }
+        }
     }
 }

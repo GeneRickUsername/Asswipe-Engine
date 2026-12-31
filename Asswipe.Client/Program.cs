@@ -50,42 +50,14 @@ public class Program
             app.ConfigureNetTest(address, user, pass, seconds, moveX);
         }
 
-        // CLI animation reference capture modes: --capture-anim-refs <outDir> | --capture-anim-cycles <outDir>
-        int animRefArg = Array.IndexOf(args, "--capture-anim-refs");
-        if (animRefArg >= 0)
+        // Data-driven animation capture suites (Assets/Prototypes/Animation/AnimCaptureSuites.yml):
+        // --capture-suite <SuiteId> <outDir>
+        int suiteArg = Array.IndexOf(args, "--capture-suite");
+        if (suiteArg >= 0)
         {
-            string outDir = animRefArg + 1 < args.Length ? args[animRefArg + 1] : "anim_refs";
-            app.ConfigureAnimRefCapture(outDir, cyclesMode: false);
-        }
-        int animCyclesArg = Array.IndexOf(args, "--capture-anim-cycles");
-        if (animCyclesArg >= 0)
-        {
-            string outDir = animCyclesArg + 1 < args.Length ? args[animCyclesArg + 1] : "anim_cycles";
-            app.ConfigureAnimRefCapture(outDir, cyclesMode: true);
-        }
-        int swimCyclesArg = Array.IndexOf(args, "--capture-swim-cycles");
-        if (swimCyclesArg >= 0)
-        {
-            string outDir = swimCyclesArg + 1 < args.Length ? args[swimCyclesArg + 1] : "swim_cycles";
-            app.ConfigureAnimRefCapture(outDir, cyclesMode: false, swimMode: true);
-        }
-        int airCyclesArg = Array.IndexOf(args, "--capture-air-cycles");
-        if (airCyclesArg >= 0)
-        {
-            string outDir = airCyclesArg + 1 < args.Length ? args[airCyclesArg + 1] : "air_cycles";
-            app.ConfigureAnimRefCapture(outDir, cyclesMode: false, swimMode: false, airMode: true);
-        }
-        int combatCyclesArg = Array.IndexOf(args, "--capture-combat-cycles");
-        if (combatCyclesArg >= 0)
-        {
-            string outDir = combatCyclesArg + 1 < args.Length ? args[combatCyclesArg + 1] : "combat_cycles";
-            app.ConfigureAnimRefCapture(outDir, cyclesMode: false, swimMode: false, airMode: false, combatMode: true);
-        }
-        int weaponHandlingArg = Array.IndexOf(args, "--capture-weapon-handling");
-        if (weaponHandlingArg >= 0)
-        {
-            string outDir = weaponHandlingArg + 1 < args.Length ? args[weaponHandlingArg + 1] : "weapon_handling";
-            app.ConfigureAnimRefCapture(outDir, weaponHandlingMode: true);
+            string suiteId = suiteArg + 1 < args.Length ? args[suiteArg + 1] : "AnimRefs";
+            string outDir = suiteArg + 2 < args.Length ? args[suiteArg + 2] : suiteId.ToLowerInvariant();
+            app.ConfigureAnimCapture(suiteId, outDir);
         }
 
         app.InitializeAndRun();

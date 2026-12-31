@@ -1,0 +1,205 @@
+# Data-driven procedural animation reference capture suites.
+# Invoke via: Asswipe.Client --capture-suite <SuiteId> <outDir>
+
+- type: animCaptureSuite
+  id: WeaponHandling
+  waitFrames: 18
+  shots:
+  # 1. M16 Aiming (ADS side, front-left 3/4, front-right 3/4) + Low Ready, High Ready & Hipfire
+  - { name: "ads_side",       mode: "WeaponAds",           yaw: -1.45, pitch: 0.08, dist: 2.75, focus: [0, 1.24, 0.16],  phase: 0.00 }
+  - { name: "ads_front_l",    mode: "WeaponAds",           yaw:  0.78, pitch: 0.08, dist: 2.70, focus: [0, 1.24, 0.16],  phase: 0.00 }
+  - { name: "ads_front_r",    mode: "WeaponAds",           yaw: -0.68, pitch: 0.08, dist: 2.70, focus: [0, 1.24, 0.16],  phase: 0.00 }
+  - { name: "low_ready",      mode: "WeaponLowReady",      yaw: -0.85, pitch: 0.10, dist: 2.95, focus: [0, 1.12, 0.12],  phase: 0.00 }
+  - { name: "high_ready",     mode: "WeaponHighReady",     yaw: -1.05, pitch: 0.10, dist: 2.85, focus: [0, 1.16, 0.14],  phase: 0.00 }
+  - { name: "hipfire",        mode: "WeaponHipfire",       yaw: -1.05, pitch: 0.10, dist: 2.95, focus: [0, 1.12, 0.12],  phase: 0.00 }
+  # 2. Generic Carry & 2-Point Sling Wear Postures
+  - { name: "carry_relaxed",  mode: "WeaponRelaxedCarry",  yaw: -0.65, pitch: 0.10, dist: 2.95, focus: [0, 1.08, 0.10],  phase: 0.00 }
+  - { name: "patrol_front",   mode: "WeaponPatrolSling",   yaw: -0.25, pitch: 0.08, dist: 2.85, focus: [0, 1.12, 0.06],  phase: 0.00 }
+  - { name: "patrol_back_v",  mode: "WeaponPatrolSling",   yaw:  2.75, pitch: 0.10, dist: 2.85, focus: [0, 1.14, 0.00],  phase: 0.00 }
+  - { name: "back_sling_b",   mode: "WeaponBackSling",     yaw:  2.90, pitch: 0.08, dist: 2.85, focus: [0, 1.14, -0.06], phase: 0.00 }
+  - { name: "back_sling_f",   mode: "WeaponBackSling",     yaw: -0.20, pitch: 0.08, dist: 2.85, focus: [0, 1.14, 0.04],  phase: 0.00 }
+  - { name: "shoulder_carry", mode: "WeaponShoulderSling", yaw: -0.95, pitch: 0.08, dist: 2.95, focus: [0, 1.14, 0.00],  phase: 0.00 }
+  # 3. 2-Point Sling Loop-Throw / Swim-Through Donning (5 phases)
+  - { name: "don_0_open",     mode: "WeaponDonSling",      yaw:  0.42, pitch: 0.08, dist: 2.95, focus: [0, 1.16, 0.10],  phase: 0.18 }
+  - { name: "don_1_lift",     mode: "WeaponDonSling",      yaw:  0.42, pitch: 0.08, dist: 2.95, focus: [0, 1.24, 0.10],  phase: 0.36 }
+  - { name: "don_2_swim",     mode: "WeaponDonSling",      yaw:  0.42, pitch: 0.08, dist: 2.95, focus: [0, 1.26, 0.10],  phase: 0.50 }
+  - { name: "don_3_settle",   mode: "WeaponDonSling",      yaw:  0.32, pitch: 0.08, dist: 2.90, focus: [0, 1.18, 0.08],  phase: 0.72 }
+  - { name: "don_4_cinch",    mode: "WeaponDonSling",      yaw:  0.20, pitch: 0.08, dist: 2.85, focus: [0, 1.14, 0.06],  phase: 0.96 }
+  # 4. Front-to-Back Sling Stow Transition (3 phases)
+  - { name: "toback_0",       mode: "WeaponSwimToBack",    yaw: -0.85, pitch: 0.08, dist: 3.00, focus: [0, 1.18, 0.05],  phase: 0.25 }
+  - { name: "toback_1",       mode: "WeaponSwimToBack",    yaw: -1.25, pitch: 0.08, dist: 3.00, focus: [0, 1.22, 0.02],  phase: 0.55 }
+  - { name: "toback_2",       mode: "WeaponSwimToBack",    yaw:  2.85, pitch: 0.08, dist: 2.90, focus: [0, 1.16, -0.04], phase: 0.95 }
+
+- type: animCaptureSuite
+  id: CombatCycles
+  waitFrames: 18
+  shots:
+  - { name: "nameless_sw",    mode: "SwordNamelessGuard",        yaw: -0.90, pitch: 0.10, dist: 3.20, focus: [0, 1.02, 0.08], phase: 0.00 }
+  - { name: "nameless_un",    mode: "UnarmedNamelessGuard",      yaw: -0.85, pitch: 0.10, dist: 2.95, focus: [0, 1.00, 0.05], phase: 0.00 }
+  - { name: "west_zwerch",    mode: "SwordWestZwerchhau",        yaw: -0.75, pitch: 0.10, dist: 3.30, focus: [0, 1.10, 0.10], phase: 0.52 }
+  - { name: "west_mordhau",   mode: "SwordWestMordhau",          yaw: -0.85, pitch: 0.10, dist: 3.30, focus: [0, 1.08, 0.10], phase: 0.45 }
+  - { name: "east_kote",      mode: "SwordEastKoteUchi",         yaw: -1.15, pitch: 0.10, dist: 3.30, focus: [0, 1.05, 0.10], phase: 0.52 }
+  - { name: "spin_backkick",  mode: "UnarmedSpinningBackKick",   yaw: -1.25, pitch: 0.10, dist: 3.15, focus: [0, 0.98, 0.08], phase: 0.52 }
+  - { name: "seoi_nage",      mode: "ClinchSeoiNage",            yaw: -0.95, pitch: 0.10, dist: 3.05, focus: [0, 0.85, 0.05], phase: 0.50 }
+  - { name: "osoto_gari",     mode: "ClinchOsotoGari",           yaw: -1.25, pitch: 0.10, dist: 3.10, focus: [0, 0.95, 0.05], phase: 0.65 }
+  - { name: "double_leg",     mode: "ClinchDoubleLeg",           yaw: -1.25, pitch: 0.10, dist: 3.05, focus: [0, 0.78, 0.15], phase: 0.48 }
+  - { name: "west_vomtag",    mode: "SwordWestVomTag",           yaw: -0.85, pitch: 0.10, dist: 3.25, focus: [0, 1.05, 0.05], phase: 0.00 }
+  - { name: "west_ochs",      mode: "SwordWestOchs",             yaw: -0.85, pitch: 0.10, dist: 3.25, focus: [0, 1.05, 0.05], phase: 0.00 }
+  - { name: "west_pflug",     mode: "SwordWestPflug",            yaw: -0.95, pitch: 0.10, dist: 3.25, focus: [0, 1.00, 0.10], phase: 0.00 }
+  - { name: "west_alber",     mode: "SwordWestAlber",            yaw: -0.95, pitch: 0.10, dist: 3.25, focus: [0, 0.96, 0.10], phase: 0.00 }
+  - { name: "west_halfsw",    mode: "SwordWestHalfSword",        yaw: -1.00, pitch: 0.10, dist: 3.15, focus: [0, 0.98, 0.12], phase: 0.00 }
+  - { name: "zorn_0",         mode: "SwordWestZornhau",          yaw: -0.75, pitch: 0.10, dist: 3.35, focus: [0, 1.05, 0.10], phase: 0.28 }
+  - { name: "zorn_1",         mode: "SwordWestZornhau",          yaw: -0.75, pitch: 0.10, dist: 3.35, focus: [0, 1.05, 0.10], phase: 0.48 }
+  - { name: "zorn_2",         mode: "SwordWestZornhau",          yaw: -0.75, pitch: 0.10, dist: 3.35, focus: [0, 1.05, 0.10], phase: 0.64 }
+  - { name: "zorn_3",         mode: "SwordWestZornhau",          yaw: -0.75, pitch: 0.10, dist: 3.35, focus: [0, 1.05, 0.10], phase: 0.85 }
+  - { name: "east_chudan",    mode: "SwordEastChudan",           yaw: -0.88, pitch: 0.10, dist: 3.25, focus: [0, 1.05, 0.10], phase: 0.00 }
+  - { name: "east_jodan",     mode: "SwordEastJodan",            yaw: -0.88, pitch: 0.10, dist: 3.35, focus: [0, 1.15, 0.05], phase: 0.00 }
+  - { name: "east_hasso",     mode: "SwordEastHasso",            yaw: -0.70, pitch: 0.10, dist: 3.30, focus: [0, 1.10, 0.05], phase: 0.00 }
+  - { name: "shomen_0",       mode: "SwordEastShomenUchi",       yaw: -1.20, pitch: 0.10, dist: 3.35, focus: [0, 1.10, 0.10], phase: 0.30 }
+  - { name: "shomen_1",       mode: "SwordEastShomenUchi",       yaw: -1.20, pitch: 0.10, dist: 3.35, focus: [0, 1.10, 0.10], phase: 0.50 }
+  - { name: "shomen_2",       mode: "SwordEastShomenUchi",       yaw: -1.20, pitch: 0.10, dist: 3.35, focus: [0, 1.10, 0.10], phase: 0.66 }
+  - { name: "west_draw_0",    mode: "SwordWestDraw",             yaw: -0.75, pitch: 0.10, dist: 3.20, focus: [0, 1.00, 0.08], phase: 0.22 }
+  - { name: "west_draw_1",    mode: "SwordWestDraw",             yaw: -0.75, pitch: 0.10, dist: 3.20, focus: [0, 1.00, 0.08], phase: 0.55 }
+  - { name: "west_draw_2",    mode: "SwordWestDraw",             yaw: -0.75, pitch: 0.10, dist: 3.20, focus: [0, 1.00, 0.08], phase: 0.88 }
+  - { name: "west_stow_0",    mode: "SwordWestStow",             yaw: -0.75, pitch: 0.10, dist: 3.20, focus: [0, 1.00, 0.08], phase: 0.35 }
+  - { name: "west_stow_1",    mode: "SwordWestStow",             yaw: -0.75, pitch: 0.10, dist: 3.20, focus: [0, 1.00, 0.08], phase: 0.78 }
+  - { name: "iaido_draw_0",   mode: "SwordIaidoNukitsuke",       yaw:  0.75, pitch: 0.10, dist: 3.20, focus: [0, 0.96, 0.06], phase: 0.24 }
+  - { name: "iaido_draw_1",   mode: "SwordIaidoNukitsuke",       yaw:  0.75, pitch: 0.10, dist: 3.20, focus: [0, 0.96, 0.06], phase: 0.44 }
+  - { name: "iaido_draw_2",   mode: "SwordIaidoNukitsuke",       yaw:  0.42, pitch: 0.10, dist: 3.25, focus: [0, 0.98, 0.08], phase: 0.80 }
+  - { name: "iaido_noto_0",   mode: "SwordIaidoNoto",            yaw:  0.75, pitch: 0.10, dist: 3.15, focus: [0, 0.96, 0.05], phase: 0.42 }
+  - { name: "iaido_noto_1",   mode: "SwordIaidoNoto",            yaw:  0.75, pitch: 0.10, dist: 3.15, focus: [0, 0.96, 0.05], phase: 0.80 }
+  - { name: "box_guard",      mode: "UnarmedBoxingGuard",        yaw: -0.85, pitch: 0.10, dist: 2.95, focus: [0, 1.00, 0.05], phase: 0.00 }
+  - { name: "box_cross_0",    mode: "UnarmedBoxingCross",        yaw: -1.20, pitch: 0.10, dist: 3.05, focus: [0, 1.00, 0.10], phase: 0.25 }
+  - { name: "box_cross_1",    mode: "UnarmedBoxingCross",        yaw: -1.20, pitch: 0.10, dist: 3.05, focus: [0, 1.00, 0.10], phase: 0.56 }
+  - { name: "mt_kick_0",      mode: "UnarmedMuayThaiRoundhouse", yaw: -1.25, pitch: 0.10, dist: 3.20, focus: [0, 1.00, 0.08], phase: 0.26 }
+  - { name: "mt_kick_1",      mode: "UnarmedMuayThaiRoundhouse", yaw: -1.25, pitch: 0.10, dist: 3.20, focus: [0, 1.00, 0.08], phase: 0.52 }
+  - { name: "mt_teep",        mode: "UnarmedMuayThaiTeep",       yaw: -1.35, pitch: 0.10, dist: 3.10, focus: [0, 0.98, 0.10], phase: 0.55 }
+  - { name: "clinch_hook",    mode: "ClinchUnderhook",           yaw: -1.10, pitch: 0.10, dist: 2.95, focus: [0, 0.92, 0.10], phase: 0.50 }
+  - { name: "clinch_knee",    mode: "ClinchThaiKnee",            yaw: -1.25, pitch: 0.10, dist: 3.00, focus: [0, 0.96, 0.10], phase: 0.54 }
+  - { name: "ogoshi_0",       mode: "ClinchHipThrowOGoshi",      yaw: -0.85, pitch: 0.10, dist: 3.05, focus: [0, 0.92, 0.05], phase: 0.22 }
+  - { name: "ogoshi_1",       mode: "ClinchHipThrowOGoshi",      yaw: -0.85, pitch: 0.10, dist: 3.05, focus: [0, 0.88, 0.05], phase: 0.50 }
+  - { name: "ogoshi_2",       mode: "ClinchHipThrowOGoshi",      yaw: -0.85, pitch: 0.10, dist: 3.05, focus: [0, 0.92, 0.05], phase: 0.78 }
+  - { name: "footsweep",      mode: "ClinchFootSweep",           yaw: -0.75, pitch: 0.10, dist: 3.05, focus: [0, 0.92, 0.08], phase: 0.55 }
+
+- type: animCaptureSuite
+  id: AirCycles
+  waitFrames: 18
+  shots:
+  - { name: "fflip_0",    mode: "AirFrontFlip",      yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.06 }
+  - { name: "fflip_1",    mode: "AirFrontFlip",      yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.22 }
+  - { name: "fflip_2",    mode: "AirFrontFlip",      yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.42 }
+  - { name: "fflip_3",    mode: "AirFrontFlip",      yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.62 }
+  - { name: "fflip_4",    mode: "AirFrontFlip",      yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.80 }
+  - { name: "fflip_5",    mode: "AirFrontFlip",      yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.95 }
+  - { name: "bflip_0",    mode: "AirBackFlip",       yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.06 }
+  - { name: "bflip_1",    mode: "AirBackFlip",       yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.22 }
+  - { name: "bflip_2",    mode: "AirBackFlip",       yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.42 }
+  - { name: "bflip_3",    mode: "AirBackFlip",       yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.62 }
+  - { name: "bflip_4",    mode: "AirBackFlip",       yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.80 }
+  - { name: "bflip_5",    mode: "AirBackFlip",       yaw: -1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.95 }
+  - { name: "sflip_0",    mode: "AirSideFlip",       yaw:  0.00, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.06 }
+  - { name: "sflip_1",    mode: "AirSideFlip",       yaw:  0.00, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.22 }
+  - { name: "sflip_2",    mode: "AirSideFlip",       yaw:  0.00, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.42 }
+  - { name: "sflip_3",    mode: "AirSideFlip",       yaw:  0.00, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.62 }
+  - { name: "sflip_4",    mode: "AirSideFlip",       yaw:  0.00, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.80 }
+  - { name: "sflip_5",    mode: "AirSideFlip",       yaw:  0.00, pitch: 0.08, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.95 }
+  - { name: "nbp_side",   mode: "ZeroGFloat",        yaw: -1.57, pitch: 0.06, dist: 3.05, focus: [0, 0.98, 0.08], phase: 0.00 }
+  - { name: "nbp_front",  mode: "ZeroGFloat",        yaw:  0.00, pitch: 0.06, dist: 3.05, focus: [0, 0.98, 0.00], phase: 0.00 }
+  - { name: "nbp_top",    mode: "ZeroGFloat",        yaw: -1.57, pitch: 1.44, dist: 3.05, focus: [0, 0.98, 0.12], phase: 0.00 }
+  - { name: "ff_arch_s",  mode: "AirFreefallArch",   yaw: -1.57, pitch: 0.10, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.00 }
+  - { name: "ff_arch_q",  mode: "AirFreefallArch",   yaw: -0.65, pitch: 0.45, dist: 3.25, focus: [0, 0.96, 0.00], phase: 0.00 }
+  - { name: "ff_brace",   mode: "AirPreImpactBrace", yaw: -1.35, pitch: 0.10, dist: 3.15, focus: [0, 0.96, 0.00], phase: 0.00 }
+  - { name: "rec_flail",  mode: "FallFlail",         yaw:  0.45, pitch: 0.12, dist: 3.15, focus: [0, 0.96, 0.00], phase: 0.25 }
+  - { name: "rec_shield", mode: "FallHeadShield",    yaw:  0.45, pitch: 0.12, dist: 2.95, focus: [0, 0.98, 0.00], phase: 0.00 }
+  - { name: "rec_uk_fwd", mode: "FallUkemiBrace",    yaw: -1.25, pitch: 0.10, dist: 3.05, focus: [0, 0.96, 0.00], phase: 0.20 }
+  - { name: "rec_uk_bck", mode: "FallUkemiBrace",    yaw: -1.25, pitch: 0.10, dist: 3.05, focus: [0, 0.96, 0.00], phase: 0.80 }
+
+- type: animCaptureSuite
+  id: SwimCycles
+  waitFrames: 18
+  shots:
+  - { name: "breast_side_0",  mode: "SwimBreaststroke", yaw: 1.57, pitch: 0.06, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.05 }
+  - { name: "breast_side_1",  mode: "SwimBreaststroke", yaw: 1.57, pitch: 0.06, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.20 }
+  - { name: "breast_side_2",  mode: "SwimBreaststroke", yaw: 1.57, pitch: 0.06, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.35 }
+  - { name: "breast_side_3",  mode: "SwimBreaststroke", yaw: 1.57, pitch: 0.06, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.52 }
+  - { name: "breast_side_4",  mode: "SwimBreaststroke", yaw: 1.57, pitch: 0.06, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.68 }
+  - { name: "breast_side_5",  mode: "SwimBreaststroke", yaw: 1.57, pitch: 0.06, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.83 }
+  - { name: "breast_top_0",   mode: "SwimBreaststroke", yaw: 1.57, pitch: 1.44, dist: 3.45, focus: [0, 0.92, 0.00], phase: 0.05 }
+  - { name: "breast_top_1",   mode: "SwimBreaststroke", yaw: 1.57, pitch: 1.44, dist: 3.45, focus: [0, 0.92, 0.00], phase: 0.20 }
+  - { name: "breast_top_2",   mode: "SwimBreaststroke", yaw: 1.57, pitch: 1.44, dist: 3.45, focus: [0, 0.92, 0.00], phase: 0.35 }
+  - { name: "breast_top_3",   mode: "SwimBreaststroke", yaw: 1.57, pitch: 1.44, dist: 3.45, focus: [0, 0.92, 0.00], phase: 0.52 }
+  - { name: "breast_top_4",   mode: "SwimBreaststroke", yaw: 1.57, pitch: 1.44, dist: 3.45, focus: [0, 0.92, 0.00], phase: 0.68 }
+  - { name: "breast_top_5",   mode: "SwimBreaststroke", yaw: 1.57, pitch: 1.44, dist: 3.45, focus: [0, 0.92, 0.00], phase: 0.83 }
+  - { name: "breast_front_0", mode: "SwimBreaststroke", yaw: 0.00, pitch: 0.08, dist: 2.95, focus: [0, 0.95, 0.30], phase: 0.05 }
+  - { name: "breast_front_1", mode: "SwimBreaststroke", yaw: 0.00, pitch: 0.08, dist: 2.95, focus: [0, 0.95, 0.30], phase: 0.20 }
+  - { name: "breast_front_2", mode: "SwimBreaststroke", yaw: 0.00, pitch: 0.08, dist: 2.95, focus: [0, 0.95, 0.30], phase: 0.35 }
+  - { name: "breast_front_3", mode: "SwimBreaststroke", yaw: 0.00, pitch: 0.08, dist: 2.95, focus: [0, 0.95, 0.30], phase: 0.52 }
+  - { name: "breast_front_4", mode: "SwimBreaststroke", yaw: 0.00, pitch: 0.08, dist: 2.95, focus: [0, 0.95, 0.30], phase: 0.68 }
+  - { name: "breast_front_5", mode: "SwimBreaststroke", yaw: 0.00, pitch: 0.08, dist: 2.95, focus: [0, 0.95, 0.30], phase: 0.83 }
+  - { name: "side_0",         mode: "SwimSidestroke",   yaw: 1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.05 }
+  - { name: "side_1",         mode: "SwimSidestroke",   yaw: 1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.20 }
+  - { name: "side_2",         mode: "SwimSidestroke",   yaw: 1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.36 }
+  - { name: "side_3",         mode: "SwimSidestroke",   yaw: 1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.54 }
+  - { name: "side_4",         mode: "SwimSidestroke",   yaw: 1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.72 }
+  - { name: "side_5",         mode: "SwimSidestroke",   yaw: 1.57, pitch: 0.08, dist: 3.25, focus: [0, 0.92, 0.00], phase: 0.92 }
+  - { name: "tread_0",        mode: "SwimTread",        yaw: 0.42, pitch: 0.12, dist: 3.15, focus: [0, 0.92, 0.00], phase: 0.00 }
+  - { name: "tread_1",        mode: "SwimTread",        yaw: 0.42, pitch: 0.12, dist: 3.15, focus: [0, 0.92, 0.00], phase: 0.25 }
+  - { name: "tread_2",        mode: "SwimTread",        yaw: 0.42, pitch: 0.12, dist: 3.15, focus: [0, 0.92, 0.00], phase: 0.50 }
+  - { name: "tread_3",        mode: "SwimTread",        yaw: 0.42, pitch: 0.12, dist: 3.15, focus: [0, 0.92, 0.00], phase: 0.75 }
+  - { name: "dive_0",         mode: "SwimUnderwater",   yaw: 1.57, pitch: 0.06, dist: 3.35, focus: [0, 0.92, 0.00], phase: 0.05 }
+  - { name: "dive_1",         mode: "SwimUnderwater",   yaw: 1.57, pitch: 0.06, dist: 3.35, focus: [0, 0.92, 0.00], phase: 0.35 }
+  - { name: "dive_2",         mode: "SwimUnderwater",   yaw: 1.57, pitch: 0.06, dist: 3.35, focus: [0, 0.92, 0.00], phase: 0.68 }
+  - { name: "dive_3",         mode: "SwimUnderwater",   yaw: 1.57, pitch: 0.06, dist: 3.35, focus: [0, 0.92, 0.00], phase: 0.83 }
+
+- type: animCaptureSuite
+  id: AnimCycles
+  waitFrames: 18
+  shots:
+  - { name: "walk_0",    mode: "Walk",         yaw: -1.50, pitch: 0.10, dist: 3.30, focus: [0, 0.96, 0.00],  phase: 0.00 }
+  - { name: "walk_1",    mode: "Walk",         yaw: -1.50, pitch: 0.10, dist: 3.30, focus: [0, 0.96, 0.00],  phase: 0.25 }
+  - { name: "walk_2",    mode: "Walk",         yaw: -1.50, pitch: 0.10, dist: 3.30, focus: [0, 0.96, 0.00],  phase: 0.50 }
+  - { name: "walk_3",    mode: "Walk",         yaw: -1.50, pitch: 0.10, dist: 3.30, focus: [0, 0.96, 0.00],  phase: 0.75 }
+  - { name: "jog_0",     mode: "Jog",          yaw: -1.50, pitch: 0.10, dist: 3.30, focus: [0, 0.94, 0.00],  phase: 0.04 }
+  - { name: "jog_1",     mode: "Jog",          yaw: -1.50, pitch: 0.10, dist: 3.30, focus: [0, 0.94, 0.00],  phase: 0.28 }
+  - { name: "jog_2",     mode: "Jog",          yaw: -1.50, pitch: 0.10, dist: 3.30, focus: [0, 0.94, 0.00],  phase: 0.54 }
+  - { name: "jog_3",     mode: "Jog",          yaw: -1.50, pitch: 0.10, dist: 3.30, focus: [0, 0.94, 0.00],  phase: 0.78 }
+  - { name: "sprint_0",  mode: "Run",          yaw: -1.50, pitch: 0.10, dist: 3.35, focus: [0, 0.94, 0.00],  phase: 0.04 }
+  - { name: "sprint_1",  mode: "Run",          yaw: -1.50, pitch: 0.10, dist: 3.35, focus: [0, 0.94, 0.00],  phase: 0.28 }
+  - { name: "sprint_2",  mode: "Run",          yaw: -1.50, pitch: 0.10, dist: 3.35, focus: [0, 0.94, 0.00],  phase: 0.54 }
+  - { name: "sprint_3",  mode: "Run",          yaw: -1.50, pitch: 0.10, dist: 3.35, focus: [0, 0.94, 0.00],  phase: 0.78 }
+  - { name: "wcrouch_0", mode: "CrouchWalk",   yaw: -1.50, pitch: 0.10, dist: 2.75, focus: [0, 0.58, 0.08],  phase: 0.00 }
+  - { name: "wcrouch_1", mode: "CrouchWalk",   yaw: -1.50, pitch: 0.10, dist: 2.75, focus: [0, 0.58, 0.08],  phase: 0.25 }
+  - { name: "wcrouch_2", mode: "CrouchWalk",   yaw: -1.50, pitch: 0.10, dist: 2.75, focus: [0, 0.58, 0.08],  phase: 0.50 }
+  - { name: "wcrouch_3", mode: "CrouchWalk",   yaw: -1.50, pitch: 0.10, dist: 2.75, focus: [0, 0.58, 0.08],  phase: 0.75 }
+  - { name: "jcrouch_0", mode: "CrouchRun",    yaw: -1.50, pitch: 0.10, dist: 2.85, focus: [0, 0.64, 0.08],  phase: 0.04 }
+  - { name: "jcrouch_1", mode: "CrouchRun",    yaw: -1.50, pitch: 0.10, dist: 2.85, focus: [0, 0.64, 0.08],  phase: 0.28 }
+  - { name: "jcrouch_2", mode: "CrouchRun",    yaw: -1.50, pitch: 0.10, dist: 2.85, focus: [0, 0.64, 0.08],  phase: 0.54 }
+  - { name: "jcrouch_3", mode: "CrouchRun",    yaw: -1.50, pitch: 0.10, dist: 2.85, focus: [0, 0.64, 0.08],  phase: 0.78 }
+  - { name: "wcrawl_0",  mode: "WalkCrawl",    yaw:  1.54, pitch: 0.14, dist: 2.70, focus: [0, 0.20, -0.05], phase: 0.02 }
+  - { name: "wcrawl_1",  mode: "WalkCrawl",    yaw:  1.54, pitch: 0.14, dist: 2.70, focus: [0, 0.20, -0.05], phase: 0.27 }
+  - { name: "wcrawl_2",  mode: "WalkCrawl",    yaw:  1.54, pitch: 0.14, dist: 2.70, focus: [0, 0.20, -0.05], phase: 0.52 }
+  - { name: "wcrawl_3",  mode: "WalkCrawl",    yaw:  1.54, pitch: 0.14, dist: 2.70, focus: [0, 0.20, -0.05], phase: 0.77 }
+  - { name: "crawl_0",   mode: "FrontCrawl",   yaw:  1.54, pitch: 0.14, dist: 2.70, focus: [0, 0.24, -0.05], phase: 0.02 }
+  - { name: "crawl_1",   mode: "FrontCrawl",   yaw:  1.54, pitch: 0.14, dist: 2.70, focus: [0, 0.24, -0.05], phase: 0.27 }
+  - { name: "crawl_2",   mode: "FrontCrawl",   yaw:  1.54, pitch: 0.14, dist: 2.70, focus: [0, 0.24, -0.05], phase: 0.52 }
+  - { name: "crawl_3",   mode: "FrontCrawl",   yaw:  1.54, pitch: 0.14, dist: 2.70, focus: [0, 0.24, -0.05], phase: 0.77 }
+  - { name: "mantle_0",  mode: "LedgeClamber", yaw:  2.92, pitch: 0.16, dist: 3.10, focus: [0, 0.88, 0.10],  actionT: 0.299 }
+  - { name: "mantle_1",  mode: "LedgeClamber", yaw:  2.92, pitch: 0.16, dist: 3.10, focus: [0, 0.88, 0.10],  actionT: 0.529 }
+  - { name: "mantle_2",  mode: "LedgeClamber", yaw:  2.92, pitch: 0.16, dist: 3.10, focus: [0, 0.88, 0.10],  actionT: 0.851 }
+  - { name: "mantle_3",  mode: "LedgeClamber", yaw:  2.92, pitch: 0.16, dist: 3.10, focus: [0, 0.88, 0.10],  actionT: 1.081 }
+
+- type: animCaptureSuite
+  id: AnimRefs
+  waitFrames: 35
+  shots:
+  - { name: "01_idle",         mode: "Idle",         yaw: -1.15, pitch: 0.12, dist: 3.35, focus: [0, 1.00, 0.00] }
+  - { name: "02_walk",         mode: "Walk",         yaw: -1.50, pitch: 0.10, dist: 3.35, focus: [0, 0.98, 0.00],  phase: 0.04 }
+  - { name: "03_jog",          mode: "Jog",          yaw: -1.50, pitch: 0.10, dist: 3.35, focus: [0, 0.96, 0.00],  phase: 0.06 }
+  - { name: "04_sprint",       mode: "Run",          yaw: -1.50, pitch: 0.10, dist: 3.35, focus: [0, 0.94, 0.00],  phase: 0.28 }
+  - { name: "05_crouch_idle",  mode: "Crouch",       yaw: -1.54, pitch: 0.10, dist: 2.55, focus: [0, 0.54, 0.06] }
+  - { name: "06_crouch_walk",  mode: "CrouchRun",    yaw: -1.50, pitch: 0.10, dist: 2.75, focus: [0, 0.62, 0.08],  phase: 0.05 }
+  - { name: "07_prone_crawl",  mode: "FrontCrawl",   yaw:  1.54, pitch: 0.12, dist: 2.70, focus: [0, 0.24, -0.05], phase: 0.52 }
+  - { name: "08_brake_pivot",  mode: "Pivot180",     yaw: -0.35, pitch: 0.28, dist: 2.95, focus: [0, 0.66, 0.00],  actionT: 0.776 }
+  - { name: "09_dolphin_dive", mode: "DolphinDive",  yaw: -1.45, pitch: 0.14, dist: 3.35, focus: [0, 0.50, 0.25],  actionT: 0.8404 }
+  - { name: "10_mantle_hook",  mode: "LedgeClamber", yaw:  2.92, pitch: 0.16, dist: 3.10, focus: [0, 0.88, 0.10],  actionT: 0.529 }
+  - { name: "11_mantle_step",  mode: "LedgeClamber", yaw:  2.92, pitch: 0.16, dist: 3.10, focus: [0, 0.88, 0.10],  actionT: 0.851 }
