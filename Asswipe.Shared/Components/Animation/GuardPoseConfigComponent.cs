@@ -10,9 +10,8 @@ namespace Asswipe.Shared.Components.Animation;
 /// </summary>
 public struct GuardPoseConfigComponent : IComponent
 {
-    /// <summary>The default unarmed guard key: fists up in front of the face. A guard pose that keys the hips or places the feet
-    /// (Atk_GuardAlt: the hips turned side-on, the feet bladed) brings those too.</summary>
-    public const string DefaultPose = "Atk_Guard";
+    /// <summary>Default unarmed guard pose id (empty while legacy combat poses are removed; firearm/weapon stances provide their own pose ids).</summary>
+    public const string DefaultPose = "";
 
     public ProtoId<PosePrototype> Pose = DefaultPose;
     /// <summary>Guard spring: natural frequency (Hz) and damping ratio (the hands snap up, with a little give).</summary>

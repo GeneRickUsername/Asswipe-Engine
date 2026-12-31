@@ -12,7 +12,7 @@ public struct ParametricGaitInput
     public float Speed;
     /// <summary>Reference walk speed (m/s, default ~2.2).</summary>
     public float WalkSpeed;
-    /// <summary>Reference full run speed (m/s, default ~5.5).</summary>
+    /// <summary>Reference full run speed (m/s, default ~7.8).</summary>
     public float RunSpeed;
     /// <summary>Surveyor-wheel gait cycle phase in [0, 1). 0 = left heel-strike, 0.5 = right heel-strike.</summary>
     public float Phase;
@@ -133,14 +133,33 @@ public static class ParametricGaitModel
 
         // Multi-frame GIF-traced stride scales across all 5 distinct bipedal gaits:
         // - Walk (cycle_walk F0-F34): compact, heavy, grounded stalk (1.42x)
-        // - Jog (cycle_jog F50-F86): agile rhythmic stealth-jog (1.92x)
+        // - Jog (cycle_jog F50-F86): agile rhythmic stealth-jog (2.05x)
         // - Run/Sprint (cycle_sprint F0-F22): explosive high-knee flight stride (2.52x)
         // - Walk Crouch (cycle_crouch_start F14-F24): short careful creeping step (1.06x)
         // - Jog Crouch (cycle_crouch_run F24-F62): wide driving panther crouch-run stride (1.56x)
-        float uprightScale = 1.42f + 0.50f * walkToJog + 0.60f * jogToRun;
+        float uprightScale = 1.42f + 0.63f * walkToJog + 0.47f * jogToRun;
         float crouchJogRamp = Smooth01((s - ws * 0.85f) / MathF.Max(0.5f, 3.55f - ws * 0.85f));
         float crouchScale = float.Lerp(1.06f, 1.56f, crouchJogRamp);
         return uprightScale + (crouchScale - uprightScale) * c;
+    }
+
+    /// <summary>
+    /// Computes the exact stance duty factor for a given speed, walk/run reference speeds, and crouch weight,
+    /// so ground-synced surveyor phase (<c>cycleLength = stride / duty</c>) locks the stance foot to the ground
+    /// with zero slip across Walk, Jog, Sprint (double-float flight), Walk Crouch, and Jog Crouch!
+    /// </summary>
+    public static float ComputeStanceDutyForSpeed(float speed, float walkSpeed, float runSpeed, float crouch)
+    {
+        float s = MathF.Max(0f, speed);
+        float ws = MathF.Max(0.8f, walkSpeed > 0.1f ? walkSpeed : 2.2f);
+        float rs = MathF.Max(ws + 1.0f, runSpeed > ws ? runSpeed : 7.8f);
+        float c = Math.Clamp(crouch, 0f, 1f);
+        float jogSpeed = ws + (rs - ws) * 0.48f;
+        float jogRamp = Smooth01((s - ws * 0.88f) / MathF.Max(0.5f, jogSpeed - ws * 0.88f)) * (1f - c);
+        float runRamp = Smooth01((s - jogSpeed * 0.90f) / MathF.Max(0.5f, rs - jogSpeed * 0.90f)) * (1f - c);
+        float runIntensity = Math.Clamp(jogRamp * (1f - runRamp) * 0.48f + runRamp, 0f, 1f);
+        float crouchJog = Smooth01((s - ws * 0.85f) / MathF.Max(0.5f, 3.55f - ws * 0.85f)) * c;
+        return ComputeStanceDuty(runIntensity, c, crouchJog);
     }
 
     /// <summary>Evaluates all body, torso, arm, and ankle parametric curves for the current frame.</summary>
@@ -148,7 +167,7 @@ public static class ParametricGaitModel
     {
         float speed = float.IsFinite(input.Speed) ? MathF.Max(0f, input.Speed) : 0f;
         float ws = MathF.Max(0.8f, input.WalkSpeed > 0.1f ? input.WalkSpeed : 2.2f);
-        float rs = MathF.Max(ws + 1.0f, input.RunSpeed > ws ? input.RunSpeed : 5.5f);
+        float rs = MathF.Max(ws + 1.0f, input.RunSpeed > ws ? input.RunSpeed : 7.8f);
         float jogSpeed = ws + (rs - ws) * 0.48f;
 
         float phase = Wrap01(input.Phase);

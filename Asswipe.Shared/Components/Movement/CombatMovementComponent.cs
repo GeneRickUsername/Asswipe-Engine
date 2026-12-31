@@ -587,7 +587,7 @@ public struct CombatMovementComponent : IComponent
     {
         PlayerControlled = false;
         TankLaneControls = false;
-        WalkSpeed = 2.2f; RunSpeed = 5.5f; Acceleration = 30f; Deceleration = 7f; RunRampTime = 1.5f; RunRampDownTime = 0.8f;
+        WalkSpeed = 2.2f; RunSpeed = 7.8f; Acceleration = 30f; Deceleration = 7f; RunRampTime = 0.65f; RunRampDownTime = 0.75f;
         LaneSwitchSpeed = 5f;
         TurnInPlaceThreshold = 60f; TurnInPlaceRate = 270f; LookFollowRate = 420f;
         TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f; Weight = 1f;

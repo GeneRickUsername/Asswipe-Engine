@@ -85,8 +85,8 @@ public sealed class FallSystem : EntitySystem
     public float WritheMuscle { get; set; } = 0.7f;
     /// <summary>Muscle the clutching arms get while down (at full clutch), so the hands stay on the wound.</summary>
     public float ClutchMuscle { get; set; } = 0.6f;
-    /// <summary>Pose that covers the face (fists in front of it).</summary>
-    public string FaceGuardPose { get; set; } = "Atk_Guard";
+    /// <summary>Pose that covers the face/head against impending impact.</summary>
+    public string FaceGuardPose { get; set; } = "Fall_ProtectHead";
     /// <summary>Muscle the down reactions get (at full weight) so the poses show on a weak, knocked-down body.</summary>
     public float DownReactionMuscle { get; set; } = 0.45f;
     /// <summary>Seconds the guards stay up after a hit or a tumble (the alarm fades over this).</summary>

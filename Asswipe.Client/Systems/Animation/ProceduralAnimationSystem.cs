@@ -88,7 +88,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             if (!rootEntity.Has<FabrikChainSourceComponent>())
                 AddComponent(rootEntity, new FabrikChainSourceComponent { Chains = new List<FabrikChainSpec>() });
 
-            float walkSpeed = 2.2f, runSpeed = 5.5f, speedRespHz = 5.0f, leanTurn = 0f;
+            float walkSpeed = 2.2f, runSpeed = 7.8f, speedRespHz = 5.0f, leanTurn = 0f;
             bool crawling = false;
             if (rootEntity.Has<CombatMovementComponent>())
             {
@@ -111,7 +111,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
     }
 
     /// <summary>Advances speed smoothing spring, stride fade spring, continuous stride scale, and ground-synced surveyor phase.</summary>
-    public static void AdvanceCycle(ref ProceduralLocomotionComponent loco, float dt, float walkSpeed = 2.2f, float runSpeed = 5.5f, bool crawling = false, float speedResponseHz = 5.0f, float leanTurnIntensity = 0f)
+    public static void AdvanceCycle(ref ProceduralLocomotionComponent loco, float dt, float walkSpeed = 2.2f, float runSpeed = 7.8f, bool crawling = false, float speedResponseHz = 5.0f, float leanTurnIntensity = 0f)
     {
         float speed = float.IsFinite(loco.MoveSpeed) ? MathF.Max(0f, loco.MoveSpeed) : 0f;
         bool isMoving = speed > 0.01f;
@@ -136,8 +136,11 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         if (loco.SyncPhaseToGroundTravel && (stride > 1e-3f || loco.CycleLengthOverride > 1e-3f || crawling))
         {
             float travel = loco.TravelFed ? MathF.Max(0f, loco.PendingTravel) : speed * dt;
-            // Crawl cycle covers ~0.72 m per full contralateral elbow+knee cycle; bipedal covers 2 * stride.
-            float cycleLength = crawling ? 0.72f : (loco.CycleLengthOverride > 1e-3f ? loco.CycleLengthOverride : 2f * stride);
+            // Crawl cycle covers ~0.72 m per full contralateral elbow+knee cycle;
+            // Bipedal stance sweeps `stride` over [0, duty), so exact zero-slip ground travel per full cycle is `stride / duty`
+            // (equals 2*stride at Walk duty=0.50, and ~3.125*stride at Sprint duty=0.32 with double-float flight!).
+            float duty = ParametricGaitModel.ComputeStanceDutyForSpeed(loco.SmoothedSpeed, walkSpeed, runSpeed, sneak);
+            float cycleLength = crawling ? 0.72f : (loco.CycleLengthOverride > 1e-3f ? loco.CycleLengthOverride : stride / MathF.Max(0.25f, duty));
             advance = travel / MathF.Max(0.15f, cycleLength);
             if (loco.Reverse) advance = -advance;
         }
@@ -260,7 +263,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
 
         float sideStep = StepSideStep(rig, ref loco, ev.DeltaTime);
 
-        float walkSpeed = 2.2f, runSpeed = 5.5f, crouch = Math.Clamp(loco.Sneak, 0f, 1.3f);
+        float walkSpeed = 2.2f, runSpeed = 7.8f, crouch = Math.Clamp(loco.Sneak, 0f, 1.3f);
         if (rig.Has<CombatMovementComponent>())
         {
             ref readonly var mv = ref rig.Get<CombatMovementComponent>();
@@ -673,7 +676,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             return;
 
         float crouch = rigCrouch(rootEntity, in loco);
-        float walkSpeed = 2.2f, runSpeed = 5.5f;
+        float walkSpeed = 2.2f, runSpeed = 7.8f;
         if (rootEntity.Has<CombatMovementComponent>())
         {
             ref readonly var mv = ref rootEntity.Get<CombatMovementComponent>();

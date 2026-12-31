@@ -11,9 +11,9 @@
     playerControlled: false
     velocityFacing: true
     walkSpeed: 2.2
-    runSpeed: 5.5
-    runRampTime: 1.0
-    runRampDownTime: 1.0
+    runSpeed: 7.8
+    runRampTime: 0.65
+    runRampDownTime: 0.75
     acceleration: 18.0
   - type: SquadMember
   - type: Ai
@@ -35,9 +35,9 @@
     playerControlled: false
     velocityFacing: true
     walkSpeed: 2.2
-    runSpeed: 5.5
-    runRampTime: 1.0
-    runRampDownTime: 1.0
+    runSpeed: 7.8
+    runRampTime: 0.65
+    runRampDownTime: 0.75
     acceleration: 18.0
   - type: SquadMember
   - type: Ai
@@ -59,9 +59,9 @@
     playerControlled: false
     velocityFacing: true
     walkSpeed: 2.2
-    runSpeed: 5.5
-    runRampTime: 1.0
-    runRampDownTime: 1.0
+    runSpeed: 7.8
+    runRampTime: 0.65
+    runRampDownTime: 0.75
     acceleration: 18.0
   - type: SquadMember
   - type: EnergyShield
@@ -88,9 +88,9 @@
     playerControlled: false
     velocityFacing: true
     walkSpeed: 2.2
-    runSpeed: 5.5
-    runRampTime: 1.0
-    runRampDownTime: 1.0
+    runSpeed: 7.8
+    runRampTime: 0.65
+    runRampDownTime: 0.75
     acceleration: 18.0
   - type: SquadMember
   - type: EnergyShield

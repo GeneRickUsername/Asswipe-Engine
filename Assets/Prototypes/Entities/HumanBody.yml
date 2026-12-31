@@ -219,11 +219,11 @@
   - type: CombatMovement
     playerControlled: true
     walkSpeed: 2.2
-    runSpeed: 5.5
+    runSpeed: 7.8
     # With run held the speed builds from walking pace to the run over runRampTime (s); releasing run or stopping eases
     # back down, braking at deceleration (m/s^2) instead of the 30 m/s^2 acceleration.
-    runRampTime: 1.0
-    runRampDownTime: 1.0
+    runRampTime: 0.65
+    runRampDownTime: 0.75
     deceleration: 7.0
     jumpSpeed: 5.2
     wallRunMaxTime: 1.1
@@ -274,9 +274,8 @@
     shinFootForward: 0.06
     shinFootMinHeight: 0.12
   # How the posed body stands on the floor (RigGroundingSystem): foot planting, the guard's height, rolls. Roll contacts use the defaults.
-  # Guard (GuardAnimationSystem): the unarmed guard key and the spring that brings it in. Every value is the default.
+  # Guard (GuardAnimationSystem): firearm/weapon guard spring. Unarmed pose left empty until melee combat styles replace legacy combat poses.
   - type: GuardPoseConfig
-    pose: Atk_Guard
     transitionSeconds: 0.5
     frequency: 7
     damping: 0.8

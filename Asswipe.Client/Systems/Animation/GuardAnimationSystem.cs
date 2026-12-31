@@ -42,7 +42,7 @@ public sealed class GuardAnimationSystem : EntitySystem
 
     private bool Apply(in PoseEvaluationEvent frame, GuardStance stance, float weight)
     {
-        if (stance.Pose == null) return false;
+        if (string.IsNullOrEmpty(stance.Pose)) return false;
         var layer = frame with { MirrorPoses = stance.Mirror };
         if (FirearmStanceSystem.Owns(stance.Pose)) return _firearms.Blend(layer, stance.Pose, weight);
         if (!stance.Armed) return layer.Blend(stance.Pose, weight, RigPoseMath.IsFullBody);
@@ -99,10 +99,11 @@ public sealed class GuardAnimationSystem : EntitySystem
         bool firearm = weapon?.Kind == WeaponKind.Firearm ||
             (rig.Has<Asswipe.Shared.Components.Weapons.FirearmComponent>() && rig.Get<Asswipe.Shared.Components.Weapons.FirearmComponent>().Drawn);
         if (firearm && !attacking) pose = FirearmStanceSystem.Select(rig, move);
-        bool armedGuard = !unarmed && !string.IsNullOrEmpty(pose);
+        bool hasPose = !string.IsNullOrEmpty(pose);
+        bool armedGuard = !unarmed && hasPose;
         bool handsFree = move.Mode is not (MovementMode.Swim or MovementMode.Sit or MovementMode.Climb or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb);
         // Keep the weapon stance beneath a free swing through recovery. This grants no blocking state.
-        bool blocking = handsFree && (unarmed || armedGuard)
+        bool blocking = handsFree && hasPose && (unarmed || armedGuard)
             && (firearm || action.Blocking || move.SquaredUp || (armedGuard && attacking))
             && ActRules.CanAct(rig, ActKind.Guard);
         if (!blocking && !st.Active) { st.Applied = 0f; if (record) LastGuardWeight = 0f; return; }
