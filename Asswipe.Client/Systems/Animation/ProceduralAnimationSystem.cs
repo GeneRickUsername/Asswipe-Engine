@@ -12,6 +12,7 @@ using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
+using Asswipe.Shared.Systems.Ocean;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Animation;
@@ -38,6 +39,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
     [Dependency] private RigGroundingSystem _grounding = default!;
     [Dependency] private GuardAnimationSystem _guards = default!;
     [Dependency] private DefenseAnimationSystem _defense = default!;
+    [Dependency] private SeaSystem _sea = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => 10;
@@ -107,6 +109,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                 crawling = true;
 
             AdvanceCycle(ref rootEntity.Get<ProceduralLocomotionComponent>(), dt, walkSpeed, runSpeed, crawling, speedRespHz, leanTurn);
+            StepSwimState(rootEntity, dt);
         }
     }
 
@@ -172,6 +175,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             case PoseEvaluationStage.Priority:
                 ApplyHop(rig, in rig.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
                 ApplyCrawl(rig, in rig.Get<ProceduralLocomotionComponent>(), in ev);
+                ApplySwim(rig, in ev);
                 ApplyRighting(rig, in ev);
                 ApplyMgsvAction(rig, in ev);
                 ApplyParkour(rig, in ev);
@@ -258,7 +262,8 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                 || (IsJumpPoseActive(in mvOwn) && mvOwn.JumpPhase != JumpPhase.Landing)) return;
         }
         float rollTakeover = RollTakeoverWeight(rig, ev.DeltaTime);
-        float locoScale = 1f - rollTakeover;
+        float swimTakeover = CurrentSwimWeight(rig);
+        float locoScale = (1f - rollTakeover) * (1f - swimTakeover);
         if (locoScale <= 1e-4f) return;
 
         float sideStep = StepSideStep(rig, ref loco, ev.DeltaTime);
@@ -545,7 +550,8 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         }
 
         cached = new RigBodyMetrics(hipX, hipY, footY, footZ, legLen, torsoLen, armLen, shWidth, headOff);
-        _rigMetrics[rig] = cached;
+        if (rest != null && rest.Count > 0)
+            _rigMetrics[rig] = cached;
         return cached;
     }
 
@@ -609,7 +615,8 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         if (!rig.Has<CombatMovementComponent>()) return;
         ref readonly var move = ref rig.Get<CombatMovementComponent>();
         if (move.Handstand != HandstandPhase.None || move.Maneuver is Maneuver.Roll or Maneuver.AirFlip
-            || move.PostureTransition != PostureTransition.None || move.LocoAction != LocomotionAction.None) return;
+            || move.PostureTransition != PostureTransition.None || move.LocoAction != LocomotionAction.None
+            || move.Mode == MovementMode.Swim || CurrentSwimWeight(rig) > 0.25f) return;
         bool record = move.PlayerControlled;
 
         _guards.PoseGuard(rig, in move, ev, record);
@@ -673,6 +680,8 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         if (PlaceParkourIkTargets(rootEntity, ref chainSource, rootPos, rootRot))
             return;
         if (PlaceJumpIkTargets(rootEntity, ref chainSource, rootPos, rootRot))
+            return;
+        if (PlaceSwimIkTargets(rootEntity, ref chainSource, rootPos, rootRot))
             return;
 
         float crouch = rigCrouch(rootEntity, in loco);
@@ -898,6 +907,8 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         bool rolling = hasMove && (move.Maneuver == Maneuver.AirFlip || (move.Maneuver == Maneuver.Roll && move.RollStyle != RollStyle.WalkDrive));
         float crawlWeight = hasMove ? EffectiveCrawlWeight(rig, in move) : (rig.Has<LostLegsComponent>() ? rig.Get<LostLegsComponent>().Crawl : 0f);
         bool crawling = crawlWeight > 0.05f;
+        float swimWeight = CurrentSwimWeight(rig);
+        bool swimming = swimWeight > 0.05f;
         bool airborne = hasMove && !move.Grounded;
         bool maneuver = hasMove && move.Maneuver != Maneuver.None && !(move.Maneuver == Maneuver.Roll && move.RollStyle == RollStyle.WalkDrive);
         bool recovering = rig.Has<AnimationFightComponent>() && rig.Get<AnimationFightComponent>().TemporaryRecoveryPose != null;
@@ -976,7 +987,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                     // our procedural crouch/sprint torso lean or shoves tucked elbows outward!
                     // (Any weapon, grab, block, or aim layer sets Claimed = true which automatically overrides PoseLock to 0.)
                     if (isHead || isHand) want = 1f;
-                    if (isFoot && (crawling || airborne || maneuver)) want = 1f;
+                    if (isFoot && (crawling || swimming || airborne || maneuver)) want = 1f;
                 }
             }
 
@@ -987,6 +998,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             if (handstanding) current = 0f;
             else if ((recovering || maneuver) && !rolling && !righting && !mgsvAction && !parkour5A && !jumping && (isHand || isFoot || isHead)) current = 1f;
             if (crawling && !righting && !mgsvAction && !parkour5A && !jumping && (isHand || isFoot || isHead)) current = MathF.Max(current, crawlWeight);
+            if (swimming && (isHand || isFoot || isHead)) current = MathF.Max(current, swimWeight);
             if (current <= 0f) _poseLocks.Remove(key);
             else _poseLocks[key] = current;
 
@@ -1112,7 +1124,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         if (!rig.Has<CombatMovementComponent>() || !rig.Has<TransformComponent>()) return;
         ref readonly var mv = ref rig.Get<CombatMovementComponent>();
         if (mv.Maneuver != Maneuver.None || mv.Handstand != HandstandPhase.None || mv.PostureTransition != PostureTransition.None
-            || mv.CrawlBarrelRolling || mv.CrawlAiming)
+            || mv.CrawlBarrelRolling || mv.CrawlAiming || mv.Mode == MovementMode.Swim || CurrentSwimWeight(rig) > 0.1f)
         {
             _headAntic.Remove(rig);
             return;

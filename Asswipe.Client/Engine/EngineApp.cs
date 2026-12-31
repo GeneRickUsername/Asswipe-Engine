@@ -73,6 +73,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private string? _animCaptureDir;
     private bool _animCaptureCycles;
+    private bool _animCaptureSwim;
     private bool _animCaptureOpened;
     private int _animCaptureStep;
     private int _animCaptureWaitFrames;
@@ -144,13 +145,14 @@ public abstract class EngineApp : EngineClass, IDisposable
         _screenshotMapLoaded = false;
     }
 
-    public void ConfigureAnimRefCapture(string outDir, bool cyclesMode = false)
+    public void ConfigureAnimRefCapture(string outDir, bool cyclesMode = false, bool swimMode = false)
     {
         _animCaptureDir = outDir;
         _animCaptureCycles = cyclesMode;
+        _animCaptureSwim = swimMode;
         _animCaptureOpened = false;
         _animCaptureStep = 0;
-        _animCaptureWaitFrames = cyclesMode ? 22 : 35;
+        _animCaptureWaitFrames = (cyclesMode || swimMode) ? 18 : 35;
     }
 
     public EngineApp(int width, int height, string title = "Asswipe Engine")
@@ -754,7 +756,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     {
         var screens = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.UiScreenSystem>();
         var editor = IoCManager.Resolve<Asswipe.Client.Systems.Editor.ProceduralEditorSystem>();
-        int waitPerShot = _animCaptureCycles ? 22 : 35;
+        int waitPerShot = (_animCaptureCycles || _animCaptureSwim) ? 18 : 35;
         if (!_animCaptureOpened)
         {
             _animCaptureOpened = true;
@@ -770,8 +772,49 @@ public abstract class EngineApp : EngineClass, IDisposable
         }
         if (!editor.IsReadyForCapture) return;
 
-        // Clean reference-angle-matched shots (single refs OR 4-phase full-cycle motion strips for all 7 gaits + mantle):
-        (string Name, Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode Mode, float Yaw, float Pitch, float Dist, System.Numerics.Vector3 Focus, float Phase, float ActionT)[] shots = _animCaptureCycles
+        // Clean reference-angle-matched shots (swim 6-phase strips, 4-phase gait strips, or single refs):
+        (string Name, Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode Mode, float Yaw, float Pitch, float Dist, System.Numerics.Vector3 Focus, float Phase, float ActionT)[] shots = _animCaptureSwim
+        ? [
+            // 1. Breaststroke Side View (6 phases matching strip_breaststroke2.png — swimmer facing LEFT)
+            ("breast_side_0",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 0.06f, 3.25f, new(0f, 0.92f, 0.00f), 0.05f, -1f),
+            ("breast_side_1",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 0.06f, 3.25f, new(0f, 0.92f, 0.00f), 0.20f, -1f),
+            ("breast_side_2",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 0.06f, 3.25f, new(0f, 0.92f, 0.00f), 0.35f, -1f),
+            ("breast_side_3",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 0.06f, 3.25f, new(0f, 0.92f, 0.00f), 0.52f, -1f),
+            ("breast_side_4",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 0.06f, 3.25f, new(0f, 0.92f, 0.00f), 0.68f, -1f),
+            ("breast_side_5",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 0.06f, 3.25f, new(0f, 0.92f, 0.00f), 0.83f, -1f),
+            // 2. Breaststroke Top View (6 phases matching strip_breaststroke3.png — head to LEFT, feet to RIGHT)
+            ("breast_top_0",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 1.44f, 3.45f, new(0f, 0.92f, 0.00f), 0.05f, -1f),
+            ("breast_top_1",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 1.44f, 3.45f, new(0f, 0.92f, 0.00f), 0.20f, -1f),
+            ("breast_top_2",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 1.44f, 3.45f, new(0f, 0.92f, 0.00f), 0.35f, -1f),
+            ("breast_top_3",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 1.44f, 3.45f, new(0f, 0.92f, 0.00f), 0.52f, -1f),
+            ("breast_top_4",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 1.44f, 3.45f, new(0f, 0.92f, 0.00f), 0.68f, -1f),
+            ("breast_top_5",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 1.57f, 1.44f, 3.45f, new(0f, 0.92f, 0.00f), 0.83f, -1f),
+            // 3. Breaststroke Front View (6 phases matching strip_breaststroke.png)
+            ("breast_front_0", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 0.00f, 0.08f, 2.95f, new(0f, 0.95f, 0.30f), 0.05f, -1f),
+            ("breast_front_1", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 0.00f, 0.08f, 2.95f, new(0f, 0.95f, 0.30f), 0.20f, -1f),
+            ("breast_front_2", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 0.00f, 0.08f, 2.95f, new(0f, 0.95f, 0.30f), 0.35f, -1f),
+            ("breast_front_3", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 0.00f, 0.08f, 2.95f, new(0f, 0.95f, 0.30f), 0.52f, -1f),
+            ("breast_front_4", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 0.00f, 0.08f, 2.95f, new(0f, 0.95f, 0.30f), 0.68f, -1f),
+            ("breast_front_5", Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimBreaststroke, 0.00f, 0.08f, 2.95f, new(0f, 0.95f, 0.30f), 0.83f, -1f),
+            // 4. Sidestroke Side View (6 phases matching ref_sidestroke.png — lying on right side, chest facing camera, head LEFT)
+            ("side_0",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimSidestroke,   1.57f, 0.08f, 3.25f, new(0f, 0.92f, 0.00f), 0.05f, -1f),
+            ("side_1",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimSidestroke,   1.57f, 0.08f, 3.25f, new(0f, 0.92f, 0.00f), 0.20f, -1f),
+            ("side_2",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimSidestroke,   1.57f, 0.08f, 3.25f, new(0f, 0.92f, 0.00f), 0.36f, -1f),
+            ("side_3",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimSidestroke,   1.57f, 0.08f, 3.25f, new(0f, 0.92f, 0.00f), 0.54f, -1f),
+            ("side_4",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimSidestroke,   1.57f, 0.08f, 3.25f, new(0f, 0.92f, 0.00f), 0.72f, -1f),
+            ("side_5",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimSidestroke,   1.57f, 0.08f, 3.25f, new(0f, 0.92f, 0.00f), 0.92f, -1f),
+            // 5. Treading Water / Eggbeater + Hand Sculling (4 phases Front-3/4 view)
+            ("tread_0",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimTread,        0.42f, 0.12f, 3.15f, new(0f, 0.92f, 0.00f), 0.00f, -1f),
+            ("tread_1",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimTread,        0.42f, 0.12f, 3.15f, new(0f, 0.92f, 0.00f), 0.25f, -1f),
+            ("tread_2",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimTread,        0.42f, 0.12f, 3.15f, new(0f, 0.92f, 0.00f), 0.50f, -1f),
+            ("tread_3",        Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimTread,        0.42f, 0.12f, 3.15f, new(0f, 0.92f, 0.00f), 0.75f, -1f),
+            // 6. Underwater Streamline Dive Breaststroke (4 phases Side view — pitched down 28 deg, zero breath lift)
+            ("dive_0",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimUnderwater,   1.57f, 0.06f, 3.35f, new(0f, 0.92f, 0.00f), 0.05f, -1f),
+            ("dive_1",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimUnderwater,   1.57f, 0.06f, 3.35f, new(0f, 0.92f, 0.00f), 0.35f, -1f),
+            ("dive_2",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimUnderwater,   1.57f, 0.06f, 3.35f, new(0f, 0.92f, 0.00f), 0.68f, -1f),
+            ("dive_3",         Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwimUnderwater,   1.57f, 0.06f, 3.35f, new(0f, 0.92f, 0.00f), 0.83f, -1f),
+          ]
+        : _animCaptureCycles
         ? [
             // 1. Walk (4 phases across full cycle matching walk_full.gif)
             ("walk_0",       Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Walk,         -1.50f, 0.10f, 3.30f, new(0f, 0.96f, 0f),  0.00f, -1f),

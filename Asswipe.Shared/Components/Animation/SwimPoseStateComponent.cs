@@ -15,6 +15,10 @@ public struct SwimPoseStateComponent : IComponent
     [YamlIgnore] public Vector2 Flailing;
     /// <summary>How far round (0..1) treading water, the stroke and the flailing are.</summary>
     [YamlIgnore] public float Tread, Stroke, Flail;
+    /// <summary>0 = surface swimming (with breath lift), 1 = fully submerged underwater dive.</summary>
+    [YamlIgnore] public float Submerged;
+    /// <summary>When true (Procedural Editor / capture harness), external preview controls SwimPoseState directly.</summary>
+    [YamlIgnore] public bool PreviewOverride;
 
     public SwimPoseStateComponent() { }
 }

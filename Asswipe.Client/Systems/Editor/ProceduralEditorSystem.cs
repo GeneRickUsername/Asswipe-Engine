@@ -42,6 +42,11 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     public enum PreviewMode
     {
+        SwimBreaststroke,
+        SwimSidestroke,
+        SwimTread,
+        SwimUnderwater,
+        SwimFlail,
         LedgeClamber,
         LedgeHang,
         ExteriorClimb,
@@ -223,6 +228,25 @@ public sealed class ProceduralEditorSystem : EntitySystem
             mv.CrawlSupine = mode == PreviewMode.BackCrawl;
             mv.CrawlSupineBlend = mode == PreviewMode.BackCrawl ? 1f : 0f;
             mv.Tilt = Vector2.Zero;
+            if (_preview.Has<SwimPoseStateComponent>())
+            {
+                ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+                bool isSwim = mode is PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimTread or PreviewMode.SwimUnderwater or PreviewMode.SwimFlail;
+                sw.PreviewOverride = isSwim;
+                sw.Weight = isSwim ? new Vector2(1f, 0f) : Vector2.Zero;
+                sw.Stroking = mode is PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimUnderwater ? new Vector2(1f, 0f) : Vector2.Zero;
+                sw.Aside = mode == PreviewMode.SwimSidestroke ? new Vector2(1f, 0f) : Vector2.Zero;
+                sw.Submerged = mode == PreviewMode.SwimUnderwater ? 1f : 0f;
+                sw.Down = mode == PreviewMode.SwimUnderwater ? new Vector2(28f * (MathF.PI / 180f), 0f) : Vector2.Zero;
+                sw.Flailing = mode == PreviewMode.SwimFlail ? new Vector2(1f, 0f) : Vector2.Zero;
+                if (isSwim)
+                {
+                    mv.Mode = MovementMode.Swim;
+                    mv.Grounded = false;
+                    if (forcedCyclePhase >= 0f)
+                        sw.Tread = sw.Stroke = sw.Flail = forcedCyclePhase;
+                }
+            }
             if (_preview.Has<ProceduralLocomotionComponent>())
             {
                 ref var l = ref _preview.Get<ProceduralLocomotionComponent>();
@@ -469,6 +493,17 @@ public sealed class ProceduralEditorSystem : EntitySystem
         mv.PoleClimbTravel = 0f;
         mv.PoleKipPhase = 0f;
         mv.Mode = MovementMode.Free;
+        if (_preview.Has<SwimPoseStateComponent>())
+        {
+            ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+            sw.PreviewOverride = false;
+            sw.Weight = Vector2.Zero;
+            sw.Stroking = Vector2.Zero;
+            sw.Aside = Vector2.Zero;
+            sw.Down = Vector2.Zero;
+            sw.Flailing = Vector2.Zero;
+            sw.Submerged = 0f;
+        }
         if (_preview.Has<ScrambleStateComponent>())
         {
             ref var sc = ref _preview.Get<ScrambleStateComponent>();
@@ -541,6 +576,13 @@ public sealed class ProceduralEditorSystem : EntitySystem
             case PreviewMode.CrouchRun:
                 targetSpeed = cfg.CrouchRunSpeed > 1f ? cfg.CrouchRunSpeed : 3.85f;
                 targetCrouch = 1f;
+                break;
+            case PreviewMode.SwimBreaststroke:
+            case PreviewMode.SwimSidestroke:
+            case PreviewMode.SwimTread:
+            case PreviewMode.SwimUnderwater:
+            case PreviewMode.SwimFlail:
+                StepSwimPreviewMode(ref mv, dt);
                 break;
             case PreviewMode.LedgeClamber:
             case PreviewMode.LedgeHang:
@@ -646,8 +688,15 @@ public sealed class ProceduralEditorSystem : EntitySystem
             or PreviewMode.PoleSwingLache or PreviewMode.PoleCornerWhip or PreviewMode.PoleClimb
             or PreviewMode.TrussInteriorCrawl or PreviewMode.UnderBeamSloth or PreviewMode.ExternalForceCling or PreviewMode.SlipFlailCatch
             or PreviewMode.LedgeClamber or PreviewMode.LedgeHang or PreviewMode.ExteriorClimb
-            or PreviewMode.CrawlMgsvAds or PreviewMode.CrawlBarrelRoll))
+            or PreviewMode.CrawlMgsvAds or PreviewMode.CrawlBarrelRoll
+            or PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimTread or PreviewMode.SwimUnderwater or PreviewMode.SwimFlail))
         {
+            if (_preview.Has<SwimPoseStateComponent>())
+            {
+                ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+                sw.PreviewOverride = false;
+                sw.Weight = Vector2.Zero;
+            }
             mv.Maneuver = Maneuver.None;
             mv.RollStyle = RollStyle.None;
             mv.Handstand = HandstandPhase.None;
@@ -681,7 +730,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             float hSpd = horizVel.Length();
             bool feetWalking = mv.Handstand == HandstandPhase.None && mv.PostureTransition == PostureTransition.None
                 && mv.LocoAction == LocomotionAction.None && mv.JumpPhase == JumpPhase.None
-                && mv.Mode is not (MovementMode.Vault or MovementMode.WallRun or MovementMode.PoleSwing or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb) && mv.TicTacTimer <= 0f
+                && mv.Mode is not (MovementMode.Vault or MovementMode.WallRun or MovementMode.PoleSwing or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb or MovementMode.Swim) && mv.TicTacTimer <= 0f
                 && (mv.Maneuver == Maneuver.None || (mv.Maneuver == Maneuver.Roll && mv.RollStyle == RollStyle.WalkDrive));
             loco.MoveSpeed = feetWalking ? hSpd : 0f;
             loco.PendingTravel += feetWalking ? hSpd * dt : 0f;
@@ -691,6 +740,58 @@ public sealed class ProceduralEditorSystem : EntitySystem
             loco.Reverse = false;
             _treadmillScroll = (_treadmillScroll + hSpd * dt) % 1.0f;
         }
+    }
+
+    private void StepSwimPreviewMode(ref CombatMovementComponent mv, float dt)
+    {
+        mv.Maneuver = Maneuver.None;
+        mv.RollStyle = RollStyle.None;
+        mv.Handstand = HandstandPhase.None;
+        mv.PostureTransition = PostureTransition.None;
+        mv.LocoAction = LocomotionAction.None;
+        mv.JumpPhase = JumpPhase.None;
+        mv.VaultKind = VaultKind.None;
+        mv.PoleKind = PoleActionKind.None;
+        mv.TicTacTimer = 0f;
+        mv.CrawlHeld = false;
+        mv.CrawlWeight = 0f;
+        mv.CrawlAiming = false;
+        mv.CrawlBarrelRolling = false;
+        mv.Crouch = 0f;
+        mv.Grounded = false;
+        mv.Mode = MovementMode.Swim;
+
+        if (!_preview.Has<SwimPoseStateComponent>())
+            AddComponent(_preview, new SwimPoseStateComponent());
+        ref var sw = ref _preview.Get<SwimPoseStateComponent>();
+        sw.PreviewOverride = true;
+        sw.Weight = new Vector2(1f, 0f);
+        sw.Stroking = _mode is PreviewMode.SwimBreaststroke or PreviewMode.SwimSidestroke or PreviewMode.SwimUnderwater ? new Vector2(1f, 0f) : Vector2.Zero;
+        sw.Aside = _mode == PreviewMode.SwimSidestroke ? new Vector2(1f, 0f) : Vector2.Zero;
+        sw.Submerged = _mode == PreviewMode.SwimUnderwater ? 1f : 0f;
+        sw.Down = _mode == PreviewMode.SwimUnderwater ? new Vector2(28f * (MathF.PI / 180f), 0f) : Vector2.Zero;
+        sw.Flailing = _mode == PreviewMode.SwimFlail ? new Vector2(1f, 0f) : Vector2.Zero;
+
+        if (_forcedPhase >= 0f)
+        {
+            sw.Tread = sw.Stroke = sw.Flail = _forcedPhase;
+        }
+        else
+        {
+            sw.Tread = ParametricSwimModel.Wrap01(sw.Tread + dt * 0.95f);
+            sw.Stroke = ParametricSwimModel.Wrap01(sw.Stroke + dt * (_mode == PreviewMode.SwimSidestroke ? 0.78f : 0.85f));
+            sw.Flail = ParametricSwimModel.Wrap01(sw.Flail + dt * 1.85f);
+        }
+
+        float spd = _mode switch
+        {
+            PreviewMode.SwimBreaststroke => 1.5f,
+            PreviewMode.SwimSidestroke => 1.2f,
+            PreviewMode.SwimUnderwater => 1.4f,
+            _ => 0f,
+        };
+        _simVel = Vector3.UnitZ * spd;
+        mv.Velocity = _simVel;
     }
 
     private void StepClamberPreviewMode(ref CombatMovementComponent mv, float dt)
@@ -1833,7 +1934,9 @@ public sealed class ProceduralEditorSystem : EntitySystem
         {
             ref readonly var mv = ref _preview.Get<CombatMovementComponent>();
             var hasSnap = _procedural.DebugSnapshots.TryGetValue(_preview, out var snap);
-            string phase = mv.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb
+            string phase = mv.Mode == MovementMode.Swim && _preview.Has<SwimPoseStateComponent>()
+                ? $"Swim:{_mode} (tread={_preview.Get<SwimPoseStateComponent>().Tread:0.00}, stroke={_preview.Get<SwimPoseStateComponent>().Stroke:0.00})"
+                : mv.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb
                 ? $"Clamber:{mv.Mode} (prog={mv.ClimbProgress * 100f:0}%)"
                 : mv.CrawlBarrelRolling
                 ? $"MGSV Crawl BarrelRoll ({mv.CrawlBarrelRollTime / MathF.Max(0.1f, mv.CrawlBarrelRollDuration) * 100f:0}%)"

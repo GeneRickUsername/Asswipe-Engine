@@ -63,6 +63,12 @@ public class Program
             string outDir = animCyclesArg + 1 < args.Length ? args[animCyclesArg + 1] : "anim_cycles";
             app.ConfigureAnimRefCapture(outDir, cyclesMode: true);
         }
+        int swimCyclesArg = Array.IndexOf(args, "--capture-swim-cycles");
+        if (swimCyclesArg >= 0)
+        {
+            string outDir = swimCyclesArg + 1 < args.Length ? args[swimCyclesArg + 1] : "swim_cycles";
+            app.ConfigureAnimRefCapture(outDir, cyclesMode: false, swimMode: true);
+        }
 
         app.InitializeAndRun();
     }
