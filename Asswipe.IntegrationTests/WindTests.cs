@@ -1,8 +1,6 @@
 using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Shared.Data.Atmosphere;
-using Asswipe.Shared.Data.Blocks;
-using Asswipe.Shared.Systems.Wormholes;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
@@ -40,49 +38,4 @@ public sealed class WindTests
         Assert.Equal(Vector3.Zero, Field(0.2f).PushAt(Vector3D<double>.Zero, Vector3.Zero));
         Assert.Equal(Vector3.Zero, WindField.Still.PushAt(Vector3D<double>.Zero, Vector3.UnitX));
     }
-
-    [Fact]
-    public void AHoleInAWallBlowsUntilTheRoomIsEmpty()
-    {
-        var grid = Blocks.Grid(Blocks.Box(4, 3, 4));
-        var map = new AirMap(grid, Blocks.Catalog(), v => GasMix.Filling(Blocks.Substances, v, Blocks.Air.Breathable, 101.325, Blocks.Air.StandardPressure));
-        var cell = new BlockCell(5, 2, 2); // in the east wall
-        var before = grid[cell];
-        grid[cell] = Block.Empty;
-        var outside = new GasMix(Blocks.Substances);
-        map.Changed(cell, before, _ => new GasMix(Blocks.Substances));
-        AirFlow.Step(map, Blocks.Air, outside, 0.1);
-        var hole = Assert.Single(map.Openings, o => o.B == AirMap.Outside);
-        Assert.Equal(new Vector3(6f, 2.5f, 2.5f), hole.Middle);
-        Assert.Equal(Vector3.UnitX, hole.Way);
-        Assert.InRange(hole.Flow, 1.0, 21.0);
-        Assert.All(map.Openings.Where(o => o != hole), o => Assert.InRange(o.Flow * o.Way.X, -1e-6, 1000.0)); // toward it everywhere
-        for (int i = 0; i < 1200 && map.Openings.Count > 0; i++) AirFlow.Step(map, Blocks.Air, outside, 0.1);
-        Assert.All(map.Openings, o => Assert.InRange(Math.Abs(o.Flow), 0.0, 0.3));
-    }
-
-    [Fact]
-    public void AirGoesFromTheThickSideToTheThinOne()
-    {
-        Assert.Equal(20f, WormholeAirSystem.WindThrough(101f, 0f, Blocks.Air), 1e-3f);
-        Assert.Equal(-20f, WormholeAirSystem.WindThrough(0f, 101f, Blocks.Air), 1e-3f);
-        Assert.InRange(WormholeAirSystem.WindThrough(101f, 90f, Blocks.Air), 5f, 19f);
-        Assert.Equal(0f, WormholeAirSystem.WindThrough(101f, 101f, Blocks.Air));
-        Assert.Equal(0f, WormholeAirSystem.WindThrough(0f, 0f, Blocks.Air));
-    }
-}
-
-/// <summary>Wind in the running game.</summary>
-public sealed class WindPlayTests(WindRun fixture) : IClassFixture<WindRun>
-{
-    [Fact] public void AHoleBlowsUntilTheRoomIsEmpty() { fixture.Run.Assert("load"); fixture.Run.Assert("hole"); fixture.Run.Assert("still"); }
-
-    [Fact] public void AMouthToSpaceDragsPeopleAlong() { fixture.Run.Assert("mouth"); fixture.Run.Assert("drag"); }
-
-    [Fact] public void AMouthFillsAnEmptyRoom() => fixture.Run.Assert("fill");
-}
-
-public sealed class WindRun
-{
-    public readonly ScenarioRun Run = new("wind", ScenarioRun.Timeout(8));
 }

@@ -64,7 +64,7 @@ public static class PlanetScenarios
 
         // Physics, rays and a server without physics have the same ground.
         var bepu = ScenarioApp.Sys<BepuPhysicsSystem>();
-        IWorldQuery server = new MapCollisionQuery(World.Create(), ScenarioApp.C.Blocks) { Ground = () => ground };
+        IWorldQuery server = new MapCollisionQuery(World.Create()) { Ground = () => ground };
         var random = new Random(4);
         int hits = 0;
         float worst = 0f;

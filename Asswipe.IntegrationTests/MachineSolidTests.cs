@@ -1,7 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Machines;
-using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.YAML;
 using Xunit;
@@ -22,7 +21,7 @@ public sealed class MachineSolidTests
             protos.LoadPrototypesFromDirectory(folder);
             var machine = protos.SpawnFromPrototype(id);
             var size = machine.Get<MachineComponent>().SolidSize;
-            var query = new MapCollisionQuery(world, new BlockCatalog(_ => null)) { Remembers = remembers };
+            var query = new MapCollisionQuery(world) { Remembers = remembers };
             foreach (var way in new[] { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ })
             {
                 Assert.True(query.RaycastWorld(new Vector3(0f, 0.75f, 0f) - way * 5f, way, 10f, out var hit), id);

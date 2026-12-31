@@ -3,7 +3,7 @@ using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core;
 using Asswipe.Shared.Components.Spills;
-using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Atmosphere;
 using Asswipe.Shared.Data.Reactions;
 using Asswipe.Shared.Data.Spills;
 using Asswipe.Shared.Network;
@@ -37,18 +37,18 @@ public sealed class CleaningTests
 
         public Room()
         {
-            var grid = Blocks.Grid(Blocks.Box(6, 3, 6));
-            Map = new SpillMap(new GridGround(grid, Blocks.Catalog(), () => null, () => null, () => Normal), Blocks.Substances, new SpillRulesPrototype(),
+            var ground = Blocks.Ground(Blocks.Box(6, 3, 6), 20, Normal);
+            Map = new SpillMap(ground, Blocks.Substances, new SpillRulesPrototype(),
                 id => Blocks.Protos.TryIndex<FluidPrototype>(id));
             Cleaning = new Cleaning(Blocks.Substances, (point, normal) =>
             {
-                var cell = BlockCell.At(point + (normal * 0.05f).ToDouble());
-                return Blocks.Catalog().HoldsAir(grid, cell) ? new SpillPlace(Map, cell, (point - cell.ExactCorner).ToFloat(), normal) : null;
+                var cell = SpillCell.At(point + (normal * 0.05f).ToDouble());
+                return !ground.IsSolid(cell) ? new SpillPlace(Map, cell, (point - cell.ExactCorner).ToFloat(), normal) : null;
             });
         }
 
         public SpillPatch Spill(string fluid, double litres, float x = 3.5f, float z = 3.5f) =>
-            Map.Drop(BlockCell.At(new Vector3(x, 1f, z)), new Vector3(x % 1f, 0f, z % 1f), Of(fluid, litres))!;
+            Map.Drop(SpillCell.At(new Vector3(x, 1f, z)), new Vector3(x % 1f, 0f, z % 1f), Of(fluid, litres))!;
 
         public void Settle() { for (int i = 0; i < 3000 && Map.Step(); i++) { } }
 
@@ -126,7 +126,7 @@ public sealed class CleaningTests
     public void AMopCleansAWallToo()
     {
         var room = new Room();
-        room.Map.Add(new BlockCell(1, 2, 3), new Vector3(0f, 0.5f, 0.5f), Vector3.UnitX, Of(Blood, 0.3));
+        room.Map.Add(new SpillCell(1, 2, 3), new Vector3(0f, 0.5f, 0.5f), Vector3.UnitX, Of(Blood, 0.3));
         var mop = MopHead;
         for (int i = 0; i < 20; i++)
             room.Cleaning.Use(new CleaningStroke(new(1f, 2.2f, 3.5f), new(1f, 2.8f, 3.5f), Vector3.UnitX, 0.2f, i == 0), Mop, ref mop, ref room.Pours);
@@ -166,7 +166,7 @@ public sealed class CleaningTests
             room.Draw(Mop, ref mop, new Vector2(3.1f, 3.5f), new Vector2(3.9f, 3.5f));
             foreach (var patch in room.Map.Patches.ToList())
             {
-                Reactor.Step(new ReactivePatch(patch, null, Normal, Blocks.Substances, Normal), patch.Reacting, reactions, Normal, 0.5);
+                Reactor.Step(new ReactivePatch(patch, Normal, Blocks.Substances), patch.Reacting, reactions, Normal, 0.5);
                 room.Map.Touch(patch);
             }
         }
@@ -186,7 +186,7 @@ public sealed class CleaningTests
         Assert.Equal(3.0, blade.Total, 1e-6);
         Assert.Equal(0.2, room.Map.Total, 1e-6); // liquid runs off it
         room.Draw(Shovel, ref blade, new Vector2(5.5f, 5.5f), new Vector2(5.5f, 5.5f));
-        Assert.Equal(1.0, room.Map.At(new BlockCell(5, 1, 5)).Sum(p => p.Holds.Total), 1e-6); // 10 L/s for 0.1 s
+        Assert.Equal(1.0, room.Map.At(new SpillCell(5, 1, 5)).Sum(p => p.Holds.Total), 1e-6); // 10 L/s for 0.1 s
 
         var bucket = Bucket;
         Assert.True(Vessels.Exchange(ref blade, ref bucket, Blocks.Substances));

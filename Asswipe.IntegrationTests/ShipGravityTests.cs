@@ -5,18 +5,14 @@ using Asswipe.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Systems.Ground;
-using Asswipe.Shared.Systems.Blocks;
-using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Body;
-using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Events.Blocks;
 using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Maps;
@@ -361,12 +357,6 @@ public sealed class ShipGravityTests
 
     private Vector3D<double> In(int slot, double x, double y, double z) => Get<SpaceSystem>().Map.Middle(slot) + new Vector3D<double>(x, y, z);
 
-    private Entity Closed(int slot, out BlockGrid grid)
-    {
-        grid = Blocks.Grid(Blocks.Box(2, 2, 2));
-        return _core.World.Create(new TransformComponent { Position = In(slot, -2, 0.2, -2), Rotation = Quaternion.Identity, Scale = Vector3.One }, new BlockGridComponent { Grid = grid });
-    }
-
     [Fact]
     public void WaterComesInWhereAShipIsOpen()
     {
@@ -388,25 +378,6 @@ public sealed class ShipGravityTests
     }
 
     [Fact]
-    public void AClosedRoomStaysDryUntilItIsHoled()
-    {
-        var sea = Get<SeaSystem>();
-        int slot = Sunken(8);
-        var room = Closed(slot, out _);
-        var inside = In(slot, 0, 1.7, 0);
-        Assert.Null(sea.Into(inside, true));
-        Assert.Null(sea.NearInto(inside, 1f, true));
-        Assert.NotNull(sea.Into(In(slot, 0, 1.7, 3.5), true));
-        // Feet that are a little in the floor count as on it.
-        Assert.Null(sea.Into(In(slot, 0, 1.19, 0), true));
-        Assert.True(Get<BlockGridSystem>().Break(room, new BlockCell(0, 1, 1)));
-        // Nobody passes events on in this world.
-        var changed = new BlockChangedEvent();
-        Get<ShelterSystem>().OnBlockChanged(new Entity<BlockGridComponent>(room), ref changed);
-        Assert.NotNull(sea.Into(inside, true));
-    }
-
-    [Fact]
     public void WhoIsLooseAboardSwimsAndIsLeftBehind()
     {
         var ships = Get<ShipSystem>();
@@ -425,13 +396,6 @@ public sealed class ShipGravityTests
         Assert.Equal(0, Get<SpaceSystem>().SlotOf(swims));
         Assert.Equal(MovementMode.Swim, left.Mode);
         Assert.True(left.Velocity.Length() < 3f, $"{left.Velocity}");
-
-        // In a closed room they walk.
-        Closed(slot, out _);
-        var walks = _core.World.Create(new TransformComponent { Position = In(slot, 0, 1.21, 0), Rotation = Quaternion.Identity, Scale = Vector3.One }, new CombatMovementComponent { Grounded = true, Mode = MovementMode.Free });
-        motion = motion with { Velocity = default };
-        Run(0.3f, () => ships.Set(slot, motion));
-        Assert.NotEqual(MovementMode.Swim, walks.Get<CombatMovementComponent>().Mode);
     }
 
     [Fact]
@@ -441,21 +405,21 @@ public sealed class ShipGravityTests
         int slot = Shuttle(60);
         void Fly(double height, float speed) { ships.Set(slot, new ShipMotion(new(0, height, 0), Quaternion<double>.Identity, new(0, 0, -speed), default, default)); stream.Update(1f); }
         Fly(60, 30);
-        // Through the open window of the front it blows from ahead, and not behind the nose.
-        Vector3 push = stream.PushAt(In(slot, 0, 1.7, 0), Vector3.Zero);
+        // Above the hull roof it blows from ahead, and not inside the airtight cabin.
+        Vector3 push = stream.PushAt(In(slot, 0, 4.6, 0), Vector3.Zero);
         Assert.InRange(push.Z, 2f, 8f);
         Assert.True(MathF.Abs(push.X) + MathF.Abs(push.Y) < 0.01f, $"{push}");
-        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 0.5, 0), Vector3.Zero));
+        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 1.5, 0), Vector3.Zero));
         // Whoever goes along with the air already feels none, and neither does anyone outside.
-        Assert.True(stream.PushAt(In(slot, 0, 1.7, 0), new Vector3(0, 0, 30)).Length() < 0.01f);
+        Assert.True(stream.PushAt(In(slot, 0, 4.6, 0), new Vector3(0, 0, 30)).Length() < 0.01f);
         Assert.Equal(Vector3.Zero, stream.PushAt(new Vector3D<double>(0, 60, 0), Vector3.Zero));
         Fly(60, 0);
-        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 1.7, 0), Vector3.Zero));
+        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 4.6, 0), Vector3.Zero));
         Fly(200000, 30);
-        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 1.7, 0), Vector3.Zero));
+        Assert.Equal(Vector3.Zero, stream.PushAt(In(slot, 0, 4.6, 0), Vector3.Zero));
         // Under water it is the water that does it.
         int sunken = Sunken(8, new Vector3(0, 0, -30));
-        Assert.Equal(Vector3.Zero, stream.PushAt(In(sunken, 0, 1.7, 0), Vector3.Zero));
+        Assert.Equal(Vector3.Zero, stream.PushAt(In(sunken, 0, 4.6, 0), Vector3.Zero));
     }
 
     [Fact]
@@ -487,18 +451,6 @@ public sealed class ShipGravityTests
         Assert.Equal(SpacePose.Same, same);
         ships.Set(slot, ships.MotionOf(slot)!.Value with { Position = new(0, 5000, 0) });
         Assert.Null(sea.ShapeFrom(middle, reach, out _));
-    }
-
-    [Fact]
-    public void AStationsGridKnowsTheAirOutside()
-    {
-        var stamp = Get<LevelStampSystem>().Make(new LevelStampComponent { Level = "Station", On = "Planet", Latitude = 40, Longitude = 90, Height = 5 }, new TransformComponent(), mapInit: true, out string error);
-        Assert.True(stamp != Entity.Null, error);
-        Run(0.6f);
-        int slot = stamp.Get<LevelStampStateComponent>().Slot;
-        float outside = 0f;
-        _core.World.Query(new QueryDescription().WithAll<BlockAirComponent, TransformComponent>(), (ref BlockAirComponent a, ref TransformComponent t) => { if (Get<SpaceSystem>().SlotAt(t.Position) == slot) outside = a.OutsidePressure; });
-        Assert.InRange(outside, 50f, 102f);
     }
 
     [Fact]

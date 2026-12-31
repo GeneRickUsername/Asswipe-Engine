@@ -1,5 +1,4 @@
 using Arch.Core;
-using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Reactions;
 using Asswipe.Shared.Data.Substances;
 using Asswipe.Shared.EntityEffects;
@@ -125,33 +124,6 @@ public sealed class ReactionTests
         for (int i = 0; i < 20; i++) Reactor.Step(flask, state, catalog, Normal, 1);
         Assert.Equal(80.0, flask.Temperature, 1e-6);
         Assert.Equal(1000.0, flask["A"] + flask["B"], 1e-6);
-    }
-
-    [Fact]
-    public void HydrogenInARoomBurnsAfterASparkAndHeatsIt()
-    {
-        var catalog = new ReactionCatalog(Blocks.Protos, Blocks.Substances);
-        var air = new AirMap(Blocks.Grid(Blocks.Box(4, 3, 5)), Blocks.Catalog(), v => GasMix.Filling(Blocks.Substances, v, Blocks.Air.Breathable, Normal, Normal));
-        var zone = air.Zones.MaxBy(z => z.Volume)!;
-        double each = 1000.0 * zone.Volume / 60; // as 1,000 L in 60 m3
-        zone.Gas.Add("Hydrogen", each);
-        double oxygen = zone.Gas["Oxygen"], kg = Weight(zone);
-        var falls = new GasMix(Blocks.Substances);
-        var mix = new ReactiveZone(zone, Blocks.Substances, falls, Normal);
-
-        Reactor.Step(mix, zone.Reacting, catalog, Normal, 1);
-        Assert.Equal(each, zone.Gas["Hydrogen"]); // too cold by itself
-        Assert.True(Reactor.Start(mix, zone.Reacting, catalog, "Spark"));
-        for (int i = 0; i < 40; i++) Reactor.Step(mix, zone.Reacting, catalog, Normal, 0.5);
-
-        Assert.True(zone.Gas["Hydrogen"] < 1);
-        Assert.Equal(oxygen - each / 2, zone.Gas["Oxygen"], 1.0);
-        Assert.Equal(kg, Weight(zone), kg * 0.001);
-        Assert.InRange(zone.Gas.Temperature - 15, 180, 200);
-        Assert.InRange(zone.Pressure(Normal), 160, 180);
-        Assert.False(Reactor.Start(mix, zone.Reacting, catalog, "Spark"));
-
-        static double Weight(AirZone zone) => zone.Gas.Litres.Sum(l => l.Value * Blocks.Substances[l.Key].KgPerLitre);
     }
 
     [Fact]

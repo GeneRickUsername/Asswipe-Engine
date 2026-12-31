@@ -23,7 +23,7 @@ public sealed class WormholeTests
     private static void Same(Vector3 expected, Vector3 actual, float within = 1e-3f) => Assert.True(Vector3.Distance(expected, actual) < within, $"{actual} instead of {expected}");
 
     [Theory]
-    [InlineData("wormhole_view.frag"), InlineData("wormhole_light.frag"), InlineData("wormhole_mark.comp"), InlineData("probe_trace.comp"), InlineData("probe_mark.comp"), InlineData("reflect_trace.comp"), InlineData("deferred_lighting.frag")]
+    [InlineData("wormhole_view.frag"), InlineData("probe_trace.comp"), InlineData("probe_mark.comp"), InlineData("reflect_trace.comp"), InlineData("deferred_lighting.frag")]
     public void ShadersCompile(string file)
     {
         var kind = file.EndsWith(".comp") ? Silk.NET.Shaderc.ShaderKind.ComputeShader : Silk.NET.Shaderc.ShaderKind.FragmentShader;
@@ -308,9 +308,16 @@ public sealed class WormholeTests
     [Fact]
     public void EachViewSkipsWhatItCantSee()
     {
-        for (int face = 0; face < WormholePass.Faces; face++)
+        (Vector3 Dir, Vector3 Up)[] faces =
+        [
+            (Vector3.UnitX, -Vector3.UnitY), (-Vector3.UnitX, -Vector3.UnitY),
+            (Vector3.UnitY, Vector3.UnitZ), (-Vector3.UnitY, -Vector3.UnitZ),
+            (Vector3.UnitZ, -Vector3.UnitY), (-Vector3.UnitZ, -Vector3.UnitY)
+        ];
+        var proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI * 0.5f, 1f, 0.1f, 500f);
+        foreach (var (dir, up) in faces)
         {
-            var bounds = new ViewBounds(WormholePass.View(face).ToFloat());
+            var bounds = new ViewBounds(Matrix4x4.CreateLookAt(Vector3.Zero, dir, up) * proj);
             int seen = 0;
             foreach (var way in (Vector3[])[Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ]) if (bounds.Shows(way * 100f, 1f)) seen++;
             Assert.Equal(1, seen);

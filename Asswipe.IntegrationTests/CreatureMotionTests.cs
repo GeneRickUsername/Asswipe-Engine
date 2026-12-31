@@ -1,6 +1,7 @@
 using System.Numerics;
 using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.IK;
 using Asswipe.Shared.Components.Combat;
@@ -86,10 +87,10 @@ public sealed class CreatureMotionTests
         const float speed = 1.5f, stride = 0.6f, dt = 0.001f;
         Vector3 rate = new(0, 0.8f, 0), rest = new(0.4f, 0, 0.5f);
         float at = 0.05f, next = at - speed * dt;
-        Vector3 Foot(float along) => rest + Vector3.UnitZ * along + ProceduralLocomotionSystem.TurnStep(rate, rest, along, speed, stride);
+        Vector3 Foot(float along) => rest + Vector3.UnitZ * along + ProceduralAnimationSystem.TurnStep(rate, rest, along, speed, stride);
         var moved = (Foot(next) - Foot(at)) / dt;
         Assert.True(Vector3.Distance(moved, -(Vector3.UnitZ * speed + Vector3.Cross(rate, rest))) < 1e-2f);
         // A quick turn on the spot doesn't throw the legs out.
-        Assert.True(ProceduralLocomotionSystem.TurnStep(rate * 20f, rest, 0.3f, 0f, stride).Length() <= stride * 0.5f + 1e-4f);
+        Assert.True(ProceduralAnimationSystem.TurnStep(rate * 20f, rest, 0.3f, 0f, stride).Length() <= stride * 0.5f + 1e-4f);
     }
 }

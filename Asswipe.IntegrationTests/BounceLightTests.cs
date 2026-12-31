@@ -299,28 +299,3 @@ public sealed class BounceLightTests
         Assert.Equal(SkyLight.Plain, SkyLight.Of(null, null));
     }
 }
-
-/// <summary>Bounced light in the running game.</summary>
-public sealed class BounceLightPlayTests(BounceLightRun fixture) : IClassFixture<BounceLightRun>
-{
-    [Fact] public void AClosedRoomHasNoSkyAndLampsLightIt() { fixture.Run.Assert("load"); fixture.Run.Assert("room"); }
-
-    [Fact] public void TheCheaperSettingDrawsAndEveryPartIsTimed() => fixture.Run.Assert("timers");
-
-    [Fact] public void AHoleLetsTheSkyIn() => fixture.Run.Assert("hole");
-
-    [Fact] public void AWormholeLetsALampsLightThrough() => fixture.Run.Assert("mouth");
-
-    [Fact] public void TheFarSideOfAWormholeIsLitByWhatBouncesThere() => fixture.Run.Assert("beyond");
-
-    [Fact] public void ALampShinesThroughAWormhole() => fixture.Run.Assert("shine");
-
-    [Fact] public void ALampThatGoesOutTakesItsLightAlong() => fixture.Run.Assert("lamp");
-
-    [Fact] public void OnlyWhatIsSeenHasProbesAndTheyCostNothingOnceDone() => fixture.Run.Assert("seen");
-}
-
-public sealed class BounceLightRun
-{
-    public readonly ScenarioRun Run = new("light", ScenarioRun.Timeout(4));
-}

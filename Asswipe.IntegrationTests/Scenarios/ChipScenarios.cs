@@ -21,7 +21,6 @@ using Asswipe.Shared.Data.Building;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Prototypes.Building;
 using Asswipe.Shared.Systems;
-using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Building;
 using Asswipe.Shared.Systems.Economy;
 using Asswipe.Shared.Systems.Machines;
@@ -378,7 +377,7 @@ public static class ChipScenarios
         Sys<CashBoxSystem>().Press(player, fittings.Fitted(shell, 1));
         bool paid = Boxed(fittings.Fitted(shell, 1)) == 4;
         var fit = new BuildStepPrototype { Shell = ShellWork.Fit };
-        var hole = BlockGridSystem.ToWorld(shell.Get<TransformComponent>(), new Vector3(0.2f, 0.81f, shell.Get<MachineShellComponent>().Max.Z));
+        var hole = shell.Get<TransformComponent>().Position + Vector3.Transform(new Vector3(0.2f, 0.81f, shell.Get<MachineShellComponent>().Max.Z), shell.Get<TransformComponent>().Rotation).ToDouble();
         var steps = Sys<MachineShellSystem>();
         steps.Finish(player, shell, hole, new BuildMove(fit, true), Entity.Null, shell.Get<TransformComponent>().Position);
         foreach (var _ in Wait(0.3f)) yield return null;

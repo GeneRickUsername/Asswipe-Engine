@@ -83,7 +83,7 @@ public sealed class BodyPressureTests
     {
         var tank = new AirTankComponent { Holds = new() { ["Oxygen"] = 10f } };
         Assert.Equal(30f, tank.Gives(Air.Vacuum).Pressure);
-        Assert.Equal(Normal, tank.Gives(Air.Of(Normal, 15f, Blocks.Air.Breathable)).Pressure);
+        Assert.Equal(Normal, tank.Gives(Air.Of(Normal, 15f, Blocks.Breathable)).Pressure);
     }
 
     [Fact]

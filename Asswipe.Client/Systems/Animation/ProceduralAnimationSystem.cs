@@ -1200,7 +1200,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         return rate;
     }
 
-    private static Vector3 TurnStep(Vector3 rate, Vector3 fromMiddle, float along, float speed, float stride)
+    public static Vector3 TurnStep(Vector3 rate, Vector3 fromMiddle, float along, float speed, float stride)
     {
         var add = Vector3.Cross(rate, fromMiddle) * (along / MathF.Max(speed, 0.1f));
         float most = stride * 0.5f;
