@@ -3,8 +3,10 @@
 /// <summary>
 /// The attack and defense roll-off, from the Rolls and skills design. The attacker rolls a d20p and the defender a d20p
 /// minus <see cref="DefenseHandicap"/> (how hard it is to defend a blow), each plus their bonuses. The defender wins ties.
-/// Penetration is a crit, but only when the other side did not penetrate too. A first die of 19 is a near critical (judged
-/// on the first raw roll). A first die of 1 is a fumble, with the exceptions in <see cref="RollOutcome"/>.
+/// A crit is the dice reaching the top face of the roll's original die (20 for a d20p), before modifiers, when the other
+/// side's dice did not; one under it is a near critical. A lesser die swapped in gets there only by penetrating. A first die
+/// of 1 is a fumble, with the exceptions in <see cref="RollOutcome"/>. The dice and the -6 are only defaults:
+/// <see cref="RollRules"/> lets events change them.
 /// </summary>
 public static class CombatRoll
 {
@@ -14,14 +16,21 @@ public static class CombatRoll
     public const int FumbleMarginScale = 10;
     public const int FumbleDieSides = 1000;
 
-    public static CombatRollResult Resolve(ref SharedRandom random, int attackBonus = 0, int defenseBonus = 0)
+    /// <summary>The roll-off with the default dice.</summary>
+    public static CombatRollResult Resolve(ref SharedRandom random, int attackBonus = 0, int defenseBonus = 0) =>
+        Resolve(ref random, new DiceRoll(Die.D20, Bonus: attackBonus), new DiceRoll(Die.D20, -DefenseHandicap, defenseBonus));
+
+    /// <summary>The roll-off with what each side rolls (<see cref="RollRules.For"/>), fumble dice included.</summary>
+    public static CombatRollResult Resolve(ref SharedRandom random, DiceRoll attackRoll, DiceRoll defenseRoll,
+        DiceRoll? attackerFumble = null, DiceRoll? defenderFumble = null)
     {
-        int attack = RollSystem.RollPenetrating(ref random, 20, out int attackFirst, out bool attackPenetrated) + attackBonus;
-        int defense = RollSystem.RollPenetrating(ref random, 20, out int defenseFirst, out bool defensePenetrated) - DefenseHandicap + defenseBonus;
+        int attack = attackRoll.Roll(ref random, out int attackFirst, out int attackNatural);
+        int defense = defenseRoll.Roll(ref random, out int defenseFirst, out int defenseNatural);
+        bool attackCrit = attackRoll.IsCrit(attackNatural), defenseCrit = defenseRoll.IsCrit(defenseNatural);
         bool attackLands = attack > defense; // ties go to the defender
 
-        float attackSpeed = attackFirst == 19 ? NearCriticalAttackSpeed : 1f;
-        float defenseSpeed = defenseFirst == 19 ? NearCriticalDefenseSpeed : 1f;
+        float attackSpeed = attackRoll.IsNearCrit(attackNatural) ? NearCriticalAttackSpeed : 1f;
+        float defenseSpeed = defenseRoll.IsNearCrit(defenseNatural) ? NearCriticalDefenseSpeed : 1f;
         bool attackFumbled = attackFirst == 1, defenseFumbled = defenseFirst == 1;
 
         RollOutcome outcome;
@@ -33,7 +42,7 @@ public static class CombatRoll
             else
             {
                 outcome = RollOutcome.AttackerFumble;
-                fumbleScore = (defense - attack) * FumbleMarginScale + RollSystem.RollPenetrating(ref random, FumbleDieSides, out _);
+                fumbleScore = (defense - attack) * FumbleMarginScale + (attackerFumble ?? new DiceRoll(new Die(FumbleDieSides))).Roll(ref random);
             }
         }
         else if (defenseFumbled)
@@ -42,18 +51,18 @@ public static class CombatRoll
             else
             {
                 outcome = RollOutcome.DefenderFumble;
-                fumbleScore = (attack - defense) * FumbleMarginScale + RollSystem.RollPenetrating(ref random, FumbleDieSides, out _);
+                fumbleScore = (attack - defense) * FumbleMarginScale + (defenderFumble ?? new DiceRoll(new Die(FumbleDieSides))).Roll(ref random);
             }
         }
         else if (attackLands)
         {
-            bool crit = attackPenetrated && !defensePenetrated;
+            bool crit = attackCrit && !defenseCrit;
             outcome = crit ? RollOutcome.CriticalHit : RollOutcome.Hit;
             if (crit) attackSpeed = CriticalSpeed;
         }
         else
         {
-            bool crit = defensePenetrated && !attackPenetrated;
+            bool crit = defenseCrit && !attackCrit;
             outcome = crit ? RollOutcome.CriticalDefense : RollOutcome.Defended;
             if (crit) defenseSpeed = CriticalSpeed;
         }

@@ -1,6 +1,7 @@
 ﻿using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Services;
+using Asswipe.Client.Systems.Networking;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
@@ -23,6 +24,7 @@ public sealed class UiScreenSystem : EntitySystem
     [Dependency] private WidgetInteractionSystem _interaction = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private DevConsoleSystem _console = default!;
+    [Dependency] private AccountSystem _accounts = default!;
 
     public const string StartScreen = "MainMenu";
     public const int ScreenLayer = 10;
@@ -46,7 +48,7 @@ public sealed class UiScreenSystem : EntitySystem
     {
         if (!_networkHooked)
         {
-            _network.Connected += OnConnected;
+            _accounts.LoggedIn += OnLoggedIn;
             _network.Disconnected += OnDisconnected;
             _networkHooked = true;
         }
@@ -86,7 +88,7 @@ public sealed class UiScreenSystem : EntitySystem
         }
 
         // Menus and the console are modal for gameplay keys.
-        Input.IsGameplayBlockedByUi = CurrentRoot != Entity.Null || _console.IsOpen;
+        Input.IsGameplayBlockedByUi = CurrentRoot != Entity.Null && CurrentRoot.Get<UiScreenComponent>().Modal || _console.IsOpen;
     }
 
     /// <summary>Switches screens immediately. Prefer <see cref="UiRequests.ShowScreen"/> from event handlers.</summary>
@@ -147,12 +149,13 @@ public sealed class UiScreenSystem : EntitySystem
     }
 
     // Network callbacks fire from ClientNetworkSystem.PollEvents on the engine thread.
-    private void OnConnected() => UiRequests.ShowScreen(Core.World, string.Empty);
+    // Not on connect: a refused login stays on the server browser, which says why.
+    private void OnLoggedIn() => UiRequests.ShowScreen(Core.World, string.Empty);
 
     private void OnDisconnected(LiteNetLib.DisconnectReason reason)
     {
         if (CurrentScreen.Length == 0)
-            UiRequests.ShowScreen(Core.World, StartScreen);
+            UiRequests.ShowScreen(Core.World, _accounts.Error.Length > 0 ? ServerBrowserSystem.ScreenId : StartScreen);
     }
 }
 

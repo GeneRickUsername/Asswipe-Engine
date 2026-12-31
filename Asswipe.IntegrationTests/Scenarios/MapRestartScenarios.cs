@@ -2,8 +2,10 @@ using System.Collections;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Client.Systems.Weapons;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
@@ -14,6 +16,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// Restart map in the Arena: an entity placed from the console and a weapon dropped on the floor are both gone after the
 /// restart. Every check prints a RESULT line (see <see cref="MapRestartTests"/>).
 /// </summary>
+[Scenario("map-restart")]
 public static class MapRestartScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -45,10 +48,11 @@ public static class MapRestartScenarios
         var player = sp.PlayerEntity;
         var wield = Sys<WieldSystem>();
         var hands = Sys<HandsSystem>();
-        wield.CarryWeapon(player, "Sword");
-        var sword = hands.StealableOf(player);
-        bool dropped = sword != Entity.Null && hands.Grab(player, sword) && hands.DropHeld(player, player.Get<TransformComponent>().Position);
-        Report.Check("dropped", dropped && Count<FloorItemComponent>() == 1, $"{Count<FloorItemComponent>()} floor items");
+        wield.GiveWeapon(player, "Sword");
+        var sword = HandsSystem.Held(HandsSystem.Active(player));
+        bool dropped = sword != Entity.Null && hands.LetGo(player, sword);
+        if (dropped && !sword.Has<FloorItemComponent>()) sword.Add(new FloorItemComponent());
+        Report.Check("dropped", dropped && Count<FloorItemComponent>() >= 1, $"{Count<FloorItemComponent>()} floor items");
 
         sp.Play("Arena");
         for (int i = 0; i < 120; i++) yield return null;

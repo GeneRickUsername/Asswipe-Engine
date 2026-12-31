@@ -2,26 +2,24 @@
 
 // Enable Ray Query extension for inline hardware raytracing
 #extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 
 // =============================================================================
 // SET 0: G-BUFFER SAMPLERS & SHADING DATA
 // =============================================================================
 // MGSV / Fox Engine g-buffer (see Assets/Prototypes/Materials/SurfaceLighting.yml):
-layout(set = 0, binding = 0) uniform sampler2D u_RT0;      // RGB albedo, A opacity / transmittance
+layout(set = 0, binding = 0) uniform sampler2D u_RT0;      // RGB albedo, A how much it glows (glow.glsl)
 layout(set = 0, binding = 1) uniform sampler2D u_RT1;      // RGB world normal, A view-dependent roughness coefficient
 layout(set = 0, binding = 2) uniform sampler2D u_RT2;      // R roughness, G specular, B material ID, A SSS translucency
 layout(set = 0, binding = 3) uniform sampler2D u_DepthMap; // 32-bit float, reversed Z (1 = near, 0 = far / sky)
 
-struct GpuLightProbeData {
-    vec4 position; // xyz: World Pos, w: 1.0
-    vec4 L0_0;
-    vec4 L1_m1, L1_0, L1_p1;
-    vec4 L2_m2, L2_m1, L2_0, L2_p1, L2_p2;
-};
-
-layout(std430, set = 0, binding = 4) readonly buffer ProbeBuffer {
-    GpuLightProbeData probes[];
-} u_ProbeBuffer;
+#define PROBE_LIGHT 4
+#define PROBE_TABLE 9
+#define PROBE_PLACES 10
+#define PROBE_TRUST 14
+#include "probes.glsl"
+#include "sea_light.glsl"
 
 struct DirectLight {
     vec4 position;      // xyz: position, w: type (0=Dir, 1=Point, 2=Spot)
@@ -59,10 +57,13 @@ const uint CLUSTER_BASE = CLUSTER_DIR_BASE + CLUSTER_MAX_DIR;
 const uint CLUSTER_INDEX_BASE = CLUSTER_BASE + CLUSTER_TILES_X * CLUSTER_TILES_Y * CLUSTER_SLICES * 2u;
 layout(std430, set = 0, binding = 8) readonly buffer LightClusters { uint u_Clusters[]; };
 
-// Radiance cascades (RadianceCascadesPass.cs): cascade 0 projected onto L1 SH, 4 vec4 per probe
-// (L00 rgb + validity, L1x, L1y, L1z), on a grid placed by u_RcMeta.
-layout(std430, set = 0, binding = 9) readonly buffer RcIrradiance { vec4 u_RcSh[]; };
-layout(std430, set = 0, binding = 10) readonly buffer RcMeta { vec4 originSpacing; ivec4 dims; } u_RcMeta;
+#define SKY_PARAMS 11
+#define SKY_TRANSMITTANCE 12
+#define SKY_VIEW 13
+#include "sky.glsl"
+#include "glow.glsl"
+#define MOUTHS 16
+#include "mouths.glsl"
 
 // =============================================================================
 // SET 1: RAY TRACING ACCELERATION STRUCTURE
@@ -74,14 +75,22 @@ layout(set = 1, binding = 0) uniform accelerationStructureEXT u_TopLevelAS;
 // PUSH CONSTANTS & OUTPUTS
 // =============================================================================
 layout(push_constant) uniform PushConstants {
-    mat4 invViewProj;
-    vec4 cameraPos;
+    mat4 invViewProj;     // to places measured from the camera
+    vec4 cameraPos;       // w = lamps that throw shadows at one place, the strongest ones (1024: all of them)
     vec4 cameraForward;   // xyz forward, w = this frame's first uint in u_Clusters
-    vec4 clusterParams;   // x slice scale, y near, z = 1 when the radiance cascades are on, w = 1 when the TLAS may be traced
-    vec4 ambientFallback; // rgb ambient outside the cascade volume, w = exposure (linear scale, applied here: pre-exposed HDR)
+    vec4 clusterParams;   // x slice scale, y near, z = 1 when there is bounced light, w = 0 when the TLAS may not be traced, else 1 + how many pieces of glass light gets through
+    vec4 ambientFallback; // rgb ambient where no bounced light is known, w = exposure (linear scale, applied here: pre-exposed HDR)
 } pc;
 
 layout(location = 0) out vec4 out_Color;
+
+const uint WATER = 14u; // SurfaceLighting.yml: the surface of the sea, whose troughs are not under water
+
+#define HIT_THINGS 15
+#include "hit.glsl"
+#define GLASS_SCENE u_TopLevelAS
+#define GLASS_PASSES (int(pc.clusterParams.w + 0.5) - 1)
+#include "glass.glsl"
 
 // Reconstruct World Position from native hardware depth buffer
 // Distance falloff, windowed to reach 0 at the light's range, so culling a light past its range leaves no hard edge.
@@ -91,10 +100,10 @@ float RangeFalloff(float dist, float range) {
     return window * window / (1.0 + 0.09 * dist + 0.032 * dist * dist);
 }
 
-vec3 ReconstructWorldPos(vec2 uv, float depth) {
-    vec4 clipPos = vec4(uv * 2.0 - 1.0, depth, 1.0);
-    vec4 worldPos = pc.invViewProj * clipPos;
-    return worldPos.xyz / worldPos.w;
+// From the camera: it stays exact however far the camera is from the world's origin.
+vec3 FromCamera(vec2 uv, float depth) {
+    vec4 at = pc.invViewProj * vec4(uv * 2.0 - 1.0, depth, 1.0);
+    return at.xyz / at.w;
 }
 
 // =============================================================================
@@ -119,50 +128,12 @@ uint FindCluster(uint base, vec3 worldPos) {
 }
 
 // =============================================================================
-// RADIANCE CASCADE AMBIENT (L1 SH probes, validity-weighted trilinear)
-// =============================================================================
-vec3 ShIrradiance(uint probe, vec3 n) {
-    // E(n) = pi * L00 * Y00 + (2 pi / 3) * L1 . Y1(n)
-    vec3 l0 = u_RcSh[probe * 4u].rgb;
-    vec3 l1 = u_RcSh[probe * 4u + 1u].rgb * n.x + u_RcSh[probe * 4u + 2u].rgb * n.y + u_RcSh[probe * 4u + 3u].rgb * n.z;
-    return max(3.141593 * 0.282095 * l0 + 2.094395 * 0.488603 * l1, vec3(0.0));
-}
-
-// Irradiance at a surface; returns false outside the probe volume.
-bool SampleCascades(vec3 worldPos, vec3 n, out vec3 irradiance) {
-    irradiance = vec3(0.0);
-    ivec3 dims = u_RcMeta.dims.xyz;
-    if (dims.x <= 0 || pc.clusterParams.z < 0.5) return false;
-    float spacing = u_RcMeta.originSpacing.w;
-    // Nudge along the normal so the surface does not sit between probes inside and outside its own wall.
-    vec3 f = (worldPos + n * spacing * 0.5 - u_RcMeta.originSpacing.xyz) / spacing - 0.5;
-    if (any(lessThan(f, vec3(0.0))) || any(greaterThan(f, vec3(dims - 1)))) return false;
-    ivec3 b = ivec3(floor(f));
-    vec3 w = f - vec3(b);
-    float total = 0.0;
-    for (int i = 0; i < 8; i++) {
-        ivec3 o = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
-        ivec3 q = min(b + o, dims - 1);
-        uint probe = uint((q.z * dims.y + q.y) * dims.x + q.x);
-        vec3 ww = mix(1.0 - w, w, vec3(o));
-        // Probes inside geometry (low validity) and behind the surface count for less.
-        vec3 toProbe = (u_RcMeta.originSpacing.xyz + (vec3(q) + 0.5) * spacing) - worldPos;
-        float facing = clamp(dot(normalize(toProbe + n * 1e-3), n) * 0.5 + 0.6, 0.05, 1.0);
-        float validity = u_RcSh[probe * 4u].w;
-        float weight = ww.x * ww.y * ww.z * facing * max(validity * validity, 0.02);
-        irradiance += ShIrradiance(probe, n) * weight;
-        total += weight;
-    }
-    irradiance /= max(total, 1e-5);
-    return true;
-}
-
-// =============================================================================
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
-float TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
+// How much of the light arrives, by colour.
+vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
     // No scene in the TLAS this frame (it may still reference freed BLASes): unshadowed.
-    if (pc.clusterParams.w < 0.5) return 1.0;
+    if (pc.clusterParams.w < 0.5) return vec3(1.0);
     // Surface normal facing relative to camera view
     float NdotV = max(dot(N, V), 0.0);
     
@@ -175,26 +146,32 @@ float TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistan
 
     vec3 rayOrigin = worldPos + (N * normalCoeff) + (rayDir * dirCoeff);
 
-    rayQueryEXT rayQuery;
-    rayQueryInitializeEXT(
-        rayQuery, 
-        u_TopLevelAS, 
-        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-        0xFF,
-        rayOrigin, 
-        0.001,                             // Keep tMin small since rayOrigin was already moved
-        rayDir, 
-        maxDistance - (dirCoeff * 2.0)     // Adjust maxDistance proportionally
-    );
-
-    while (rayQueryProceedEXT(rayQuery)) {}
-
-    return (rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
+    // The start is small since rayOrigin was already moved, and the end moves with it.
+    return LightThrough(rayOrigin, 0.001, rayDir, maxDistance - (dirCoeff * 2.0));
 }
 
 // =============================================================================
 // MAIN EXECUTION PASS
 // =============================================================================
+// How bright a lamp is on a surface if nothing is in the way.
+float Strength(DirectLight light, vec3 p, vec3 n) {
+    vec3 way = light.position.xyz - p;
+    float dist = length(way);
+    if (dist > light.direction.w || dist < 1e-4) return 0.0;
+    float cone = light.position.w < 1.5 ? 1.0 : clamp((dot(-way / dist, normalize(light.direction.xyz)) - light.params.y) / max(light.params.x - light.params.y, 1e-4), 0.0, 1.0);
+    return max(light.color.r, max(light.color.g, light.color.b)) * light.color.a * RangeFalloff(dist, light.direction.w) * cone * max(dot(n, way / dist), 0.0);
+}
+
+// The strength of the weakest of the `most` (4 at the most) strongest lamps in a list.
+float StrengthFrom(int most, uint first, uint count, vec3 p, vec3 n) {
+    vec4 best = vec4(0.0);
+    for (uint i = 0u; i < count; i++) {
+        float s = Strength(u_LightBuffer.lights[u_Clusters[first + i]], p, n);
+        for (int k = 0; k < 4; k++) if (s > best[k]) { float weaker = best[k]; best[k] = s; s = weaker; }
+    }
+    return best[clamp(most, 1, 4) - 1];
+}
+
 void main() {
     ivec2 pixelCoord = ivec2(gl_FragCoord.xy);
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_DepthMap, 0));
@@ -203,15 +180,21 @@ void main() {
     // Background / Sky Handling (reversed Z: nothing drawn leaves the cleared 0)
     if (depth <= 0.0) {
         out_Color = texelFetch(u_RT0, pixelCoord, 0);
+        if (u_Air.sunLight.a > 0.5 || u_Air.space.w > 0.5) {
+            vec3 viewDir = normalize(FromCamera(uv, 1.0));
+            vec3 below = normalize(FromCamera(uv + vec2(0.0, 1.0 / float(textureSize(u_DepthMap, 0).y)), 1.0));
+            out_Color.rgb += min(SkyRadiance(viewDir, length(below - viewDir)) * pc.ambientFallback.w, vec3(60000.0)); // as much as the picture can hold
+        }
         return;
     }
 
     vec3 debugColor = vec3(0.0);
     vec3 albedo   = texelFetch(u_RT0, pixelCoord, 0).rgb;
     vec3 N        = normalize(texelFetch(u_RT1, pixelCoord, 0).rgb * 2.0 - 1.0);
-    vec3 worldPos = ReconstructWorldPos(uv, depth);
-    vec3 V = normalize(pc.cameraPos.xyz - worldPos);
-    float distToCam = length(worldPos - pc.cameraPos.xyz);
+    vec3 fromCamera = FromCamera(uv, depth);
+    vec3 worldPos = pc.cameraPos.xyz + fromCamera;
+    vec3 V = normalize(-fromCamera);
+    float distToCam = length(fromCamera);
 
     // Material: per-pixel roughness / specular / SSS from the g-buffer, the rest from the LUT row of the material ID.
     vec4 surface = texelFetch(u_RT2, pixelCoord, 0);
@@ -245,6 +228,10 @@ void main() {
     uint cluster = FindCluster(clusterBase, worldPos);
     uint clusterOffset = u_Clusters[clusterBase + CLUSTER_BASE + cluster * 2u];
     uint clusterCount = u_Clusters[clusterBase + CLUSTER_BASE + cluster * 2u + 1u];
+    // On slower cards only the strongest lamps get a shadow ray. The others add so little that it hardly shows.
+    int shadowed = int(pc.cameraPos.w);
+    float enough = 0.0;
+    if (int(clusterCount) > shadowed) enough = StrengthFrom(shadowed, clusterBase + CLUSTER_INDEX_BASE + clusterOffset, clusterCount, worldPos, N);
     for (uint li = 0u; li < dirCount + clusterCount; ++li) {
         uint lightIndex = li < dirCount
             ? u_Clusters[clusterBase + CLUSTER_DIR_BASE + li]
@@ -288,18 +275,26 @@ void main() {
         float NdotLRaw = dot(N, L);
         float NdotL = max(NdotLRaw, 0.0);
         float wrapped = wrap > 0.0 ? max((NdotLRaw + wrap) / (1.0 + wrap), 0.0) : NdotL;
-        float shadowFactor = 0.0;
+        vec3 shadowFactor = vec3(0.0);
 
         if (wrapped > 0.0) {
-            shadowFactor = TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam);
+            bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
+            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam) : vec3(1.0);
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
+        // Sunlight comes through the planet's air: redder and weaker when low, gone once the planet is in the way.
+        if (lightType == 0 && u_Air.sunLight.a > 0.5) {
+            vec3 fromCentre = worldPos - u_Air.centre.xyz;
+            float r = length(fromCentre);
+            radiance *= SunThroughAir(r, dot(fromCentre / r, L));
+        }
+        if (lightType == 0 && materialId != WATER) radiance *= SeaLeavesSun(worldPos, L);
         // Diffuse, plus the scattered light past the plain N.L, tinted by the LUT's scatter colour.
         vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
         directAccumulation += albedo * radiance * diffuse * shadowFactor * diffuseWeight;
 
-        if (hasSpecular && NdotL > 0.0 && shadowFactor > 0.0) {
+        if (hasSpecular && NdotL > 0.0 && any(greaterThan(shadowFactor, vec3(0.0)))) {
             // Normalised Blinn-Phong highlight with Schlick fresnel; F0 already carries the pixel's specular.
             vec3 H = normalize(L + V);
             float spec = pow(max(dot(N, H), 0.0), shininess) * (shininess + 8.0) / 25.1327;
@@ -309,9 +304,39 @@ void main() {
         }
     }
 
-    // 2. INDIRECT (AMBIENT) LIGHTING: radiance cascades, flat fallback outside their volume
-    vec3 irradiance;
-    vec3 ambient = SampleCascades(worldPos, N, irradiance) ? irradiance / 3.141593 : pc.ambientFallback.rgb;
+    // Lamps on the other side of a wormhole, whose light comes out of its mouth.
+    uint mouthSet = uint(u_ProbePlaces.look.z);
+    ivec2 mouths = MouthsOn(mouthSet, 1);
+    for (int mouth = mouths.x; mouth < mouths.x + mouths.y; mouth++)
+        for (int i = 0; i < int(u_Mouths[mouthSet].mouths[mouth].ambient.w); i++) {
+            Shine shine;
+            if (!MouthShine(mouthSet, mouth, i, worldPos, shine)) continue;
+            float facing = dot(N, shine.way), NdotL = max(facing, 0.0), wrapped = max((facing + wrap) / (1.0 + wrap), 0.0);
+            if (wrapped <= 0.0) continue;
+            vec3 arrives = shine.light * TraceShadowRay(worldPos, N, V, shine.way, shine.far, distToCam);
+            if (arrives == vec3(0.0)) continue;
+            arrives *= TraceShadowRay(shine.from, shine.back, shine.back, shine.back, shine.farBack, 0.0);
+            directAccumulation += albedo * arrives * (vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb) * diffuseWeight;
+            if (hasSpecular && NdotL > 0.0) {
+                vec3 H = normalize(shine.way + V);
+                float spec = pow(max(dot(N, H), 0.0), shininess) * (shininess + 8.0) / 25.1327, f = pow(1.0 - max(dot(V, H), 0.0), 5.0) * fresnelStrength;
+                directAccumulation += (F0 + (vec3(1.0) - F0) * f) * spec * arrives * NdotL;
+            }
+        }
+
+    // 2. INDIRECT (AMBIENT) LIGHTING: what the probes know, and else what the sky gives.
+    vec3 ambient = pc.ambientFallback.rgb, bounced;
+    if (u_ProbePlaces.skyLight.a > 0.5) {
+        vec3 open = u_ProbePlaces.skyLight.rgb * mix(0.15, 0.7, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+        // Far ground has the sky over it, and is as dark as it is. Near by there may be a roof that isn't known yet, so that gets no
+        // more than the sky would give.
+        ambient = mix(min(ambient, open), open, smoothstep(0.7, 1.0, distToCam / (u_ProbePlaces.look.x * float(1 << PROBE_LEVELS))));
+        if (materialId != WATER) ambient *= SeaLeavesSky(worldPos);
+    }
+    if (pc.clusterParams.z > 0.5) {
+        float known = ProbeLight(worldPos, N, bounced);
+        ambient = mix(ambient, bounced / PI, known);
+    }
     vec3 indirectLighting = albedo * ambient * diffuseWeight;
 
     // 3. COMPOSITE DIRECT + INDIRECT
@@ -319,7 +344,7 @@ void main() {
     // debugColor = albedo;
     // debugColor = directAccumulation;
     // debugColor = indirectLighting;
-    debugColor = directAccumulation + indirectLighting;
+    debugColor = directAccumulation + indirectLighting + albedo * GlowOf(texelFetch(u_RT0, pixelCoord, 0).a);
     // Linear HDR, pre-exposed (Fox Engine style: fp16 keeps precision where the image lives); tonemap.frag resolves it.
     out_Color = vec4(debugColor * pc.ambientFallback.w, 1.0);
 }

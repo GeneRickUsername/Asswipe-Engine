@@ -16,6 +16,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Combat;
@@ -29,6 +30,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// whose limbs were captured in the editor (here a two-handed clap) converges every one of them on the foe's vital spot
 /// plus its offset, and sweeps each as a hitting limb. Every check prints a RESULT line (see <see cref="StrikeTargetingTests"/>).
 /// </summary>
+[Scenario("strike-targeting")]
 public static class StrikeTargetingScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -69,7 +71,7 @@ public static class StrikeTargetingScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Arena");
+        bool playing = sp.PlayOnGround("Arena");
         Report.Check("arena", playing, sp.LastError ?? "");
         if (!playing) yield break;
         for (int i = 0; i < 60; i++) yield return null;

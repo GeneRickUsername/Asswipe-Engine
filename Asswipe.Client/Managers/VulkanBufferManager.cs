@@ -14,10 +14,6 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
     private CommandPool _commandPool => _vulkan.CommandPool;
     private Queue _queue => _vulkan.GraphicsQueue;
     // Fixed Engine Buffers
-    public Buffer ProbeBuffer { get; private set; }
-    public DeviceMemory ProbeMemory { get; private set; }
-    public GpuLightProbeData* HostProbesPtr { get; private set; }
-    public ulong ProbeBufferSize { get; private set; }
 
     public Buffer LightBuffer { get; private set; }
     public DeviceMemory LightMemory { get; private set; }
@@ -29,14 +25,12 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
     public LightCounts* HostCountsPtr { get; private set; }
     public ulong CountsBufferSize { get; private set; }
 
-    public int MaxProbes { get; }
     public int MaxLights { get; }
 
     public VulkanBufferManager(
         int maxProbes = 256,
         int maxLights = 1024)
     {
-        MaxProbes = maxProbes;
         MaxLights = maxLights;
 
         InitializeBuffers();
@@ -44,21 +38,14 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
 
     private void InitializeBuffers()
     {
-        // 1. Create Probe Buffer
-        ProbeBufferSize = (ulong)(sizeof(GpuLightProbeData) * MaxProbes);
-        var probeAlloc = CreateHostMappedBuffer(ProbeBufferSize, BufferUsageFlags.StorageBufferBit);
-        ProbeBuffer = probeAlloc.Buffer;
-        ProbeMemory = probeAlloc.Memory;
-        HostProbesPtr = (GpuLightProbeData*)probeAlloc.MappedPtr;
-
-        // 2. Create Light Buffer
+        // 1. Create Light Buffer
         LightBufferSize = (ulong)(sizeof(GpuLightData) * MaxLights);
         var lightAlloc = CreateHostMappedBuffer(LightBufferSize, BufferUsageFlags.StorageBufferBit);
         LightBuffer = lightAlloc.Buffer;
         LightMemory = lightAlloc.Memory;
         HostLightsPtr = (GpuLightData*)lightAlloc.MappedPtr;
 
-        // 3. Create Light Counts Buffer
+        // 2. Create Light Counts Buffer
         CountsBufferSize = (ulong)sizeof(LightCounts);
         var countsAlloc = CreateHostMappedBuffer(CountsBufferSize, BufferUsageFlags.UniformBufferBit);
         CountsBuffer = countsAlloc.Buffer;
@@ -66,18 +53,26 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
         HostCountsPtr = (LightCounts*)countsAlloc.MappedPtr;
     }
 
-    public void UpdateCounts(uint activeProbes, uint activeLights)
+    public void UpdateCounts(uint activeLights)
     {
         if (HostCountsPtr != null)
         {
-            HostCountsPtr->ActiveProbeCount = activeProbes;
             HostCountsPtr->ActiveLightCount = activeLights;
         }
     }
 
     public DeviceMemory AllocateBufferMemory(Buffer buffer, MemoryPropertyFlags properties)
     {
+        var (memory, _) = AllocateMemoryFor(buffer, properties, 1);
+        _vk.BindBufferMemory(_device, buffer, memory, 0);
+        return memory;
+    }
+
+    /// <summary>Memory for so many buffers like this one, and how many bytes apart they go in it. None is bound to it yet.</summary>
+    public (DeviceMemory Memory, ulong Step) AllocateMemoryFor(Buffer buffer, MemoryPropertyFlags properties, int count)
+    {
         _vk.GetBufferMemoryRequirements(_device, buffer, out MemoryRequirements memReqs);
+        ulong step = (memReqs.Size + memReqs.Alignment - 1) / memReqs.Alignment * memReqs.Alignment;
 
         uint memoryTypeIndex = FindMemoryType(memReqs.MemoryTypeBits, properties);
 
@@ -91,38 +86,14 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
         {
             SType = StructureType.MemoryAllocateInfo,
             PNext = &flagsInfo,
-            AllocationSize = memReqs.Size,
+            AllocationSize = step * (ulong)(count - 1) + memReqs.Size,
             MemoryTypeIndex = memoryTypeIndex
         };
 
         if (_vk.AllocateMemory(_device, &allocInfo, null, out DeviceMemory memory) != Result.Success)
             throw new Exception("[VulkanBufferManager] Failed to allocate buffer memory.");
 
-        _vk.BindBufferMemory(_device, buffer, memory, 0);
-        return memory;
-    }
-
-    public ulong CreateScratchBuffer(ulong size, out Buffer scratchBuffer, out DeviceMemory scratchMemory)
-    {
-        BufferCreateInfo bufferInfo = new()
-        {
-            SType = StructureType.BufferCreateInfo,
-            Size = size,
-            Usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
-            SharingMode = SharingMode.Exclusive
-        };
-
-        if (_vk.CreateBuffer(_device, &bufferInfo, null, out scratchBuffer) != Result.Success)
-            throw new Exception("[VulkanBufferManager] Failed to create scratch buffer.");
-
-        scratchMemory = AllocateBufferMemory(scratchBuffer, MemoryPropertyFlags.DeviceLocalBit);
-        return GetBufferDeviceAddress(scratchBuffer);
-    }
-
-    public void FreeScratchBuffer(Buffer scratchBuffer, DeviceMemory scratchMemory)
-    {
-        if (scratchBuffer.Handle != 0) _vk.DestroyBuffer(_device, scratchBuffer, null);
-        if (scratchMemory.Handle != 0) _vk.FreeMemory(_device, scratchMemory, null);
+        return (memory, step);
     }
 
     public CommandBuffer BeginSingleTimeCommands()
@@ -188,6 +159,16 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
         return new VulkanBuffer(_vk, _device, buffer, memory, size, mappedPtr);
     }
 
+    /// <summary>For what the graphics card tells the CPU. The first memory that both can reach is usually made for the other way, and the CPU reads that slowly.</summary>
+    public VulkanBuffer CreateReadBuffer(ulong size, BufferUsageFlags usage)
+    {
+        const MemoryPropertyFlags both = MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit, cached = both | MemoryPropertyFlags.HostCachedBit;
+        _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out PhysicalDeviceMemoryProperties memory);
+        bool has = false;
+        for (int i = 0; i < memory.MemoryTypeCount; i++) has |= (memory.MemoryTypes[i].PropertyFlags & cached) == cached;
+        return CreateBuffer(size, usage, has ? cached : both);
+    }
+
     public ulong GetBufferDeviceAddress(Buffer buffer)
     {
         BufferDeviceAddressInfo addressInfo = new()
@@ -197,6 +178,13 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
         };
 
         return _vk.GetBufferDeviceAddress(_device, &addressInfo);
+    }
+
+    public ulong GetBufferDeviceAddress(VulkanBuffer buffer)
+    {
+        if (buffer.DeviceAddress != 0) return buffer.DeviceAddress;
+        buffer.DeviceAddress = GetBufferDeviceAddress(buffer.Handle);
+        return buffer.DeviceAddress;
     }
 
     private HostMappedBuffer CreateHostMappedBuffer(ulong size, BufferUsageFlags usage)
@@ -309,12 +297,8 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
 
     public void Dispose()
     {
-        if (HostProbesPtr != null) { _vk.UnmapMemory(_device, ProbeMemory); HostProbesPtr = null; }
         if (HostLightsPtr != null) { _vk.UnmapMemory(_device, LightMemory); HostLightsPtr = null; }
         if (HostCountsPtr != null) { _vk.UnmapMemory(_device, CountsMemory); HostCountsPtr = null; }
-
-        if (ProbeBuffer.Handle != 0) _vk.DestroyBuffer(_device, ProbeBuffer, null);
-        if (ProbeMemory.Handle != 0) _vk.FreeMemory(_device, ProbeMemory, null);
 
         if (LightBuffer.Handle != 0) _vk.DestroyBuffer(_device, LightBuffer, null);
         if (LightMemory.Handle != 0) _vk.FreeMemory(_device, LightMemory, null);

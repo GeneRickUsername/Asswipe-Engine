@@ -1,4 +1,6 @@
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
@@ -20,6 +22,17 @@ public sealed class MachineControlSystem : EntitySystem
 
     public override void RegisterSystem() { }
 
+    /// <summary>Moves the control's model to match its value.</summary>
+    private static void Pose(Entity e, in MachineControlComponent c)
+    {
+        if (!c.Machine.IsAlive() || !c.Machine.Has<TransformComponent>() || !e.Has<TransformComponent>()) return;
+        var (position, rotation) = MachineControlGeometry.Pose(c.Machine.Get<TransformComponent>(), in c);
+        ref var t = ref e.Get<TransformComponent>();
+        t.Position = position;
+        t.Rotation = rotation;
+        t.WorldMatrix = t.LocalMatrix;
+    }
+
     public override void Update(float deltaTime)
     {
         _scratch.Clear();
@@ -29,6 +42,7 @@ public sealed class MachineControlSystem : EntitySystem
             if (!e.IsAlive()) continue;
             ref var c = ref e.Get<MachineControlComponent>();
             MachineJoint.Step(ref c, deltaTime);
+            Pose(e, in c);
 
             int edge = MachineJoint.UpdatePressed(ref c);
             if (edge > 0) { var ev = new ControlPressedEvent { Latched = c.Latching && c.Pressed }; RaiseLocalEvent(e, ref ev); }

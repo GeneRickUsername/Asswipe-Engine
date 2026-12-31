@@ -10,5 +10,7 @@ public enum ActionContext
     Gameplay,
     Firearm,
     FlyCamera,
+    Editor,
+    Interaction,
 }
 

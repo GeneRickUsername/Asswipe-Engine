@@ -1,6 +1,9 @@
 using System.Numerics;
+using Asswipe.Shared.Data.Wormholes;
+using Asswipe.Shared.Systems.Wormholes;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine.Actions;
+using Asswipe.Client.Systems.Audio;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Engine.Extensions;
@@ -9,6 +12,7 @@ using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Systems.Weapons;
 using Asswipe.Shared.Weapons;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
@@ -19,19 +23,20 @@ namespace Asswipe.Client.Systems.Combat;
 /// Client side of <see cref="FirearmSystem"/>'s shots, plus the firearm HUD and console.
 ///
 /// <list type="bullet">
-/// <item><b>Hits</b>: a shot from a character this client owns outright (single player: no NetworkId) goes through
-/// <see cref="DamageSystem.Fire"/> (bone colliders, armor, hit reactions). A networked character's shots are resolved by
-/// the server, whose verdict (DeadComponent) replicates back, so nothing is applied here (no double damage).</item>
+/// <item><b>Hits</b>: every shot goes through <see cref="DamageSystem.Fire"/> (bone colliders, armor, hit reactions): this
+/// player's own as it is fired, other players' when the server passes them on (RemoteShotSystem).</item>
 /// <item><b>HUD</b>: the FirearmHud widget (not a screen, so it never takes the keyboard) shows the local player's gun
 /// state and the handling keys while the gun is drawn.</item>
 /// <item><b>Console</b>: <c>gun</c> prints the state; <c>gun step &lt;Step&gt;</c> and <c>gun fire</c> work it.</item>
 /// </list>
 /// </summary>
-public sealed class FirearmEffectsSystem : EntitySystem
+public sealed partial class FirearmEffectsSystem : EntitySystem
 {
     [Dependency] private DamageSystem _damage = default!;
     [Dependency] private AimCameraSystem _aimCamera = default!;
     [Dependency] private DevConsoleSystem _console = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
+    [Dependency] private SoundSystem _sound = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
@@ -47,9 +52,9 @@ public sealed class FirearmEffectsSystem : EntitySystem
     public override void RegisterSystem()
     {
         // Aim traces stop on characters' bone colliders, so the crosshair and the shot agree on what they hit.
-        Core.CharacterQuery = (Vector3 o, Vector3 d, float max, Entity ignore, out float dist) =>
+        Core.CharacterQuery = (Silk.NET.Maths.Vector3D<double> o, Vector3 d, float max, Entity ignore, out float dist) =>
         {
-            bool hit = _damage.Raycast(o.ToDouble(), d, max, out var h, ignore);
+            bool hit = _damage.TraceShot(o, d, max, out var h, out _, ignore);
             dist = hit ? h.Distance : 0f;
             return hit;
         };
@@ -87,22 +92,51 @@ public sealed class FirearmEffectsSystem : EntitySystem
     }
 
     [Event]
+    public void OnMechanismSound(ref MechanismSoundEvent ev)
+    {
+        if (Core.IsServer || !SkeletonHierarchy.IsAlive(ev.Shooter) || !ev.Shooter.Has<Asswipe.Shared.Components.TransformComponent>()) return;
+        // Gate mechanical action audio to 22 m for 300-player scalability (distant gunfights only pay for muzzle reports).
+        var pos = SoundSystem.PositionOf(ev.Shooter);
+        if ((pos - _sound.Listener).LengthSquared > 22.0 * 22.0) return;
+        (string id, float vol) = ev.Kind switch
+        {
+            MechanismEvent.BoltBack => ("BoltBack", 0.78f),
+            MechanismEvent.BoltClosed => ("BoltClosed", 0.85f),
+            MechanismEvent.BoltLocked => ("BoltLocked", 0.90f),
+            MechanismEvent.Fed => ("RoundFeed", 0.65f),
+            MechanismEvent.CaseOut or MechanismEvent.RoundOut => ("CaseEject", 0.55f),
+            MechanismEvent.HammerCocked => ("HammerCock", 0.55f),
+            MechanismEvent.TriggerReset => ("HammerCock", 0.35f),
+            MechanismEvent.Jammed => ("BoltLocked", 0.95f),
+            MechanismEvent.JamCleared => ("CaseEject", 0.72f),
+            _ => (string.Empty, 0f)
+        };
+        if (id.Length > 0)
+        {
+            // Scale mechanical clack/slam volume dynamically by impact velocity & moving part mass.
+            float speedScale = Math.Clamp(0.25f + (ev.Speed / 4.5f) * 0.75f, 0.18f, 1.15f);
+            float massScale = Math.Clamp(0.85f + ev.Mass * 0.40f, 0.75f, 1.25f);
+            float finalVol = Math.Clamp(vol * speedScale * massScale, 0.12f, 1.0f);
+            _sound.PlayOn(ev.Shooter, id, finalVol);
+        }
+    }
+
+    [Event]
     public void OnTrigger(ref FirearmTriggerEvent ev)
     {
         if (ev.Result != TriggerResult.Fired || Core.IsServer) return;
-        if (!ev.Shooter.IsAlive() || ev.Shooter.Has<NetworkIdComponent>()) return; // the server resolves networked shots
+        if (!ev.Shooter.IsAlive()) return;
         var ammo = Proto.TryIndex<AmmoPrototype>(ev.Ammo);
         if (ammo == null) return;
         float range = ev.Shooter.Has<FirearmComponent>() ? ev.Shooter.Get<FirearmComponent>().Range : 300f;
-        // DamageSystem.Fire only sees characters: stop the round at the first wall.
-        if (Core.WorldQuery.RaycastWorld(ev.Origin, ev.Direction, range, out var wall)) range = wall.Distance;
-        var hits = _damage.Fire(ev.Origin.ToDouble(), ev.Direction, ammo.ToInput(), ev.Shooter, range);
+        Launch(ev, ammo, range);
         LocalShotsResolved++;
-        LocalHits += hits.Count;
     }
 
     public override void Update(float deltaTime)
     {
+        float dt = Math.Clamp(deltaTime, 0f, 0.05f);
+        AdvanceShots(dt);
         var e = LocalShooter();
         bool show = e != Entity.Null && e.Get<FirearmComponent>().Drawn && _aimCamera.Active;
         if (show && !SkeletonHierarchy.IsAlive(_hud))
@@ -134,8 +168,6 @@ public sealed class FirearmEffectsSystem : EntitySystem
     public static string KeyHints()
     {
         static string S(GameAction a) => InputActions.Short(a);
-        return $"{S(GameAction.Attack)} fire | {S(GameAction.EjectMagazine)} drop mag | {S(GameAction.InsertMagazine)} insert mag | " +
-               $"{S(GameAction.RackSlide)} rack | {S(GameAction.SlideStop)} slide stop | {S(GameAction.ToggleSafety)} safety | " +
-               $"{S(GameAction.PressCheck)} press check | {S(GameAction.CockHammer)} cock | {S(GameAction.AimDownSights)} aim";
+        return $"{S(GameAction.Attack)} melee | {S(GameAction.AimDownSights)} + {S(GameAction.Attack)} fire | {S(GameAction.LookClosely)} look closely, then drag its parts with the mouse";
     }
 }

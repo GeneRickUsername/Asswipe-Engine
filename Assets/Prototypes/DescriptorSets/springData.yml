@@ -1,0 +1,7 @@
+- type: descriptorSet
+  id: springData
+  bindings:
+    - binding: 0
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: VertexBit

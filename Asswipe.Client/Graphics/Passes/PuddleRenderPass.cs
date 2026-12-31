@@ -1,18 +1,21 @@
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Globs;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
+using Asswipe.Shared.Prototypes.Spills;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Graphics.Passes;
 
 /// <summary>
-/// Draws every puddle on the ground in one instanced call (6 vertices per puddle, no vertex buffer) into the g-buffer, at
-/// the end of the g-buffer pass and before the particles. Each puddle is a flat quad scaled to its radius that samples one
-/// 256x256 texture array: layer 0 is the puddle's shape (a soft disc), layer 1 a tiling noise that eats into its edge, read
-/// at the puddle's own seed so no two outlines match. Like the particles, it writes albedo, its normal and the liquid
-/// material, blended, and the hardware depth test hides it under whatever stands on it. Fed by PuddleSystem.
+/// Draws all spilled liquid, on floors and walls, into the g-buffer at the end of its pass and before the particles: one
+/// instanced call for films (a quad each, painted onto the surface) and one for pools (a box each, in which every pixel's
+/// ray is followed to the skin). Both read the same field (glob.glsl), so patches that touch become one skin. A tiling
+/// noise eats into the edges. Fed by SpillViewSystem.
 /// </summary>
 public sealed class PuddleRenderPass : EngineClass, IDisposable
 {
@@ -21,20 +24,22 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private VulkanTextureManager _texture = default!;
 
-    public const string PipelineId = "puddles";
+    public const string FilmPipelineId = "puddles";
+    public const string PoolPipelineId = "pools";
     public const string DescriptorLayoutId = "puddles";
 
     /// <summary>Puddles one frame can draw.</summary>
     public const int MaxPuddlesPerFrame = 1024;
 
-    /// <summary>Width and height of the shape and noise layers.</summary>
+    /// <summary>Width and height of the noise.</summary>
     public const int TextureSize = 256;
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct PushConstants
+    public struct PushConstants
     {
         public Matrix4x4 ViewProjection;
         public Vector4 CameraPosition;
+        public Vector4 Skin, Look; // GlobField.Constants
     }
 
     public VulkanBuffer PuddleSsbo { get; private set; } = null!;
@@ -43,11 +48,15 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
 
     /// <summary>Puddles drawn by the last <see cref="Record"/>.</summary>
     public int PuddleCount { get; private set; }
+    /// <summary>How many of them were pools.</summary>
+    public int PoolCount { get; private set; }
 
     private DescriptorSet _set;
     private bool _missingPipelineWarned;
     private GpuPuddle[] _staged = Array.Empty<GpuPuddle>();
-    private int _stagedCount;
+    private int _stagedCount, _stagedFilms;
+    private Vector3D<double> _stagedFrom;
+    private (Vector4 Skin, Vector4 Look) _look;
 
     public int RegionBase(uint frameIndex) => (int)(frameIndex % FrameRegionCount) * MaxPuddlesPerFrame;
 
@@ -58,32 +67,10 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
             size: FrameRegionCount * MaxPuddlesPerFrame * (ulong)Marshal.SizeOf<GpuPuddle>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
-        TextureId = _texture.CreateTextureArray(new[] { ShapeLayer(), NoiseLayer(7) }, TextureSize, TextureSize, Format.R8G8B8A8Unorm);
+        TextureId = _texture.CreateTextureArray(new[] { NoiseLayer(7) }, TextureSize, TextureSize, Format.R8G8B8A8Unorm);
     }
 
-    /// <summary>
-    /// Layer 0: the puddle's body, 1 at the centre falling to 0 at the texture's edge (and 0 along the border, so the
-    /// repeating sampler never wraps one side into the other).
-    /// </summary>
-    public static byte[] ShapeLayer()
-    {
-        var px = new byte[TextureSize * TextureSize * 4];
-        for (int y = 0; y < TextureSize; y++)
-            for (int x = 0; x < TextureSize; x++)
-            {
-                float u = (x + 0.5f) / TextureSize - 0.5f, v = (y + 0.5f) / TextureSize - 0.5f;
-                float d = MathF.Sqrt(u * u + v * v) / 0.5f;              // 0 centre .. 1 at the edge's middle
-                float body = Math.Clamp(1f - d, 0f, 1f);
-                body = MathF.Pow(body, 0.8f);                              // a little fuller than a cone
-                byte b = (byte)MathF.Round(body * 255f);
-                int i = (y * TextureSize + x) * 4;
-                px[i] = px[i + 1] = px[i + 2] = b;
-                px[i + 3] = 255;
-            }
-        return px;
-    }
-
-    /// <summary>Layer 1: tiling fractal value noise (four octaves, all periodic over the texture), 0..1 in every channel.</summary>
+    /// <summary>Tiling fractal value noise (four octaves, all periodic over the texture), 0..1 in every channel.</summary>
     public static byte[] NoiseLayer(int seed)
     {
         var px = new byte[TextureSize * TextureSize * 4];
@@ -122,40 +109,51 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
 
     private static float Smooth(float t) => t * t * (3f - 2f * t);
 
-    /// <summary>Hands over this frame's puddles; they reach the SSBO in <see cref="Record"/>, after the frame's fence.</summary>
-    public void Stage(GpuPuddle[] puddles, int count)
+    /// <summary>
+    /// Hands over this frame's puddles, sorted by <see cref="GlobLinker"/> with <paramref name="films"/> films first. They
+    /// reach the SSBO in <see cref="Record"/>, after the frame's fence. Their places are measured from <paramref name="from"/>.
+    /// </summary>
+    public void Stage(GpuPuddle[] puddles, int films, int count, SpillLookPrototype look, Vector3D<double> from)
     {
         _staged = puddles;
+        _stagedFrom = from;
         _stagedCount = Math.Min(count, Math.Min(puddles.Length, MaxPuddlesPerFrame));
+        _stagedFilms = Math.Min(films, _stagedCount);
+        _look = GlobField.Constants(look);
     }
 
-    /// <summary>Records the puddle draw into the g-buffer pass (three colour targets plus depth), after the opaque geometry.</summary>
-    public unsafe void Record(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewProjection, Vector3 cameraPosition)
+    /// <summary>Records the draws into the g-buffer pass (three colour targets plus depth), after the opaque geometry.</summary>
+    public unsafe void Record(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewFromEye, Vector3D<double> eye)
     {
         PuddleCount = _stagedCount;
+        PoolCount = _stagedCount - _stagedFilms;
         if (PuddleCount == 0) return;
-        if (!_pipeline.TryGetPipeline(PipelineId, out var pipeline))
-        {
-            if (!_missingPipelineWarned) { _missingPipelineWarned = true; LogWarning($"No '{PipelineId}' pipeline; puddles are not drawn."); }
-            return;
-        }
-
         EnsureDescriptorSet();
         if (_set.Handle == 0) return;
 
+        _staged.AsSpan(0, PuddleCount).CopyTo(PuddleSsbo.GetMappedSpan<GpuPuddle>().Slice(RegionBase(frameIndex), PuddleCount));
+        var push = new PushConstants { ViewProjection = viewFromEye, CameraPosition = new Vector4((eye - _stagedFrom).ToFloat(), 1f), Skin = _look.Skin, Look = _look.Look };
+        Draw(cmd, FilmPipelineId, 6, _stagedFilms, RegionBase(frameIndex), push);
+        Draw(cmd, PoolPipelineId, 36, PoolCount, RegionBase(frameIndex) + _stagedFilms, push);
+    }
+
+    private unsafe void Draw(CommandBuffer cmd, string pipelineId, uint vertices, int count, int first, PushConstants push)
+    {
+        if (count == 0) return;
+        if (!_pipeline.TryGetPipeline(pipelineId, out var pipeline))
+        {
+            if (!_missingPipelineWarned) { _missingPipelineWarned = true; LogWarning($"No '{pipelineId}' pipeline; its puddles are not drawn."); }
+            return;
+        }
         var vk = _vulkan.Vk;
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
         DescriptorSet set = _set;
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &set, 0, null);
-
-        var push = new PushConstants { ViewProjection = viewProjection, CameraPosition = new Vector4(cameraPosition, 1f) };
         vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(PushConstants), &push);
-
-        _staged.AsSpan(0, PuddleCount).CopyTo(PuddleSsbo.GetMappedSpan<GpuPuddle>().Slice(RegionBase(frameIndex), PuddleCount));
-        vk.CmdDraw(cmd, 6, (uint)PuddleCount, 0, (uint)RegionBase(frameIndex));
+        vk.CmdDraw(cmd, vertices, (uint)count, 0, (uint)first);
     }
 
-    /// <summary>Allocates the set (the puddle SSBO and the shape/noise texture) on first use.</summary>
+    /// <summary>Allocates the set (the puddle SSBO and the noise) on first use.</summary>
     private unsafe void EnsureDescriptorSet()
     {
         if (_set.Handle != 0) return;

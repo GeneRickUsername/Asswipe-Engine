@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Silk.NET.Maths;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Movement;
@@ -12,6 +13,8 @@ public struct CombatMovementComponent : IComponent
 {
     /// <summary>Read keyboard input (the local player). Off: AI or script fills <see cref="Intent"/>.</summary>
     public bool PlayerControlled;
+    /// <summary>When true, entity is owned by the Procedural Motion Editor preview stage (CombatMovementSystem skips simulation).</summary>
+    [YamlIgnore] public bool EditorPreview;
     /// <summary>
     /// Tank controls on lanes too (player characters with an aim camera): forward/back drive along the body's facing,
     /// left/right turn the body round, sidesteps hop to the lane on the body's left/right. Off: the classic side-view
@@ -57,9 +60,19 @@ public struct CombatMovementComponent : IComponent
     public float FacingTurnRate;
     /// <summary>Ground speed (m/s) below which the facing holds still instead of chasing a tiny velocity.</summary>
     public float FacingMinSpeed;
-    /// <summary>Acceleration tilt: degrees of lean per m/s^2 of horizontal acceleration, and the most it leans.</summary>
-    public float TiltPerAcceleration;
+    /// <summary>The most the body leans (degrees). The lean itself is atan(acceleration / <see cref="Gravity"/>): the body
+    /// lines up with the push of the feet.</summary>
     public float MaxTilt;
+    /// <summary>Out of a fight (<see cref="VelocityFacing"/>, on the ground): the push of the feet (m/s^2) to speed up or
+    /// turn, and to brake. In a fight <see cref="Acceleration"/> and <see cref="Deceleration"/> are used, at once.</summary>
+    public float PushAccel;
+    public float BrakeAccel;
+    /// <summary>Share (0..1) of that push that starts at once; the rest grows as the body tips into it. Raise it toward 1
+    /// if the controls feel late.</summary>
+    public float InstantPush;
+    /// <summary>The most the feet can push, as a share of the weight on them (friction): low gravity and slick ground give
+    /// slow starts and wide turns.</summary>
+    public float Grip;
     /// <summary>Tilt spring: natural frequency (Hz) and damping ratio (below 1 it rocks back a little after a stop).</summary>
     public float TiltFrequency;
     public float TiltDamping;
@@ -78,7 +91,10 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Tank-control turn rate (deg/s).</summary>
     public float TurnRate;
     public float JumpSpeed;
+    /// <summary>How fast the body falls at 1 g (m/s^2).</summary>
     public float Gravity;
+    /// <summary>What pulls on the body now, in g (GravitySystem).</summary>
+    [YamlIgnore] public float Weight;
     /// <summary>Recovery after any maneuver before the next can start (s).</summary>
     public float DashCooldown;
     /// <summary>The combat leap: how long it takes (s), how far it goes (m) and the recovery before another move (s).</summary>
@@ -87,6 +103,143 @@ public struct CombatMovementComponent : IComponent
     public float LeapHeight;
     /// <summary>Set by the combat system while the fighter is in a fight (swinging, guarding, bound): no acceleration tilt, and space with a side key leaps.</summary>
     [YamlIgnore] public bool InCombat;
+    /// <summary>Live posture clearance height (m): Standing 1.65, Crouch 1.10, Roll 0.68, Crawl 0.45, Scramble 0.75.</summary>
+    [YamlIgnore] public float ClearanceHeight;
+    /// <summary>True when weapons are tucked close to the chest (Scramble, Crawl, or tight spaces) to avoid snagging on trusses/roll-cages.</summary>
+    [YamlIgnore] public bool WeaponTucked;
+    /// <summary>True when held in low-profile Crawl/Prone (either manually or auto-held after rolling under a low ceiling).</summary>
+    [YamlIgnore] public bool CrawlHeld;
+    /// <summary>True when crawl was entered voluntarily (Tab toggle), so leaving a low ceiling keeps crawling until toggled off or jumped.</summary>
+    [YamlIgnore] public bool CrawlManual;
+    /// <summary>False = prone Front Crawl (elbows &amp; knees); True = supine Back Crawl (elbows/forearms &amp; knees/heels).</summary>
+    [YamlIgnore] public bool CrawlSupine;
+    /// <summary>Smooth 0..1 posture transition weight into/out of crawling.</summary>
+    [YamlIgnore] public float CrawlWeight;
+    /// <summary>Smooth 0..1 transition between Front Crawl (0), 50/50 Side-Lying (0.5), and Supine Back Crawl (1).</summary>
+    [YamlIgnore] public float CrawlSupineBlend;
+    /// <summary>True while aiming down sights (ADS) in crawl: legs stay anchored while upper torso rotates &amp; rolls prone &lt;-&gt; side &lt;-&gt; supine!</summary>
+    [YamlIgnore] public bool CrawlAiming;
+    /// <summary>Signed aim yaw relative to anchored crawl facing (rad, -PI..+PI): 0 = forward prone, +-PI/2 = 50/50 side, +-PI = supine face-up.</summary>
+    [YamlIgnore] public float CrawlAimYawRad;
+    /// <summary>Active MGSV lateral ground barrel roll while ADS crawling (A/D lateral move).</summary>
+    [YamlIgnore] public bool CrawlBarrelRolling;
+    [YamlIgnore] public float CrawlBarrelRollTime;
+    [YamlIgnore] public float CrawlBarrelRollDuration;
+    /// <summary>+1 rolling right, -1 rolling left across the ground.</summary>
+    [YamlIgnore] public float CrawlBarrelRollDir;
+    /// <summary>0 = started face-down Prone, 1 = started face-up Supine.</summary>
+    [YamlIgnore] public float CrawlBarrelStartSupine;
+    /// <summary>0 = finishes face-down Prone, 1 = finishes face-up Supine (chosen from live aim angle!).</summary>
+    [YamlIgnore] public float CrawlBarrelEndSupine;
+    /// <summary>Active whole-body posture transition (Stand/Crouch &lt;-&gt; Prone/Supine crawl, roll-over, or ragdoll get-up).</summary>
+    [YamlIgnore] public PostureTransition PostureTransition;
+    /// <summary>Continuous 0..1 progress through <see cref="PostureTransition"/>.</summary>
+    [YamlIgnore] public float PosturePhase;
+    /// <summary>Asymmetric side sign (+1 left-lead, -1 right-lead) for whole-body VanSant righting &amp; half-kneeling.</summary>
+    [YamlIgnore] public float PostureMirror;
+    /// <summary>When true, ProneToStand/SupineToStand finishes in crouch rather than full upright stance.</summary>
+    [YamlIgnore] public bool PostureEndInCrouch;
+    /// <summary>True when rising from prone while holding backward: pushes arms &amp; head back over hips and pivots 180° on both feet instead of dragging legs underneath.</summary>
+    [YamlIgnore] public bool PostureBackGetUp;
+    /// <summary>Signed 180° turn direction (+1 left / -1 right) during a backward prone get-up pivot.</summary>
+    [YamlIgnore] public float PostureBackTurnSign;
+    /// <summary>Slow stealth walk active (slows movement speed and stance/get-up transition cadence for sneaking).</summary>
+    [YamlIgnore] public bool SlowWalkActive;
+    /// <summary>0..1 prone stopped settle blend: 0 = active lifted ladder-crawl posture, 1 = hips &amp; body dropped flat on ground.</summary>
+    [YamlIgnore] public float ProneSettleBlend;
+    /// <summary>True when the player pressed the ProneHide context button while prone to press their head flat to hide.</summary>
+    [YamlIgnore] public bool ProneHeadDown;
+    /// <summary>0..1 smooth head-down stealth hide blend while prone.</summary>
+    [YamlIgnore] public float ProneHeadDownBlend;
+    /// <summary>Active MGSV momentum sub-state (BrakeStop, Pivot180, CrouchSlide, DolphinDive).</summary>
+    [YamlIgnore] public LocomotionAction LocoAction;
+    /// <summary>Elapsed seconds inside <see cref="LocoAction"/>.</summary>
+    [YamlIgnore] public float LocoActionTime;
+    /// <summary>Total duration (s) of the active <see cref="LocoAction"/>.</summary>
+    [YamlIgnore] public float LocoActionDuration;
+    /// <summary>Normalized 0..1 progress through <see cref="LocoAction"/>.</summary>
+    public readonly float LocoActionPhase => LocoAction == LocomotionAction.None ? 0f : Math.Clamp(LocoActionTime / MathF.Max(0.05f, LocoActionDuration), 0f, 1f);
+    /// <summary>Horizontal speed (m/s) at the moment <see cref="LocoAction"/> started (scales slide depth &amp; lean).</summary>
+    [YamlIgnore] public float LocoActionSpeed;
+    /// <summary>Unit ground-plane travel direction captured when <see cref="LocoAction"/> started.</summary>
+    [YamlIgnore] public Vector3 LocoActionDir;
+    /// <summary>Unit ground-plane target exit direction for <see cref="LocomotionAction.Pivot180"/>.</summary>
+    [YamlIgnore] public Vector3 LocoPivotTargetDir;
+    /// <summary>Asymmetric lead/pivot leg sign (+1 left foot leads/pivots, -1 right foot leads/pivots).</summary>
+    [YamlIgnore] public float LocoActionMirror;
+    /// <summary>Signed turn angle (rad, + left / - right) captured when a FootPivot or Pivot180 begins.</summary>
+    [YamlIgnore] public float LocoPivotAngleRad;
+    /// <summary>Cooldown (s) after a FootPivot/Pivot180 preventing stutter-brake loops when circling rapidly.</summary>
+    [YamlIgnore] public float PivotCooldown;
+    /// <summary>Accumulated time (s) turning continuously in the same direction (distinguishes circular steering from sudden cuts).</summary>
+    [YamlIgnore] public float SustainedTurnTime;
+    /// <summary>Centrifugal lateral cornering bank (rad) proportional to MGSV lean-turning intensity.</summary>
+    [YamlIgnore] public float CornerBankRad;
+    /// <summary>MGSV centrifugal lean-turning intensity (0 = neutral/wide turn, 1 = full tight-circle lean turn with speed drop &amp; quicker steps).</summary>
+    [YamlIgnore] public float LeanTurnIntensity;
+    /// <summary>Signed turn direction for centrifugal lean-turning (+1 left, -1 right).</summary>
+    [YamlIgnore] public float LeanTurnSign;
+    /// <summary>Seconds the Dive/Roll key has been held since a DolphinDive began (holding upgrades into Parkour Roll).</summary>
+    [YamlIgnore] public float DiveHoldTime;
+    /// <summary>State-aware input buffer timers (~130 ms) so late-frame presses fire on the first legal frame.</summary>
+    [YamlIgnore] public float BufferedJumpTime;
+    [YamlIgnore] public float BufferedDiveTime;
+    /// <summary>Active biomechanical jump phase (Takeoff -> Ascent -> Apex -> Descent -> Landing).</summary>
+    [YamlIgnore] public JumpPhase JumpPhase;
+    /// <summary>Elapsed seconds inside the current <see cref="JumpPhase"/>.</summary>
+    [YamlIgnore] public float JumpPhaseTime;
+    /// <summary>Ground-locked takeoff duration (s): ~0.11 s standing CMJ, ~0.07 s running long jump.</summary>
+    [YamlIgnore] public float JumpTakeoffDuration;
+    /// <summary>Horizontal approach speed (m/s) captured at takeoff (0 = vertical CMJ, RunSpeed = running long jump).</summary>
+    [YamlIgnore] public float JumpTakeoffSpeed;
+    /// <summary>+1 = left foot takeoff / right lead knee drive; -1 = right foot takeoff / left lead knee drive.</summary>
+    [YamlIgnore] public float JumpMirror;
+    /// <summary>Downward impact speed (m/s) captured at landing touchdown (scales shock-absorbing knee/hip flexion).</summary>
+    [YamlIgnore] public float JumpImpactSpeed;
+    /// <summary>Grace timer (s) after stepping off a ledge during which Jump still fires cleanly.</summary>
+    [YamlIgnore] public float CoyoteTime;
+    /// <summary>Active Stage 5A contextual parkour vault kind (Safety, Speed, Kong, Lazy, Dash).</summary>
+    [YamlIgnore] public VaultKind VaultKind;
+    /// <summary>Elapsed seconds inside the active vault.</summary>
+    [YamlIgnore] public float VaultTime;
+    /// <summary>Total duration (s) of the active vault.</summary>
+    [YamlIgnore] public float VaultDuration;
+    /// <summary>Normalized 0..1 progress through the active vault.</summary>
+    public readonly float VaultPhase => VaultKind == VaultKind.None ? 0f : Math.Clamp(VaultTime / MathF.Max(0.05f, VaultDuration), 0f, 1f);
+    /// <summary>+1 = left hand/side primary; -1 = right hand/side primary.</summary>
+    [YamlIgnore] public float VaultMirror;
+    /// <summary>Obstacle height &amp; depth (m) captured when the vault began.</summary>
+    [YamlIgnore] public float VaultObstacleHeight;
+    [YamlIgnore] public float VaultObstacleDepth;
+    [YamlIgnore] public float VaultEntrySpeed;
+    /// <summary>Exact world coordinate on top of the obstacle where primary hand(s) lock during the vault.</summary>
+    [YamlIgnore] public Vector3D<double> VaultAnchorWorld;
+    [YamlIgnore] public Vector3D<double> VaultStartPos;
+    [YamlIgnore] public Vector3D<double> VaultEndPos;
+    [YamlIgnore] public Vector3 VaultForward;
+    [YamlIgnore] public Vector3 VaultNormal;
+    /// <summary>Wall side during horizontal wall run / tic-tac (+1 = wall on character's right, -1 = wall on character's left).</summary>
+    [YamlIgnore] public float WallSide;
+    /// <summary>Cumulative wall-run stride travel (m) driving procedural wall-run / scramble leg cadence.</summary>
+    [YamlIgnore] public float WallRunTravel;
+    /// <summary>Active Tic-Tac wall kick-off timer (s) &amp; total duration (s).</summary>
+    [YamlIgnore] public float TicTacTimer;
+    [YamlIgnore] public float TicTacDuration;
+    /// <summary>Active "Hail Mary" wall-fling jump reach timer (s): arms reach high up a wall probing for a ledge even if none exists.</summary>
+    [YamlIgnore] public float HailMaryTimer;
+    /// <summary>Active Stage 5B Pole Swing / Laché / Vertical Pole Climb state.</summary>
+    [YamlIgnore] public PoleActionKind PoleKind;
+    [YamlIgnore] public Vector3D<double> PoleAnchorWorld;
+    [YamlIgnore] public Vector3 PoleAxis;
+    [YamlIgnore] public Vector3 PoleSwingForward;
+    [YamlIgnore] public float PoleAngle;
+    [YamlIgnore] public float PoleAngularVel;
+    [YamlIgnore] public float PoleSide;
+    [YamlIgnore] public float PoleClimbTravel;
+    [YamlIgnore] public float PoleKipPhase;
+    [YamlIgnore] public float PoleCooldown;
+    /// <summary>Active telegraphed micro-slip timer (s) after a failed Climbing skill check on slick/moving holds.</summary>
+    [YamlIgnore] public float SlipTimer;
     /// <summary>Ball roll: slowest rolling speed (m/s), fastest, and how fast speed above the slowest bleeds off (m/s^2).</summary>
     public float RollMinSpeed;
     public float RollMaxSpeed;
@@ -152,7 +305,7 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Distance the body centre is held from the wall while wall running (m): the feet reach the wall below it.</summary>
     public float WallRunDistance;
     /// <summary>
-    /// Climbing (hold block / climb at a wall): speed on the wall (m/s) and the distance the body centre is held from it (m).
+    /// Climbing (grab on held at a wall): speed on the wall (m/s) and the distance the body centre is held from it (m).
     /// The keys move the body up, down and along the wall; at the top it pulls up over the edge.
     /// </summary>
     public float ClimbSpeed;
@@ -193,10 +346,15 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public int Lane;
     [YamlIgnore] public int TargetLane;
     [YamlIgnore] public Vector3 Velocity;
+    /// <summary>Live unit ground-plane desired movement direction from WASD/camera input (for frame-1 head-first turn anticipation).</summary>
+    [YamlIgnore] public Vector3 WishDirection;
+    [YamlIgnore] public Vector3 PendingHitVelocity;
     /// <summary>0 walking pace .. 1 full run: the run build-up (<see cref="RunRampTime"/>).</summary>
     [YamlIgnore] public float RunRamp;
     [YamlIgnore] public float Yaw;
     [YamlIgnore] public bool Grounded;
+    /// <summary>Surface normal of the ground under the feet (world, unit; equals body up on flat ground).</summary>
+    [YamlIgnore] public Vector3 GroundNormal;
     [YamlIgnore] public Vector3 WallNormal;
     [YamlIgnore] public bool WallIsFront;
     [YamlIgnore] public float WallRunTime;
@@ -205,6 +363,8 @@ public struct CombatMovementComponent : IComponent
     /// step; above ~0.55 the body faces the wall (<see cref="WallIsFront"/>).
     /// </summary>
     [YamlIgnore] public float WallVertical;
+    /// <summary>How much the wall run still holds the body up (1 at speed, 0 run out): the wall's push fades with it.</summary>
+    [YamlIgnore] public float WallHold;
     /// <summary>Off a wall run that ran out of momentum: the body keeps the facing it had on the wall (it does not swing
     /// round to its velocity) until it lands, catches a ledge or runs again.</summary>
     [YamlIgnore] public bool HoldFacing;
@@ -233,6 +393,8 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float WoozyCrouch;
     /// <summary>Extra body lean (degrees, body frame: X forward, Y left) on top of the acceleration tilt (the woozy sway).</summary>
     [YamlIgnore] public Vector2 LeanOffset;
+    /// <summary>The lean (degrees, like <see cref="LeanOffset"/>) of someone at a machine toward what the hand is on.</summary>
+    [YamlIgnore] public Vector2 WorkLean;
     /// <summary>Set each frame by the body (LimbConditionSystem): the share of the walk and run speed the legs and pain
     /// allow (1 = all of it).</summary>
     [YamlIgnore] public float SpeedFactor = 1f;
@@ -291,8 +453,11 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float GetUpTime;
     /// <summary>Get-up progress off the floor: 0 lying in the get-up key, 1 up in the crouch.</summary>
     /// <summary>On the way up off the floor (lying in the get-up key, turning up, or held in the crouch before the stand).</summary>
-    public readonly bool GettingUp => GetUpKind != GetUpKind.None || GetUpSpring;
-    public readonly float GetUpRiseProgress => GetUpKind == GetUpKind.None ? 1f : Math.Clamp((GetUpTime - GetUpHold) / MathF.Max(0.05f, GetUpRise), 0f, 1f);
+    public readonly bool GettingUp => GetUpKind != GetUpKind.None || GetUpSpring
+        || PostureTransition is PostureTransition.ProneToStand or PostureTransition.SupineToStand;
+    public readonly float GetUpRiseProgress =>
+        PostureTransition is PostureTransition.ProneToStand or PostureTransition.SupineToStand ? Math.Clamp(PosturePhase, 0f, 1f)
+        : GetUpKind == GetUpKind.None ? 1f : Math.Clamp((GetUpTime - GetUpHold) / MathF.Max(0.05f, GetUpRise), 0f, 1f);
     /// <summary>Ledge: top above the feet (m) when the hang or climb began.</summary>
     [YamlIgnore] public float LedgeHeight;
     /// <summary>Ledge: horizontal distance from the body centre to the face (m), along -<see cref="WallNormal"/>.</summary>
@@ -336,10 +501,26 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public bool RollHeld;
     /// <summary>Ball roll started from a crouch (Q / E).</summary>
     [YamlIgnore] public bool RollFromCrouch;
+    /// <summary>Active procedural roll phase: WalkDrive -> DiveLeap -> HandCatch -> Tucked -> HandPushLeap (if exiting upside down).</summary>
+    [YamlIgnore] public RollStyle RollStyle;
+    /// <summary>0..1 normalized progress through the current entry/exit subphase (WalkDrive, DiveLeap, HandCatch, or HandPushLeap).</summary>
+    [YamlIgnore] public float RollSubPhase;
+    /// <summary>RollAngle (deg) at the moment HandPushLeap began, so the gymnast flight arc rotates smoothly from there to 360 deg.</summary>
+    [YamlIgnore] public float HandPushStartAngle;
+    /// <summary>True until the dive-leap push-off impulse has been applied to horizontal velocity.</summary>
+    [YamlIgnore] public bool RollLaunchPending;
+    /// <summary>Active phase of the effector-driven somersault-to-handstand balance test (H key / `handstand`).</summary>
+    [YamlIgnore] public HandstandPhase Handstand;
+    /// <summary>Elapsed seconds in the current <see cref="Handstand"/> phase.</summary>
+    [YamlIgnore] public float HandstandTime;
+    /// <summary>Live 2D inverted-pendulum CoM tilt (X = left/right roll rad, Y = fore/aft pitch rad) while balancing on hands.</summary>
+    [YamlIgnore] public Vector2 HandstandTilt;
+    [YamlIgnore] public Vector2 HandstandTiltVel;
     /// <summary>Knocked down: the player asked to get up (roll key, jump or a movement key held). HitReactionSystem reads it.</summary>
     [YamlIgnore] public bool GetUpRequested;
     /// <summary>Set by a get-up in mid-air: take the body back flying at <see cref="CarryVelocity"/>.</summary>
     [YamlIgnore] public bool CarryFlight;
+    /// <summary>What a get-up hands on of the ragdoll's speed (m/s, world).</summary>
     [YamlIgnore] public Vector3 CarryVelocity;
     /// <summary>Knocked down: the movement keys held, for the roll out of the get-up (intent space: X right, Y forward).</summary>
     [YamlIgnore] public Vector2 GetUpMove;
@@ -356,10 +537,22 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float GetUpStanding;
     /// <summary>
     /// Acceleration tilt (degrees) in the body's frame: X leans forward (+) / back, Y leans to the body's left (+) / right.
-    /// A spring toward <see cref="TiltPerAcceleration"/> x the horizontal acceleration, so it is reactive and settles.
+    /// A spring toward atan(horizontal acceleration / gravity), so it is reactive and settles.
     /// </summary>
     [YamlIgnore] public Vector2 Tilt;
     [YamlIgnore] public Vector2 TiltVelocity;
+
+    /// <summary>Acceleration lean around the feet in character space.</summary>
+    public readonly Quaternion AccelerationLean()
+    {
+        const float deg = MathF.PI / 180f;
+        return Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitX, Tilt.X * deg),
+            Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -Tilt.Y * deg));
+    }
+    /// <summary>This step's push of the feet (world, m/s^2), when the movement knows it: the body leans into it as it is
+    /// asked for, before the velocity has changed. Without it the lean reads the measured acceleration.</summary>
+    [YamlIgnore] public Vector3 GroundPush;
+    [YamlIgnore] public bool HasGroundPush;
     /// <summary>Last step's horizontal velocity (the tilt's acceleration is its change).</summary>
     [YamlIgnore] public Vector3 LastGroundVelocity;
     /// <summary>
@@ -394,22 +587,22 @@ public struct CombatMovementComponent : IComponent
     {
         PlayerControlled = false;
         TankLaneControls = false;
-        WalkSpeed = 2.2f; RunSpeed = 5.5f; Acceleration = 30f; Deceleration = 7f; RunRampTime = 1.5f; RunRampDownTime = 0.8f;
+        WalkSpeed = 2.2f; RunSpeed = 7.8f; Acceleration = 30f; Deceleration = 7f; RunRampTime = 0.65f; RunRampDownTime = 0.75f;
         LaneSwitchSpeed = 5f;
         TurnInPlaceThreshold = 60f; TurnInPlaceRate = 270f; LookFollowRate = 420f;
-        TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f;
+        TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f; Weight = 1f;
         MoveTurnRate = 600f; MaxPelvisOffset = 60f; BackpedalSpeed = 0.75f;
         DashCooldown = 0.2f; LeapTime = 0.4f; LeapDistance = 1f; LeapRecover = 0.25f; LeapHeight = 0.25f;
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollContinueSpeed = 4.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
-        RollRunSpeed = 2.6f; FlipTime = 0.9f; FlipAirControl = 6f; QuickGetUpDelay = 0.9f; FlipAnticipation = 1.7f; RollEase = 0.6f;
+        RollRunSpeed = 1.6f; FlipTime = 0.9f; FlipAirControl = 6f; QuickGetUpDelay = 0.25f; FlipAnticipation = 1.7f; RollEase = 0.6f;
         VelocityFacing = false; FacingTurnRate = 720f; FacingMinSpeed = 0.35f;
-        TiltPerAcceleration = 1.6f; MaxTilt = 18f; TiltFrequency = 2.4f; TiltDamping = 0.6f;
+        MaxTilt = 12f; PushAccel = 10f; BrakeAccel = 10f; InstantPush = 0.6f; Grip = 1f; TiltFrequency = 2.4f; TiltDamping = 0.6f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 3.5f; LandingPulseTime = 0f;
         WallRunMinSpeed = 3.5f; WallRunFriction = 1.3f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
         ClimbSpeed = 0.9f; ClimbDistance = 0.4f; WallClearance = 0.42f; WallRunDistance = 0.46f; WallClimbGravityScale = 0.35f; WallRunRedirect = 1.1f;
-        GetUpHold = 0.5f; GetUpRise = 0.55f; GetUpSpringAt = 0.8f; GetUpSpringKick = 0.9f; GetUpStandFrequency = 2.1f;
+        GetUpHold = 0.20f; GetUpRise = 0.30f; GetUpSpringAt = 0.8f; GetUpSpringKick = 0.9f; GetUpStandFrequency = 2.5f;
         LedgeGrab = false; LedgeMinHeight = 1.0f; LedgeMaxHeight = 2.3f; HangHeight = 2.05f; ShimmySpeed = 1.1f; ClimbTime = 0.8f;
         Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; Yaw = 0f; Grounded = true;
         WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; WallVertical = 0f; DashCooldownLeft = 0f;

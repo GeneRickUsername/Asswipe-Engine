@@ -80,8 +80,14 @@ public static class FoxPipelineFactory
             Binding(6, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit),
             Binding(7, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit),  // surface lighting LUT
             Binding(8, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // light clusters (LightClusterGrid)
-            Binding(9, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // radiance cascade SH irradiance probes
-            Binding(10, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // radiance cascade probe grid placement
+            Binding(9, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // which chunks of light probes there are
+            Binding(10, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // the spaces they are in
+            Binding(11, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // atmosphere parameters (AtmospherePass)
+            Binding(12, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // atmosphere transmittance
+            Binding(13, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // sky view
+            Binding(14, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // how far each chunk of light probes is shown yet (BounceLightPass)
+            Binding(15, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // what a ray has hit (SceneHitTable)
+            Binding(16, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // wormholes near the camera (MouthTable)
 
     // =========================================================================
     // PIPELINE CREATION BUILDER WRAPPER

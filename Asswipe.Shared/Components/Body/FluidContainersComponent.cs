@@ -15,6 +15,7 @@ public struct FluidContainersComponent : IComponent
     public const string Stomach = "Stomach";
     public const string Bloodstream = "Bloodstream";
     public const string SpinalCavity = "SpinalCavity";
+    public const string Bladder = "Bladder";
 
     public const string OxygenatedBlood = BloodstreamComponent.OxygenatedBlood;
     public const string DeoxygenatedBlood = BloodstreamComponent.DeoxygenatedBlood;

@@ -1,4 +1,5 @@
-﻿using YamlDotNet.Serialization;
+﻿using System.Numerics;
+using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Player;
 
@@ -15,6 +16,9 @@ public struct CharacterRigComponent : IComponent
 {
     /// <summary>Pole pivot above the feet (m), roughly the neck.</summary>
     public float PoleHeight;
+    /// <summary>Standing sight height and forward distance from the body origin, in metres.</summary>
+    public float EyeHeight;
+    public float EyeForward;
     /// <summary>Boom length from the pivot to the camera (m).</summary>
     public float PoleLength;
     /// <summary>Boom length while aiming down sights (m).</summary>
@@ -35,6 +39,11 @@ public struct CharacterRigComponent : IComponent
     /// <summary>Height of the weapon shoulder above the feet (m): aim rays leave from there toward the crosshair target.</summary>
     public float ShoulderHeight;
 
+    /// <summary>The bone the eyes are on, the eyes from it (m: right, up, forward, as the body faces), and how far down they look at an item held up to them (degrees).</summary>
+    public string HeadBone;
+    public Vector3 Eyes;
+    public float CloseLookTilt;
+
     /// <summary>
     /// Arena framing (free movement off the lanes): the camera sits centred above and behind the head instead of over the
     /// shoulder. Shoulder offset, lift above the pivot and boom length there (aiming still goes over the shoulder).
@@ -44,16 +53,34 @@ public struct CharacterRigComponent : IComponent
     public float ArenaPoleLength;
     /// <summary>0 = shoulder framing .. 1 = arena framing (eases while moving between lanes and the arena).</summary>
     [YamlIgnore] public float ArenaBlend;
+    /// <summary>First-person mode and the progress of the camera transition (0..1).</summary>
+    [YamlIgnore] public bool FirstPerson;
+    [YamlIgnore] public float FirstBlend;
+    /// <summary>How far sitting lowers the pole and the shoulders (m), and how far down they are (0..1).</summary>
+    public float SitDrop;
+    [YamlIgnore] public float SitBlend;
+
+    /// <summary>0 = normal framing .. 1 = framing the panel of the machine being operated (see <see cref="Asswipe.Shared.Machines.MachineView"/>), or the item looked at closely.</summary>
+    [YamlIgnore] public float MachineBlend;
+    /// <summary>The last machine framing, kept so the camera can ease back out after leaving.</summary>
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> MachineCameraPosition;
+    [YamlIgnore] public Quaternion MachineCameraRotation;
+    [YamlIgnore] public float MachineCameraFov, MachineCameraNear;
+    /// <summary>Width over height of the screen, set by the client so a panel is framed to fit it.</summary>
+    [YamlIgnore] public float ViewAspect;
 
     [YamlIgnore] public Entity Pole;
     [YamlIgnore] public Entity Camera;
 
     public CharacterRigComponent()
     {
-        PoleHeight = 1.55f; PoleLength = 2.6f; AdsPoleLength = 1.0f; ShoulderOffset = 0.5f; CameraLift = 0.15f;
+        EyeHeight = 1.65f; EyeForward = 0.19f; PoleHeight = 1.55f; PoleLength = 2.6f; AdsPoleLength = 1.0f; ShoulderOffset = 0.5f; CameraLift = 0.15f;
         FieldOfView = 70f; AdsFieldOfView = 48f; MinPitch = -70f; MaxPitch = 75f; AimRange = 300f; LookSensitivity = 0.0025f;
         ShoulderHeight = 1.42f;
-        ArenaShoulderOffset = 0f; ArenaCameraLift = 0.6f; ArenaPoleLength = 3.1f; ArenaBlend = 0f;
+        HeadBone = "head"; Eyes = new Vector3(0f, 0.09f, 0.13f); CloseLookTilt = 20f;
+        ArenaShoulderOffset = 0f; ArenaCameraLift = 0.6f; ArenaPoleLength = 3.1f; ArenaBlend = 0f; FirstPerson = false; FirstBlend = 0f;
+        SitDrop = 0.4f; SitBlend = 0f;
+        MachineBlend = 0f; MachineCameraPosition = default; MachineCameraRotation = Quaternion.Identity; MachineCameraFov = 0f; ViewAspect = 16f / 9f;
         Pole = Entity.Null; Camera = Entity.Null;
     }
 }

@@ -1,0 +1,54 @@
+# Asswipe map (format 3): Continuous Hollow Orbital Station Bay with vacuum outside (ZERO BlockGrid!).
+meta: { format: 3, nextUid: 30 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Station, author: Asswipe, description: "A continuous hollow orbital station module with refractive viewports, Alt-drag airlock hatches, and build materials.", mode: sandbox, killHeight: -30, airPressure: 0 }
+- proto: CraftHullStationRing
+  entities:
+  - uid: 2
+    components:
+    - { type: MapName, name: station }
+    - { type: Transform, position: [0, 1.5, 0] }
+    - { type: HullCage, preset: StationBay, collide: true }
+- proto: PlayerSpawn
+  entities:
+  - uid: 3
+    components:
+    - { type: Transform, position: [8.0, 0.4, 0], rotation: [0, 90, 0] }
+- proto: Light
+  entities:
+  - uid: 4
+    components:
+    - { type: MapName, name: lampWest }
+    - { type: Transform, position: [8.0, 2.5, 0] }
+  - uid: 5
+    components:
+    - { type: MapName, name: lampEast }
+    - { type: Transform, position: [-8.0, 2.5, 0] }
+  - uid: 6
+    components:
+    - { type: MapName, name: lampAirlock }
+    - { type: Transform, position: [0, 2.5, 8.0] }
+- proto: FrameTubes
+  entities:
+  - uid: 7
+    components:
+    - { type: Transform, position: [7.5, 0.3, 1.0] }
+- proto: MetalRod
+  entities:
+  - uid: 8
+    components:
+    - { type: Transform, position: [8.2, 0.3, 1.0] }
+- proto: WeldingTorch
+  entities:
+  - uid: 14
+    components:
+    - { type: Transform, position: [7.8, 0.3, 1.4] }
+- proto: Wrench
+  entities:
+  - uid: 30
+    components:
+    - { type: Transform, position: [8.0, 0.3, 1.4] }

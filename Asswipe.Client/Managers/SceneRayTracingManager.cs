@@ -1,10 +1,14 @@
 using System.Numerics;
-using Asswipe.Client.Components.Planet;
+using System.Runtime.InteropServices;
+using Asswipe.Client.Graphics.Lights;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
+using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
 
@@ -17,16 +21,43 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public VulkanTLAS Tlas { get; }
     /// <summary>The TLAS was rebuilt this frame from a non-empty scene (safe to trace).</summary>
     public bool HasSceneThisFrame { get; private set; }
+    public double LastBuildMs { get; private set; }
     private readonly SkinnedBlasCache _skinnedBlas;
     public VulkanMeshManager MeshManager;
-    public uint TerrainId = 0;
+    private const byte Everything = 0xFF;
+    /// <summary>The patches of planet ground drawn this frame: the mesh, where it is, and what it looks like.</summary>
+    public List<(uint Mesh, Matrix4x4 Place, GroundLook Look)> Ground { get; } = [];
+    /// <summary>What there is to know about what a ray hits.</summary>
+    public SceneHitTable Hits { get; private set; } = null!;
+    private VulkanTextureManager? _textures;
+    private AnimationEvaluationSystem? _animation;
+    private readonly List<AccelerationStructureInstanceKHR> _instances = new();
+    private readonly List<(Entity Rig, double DistSq)> _dynamicBlasCandidates = new();
+    private readonly HashSet<Entity> _dynamicBlasAllowed = new();
+    private int _lastCharacterCount;
+
+    /// <summary>Returns true if any TLAS mesh instance's origin falls within the given world-space AABB (used to skip empty wormhole throat raycasts).</summary>
+    public bool HasInstanceNear(Vector3 center, Vector3 halfExtents)
+    {
+        for (int i = 0; i < _instances.Count; i++)
+        {
+            var m = _instances[i].Transform;
+            float x = m.Matrix[3], y = m.Matrix[7], z = m.Matrix[11];
+            if (MathF.Abs(x - center.X) <= halfExtents.X &&
+                MathF.Abs(y - center.Y) <= halfExtents.Y &&
+                MathF.Abs(z - center.Z) <= halfExtents.Z)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>What is aboard a ship, or outside it, is there twice: in its own space, and moved by this to where the camera's space sees
+    /// it. Null while there is no ship.</summary>
+    public Func<Vector3D<double>, Matrix4X4<double>?>? AlsoAt { get; set; }
 
     // Arch: Declarative query descriptions for ray tracing instance collection
     private readonly QueryDescription _meshQueryDesc = new QueryDescription()
         .WithAll<RenderMeshComponent, TransformComponent>();
-
-    private readonly QueryDescription _terrainQueryDesc = new QueryDescription()
-        .WithAll<QuadtreeComponent, TransformComponent>();
 
     public SceneRayTracingManager()
     {
@@ -41,14 +72,21 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public void Initialize(VulkanMeshManager meshManager)
     {
         MeshManager = meshManager;
-        TerrainId = MeshManager.GetOrLoadMesh("Assets/Models/shared_terrain_base_grid.obj");
+        Hits = new SceneHitTable(
+            IoCManager.Resolve<VulkanBufferManager>(),
+            _vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight,
+            IoCManager.TryResolve<Asswipe.Client.Graphics.SurfaceLightingLut>());
     }
 
     public void BuildAccelerationStructure(CommandBuffer cmd, World world, VulkanBufferManager bufferManager, VulkanContext Vulkan)
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _skinnedBlas.BeginFrame();
-        AccelerationStructureInstanceKHR[] instances = GetSceneInstances(world, cmd, bufferManager);
-        _skinnedBlas.EndFrame(cmd); // barrier: skinned BLAS builds -> TLAS build
+        Hits.Begin(Vulkan.PrimaryTarget.Swapchain.CurrentFrame);
+        _textures ??= IoCManager.Resolve<VulkanTextureManager>();
+        _animation ??= IoCManager.Resolve<AnimationEvaluationSystem>();
+        ReadOnlySpan<AccelerationStructureInstanceKHR> instances = GetSceneInstances(world, bufferManager);
+        _skinnedBlas.EndFrame(cmd); // parallel skin + batched BLAS builds + barrier -> TLAS build
         // Nothing in the scene (main menu, between maps): still rebuild, as an empty TLAS (one inactive instance), so
         // it never keeps pointing at BLASes that have since been freed and its descriptor is always written.
         HasSceneThisFrame = instances.Length > 0;
@@ -67,17 +105,55 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         Vulkan.Vk.CmdPipelineBarrier(
             cmd,
             PipelineStageFlags.AccelerationStructureBuildBitKhr,
-            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, // lighting + radiance cascades
+            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, // lighting + light probes
             0,
             1, &barrier,
             0, null,
             0, null
         );
+        LastBuildMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
     }
 
-    protected AccelerationStructureInstanceKHR[] GetSceneInstances(World world, CommandBuffer cmd, VulkanBufferManager bufferManager)
+    protected ReadOnlySpan<AccelerationStructureInstanceKHR> GetSceneInstances(World world, VulkanBufferManager bufferManager)
     {
-        var instances = new List<AccelerationStructureInstanceKHR>();
+        _instances.Clear();
+        _dynamicBlasCandidates.Clear();
+        _dynamicBlasAllowed.Clear();
+        var anim = _animation;
+        var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
+        // Count actual skinned character skeletons, NOT static world props/trees/ground patches!
+        bool crowdScene = _lastCharacterCount > 40;
+        double dynamicBlasRangeSq = crowdScene ? 25.0 * 25.0 : 80.0 * 80.0;
+        int maxDynamicBlas = crowdScene ? 8 : 32;
+        int characterCount = 0;
+
+        // Pre-pass: pick the NEAREST eligible skinned characters for live posed BLAS updates so nearby characters
+        // never fall back to bind-pose shadows/reflections due to arbitrary Arch chunk iteration order.
+        world.Query(in _meshQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
+        {
+            if (!world.Has<SkinnedMeshComponent>(e) || !world.Has<Asswipe.Shared.Components.Bones.SkeletonComponent>(e)) return;
+            if (world.Has<Asswipe.Client.Systems.Combat.WeaponModelComponent>(e)) return;
+            characterCount++;
+            VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
+            if (mesh == null || mesh.BlasDeviceAddress == 0) return;
+            int vertCount = mesh.SkinSourceVertices?.Length ?? 0;
+            if (vertCount <= 0 || vertCount > 32000) return;
+            ref var skinned = ref world.Get<SkinnedMeshComponent>(e);
+            if (!skinned.PaletteValid || skinned.FinalBoneMatrices == null) return;
+            double distSq = (transform.WorldMatrix.GetTranslation() - eye).LengthSquared;
+            if (distSq <= dynamicBlasRangeSq)
+                _dynamicBlasCandidates.Add((e, distSq));
+        });
+
+        if (_dynamicBlasCandidates.Count > maxDynamicBlas)
+        {
+            _dynamicBlasCandidates.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
+            for (int i = 0; i < maxDynamicBlas; i++) _dynamicBlasAllowed.Add(_dynamicBlasCandidates[i].Rig);
+        }
+        else
+        {
+            for (int i = 0; i < _dynamicBlasCandidates.Count; i++) _dynamicBlasAllowed.Add(_dynamicBlasCandidates[i].Rig);
+        }
 
         // 1. Collect standard meshes using Arch query
         world.Query(in _meshQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
@@ -85,50 +161,83 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
             if (mesh == null || mesh.BlasDeviceAddress == 0) return;
 
-            // The shared BLAS holds the mesh's bind-pose vertices. A posed skinned mesh (valid palette) is drawn deformed
-            // by the G-buffer vertex shader, so it gets its own BLAS skinned with the same palette; tracing the shared one
-            // would shadow from a second, bind-pose body. An unposed skinned mesh draws in bind pose, so the shared one fits.
-            ulong blasAddress = mesh.BlasDeviceAddress;
-            if (world.Has<SkinnedMeshComponent>(e))
+            ulong blasAddress = mesh.BlasDeviceAddress, posed = 0;
+            bool isWeapon = world.Has<Asswipe.Client.Systems.Combat.WeaponModelComponent>(e);
+            bool isSkinned = world.Has<SkinnedMeshComponent>(e);
+            if (isSkinned)
             {
                 ref var skinned = ref world.Get<SkinnedMeshComponent>(e);
-                if (skinned.PaletteValid && skinned.FinalBoneMatrices != null)
+                bool hasSkeleton = world.Has<Asswipe.Shared.Components.Bones.SkeletonComponent>(e);
+                double distSq = (transform.WorldMatrix.GetTranslation() - eye).LengthSquared;
+                // Only cull far-off garment/weapon sub-meshes in real 40+ character battles (never in normal scenes).
+                if (crowdScene && !hasSkeleton && distSq > 50.0 * 50.0) return;
+                if (crowdScene && isWeapon && distSq > 60.0 * 60.0) return;
+                // Never run per-frame CPU-skinned BLAS rebuilds on high-poly weapon CAD meshes (e.g. 135k-vert m16.glb)
+                // or meshes > 32k verts: their pre-built static BLAS is already accurate and costs 0.00 ms/frame!
+                if (_dynamicBlasAllowed.Contains(e))
                 {
-                    blasAddress = _skinnedBlas.GetOrUpdate(cmd, e, meshComp.MeshId, mesh, skinned.FinalBoneMatrices, bufferManager);
-                    if (blasAddress == 0) return; // can't follow the pose; better no shadow than a wrong one
+                    bool skipSkin = anim != null && anim.ReusePalette(e);
+                    blasAddress = _skinnedBlas.GetOrUpdate(e, meshComp.MeshId, mesh, skinned.FinalBoneMatrices!, bufferManager, skipSkin, out posed);
+                    if (blasAddress == 0) blasAddress = mesh.BlasDeviceAddress;
                 }
             }
+            else if (crowdScene && isWeapon &&
+                     (transform.WorldMatrix.GetTranslation() - eye).LengthSquared > 60.0 * 60.0)
+            {
+                return;
+            }
 
-            instances.Add(new AccelerationStructureInstanceKHR
+            var color = Vector3.One;
+            List<MaterialSlot>? slots = null;
+            if (world.Has<MaterialComponent>(e))
+            {
+                ref var material = ref world.Get<MaterialComponent>(e);
+                slots = material.Slots;
+                if (slots is not { Count: > 0 } && material.ResourcePaths is { Count: > 0 } paths) color = _textures!.AverageOf(paths[0]);
+            }
+            float glow = world.Has<GlowComponent>(e) ? MathF.Max(world.Get<GlowComponent>(e).Strength, 0f) : 0f;
+
+            var instance = new AccelerationStructureInstanceKHR
             {
                 Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
-                InstanceCustomIndex = (uint)e.Id,
-                Mask = 0xFF,
+                InstanceCustomIndex = Hits.Add(mesh, posed, slots, color, glow),
+                Mask = Everything,
                 InstanceShaderBindingTableRecordOffset = 0,
-                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                // Shadow rays look at each triangle of what has glass on it (glass.glsl). They end at anything else at once.
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr | (HasGlass(slots) ? GeometryInstanceFlagsKHR.ForceNoOpaqueBitKhr : 0),
                 AccelerationStructureReference = blasAddress
-            });
+            };
+            _instances.Add(instance);
+            if (AlsoAt?.Invoke(transform.WorldMatrix.GetTranslation()) is not { } also) return;
+            instance.Transform = ConvertToVulkanMatrix((transform.WorldMatrix * also).ToFloat());
+            _instances.Add(instance);
         });
 
-        // 2. Collect terrain chunks sharing the single base grid BLAS using Arch query
-        VulkanMeshAsset? sharedTerrainMesh = MeshManager.GetMesh(TerrainId);
-        if (sharedTerrainMesh != null && sharedTerrainMesh.BlasDeviceAddress != 0)
+        // 2. The ground of planets, exactly as it is drawn
+        foreach (var (meshId, place, look) in Ground)
         {
-            world.Query(in _terrainQueryDesc, (Entity e, ref QuadtreeComponent node, ref TransformComponent transform) =>
+            VulkanMeshAsset? mesh = MeshManager.GetMesh(meshId);
+            if (mesh == null || mesh.BlasDeviceAddress == 0) continue;
+            _instances.Add(new AccelerationStructureInstanceKHR
             {
-                instances.Add(new AccelerationStructureInstanceKHR
-                {
-                    Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
-                    InstanceCustomIndex = (uint)e.Id, // Used in RT shaders to lookup chunk height parameters
-                    Mask = 0xFF,
-                    InstanceShaderBindingTableRecordOffset = 1, // Separate hit group for terrain raymarching
-                    Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
-                    AccelerationStructureReference = sharedTerrainMesh.BlasDeviceAddress
-                });
+                Transform = ConvertToVulkanMatrix(place),
+                InstanceCustomIndex = Hits.AddGround(mesh, look),
+                Mask = Everything,
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                AccelerationStructureReference = mesh.BlasDeviceAddress
             });
         }
 
-        return instances.ToArray();
+        _lastCharacterCount = characterCount;
+        return CollectionsMarshal.AsSpan(_instances);
+    }
+
+    private static bool HasGlass(List<MaterialSlot>? slots)
+    {
+        if (slots == null) return false;
+        for (int i = 0; i < slots.Count; i++)
+            if (slots[i].IsGlass) return true;
+        return false;
     }
 
     private unsafe TransformMatrixKHR ConvertToVulkanMatrix(Matrix4x4 m)
@@ -145,6 +254,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
 
     public void Dispose()
     {
+        Hits?.Dispose();
         _skinnedBlas?.Dispose();
         Tlas?.Dispose();
         KhrAccel?.Dispose();

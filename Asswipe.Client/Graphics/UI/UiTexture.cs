@@ -174,7 +174,8 @@ public sealed unsafe class UiTexture : IDisposable
         int rowBytes = Width * 4;
 
         var staging = _staging[frameIndex % (uint)_staging.Length];
-        Marshal.Copy(_shadow, firstRow * rowBytes, (nint)staging.MappedPtr, rowCount * rowBytes);
+        // Each row has its own place there, so that a second upload in the same frame can't change what the first one copies.
+        Marshal.Copy(_shadow, firstRow * rowBytes, (nint)staging.MappedPtr + firstRow * rowBytes, rowCount * rowBytes);
 
         ImageMemoryBarrier toTransfer = new()
         {
@@ -192,7 +193,7 @@ public sealed unsafe class UiTexture : IDisposable
 
         BufferImageCopy region = new()
         {
-            BufferOffset = 0,
+            BufferOffset = (ulong)(firstRow * rowBytes),
             BufferRowLength = 0,
             BufferImageHeight = 0,
             ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),

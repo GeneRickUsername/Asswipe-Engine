@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -73,10 +74,15 @@ public sealed partial class RagdollSystem
         ref var active = ref rig.Get<ActiveRagdollRigComponent>();
         if (active.Has == null) active = ActiveRagdollRigComponent.Create() with { Balancing = active.Balancing };
         Array.Clear(active.Has);
+        if (rig.Get<RagdollComponent>().Mode == RagdollMode.Limp)
+        {
+            active.Bound = false;
+            return;
+        }
         bool any = false;
         foreach (var slot in instance.Slots)
         {
-            if (slot.ActiveJoint < 0 || !slot.Exists || slot.Body.Kinematic) continue;
+            if (slot.ActiveJoint < 0 || !slot.Exists || slot.Body.Kinematic || !_bepu.BodyExists(slot.Body.Handle)) continue;
             active.Bodies[slot.ActiveJoint] = slot.Body.Handle;
             if (slot.ActiveJoint == (int)ActiveRagdollJoint.Pelvis)
             {
@@ -90,7 +96,7 @@ public sealed partial class RagdollSystem
     }
 
     /// <summary>
-    /// The pelvis' physical pose (its body) and animated pose (the posed hips bone now), both as the hips collider's frame.
+    /// The pelvis' physical pose (its body) and animated pose (the posed hips bone now), both as the hips collider's frame, as the simulation counts places.
     /// A world point the physical body should reach maps into the animated skeleton (where FABRIK solves) as
     /// <c>animated · physical⁻¹ · point</c>: same place relative to the pelvis.
     /// </summary>
@@ -99,11 +105,11 @@ public sealed partial class RagdollSystem
         physical = default; animated = default;
         if (!_instances.TryGetValue(rig, out var instance) || instance.RootSlot < 0) return false;
         var root = instance.Slots[instance.RootSlot];
-        if (!root.Exists || root.Body.Kinematic || !SkeletonHierarchy.IsAlive(root.Bone)) return false;
-        physical = _bepu.GetPose(root.Body.Handle);
+        if (!root.Exists || root.Body.Kinematic || !_bepu.BodyExists(root.Body.Handle) || !SkeletonHierarchy.IsAlive(root.Bone)) return false;
+        physical = _bepu.GetLocalPose(root.Body.Handle);
         var world = root.Bone.Get<TransformComponent>().WorldMatrix;
         var pose = BoneColliderMath.GetWorldPose(world.GetTranslation(), BoneColliderMath.ExtractRotation(world), root.Def);
-        animated = new RigidPose(pose.Center.ToFloat(), pose.Rotation);
+        animated = new RigidPose(_bepu.In(pose.Center), pose.Rotation);
         return true;
     }
 
@@ -115,20 +121,49 @@ public sealed partial class RagdollSystem
     public static Quaternion ToAnimated(in RigidPose physical, in RigidPose animated, Quaternion rotation) =>
         Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(rotation, Quaternion.Inverse(physical.Orientation)), animated.Orientation));
 
-    /// <summary>Mass-weighted centre and velocity of the rig's dynamic bodies, and their total mass.</summary>
+    /// <summary>Mass-weighted centre and velocity of the rig's dynamic bodies (Bepu local physics frame), and their total mass.</summary>
     public bool TryGetCenterOfMass(Entity rig, out Vector3 center, out Vector3 velocity, out float mass)
     {
         center = velocity = Vector3.Zero; mass = 0f;
         if (!_instances.TryGetValue(rig, out var instance)) return false;
+        if (instance.Verlet is { } verlet && verlet.TryGetCenterOfMass(out var worldCom, out velocity, out mass))
+        {
+            center = _bepu.In(worldCom);
+            return true;
+        }
         foreach (var slot in instance.Slots)
         {
-            if (!slot.Exists || slot.Body.Kinematic) continue;
-            center += _bepu.GetPose(slot.Body.Handle).Position * slot.Mass;
+            if (!slot.Exists || slot.Body.Kinematic || !_bepu.BodyExists(slot.Body.Handle)) continue;
+            center += _bepu.GetLocalPose(slot.Body.Handle).Position * slot.Mass;
             velocity += _bepu.GetVelocity(slot.Body.Handle).Linear * slot.Mass;
             mass += slot.Mass;
         }
         if (mass <= 0f) return false;
         center /= mass; velocity /= mass;
+        return true;
+    }
+
+    /// <summary>Mass-weighted centre (world coordinates) and linear velocity of all simulated bodies (both Bepu and Verlet).</summary>
+    public bool TryGetCenterOfMassWorld(Entity rig, out Vector3D<double> worldCenter, out Vector3 velocity, out float mass)
+    {
+        worldCenter = default; velocity = Vector3.Zero; mass = 0f;
+        if (!_instances.TryGetValue(rig, out var instance)) return false;
+        if (instance.Verlet is { } verlet)
+            return verlet.TryGetCenterOfMass(out worldCenter, out velocity, out mass);
+        Vector3D<double> posSum = default;
+        Vector3 velSum = Vector3.Zero;
+        double mSum = 0.0;
+        foreach (var slot in instance.Slots)
+        {
+            if (!slot.Exists || slot.Body.Kinematic || slot.Mass <= 0f) continue;
+            posSum += _bepu.GetPose(slot.Body.Handle).Position * (double)slot.Mass;
+            velSum += _bepu.GetVelocity(slot.Body.Handle).Linear * slot.Mass;
+            mSum += slot.Mass;
+        }
+        if (mSum <= 1e-5) return false;
+        worldCenter = posSum / mSum;
+        velocity = velSum / (float)mSum;
+        mass = (float)mSum;
         return true;
     }
 

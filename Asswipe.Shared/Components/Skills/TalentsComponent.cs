@@ -4,7 +4,7 @@
 /// for example poison resist 3 gives +3 when resisting poison.</summary>
 public struct TalentsComponent : IComponent
 {
-    public Dictionary<string, int> Talents { get; set; } = new();
+    public Dictionary<string, int> Talents = new();
     public TalentsComponent() { }
 
     /// <summary>The bonus the named talent gives (its level; 0 when the fighter does not have it).</summary>

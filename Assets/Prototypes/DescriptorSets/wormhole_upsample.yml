@@ -1,0 +1,9 @@
+# Full-res depth-aware composite descriptor set for half-res 4D wormhole RT (WormholePass):
+#   6: main scene depth, 7: Holes SSBO, 8: main HDR image before wormhole, 15: half-res premultiplied wormhole color.
+- type: descriptorSet
+  id: wormhole_upsample
+  bindings:
+    - { binding: 6, descriptorType: CombinedImageSampler, count: 1, stageFlags: FragmentBit }
+    - { binding: 7, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }
+    - { binding: 8, descriptorType: CombinedImageSampler, count: 1, stageFlags: FragmentBit }
+    - { binding: 15, descriptorType: CombinedImageSampler, count: 1, stageFlags: FragmentBit }

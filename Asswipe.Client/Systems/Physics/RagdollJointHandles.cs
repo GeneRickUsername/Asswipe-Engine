@@ -17,6 +17,8 @@ public sealed class RagdollJointHandles
     public ConstraintHandle? Tension;
     /// <summary>Soft limits: a viscous brake on the joint's relative spin, on in the soft zone before a stop.</summary>
     public ConstraintHandle? Brake;
+    internal bool Braking;
+    internal (Quaternion Neutral, float Torque, float Frequency)? AppliedTension;
 
     /// <summary>The joint's limits as built, for the soft limits (radians; measured from <see cref="RestRelative"/>).</summary>
     public RagdollJointKind Kind;

@@ -1,0 +1,8 @@
+# How far off (m) the server tells players about things, and the size of the cells it looks for them in
+# (Asswipe.Shared/Data/Sight/SightGrid.cs). Small is items, large is people, machines and ships. Planets are always seen.
+- type: sightRules
+  id: Default
+  smallCell: 64
+  smallRange: 300
+  largeCell: 512
+  largeRange: 5000

@@ -1,0 +1,89 @@
+# In-game pause menus (left-anchored rail so the live 3D world stays visible).
+
+- type: widget
+  id: SinglePlayerPause
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: SinglePlayerPause
+  - type: WidgetPanel
+    color: [0.02, 0.025, 0.035, 0.45]
+  children:
+  - widget: RailPanel
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: PAUSED
+    - widget: Subtitle
+      components:
+      - type: WidgetText
+        text: Single Player session
+    - widget: PrimaryMenuButton
+      components:
+      - type: WidgetText
+        text: Resume
+      - type: WidgetClickAction
+        action: sp:resume
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Restart Map
+      - type: WidgetClickAction
+        action: sp:restart
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Options
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Map Editor
+      - type: WidgetClickAction
+        action: screen:MapEditor
+    - widget: DangerMenuButton
+      components:
+      - type: WidgetText
+        text: Quit to Main Menu
+      - type: WidgetClickAction
+        action: sp:quit
+
+- type: widget
+  id: OnlinePause
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: OnlinePause
+  - type: WidgetPanel
+    color: [0.02, 0.025, 0.035, 0.45]
+  children:
+  - widget: RailPanel
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: MENU
+    - widget: Subtitle
+      components:
+      - type: WidgetText
+        text: Connected to server (world stays live)
+    - widget: PrimaryMenuButton
+      components:
+      - type: WidgetText
+        text: Resume
+      - type: WidgetClickAction
+        action: online:resume
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Options
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
+    - widget: DangerMenuButton
+      components:
+      - type: WidgetText
+        text: Disconnect
+      - type: WidgetClickAction
+        action: online:disconnect

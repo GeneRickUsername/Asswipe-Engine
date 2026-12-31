@@ -1,0 +1,185 @@
+# Shared UI theme & reusable building blocks for all full-screen menus.
+# Palette: deep slate panels, crisp cool-gray borders, warm amber accents, and high-contrast states.
+
+- type: widget
+  id: ScreenBackdrop
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: WidgetPanel
+    color: [0.02, 0.025, 0.035, 0.72]
+  - type: WidgetInteractable
+
+- type: widget
+  id: MenuPanel
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 0.5]
+    anchorMax: [0.5, 0.5]
+    pivot: [0.5, 0.5]
+    size: [440, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 10
+    padding: [28, 22, 28, 24]
+  - type: WidgetPanel
+    color: [0.075, 0.085, 0.105, 0.96]
+    cornerRadius: 10
+    borderThickness: 1
+    borderColor: [0.24, 0.28, 0.36, 1.0]
+
+- type: widget
+  id: RailPanel
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 1]
+    pivot: [0, 0]
+    position: [0, 0]
+    size: [360, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 10
+    padding: [32, 48, 32, 32]
+  - type: WidgetPanel
+    color: [0.06, 0.07, 0.09, 0.92]
+    cornerRadius: 0
+    borderThickness: 1
+    borderColor: [0.22, 0.26, 0.34, 0.9]
+
+- type: widget
+  id: ScreenTitle
+  components:
+  - type: WidgetText
+    text: Title
+    font: stencil
+    fontSize: 38
+    color: [1.0, 0.76, 0.24, 1.0]
+    padding: [0, 2, 0, 4]
+
+- type: widget
+  id: Subtitle
+  parent: Label
+  components:
+  - type: WidgetText
+    horizontalAlignment: Start
+    fontSize: 14
+    color: [0.60, 0.65, 0.74, 1.0]
+    padding: [0, 0, 0, 8]
+
+- type: widget
+  id: SectionHeader
+  parent: Label
+  components:
+  - type: WidgetText
+    text: SECTION
+    font: mono
+    fontSize: 12
+    color: [0.95, 0.74, 0.26, 0.95]
+    padding: [2, 6, 2, 2]
+
+- type: widget
+  id: MenuButton
+  parent: Button
+  components:
+  - type: WidgetRect
+    size: [0, 44]
+  - type: WidgetPanel
+    cornerRadius: 6
+    borderThickness: 1
+    borderColor: [0.24, 0.28, 0.36, 0.9]
+  - type: WidgetStateColors
+    normal: [0.12, 0.14, 0.18, 1.0]
+    hovered: [0.18, 0.21, 0.27, 1.0]
+    pressed: [0.09, 0.11, 0.14, 1.0]
+    disabled: [0.09, 0.10, 0.12, 0.65]
+  - type: WidgetText
+    fontSize: 19
+    horizontalAlignment: Start
+    padding: [16, 0, 16, 0]
+
+- type: widget
+  id: PrimaryMenuButton
+  parent: MenuButton
+  components:
+  - type: WidgetPanel
+    cornerRadius: 6
+    borderThickness: 1
+    borderColor: [0.28, 0.62, 0.38, 1.0]
+  - type: WidgetStateColors
+    normal: [0.13, 0.30, 0.19, 1.0]
+    hovered: [0.18, 0.40, 0.25, 1.0]
+    pressed: [0.10, 0.22, 0.14, 1.0]
+    disabled: [0.10, 0.14, 0.11, 0.65]
+
+- type: widget
+  id: DangerMenuButton
+  parent: MenuButton
+  components:
+  - type: WidgetPanel
+    cornerRadius: 6
+    borderThickness: 1
+    borderColor: [0.58, 0.22, 0.22, 0.9]
+  - type: WidgetStateColors
+    normal: [0.34, 0.12, 0.13, 1.0]
+    hovered: [0.46, 0.16, 0.17, 1.0]
+    pressed: [0.26, 0.09, 0.10, 1.0]
+
+- type: widget
+  id: OptionsTabButton
+  parent: Button
+  components:
+  - type: WidgetRect
+    size: [148, 34]
+  - type: WidgetPanel
+    cornerRadius: 5
+    borderThickness: 1
+    borderColor: [0.24, 0.28, 0.36, 0.9]
+  - type: WidgetStateColors
+    normal: [0.11, 0.13, 0.17, 1.0]
+    hovered: [0.18, 0.21, 0.28, 1.0]
+    pressed: [0.09, 0.10, 0.13, 1.0]
+  - type: WidgetText
+    fontSize: 15
+
+- type: widget
+  id: BackButton
+  parent: Button
+  components:
+  - type: WidgetText
+    text: Back
+  - type: WidgetClickAction
+    action: screen:MainMenu
+
+- type: widget
+  id: TextField
+  components:
+  - type: WidgetRect
+    size: [240, 34]
+  - type: WidgetPanel
+    color: [0.045, 0.052, 0.068, 1.0]
+    cornerRadius: 5
+    borderThickness: 1
+    borderColor: [0.26, 0.30, 0.38, 1.0]
+  - type: WidgetStateColors
+    normal: [0.045, 0.052, 0.068, 1.0]
+    hovered: [0.07, 0.08, 0.105, 1.0]
+    pressed: [0.045, 0.052, 0.068, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 14
+    horizontalAlignment: Start
+    padding: [10, 6, 10, 6]
+  - type: WidgetTextInput
+    placeholder: Type here
+
+- type: widget
+  id: HRow
+  components:
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 8
+    crossAlignment: Stretch

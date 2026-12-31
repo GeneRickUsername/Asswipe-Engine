@@ -18,8 +18,8 @@ public struct Vertex
 
     /// <summary>
     /// Location 6. Per-triangle data, read <c>flat</c> in the shader so the triangle's first (provoking) vertex decides it.
-    /// X = material slot (index into the instance's <c>MaterialComponent.Slots</c>), Y = extra per-triangle data
-    /// (free for now; passed through to the fragment shader as <c>v_TriangleExtra</c>).
+    /// X = which material slot (0 to 1 over the instance's <c>MaterialComponent.Slots</c>), Y = extra per-triangle data
+    /// (the pattern on painted creatures, see <c>PaintCode</c>; 0 on every model).
     /// </summary>
     public Vector2 UV1;
 
@@ -33,12 +33,8 @@ public struct Vertex
         set => TexCoord = value;
     }
 
-    /// <summary>Material slot stored in <see cref="UV1"/>.X.</summary>
-    public int MaterialSlot
-    {
-        readonly get => (int)MathF.Round(UV1.X);
-        set => UV1.X = value;
-    }
+    /// <summary>A <see cref="UV1"/> in the middle of one of a material's slots.</summary>
+    public static Vector2 SlotUv(int slot, int slots) => new((slot + 0.5f) / slots, 0f);
 
     /// <summary>
     /// Alias for TexCoord to support mesh loaders and generators expecting UV.

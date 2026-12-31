@@ -1,0 +1,73 @@
+# Placeholder Colt Python: double action revolver, 6 rounds of .357 Magnum.
+# Weapon frame: +Z out of the muzzle, +Y up, -X the shooter's right, metres. A socket with a bone goes with that part.
+# mechanism: docs in WeaponMechanism.cs, MechanismPart.cs and MechanismLink.cs. Edit it in the Weapon Editor (Mechanism tab).
+- type: weaponDefinition
+  id: "ColtPython"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Firearm
+    action: Revolver
+    feed: Cylinder
+    trigger: DoubleAction
+    capacity: 6
+    spareMagazines: 3
+    manualSafety: false
+    lockOpenOnEmpty: false
+    startChambered: false
+    cycleTime: 0.05
+    recoilPitch: 0.085
+    recoilYaw: 0.025
+    kick: [0, 0.5, -2.2]
+    rise: 14
+  hitShapes:
+  - { name: Muzzle, from: Muzzle, radius: 0.028, wound: Crushing, damage: Blunt }
+  sockets:
+  - { name: "Grip", kind: Grip, position: [-0.012, -0.024, -0.042], rotation: [0.47771, 0.32651, 0.62721, 0.52133], hand: "Palm" }
+  - { name: "SupportHand", kind: SupportHand, position: [0.03, -0.03, -0.006], rotation: [0.62721, -0.52133, -0.47771, 0.32651], hand: "Palm", fingerGap: 0.016 }
+  - { name: "Trigger", kind: Trigger, position: [0, -0.009, 0.0325], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
+  - { name: "Muzzle", kind: Muzzle, position: [0, 0.05, 0.233], rotation: [0, 0, 0, 1] }
+  - { name: "Sight", kind: Sight, position: [0, 0.0765, -0.004], rotation: [0, 0, 0, 1] }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.079, 0.224], rotation: [0, 0, 0, 1] }
+  - { name: "EjectionPort", kind: EjectionPort, position: [0, 0.035, 0.032], rotation: [0, 0, 0, 1], bone: "cylinder" }
+  - { name: "MagazineWell", kind: Magazine, position: [0.022, 0.01, 0.03], rotation: [0, 0, 0, 1] }
+  - { name: "CylinderSide", kind: MagazineGrip, position: [0.02, 0.035, 0.054], rotation: [0.5, -0.5, -0.5, 0.5], bone: "crane", hand: "Palm" }
+  mechanism:
+    trigger: "Trigger"
+    hammer: "Hammer"
+    magazine: "Crane"
+    magazineItem: "ColtPythonSpeedloader"
+    loadFrom: [0, 0, -0.1]
+    cylinder: "Cylinder"
+    ejector: "Ejector"
+    round: "round.{0}"
+    fingerSpeed: 0.12
+    shortestPull: 0.13
+    parts:
+    - { name: "Trigger", bone: "trigger", motion: Turn, arm: 0.02, axis: [1, 0, 0], travel: 0.012, mass: 0.02 }
+    - { name: "Hammer", bone: "hammer", motion: Turn, arm: 0.022, axis: [-1, 0, 0], travel: 0.02, mass: 0.025, spring: 1500, preload: 14 }
+    - { name: "Crane", bone: "crane", motion: Turn, arm: 0.022, axis: [0, 0, -1], travel: 0.0365, mass: 0.2 }
+    # One chamber on for its travel: a sixth of a turn.
+    - { name: "Cylinder", bone: "cylinder", motion: Turn, arm: 0.0148, axis: [0, 0, 1], travel: 0.0154985, mass: 0.2 }
+    - { name: "Ejector", bone: "ejector", axis: [0, 0, -1], travel: 0.02, mass: 0.02 }
+    links:
+    # Pulled all the way, the trigger lifts the hammer and slips off it. Cocked by the thumb, it only has to take it off the sear.
+    - { kind: Push, part: "Trigger", by: "Hammer", at: 0.001, release: 0.0105, ratio: 1.45 }
+    - { kind: Catch, part: "Hammer", at: 0.0165, by: "Trigger", release: 0.0025 }
+    - { kind: Index, part: "Cylinder", by: "Hammer", at: 0.001, release: 0.012 }
+    - { kind: Strike, part: "Hammer", speed: 2, needs: "Crane" }
+  parts: []
+  holster: "Holster.R"
+  skeleton: "Assets/Models/Weapons/Placeholders/python.glb"
+  materials:
+  - { type: Metal, colorA: [0.16, 0.17, 0.19], colorB: [0.128, 0.136, 0.152], colorC: [0.096, 0.102, 0.114] }
+  - { type: Metal, colorA: [0.07, 0.07, 0.08], colorB: [0.056, 0.056, 0.064], colorC: [0.042, 0.042, 0.048] }
+  - { type: Wood, colorA: [0.3, 0.15, 0.07], colorB: [0.24, 0.12, 0.056], colorC: [0.18, 0.09, 0.042] }
+  - { type: Metal, colorA: [0.72, 0.52, 0.2], colorB: [0.576, 0.416, 0.16], colorC: [0.432, 0.312, 0.12] }
+  - { type: Metal, colorA: [0.6, 0.32, 0.2], colorB: [0.48, 0.256, 0.16], colorC: [0.36, 0.192, 0.12] }
+  # How long each handling step takes. The parts and the hands move by the mechanism, so there are no keys.
+  actions:
+  - { name: "Open the cylinder", step: EjectMagazine, duration: 0.9, keys: [] }
+  - { name: "Speedloader", step: InsertMagazine, duration: 1.2, keys: [] }
+  - { name: "Cock hammer", step: CockHammer, duration: 0.3, keys: [] }

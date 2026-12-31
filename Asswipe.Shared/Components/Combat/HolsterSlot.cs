@@ -23,6 +23,7 @@ public sealed class HolsterSlot
 
     /// <summary>Weapon id this slot is kept for (an inventory put the weapon in a container slot); set at runtime.</summary>
     [YamlIgnore] public string? ReservedFor;
+    [YamlIgnore] public Inventory.ContainerSlot Storage = new();
 
     public bool Takes(CombatWeaponPrototype weapon) =>
         (Accepts.Count == 0 || Accepts.Contains(weapon.Kind)) && (!OneHandedOnly || !weapon.TwoHanded);

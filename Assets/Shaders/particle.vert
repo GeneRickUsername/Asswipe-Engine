@@ -1,7 +1,7 @@
 #version 450
 
 struct Particle {
-    vec4 positionSize;    // xyz world position, w size (m)
+    vec4 positionSize;    // xyz position, measured from a point near the camera, w size (m)
     vec4 velocityStretch; // xyz velocity (m/s), w seconds of motion to stretch along (0 = round billboard, < 0 = flat on the ground)
     vec4 color;
     vec4 material;        // x roughness, y specular (the liquid's g-buffer values)
@@ -12,8 +12,8 @@ layout(std430, set = 0, binding = 0) readonly buffer ParticleBuffer {
 };
 
 layout(push_constant) uniform PushConstants {
-    mat4 viewProjection;
-    vec4 cameraPosition;
+    mat4 viewProjection; // for places measured from the camera
+    vec4 cameraPosition; // measured from the same point
 } pc;
 
 layout(location = 0) out vec2 v_Local; // -1..1 across the quad
@@ -68,7 +68,7 @@ void main() {
     }
 
     vec3 world = pos + side * corner.x * size * 0.5 + axis * corner.y * halfLength;
-    gl_Position = pc.viewProjection * vec4(world, 1.0);
+    gl_Position = pc.viewProjection * vec4(world - pc.cameraPosition.xyz, 1.0);
     v_Local = corner;
     v_Color = p.color;
     v_Side = side;

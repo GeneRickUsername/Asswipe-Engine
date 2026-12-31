@@ -1,0 +1,105 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// What is seen through glass, and mirrored in it (GlassPass.cs), wherever glass is the nearest thing. The ray from the camera is bent
+// once by each piece of glass, through as many as it may. The light of what it meets then comes from the picture if the camera sees that place
+// too, or is worked out there when the glass magnifies. The result goes into a picture of its own, since others still read the lit one; glass_show.comp puts it there.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT u_Tlas;
+struct DirectLight { vec4 position, direction, color; mat4 lightViewProj; vec4 params; };
+layout(std430, set = 0, binding = 1) readonly buffer LightBuffer { DirectLight lights[]; };
+layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint activeLightCount; } u_Counts;
+#define HIT_THINGS 7
+#include "hit.glsl"
+#include "reflect.glsl"
+#define SKY_PARAMS 17
+#define SKY_TRANSMITTANCE 18
+#define SKY_VIEW 19
+#include "sky.glsl"
+#include "random.glsl"
+#define GLASS_SCENE u_Tlas
+#define GLASS_PASSES int(u_View.halo.z)
+#include "glass.glsl"
+
+vec3 SunShare(vec3 p, vec3 toSun) { return u_View.sun.rgb * SeaLeavesSun(p, toSun); }
+#include "bounce.glsl"
+#include "seen.glsl"
+
+layout(set = 0, binding = 20) uniform sampler2D u_GlassNormal; // glass.frag
+layout(set = 0, binding = 21) uniform sampler2D u_GlassColor;
+layout(set = 0, binding = 22) uniform sampler2D u_GlassDepth;
+
+const float FAR = 100000.0;
+
+// The sky with all that is only drawn in the picture: the sun, moons and stars.
+bool SkyInPicture(vec3 dir, out vec3 light) {
+    vec4 clip = u_View.viewProj * vec4(dir, 0.0);
+    if (clip.w <= 0.0) return false;
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return false;
+    ivec2 pixel = ivec2(uv * vec2(textureSize(u_Depth, 0)));
+    if (texelFetch(u_Depth, pixel, 0).r > 0.0) return false;
+    light = imageLoad(u_Picture, pixel).rgb;
+    return true;
+}
+
+// The bright spots that lights make on the glass.
+vec3 Glints(vec3 p, vec3 n, vec3 mirrored) {
+    vec3 sum = vec3(0.0);
+    uint count = min(u_Counts.activeLightCount, 256u);
+    for (uint i = 0u; i < count; i++) {
+        DirectLight light = lights[i];
+        bool sun = light.position.w < 0.5;
+        vec3 way = sun ? -light.direction.xyz : light.position.xyz - p;
+        float far = sun ? 10000.0 : length(way);
+        way = normalize(way);
+        float sharp = pow(max(dot(way, mirrored), 0.0), 2000.0) * 300.0;
+        if (sharp < 0.01) continue;
+        vec3 gives = sun ? light.color.rgb * light.color.a * SunShare(p, way) * max(dot(n, way), 0.0) : LampOn(light, p, n);
+        if (gives != vec3(0.0)) sum += gives * sharp * LightThrough(p + n * 0.01, 0.001, way, max(far - 0.1, 0.0));
+    }
+    return sum;
+}
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, imageSize(u_To)))) return;
+    vec4 glass = texelFetch(u_GlassNormal, at, 0);
+    float depth = texelFetch(u_GlassDepth, at, 0).r;
+    if (glass.w == 0.0 || depth <= texelFetch(u_Depth, at, 0).r) { imageStore(u_To, at, vec4(0.0)); return; }
+
+    vec3 p = ViewPlace((vec2(at) + 0.5) / vec2(textureSize(u_Depth, 0)), depth), v = p - u_View.camera.xyz, n = normalize(glass.xyz);
+    float away = length(v);
+    v /= max(away, 1e-4);
+    if (dot(n, v) > 0.0) n = -n;
+    vec3 color = texelFetch(u_GlassColor, at, 0).rgb, mirrored = reflect(v, n);
+    float share = 0.04 + 0.96 * pow(clamp(1.0 + dot(v, n), 0.0, 1.0), 5.0); // how much is thrown back (Schlick)
+    bool traced = u_View.ambient.w > 0.5;
+    float off = min(0.001 + away * 0.0002, 0.01); // the place is only about right
+
+    vec3 through = imageLoad(u_Picture, at).rgb * color, back = vec3(0.0);
+    if (traced) {
+        GlassRay ray = GlassRayFrom(p - n * off, GlassBend(v, n, abs(glass.w)));
+        ray.kept = color;
+        ray.larger = abs(glass.w);
+        ray.inside = glass.w > 0.0;
+        ray.left--;
+        vec3 there;
+        if (!Seen(ray, FAR, true, uvec3(at, 91u), through) && SkyInPicture(ray.dir, there)) through = there * ray.kept;
+    }
+    if (u_View.reflect_.z <= 0.0) share = 0.0;
+    else {
+        if (traced && u_View.reflect_.w > 0.5) {
+            GlassRay ray = GlassRayFrom(p + n * off, mirrored);
+            Seen(ray, u_View.reflect_.y, false, uvec3(at, 77u), back);
+            back = min(back, vec3(BRIGHTEST));
+        } else back = Around(p, mirrored) * u_View.camera.w;
+        if (traced) back += Glints(p, n, mirrored) * u_View.camera.w;
+        back *= u_View.reflect_.z;
+    }
+    imageStore(u_To, at, vec4(clamp(mix(through, back, share), vec3(0.0), vec3(60000.0)), 1.0));
+}

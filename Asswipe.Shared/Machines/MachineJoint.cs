@@ -48,6 +48,21 @@ public static class MachineJoint
                 if (c.Value < c.Min) { c.Value = c.Min; if (c.Velocity < 0f) c.Velocity = 0f; }
                 else if (c.Value > c.Max) { c.Value = c.Max; if (c.Velocity > 0f) c.Velocity = 0f; }
             }
+
+            if (c.Kind == ControlKind.Joystick)
+            {
+                float ar = -c.Spring * c.RollValue - c.Damping * c.RollVelocity + (c.Grabbed ? c.GrabStiffness * (c.RollTarget - c.RollValue) : 0f);
+                c.RollVelocity += ar / inertia * h;
+                c.RollValue += c.RollVelocity * h;
+                if (c.RollValue < c.RollMin) { c.RollValue = c.RollMin; if (c.RollVelocity < 0f) c.RollVelocity = 0f; }
+                else if (c.RollValue > c.RollMax) { c.RollValue = c.RollMax; if (c.RollVelocity > 0f) c.RollVelocity = 0f; }
+
+                float at = -c.Spring * c.TwistValue - c.Damping * c.TwistVelocity + (c.Grabbed ? c.GrabStiffness * (c.TwistTarget - c.TwistValue) : 0f);
+                c.TwistVelocity += at / inertia * h;
+                c.TwistValue += c.TwistVelocity * h;
+                if (c.TwistValue < c.TwistMin) { c.TwistValue = c.TwistMin; if (c.TwistVelocity < 0f) c.TwistVelocity = 0f; }
+                else if (c.TwistValue > c.TwistMax) { c.TwistValue = c.TwistMax; if (c.TwistVelocity > 0f) c.TwistVelocity = 0f; }
+            }
         }
     }
 

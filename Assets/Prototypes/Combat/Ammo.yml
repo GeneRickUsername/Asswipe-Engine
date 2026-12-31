@@ -1,9 +1,17 @@
 # Rounds and arrows (AmmoPrototype). penetrationFactor tunes BallisticPenetrationCalculatorSystem per round so
 # that, against Assets/Prototypes/Armor/Materials.yml: a 9 mm stops in aramid and makes ~2.5 mm of mild steel,
 # 5.56 goes through aramid but not a hardened plate, and arrows go through leather and gambeson but not plate.
-# baseDamage is damage to unarmored flesh at muzzle velocity, before the hit-zone multiplier.
+# baseDamage is damage to unarmored flesh at muzzle velocity, before the hit-zone multiplier. A body with layers
+# (Body/HumanParts.yml) goes by these instead:
+#   harmPerJoule  damage for each joule the shot loses in it
+#   spread        times the energy it loses in soft layers: rifle bullets tumble, arrows slide through
+#   crushes       share of its damage that goes on as crushing when armor stops it
+#   harm          kinds of damage (Damage.yml) as shares of 1, besides what the material makes it crush
 - type: ammo
   id: Pistol9mm
+  casing: 9x19
+  caseLength: 0.019
+  caseDiameter: 0.01
   damageType: Ballistic
   penetrationModel: GillinghamShearPlug
   projectileMassGrams: 8
@@ -13,27 +21,64 @@
   baseDamage: 35
 
 - type: ammo
+  id: Pistol45ACP
+  casing: 45ACP
+  caseLength: 0.023
+  caseDiameter: 0.012
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 14.9
+  projectileDiameterMm: 11.5
+  muzzleVelocityMps: 255
+  penetrationFactor: 0.08
+  baseDamage: 40
+
+- type: ammo
+  id: Revolver357
+  casing: 357Magnum
+  caseLength: 0.033
+  caseDiameter: 0.0096
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 10.2
+  projectileDiameterMm: 9.1
+  muzzleVelocityMps: 425
+  penetrationFactor: 0.08
+  baseDamage: 48
+
+- type: ammo
   id: Rifle556
+  casing: 5.56x45
+  caseLength: 0.045
+  caseDiameter: 0.0096
   damageType: Ballistic
   penetrationModel: GillinghamShearPlug
   projectileMassGrams: 4
   projectileDiameterMm: 5.7
   muzzleVelocityMps: 920
   penetrationFactor: 0.04
+  spread: 3
   baseDamage: 45
 
 - type: ammo
   id: Rifle762x39
+  casing: 7.62x39
+  caseLength: 0.039
+  caseDiameter: 0.011300000000000001
   damageType: Ballistic
   penetrationModel: GillinghamShearPlug
   projectileMassGrams: 8
   projectileDiameterMm: 7.9
   muzzleVelocityMps: 715
   penetrationFactor: 0.05
+  spread: 2.5
   baseDamage: 55
 
 - type: ammo
   id: ShotgunSlug
+  casing: SlugHull
+  caseLength: 0.07
+  caseDiameter: 0.02
   damageType: Ballistic
   penetrationModel: GillinghamShearPlug
   projectileMassGrams: 28
@@ -51,6 +96,10 @@
   muzzleVelocityMps: 65
   penetrationFactor: 0.2
   baseDamage: 45
+  harmPerJoule: 0.6
+  crushes: 0.2
+  spread: 0.15
+  harm: { Piercing: 0.7, Hacking: 0.3 }
 
 - type: ammo
   id: CrossbowBolt
@@ -61,3 +110,125 @@
   muzzleVelocityMps: 90
   penetrationFactor: 0.2
   baseDamage: 60
+  harmPerJoule: 0.35
+  crushes: 0.2
+  spread: 0.15
+  harm: { Piercing: 0.8, Hacking: 0.2 }
+
+# ---- Three-Way Faction Ammunition (Blue Heavy, Red Belt-Fed, Purple Laser & Plasma) ----
+- type: ammo
+  id: BlueHeavy50
+  casing: 50BMG
+  caseLength: 0.099
+  caseDiameter: 0.020
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 45
+  projectileDiameterMm: 12.7
+  muzzleVelocityMps: 900
+  penetrationFactor: 0.14
+  spread: 3.5
+  crushes: 0.35
+  baseDamage: 120
+
+- type: ammo
+  id: TankShell75mm
+  casing: 75x350R
+  caseLength: 0.350
+  caseDiameter: 0.088
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 6600
+  projectileDiameterMm: 75.0
+  muzzleVelocityMps: 619
+  penetrationFactor: 0.95
+  spread: 0.6
+  crushes: 0.85
+  baseDamage: 1450
+
+- type: ammo
+  id: RedBelt556
+  casing: 5.56x45Belt
+  caseLength: 0.045
+  caseDiameter: 0.0096
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 4.5
+  projectileDiameterMm: 5.7
+  muzzleVelocityMps: 960
+  penetrationFactor: 0.045
+  spread: 2.8
+  baseDamage: 38
+
+- type: ammo
+  id: Blue4GaugeSlug
+  casing: Brass4Gauge
+  caseLength: 0.095
+  caseDiameter: 0.0265
+  tipKind: Slug
+  rimless: false
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 68.0
+  projectileDiameterMm: 23.7
+  muzzleVelocityMps: 460
+  penetrationFactor: 0.16
+  spread: 3.5
+  crushes: 0.75
+  baseDamage: 145
+
+- type: ammo
+  id: PurpleLaserBeam
+  casing: AetherCell
+  caseLength: 0.04
+  caseDiameter: 0.012
+  tracer: true
+  tracerColor: [0.55, 0.85, 1.0]
+  zeroGravityDrop: true
+  rangeFalloffStartM: 35
+  rangeFalloffEndM: 90
+  minFalloffFactor: 0.22
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 0.4
+  projectileDiameterMm: 4.0
+  muzzleVelocityMps: 2400
+  penetrationFactor: 0.09
+  spread: 1.2
+  baseDamage: 52
+
+- type: ammo
+  id: PurplePlasmaBolt
+  casing: PlasmaCell
+  caseLength: 0.055
+  caseDiameter: 0.018
+  tracer: true
+  tracerColor: [0.85, 0.25, 1.0]
+  zeroGravityDrop: true
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 6.0
+  projectileDiameterMm: 16.0
+  muzzleVelocityMps: 380
+  penetrationFactor: 0.11
+  spread: 4.2
+  crushes: 0.25
+  baseDamage: 78
+
+- type: ammo
+  id: PurpleStarCoreOrb
+  casing: StarCoreCell
+  caseLength: 0.07
+  caseDiameter: 0.028
+  tracer: true
+  tracerColor: [0.75, 0.55, 1.0]
+  zeroGravityDrop: true
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 12.0
+  projectileDiameterMm: 45.0
+  muzzleVelocityMps: 95
+  penetrationFactor: 0.14
+  spread: 6.0
+  crushes: 0.35
+  baseDamage: 185

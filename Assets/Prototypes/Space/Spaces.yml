@@ -1,0 +1,13 @@
+# Spaces are places of their own, such as a ship or a piece of a planet (Asswipe.Shared/Data/Space/SpaceMap.cs).
+#   apart   between the middles of two spaces (m). Has to be more than anyone sees (Sight.yml) plus the size of a space.
+- type: spaceRules
+  id: Default
+  apart: 8000
+  # Physics counts from the middle of the patch the view is in. Floats get coarser away from it: 0.03 mm at 500 m, 0.24 mm at 3 km.
+  patch: 1024
+  patchLeave: 0.75
+  # How near someone comes to a stamped level, or to a moon, before it is loaded (m), and how deep stamps in stamps go.
+  stampWake: 800
+  moonWake: 3000
+  stampDepth: 4
+  stampMargin: 3

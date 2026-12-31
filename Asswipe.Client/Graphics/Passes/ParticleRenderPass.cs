@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Graphics.Passes;
@@ -54,14 +56,16 @@ public sealed class ParticleRenderPass : EngineClass, IDisposable
 
     private GpuParticle[] _staged = Array.Empty<GpuParticle>();
     private int _stagedCount;
+    private Vector3D<double> _stagedFrom;
 
     /// <summary>
     /// Hands over this frame's particles. They are copied into the SSBO in <see cref="Record"/>, once the frame's
-    /// fence has been waited on, so the GPU is never reading the region being written.
+    /// fence has been waited on, so the GPU is never reading the region being written. Their places are measured from <paramref name="from"/>.
     /// </summary>
-    public void Stage(GpuParticle[] particles, int count)
+    public void Stage(GpuParticle[] particles, int count, Vector3D<double> from)
     {
         _staged = particles;
+        _stagedFrom = from;
         _stagedCount = Math.Min(count, Math.Min(particles.Length, MaxParticlesPerFrame));
     }
 
@@ -69,7 +73,7 @@ public sealed class ParticleRenderPass : EngineClass, IDisposable
     /// Records the particle draw into the current rendering pass: the g-buffer pass (three colour targets plus depth),
     /// after the opaque geometry.
     /// </summary>
-    public unsafe void Record(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewProjection, Vector3 cameraPosition)
+    public unsafe void Record(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewFromEye, Vector3D<double> eye)
     {
         ParticleCount = _stagedCount;
         if (ParticleCount == 0) return;
@@ -87,7 +91,7 @@ public sealed class ParticleRenderPass : EngineClass, IDisposable
         DescriptorSet set = _set;
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &set, 0, null);
 
-        var push = new PushConstants { ViewProjection = viewProjection, CameraPosition = new Vector4(cameraPosition, 1f) };
+        var push = new PushConstants { ViewProjection = viewFromEye, CameraPosition = new Vector4((eye - _stagedFrom).ToFloat(), 1f) };
         vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(PushConstants), &push);
 
         _staged.AsSpan(0, ParticleCount).CopyTo(ParticleSsbo.GetMappedSpan<GpuParticle>().Slice(RegionBase(frameIndex), ParticleCount));

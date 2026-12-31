@@ -32,8 +32,8 @@ public sealed class CombatWeaponPrototype : IPrototype
     /// <summary>Scales the damage of its melee blows, apart from their force.</summary>
     public float DamageMultiplier = 1f;
     public float Sharpness = 0f;
-    /// <summary>The wound this weapon leaves when it gets through (a spear: Piercing); unset: by <see cref="DamageType"/>.</summary>
-    public WoundKind? Wound;
+    /// <summary>The kind of damage it does when it gets through (a spear: Piercing); unset: by <see cref="DamageType"/>.</summary>
+    public ProtoId<DamagePrototype> Wound;
     /// <summary>Reach from the chest (m).</summary>
     public float Reach = 1.3f;
     /// <summary>Radius of its melee sweep (m): how thick the hit test around the weapon (or fist) is. 0 = the engine default
@@ -130,6 +130,16 @@ public sealed class CombatWeaponPrototype : IPrototype
     public int MovesetPenalty;
     /// <summary>The moveset's name for proficiencies: its shared graph, else the weapon itself.</summary>
     public string MovesetId => string.IsNullOrEmpty(Graph) ? ID : Graph;
+
+    public CombatWeaponPrototype WithGraph(CombatGraphPrototype graph, List<AttackDefinition> moves)
+    {
+        var copy = (CombatWeaponPrototype)MemberwiseClone();
+        copy.Graph = graph.ID;
+        copy.MovesetPenalty = graph.MovesetPenalty;
+        copy.PoseGraph = moves;
+        copy.InvalidateGraph();
+        return copy;
+    }
 
     public bool IsPoseGraph => PoseGraph is { Count: > 0 };
 

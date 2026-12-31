@@ -43,8 +43,7 @@ public static class ComponentEditor
     public static string ShortName(Type type) =>
         type.Name.EndsWith("Component", StringComparison.Ordinal) ? type.Name[..^"Component".Length] : type.Name;
 
-    public static IEnumerable<FieldInfo> GetFields(Type componentType) =>
-        componentType.GetFields(BindingFlags.Public | BindingFlags.Instance);
+    public static IReadOnlyList<ComponentMember> GetFields(Type componentType) => ComponentMember.Of(componentType);
 
     /// <summary>Whether a field type can be edited from text.</summary>
     public static bool IsEditable(Type type) =>
@@ -185,11 +184,11 @@ public static class ComponentEditor
         object? boxed = GetComponents(entity).FirstOrDefault(c => c.GetType() == componentType);
         if (boxed == null) { message = $"Entity #{entity.Id} has no {componentType.Name}."; return false; }
 
-        var field = componentType.GetField(fieldName, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+        var field = GetFields(componentType).FirstOrDefault(f => f.Name.Equals(fieldName, StringComparison.OrdinalIgnoreCase));
         if (field == null) { message = $"{componentType.Name} has no public field '{fieldName}'."; return false; }
-        if (field.IsInitOnly) { message = $"{componentType.Name}.{field.Name} is read-only."; return false; }
+        if (field.ReadOnly) { message = $"{componentType.Name}.{field.Name} is read-only."; return false; }
 
-        if (!TryParse(field.FieldType, text, out var value, out string error)) { message = error; return false; }
+        if (!TryParse(field.Type, text, out var value, out string error)) { message = error; return false; }
 
         field.SetValue(boxed, value);
         entity.Set(boxed);
@@ -235,7 +234,7 @@ public static class ComponentEditor
         return true;
     }
 
-    private static void NotifySet(Entity entity, Type componentType)
+    internal static void NotifySet(Entity entity, Type componentType)
     {
         var set = new ComponentSetEvent(entity, componentType);
         EventBus.Send(ref set);

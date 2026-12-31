@@ -14,7 +14,7 @@ public enum WeaponSocketKind : byte
     Magazine,
     /// <summary>Spent cases and racked-out rounds leave here.</summary>
     EjectionPort,
-    /// <summary>The line of sight for aiming down sights.</summary>
+    /// <summary>The line of sight for aiming down sights: the rear sight. Without a FrontSight socket it is this one's +Z.</summary>
     Sight,
     /// <summary>Thrown weapons leave the hand here.</summary>
     ThrowRelease,
@@ -24,5 +24,16 @@ public enum WeaponSocketKind : byte
     Attachment,
     /// <summary>The cutting / striking edge (melee hit sweeps run along it).</summary>
     Edge,
+    // 11 was the retired stock socket.
+    /// <summary>Where the off hand takes hold of the magazine, or works a revolver's cylinder.</summary>
+    MagazineGrip = 12,
+    /// <summary>The face of the trigger: the index finger's tip goes here.</summary>
+    Trigger,
+    /// <summary>Where an arrow's end sits on the string, and the drawing hand holds it.</summary>
+    Nock,
+    /// <summary>The tip of the front sight. With it, the line of sight goes from the Sight socket over this.</summary>
+    FrontSight,
+    /// <summary>Vehicle turret trunnion / pintle cradle socket where heavy weapons (tank guns, autocannons) mate to a turret mount.</summary>
+    Mount,
 }
 

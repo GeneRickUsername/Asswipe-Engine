@@ -1,0 +1,48 @@
+# Asswipe map (format 3): Orbital Landing Pad & Continuous Control Tower (ZERO BlockGrid!).
+meta: { format: 3, nextUid: 14 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Dock, author: Asswipe, description: "An orbital landing pad and hollow control tower with a continuous-hull shuttle ready to fly.", killHeight: -250 }
+- proto: MapBrush
+  entities:
+  - uid: 2
+    components:
+    - { type: MapName, name: dockPad }
+    - { type: Transform, position: [0, -0.5, 0] }
+    - { type: MapBrush, size: [24, 1, 24], color: [0.34, 0.36, 0.40, 1] }
+  - uid: 3
+    components:
+    - { type: MapName, name: gantryStep }
+    - { type: Transform, position: [0, 0.4, 6.2] }
+    - { type: MapBrush, size: [5, 0.8, 2.2], color: [0.42, 0.44, 0.48, 1] }
+- proto: CraftHullPlaneHard
+  entities:
+  - uid: 7
+    components:
+    - { type: MapName, name: controlTower }
+    - { type: Transform, position: [0, 2.6, -15.0], rotation: [0, 90, 0], scale: [1.5, 2.2, 1.1] }
+    - { type: HullCage, preset: ShuttleHull, collide: true }
+- proto: LightSun
+  entities:
+  - uid: 4
+    components:
+    - { type: Transform, position: [0, 10, 0], rotation: [-40, 20, 0] }
+    - { type: Light, intensity: 2.5 }
+- proto: PlayerSpawn
+  entities:
+  - uid: 5
+    components:
+    - { type: Transform, position: [0, 0.1, 10], rotation: [0, 180, 0] }
+- proto: CommConsole
+  entities:
+  - uid: 9
+    components:
+    - { type: Transform, position: [-6, 0, 5] }
+- proto: CommHeadset
+  entities:
+  - uid: 10
+    components:
+    - { type: Transform, position: [2, 0.05, 9] }

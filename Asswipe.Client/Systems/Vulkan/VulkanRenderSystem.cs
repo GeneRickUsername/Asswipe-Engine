@@ -1,11 +1,18 @@
-﻿using System.Numerics;
+﻿using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.Components.Graphics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Ground;
+using Asswipe.Client.Systems.Ocean;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Components.Graphics;
-using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Effects;
+using Asswipe.Client.Graphics.Ocean;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
@@ -15,6 +22,7 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Graphics;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
@@ -23,42 +31,46 @@ namespace Asswipe.Client.Systems.Vulkan;
 
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private SceneGeometrySystem _geometry = default!;
+    [Dependency] private OceanDrawSystem _ocean = default!;
+    [Dependency] private WormholePass _wormhole = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
-    [Dependency] private VulkanMaterialManager _material = default!;
-    [Dependency] private VulkanMeshManager _mesh = default!;
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private DeferredRenderPass _deferred = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
     [Dependency] private ShadowRenderPass _shadow = default!;
+    [Dependency] private SpringRenderPass _springs = default!;
     [Dependency] private ParticleRenderPass _particles = default!;
     [Dependency] private PuddleRenderPass _puddles = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
-    [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
-    [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private BounceLightPass _bounceLight = default!;
+    [Dependency] private BounceLightSystem _bounce = default!;
+    [Dependency] private GraphicsSettingsSystem _settings = default!;
+    [Dependency] private GpuTimers _timers = default!;
+    [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private BloodFlowPass _bloodFlow = default!;
     [Dependency] private SceneRayTracingManager _ray = default!;
+    [Dependency] private EffectViewBuffer _effectView = default!;
+    [Dependency] private ReflectionPass _reflections = default!;
+    [Dependency] private GlassPass _glass = default!;
+    [Dependency] private SeaThroughPass _seaThrough = default!;
+    [Dependency] private WidgetRenderSystem _widgets = default!;
+    [Dependency] private PictureEffectsPass _pictureEffects = default!;
+
+    private static readonly PictureEffectsPrototype DefaultEffects = new();
+    private readonly List<(int Slot, Vector3D<double> Eye)> _eyes = [];
+    private float _seconds;
+    public double GatherMs, SurfaceMs, OceanMs;
 
     /// <summary>Exposure in EV: the lit scene is scaled by 2^EV before the tonemapper (applied in the lighting pass).</summary>
     public float ExposureEV { get; set; } = 0f;
     /// <summary>Gran Turismo tonemapper: max display brightness, contrast, linear start, linear length, black tightness, pedestal.</summary>
     public float TonemapMaxBrightness = 1f, TonemapContrast = 1f, TonemapLinearStart = 0.22f, TonemapLinearLength = 0.4f, TonemapBlack = 1.33f, TonemapPedestal = 0f;
 
-    /// <summary>Ambient used outside the radiance cascade volume, and everywhere while the cascades are off.</summary>
+    /// <summary>Ambient where no bounced light is known yet.</summary>
     public Vector3 FallbackAmbient { get; set; } = new(0.05f, 0.05f, 0.05f);
-
-    private const int MaxInstancesPerBatch = 512;
-
-    private bool _boneOverflowWarned;
-    private bool _instanceOverflowWarned;
-    private bool _materialSlotOverflowWarned;
-
-    // Arch: Define declarative QueryDescriptions instead of World.Query<...>()
-    private readonly QueryDescription _renderQueryDesc = new QueryDescription()
-        .WithAll<RenderMeshComponent, TransformComponent>();
-
-    private readonly QueryDescription _terrainQueryDesc = new QueryDescription()
-        .WithAll<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
 
     // Route execution to the Render phase in your SystemRegistry schedule
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -76,87 +88,53 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         unsafe
         {
             // =========================================================================
-            // 1. UPDATE BONES & COLLECT / HIERARCHICALLY SORT BATCH ITEMS VIA QUERY
+            // 1. UPLOAD WHAT IS TO BE DRAWN
             // =========================================================================
             uint frameIndex = _vulkan.PrimaryTarget.Swapchain.CurrentFrame;
-            int boneRegionBase = _gbuffer.BoneRegionBase(frameIndex);
-            int instanceRegionBase = _gbuffer.InstanceRegionBase(frameIndex);
-            int materialSlotRegionBase = _gbuffer.MaterialSlotRegionBase(frameIndex);
-            int materialSlotsUsed = 0;
-            Span<GpuMaterialSlot> mappedMaterialSlots = _gbuffer.MaterialSlotSsbo.GetMappedSpan<GpuMaterialSlot>();
+            int slot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(RenderFrameContext.Eye); // only the space the camera is in is drawn
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            _geometry.Begin(frameIndex);
+            _eyes.Clear();
+            _eyes.Add((slot, RenderFrameContext.Eye));
+            // Only gather G-buffer batches for the camera space: wormholes now trace the unified hardware TLAS directly (zero cubemaps!).
+            _geometry.Gather(slot, RenderFrameContext.Eye);
 
-            // Slot 0 of the region is the reserved identity (offset 0 = unskinned), so palettes start at 1.
-            uint currentBoneMatrixOffset = 1;
-            _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>()[boneRegionBase] = Matrix4x4.Identity;
-
-            List<RenderBatchItem> items = new();
-
-            Core.World.Query(in _renderQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
-            {
-                uint meshId = meshComp.MeshId;
-                if (_mesh.GetMesh(meshId) == null) return;
-
-                // Upload this frame's palette. Offsets are absolute indices into the bone SSBO (frame region base
-                // included) so the shader can index globalBones[] directly.
-                if (e.Has<SkinnedMeshComponent>())
-                {
-                    ref var skinned = ref e.Get<SkinnedMeshComponent>();
-                    skinned.BoneMatrixOffset = 0;
-
-                    Matrix4x4[]? palette = skinned.FinalBoneMatrices;
-                    if (skinned.PaletteValid && palette != null && palette.Length > 0)
-                    {
-                        if (currentBoneMatrixOffset + (uint)palette.Length <= GBufferRenderPass.MaxBoneMatricesPerFrame)
-                        {
-                            palette.AsSpan().CopyTo(_gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>()
-                                .Slice(boneRegionBase + (int)currentBoneMatrixOffset, palette.Length));
-                            skinned.BoneMatrixOffset = (uint)boneRegionBase + currentBoneMatrixOffset;
-                            currentBoneMatrixOffset += (uint)palette.Length;
-                        }
-                        else if (!_boneOverflowWarned)
-                        {
-                            _boneOverflowWarned = true;
-                            LogWarning($"Bone SSBO full ({GBufferRenderPass.MaxBoneMatricesPerFrame} matrices per frame); extra skinned meshes draw in bind pose.");
-                        }
-                    }
-                }
-
-                var materialId = e.Has<MaterialComponent>() ? e.Get<MaterialComponent>().DescriptorSet : _material.DefaultMaterialDescriptorSet;
-                string pipelineId = "gbuffer"; // Default pipeline fallback
-
-                items.Add(new RenderBatchItem(e, pipelineId, meshId, materialId, items.Count));
-            });
-
-            // Sort items by Shader/Pipeline ID -> Mesh ID. Material ID used to sit between them, but materials are now
-            // per-instance data, so sorting on it would only split a mesh's instances into separate draws.
-            items.Sort((a, b) =>
-            {
-                int shaderCompare = string.Compare(a.PipelineId, b.PipelineId, StringComparison.Ordinal);
-                if (shaderCompare != 0) return shaderCompare;
-
-                // int materialCompare = a.MaterialId.Handle.CompareTo(b.MaterialId.Handle);
-                // if (materialCompare != 0) return materialCompare;
-
-                return a.MeshId.CompareTo(b.MeshId);
-            });
-
-            _lut.EnsureLoaded(); // material-ID lighting LUT, once the prototypes are in
-
+            GatherMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            start = System.Diagnostics.Stopwatch.GetTimestamp();
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
             // Blood running down the bodies (compute; the palettes above are this frame's).
             _bloodFlow.Record(cmd, frameIndex);
 
-            // Clustered light culling (CPU binning for this camera) and radiance cascade ambient (compute, ray queries).
-            // Both feed the lighting pass; the cascades must record outside a rendering pass, so they go here.
+            // Clustered light culling (CPU binning for this camera) and the bounced light (compute, ray queries).
+            // Both feed the lighting pass; that must record outside a rendering pass, so they go here.
             uint clusterRegion = _clusters.Build(frameIndex);
             Vector4 camView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
-            bool cascadesOn = _cascades.Record(cmd, frameIndex, new Vector3(camView.X, camView.Y, camView.Z));
+            var eye = new Vector3(camView.X, camView.Y, camView.Z);
+            _timers.Mark(cmd, "Blood and wounds");
+            SurfaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            start = System.Diagnostics.Stopwatch.GetTimestamp();
+            _ocean.Record(cmd, frameIndex, _eyes);
+            OceanMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            _timers.Mark(cmd, "Waves");
+            _bounceLight.Effort = _settings.Current.BounceLightEffort;
+            _bounceLight.Limit(_settings.Current.LightBounces, _settings.Current.GlassPasses);
+            _bounceLight.Record(cmd, frameIndex, eye, deltaTime, _bounce.Sky, _bounce.OpenSky);
+            _timers.Mark(cmd, "Bounced light");
+            var effects = Proto.TryIndex<PictureEffectsPrototype>(PictureEffectsPrototype.DefaultId) ?? DefaultEffects;
+            _atmosphere.SunGlow = effects.SunGlow;
+            _atmosphere.Record(cmd); // the sky's tables (SkySystem set this frame's view)
             ref DeferredLightingPushConstants lightingPush = ref RenderFrameContext.DeferredLightingPushConstants;
+            _timers.Mark(cmd, "Sky");
+            lightingPush.CameraView.W = _settings.Current.ShadowedLamps;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
-            lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f,
-                _ray.HasSceneThisFrame ? 1f : 0f); // w: the TLAS is safe to trace this frame (else no shadow rays)
+            lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _bounceLight.Enabled ? 1f : 0f,
+                _ray.HasSceneThisFrame ? 1f + _settings.Current.GlassPasses : 0f); // w: 0 when the TLAS isn't safe to trace this frame (no shadow rays)
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
+
+            _wormhole.GlassPasses = _settings.Current.GlassPasses;
+            _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W);
+            _timers.Mark(cmd, "Wormhole view");
 
             // =========================================================================
             // 2. BEGIN G-BUFFER RENDERING PASS
@@ -199,281 +177,31 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdBeginRendering(cmd, &gbufferPassInfo);
 
             // =========================================================================
-            // 3. PROCESS GBUFFER INSTANCED BATCHES
+            // 3. SOLID THINGS AND THE GROUND OF PLANETS
             // =========================================================================
-            int batchStart = 0;
-            Span<InstanceData> mappedInstanceSsbo = _gbuffer.InstanceSsbo.GetMappedSpan<InstanceData>();
-            string currentPipelineId = string.Empty;
-            VulkanPipelineBuilder? currentPipeline = null;
-            var itemSpan = CollectionsMarshal.AsSpan(items);
-            DescriptorSet* descriptorSets = stackalloc DescriptorSet[3]; // hoisted: stackalloc inside the loop grows the stack per batch
-
-            while (batchStart < items.Count)
+            _geometry.Draw(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye);
+            bool seaClear = _ocean.ClearInSight && _seaThrough.Ready;
+            if (seaClear)
             {
-                ref readonly var firstItem = ref itemSpan[batchStart];
-
-                if (firstItem.PipelineId != currentPipelineId)
-                {
-                    currentPipelineId = firstItem.PipelineId;
-                    currentPipeline = _pipeline.GetPipeline(currentPipelineId);
-                    _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, currentPipeline.Pipeline);
-                }
-
-                VulkanMeshAsset mesh = _mesh.GetMesh(firstItem.MeshId)!;
-
-                int batchSize = 0;
-                while (batchStart + batchSize < items.Count && batchSize < MaxInstancesPerBatch &&
-                       RenderFrameContext.GlobalInstanceOffset + batchSize < GBufferRenderPass.MaxInstancesPerFrame)
-                {
-                    ref readonly var nextItem = ref itemSpan[batchStart + batchSize];
-                    // Materials no longer split batches: surface materials travel per instance (material slot SSBO) and
-                    // every batch binds the same descriptor sets, so all instances of a mesh draw in one call.
-                    if (nextItem.PipelineId != firstItem.PipelineId ||
-                        // nextItem.MaterialId.Handle != firstItem.MaterialId.Handle ||
-                        nextItem.MeshId != firstItem.MeshId)
-                        break;
-
-                    Entity e = nextItem.Entity;
-                    ref readonly var transform = ref e.Get<TransformComponent>();
-
-                    uint boneOffset = 0;
-                    if (e.Has<SkinnedMeshComponent>())
-                        boneOffset = e.Get<SkinnedMeshComponent>().BoneMatrixOffset;
-
-                    // Per-instance surface materials: copy this entity's slots into the frame's region of the slot SSBO.
-                    uint slotOffset = 0, slotCount = 0;
-                    if (e.Has<MaterialComponent>())
-                    {
-                        MaterialSlot[]? slots = e.Get<MaterialComponent>().Slots;
-                        if (slots is { Length: > 0 })
-                        {
-                            if (materialSlotsUsed + slots.Length <= GBufferRenderPass.MaxMaterialSlotsPerFrame)
-                            {
-                                slotOffset = (uint)(materialSlotRegionBase + materialSlotsUsed);
-                                slotCount = (uint)slots.Length;
-                                for (int s = 0; s < slots.Length; s++)
-                                    mappedMaterialSlots[(int)slotOffset + s] = GpuMaterialSlot.From(slots[s], _lut.Defaults(slots[s].Type));
-                                materialSlotsUsed += slots.Length;
-                            }
-                            else if (!_materialSlotOverflowWarned)
-                            {
-                                _materialSlotOverflowWarned = true;
-                                LogWarning($"Material slot SSBO full ({GBufferRenderPass.MaxMaterialSlotsPerFrame} slots per frame); extra meshes draw without materials.");
-                            }
-                        }
-                    }
-
-                    mappedInstanceSsbo[instanceRegionBase + (int)(RenderFrameContext.GlobalInstanceOffset + batchSize)] = new InstanceData
-                    {
-                        WorldMatrix = transform.WorldMatrix.ToFloat(),
-                        BoneBufferOffset = boneOffset,
-                        MaterialSlotOffset = slotOffset,
-                        MaterialSlotCount = slotCount,
-                        // This body's layer in the damage texture array (0 = never hit: the shader skips it).
-                        DamageLayer = _bodyDamage.LayerOf(e)
-                    };
-                    batchSize++;
-                }
-
-                if (batchSize == 0)
-                {
-                    if (!_instanceOverflowWarned)
-                    {
-                        _instanceOverflowWarned = true;
-                        LogWarning($"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
-                    }
-                    break;
-                }
-
-                Buffer vBuffer = mesh.VertexBuffer;
-                ulong offset = 0;
-                _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
-                _vulkan.Vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
-
-                descriptorSets[0] = _material.DefaultMaterialDescriptorSet;
-                descriptorSets[1] = _gbuffer.SkinningDescriptorSet;
-                descriptorSets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
-
-                _vulkan.Vk.CmdBindDescriptorSets(
-                    cmd,
-                    PipelineBindPoint.Graphics,
-                    currentPipeline!.PipelineLayout,
-                    firstSet: 0,
-                    descriptorSetCount: 3,
-                    pDescriptorSets: descriptorSets,
-                    dynamicOffsetCount: 0,
-                    pDynamicOffsets: null
-                );
-
-                Matrix4x4 viewProj = RenderFrameContext.ViewProjectionMatrix;
-                _vulkan.Vk.CmdPushConstants(
-                    cmd,
-                    currentPipeline.PipelineLayout,
-                    ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                    0,
-                    (uint)sizeof(Matrix4x4),
-                    &viewProj
-                );
-
-                _vulkan.Vk.CmdDrawIndexed(
-                    cmd,
-                    indexCount: mesh.IndexCount,
-                    instanceCount: (uint)batchSize,
-                    firstIndex: 0,
-                    vertexOffset: 0,
-                    firstInstance: (uint)instanceRegionBase + RenderFrameContext.GlobalInstanceOffset
-                );
-
-                RenderFrameContext.GlobalInstanceOffset += (uint)batchSize;
-                batchStart += batchSize;
+                _vulkan.Vk.CmdEndRendering(cmd);
+                _seaThrough.Keep(cmd);
+                for (int i = 0; i < 3; i++) attachments[i].LoadOp = AttachmentLoadOp.Load;
+                depthAttachment.LoadOp = AttachmentLoadOp.Load;
+                _vulkan.Vk.CmdBeginRendering(cmd, &gbufferPassInfo);
             }
-
-            // =========================================================================
-            // 3.5. PROCESS GPU-DISPLACED TERRAIN INSTANCES
-            // =========================================================================
-            List<TerrainBatchItem> terrainItems = new();
-
-            Core.World.Query(in _terrainQueryDesc, (Entity e, ref RenderTerrainComponent renderTag, ref QuadtreeComponent node, ref TerrainChunkComponent chunk, ref TransformComponent transform) =>
-            {
-                Entity planetEntity = node.PlanetEntity;
-                ref readonly var planetConfig = ref planetEntity.Get<PlanetComponent>();
-
-                if (_mesh.GetMesh(planetConfig.MeshId) == null) return;
-
-                terrainItems.Add(new TerrainBatchItem(node, planetEntity, planetConfig, transform, planetConfig.MeshId));
-            });
-
-            if (terrainItems.Count > 0)
-            {
-                Dictionary<Entity, uint> planetBiomeOffsets = new();
-                uint currentGlobalBiomeIndex = 0;
-                Span<GpuBiomeData> globalBiomeSpan = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
-
-                foreach (var item in terrainItems)
-                {
-                    if (planetBiomeOffsets.ContainsKey(item.PlanetEntity)) continue;
-
-                    uint count = (uint)item.PlanetConfig.BiomeList.Count;
-                    planetBiomeOffsets[item.PlanetEntity] = currentGlobalBiomeIndex;
-
-                    for (int i = 0; i < count; i++)
-                    {
-                        var biomeProto = Proto.Index(item.PlanetConfig.BiomeList[i]);
-                        globalBiomeSpan[(int)(currentGlobalBiomeIndex + i)] = new GpuBiomeData
-                        {
-                            Color = biomeProto.Color,
-                            Precipitation = biomeProto.Precipitation,
-                            Temperature = biomeProto.Temperature
-                        };
-                    }
-
-                    currentGlobalBiomeIndex += count;
-                }
-
-                terrainItems.Sort((a, b) => a.MeshId.CompareTo(b.MeshId));
-
-                var terrainPipeline = _pipeline.GetPipeline("terrain");
-                _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, terrainPipeline.Pipeline);
-
-                int terrainBatchStart = 0;
-                Span<TerrainInstanceData> mappedTerrainSsbo = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-                var terrainSpan = CollectionsMarshal.AsSpan(terrainItems);
-
-                while (terrainBatchStart < terrainItems.Count)
-                {
-                    ref readonly var firstTerrainItem = ref terrainSpan[terrainBatchStart];
-                    uint currentMeshId = firstTerrainItem.MeshId;
-                    Entity currentPlanetEntity = firstTerrainItem.PlanetEntity;
-                    PlanetComponent currentPlanetConfig = firstTerrainItem.PlanetConfig;
-
-                    int terrainBatchSize = 0;
-
-                    while (terrainBatchStart + terrainBatchSize < terrainSpan.Length && terrainBatchSize < MaxInstancesPerBatch)
-                    {
-                        ref readonly var nextItem = ref terrainSpan[terrainBatchStart + terrainBatchSize];
-
-                        if (nextItem.MeshId != currentMeshId || nextItem.PlanetEntity != currentPlanetEntity)
-                            break;
-
-                        var node = nextItem.Node;
-                        var planetEntity = nextItem.PlanetEntity;
-                        var planetConfig = nextItem.PlanetConfig;
-
-                        var planetTransform = planetEntity.Has<TransformComponent>()
-                            ? (Vector3)planetEntity.Get<TransformComponent>().WorldMatrix.GetTranslation()
-                            : Vector3.Zero;
-
-                        uint bOffset = planetBiomeOffsets[planetEntity];
-                        uint bCount = (uint)planetConfig.BiomeList.Count;
-
-                        mappedTerrainSsbo[terrainBatchSize] = new TerrainInstanceData
-                        {
-                            NodePosition = new Vector2D<float>((float)node.Position.X, (float)node.Position.Y),
-                            NodeSize = (float)node.Size,
-                            FaceIndex = (uint)node.Face,
-                            PlanetRadius = (float)node.PlanetRadius,
-                            MaxElevation = (float)planetConfig.MaxElevationInMeters,
-                            BiomeBufferOffset = bOffset,
-                            BiomeCount = bCount,
-                            PlanetCenter = new Vector4(planetTransform, 0.0f)
-                        };
-
-                        terrainBatchSize++;
-                    }
-
-                    VulkanMeshAsset sharedTerrainMesh = _mesh.GetMesh(currentMeshId)!;
-                    Buffer vBuffer = sharedTerrainMesh.VertexBuffer;
-                    ulong offset = 0;
-                    _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
-                    _vulkan.Vk.CmdBindIndexBuffer(cmd, sharedTerrainMesh.IndexBuffer, 0, IndexType.Uint32);
-
-                    DescriptorSet terrainDescriptorSet = currentPlanetEntity.Has<MaterialComponent>()
-                        ? currentPlanetEntity.Get<MaterialComponent>().DescriptorSet
-                        : _material.DefaultMaterialDescriptorSet;
-
-                    _vulkan.Vk.CmdBindDescriptorSets(
-                        cmd,
-                        PipelineBindPoint.Graphics,
-                        terrainPipeline.PipelineLayout,
-                        firstSet: 0,
-                        descriptorSetCount: 1,
-                        pDescriptorSets: &terrainDescriptorSet,
-                        dynamicOffsetCount: 0,
-                        pDynamicOffsets: null
-                    );
-
-                    Matrix4x4 viewProj = RenderFrameContext.ViewProjectionMatrix;
-                    _vulkan.Vk.CmdPushConstants(
-                        cmd,
-                        terrainPipeline.PipelineLayout,
-                        ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                        0,
-                        (uint)sizeof(Matrix4x4),
-                        &viewProj
-                    );
-
-                    _vulkan.Vk.CmdDrawIndexed(
-                        cmd,
-                        indexCount: sharedTerrainMesh.IndexCount,
-                        instanceCount: (uint)terrainBatchSize,
-                        firstIndex: 0,
-                        vertexOffset: 0,
-                        firstInstance: 0
-                    );
-
-                    terrainBatchStart += terrainBatchSize;
-                }
-            }
+            _ocean.Draw(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye, true, seaClear);
 
             // =========================================================================
             // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
             // =========================================================================
-            Vector4 cameraView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
             // Puddles on the ground first, so drops in flight and fresh stains draw over them.
-            _puddles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
-            _particles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
+            var fromEye = RenderFrameContext.ViewFromEye.ToFloat();
+            _springs.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
+            _puddles.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
+            _particles.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
 
             _vulkan.Vk.CmdEndRendering(cmd);
+            _timers.Mark(cmd, "Drawing");
 
             // =========================================================================
             // 4. PROCESS POST-PROCESS / LIGHTING PASSES
@@ -484,7 +212,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
-            // Lighting goes to the HDR target; the tonemapper resolves it to the swapchain below.
+            _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, eye, swapchain.Extent);
+            // Lighting goes to the HDR target; PictureEffectsPass takes it to the swapchain below.
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
             RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
@@ -537,41 +266,51 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
 
             _vulkan.Vk.CmdEndRendering(cmd);
+            _timers.Mark(cmd, "Lights and shadows");
 
             // =========================================================================
-            // 5. TONEMAP: HDR -> swapchain (Gran Turismo curve)
+            // 5. REFLECTIONS AND THE GLOW OF AIR, added to the lit scene
             // =========================================================================
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-            RenderingAttachmentInfo swapAttachment = CreateAttachmentInfo(swapchain.SwapchainImageViews[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal,
-                new ClearValue { Color = new ClearColorValue(0f, 0f, 0f, 1f) });
-            RenderingInfo tonemapInfo = new()
-            {
-                SType = StructureType.RenderingInfo,
-                RenderArea = new Rect2D { Extent = swapchain.Extent },
-                LayerCount = 1,
-                ColorAttachmentCount = 1,
-                PColorAttachments = &swapAttachment
-            };
-            _vulkan.Vk.CmdBeginRendering(cmd, &tonemapInfo);
-            var tonemap = _pipeline.GetPipeline("tonemap");
-            _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, tonemap.Pipeline);
-            DescriptorSet tonemapSet = _deferred.TonemapSet;
-            _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, tonemap.PipelineLayout, 0, 1, &tonemapSet, 0, null);
-            Vector4* tonemapPush = stackalloc Vector4[2];
-            tonemapPush[0] = new Vector4(TonemapMaxBrightness, TonemapContrast, TonemapLinearStart, TonemapLinearLength);
-            tonemapPush[1] = new Vector4(TonemapBlack, TonemapPedestal, IsSrgb(swapchain.ImageFormat) ? 0f : 1f, 0f);
-            _vulkan.Vk.CmdPushConstants(cmd, tonemap.PipelineLayout, ShaderStageFlags.FragmentBit, 0, 32, tonemapPush);
-            _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
-            _vulkan.Vk.CmdEndRendering(cmd);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
+            var settings = _settings.Current;
+            _deferred.HdrTarget.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.General);
+            _effectView.Send(cmd, ViewOf(effects, settings, lightingPush));
+            _reflections.Record(cmd, frameIndex, settings.Reflections, settings.LampHalos && _ray.HasSceneThisFrame);
+            _timers.Mark(cmd, "Reflections");
+            if (seaClear) _seaThrough.Record(cmd, frameIndex);
+            _timers.Mark(cmd, "Under water");
+            _widgets.DrawInScene(cmd); // screens, which may be behind glass
+            _timers.Mark(cmd, "Screens");
+            if (_geometry.HasGlass(slot)) _glass.Record(cmd, frameIndex, () => _geometry.DrawGlass(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye));
+            _timers.Mark(cmd, "Glass");
+            _deferred.HdrTarget.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
+
+            _wormhole.Show(cmd, frameIndex);
+            _timers.Mark(cmd, "Wormhole 4D RT");
+
+            // =========================================================================
+            // 6. THE LENS AND THE SCREEN: depth of field, hot air, bloom, flares, tone curve, smooth edges
+            // =========================================================================
+            _deferred.HdrTarget.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            _pictureEffects.Record(cmd, effects, settings,
+                (new Vector4(TonemapMaxBrightness, TonemapContrast, TonemapLinearStart, TonemapLinearLength), new Vector4(TonemapBlack, TonemapPedestal, 0f, 0f)));
+            _seconds = (_seconds + deltaTime) % 3600f;
+            _timers.Mark(cmd, "Lens and tones");
         }
     }
 
-    private static bool IsSrgb(Format f) => f.ToString().EndsWith("Srgb", StringComparison.Ordinal);
+    private EffectView ViewOf(PictureEffectsPrototype effects, GraphicsSettings settings, in DeferredLightingPushConstants lighting) => new()
+    {
+        InvViewProj = lighting.InvViewProj, ViewProj = RenderFrameContext.ViewFromEye.ToFloat(),
+        Camera = new Vector4(lighting.CameraView.X, lighting.CameraView.Y, lighting.CameraView.Z, lighting.AmbientFallback.W),
+        Forward = new Vector4(RenderFrameContext.CameraForward, _vulkan.PrimaryTarget.Swapchain.Extent.Height * 0.5f / MathF.Tan(RenderFrameContext.CameraFovY * 0.5f)),
+        Ambient = new Vector4(FallbackAmbient, _ray.HasSceneThisFrame ? 1f : 0f),
+        Sun = new Vector4(_bounce.Sky.SunShare, _bounceLight.Enabled ? 1f : 0f),
+        Reflect = new Vector4(effects.MirrorRoughness, effects.MirrorReach, settings.Reflections ? effects.MirrorStrength : 0f, settings.TracedReflections ? 1f : 0f),
+        Halo = new Vector4(effects.Halo, _seconds, settings.GlassPasses, 0f),
+        Focus = _pictureEffects.Focus,
+        Water = _pictureEffects.Water
+    };
 
     private static RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
 }
-
-

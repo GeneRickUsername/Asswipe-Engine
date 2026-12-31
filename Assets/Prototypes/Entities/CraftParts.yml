@@ -1,0 +1,207 @@
+# Continuous Sprocket-style Hull Cages & Point-to-Point Structural Frames.
+# Every hull is thickened inward into a real hollow crew interior with metric world-scale UV2 detail,
+# per-face UV1 material slots, and oriented physics slab colliders.
+
+- type: entity
+  id: CraftHullPlate
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: ArmorPlate
+    collide: true
+
+- type: entity
+  id: CraftHullPlaneSmooth
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: PlaneSmooth
+    collide: true
+
+- type: entity
+  id: CraftHullPlaneHard
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: PlaneHard
+    collide: true
+
+- type: entity
+  id: CraftHullBoat
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: BoatHull
+    collide: true
+
+- type: entity
+  id: CraftHullShermanWelded
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: ShermanWelded
+    collide: true
+
+- type: entity
+  id: CraftHullShermanCast
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: ShermanCast
+    collide: true
+
+- type: entity
+  id: CraftHullShermanTurret
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: ShermanTurret
+    collide: true
+
+- type: entity
+  id: CraftHullStationRing
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: StationRing
+    collide: true
+
+- type: entity
+  id: CraftFrameChassis
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: FrameGraph
+    preset: ChassisBox
+    collide: true
+
+- type: entity
+  id: CraftFramePole
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: FrameGraph
+    preset: SingleBeam
+    collide: true
+
+- type: entity
+  id: CraftHatchCollar
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: Hatch
+    openAngleDeg: 108
+    armorThicknessMm: 45
+    sealsAir: true
+    supportsTurnedOut: true
+    hasLockWheel: true
+    lidSize: [0.75, 0.06, 0.75]
+    tag: "CraftHatch"
+
+- type: entity
+  id: ExteriorCameraPod
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [0.18, 0.14, 0.24]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.18, 0.20, 0.24]
+      colorB: [0.12, 0.14, 0.17]
+      colorC: [0.08, 0.09, 0.11]
+  - type: ExteriorCameraPod
+    channel: "Driver"
+    fovDeg: 68
+    magnification: 1.0
+    rangeMeters: 1500
+    active: true
+
+- type: entity
+  id: InteriorViewScreen
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+    scale: [0.42, 0.28, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.10, 0.24, 0.18]
+      colorB: [0.06, 0.16, 0.12]
+      colorC: [0.04, 0.08, 0.07]
+  - type: InteriorViewScreen
+    channel: "Driver"
+    size: [0.42, 0.28]
+    label: "DRIVER VIEWPORT"
+    showReticle: true
+    powerOn: true
+
+- type: entity
+  id: CraftTrackUnit
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: TrackAssembly
+    length: 4.4
+    trackWidth: 0.48
+    roadWheelCount: 6
+    roadWheelRadius: 0.28
+    returnRollerCount: 3
+    suspensionKind: VVSSBogie
+    collide: true
+
+- type: entity
+  id: CraftWheelUnit
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: WheelAssembly
+    radius: 0.44
+    width: 0.30
+    suspensionTravel: 0.28
+    steerable: true
+    driven: true
+    collide: true
+
+- type: entity
+  id: CraftWingUnit
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: WingAssembly
+    span: 3.4
+    rootChord: 1.65
+    tipChord: 0.85
+    thicknessRatio: 0.12
+    sweepDeg: 16
+    dihedralDeg: 3
+    collide: true
+
+- type: entity
+  id: CraftShermanTurretAssembly
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: HullCage
+    preset: ShermanTurret
+    collide: true
+  - type: TurretRing
+    ringLocalPosition: [0, 1.50, 0.05]
+    yawSpeedDegPerSec: 24
+    pitchSpeedDegPerSec: 10
+    minPitchDeg: -10
+    maxPitchDeg: 25
+    trunnionLocalOffset: [0, 0.42, 0.88]
+    mountedWeaponProto: "TankGun75mmItem"

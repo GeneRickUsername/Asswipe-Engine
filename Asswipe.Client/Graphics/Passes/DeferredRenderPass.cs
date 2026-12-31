@@ -1,5 +1,6 @@
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -10,7 +11,9 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
-    [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private BounceLightPass _bounce = default!;
+    [Dependency] private AtmospherePass _atmosphere = default!;
+    [Dependency] private SceneRayTracingManager _ray = default!;
     private Vk _vk => _vulkan.Vk;
     private Device _device => _vulkan.Device;
     private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
@@ -19,14 +22,11 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
     public VulkanRenderTarget GBufferRT1 { get; private set; } = null!;
     public VulkanRenderTarget GBufferRT2 { get; private set; } = null!;
     public VulkanDepthTarget DepthTarget { get; private set; } = null!;
-    /// <summary>The lit scene in linear HDR (pre-exposed), before the tonemapper writes it to the swapchain.</summary>
-    public VulkanRenderTarget HdrTarget { get; private set; } = null!;
+    /// <summary>The lit scene in linear HDR (pre-exposed), before PictureEffectsPass takes it to the swapchain.</summary>
+    public StorageImage HdrTarget { get; private set; } = null!;
+    /// <summary>Monotonically incremented every time G-buffer/depth/HDR targets are recreated (avoids VkImageView handle reuse bugs on resize).</summary>
+    public ulong TargetsVersion { get; private set; }
     public const Format HdrFormat = Format.R16G16B16A16Sfloat;
-
-    /// <summary>Set 0 of the tonemap pass (Assets/Prototypes/DescriptorSets/hdrInput.yml): the HDR target.</summary>
-    public DescriptorSetLayout TonemapSetLayout { get; private set; }
-    public DescriptorSet TonemapSet { get; private set; }
-    private DescriptorPool _tonemapPool;
 
     public DescriptorPool DescriptorPool { get; private set; }
     public DescriptorSet DescriptorSet { get; private set; }
@@ -56,7 +56,6 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
     public unsafe void Initialize(DescriptorSetLayout layout)
     {
         CreateSampler();
-        CreateTonemapSet();
         // Cleanup existing pool if re-initializing
         if (DescriptorPool.Handle != 0)
         {
@@ -65,10 +64,10 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             DescriptorSet = default;
         }
 
-        // 4 CombinedImageSamplers, 5 StorageBuffers (probes, lights, clusters, cascade irradiance + placement), 2 UniformBuffers
+        // 4 CombinedImageSamplers, 11 StorageBuffers (light probes, their table, places and trust, lights, clusters, sky, what rays hit, wormholes), 2 UniformBuffers
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
-        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 5 };
+        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 11 };
         poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 2 }; // light counts + surface lighting LUT
 
         DescriptorPoolCreateInfo poolInfo = new()
@@ -99,22 +98,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         DescriptorSet = set;
     }
 
-    private unsafe void CreateTonemapSet()
-    {
-        TonemapSetLayout = FoxPipelineFactory.CreateDescriptorSetLayout(_vk, _device,
-            FoxPipelineFactory.Binding(0, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
-        DescriptorPoolSize size = new() { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 1 };
-        DescriptorPoolCreateInfo poolInfo = new() { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 1, PPoolSizes = &size };
-        if (_vk.CreateDescriptorPool(_device, &poolInfo, null, out _tonemapPool) != Result.Success)
-            throw new Exception("Failed to create the tonemap descriptor pool!");
-        DescriptorSetLayout setLayout = TonemapSetLayout;
-        DescriptorSetAllocateInfo alloc = new() { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _tonemapPool, DescriptorSetCount = 1, PSetLayouts = &setLayout };
-        if (_vk.AllocateDescriptorSets(_device, &alloc, out var set) != Result.Success)
-            throw new Exception("Failed to allocate the tonemap descriptor set!");
-        TonemapSet = set;
-    }
-
-    public unsafe void ResizeTargets(Extent2D extent, Format depthFormat, Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize)
+    public unsafe void ResizeTargets(Extent2D extent, Format depthFormat, Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize)
     {
         GBufferRT0?.Dispose();
         GBufferRT1?.Dispose();
@@ -122,30 +106,19 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         DepthTarget?.Dispose();
         HdrTarget?.Dispose();
 
-        HdrTarget = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, HdrFormat);
-        DescriptorImageInfo hdrInfo = new() { Sampler = GBufferSampler, ImageView = HdrTarget.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
-        WriteDescriptorSet hdrWrite = new()
-        {
-            SType = StructureType.WriteDescriptorSet,
-            DstSet = TonemapSet,
-            DstBinding = 0,
-            DescriptorCount = 1,
-            DescriptorType = DescriptorType.CombinedImageSampler,
-            PImageInfo = &hdrInfo
-        };
-        _vk.UpdateDescriptorSets(_device, 1, &hdrWrite, 0, null);
-
+        HdrTarget = new StorageImage(_vulkan, extent, HdrFormat);
         DepthTarget = new VulkanDepthTarget(_vk, _device, _physicalDevice, extent, depthFormat);
         GBufferRT0 = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, Format.R8G8B8A8Unorm);
         GBufferRT1 = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, Format.R8G8B8A8Unorm);
         GBufferRT2 = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, Format.R8G8B8A8Unorm);
+        TargetsVersion++;
 
-        UpdateDescriptors(probeBuffer, lightBuffer, lightBufferSize, countsBuffer, countsBufferSize);
+        UpdateDescriptors(lightBuffer, lightBufferSize, countsBuffer, countsBufferSize);
     }
 
-    public unsafe void UpdateDescriptors(Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize = 0)
+    public unsafe void UpdateDescriptors(Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize = 0)
     {
-        if (DescriptorSet.Handle == 0 || probeBuffer.Handle == 0 || lightBuffer.Handle == 0 || lightBufferSize == 0)
+        if (DescriptorSet.Handle == 0 || lightBuffer.Handle == 0 || lightBufferSize == 0)
             return;
 
         // 4 G-Buffer Image Samplers
@@ -156,11 +129,11 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         imageInfos[3] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = DepthTarget.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
 
         // Buffer Information
-        DescriptorBufferInfo probeBufferInfo = new() { Buffer = probeBuffer, Offset = 0, Range = Vk.WholeSize };
+        DescriptorBufferInfo probeBufferInfo = new() { Buffer = _bounce.Probes.Handle, Offset = 0, Range = Vk.WholeSize };
         DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
         DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
 
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[11];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[17];
 
         // Bindings 0-3: G-Buffer & Depth
         for (uint i = 0; i < 4; i++)
@@ -176,7 +149,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             };
         }
 
-        // Binding 4: Probe Storage Buffer
+        // Binding 4: the light probes
         writes[4] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
@@ -221,11 +194,11 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             PBufferInfo = &lutInfo
         };
 
-        // Binding 8: light clusters (every frame region; the push constants say which one), 9 / 10: radiance cascades
+        // Binding 8: light clusters (every frame region; the push constants say which one), 9 / 10: which chunks of light probes there are, and the spaces they are in
         DescriptorBufferInfo* extra = stackalloc DescriptorBufferInfo[3];
         extra[0] = new DescriptorBufferInfo { Buffer = _clusters.Buffer.Handle, Offset = 0, Range = Vk.WholeSize };
-        extra[1] = new DescriptorBufferInfo { Buffer = _cascades.Irradiance.Handle, Offset = 0, Range = Vk.WholeSize };
-        extra[2] = new DescriptorBufferInfo { Buffer = _cascades.Meta.Handle, Offset = 0, Range = Vk.WholeSize };
+        extra[1] = new DescriptorBufferInfo { Buffer = _bounce.Entries.Handle, Offset = 0, Range = Vk.WholeSize };
+        extra[2] = new DescriptorBufferInfo { Buffer = _bounce.Places.Handle, Offset = 0, Range = Vk.WholeSize };
         for (int b = 0; b < 3; b++)
         {
             writes[8 + b] = new WriteDescriptorSet
@@ -239,15 +212,68 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             };
         }
 
-        _vk.UpdateDescriptorSets(_device, 11, writes, 0, null);
+        // Bindings 11-13: the sky (parameters, transmittance, sky view)
+        DescriptorBufferInfo* sky = stackalloc DescriptorBufferInfo[3];
+        sky[0] = new DescriptorBufferInfo { Buffer = _atmosphere.Params.Handle, Offset = 0, Range = Vk.WholeSize };
+        sky[1] = new DescriptorBufferInfo { Buffer = _atmosphere.Transmittance.Handle, Offset = 0, Range = Vk.WholeSize };
+        sky[2] = new DescriptorBufferInfo { Buffer = _atmosphere.Sky.Handle, Offset = 0, Range = Vk.WholeSize };
+        for (int b = 0; b < 3; b++)
+        {
+            writes[11 + b] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = DescriptorSet,
+                DstBinding = (uint)(11 + b),
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.StorageBuffer,
+                PBufferInfo = &sky[b]
+            };
+        }
+
+        // Binding 14: how far each chunk is shown yet
+        DescriptorBufferInfo placedInfo = new() { Buffer = _bounce.Trust.Handle, Offset = 0, Range = Vk.WholeSize };
+        writes[14] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = DescriptorSet,
+            DstBinding = 14,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &placedInfo
+        };
+
+        // Binding 15: what a ray has hit
+        DescriptorBufferInfo hitsInfo = new() { Buffer = _ray.Hits.Buffer.Handle, Offset = 0, Range = Vk.WholeSize };
+        writes[15] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = DescriptorSet,
+            DstBinding = 15,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &hitsInfo
+        };
+
+        // Binding 16: wormholes near the camera, and the lamps behind them
+        DescriptorBufferInfo mouthsInfo = new() { Buffer = _bounce.Mouths.Handle, Offset = 0, Range = Vk.WholeSize };
+        writes[16] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = DescriptorSet,
+            DstBinding = 16,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &mouthsInfo
+        };
+
+        _vk.UpdateDescriptorSets(_device, 17, writes, 0, null);
+        _bounce.Watch(DepthTarget.ImageView, GBufferRT1.ImageView, GBufferSampler);
     }
 
     public unsafe void Dispose()
     {
         if (GBufferSampler.Handle != 0) _vk.DestroySampler(_device, GBufferSampler, null);
         if (DescriptorPool.Handle != 0) _vk.DestroyDescriptorPool(_device, DescriptorPool, null);
-        if (_tonemapPool.Handle != 0) _vk.DestroyDescriptorPool(_device, _tonemapPool, null);
-        if (TonemapSetLayout.Handle != 0) _vk.DestroyDescriptorSetLayout(_device, TonemapSetLayout, null);
         HdrTarget?.Dispose();
 
         GBufferRT0?.Dispose();

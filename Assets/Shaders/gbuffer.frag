@@ -12,6 +12,7 @@ struct MaterialSlot {
     vec4 colorB;  // rgb: where the detail texture's R mask is set
     vec4 colorC;  // rgb: where the detail texture's G mask is set
     vec4 params;  // x = dirty, y = damage, z = dirt, w = surface type
+    vec4 extra;   // x = how much it glows, y = how glass bends light
 };
 
 layout(std430, set = 2, binding = 0) readonly buffer MaterialSlotBuffer {
@@ -26,7 +27,7 @@ layout(set = 2, binding = 2) uniform sampler2DArray u_EffectMasks;
 // R = damage (cuts, scratches), G = dirt, B = fluid amount (1 = a full film), A = fluid type (FLUID_*, as a byte).
 // Blood running down the body (BloodFlowPass) is written straight into B and A. Layer 0 is blank and never read.
 layout(set = 2, binding = 3) uniform sampler2DArray u_BodyDamage;
-const uint FLUID_WATER = 1u, FLUID_BLOOD = 2u; // BodyDamageTextures.Fluid*
+const uint FLUID_WATER = 1u, FLUID_BLOOD = 2u, FLUID_OTHER = 3u; // BodyDamageTextures.Fluid*
 
 // Keep in step with SurfaceMaterial.cs
 const uint SURFACE_FLESH   = 0u;
@@ -34,7 +35,8 @@ const uint SURFACE_METAL   = 1u;
 const uint SURFACE_LEATHER = 2u;
 const uint SURFACE_WOOD    = 3u;
 const uint SURFACE_PLASTIC = 4u;
-const uint SURFACE_COUNT   = 5u;
+const uint SURFACE_GLASS   = 5u; // drawn by glass.frag instead
+const uint SURFACE_COUNT   = 6u;
 
 layout(location = 0) in vec3 v_WorldPos;
 layout(location = 1) in vec3 v_Normal;
@@ -42,13 +44,16 @@ layout(location = 2) in vec2 v_UV;  // UV0
 layout(location = 3) in vec4 v_Color; // vertex colour (imported meshes: white; map brushes: their colour)
 layout(location = 4) in vec2 v_UV2;
 layout(location = 5) flat in vec2 v_TriangleData;    // UV1: x = material slot, y = extra per-triangle data
-layout(location = 6) flat in uvec2 v_MaterialSlots;  // x = first slot (absolute), y = slot count
+layout(location = 6) flat in uint v_MaterialSlot;    // 1 + absolute index of the slot, 0 = none
 layout(location = 7) flat in uint v_DamageLayer;     // 0 = no damage texture
+layout(location = 8) flat in float v_Glow;           // of the whole thing
+
+#include "glow.glsl"
 
 // RT Outputs
 // MGSV / Fox Engine layout (see Assets/Prototypes/Materials/SurfaceLighting.yml). Specular colour, metalness, fresnel and
 // the scattering colour are not stored: the lighting pass looks them up by material ID.
-layout(location = 0) out vec4 out_RT0; // RGB: albedo, A: opacity / transmittance (1 = opaque)
+layout(location = 0) out vec4 out_RT0; // RGB: albedo, A: how much it glows (glow.glsl, 1 = not at all)
 layout(location = 1) out vec4 out_RT1; // RGB: encoded normal, A: view-dependent roughness coefficient
 layout(location = 2) out vec4 out_RT2; // R: roughness, G: specular, B: material ID, A: SSS translucency
 
@@ -87,7 +92,7 @@ vec4 bodyDamage() {
     // Gather order: (0,1), (1,1), (1,0), (0,0) of the footprint.
     vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
     vec4 a = amount * w;
-    float water = dot(a, vec4(equal(type, uvec4(FLUID_WATER))));
+    float water = dot(a, vec4(equal(type, uvec4(FLUID_WATER))) + vec4(equal(type, uvec4(FLUID_OTHER)))); // any other one looks wet
     float blood = dot(a, vec4(equal(type, uvec4(FLUID_BLOOD))));
     return vec4(rg, water, blood);
 }
@@ -227,6 +232,34 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     return r;
 }
 
+// How much of a creature's pattern is at a place on the skin (m around the part, m along it). Soft edges as wide as a pixel.
+float patternAt(uint pattern, float size, vec2 place) {
+    vec2 cell = place / size;
+    if (pattern == 3u) {
+        cell.x += 0.5 * mod(floor(cell.y), 2.0); // every other row of spots is moved by half
+        float off = length(fract(cell) - 0.5);
+        float soft = max(fwidth(place.x) + fwidth(place.y), 1e-5) / size;
+        return 1.0 - smoothstep(0.3 - soft, 0.3 + soft, off);
+    }
+    float at = pattern == 1u ? cell.y : cell.x;
+    float edge = max((pattern == 1u ? fwidth(place.y) : fwidth(place.x)) / size, 1e-5);
+    return 1.0 - smoothstep(0.25 - edge, 0.25 + edge, abs(fract(at) - 0.5));
+}
+
+// Gives the material the paint of a creature (PaintCode.cs). Only the colours change, so pores, dirt and blood stay.
+void paintSkin(inout MaterialSlot m) {
+    uint code = uint(v_TriangleData.y + 0.5);
+    float size = 0.01 * pow(50.0, float(code >> 12 & 511u) / 511.0);
+    uint pattern = code >> 21 & 3u;
+    float amount = patternAt(pattern, size, v_UV2);
+    vec3 over = vec3(code >> 8 & 15u, code >> 4 & 15u, code & 15u) / 15.0;
+    vec3 paint = pattern == 0u ? v_Color.rgb : mix(v_Color.rgb, over * over, amount * clamp(v_Color.a, 0.0, 1.0));
+    float bright = max(luminance(m.colorA.rgb), 0.05);
+    m.colorB.rgb = paint * luminance(m.colorB.rgb) / bright;
+    m.colorC.rgb = paint * luminance(m.colorC.rgb) / bright;
+    m.colorA.rgb = paint;
+}
+
 void main() {
     // Bayer Matrix Dither Alpha Test (Fox Engine LOD/Alpha Transition Style)
     ivec2 screenCoord = ivec2(gl_FragCoord.xy) % 8;
@@ -235,19 +268,22 @@ void main() {
     vec3 N = dentNormal(normalize(v_Normal));
     vec3 tint = v_Color.a > 0.001 ? clamp(v_Color.rgb, 0.0, 1.0) : vec3(1.0);
 
-    uint slotCount = v_MaterialSlots.y;
-    if (slotCount > 0u) {
-        // Surface material path: UV1.x picks the slot, the slot's type picks how it is shaded.
-        uint slot = min(uint(max(v_TriangleData.x + 0.5, 0.0)), slotCount - 1u);
-        MaterialSlot m = materialSlots[v_MaterialSlots.x + slot];
-        SurfaceResult s = resolveSurface(m, bodyDamage());
+    if (v_MaterialSlot > 0u) {
+        // Surface material path: the vertex shader picked the slot, the slot's type picks how it is shaded.
+        MaterialSlot m = materialSlots[v_MaterialSlot - 1u];
+        if (uint(m.params.w + 0.5) == SURFACE_GLASS) discard; // what is behind it belongs here
+        if (v_TriangleData.y >= 8388608.0) { // bit 23: a painted creature
+            paintSkin(m);
+            tint = vec3(1.0);
+        }
+        vec4 bd = bodyDamage();
+        SurfaceResult s = resolveSurface(m, bd);
         uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
 
-        out_RT0 = vec4(s.albedo * tint, 1.0);                  // opaque
+        out_RT0 = vec4(s.albedo * tint, GlowCode(max(v_Glow, m.extra.x)));
         out_RT1 = vec4(N * 0.5 + 0.5, clamp(m.colorC.a, 0.0, 1.0)); // view-dependent roughness of the surface
         // B: surface type + 1 (0 stays "no surface material" so the lighting pass leaves those pixels as before).
         // SSS translucency of the surface; blood and mud on top stop light from scattering through.
-        vec4 bd = bodyDamage();
         float translucency = clamp(m.colorB.a, 0.0, 1.0) * (1.0 - smoothstep(0.05, 0.6, max(bd.a, bd.g)));
         out_RT2 = vec4(s.roughness, clamp(s.specular, 0.0, 1.0), float(type + 1u) / 255.0, translucency);
         return;
@@ -268,7 +304,7 @@ void main() {
         applyWetAndBlood(albedo, legacyRoughness, legacyMetallic, legacySpecular, bd);
     }
 
-    out_RT0 = vec4(albedo, 1.0); // RT0
+    out_RT0 = vec4(albedo, GlowCode(v_Glow)); // RT0
     out_RT1 = vec4(N * 0.5 + 0.5, 0.0);     // RT1: no view-dependent roughness
     out_RT2 = vec4(u_Material.roughness, 0.5, float(u_Material.materialID) / 255.0, 0.0); // RT2: specular 0.5, no SSS
 }

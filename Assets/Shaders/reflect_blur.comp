@@ -1,0 +1,39 @@
+#version 460
+
+// Spreads a mirrored picture out as much as the roughness of the surface does (ReflectionPass.cs): more the further away the thing is.
+// Runs twice, the second time with the points in between. Only pixels of the same surface count.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "reflect.glsl"
+layout(push_constant) uniform Push { ivec4 step_; } pc; // x which time
+
+const int TAPS = 12;
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy), size = imageSize(u_To);
+    if (any(greaterThanEqual(at, size))) return;
+    vec4 own = texelFetch(u_From, at, 0);
+    Shiny s;
+    if (own.a <= 0.0 || !ShinyAt(FullPixel(at), s)) { imageStore(u_To, at, own); return; }
+    // How wide the cone of what a rough surface mirrors is where it hits, as the camera sees it.
+    float cone = s.roughness * s.roughness * 1.2;
+    float radius = min(cone * own.a / (s.away + own.a) * u_View.forward.w * 0.5, float(size.y) * 0.06);
+    if (pc.step_.x == 1) radius *= 0.5;
+    if (radius < 0.5) { imageStore(u_To, at, own); return; }
+    vec4 sum = own;
+    float total = 1.0;
+    for (int i = 0; i < TAPS; i++) {
+        float turn = (float(i) + float(pc.step_.x) * 0.5) * 2.39996, r = sqrt((float(i) + 0.5) / float(TAPS)) * radius;
+        ivec2 there = at + ivec2(round(vec2(cos(turn), sin(turn)) * r));
+        if (any(lessThan(there, ivec2(0))) || any(greaterThanEqual(there, size))) continue;
+        vec4 other = texelFetch(u_From, there, 0);
+        ivec2 pixel = FullPixel(there);
+        float depth = texelFetch(u_Depth, pixel, 0).r;
+        if (other.a < 0.0 || depth <= 0.0) continue;
+        vec3 p = ViewPlace((vec2(pixel) + 0.5) / vec2(textureSize(u_Depth, 0)), depth), n = normalize(texelFetch(u_RT1, pixel, 0).rgb * 2.0 - 1.0);
+        float weight = exp(-abs(dot(p - s.p, s.n)) * 40.0 / max(s.away, 0.5)) * pow(max(dot(n, s.n), 0.0), 32.0);
+        sum += other * weight;
+        total += weight;
+    }
+    imageStore(u_To, at, sum / total);
+}

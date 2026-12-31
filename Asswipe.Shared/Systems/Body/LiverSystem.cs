@@ -30,6 +30,7 @@ public sealed class LiverSystem : EntitySystem
         float work = OrganWork.Efficiency(ent.Owner, OrganKind.Liver, out var organ);
         if (work <= 0f) return;
 
+        var bladder = ent.Comp.Get(FluidContainersComponent.Bladder);
         _keys.Clear();
         _keys.AddRange(blood.Contents.Keys);
         foreach (var id in _keys)
@@ -38,8 +39,12 @@ public sealed class LiverSystem : EntitySystem
             float litres = -blood.Add(id, -blood.Get(id) * Math.Clamp(liver.FilterRate * work * ev.Dt, 0f, 1f));
             if (litres <= 0f) continue;
             Filtered += litres;
-            var spill = new FluidSpillEvent(ent.Owner, organ, id, litres);
-            EventBus.Send(ref spill);
+            // Route filtered toxins into the Bladder container instead of squirting particles out of an intact torso.
+            if (bladder != null)
+            {
+                float room = MathF.Max(0f, bladder.Capacity - bladder.Volume);
+                if (room > 0f) bladder.Add(id, MathF.Min(litres, room));
+            }
         }
     }
 }

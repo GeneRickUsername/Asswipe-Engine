@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+using System.Numerics;
+using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Shared.Components.Combat;
 
@@ -9,5 +10,6 @@ public sealed class ClinchSocket
     public string Name = string.Empty;
     public string Bone = string.Empty;
     public Vector3 Offset;
+    /// <summary>The limbs that can't strike or block while this is held.</summary>
+    public List<AttackLimb> Holds = new();
 }
-

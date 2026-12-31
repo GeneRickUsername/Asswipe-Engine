@@ -14,7 +14,7 @@ public enum PoseStage : byte
     /// <summary>
     /// A block: the pose a limb takes to meet a blow coming in at its <see cref="AttackDefinition.Height"/> (High, Mid or
     /// Low) with its <see cref="AttackDefinition.Limb"/>. Never pressed into: the defence picks the best one for where the
-    /// blow is going (CombatActionSystem.Blocks), and a blow that binds on it is pushed off the way its
+    /// blow is going (BlockSystem), and a blow that binds on it is pushed off the way its
     /// <see cref="AttackDefinition.Deflect"/> says.
     /// </summary>
     Block,

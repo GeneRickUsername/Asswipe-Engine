@@ -1,16 +1,27 @@
+using Silk.NET.Maths;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Shared.Machines;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Client.Systems.Machines;
 using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Body;
+using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Particles;
+using Asswipe.Client.Systems.Spills;
+using Asswipe.Engine;
+using Asswipe.Shared.Systems.EntityEffects;
+using Asswipe.Shared.Systems.Spills;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.EntityEffects.Effects;
 using Asswipe.Shared.Prototypes.Body;
@@ -24,6 +35,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// floor), tiny puddles drying up, and fluid on the skin (damage texture B = amount, A = type): it fills each texel only
 /// up to full and throws the rest off as drops. Every check prints a RESULT line (see <see cref="FluidTests"/>).
 /// </summary>
+[Scenario("fluids")]
 public static class FluidScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -34,7 +46,7 @@ public static class FluidScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Arena");
+        bool playing = sp.PlayOnGround("Arena");
         Report.Check("arena", playing, sp.LastError ?? "");
         if (!playing) yield break;
         for (int i = 0; i < 60; i++) yield return null;
@@ -45,6 +57,8 @@ public static class FluidScenarios
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
         if (foe == Entity.Null) yield break;
         foe.Remove<AiComponent>();
+
+        GlobChecks.Run();
 
         // ------------------------------------------------------------------ fluid entity effects (nutrients in the blood)
         foreach (var step in FluidEffects(foe)) yield return step;
@@ -57,15 +71,16 @@ public static class FluidScenarios
 
         // ------------------------------------------------------------------ blood drops pool and vanish on landing
         var particles = Sys<ParticleSystem>();
-        var puddles = Sys<PuddleSystem>();
+        var spills = Sys<SpillSystem>();
+        var landed = Sys<SpillSyncSystem>();
         particles.Clear();
         particles.Pooling = true;
         bool onHit = particles.BloodOnHit;
         particles.BloodOnHit = false;
         int pooled0 = particles.DropsPooled;
-        float litres0 = puddles.LitresPooled;
+        float litres0 = landed.LitresLanded;
         var from = spot + new Vector3(0.8f, 1.4f, -0.4f);
-        particles.EmitBlood(from, new Vector3(0.3f, 0.4f, 0.2f), 12f, 2.5f, 0.06f);
+        particles.EmitBlood(from.ToDouble(), new Vector3(0.3f, 0.4f, 0.2f), 12f, 2.5f, 0.06f);
         yield return null;
         int emitted = particles.BloodInFlight;
         int maxLanded = 0;
@@ -80,26 +95,34 @@ public static class FluidScenarios
         // A little longer: anything that settled would still be showing.
         for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; maxLanded = Math.Max(maxLanded, particles.Landed); }
         int pooled = particles.DropsPooled - pooled0;
-        float litres = puddles.LitresPooled - litres0;
+        float litres = landed.LitresLanded - litres0;
         Report.Info($"drops: {emitted} emitted, {pooled} pooled ({litres * 1000f:0} ml) in {landTime:0.00} s, {particles.BloodInFlight} still in flight, at most {maxLanded} left on the floor");
         Report.Check("drops.emitted", emitted > 0, $"{emitted}");
         Report.Check("drops.pool", pooled > 0 && litres > 0.03f, $"{pooled} of {emitted} drops, {litres * 1000f:0} ml");
         Report.Check("drops.vanish", maxLanded == 0 && particles.BloodInFlight == 0, $"{maxLanded} lingering, {particles.BloodInFlight} in flight");
         particles.BloodOnHit = onHit;
 
-        // ------------------------------------------------------------------ tiny puddles dry up, big ones stay
-        puddles.Clear();
-        float floor = spot.Y; // the player stands on the Arena's floor
-        var tiny = puddles.Deposit(spot with { Y = floor } + new Vector3(2.5f, 0f, 0f), ParticleSystem.VenousBlood, puddles.TinyLitres * 0.5f);
-        var big = puddles.Deposit(spot with { Y = floor } + new Vector3(-2.5f, 0f, 0f), ParticleSystem.VenousBlood, 0.4f);
-        var speck = puddles.Deposit(spot with { Y = floor } + new Vector3(0f, 0f, 2.5f), ParticleSystem.VenousBlood, puddles.MinPuddleLitres * 0.5f);
-        int evaporated0 = puddles.Evaporated;
-        for (float t = 0; t < puddles.TinyDrySeconds + 1f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
-        bool tinyGone = !puddles.Puddles.Contains(tiny), bigStays = puddles.Puddles.Contains(big);
-        Report.Info($"puddles: tiny {(tinyGone ? "dried up" : "still there")}, big {(bigStays ? "still there" : "gone")}, speck {(speck == Entity.Null ? "soaked in" : "made a puddle")}, {puddles.Evaporated - evaporated0} evaporated, {puddles.Puddles.Count} left");
-        Report.Check("puddles.tiny-evaporate", tinyGone && speck == Entity.Null, $"tiny gone {tinyGone}, speck soaked in {speck == Entity.Null}");
-        Report.Check("puddles.big-stay", bigStays, $"{puddles.Puddles.Count} left");
-        puddles.Clear();
+        // ------------------------------------------------------------------ what lands is in the world's cells, and stays there
+        double pool = spills.All().Sum(m => m.Map.Total);
+        Report.Check("spill.kept", Math.Abs(pool - litres) < 0.1 * litres, $"{litres * 1000f:0} ml landed, {pool * 1000:0} ml on the floor");
+        spills.Clear();
+        spills.Pour((spot + new Vector3(2.5f, 0f, 0f)).ToDouble(), Vector3.UnitY, ParticleSystem.VenousBlood, 5.0);
+        for (float t = 0; t < 5f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
+        var map = spills.Open;
+        Report.Check("spill.spreads", map != null && Math.Abs(map.Total - 5.0) < 0.2 && map.Patches.Count is >= 4 and <= 9, $"{map?.Total:0.00} L in {map?.Patches.Count} patches");
+        var pass = IoCManager.Resolve<PuddleRenderPass>();
+        Report.Check("glob.drawn", pass.PuddleCount == map?.Patches.Count && pass.PoolCount == 0, $"{pass.PuddleCount} drawn, {pass.PoolCount} as pools");
+        // A tank's worth in one place stands deep enough to be a pool until it has run out over the floor, however few frames a second there are.
+        spills.Pour((spot + new Vector3(2.5f, 0f, 0f)).ToDouble(), Vector3.UnitY, "Water", 4000.0);
+        int pools = 0;
+        for (int i = 0; i < 20; i++) { HoldPlayer(); yield return null; pools = Math.Max(pools, pass.PoolCount); }
+        Report.Check("glob.pools", pools > 0, $"{pass.PuddleCount} drawn, at most {pools} as pools");
+        spills.Clear();
+
+        // ------------------------------------------------------------------ a mop in the player's hand
+        foreach (var step in Mopping(p, spot, HoldPlayer)) yield return step;
+        foreach (var step in Heap(p, spot)) yield return step;
+        for (int i = 0; i < 10; i++) { HoldPlayer(); yield return null; }
 
         // ------------------------------------------------------------------ fluid on the skin: B amount, A type, capped
         var damage = Sys<BodyDamageSystem>();
@@ -144,6 +167,138 @@ public static class FluidScenarios
         Report.Check("skin.fills-to-capacity", fuller > 0 && over == 0, $"{fuller} took more, {over} bad");
         Report.Check("skin.overflow-drops", spilledUnits > 0 && damage.Spills > spills0 && maxInFlight > inFlight0, $"{spilledUnits} units, {damage.Spills - spills0} spills, {maxInFlight - inFlight0} drops");
         damage.BloodFlow = true;
+
+        foreach (var step in BoardWork(p)) yield return step;
+    }
+
+    /// <summary>Any tool that is good enough does the work on a machine's board.</summary>
+    static IEnumerable BoardWork(Entity p)
+    {
+        var tools = Sys<BoardToolSystem>();
+        var hands = Sys<HandsSystem>();
+        var proto = ScenarioApp.C.PrototypeManager;
+        var machine = proto.SpawnFromPrototype("VendingMachine");
+        var stand = p.Get<TransformComponent>().Position;
+        machine.Get<TransformComponent>().Position = stand + new Silk.NET.Maths.Vector3D<double>(20, 0, 0);
+        for (int i = 0; i < 3; i++) yield return null;
+        BoardFrame Bay() => BoardBays.FrameOf(in machine.Get<TransformComponent>(), in machine.Get<BoardBayComponent>());
+        void Stand()
+        {
+            var at = Bay().Center + (Bay().Normal * 0.55f).ToDouble();
+            BalanceScenarios.Place(p, new Vector3((float)at.X, (float)stand.Y, (float)at.Z), MathF.Atan2(-Bay().Normal.X, -Bay().Normal.Z));
+        }
+        bool Use(Vector2 at, bool click, out string message) =>
+            tools.Use(p, Bay().World(at) + Bay().Normal.ToDouble(), -Bay().Normal, click, out message);
+        Entity Take(string id)
+        {
+            if (HandsSystem.Held(HandsSystem.Active(p)) is var had && had != Entity.Null) hands.LetGo(p, had);
+            var item = proto.SpawnFromPrototype(id);
+            item.Get<TransformComponent>().Position = p.Get<TransformComponent>().Position + new Silk.NET.Maths.Vector3D<double>(0, 1, 0);
+            Sys<HandReachSystem>().Grab(p, item);
+            return item;
+        }
+
+        string said = "";
+        int Out() => BitOperations.PopCount((uint)machine.Get<BoardBayComponent>().ScrewsOut);
+        foreach (string id in new[] { "KnifeItem", "Screwdriver" })
+        {
+            Stand();
+            Take(id);
+            for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { Stand(); yield return null; }
+            foreach (var screw in BoardBays.Screws) { Stand(); Use(screw, true, out said); yield return null; }
+            if (id == "KnifeItem") Report.Check("tool.wrong", Out() == 0, $"{Out()} screws out with a knife: {said}");
+        }
+        Report.Check("tool.screws", machine.Get<BoardBayComponent>().CoverOff, $"{Out()} screws out: {said}");
+        if (!machine.Get<BoardBayComponent>().CoverOff) yield break;
+
+        Stand();
+        Take("KnifeItem");
+        for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { Stand(); yield return null; }
+        var plain = Sys<CombatActionSystem>().ModifiersOf(p);
+        HandsSystem.Held(HandsSystem.Active(p)).Add(new Asswipe.Shared.Components.Items.ItemQualityComponent { Quality = 2 });
+        var fine = Sys<CombatActionSystem>().ModifiersOf(p);
+        Report.Check("quality.counts", (fine.AttackRoll - plain.AttackRoll, fine.DefenseRoll - plain.DefenseRoll, fine.Speed - plain.Speed, fine.Damage - plain.Damage) == (2, 2, 2, 2),
+            $"attack {plain.AttackRoll} to {fine.AttackRoll}, defense {plain.DefenseRoll} to {fine.DefenseRoll}, speed {plain.Speed} to {fine.Speed}, damage {plain.Damage} to {fine.Damage}");
+        // The first click makes the board keep its wires as a list, so what is cut shows from the second on.
+        int before = -1, after = -1;
+        for (float y = -0.23f; y < 0.23f && (before < 0 || after >= before); y += 0.01f)
+        for (float x = -0.39f; x < 0.39f && (before < 0 || after >= before); x += 0.01f)
+        {
+            if (!Use(new Vector2(x, y), false, out said) || said != "wire") continue;
+            before = after < 0 ? int.MaxValue : after;
+            Stand();
+            Use(new Vector2(x, y), true, out said);
+            after = machine.Get<BoardComponent>().Wires?.Count ?? -1;
+            if (before == int.MaxValue) before = -1;
+        }
+        Report.Check("tool.knife-cuts-wires", before > 0 && after == before - 1, $"{before} wires, then {after}: {said}");
+    }
+
+    /// <summary>The player draws a mop over blood on the floor and wrings it into a bucket. Nothing gets lost on the way.</summary>
+    static IEnumerable Heap(Entity p, Vector3 spot)
+    {
+        var spills = Sys<SpillSystem>();
+        double Feet() => p.Get<TransformComponent>().Position.Y;
+        double before = Feet();
+        spills.Pour(spot.ToDouble(), Vector3.UnitY, "Sand", 3000);
+        double most = 0.0, fastest = 0.0, last = before;
+        for (float t = 0f; t < 2f; t += ScenarioApp.LastDelta)
+        {
+            yield return null;
+            fastest = Math.Max(fastest, Feet() - last);
+            last = Feet();
+            most = Math.Max(most, last - before);
+        }
+        int boxes = Sys<PileColliderSystem>().Count;
+        double all = spills.All().Sum(m => m.Map.Total);
+        spills.Clear();
+        for (float t = 0f; t < 1.5f; t += ScenarioApp.LastDelta) yield return null;
+        double after = Feet() - before;
+        Report.Check("pile.lifts", most is > 0.7 and < 1.4 && fastest < 0.35 && Math.Abs(all - 3000) < 0.01 && boxes >= 5 && Math.Abs(after) < 0.1 && Sys<PileColliderSystem>().Count == 0,
+            $"lifted {most:0.00} m, at most {fastest:0.00} m in a frame, {boxes} boxes, {all:0.0} L, {after:0.00} m after it was gone");
+    }
+
+    static IEnumerable Mopping(Entity p, Vector3 spot, Action hold)
+    {
+        var spills = Sys<SpillSystem>();
+        var input = Sys<CleaningInputSystem>();
+        var hands = Sys<HandsSystem>();
+        var proto = ScenarioApp.C.PrototypeManager;
+        var mop = proto.SpawnFromPrototype("Mop");
+        var bucket = proto.SpawnFromPrototype("Bucket");
+        bool made = mop.Has<FluidVesselComponent>() && bucket.Has<FluidVesselComponent>() && proto.TryGetEntityPrototype("Broom") != null && proto.TryGetEntityPrototype("Shovel") != null;
+        var hand = HandsSystem.Active(p);
+        if (HandsSystem.Held(hand) is var had && had != Entity.Null) hands.LetGo(p, had);
+        mop.Get<TransformComponent>().Position = (spot + new Vector3(0.4f, 0.1f, 0.2f)).ToDouble();
+        bool held = made && Sys<HandReachSystem>().Grab(p, mop);
+        for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { hold(); yield return null; }
+        held &= HandsSystem.Held(HandsSystem.Active(p)) == mop;
+        Report.Check("clean.held", held, $"made {made}, held {held}");
+        if (!held) yield break;
+
+        Vector3 at = spot + new Vector3(0.8f, 0f, 0.3f);
+        spills.Pour(at.ToDouble(), Vector3.UnitY, ParticleSystem.VenousBlood, 1.0);
+        for (int i = 0; i < 10; i++) { hold(); yield return null; }
+        bool worked = false;
+        for (float t = 0f; t < 4f; t += ScenarioApp.LastDelta)
+        {
+            hold();
+            var eye = at + new Vector3(0.3f * MathF.Sin(t * 5f), 3f, 0.3f * MathF.Cos(t * 3f));
+            worked |= input.Draw(p, eye.ToDouble(), -Vector3.UnitY, ScenarioApp.LastDelta);
+            yield return null;
+        }
+        double inMop = mop.Get<FluidVesselComponent>().Total, left = spills.All().Sum(m => m.Map.Total);
+        Report.Check("clean.mop", worked && inMop > 0.5 && inMop + left is > 0.95 and <= 1.0001, $"drew {worked}, {inMop:0.000} L in the mop, {left:0.000} L on the floor");
+
+        bucket.Get<TransformComponent>().Position = (spot + new Vector3(0.5f, 0.15f, 0.2f)).ToDouble();
+        bool reached = Sys<HandReachSystem>().Interact(p, bucket);
+        for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { hold(); yield return null; }
+        double inBucket = bucket.Get<FluidVesselComponent>().Total;
+        Report.Check("clean.wring", reached && mop.Get<FluidVesselComponent>().Total < 1e-6 && Math.Abs(inBucket - inMop) < 1e-6, $"reached {reached}, {inBucket:0.000} L in the bucket");
+        hands.LetGo(p, mop);
+        ScenarioApp.C.World.Destroy(mop);
+        ScenarioApp.C.World.Destroy(bucket);
+        spills.Clear();
     }
 
     /// <summary>
@@ -189,7 +344,7 @@ public static class FluidScenarios
         // A hurt arm: the nutrients heal it through the body.
         bool hadLimbs = foe.Has<LimbConditionComponent>();
         if (!hadLimbs) foe.Add(new LimbConditionComponent());
-        foe.Get<LimbConditionComponent>().ArmL = 10f;
+        WoundWork.Hurt(foe, "Bruise", Limb.ArmL, 10f);
         food0 = stream.Get(FluidContainersComponent.Nutrients);
         fluids.Tick(foe, 1f);
         float arm = foe.Get<LimbConditionComponent>().ArmL;
@@ -197,17 +352,17 @@ public static class FluidScenarios
         food1 = stream.Get(FluidContainersComponent.Nutrients);
         Report.Info($"heal: arm 10 -> {arm:0.000}, {healed:0.000} points healed, nutrients {food0 * 1000f:0.000} -> {food1 * 1000f:0.000} ml");
         Report.Check("effects.heal", arm < 10f && healed > 0f && food1 < food0, $"arm {arm:0.000}, healed {healed:0.000}");
-        foe.Get<LimbConditionComponent>().ArmL = 0f;
+        WoundWork.Clear(foe);
 
         // Directed: HealBody is handled for Entity<BodyComponent>, so a bare entity with a hurt arm is left alone.
         var bare = ScenarioApp.C.World.Create(new LimbConditionComponent { ArmL = 5f });
         bool applied = Sys<EntityEffectSystem>().TryApply(new HealBody { Rate = 10f, PerPoint = 0f }, new EntityEffectArgs(bare, 1f, Quantity: 1f));
         float bareArm = bare.Get<LimbConditionComponent>().ArmL;
         // ...and the same effect on the foe goes through.
-        foe.Get<LimbConditionComponent>().ArmL = 5f;
+        WoundWork.Hurt(foe, "Bruise", Limb.ArmL, 5f);
         Sys<EntityEffectSystem>().TryApply(new HealBody { Rate = 10f, PerPoint = 0f, NeedsOxygen = false }, new EntityEffectArgs(foe, 1f, Quantity: 1f));
         float foeArm = foe.Get<LimbConditionComponent>().ArmL;
-        foe.Get<LimbConditionComponent>().ArmL = 0f;
+        WoundWork.Clear(foe);
         if (!hadLimbs) foe.Remove<LimbConditionComponent>();
         ScenarioApp.C.World.Destroy(bare);
         Report.Check("effects.directed", applied && bareArm == 5f && foeArm < 5f, $"bare entity arm {bareArm}, foe arm {foeArm}");

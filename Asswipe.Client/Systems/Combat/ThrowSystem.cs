@@ -1,12 +1,16 @@
 using Asswipe.Engine.Extensions;
 using System.Numerics;
+using Asswipe.Shared.Systems.Wormholes;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Physics;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Systems.Physics;
 using Silk.NET.Maths;
 
@@ -21,7 +25,10 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed class ThrowSystem : EntitySystem
 {
     [Dependency] private DamageSystem _damage = default!;
+    [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
+    [Dependency] private CombatWeaponrySystem _weaponry = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
 
     public readonly List<ThrownProjectile> Projectiles = new();
     /// <summary>Recently landed throws (tests, debug).</summary>
@@ -31,21 +38,37 @@ public sealed class ThrowSystem : EntitySystem
         SkeletonHierarchy.IsAlive(e) && e.Has<ThrowConfigComponent>() ? e.Get<ThrowConfigComponent>() : new ThrowConfigComponent();
 
     /// <summary>Throws <paramref name="w"/> from <paramref name="e"/>, along its facing; <paramref name="chained"/> throws are faster.</summary>
-    public void Launch(Entity e, CombatWeaponPrototype w, bool chained)
+    public void Launch(Entity e, CombatWeaponPrototype w, bool chained, Entity item = default)
     {
         var cfg = Config(e);
         var t = e.Get<TransformComponent>();
         Vector3 facing = Vector3.Transform(Vector3.UnitZ, t.Rotation), up = Vector3.Transform(Vector3.UnitY, t.Rotation);
+        Vector3 right = Vector3.Normalize(Vector3.Cross(up, facing));
         float speed = w.ThrowSpeed * (chained ? cfg.ChainedSpeedBonus : 1f);
         bool sharp = w.Sharpness >= cfg.SharpThreshold;
         var input = DamageInput.Melee(DamageType.Throwable, MathF.Max(cfg.MinMassKg, w.Kind == WeaponKind.Throwable ? w.MassKg : w.MassKg * cfg.NonThrowableMassShare), speed, WeaponZones.DamageOf(WeaponZones.StrikeZone(w, null)) * MathF.Max(0f, w.DamageMultiplier), sharp ? MathF.Max(cfg.SharpThreshold, w.Sharpness) : 0f);
         input.IsMelee = false;
+        input.AddDamage(_weaponry.ModifiersOf(e).Damage);
+        var startPos = t.Position + (up * cfg.ReleaseHeight + facing * cfg.ReleaseForward).ToDouble();
+        if (item != Entity.Null && SkeletonHierarchy.IsAlive(item))
+        {
+            if (item.Has<FloorItemComponent>()) RemoveComponent<FloorItemComponent>(item);
+            if (item.Has<TransformComponent>())
+            {
+                ref var it = ref item.Get<TransformComponent>();
+                it.Position = startPos;
+                if (!item.Has<TransformDirtyComponent>()) AddComponent(item, new TransformDirtyComponent());
+            }
+        }
         Projectiles.Add(new ThrownProjectile
         {
             Thrower = e,
+            Item = item,
             Weapon = w.ID,
-            Position = t.Position + (up * cfg.ReleaseHeight + facing * cfg.ReleaseForward).ToDouble(),
+            Position = startPos,
             Velocity = facing * speed + up * cfg.ReleaseLift,
+            SpinAxis = right.LengthSquared() > 1e-4f ? right : Vector3.UnitX,
+            SpinSpeed = 14f,
             Input = input
         });
     }
@@ -67,32 +90,57 @@ public sealed class ThrowSystem : EntitySystem
             var p = Projectiles[i];
             var cfg = Config(p.Thrower);
             p.Age += dt;
-            Vector3 up = SkeletonHierarchy.IsAlive(p.Thrower) && p.Thrower.Has<TransformComponent>() ? Vector3.Transform(Vector3.UnitY, p.Thrower.Get<TransformComponent>().Rotation) : Vector3.UnitY;
-            p.Velocity -= up * (cfg.Gravity * dt);
+            p.Velocity += _gravity.At(p.Position) * (cfg.Gravity * dt) + _gravity.DriftAt(p.Position, p.Velocity) * dt;
             Vector3 step = p.Velocity * dt;
             float len = step.Length();
             if (len < 1e-5f) continue;
-            Vector3 dir = step / len;
 
             bool done = false;
-            if (_damage.Raycast(p.Position, dir, len, out var hit, p.Thrower, cfg.SweepRadius))
+            foreach (var piece in _wormholes.Along(p.Position, step / len, len))
             {
-                var input = p.Input;
-                input.VelocityMps = p.Velocity.Length();
-                input = input.WithDirection(dir);
-                p.Hit = _damage.ApplyHit(hit, input, p.Thrower);
-                p.Position = hit.Point;
-                done = true;
+                Vector3 dir = piece.Direction;
+                p.Position = piece.Origin;
+                p.Velocity = dir * p.Velocity.Length();
+                if (_damage.Raycast(p.Position, dir, piece.Length, out var hit, p.Thrower, cfg.SweepRadius))
+                {
+                    var input = p.Input;
+                    input.VelocityMps = p.Velocity.Length();
+                    input = input.WithDirection(dir);
+                    p.Hit = _damage.ApplyHit(hit, input, p.Thrower);
+                    p.Position = hit.Point;
+                    done = true;
+                }
+                else if (_bepu.RaycastWorld(p.Position, dir, piece.Length, out var world))
+                {
+                    p.Position += (dir * world.Distance).ToDouble();
+                    var struck = new ThrownStruckWorldEvent(p.Position, world.Normal, MathF.Max(0f, -Vector3.Dot(p.Velocity, world.Normal)), p.Input.MassKg);
+                    EventBus.Send(ref struck);
+                    done = true;
+                }
+                else
+                {
+                    p.Position += (dir * piece.Length).ToDouble();
+                    p.Velocity = piece.Onward * p.Velocity.Length();
+                }
+                if (done) break;
             }
-            else if (_bepu.RaycastWorld(p.Position.ToFloat(), dir, len, out var world))
+
+            if (p.Item != Entity.Null && SkeletonHierarchy.IsAlive(p.Item) && p.Item.Has<TransformComponent>())
             {
-                p.Position += (dir * world.Distance).ToDouble();
-                done = true;
+                ref var it = ref p.Item.Get<TransformComponent>();
+                it.Position = p.Position;
+                if (!done && p.SpinSpeed > 0f)
+                {
+                    var spin = Quaternion.CreateFromAxisAngle(p.SpinAxis, p.SpinSpeed * dt);
+                    it.Rotation = Quaternion.Normalize(Quaternion.Concatenate(it.Rotation, spin));
+                }
+                if (!p.Item.Has<TransformDirtyComponent>()) AddComponent(p.Item, new TransformDirtyComponent());
             }
-            else p.Position += step.ToDouble();
 
             if (done || p.Age > cfg.MaxAge)
             {
+                if (p.Item != Entity.Null && SkeletonHierarchy.IsAlive(p.Item) && !p.Item.Has<FloorItemComponent>())
+                    AddComponent(p.Item, new FloorItemComponent());
                 Projectiles.RemoveAt(i);
                 Landed.Add(p);
                 if (Landed.Count > cfg.MaxLanded) Landed.RemoveAt(0);

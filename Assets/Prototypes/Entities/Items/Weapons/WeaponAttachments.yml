@@ -1,0 +1,125 @@
+# Modular weapon attachments for M16 and M1911:
+# - Suppressors (muzzle socket): reduce acoustic gunshot volume, flash, and recoil.
+# - Optical Scopes (optic socket): physical ray-traced light-bending Glass lenses (ior 2.0 / 4.0) +
+#   procedurally generated magnification-scaled ballistic/mil-dot reticle ticks.
+# - Rifle Sling (sling socket): attaches to rifles and wraps diagonally around the wearer like a bandolier.
+
+- type: entity
+  id: M16Suppressor
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 420
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Weapons/Attachments/suppressor_rifle.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.09, 0.095, 0.105], colorB: [0.072, 0.076, 0.084], colorC: [0.054, 0.057, 0.063] }
+    - { type: Metal, colorA: [0.16, 0.165, 0.175], colorB: [0.128, 0.132, 0.14], colorC: [0.096, 0.099, 0.105] }
+  - type: Item
+    size: Small
+  - type: WeaponAttachment
+    kind: Suppressor
+    socket: "Muzzle"
+    compatibleWeapons: ["M16"]
+    noiseMultiplier: 0.22
+    muzzleFlashMultiplier: 0.15
+    recoilMultiplier: 0.85
+
+- type: entity
+  id: M1911Suppressor
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 360
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Weapons/Attachments/suppressor_pistol.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.085, 0.09, 0.10], colorB: [0.068, 0.072, 0.08], colorC: [0.051, 0.054, 0.06] }
+    - { type: Metal, colorA: [0.17, 0.175, 0.185], colorB: [0.136, 0.14, 0.148], colorC: [0.102, 0.105, 0.111] }
+  - type: Item
+    size: Small
+  - type: WeaponAttachment
+    kind: Suppressor
+    socket: "Muzzle"
+    compatibleWeapons: ["M1911"]
+    noiseMultiplier: 0.25
+    muzzleFlashMultiplier: 0.15
+    recoilMultiplier: 0.88
+
+- type: entity
+  id: M16Scope4x
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 650
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Weapons/Attachments/scope_rifle.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.08, 0.085, 0.095], colorB: [0.064, 0.068, 0.076], colorC: [0.048, 0.051, 0.057] }
+    - { type: Metal, colorA: [0.14, 0.145, 0.155], colorB: [0.112, 0.116, 0.124], colorC: [0.084, 0.087, 0.093] }
+    # Slot 2: single unobstructed magnifying lens (IOR 4.0 -> 4x real ray-traced magnification in glass.comp; only 1 GlassPass!)
+    - { type: Glass, colorA: [0.97, 0.99, 0.98], colorB: [0.97, 0.99, 0.98], colorC: [0.97, 0.99, 0.98], ior: 4.0 }
+  - type: Item
+    size: Small
+  - type: WeaponAttachment
+    kind: Optic
+    socket: "Optic"
+    compatibleWeapons: ["M16"]
+    magnification: 4.0
+    tubeRadiusM: 0.0175
+    opticalAxisY: 0.042
+    reticleZOffset: -0.072
+    focalLengthM: 0.095
+
+- type: entity
+  id: M1911Scope2x
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 480
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Weapons/Attachments/scope_pistol.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.09, 0.095, 0.105], colorB: [0.072, 0.076, 0.084], colorC: [0.054, 0.057, 0.063] }
+    - { type: Metal, colorA: [0.15, 0.155, 0.165], colorB: [0.12, 0.124, 0.132], colorC: [0.09, 0.093, 0.099] }
+    # Slot 2: single unobstructed magnifying lens (IOR 2.0 -> 2x real ray-traced magnification; only 1 GlassPass!)
+    - { type: Glass, colorA: [0.97, 0.99, 0.98], colorB: [0.97, 0.99, 0.98], colorC: [0.97, 0.99, 0.98], ior: 2.0 }
+  - type: Item
+    size: Small
+  - type: WeaponAttachment
+    kind: Optic
+    socket: "Optic"
+    compatibleWeapons: ["M1911"]
+    magnification: 2.0
+    tubeRadiusM: 0.0125
+    opticalAxisY: 0.028
+    reticleZOffset: -0.038
+    focalLengthM: 0.065
+
+- type: entity
+  id: RifleSling
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 45
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Weapons/Attachments/rifle_sling.glb"
+  - type: Material
+    slots:
+    - { type: Cloth, colorA: [0.18, 0.19, 0.14], colorB: [0.144, 0.152, 0.112], colorC: [0.108, 0.114, 0.084] }
+    - { type: Metal, colorA: [0.18, 0.185, 0.195], colorB: [0.144, 0.148, 0.156], colorC: [0.108, 0.111, 0.117] }
+  - type: Item
+    size: Small
+  - type: WeaponAttachment
+    kind: Sling
+    socket: "Sling"
+    compatibleWeapons: ["M16"]

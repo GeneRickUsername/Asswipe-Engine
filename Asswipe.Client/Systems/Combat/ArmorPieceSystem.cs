@@ -29,9 +29,8 @@ public sealed class ArmorPieceSystem : EntitySystem
 
     private readonly QueryDescription _pieces = new QueryDescription().WithAll<ArmorPieceComponent, TransformComponent>();
     private readonly List<Entity> _list = new();
-    private readonly Dictionary<Entity, (string Key, List<Entity> Parts)> _visuals = new();
+    private readonly Dictionary<Entity, (long Key, List<Entity> Parts)> _visuals = new();
     private readonly List<Entity> _stale = new();
-    private readonly Dictionary<Entity, Dictionary<string, Entity>> _boneMaps = new();
 
     public override void Update(float deltaTime)
     {
@@ -61,7 +60,6 @@ public sealed class ArmorPieceSystem : EntitySystem
             foreach (var part in _visuals[key].Parts) if (SkeletonHierarchy.IsAlive(part)) DespawnEntity(part);
             _visuals.Remove(key);
         }
-        if (_boneMaps.Count > 256) _boneMaps.Clear();
     }
 
     // =========================================================================================================
@@ -109,6 +107,54 @@ public sealed class ArmorPieceSystem : EntitySystem
         if (!worn.Pieces.Contains(piece)) worn.Pieces.Add(piece);
     }
 
+    /// <summary>Equips an entire KSP-authored <see cref="ArmorHarnessPrototype"/> onto <paramref name="wearer"/>, binding every stacked piece/plate to its target bone.</summary>
+    public int EquipHarness(Entity wearer, string harnessId, bool stripExisting = false)
+    {
+        var harness = Proto.TryIndex<Asswipe.Shared.Prototypes.Combat.ArmorHarnessPrototype>(harnessId);
+        if (harness == null)
+        {
+            LogError($"Armor harness '{harnessId}' not found.");
+            return 0;
+        }
+        if (stripExisting) StripAll(wearer);
+        int equipped = 0;
+        foreach (var part in harness.Parts)
+        {
+            if (EquipHarnessPart(wearer, part) != Entity.Null) equipped++;
+        }
+        return equipped;
+    }
+
+    /// <summary>Spawns and wears a single <see cref="Asswipe.Shared.Prototypes.Combat.ArmorHarnessPart"/> on <paramref name="wearer"/>.</summary>
+    public Entity EquipHarnessPart(Entity wearer, Asswipe.Shared.Prototypes.Combat.ArmorHarnessPart part)
+    {
+        if (!string.IsNullOrEmpty(part.PieceId))
+        {
+            var e = Equip(wearer, part.PieceId, part.Bone, part.Offset, part.SafeRotation, part.Scale);
+            if (e != Entity.Null && part.Panels.Count > 0 && e.Has<ArmorPieceComponent>())
+            {
+                ref var ap = ref e.Get<ArmorPieceComponent>();
+                ap.Panels = part.Panels.Select(Asswipe.Shared.Combat.ArmorPieceAuthoring.Clone).ToList();
+                ap.Integrity = Enumerable.Repeat(1f, ap.Panels.Count).ToArray();
+            }
+            return e;
+        }
+
+        var piece = SpawnEntity();
+        AddComponent(piece, new TransformComponent { Scale = Asswipe.Shared.Components.Inventory.ArmorSocket.SafeScaleOf(part.Scale) });
+        AddComponent(piece, new TransformDirtyComponent());
+        AddComponent(piece, new ArmorPieceComponent
+        {
+            Name = string.IsNullOrEmpty(part.Name) ? part.Shape : part.Name,
+            Bone = part.Bone,
+            Offset = part.Offset,
+            Rotation = part.SafeRotation,
+            Panels = part.Panels.Select(Asswipe.Shared.Combat.ArmorPieceAuthoring.Clone).ToList()
+        });
+        Wear(wearer, piece, part.Bone, part.Offset, part.SafeRotation, part.Scale);
+        return piece;
+    }
+
     /// <summary>Takes a piece off (it stays where it was, as an object). Returns false if it was not worn.</summary>
     public bool Unequip(Entity piece)
     {
@@ -141,22 +187,29 @@ public sealed class ArmorPieceSystem : EntitySystem
         SkeletonHierarchy.IsAlive(wearer) && wearer.Has<WornArmorComponent>() && wearer.Get<WornArmorComponent>().Pieces is { } list
             ? list.Where(SkeletonHierarchy.IsAlive) : Enumerable.Empty<Entity>();
 
+    /// <summary>Bitmask of all granular armor sub-zones currently occupied by <paramref name="wearer"/>'s worn pieces.</summary>
+    public ArmorZoneFlags OccupiedZonesOf(Entity wearer)
+    {
+        ArmorZoneFlags flags = ArmorZoneFlags.None;
+        foreach (var piece in Worn(wearer))
+            if (piece.Has<ArmorPieceComponent>()) flags |= piece.Get<ArmorPieceComponent>().OccupiedZones;
+        return flags;
+    }
+
+    /// <summary>True when a candidate armor item's sub-zones do not overlap any currently worn piece.</summary>
+    public bool CanEquipZones(Entity wearer, ArmorZoneFlags candidate) =>
+        candidate == ArmorZoneFlags.None || ArmorConvexHull.CanWearTogether(OccupiedZonesOf(wearer), candidate);
+
     // =========================================================================================================
     // Pose
     // =========================================================================================================
 
-    private bool TryBone(Entity rig, string name, out Entity bone)
+    private static bool TryBone(Entity rig, string name, out Entity bone)
     {
         bone = Entity.Null;
         if (string.IsNullOrEmpty(name)) return false;
-        if (!_boneMaps.TryGetValue(rig, out var map) || !map.TryGetValue(name, out bone) || !SkeletonHierarchy.IsAlive(bone))
-        {
-            map = new Dictionary<string, Entity>(StringComparer.Ordinal);
-            SkeletonHierarchy.BuildBoneNameMap(rig, map);
-            _boneMaps[rig] = map;
-            if (!map.TryGetValue(name, out bone)) return false;
-        }
-        return SkeletonHierarchy.IsAlive(bone);
+        var map = SkeletonHierarchy.BoneMap(rig);
+        return map.TryGetValue(name, out bone) && SkeletonHierarchy.IsAlive(bone);
     }
 
     /// <summary>World transform a worn piece should have: its bone's (or the wearer's) transform times its fit.</summary>
@@ -166,8 +219,10 @@ public sealed class ArmorPieceSystem : EntitySystem
         rotation = Quaternion.Identity;
         if (!SkeletonHierarchy.IsAlive(p.Wearer)) return false;
         Matrix4X4<double> basis = TryBone(p.Wearer, p.WornBone, out var bone)
-            ? SkeletonHierarchy.ComputeWorldMatrix(bone)
-            : SkeletonHierarchy.ComputeWorldMatrix(p.Wearer);
+            ? bone.Get<TransformComponent>().WorldMatrix
+            : p.Wearer.Get<TransformComponent>().WorldMatrix;
+        if (basis.M44 == 0.0)
+            basis = TryBone(p.Wearer, p.WornBone, out var b2) ? SkeletonHierarchy.ComputeWorldMatrix(b2) : SkeletonHierarchy.ComputeWorldMatrix(p.Wearer);
         Quaternion baseRot = BoneColliderMath.ExtractRotation(basis);
         Quaternion fit = p.WornRotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(p.WornRotation) : Quaternion.Identity;
         position = basis.GetTranslation() + Vector3.Transform(p.WornOffset, baseRot).ToDouble();
@@ -213,9 +268,28 @@ public sealed class ArmorPieceSystem : EntitySystem
     /// <summary>A piece transform's scale (its socket's), 1 when unset.</summary>
     public static Vector3 PieceScale(in TransformComponent t) => Asswipe.Shared.Components.Inventory.ArmorSocket.SafeScaleOf(t.Scale);
 
+    private static long PanelHash(List<ArmorPanelDefinition> panels)
+    {
+        long h = panels.Count * 397L;
+        for (int i = 0; i < panels.Count; i++)
+            h = (h * 31L) ^ panels[i].Color.GetHashCode();
+        return h;
+    }
+
     private void Draw(Entity piece, in ArmorPieceComponent p)
     {
-        string key = p.Panels.Count + "#" + string.Join(",", p.Panels.Select(x => x.Color.GetHashCode()));
+        bool hidden = p.HidePanelBoxes || HasModel(piece);
+        if (hidden)
+        {
+            if (_visuals.Remove(piece, out var oldVis) && oldVis.Parts != null)
+            {
+                for (int i = 0; i < oldVis.Parts.Count; i++)
+                    if (SkeletonHierarchy.IsAlive(oldVis.Parts[i])) DespawnEntity(oldVis.Parts[i]);
+            }
+            return;
+        }
+
+        long key = PanelHash(p.Panels);
         if (!_visuals.TryGetValue(piece, out var vis) || vis.Key != key)
         {
             if (vis.Parts != null) foreach (var old in vis.Parts) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
@@ -233,14 +307,20 @@ public sealed class ArmorPieceSystem : EntitySystem
 
         ref var pt = ref piece.Get<TransformComponent>();
         Quaternion pieceRot = pt.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(pt.Rotation) : Quaternion.Identity;
-        bool hidden = p.HidePanelBoxes || HasModel(piece);
+        var piecePos = pt.Position;
+        if (piece.Has<ParentComponent>())
+        {
+            var world = SkeletonHierarchy.ComputeWorldMatrix(piece);
+            piecePos = world.GetTranslation();
+            pieceRot = BoneColliderMath.ExtractRotation(world);
+        }
         for (int i = 0; i < p.Panels.Count && i < vis.Parts.Count; i++)
         {
             var part = vis.Parts[i];
             if (!SkeletonHierarchy.IsAlive(part)) continue;
             var panel = p.Panels[i];
-            bool destroyed = hidden || p.Integrity != null && i < p.Integrity.Length && p.Integrity[i] <= 0f;
-            PanelWorld(panel, pt.Position, pieceRot, PieceScale(in pt), out var centre, out var rot, out var size);
+            bool destroyed = p.Integrity != null && i < p.Integrity.Length && p.Integrity[i] <= 0f;
+            PanelWorld(panel, piecePos, pieceRot, PieceScale(in pt), out var centre, out var rot, out var size);
             ref var t = ref part.Get<TransformComponent>();
             t.Position = centre;
             t.Rotation = rot;
@@ -249,8 +329,9 @@ public sealed class ArmorPieceSystem : EntitySystem
         }
     }
 
-    /// <summary>True when the piece entity has a model of its own (then its panels are not drawn as boxes).</summary>
-    public static bool HasModel(Entity piece) => piece.Has<LoadMeshComponent>() || piece.Has<RenderMeshComponent>();
+    /// <summary>True when the piece entity has a model of its own or is hidden inside a bag (then its panels are not drawn as boxes).</summary>
+    public static bool HasModel(Entity piece) =>
+        piece.Has<LoadMeshComponent>() || piece.Has<RenderMeshComponent>() || piece.Has<Asswipe.Shared.Components.Inventory.StoredMeshComponent>();
 
     // =========================================================================================================
     // Ray tracing (DamageSystem, Armor Editor)
@@ -287,6 +368,22 @@ public sealed class ArmorPieceSystem : EntitySystem
             // clipping a thin plate's edge is a near-90 deg hit on the plate, not a square hit on its edge.
             Vector3 face = Vector3.Transform(Vector3.UnitZ, rot);
             into.Add(new ArmorPanelHit(piece, i, panel, d, Vector3.Dot(face, dir) <= 0f ? face : -face));
+        }
+
+        // Fallback: if a custom/sculpted armor piece has no authored flat panels, resolve against its auto-generated ArmorConvexHull.
+        if (p.Panels.Count == 0 && p.OccupiedZones != ArmorZoneFlags.None)
+        {
+            Vector3 scale = PieceScale(in pt);
+            var hull = new ArmorConvexHull((pt.Position - origin).ToFloat(), new Vector3(0.12f, 0.14f, 0.05f) * scale, pieceRot, 12f, "Steel");
+            if (hull.Raycast(Vector3.Zero, dir, maxDistance, out float hd, out Vector3 hn, out float effMm))
+            {
+                var synthetic = new ArmorPanelDefinition
+                {
+                    Name = string.IsNullOrEmpty(p.Name) ? "ConvexHull" : p.Name,
+                    Layers = [new Asswipe.Shared.Prototypes.Combat.ArmorLayerDefinition { Material = "Steel", ThicknessMm = effMm }]
+                };
+                into.Add(new ArmorPanelHit(piece, 0, synthetic, hd, hn));
+            }
         }
     }
 }

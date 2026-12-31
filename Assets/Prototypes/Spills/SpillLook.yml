@@ -1,0 +1,39 @@
+# How spilled liquid is drawn (Asswipe.Shared/Prototypes/Spills/SpillLookPrototype.cs). Each patch adds
+# (1 - d^2/R^2)^2 to a field, and the skin is where the sum crosses "skin" (Assets/Shaders/glob.glsl).
+#   skin, fullAt      the field's sum at the edge, and where the liquid has risen to its full height
+#   ragged            how far noise eats into the edge
+#   rim               extra height (m) of a film's rim, for shading only
+#   lift              how far off its surface it is drawn (m)
+#   murk              how much less shows through with each metre of depth
+#   sameAngle/Height  patches that face within these degrees and lie within these metres share one level
+#   poolDepth         deeper than this (m) it gets a real top instead of being painted on
+#   widest, widen     widest patch (m), and how much wider than its film it is drawn, so covered cells leave no gaps
+#   spreadTime        seconds to spread most of the way to its size
+#   wobbleRate        wobbles a second; wobbleDamping: 1 is no wobble
+#   splash            how hard new liquid shakes a patch; mostSwell (part of its radius) and mostTrail (m) limit it
+#   dropTime          seconds a landed drop bulges before it is part of the puddle, at most mostDrops at once
+- type: spillLook
+  id: Default
+  skin: 0.25
+  fullAt: 0.5
+  ragged: 0.22
+  rim: 0.02
+  lift: 0.003
+  murk: 3
+  sameAngle: 30
+  sameHeight: 0.3
+  poolDepth: 0.02
+  widest: 0.8
+  widen: 1.15
+  roughness: 0.05
+  specular: 0.5
+  powderRoughness: 0.95
+  powderSpecular: 0.1
+  spreadTime: 0.6
+  wobbleRate: 2.5
+  wobbleDamping: 0.25
+  splash: 1.5
+  mostSwell: 0.15
+  mostTrail: 0.1
+  dropTime: 0.4
+  mostDrops: 128

@@ -1,10 +1,9 @@
-﻿using YamlDotNet.Serialization;
-
+﻿
 namespace Asswipe.Shared.Components.Combat;
 
 /// <summary>
 /// Where a character carries the weapons it is not holding (<c>- type: Holster</c>): belt, hip, thigh and back slots,
-/// each a socket on a bone. Every loadout weapon that is not in hand is shown stowed in one; swapping weapons sends the
+/// each a socket on a bone. Each slot references its physical storage. Swapping weapons sends the
 /// drawing hand to the old weapon's slot to put it away, then to the new one's to draw it.
 /// </summary>
 public struct HolsterComponent : IComponent
@@ -18,16 +17,10 @@ public struct HolsterComponent : IComponent
     /// </summary>
     public bool UnarmedGuardZones;
 
-    /// <summary>Holster slot index per loadout slot (-1 = carried nowhere visible). Rebuilt when the loadout changes.</summary>
-    [YamlIgnore] public int[]? Assigned;
-    [YamlIgnore] public int AssignedFor;
-
     public HolsterComponent()
     {
         Slots = new List<HolsterSlot>();
         UnarmedGuardZones = false;
-        Assigned = null;
-        AssignedFor = 0;
     }
 }
 

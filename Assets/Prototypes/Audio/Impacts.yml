@@ -1,0 +1,288 @@
+# Loose things and ships that hit something. Every field and its default: ImpactRulesPrototype.cs. What each material sounds
+# like is `knock` in Acoustics.yml.
+- type: impactRules
+  id: Default
+  defaultObject: Metal
+  body: Flesh
+  # A hull that slides along something. Outside, a material's own `scrape` in Acoustics.yml comes first.
+  scrapeOutside: ScrapeStone
+  scrapeAboard: HullScrape
+  # From this speed (m/s) on. outside: through the air. aboard: through the hull, which needs none.
+  ship:
+  - { from: 0, outside: ShipBump, aboard: HullBump }
+  - { from: 3, outside: ShipCrash, aboard: HullCrash }
+  - { from: 12, outside: ShipWreck, aboard: HullWreck }
+
+# ---- loose things, about 5 kg of it
+- type: sound
+  id: KnockMetal
+  volume: 0.55
+  pitchVariance: 0.1
+  volumeVariance: 0.15
+  referenceDistance: 1.2
+  maxDistance: 60
+  priority: 0.8
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2800, resonance: 1, attack: 0.0003, decay: 0.02, gain: 0.6 }
+  - type: ModalLayer
+    gain: 0.7
+    jitter: 0.08
+    modes:
+    - { frequency: 410, gain: 0.6, decay: 0.28 }
+    - { frequency: 1060, gain: 0.5, decay: 0.35 }
+    - { frequency: 2240, gain: 0.3, decay: 0.25 }
+    - { frequency: 3980, gain: 0.18, decay: 0.15 }
+
+- type: sound
+  id: KnockStone
+  volume: 0.45
+  pitchVariance: 0.12
+  volumeVariance: 0.15
+  maxDistance: 40
+  priority: 0.8
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1900, resonance: 0.9, attack: 0.0004, decay: 0.035, gain: 0.9 }
+  - { type: ToneLayer, frequency: 210, endFrequency: 120, sweepTime: 0.03, decay: 0.05, gain: 0.5 }
+
+- type: sound
+  id: KnockWood
+  volume: 0.5
+  pitchVariance: 0.12
+  volumeVariance: 0.15
+  maxDistance: 45
+  priority: 0.8
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 1800, attack: 0.0005, decay: 0.02, gain: 0.5 }
+  - type: ModalLayer
+    gain: 0.9
+    jitter: 0.08
+    modes:
+    - { frequency: 230, gain: 0.8, decay: 0.1 }
+    - { frequency: 520, gain: 0.55, decay: 0.07 }
+    - { frequency: 1080, gain: 0.3, decay: 0.045 }
+
+- type: sound
+  id: KnockPlastic
+  volume: 0.4
+  pitchVariance: 0.12
+  volumeVariance: 0.15
+  maxDistance: 35
+  priority: 0.8
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2400, resonance: 0.8, attack: 0.0004, decay: 0.02, gain: 0.6 }
+  - type: ModalLayer
+    gain: 0.8
+    jitter: 0.1
+    modes:
+    - { frequency: 640, gain: 0.6, decay: 0.05 }
+    - { frequency: 1480, gain: 0.45, decay: 0.035 }
+
+- type: sound
+  id: KnockGlass
+  volume: 0.45
+  pitchVariance: 0.08
+  volumeVariance: 0.15
+  maxDistance: 45
+  priority: 0.8
+  layers:
+  - { type: NoiseLayer, filter: Highpass, cutoff: 4000, attack: 0.0002, decay: 0.012, gain: 0.5 }
+  - type: ModalLayer
+    gain: 0.7
+    jitter: 0.06
+    modes:
+    - { frequency: 1720, gain: 0.5, decay: 0.22 }
+    - { frequency: 3260, gain: 0.45, decay: 0.28 }
+    - { frequency: 5410, gain: 0.3, decay: 0.18 }
+
+- type: sound
+  id: KnockSoil
+  volume: 0.45
+  pitchVariance: 0.15
+  volumeVariance: 0.2
+  maxDistance: 30
+  priority: 0.8
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 480, endCutoff: 160, sweepTime: 0.05, attack: 0.002, decay: 0.09, gain: 1.4 }
+  - { type: GrainLayer, rate: 160, minFrequency: 900, maxFrequency: 3200, slide: 0.7, grainLength: 0.005, attack: 0.005, decay: 0.09, gain: 0.12 }
+
+- type: sound
+  id: KnockCloth
+  volume: 0.3
+  pitchVariance: 0.15
+  volumeVariance: 0.2
+  maxDistance: 20
+  priority: 0.6
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 650, endCutoff: 220, sweepTime: 0.05, attack: 0.004, decay: 0.08, gain: 1.1 }
+
+# ---- ships, outside
+- type: sound
+  id: ShipBump
+  volume: 0.6
+  pitchVariance: 0.08
+  referenceDistance: 4
+  maxDistance: 150
+  priority: 2.5
+  minInterval: 0.2
+  layers:
+  - { type: ToneLayer, frequency: 74, endFrequency: 40, sweepTime: 0.12, attack: 0.003, decay: 0.3, gain: 0.9 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 700, endCutoff: 180, sweepTime: 0.12, attack: 0.002, decay: 0.2, gain: 0.8 }
+  - type: ModalLayer
+    gain: 0.35
+    jitter: 0.06
+    modes:
+    - { frequency: 96, gain: 0.8, decay: 0.9 }
+    - { frequency: 233, gain: 0.5, decay: 0.7 }
+    - { frequency: 517, gain: 0.25, decay: 0.4 }
+
+- type: sound
+  id: ShipCrash
+  volume: 0.85
+  pitchVariance: 0.07
+  referenceDistance: 10
+  maxDistance: 500
+  priority: 3
+  minInterval: 0.2
+  layers:
+  - { type: ToneLayer, frequency: 88, endFrequency: 30, sweepTime: 0.15, attack: 0.002, decay: 0.5, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 3800, endCutoff: 260, sweepTime: 0.3, attack: 0.001, decay: 0.55, gain: 1 }
+  - { type: GrainLayer, rate: 70, minFrequency: 240, maxFrequency: 1500, slide: 0.7, grainLength: 0.03, attack: 0.02, decay: 0.7, gain: 0.3 }
+  - type: ModalLayer
+    gain: 0.4
+    jitter: 0.08
+    modes:
+    - { frequency: 71, gain: 0.8, decay: 1.6 }
+    - { frequency: 187, gain: 0.55, decay: 1.3 }
+    - { frequency: 402, gain: 0.35, decay: 0.9 }
+    - { frequency: 929, gain: 0.2, decay: 0.6 }
+
+- type: sound
+  id: ShipWreck
+  volume: 1
+  pitchVariance: 0.06
+  referenceDistance: 20
+  maxDistance: 900
+  priority: 3.5
+  minInterval: 0.2
+  layers:
+  - { type: ToneLayer, frequency: 70, endFrequency: 24, sweepTime: 0.25, attack: 0.002, decay: 0.9, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 6500, endCutoff: 200, sweepTime: 0.6, attack: 0.0008, hold: 0.03, decay: 1.1, gain: 1.1 }
+  # Plates tearing, and bits that come down after.
+  - { type: GrainLayer, rate: 110, minFrequency: 180, maxFrequency: 2200, slide: 0.6, grainLength: 0.045, attack: 0.03, decay: 1.4, gain: 0.35 }
+  - { type: GrainLayer, rate: 26, minFrequency: 900, maxFrequency: 4200, slide: 0.9, grainLength: 0.02, delay: 0.5, attack: 0.1, decay: 1.6, gain: 0.2 }
+  - type: ModalLayer
+    gain: 0.4
+    jitter: 0.1
+    modes:
+    - { frequency: 53, gain: 0.8, decay: 2.4 }
+    - { frequency: 139, gain: 0.6, decay: 2 }
+    - { frequency: 311, gain: 0.4, decay: 1.4 }
+    - { frequency: 742, gain: 0.2, decay: 0.8 }
+
+# ---- ships, aboard: the whole hull booms, with the highs lost on the way
+- type: sound
+  id: HullBump
+  volume: 0.5
+  pitchVariance: 0.08
+  referenceDistance: 6
+  maxDistance: 120
+  priority: 3
+  minInterval: 0.2
+  layers:
+  - { type: ToneLayer, frequency: 62, endFrequency: 36, sweepTime: 0.12, attack: 0.004, decay: 0.35, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 320, endCutoff: 120, sweepTime: 0.15, attack: 0.004, decay: 0.25, gain: 0.9 }
+  - type: ModalLayer
+    gain: 0.3
+    modes:
+    - { frequency: 83, gain: 0.8, decay: 1.1 }
+    - { frequency: 171, gain: 0.45, decay: 0.8 }
+
+- type: sound
+  id: HullCrash
+  volume: 0.8
+  pitchVariance: 0.07
+  referenceDistance: 10
+  maxDistance: 200
+  priority: 3.5
+  minInterval: 0.2
+  layers:
+  - { type: ToneLayer, frequency: 66, endFrequency: 28, sweepTime: 0.18, attack: 0.002, decay: 0.7, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 950, endCutoff: 160, sweepTime: 0.3, attack: 0.002, decay: 0.6, gain: 1 }
+  - { type: GrainLayer, rate: 45, minFrequency: 140, maxFrequency: 620, slide: 0.7, grainLength: 0.05, attack: 0.03, decay: 0.9, gain: 0.3 }
+  - type: ModalLayer
+    gain: 0.45
+    jitter: 0.06
+    modes:
+    - { frequency: 58, gain: 0.8, decay: 2 }
+    - { frequency: 127, gain: 0.6, decay: 1.7 }
+    - { frequency: 264, gain: 0.35, decay: 1.1 }
+
+- type: sound
+  id: HullWreck
+  volume: 1
+  pitchVariance: 0.06
+  referenceDistance: 14
+  maxDistance: 300
+  priority: 4
+  minInterval: 0.2
+  layers:
+  - { type: ToneLayer, frequency: 58, endFrequency: 22, sweepTime: 0.3, attack: 0.002, decay: 1.2, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 1700, endCutoff: 130, sweepTime: 0.6, attack: 0.001, hold: 0.04, decay: 1.2, gain: 1.1 }
+  - { type: GrainLayer, rate: 60, minFrequency: 110, maxFrequency: 900, slide: 0.55, grainLength: 0.07, attack: 0.05, decay: 1.8, gain: 0.35 }
+  - type: ModalLayer
+    gain: 0.45
+    jitter: 0.08
+    modes:
+    - { frequency: 47, gain: 0.8, decay: 3 }
+    - { frequency: 109, gain: 0.6, decay: 2.5 }
+    - { frequency: 223, gain: 0.4, decay: 1.7 }
+    - { frequency: 468, gain: 0.2, decay: 1 }
+
+# ---- hulls that slide along something; these go on for as long as it does
+- type: sound
+  id: ScrapeStone
+  volume: 0.55
+  loop: true
+  referenceDistance: 6
+  maxDistance: 250
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 420, resonance: 0.7, attack: 0.05, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 110, attack: 0.05, gain: 1.2 }
+  - { type: GrainLayer, rate: 90, minFrequency: 350, maxFrequency: 2600, slide: 0.8, grainLength: 0.014, attack: 0.05, gain: 0.35 }
+
+- type: sound
+  id: ScrapeMetal
+  volume: 0.55
+  loop: true
+  referenceDistance: 7
+  maxDistance: 300
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 760, resonance: 2.5, attack: 0.05, gain: 0.7 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2150, resonance: 5, attack: 0.05, gain: 0.35 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 130, attack: 0.05, gain: 1 }
+  - { type: GrainLayer, rate: 55, minFrequency: 600, maxFrequency: 3400, slide: 1.15, grainLength: 0.04, attack: 0.05, gain: 0.3 }
+
+- type: sound
+  id: ScrapeSoil
+  volume: 0.5
+  loop: true
+  referenceDistance: 5
+  maxDistance: 180
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 380, attack: 0.08, gain: 1.2 }
+  - { type: GrainLayer, rate: 160, minFrequency: 500, maxFrequency: 2800, slide: 0.7, grainLength: 0.006, attack: 0.08, gain: 0.2 }
+
+- type: sound
+  id: HullScrape
+  volume: 0.5
+  loop: true
+  referenceDistance: 8
+  maxDistance: 200
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 150, attack: 0.05, gain: 1.4 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 290, resonance: 3, attack: 0.05, gain: 0.7 }
+  - { type: GrainLayer, rate: 40, minFrequency: 130, maxFrequency: 700, slide: 0.85, grainLength: 0.05, attack: 0.05, gain: 0.3 }

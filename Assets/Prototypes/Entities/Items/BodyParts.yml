@@ -1,0 +1,639 @@
+# Arms, legs, organs and the rest of a body, when they are not in one. All can be spawned. Their models (Assets/Models/Body)
+# are at their real size; the arm, leg, hand, foot, head and torso are cut from character.fbx, and an arm or leg fits either side.
+# What Body/Surgery.yml can put into someone is the arm, leg, heart, lung, liver, stomach, eye and ear. An organ in a body
+# has no model, but for the eyes: they are seen as their loose part (shows in HumanBody.yml).
+# Flesh ones that come out of someone are filled in then; what is here is for one that is spawned, and is as in HumanBody.yml:
+#   bleeds, pain               as the organ's bleed and pain
+#   oxygen, shock, pressure    as its oxygenDemand, shockSensitivity and pressureSensitivity
+#   lung                       what a lung breathes (Body/Lungs.yml)
+# Machine ones run on a battery:
+#   strength            how well it works when it is whole, against flesh
+#   charge, mostCharge  seconds of power
+
+- type: entity
+  id: HeadPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/head.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.55, 0.30, 0.27]
+      colorC: [0.45, 0.28, 0.20]
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
+    - type: Plastic
+      colorA: [0.78, 0.72, 0.58]
+      colorB: [0.62, 0.58, 0.46]
+      colorC: [0.47, 0.43, 0.35]
+    - type: Plastic
+      colorA: [0.86, 0.82, 0.78]
+      colorB: [0.69, 0.66, 0.62]
+      colorC: [0.52, 0.49, 0.47]
+    - type: Plastic
+      colorA: [0.20, 0.34, 0.42]
+      colorB: [0.16, 0.27, 0.34]
+      colorC: [0.12, 0.20, 0.25]
+    - type: Plastic
+      colorA: [0.02, 0.02, 0.02]
+      colorB: [0.02, 0.02, 0.02]
+      colorC: [0.01, 0.01, 0.01]
+  - type: Item
+    size: Medium
+  - type: BodyPart
+    slot: Head
+
+- type: entity
+  id: TorsoPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 9.6
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/torso.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.55, 0.30, 0.27]
+      colorC: [0.45, 0.28, 0.20]
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
+    - type: Plastic
+      colorA: [0.78, 0.72, 0.58]
+      colorB: [0.62, 0.58, 0.46]
+      colorC: [0.47, 0.43, 0.35]
+  - type: Item
+    size: Huge
+  - type: BodyPart
+    slot: Torso
+
+- type: entity
+  id: ArmPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/arm.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.55, 0.30, 0.27]
+      colorC: [0.45, 0.28, 0.20]
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
+    - type: Plastic
+      colorA: [0.78, 0.72, 0.58]
+      colorB: [0.62, 0.58, 0.46]
+      colorC: [0.47, 0.43, 0.35]
+  - type: Item
+    size: Large
+  - type: BodyPart
+    slot: Arm
+
+- type: entity
+  id: HandPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1.2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/hand.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.55, 0.30, 0.27]
+      colorC: [0.45, 0.28, 0.20]
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
+    - type: Plastic
+      colorA: [0.78, 0.72, 0.58]
+      colorB: [0.62, 0.58, 0.46]
+      colorC: [0.47, 0.43, 0.35]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Hand
+
+- type: entity
+  id: LegPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/leg.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.55, 0.30, 0.27]
+      colorC: [0.45, 0.28, 0.20]
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
+    - type: Plastic
+      colorA: [0.78, 0.72, 0.58]
+      colorB: [0.62, 0.58, 0.46]
+      colorC: [0.47, 0.43, 0.35]
+  - type: Item
+    size: Large
+  - type: BodyPart
+    slot: Leg
+
+- type: entity
+  id: FootPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1.2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/foot.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.55, 0.30, 0.27]
+      colorC: [0.45, 0.28, 0.20]
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
+    - type: Plastic
+      colorA: [0.78, 0.72, 0.58]
+      colorB: [0.62, 0.58, 0.46]
+      colorC: [0.47, 0.43, 0.35]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Foot
+
+- type: entity
+  id: BrainPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 19.2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/brain.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.38]
+      colorB: [0.50, 0.34, 0.30]
+      colorC: [0.37, 0.25, 0.23]
+    - type: Flesh
+      colorA: [0.56, 0.35, 0.30]
+      colorB: [0.45, 0.28, 0.24]
+      colorC: [0.34, 0.21, 0.18]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Brain
+    health: 30
+    maxHealth: 30
+    bleeds: 0.002
+    pain: 1.0
+    oxygen: 1.0
+    shock: 0.1
+    pressure: 0.5
+
+- type: entity
+  id: HeartPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 19.2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/heart.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.40, 0.06, 0.05]
+      colorB: [0.32, 0.05, 0.04]
+      colorC: [0.24, 0.04, 0.03]
+    - type: Flesh
+      colorA: [0.55, 0.14, 0.10]
+      colorB: [0.44, 0.11, 0.08]
+      colorC: [0.33, 0.08, 0.06]
+    - type: Flesh
+      colorA: [0.16, 0.16, 0.34]
+      colorB: [0.13, 0.13, 0.27]
+      colorC: [0.10, 0.10, 0.20]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Heart
+    health: 35
+    maxHealth: 35
+    bleeds: 0.012
+    pain: 0.8
+    oxygen: 0.8
+    shock: 0.6
+    pressure: 1.0
+
+- type: entity
+  id: LungPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 9.6
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/lung.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.32, 0.30]
+      colorB: [0.50, 0.26, 0.24]
+      colorC: [0.37, 0.19, 0.18]
+    - type: Flesh
+      colorA: [0.72, 0.64, 0.54]
+      colorB: [0.58, 0.51, 0.43]
+      colorC: [0.43, 0.38, 0.32]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Lung
+    health: 45
+    maxHealth: 45
+    bleeds: 0.004
+    pain: 0.5
+    oxygen: 0.5
+    shock: 0.6
+    pressure: 1.5
+    lung: Human
+
+- type: entity
+  id: LiverPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 9.6
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/liver.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.28, 0.06, 0.04]
+      colorB: [0.22, 0.05, 0.03]
+      colorC: [0.17, 0.04, 0.02]
+    - type: Flesh
+      colorA: [0.14, 0.22, 0.06]
+      colorB: [0.11, 0.18, 0.05]
+      colorC: [0.08, 0.13, 0.04]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Liver
+    health: 50
+    maxHealth: 50
+    bleeds: 0.008
+    pain: 0.7
+    oxygen: 0.4
+    shock: 0.3
+    pressure: 1.5
+
+- type: entity
+  id: StomachPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 2.4
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/stomach.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.60, 0.32, 0.26]
+      colorB: [0.48, 0.26, 0.21]
+      colorC: [0.36, 0.19, 0.16]
+    - type: Flesh
+      colorA: [0.68, 0.46, 0.36]
+      colorB: [0.54, 0.37, 0.29]
+      colorC: [0.41, 0.28, 0.22]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Stomach
+    health: 40
+    maxHealth: 40
+    bleeds: 0.004
+    pain: 0.9
+    oxygen: 0.3
+    shock: 0.3
+    pressure: 1.2
+
+- type: entity
+  id: EyePart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/eye.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.86, 0.82, 0.78]
+      colorB: [0.69, 0.66, 0.62]
+      colorC: [0.52, 0.49, 0.47]
+    - type: Plastic
+      colorA: [0.20, 0.34, 0.42]
+      colorB: [0.16, 0.27, 0.34]
+      colorC: [0.12, 0.20, 0.25]
+    - type: Plastic
+      colorA: [0.02, 0.02, 0.02]
+      colorB: [0.02, 0.02, 0.02]
+      colorC: [0.01, 0.01, 0.01]
+    - type: Flesh
+      colorA: [0.66, 0.30, 0.24]
+      colorB: [0.53, 0.24, 0.19]
+      colorC: [0.40, 0.18, 0.14]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Eye
+    health: 40
+    maxHealth: 40
+    bleeds: 0.0005
+    pain: 1.0
+    oxygen: 0.3
+    shock: 0
+    pressure: 0.5
+
+- type: entity
+  id: EarPart
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4.8
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/ear.glb"
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.50, 0.34, 0.26]
+      colorC: [0.37, 0.25, 0.20]
+    - type: Flesh
+      colorA: [0.42, 0.06, 0.05]
+      colorB: [0.34, 0.05, 0.04]
+      colorC: [0.25, 0.04, 0.03]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Ear
+    health: 40
+    maxHealth: 40
+    bleeds: 0.0005
+    pain: 0.6
+    oxygen: 0.2
+    shock: 0
+    pressure: 0.5
+
+- type: entity
+  id: MachineArm
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2500
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/arm.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+    - type: Metal
+      colorA: [0.30, 0.31, 0.34]
+      colorB: [0.24, 0.25, 0.27]
+      colorC: [0.18, 0.19, 0.20]
+    - type: Metal
+      colorA: [0.60, 0.38, 0.18]
+      colorB: [0.48, 0.30, 0.14]
+      colorC: [0.36, 0.23, 0.11]
+  - type: Item
+    size: Large
+  - type: BodyPart
+    slot: Arm
+    item: MachineArm
+    machine: true
+    health: 120
+    maxHealth: 120
+    strength: 1.2
+    charge: 3600
+    mostCharge: 3600
+
+- type: entity
+  id: MachineLeg
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2500
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/leg.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+    - type: Metal
+      colorA: [0.30, 0.31, 0.34]
+      colorB: [0.24, 0.25, 0.27]
+      colorC: [0.18, 0.19, 0.20]
+    - type: Metal
+      colorA: [0.60, 0.38, 0.18]
+      colorB: [0.48, 0.30, 0.14]
+      colorC: [0.36, 0.23, 0.11]
+  - type: Item
+    size: Large
+  - type: BodyPart
+    slot: Leg
+    item: MachineLeg
+    machine: true
+    health: 120
+    maxHealth: 120
+    strength: 1.2
+    charge: 3600
+    mostCharge: 3600
+
+- type: entity
+  id: MachineHeart
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 6000
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/heart.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+    - type: Metal
+      colorA: [0.60, 0.38, 0.18]
+      colorB: [0.48, 0.30, 0.14]
+      colorC: [0.36, 0.23, 0.11]
+    - type: Metal
+      colorA: [0.30, 0.31, 0.34]
+      colorB: [0.24, 0.25, 0.27]
+      colorC: [0.18, 0.19, 0.20]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Heart
+    item: MachineHeart
+    machine: true
+    health: 60
+    maxHealth: 60
+    charge: 7200
+    mostCharge: 7200
+
+- type: entity
+  id: MachineLung
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 4000
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Body/lung.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+    - type: Metal
+      colorA: [0.30, 0.31, 0.34]
+      colorB: [0.24, 0.25, 0.27]
+      colorC: [0.18, 0.19, 0.20]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Lung
+    item: MachineLung
+    machine: true
+    health: 60
+    maxHealth: 60
+    strength: 1.2
+    charge: 7200
+    mostCharge: 7200
+
+# Held in a hand, it takes weight off a bad or missing leg (Asswipe.Shared/Components/Items/CrutchComponent.cs).
+#   takes  the share of what the legs lack that it makes up for
+#   side   how far out to the side it stands (m)
+- type: entity
+  id: Crutch
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.96
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 1.2]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Large
+  - type: Crutch
+    takes: 0.6
+    side: 0.35
+
+- type: entity
+  id: Battery
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.20, 0.45, 0.25]
+      colorB: [0.15, 0.34, 0.19]
+      colorC: [0.10, 0.24, 0.13]
+  - type: Item
+    size: Small
+  - type: BuildMaterial
+    material: Battery
+    count: 2

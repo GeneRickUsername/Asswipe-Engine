@@ -1,4 +1,5 @@
-﻿using Arch.Core.Extensions;
+﻿using Asswipe.Shared.Systems.Movement;
+using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
@@ -46,7 +47,9 @@ public sealed class ConditionTagSystem : EntitySystem
     /// third-person camera its tag sits right over the tag of whoever the player is facing.</summary>
     public bool ShowSelf { get; set; }
     /// <summary>Tags further than this from the camera (m) are hidden.</summary>
-    public float MaxDistance { get; set; } = 30f;
+    public float MaxDistance { get; set; } = 18f;
+    /// <summary>Maximum number of nearest overhead condition tags shown at once (prevents 300-NPC UI layout stalls and visual clutter).</summary>
+    public int MaxVisibleTags { get; set; } = 12;
     /// <summary>Height of the tag's bottom edge over the head bone (m).</summary>
     public float HeadClearance { get; set; } = 0.32f;
 
@@ -61,7 +64,7 @@ public sealed class ConditionTagSystem : EntitySystem
     }
 
     internal readonly Dictionary<Entity, Tag> Tags = new();
-    private readonly List<Entity> _rigs = new();
+    private readonly List<(Entity Rig, double DistSq)> _candidates = new();
     private readonly List<Entity> _gone = new();
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
 
@@ -98,12 +101,28 @@ public sealed class ConditionTagSystem : EntitySystem
 
         if (Showing)
         {
-            _rigs.Clear();
-            Core.World.Query(in Bodies, (Entity e) => _rigs.Add(e));
-            foreach (var rig in _rigs)
+            var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
+            var camFwd = Asswipe.Client.Context.RenderFrameContext.CameraForward;
+            double maxTagDistSq = (double)MaxDistance * MaxDistance;
+            _candidates.Clear();
+            Core.World.Query(in Bodies, (Entity e, ref TransformComponent t) =>
             {
+                if (!ShowSelf && IsLocalPlayer(e)) return;
+                var d = t.Position - eye;
+                double d2 = d.LengthSquared;
+                if (d2 > maxTagDistSq) return;
+                if (System.Numerics.Vector3.Dot(new System.Numerics.Vector3((float)d.X, (float)d.Y, (float)d.Z), camFwd) < -1.5f) return;
+                _candidates.Add((e, d2));
+            });
+            int maxVisible = _candidates.Count > 40 ? Math.Min(MaxVisibleTags, 4)
+                : (_candidates.Count > 24 ? Math.Min(MaxVisibleTags, 6) : Math.Max(1, MaxVisibleTags));
+            int limit = Math.Min(_candidates.Count, maxVisible);
+            if (_candidates.Count > limit)
+                _candidates.Sort(static (a, b) => a.DistSq.CompareTo(b.DistSq));
+            for (int i = 0; i < limit; i++)
+            {
+                var rig = _candidates[i].Rig;
                 if (!SkeletonHierarchy.IsAlive(rig)) continue;
-                if (!ShowSelf && IsLocalPlayer(rig)) continue;
                 if (!Tags.TryGetValue(rig, out var tag)) Tags[rig] = tag = new Tag();
                 tag.Seen = true;
                 Fill(rig, tag);
@@ -170,10 +189,10 @@ public sealed class ConditionTagSystem : EntitySystem
             tag.Head = _bones.TryGetValue("head", out var head) ? head : Entity.Null;
             tag.HeadLooked = true;
         }
-        var up = new Vector3D<double>(0, HeadClearance, 0);
+        var up = (CombatMovementSystem.UpOf(rig) * HeadClearance).ToDouble();
         if (SkeletonHierarchy.IsAlive(tag.Head) && tag.Head.Has<TransformComponent>())
             return tag.Head.Get<TransformComponent>().WorldMatrix.GetTranslation() + up;
-        return rig.Get<TransformComponent>().Position + new Vector3D<double>(0, 1.75, 0) + up;
+        return CombatMovementSystem.Above(rig, 1.75f) + up;
     }
 }
 

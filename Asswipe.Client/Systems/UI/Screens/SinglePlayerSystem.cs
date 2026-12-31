@@ -1,13 +1,13 @@
 using System.Diagnostics;
 using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Components.Networking;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Maps;
 using Silk.NET.Input;
 using Asswipe.Shared.Components.Player;
@@ -17,7 +17,7 @@ namespace Asswipe.Client.Systems.UI.Screens;
 /// <summary>
 /// Single Player: the "SinglePlayer" screen lists the maps in <c>Assets/Maps</c> (the folder is created when missing;
 /// unreadable files show their error), and Play loads the selected one locally with this client as the authority:
-/// the standalone background map is dropped, <see cref="MapSystem"/> instantiates the map and its enemies, the player
+/// <see cref="MapSystem"/> instantiates the map and its enemies, the player
 /// character is spawned at a player spawn under keyboard control and the combat camera takes over.
 ///
 /// <para>Escape in game opens "SinglePlayerPause" (resume, restart, options, back to the main menu, which unloads the map).
@@ -51,10 +51,10 @@ public sealed class SinglePlayerSystem : EntitySystem
     private readonly List<Entity> _rows = new();
     private List<MapFiles.Entry> _entries = new();
     private string _selected = string.Empty;
+    private int _scroll;
     private bool _dirty = true;
     private readonly Stopwatch _lastRowClick = Stopwatch.StartNew();
     private readonly Queue<(string Action, Entity Widget)> _pending = new();
-    private static readonly QueryDescription LocalMap = new QueryDescription().WithAll<LocalMapEntityComponent>();
 
     /// <summary>Map id of the running single-player session, empty when none.</summary>
     public string ActiveMap { get; private set; } = string.Empty;
@@ -77,6 +77,11 @@ public sealed class SinglePlayerSystem : EntitySystem
             string arg = ctx.Args.Length > 0 ? ctx.Args[0] : "status";
             if (arg == "unload") { Leave(); ctx.Success("Left single player."); return; }
             if (arg == "status") { ctx.Print(ActiveMap.Length > 0 ? $"Playing '{ActiveMap}', player #{PlayerEntity.Id}." : "No single-player map loaded."); return; }
+            if (MapFiles.ResolvePlayable(arg) == null && CraftFiles.Resolve(arg) != null)
+            {
+                ctx.Error($"'{arg}' is a craft/station blueprint (Assets/Crafts), not a playable world map. Spawn it from F7 -> Crafts or edit it in Factory Floor.");
+                return;
+            }
             if (Play(arg)) ctx.Success($"Playing '{arg}'.");
             else ctx.Error(LastError);
         });
@@ -94,8 +99,31 @@ public sealed class SinglePlayerSystem : EntitySystem
         }
 
         if (_root != _screens.CurrentRoot) Attach(_screens.CurrentRoot);
+        HandleScroll();
         DrainPending(onlyGlobal: false);
         if (_dirty) Refresh();
+    }
+
+    private void HandleScroll()
+    {
+        int maxScroll = Math.Max(0, _entries.Count - MaxVisibleRows);
+        if (maxScroll == 0) { _scroll = 0; return; }
+
+        int next = _scroll;
+        float wheel = Input.ScrollDelta.Y;
+        if (wheel != 0f && _list.IsAlive() && _list.Has<WidgetRectComponent>() && _list.Get<WidgetRectComponent>().Contains(Input.MousePosition))
+            next -= (int)MathF.Round(wheel);
+        if (Input.IsKeyPressedRaw(Key.Up)) next--;
+        if (Input.IsKeyPressedRaw(Key.Down)) next++;
+        if (Input.IsKeyPressedRaw(Key.PageUp)) next -= MaxVisibleRows;
+        if (Input.IsKeyPressedRaw(Key.PageDown)) next += MaxVisibleRows;
+
+        next = Math.Clamp(next, 0, maxScroll);
+        if (next != _scroll)
+        {
+            _scroll = next;
+            _dirty = true;
+        }
     }
 
     private void DrainPending(bool onlyGlobal)
@@ -117,16 +145,22 @@ public sealed class SinglePlayerSystem : EntitySystem
     [Event]
     public void OnScreenChanged(ref UiScreenChangedEvent ev)
     {
-        if (ActiveMap.Length == 0 || ev.ScreenId != OptionsScreenId || !ev.Root.IsAlive()) return;
-        if (ev.Root.Has<UiScreenComponent>())
+        if (ActiveMap.Length > 0 && ev.ScreenId == OptionsScreenId) PointOptionsBack(ev.Root, PauseScreenId);
+    }
+
+    /// <summary>Points the Options screen's Back button and Escape at <paramref name="screenId"/>.</summary>
+    internal void PointOptionsBack(Entity root, string screenId)
+    {
+        if (!root.IsAlive()) return;
+        if (root.Has<UiScreenComponent>())
         {
-            var screen = ev.Root.Get<UiScreenComponent>();
-            screen.Back = PauseScreenId;
-            ev.Root.Set(screen);
+            var screen = root.Get<UiScreenComponent>();
+            screen.Back = screenId;
+            root.Set(screen);
         }
-        var back = Proto.FindWidget(ev.Root, "OptionsBackButton");
+        var back = Proto.FindWidget(root, "OptionsBackButton");
         if (back != Entity.Null && back.Has<WidgetClickActionComponent>())
-            back.Set(new WidgetClickActionComponent { Action = "screen:" + PauseScreenId });
+            back.Set(new WidgetClickActionComponent { Action = "screen:" + screenId });
     }
 
     private void HandleEscape()
@@ -203,7 +237,9 @@ public sealed class SinglePlayerSystem : EntitySystem
         _dirty = false;
         SetText(_status, $"Maps in {MapFiles.EnsureDirectory()}");
 
-        int shown = Math.Min(_entries.Count, MaxVisibleRows);
+        int maxScroll = Math.Max(0, _entries.Count - MaxVisibleRows);
+        _scroll = Math.Clamp(_scroll, 0, maxScroll);
+        int shown = Math.Min(_entries.Count - _scroll, MaxVisibleRows);
         while (_rows.Count < shown && _list.IsAlive())
         {
             Entity row = Proto.SpawnWidget("MapRow", parent: _list);
@@ -219,9 +255,10 @@ public sealed class SinglePlayerSystem : EntitySystem
             row.Get<WidgetComponent>().Visible = used;
             if (!used) continue;
 
-            var entry = _entries[i];
+            int entryIdx = _scroll + i;
+            var entry = _entries[entryIdx];
             ref var listRow = ref row.Get<ListRowComponent>();
-            listRow.Index = i;
+            listRow.Index = entryIdx;
             listRow.Key = entry.Id;
             listRow.Selected = entry.Id == _selected;
             ref var colors = ref row.Get<WidgetStateColorsComponent>();
@@ -234,7 +271,7 @@ public sealed class SinglePlayerSystem : EntitySystem
         }
 
         SetText(_empty, _entries.Count == 0 ? "No maps yet: make one in Editor Selector > Map Editor, or drop a .yml into the folder above."
-            : _entries.Count > MaxVisibleRows ? $"+{_entries.Count - MaxVisibleRows} more not shown (console: maps)" : string.Empty);
+            : _entries.Count > MaxVisibleRows ? $"Showing {_scroll + 1}-{_scroll + shown} of {_entries.Count} maps (scroll wheel or Up/Down)" : string.Empty);
 
         var sel = _entries.FirstOrDefault(e => e.Id == _selected);
         SetText(_details, sel == null ? (LastError.Length > 0 ? LastError : "Select a map.")
@@ -259,8 +296,7 @@ public sealed class SinglePlayerSystem : EntitySystem
         _aimCamera.Disable();
         if (_network.IsConnected || _network.IsConnecting) _network.Disconnect();
 
-        DropStandaloneMap();
-        if (!_maps.Load(mapId, spawnCharacters: true, out string error))
+        if (!_maps.Load(mapId, mapInit: true, out string error))
         {
             LastError = error;
             LogError(error);
@@ -290,6 +326,20 @@ public sealed class SinglePlayerSystem : EntitySystem
         return true;
     }
 
+    /// <summary>Puts a new player body at the loaded map's player spawn and gives it the camera (the respawn command).</summary>
+    public bool SpawnBody(out string error)
+    {
+        error = string.Empty;
+        var site = _maps.FindSpawn(SpawnKind.Player);
+        string proto = site.Prototype.Length > 0 ? site.Prototype : MapSystem.DefaultPlayerPrototype;
+        var body = _maps.SpawnCharacter(proto, site.Position, site.YawDegrees, playerControlled: true);
+        if (body == Entity.Null) { error = $"Could not spawn the player prototype '{proto}'."; return false; }
+        PlayerEntity = body;
+        if (body.Has<CharacterRigComponent>()) _aimCamera.Enable();
+        else if (!_combatCamera.IsActive && !_combatCamera.Activate(out error)) return false;
+        return true;
+    }
+
     /// <summary>Unloads the single-player map and hands the camera back.</summary>
     public void Leave()
     {
@@ -299,15 +349,6 @@ public sealed class SinglePlayerSystem : EntitySystem
         _combatCamera.Deactivate();
         ActiveMap = string.Empty;
         PlayerEntity = Entity.Null;
-    }
-
-    /// <summary>The standalone client's background copy of test.yml (and anything else marked local) goes away.</summary>
-    private void DropStandaloneMap()
-    {
-        var local = new List<Entity>();
-        Core.World.Query(in LocalMap, (Entity e) => local.Add(e));
-        foreach (var e in local)
-            if (e.IsAlive()) DespawnEntity(e);
     }
 
     [Event]

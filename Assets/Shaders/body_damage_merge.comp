@@ -2,7 +2,7 @@
 // Merges a rectangle the CPU painted into a body's damage texture (BodyDamageTextures.RecordUploads).
 //
 // A texel is one packed uint (the R32_UINT view of the RGBA8 array): R damage, G dirt, B fluid amount (255 = full),
-// A fluid type (0 none, 1 water, 2 blood). The CPU owns R and G, so they replace the GPU's. B and A are fluid the CPU
+// A fluid type (0 none, 1 water, 2 blood, 3 other). The CPU owns R and G, so they replace the GPU's. B and A are fluid the CPU
 // painted since its last upload: it is added to what the texel already holds (blood that ran there, earlier paint) up to
 // full, and what does not fit is counted per layer and fluid type for the CPU to throw off the skin as drops. With flag
 // bit 0 set (a fresh or washed layer) the CPU's B and A replace the GPU's instead.

@@ -4,7 +4,6 @@
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
-  # - type: RadianceCascadeManager
   #   gridDimension: 8
   #   cascadeCount: 3
   #   cascadeSpacings: 

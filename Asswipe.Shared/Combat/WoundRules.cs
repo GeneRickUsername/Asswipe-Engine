@@ -4,13 +4,12 @@
 public static class WoundRules
 {
     /// <summary>
-    /// The wound a hit leaves: <paramref name="preferred"/> (a weapon's or attack's own) when the hit got through,
-    /// otherwise by damage type. A hit the armor stopped (or a ricochet) only bruises.
+    /// The wound a hit leaves by its damage type, unless the weapon or attack says otherwise. A hit the armor stopped
+    /// (or a ricochet) only bruises.
     /// </summary>
-    public static WoundKind Of(DamageType type, float sharpness, PenetrationOutcome outcome, WoundKind? preferred = null)
+    public static WoundKind Of(DamageType type, float sharpness, PenetrationOutcome outcome)
     {
-        if (outcome is PenetrationOutcome.Stopped or PenetrationOutcome.Ricochet) return WoundKind.Crushing;
-        if (preferred.HasValue) return preferred.Value;
+        if (outcome is PenetrationOutcome.Stopped or PenetrationOutcome.Partial or PenetrationOutcome.Ricochet) return WoundKind.Crushing;
         return type switch
         {
             DamageType.Ballistic or DamageType.Arrow => WoundKind.Piercing,

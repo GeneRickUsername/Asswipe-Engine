@@ -9,8 +9,12 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Items;
+using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Machines;
 
 namespace Asswipe.Client.Systems.Movement;
 
@@ -18,7 +22,8 @@ namespace Asswipe.Client.Systems.Movement;
 /// The local player's over-the-shoulder aim camera: makes the camera at the end of the player's
 /// <see cref="CharacterRigComponent"/> pole the active camera, locks the cursor while no menu or console is up, and turns
 /// mouse motion into <see cref="AimComponent"/> yaw/pitch (world space, so it never touches the body's tank-control yaw).
-/// The AimDownSights action (right mouse) aims down sights. ToggleCamera (V) swaps between this camera and the side-view combat camera.
+/// The AimDownSights action (right mouse) aims down sights. ToggleCamera (V) swaps between third and first person,
+/// which is kept (<see cref="ViewSettings"/>). From the side-view combat camera (console) it comes back to this one.
 ///
 /// <para>The local player is the player-controlled rigged character: in single player the one Single Player spawned, when
 /// connected the one the server assigned (<see cref="PredictedLocallyComponent"/>). While this camera is on, the player
@@ -76,6 +81,10 @@ public sealed class AimCameraSystem : EntitySystem
     public Vector3 CursorTarget { get; private set; }
     public bool HasCursorTarget { get; private set; }
 
+    private ViewSettings? _view;
+    /// <summary>First or third person, as the player left it.</summary>
+    public ViewSettings View => _view ??= ViewSettings.Load(LogWarning);
+
     public void Enable() => Enabled = true;
 
     public void Disable()
@@ -102,8 +111,8 @@ public sealed class AimCameraSystem : EntitySystem
         bool inGame = _screens.CurrentScreen.Length == 0 && !_console.IsOpen;
         if (Enabled && inGame && !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.ToggleCamera))
         {
-            if (Active) { Deactivate(); if (!_combatCamera.IsActive) _combatCamera.Activate(out _); Enabled = false; }
-            return;
+            View.FirstPerson = !View.FirstPerson;
+            View.Save(LogWarning);
         }
         if (!Enabled && inGame && !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.ToggleCamera) && _combatCamera.IsActive && FindLocalPlayer() != Entity.Null)
         {
@@ -120,6 +129,8 @@ public sealed class AimCameraSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(rig.Camera) || !rig.Camera.Has<CameraComponent>()) return; // rig builds at PostPhysics
 
         Activate(rig.Camera);
+        // A lane is seen from the side.
+        Player.Get<CharacterRigComponent>().FirstPerson = View.FirstPerson && !(AutoLaneFraming && Player.Get<CombatMovementComponent>() is { Initialized: true, InFreeZone: false });
         ref var move = ref Player.Get<CombatMovementComponent>();
         bool wasLane = LaneMode;
         LaneMode = AutoLaneFraming && move.Initialized && !move.InFreeZone;
@@ -133,8 +144,34 @@ public sealed class AimCameraSystem : EntitySystem
         if (wasLane && !LaneMode && move.ArenaCarry != 0) aim.Yaw = move.ArenaCarryYaw;
         Vector2 look = InjectedLook;
         InjectedLook = Vector2.Zero;
-        aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights));
+        aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights) && !InputActions.IsDown(GameAction.Interact));
         HasCursorTarget = false;
+
+        // The operating camera is fitted to the screen's shape.
+        var screen = Input.FramebufferSize;
+        if (screen.X > 0 && screen.Y > 0) Player.Get<CharacterRigComponent>().ViewAspect = (float)screen.X / screen.Y;
+
+        // At a machine the mouse belongs to the panel: no look, no aim. It stays locked. Alt frees it to leave, but while a hand
+        // holds a control it zooms out instead (MachineLeaveSystem), and then the look is as anywhere else.
+        bool operating = MachineInteraction.Operating(Core.World, Player) != Entity.Null, away = operating && Player.Get<MachineOperatorComponent>().Away;
+        if (away) aim.Aiming = false;
+        if (operating && !away)
+        {
+            aim.Aiming = false;
+            bool holds = MachineKeys.Holds(in Player.Get<MachineOperatorComponent>());
+            var cursor = InputActions.IsDown(GameAction.Interact) && !holds ? EngineCursorMode.Normal : EngineCursorMode.Raw;
+            // Only on a change: setting the mode drops the frame's mouse movement.
+            if (inGame && Input.CursorMode != cursor) Input.SetCursorMode(cursor);
+            return;
+        }
+
+        // At a machine's board, or with an item up to the eyes, the pointer is free to work on it.
+        if (Player.Has<BoardWorkerComponent>() || CloseLookView.Active(Player))
+        {
+            aim.Aiming = false;
+            if (inGame && Input.CursorMode == EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Normal);
+            return;
+        }
 
         if (LaneMode)
         {
@@ -199,7 +236,7 @@ public sealed class AimCameraSystem : EntitySystem
         CursorTarget = hit;
         HasCursorTarget = true;
         if (len < 0.25f) return;
-        aim.Yaw = Asswipe.Shared.Movement.CombatMovementSystem.YawOf(up, to);
+        aim.Yaw = Asswipe.Shared.Systems.Movement.CombatMovementSystem.YawOf(up, to);
         aim.Pitch = MathF.Asin(Math.Clamp(Vector3.Dot(to / len, up), -1f, 1f));
         aim.Initialized = true;
     }

@@ -1,4 +1,7 @@
-﻿using Asswipe.Shared.Animation;
+﻿using Asswipe.Shared.Data.Spills;
+using Asswipe.Shared.Animation;
+using Asswipe.Shared.Data.Reactions;
+using Asswipe.Shared.Data.Substances;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.YAML;
@@ -12,6 +15,8 @@ public sealed class Core : EngineClass, IDisposable
 
     /// <summary>Static-geometry ray casts (map boxes by default; the client's Bepu system swaps in its statics).</summary>
     public IWorldQuery WorldQuery { get; set; } = null!;
+    /// <summary>The ground of planets, once GroundSystem is there.</summary>
+    public IGroundQuery? Ground { get; set; }
     /// <summary>Ray against characters (aim traces). Null until a system provides one.</summary>
     public CharacterRaycast? CharacterQuery { get; set; }
 
@@ -21,13 +26,20 @@ public sealed class Core : EngineClass, IDisposable
 
     /// <summary>Compiled <c>PosePrototype</c> cache shared by every animation system (and the Animation Editor).</summary>
     public PoseCache PoseCache { get; }
+
+    /// <summary>What each fluid, gas and powder weighs, how it holds heat, and when it changes state.</summary>
+    public SubstanceCatalog Substances { get; }
+
+    /// <summary>What substances that share a container turn into.</summary>
+    public ReactionCatalog Reactions { get; }
     public SystemRegistry SystemRegistry { get; }
     public NetworkEntityRegistry NetworkEntityRegistry { get; }
     public NetworkMessageManager NetworkMessageManager { get; }
     public NetworkDirtyManager NetworkDirtyManager { get; }
-
-    private double _elapsedTime;
-    private const double PhysicsStartDelay = 10.0;
+    /// <summary>Heaps of powder that can be stood on.</summary>
+    public PileMap Piles { get; } = new();
+    /// <summary>Simulation and real-time clock (SS14-style <see cref="IGameTiming"/>).</summary>
+    public IGameTiming Timing { get; }
     public bool IsServer;
 
     public Core(bool server = false)
@@ -35,19 +47,24 @@ public sealed class Core : EngineClass, IDisposable
         IsServer = server;
         Instance = this;
 
+        Timing = new GameTiming();
+        IoCManager.Register<IGameTiming>(Timing);
+
         // 1. Create a clean Arch World instance (no plugin imports required)
         World = World.Create();
 
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         PoseCache = new PoseCache(PrototypeManager);
+        Substances = new SubstanceCatalog(PrototypeManager);
+        Reactions = new ReactionCatalog(PrototypeManager, Substances);
         SystemRegistry = new SystemRegistry();
         NetworkEntityRegistry = new NetworkEntityRegistry();
         NetworkMessageManager = new NetworkMessageManager();
         NetworkDirtyManager = new NetworkDirtyManager();
         NetworkMessageManager.RegisterAllMessages(typeof(INetworkMessage).Assembly);
         PhysicsContext = new PhysicsContext();
-        WorldQuery = new MapCollisionQuery(World);
+        WorldQuery = new MapCollisionQuery(World, Piles) { Ground = () => Ground };
     }
 
     public void Initialize(string prototypesDirectory = "Assets/Prototypes")
@@ -66,19 +83,15 @@ public sealed class Core : EngineClass, IDisposable
         return PrototypeManager.SpawnFromPrototype(protoName, fieldOverrides);
     }
 
-    public Dictionary<int, Entity> SpawnMapFromFilePath(string filePath) => PrototypeManager.SpawnMapFromFilePath(filePath);
-
     public void TickUpdate(float deltaTime)
     {
-        _elapsedTime += deltaTime;
+        Timing.AdvanceFrame(deltaTime);
+        if (Timing.Paused) return;
 
         // 2. Drive your systems via your SystemRegistry phases instead of Flecs pipelines
         SystemRegistry.RunPrePhysics(deltaTime);
         SystemRegistry.RunMain(deltaTime);
-
-        if (_elapsedTime >= PhysicsStartDelay)
-            SystemRegistry.RunPhysics(deltaTime);
-
+        SystemRegistry.RunPhysics(deltaTime);
         SystemRegistry.RunPostPhysics(deltaTime);
     }
 

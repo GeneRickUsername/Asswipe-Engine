@@ -1,0 +1,622 @@
+# Held items for working on machine boards: tools, loose parts, and the cover and board of a bay (BoardToolSystem). Spawn them from the spawn menu. What a tool
+# is good for is in its Tool ratings (Tools/Tools.yml).
+- type: entity
+  id: SolderingIron
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 20
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/soldering_iron.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.7, 0.7, 0.72]
+      colorB: [0.56, 0.56, 0.58]
+      colorC: [0.42, 0.42, 0.43]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: CloseLook
+    size: [0.14, 0.03]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Heating: 3, Precision: 4 }
+
+- type: entity
+  id: WireCutters
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 8
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/wire_cutters.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.8, 0.1, 0.1]
+      colorB: [0.64, 0.08, 0.08]
+      colorC: [0.48, 0.06, 0.06]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: CloseLook
+    size: [0.14, 0.05]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Cutting: 2, Gripping: 2, Precision: 3 }
+
+- type: entity
+  id: Pulser
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 35
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/pulser.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.9, 0.8, 0.1]
+      colorB: [0.72, 0.64, 0.08]
+      colorC: [0.54, 0.48, 0.06]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.95, 0.40, 0.00]
+      colorB: [0.76, 0.32, 0.00]
+      colorC: [0.57, 0.24, 0.00]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: CloseLook
+    size: [0.14, 0.03]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: BoardTool
+    tool: Pulser
+
+- type: entity
+  id: BoardSource
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_source.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Source
+    value: 1.2
+
+- type: entity
+  id: BoardAmplifier
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_amplifier.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Amplifier
+    value: 2.0
+
+- type: entity
+  id: BoardAttenuator
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_attenuator.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Attenuator
+    value: 2.0
+
+- type: entity
+  id: BoardWindow
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_window.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Window
+    min: 0.5
+    max: 5.0
+
+- type: entity
+  id: BoardClamp
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_clamp.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Clamp
+    max: 5.0
+
+- type: entity
+  id: BoardNot
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_not.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.25, 0.8]
+      colorB: [0.08, 0.20, 0.64]
+      colorC: [0.06, 0.15, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Not
+
+- type: entity
+  id: BoardAnd
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_and.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.25, 0.8]
+      colorB: [0.08, 0.20, 0.64]
+      colorC: [0.06, 0.15, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: And
+
+- type: entity
+  id: BoardOr
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_or.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.25, 0.8]
+      colorB: [0.08, 0.20, 0.64]
+      colorC: [0.06, 0.15, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Or
+
+- type: entity
+  id: BoardComparator
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_comparator.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.25, 0.8]
+      colorB: [0.08, 0.20, 0.64]
+      colorC: [0.06, 0.15, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Comparator
+    value: 1.0
+
+- type: entity
+  id: BoardLatch
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_latch.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.45, 0.15, 0.6]
+      colorB: [0.36, 0.12, 0.48]
+      colorC: [0.27, 0.09, 0.36]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Latch
+
+- type: entity
+  id: BoardActuator
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 4
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_actuator.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.75, 0.05, 0.05]
+      colorB: [0.60, 0.04, 0.04]
+      colorC: [0.45, 0.03, 0.03]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Actuator
+    id: vend
+
+- type: entity
+  id: BoardPulse
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/part_pulse.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.45, 0.15, 0.6]
+      colorB: [0.36, 0.12, 0.48]
+      colorC: [0.27, 0.09, 0.36]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Pulse
+
+- type: entity
+  id: WireSpool
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 0.1
+  - type: BuildMaterial
+    material: Wire
+    count: 20
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/wire_spool.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.95, 0.40, 0.00]
+      colorB: [0.76, 0.32, 0.00]
+      colorC: [0.57, 0.24, 0.00]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Small
+  - type: BoardTool
+    tool: Wire
+
+- type: entity
+  id: Screwdriver
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 4
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/screwdriver.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.10, 0.45, 0.80]
+      colorB: [0.08, 0.36, 0.64]
+      colorC: [0.06, 0.27, 0.48]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: CloseLook
+    size: [0.2, 0.03]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Driving: 4, Prying: 2, Precision: 2 }
+
+- type: entity
+  id: Wrench
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 9
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/wrench.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.67]
+      colorB: [0.50, 0.52, 0.55]
+      colorC: [0.38, 0.39, 0.42]
+  - type: CloseLook
+    size: [0.26, 0.06]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Driving: 3, Gripping: 4, Striking: 2 }
+
+- type: entity
+  id: Crowbar
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 12
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/crowbar.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.60, 0.06, 0.04]
+      colorB: [0.48, 0.05, 0.03]
+      colorC: [0.36, 0.04, 0.02]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: CloseLook
+    size: [0.6, 0.04]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Medium
+  - type: Tool
+    ratings: { Prying: 5, Striking: 3 }
+
+# What comes off a machine's board bay. Sizes match BoardBays.
+- type: entity
+  id: BayCover
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 6
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/board_cover.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.30, 0.31, 0.33]
+      colorB: [0.24, 0.25, 0.26]
+      colorC: [0.18, 0.19, 0.20]
+  - type: Item
+    size: Large
+  - type: BayCover
+  - type: LooseBody
+    dimensions: [0.98, 0.6, 0.02]
+    mass: 4.0
+
+- type: entity
+  id: CircuitBoard
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 15
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/circuit_board.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.25, 0.55, 0.25]
+      colorB: [0.20, 0.44, 0.20]
+      colorC: [0.15, 0.33, 0.15]
+    - type: Metal
+      colorA: [0.80, 0.36, 0.18]
+      colorB: [0.64, 0.29, 0.14]
+      colorC: [0.48, 0.22, 0.11]
+  - type: Item
+    size: Large
+  - type: Board
+    parts: []
+  - type: LooseBody
+    dimensions: [0.8, 0.48, 0.03]
+    mass: 1.5

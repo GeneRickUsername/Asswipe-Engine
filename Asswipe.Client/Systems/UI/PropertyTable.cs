@@ -8,30 +8,41 @@ using Asswipe.Shared.YAML;
 namespace Asswipe.Client.Systems.UI;
 
 /// <summary>
-/// An editable property table for editor panels: every property of the current selection is a row with its name, its
-/// value and - / + steppers, all visible at once instead of one property at a time behind prev/next arrows.
+/// An editable property table for editor panels: every property of the current selection is a row with its name and its value.
 ///
 /// <list type="bullet">
-/// <item>The value cell is a text field: type a value and press Enter. Numbers are read in the unit the cell shows
-/// (a cell showing "12.0 mm" takes millimetres); names (enums, yes/no, socket names) are matched against what the
-/// steppers cycle through.</item>
-/// <item>- / + step the value like the old arrows; clicking a name selects the row (the selection is what keyboard
-/// and gizmo shortcuts act on).</item>
-/// <item>Rows past the visible height scroll with the mouse wheel over the table.</item>
+/// <item>A number or a text is a field: type a value and press Enter. Numbers are read in the unit the cell shows (a cell
+/// showing "12.0 mm" takes millimetres).</item>
+/// <item>A value picked from a list (enums, yes/no, bones, sockets) is a button that opens the shared <see cref="SearchMenu"/>.</item>
+/// <item>Clicking a name selects the row. Rows past the visible height scroll with the mouse wheel over the table.</item>
 /// </list>
 ///
-/// The host editor owns the rows (<see cref="Row"/>: name, display, step, optional setters), calls
-/// <see cref="Sync"/> when its UI refreshes, and forwards its <c>&lt;prefix&gt;:prop-*</c> click and submit actions to
-/// <see cref="TryHandle"/>. Widgets come from the PropTableHeader / PropTableRow prototypes (Assets/Prototypes/UI/PropertyTable.yml).
+/// The host editor owns the rows (<see cref="Row"/>), calls <see cref="Sync"/> each frame, and forwards its
+/// <c>&lt;prefix&gt;:prop-*</c> click and submit actions to <see cref="TryHandle"/>. Widgets come from the PropTableHeader /
+/// PropTableRow prototypes (Assets/Prototypes/UI/PropertyTable.yml).
 /// </summary>
 public sealed class PropertyTable
 {
     /// <summary>
-    /// One property. <paramref name="Step"/> moves it by -1/+1 (fine or coarse, as the editor decides).
-    /// <paramref name="SetNumber"/> takes a typed number in storage units; <paramref name="SetText"/> takes typed text and
-    /// returns false if it can't use it. With neither, typed text is matched by stepping through the values.
+    /// One property. <paramref name="SetNumber"/> takes a typed number in storage units; <paramref name="SetText"/> takes typed
+    /// text and returns false if it can't use it. With <paramref name="Choices"/> the value is picked from that list, and
+    /// <paramref name="Choose"/> gets the index. With none of them it is only shown.
     /// </summary>
-    public sealed record Row(string Name, Func<string> Show, Action<int> Step, Action<float>? SetNumber = null, Func<string, bool>? SetText = null);
+    public sealed record Row(string Name, Func<string> Show, Action<float>? SetNumber = null, Func<string, bool>? SetText = null,
+        Func<IReadOnlyList<string>>? Choices = null, Action<int>? Choose = null)
+    {
+        /// <summary>One of the strings of a list.</summary>
+        public static Row Of(string name, Func<string> get, Func<IReadOnlyList<string>> choices, Action<string> set) =>
+            new(name, get, Choices: choices, Choose: i => { var all = choices(); if (i < all.Count) set(all[i]); });
+
+        public static Row Of<T>(string name, Func<T> get, Action<T> set) where T : struct, Enum =>
+            new(name, () => get().ToString(), Choices: Enum.GetNames<T>, Choose: i => set(Enum.Parse<T>(Enum.GetNames<T>()[i])));
+
+        public static Row Flag(string name, Func<bool> get, Action<bool> set, string yes = "yes", string no = "no") =>
+            new(name, () => get() ? yes : no, Choices: () => new[] { yes, no }, Choose: i => set(i == 0));
+
+        public bool ReadOnly => SetNumber == null && SetText == null && Choices == null;
+    }
 
     public const string RowPrototype = "PropTableRow";
     public const string HeaderPrototype = "PropTableHeader";
@@ -43,19 +54,24 @@ public sealed class PropertyTable
     private static readonly Vector4 NameSelected = new(1.0f, 0.78f, 0.25f, 1f);
 
     private readonly PrototypeManager _proto;
+    private readonly WidgetInteractionSystem _interaction;
+    private readonly SearchMenu _menu;
     private readonly string _prefix;
     private readonly int _visibleRows;
     private readonly float _nameWidth, _valueWidth;
     private readonly List<Entity> _rows = new();
     private Entity _container = Entity.Null;
     private Entity _header = Entity.Null;
-    private int _scroll;
+    private int _scroll, _menuRow = -1;
+    private bool _picked;
 
     /// <param name="prefix">The host's action prefix (<c>ik</c>, <c>wpn</c>, <c>anim</c>): rows raise <c>prefix:prop-select</c>,
-    /// <c>prefix:prop-dec</c>, <c>prefix:prop-inc</c> and <c>prefix:prop-set</c>.</param>
-    public PropertyTable(PrototypeManager proto, string prefix, int visibleRows = 10, float nameWidth = 128f, float valueWidth = 104f)
+    /// <c>prefix:prop-open</c> and <c>prefix:prop-set</c>, and the open list <c>prefix:prop:menu-*</c>.</param>
+    public PropertyTable(PrototypeManager proto, WidgetInteractionSystem interaction, string prefix, int visibleRows = 10, float nameWidth = 128f, float valueWidth = 160f)
     {
         _proto = proto;
+        _interaction = interaction;
+        _menu = new SearchMenu(proto, interaction, prefix + ":prop");
         _prefix = prefix;
         _visibleRows = Math.Max(1, visibleRows);
         _nameWidth = nameWidth;
@@ -63,8 +79,7 @@ public sealed class PropertyTable
     }
 
     public string SelectAction => _prefix + ":prop-select";
-    public string DecAction => _prefix + ":prop-dec";
-    public string IncAction => _prefix + ":prop-inc";
+    public string OpenAction => _prefix + ":prop-open";
     public string SetAction => _prefix + ":prop-set";
 
     /// <summary>Row widgets currently shown (tests).</summary>
@@ -73,11 +88,12 @@ public sealed class PropertyTable
 
     /// <summary>True for the actions this table raises.</summary>
     public bool Owns(string action) =>
-        action == SelectAction || action == DecAction || action == IncAction || action == SetAction;
+        action == SelectAction || action == OpenAction || action == SetAction || _menu.Owns(action);
 
     /// <summary>Forget the widgets (the host's panel was rebuilt or closed).</summary>
     public void Detach()
     {
+        _menu.Close();
         _rows.Clear();
         _container = Entity.Null;
         _header = Entity.Null;
@@ -88,8 +104,9 @@ public sealed class PropertyTable
     /// Shows <paramref name="rows"/> in <paramref name="container"/>, highlighting <paramref name="selected"/>. Values of a
     /// field being typed into are left alone. Scrolls with the wheel over the table and keeps the selection in view.
     /// </summary>
-    public void Sync(Entity container, IReadOnlyList<Row> rows, int selected, Entity focused)
+    public void Sync(Entity container, IReadOnlyList<Row> rows, int selected)
     {
+        _menu.Sync();
         if (!container.IsAlive()) return;
         if (container != _container)
         {
@@ -107,8 +124,7 @@ public sealed class PropertyTable
             Entity row = _proto.SpawnWidget(RowPrototype, parent: container);
             SizeCells(row);
             Bind(row, "Name", SelectAction);
-            Bind(row, "Dec", DecAction);
-            Bind(row, "Inc", IncAction);
+            Bind(row, "Pick", OpenAction);
             Entity value = _proto.FindWidget(row, "Value");
             if (value.IsAlive() && value.Has<WidgetTextInputComponent>()) value.Get<WidgetTextInputComponent>().Action = SetAction;
             _rows.Add(row);
@@ -117,7 +133,7 @@ public sealed class PropertyTable
         // Wheel over the table scrolls it.
         int maxScroll = Math.Max(0, rows.Count - _visibleRows);
         float wheel = Input.ScrollDelta.Y;
-        if (wheel != 0f && container.Has<WidgetRectComponent>() && container.Get<WidgetRectComponent>().Contains(Input.MousePosition))
+        if (wheel != 0f && !_menu.Contains(Input.MousePosition) && container.Has<WidgetRectComponent>() && container.Get<WidgetRectComponent>().Contains(Input.MousePosition))
             _scroll -= (int)MathF.Round(wheel);
         _scroll = Math.Clamp(_scroll, 0, maxScroll);
 
@@ -141,8 +157,14 @@ public sealed class PropertyTable
                 text.Color = isSelected ? NameSelected : NameNormal;
             }
             Entity value = _proto.FindWidget(row, "Value");
-            if (value.IsAlive() && value != focused && value.Has<WidgetTextComponent>())
-                value.Get<WidgetTextComponent>().Text = SafeShow(rows[i]);
+            Entity pick = _proto.FindWidget(row, "Pick");
+            // Only the cell that fits the row shows. A value nobody can set is a button that opens nothing.
+            bool typed = rows[i].SetNumber != null || rows[i].SetText != null;
+            bool listed = rows[i].Choices != null;
+            value.Get<WidgetComponent>().Visible = typed && !listed;
+            pick.Get<WidgetComponent>().Visible = listed || !typed;
+            pick.Get<WidgetTextComponent>().Text = listed ? SafeShow(rows[i]) + "  v" : SafeShow(rows[i]);
+            if (value != _interaction.FocusedWidget) value.Get<WidgetTextComponent>().Text = SafeShow(rows[i]);
         }
     }
 
@@ -164,15 +186,29 @@ public sealed class PropertyTable
         row = -1;
         changed = false;
         if (!Owns(action)) return false;
+        if (_menu.Owns(action))
+        {
+            // The list stays with the row it was opened for, whatever is selected by now.
+            row = _menuRow;
+            if (row < 0 || row >= rows.Count) { _menu.Close(); return false; }
+            _picked = false;
+            _menu.TryHandle(action, widget, text);
+            changed = _picked;
+            return true;
+        }
         if (!widget.IsAlive() || !widget.Has<ListRowComponent>()) return false;
         row = widget.Get<ListRowComponent>().Index;
         if (row < 0 || row >= rows.Count) return false;
         var r = rows[row];
 
-        if (action == DecAction || action == IncAction)
+        if (action == OpenAction)
         {
-            r.Step(action == IncAction ? 1 : -1);
-            changed = true;
+            bool open = !(_menu.IsOpen && _menuRow == row);
+            _menu.Close();
+            if (!open || r.Choices == null || r.Choose == null) return true;
+            var choices = r.Choices();
+            _menuRow = row;
+            _menu.Open(widget, choices, Current(choices, SafeShow(r)), i => { r.Choose(i); _picked = true; });
         }
         else if (action == SetAction)
         {
@@ -192,7 +228,18 @@ public sealed class PropertyTable
             r.SetNumber(v);
             return true;
         }
-        return MatchByStepping(r, text);
+        if (r.Choices == null || r.Choose == null) return false;
+        int hit = Current(r.Choices(), text);
+        if (hit < 0) return false;
+        r.Choose(hit);
+        return true;
+    }
+
+    private static int Current(IReadOnlyList<string> choices, string shown)
+    {
+        for (int i = 0; i < choices.Count; i++)
+            if (string.Equals(choices[i], shown, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
     }
 
     /// <summary>
@@ -209,7 +256,7 @@ public sealed class PropertyTable
         if (end < t.Length) { unit = t[end..]; t = t[..end].Trim(); }
         if (!float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value) || !float.IsFinite(value)) return false;
         if (unit.Length == 0) unit = ShownUnit(shown);
-        value *= unit switch { "mm" => 0.001f, "cm" => 0.01f, _ => 1f };
+        value *= unit switch { "mm" => 0.001f, "cm" => 0.01f, "km" => 1000f, _ => 1f };
         return true;
     }
 
@@ -217,29 +264,9 @@ public sealed class PropertyTable
     {
         var parts = shown.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         foreach (var p in parts)
-            if (p is "mm" or "cm") return p;
+            if (p is "mm" or "cm" or "km") return p;
         return string.Empty;
     }
-
-    /// <summary>Enum-like values: step forward until the shown text matches what was typed (case-insensitive prefix).</summary>
-    private static bool MatchByStepping(Row r, string text)
-    {
-        string start = SafeShow(r);
-        if (Matches(start, text)) return false;
-        for (int i = 0; i < 64; i++)
-        {
-            r.Step(1);
-            string now = SafeShow(r);
-            if (Matches(now, text)) return true;
-            if (now == start) break; // went all the way round
-        }
-        // Not found: step back to where it was.
-        for (int i = 0; i < 64 && SafeShow(r) != start; i++) r.Step(1);
-        return false;
-    }
-
-    private static bool Matches(string shown, string typed) =>
-        shown.StartsWith(typed, StringComparison.OrdinalIgnoreCase);
 
     private static string SafeShow(Row r)
     {
@@ -251,6 +278,7 @@ public sealed class PropertyTable
     {
         Resize(_proto.FindWidget(row, "Name"), _nameWidth);
         Resize(_proto.FindWidget(row, "Value"), _valueWidth);
+        Resize(_proto.FindWidget(row, "Pick"), _valueWidth);
     }
 
     private static void Resize(Entity cell, float width)
@@ -268,7 +296,7 @@ public sealed class PropertyTable
 
     private void SetIndex(Entity row, int index)
     {
-        foreach (var cell in new[] { "Name", "Value", "Dec", "Inc" })
+        foreach (var cell in new[] { "Name", "Value", "Pick" })
         {
             Entity w = _proto.FindWidget(row, cell);
             if (w.IsAlive() && w.Has<ListRowComponent>()) w.Get<ListRowComponent>().Index = index;

@@ -1,10 +1,6 @@
 - type: descriptorSet
   id: terrainMaterial
   bindings:
-    - binding: 0
-      descriptorType: CombinedImageSampler
-      count: 1
-      stageFlags: VertexBit | FragmentBit
     - binding: 1
       descriptorType: StorageBuffer
       count: 1
@@ -13,3 +9,11 @@
       descriptorType: StorageBuffer
       count: 1
       stageFlags: VertexBit | FragmentBit
+    - binding: 3
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 4
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit

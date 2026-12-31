@@ -1,0 +1,49 @@
+# Asswipe map (format 3): Continuous Hollow Centrifuge Station Ring (ZERO BlockGrid!).
+meta: { format: 3, nextUid: 12 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Ring, author: Asswipe, description: "A continuous hollow closed-loop spinning centrifuge ring station with walkable outer deck, refractive viewport sectors, and airlock hatches.", killHeight: -400 }
+    - { type: Spin, turnsPerMinute: [0, 3, 0] }
+- proto: LightSun
+  entities:
+  - uid: 2
+    components:
+    - { type: Transform, position: [0, 10, 0], rotation: [-40, 20, 0] }
+    - { type: Light, intensity: 2.5 }
+- proto: PlayerSpawn
+  entities:
+  - uid: 3
+    components:
+    - { type: Transform, position: [0, 0, 12.0], rotation: [-90, 0, 0] }
+- proto: Light
+  entities:
+  - uid: 4
+    components:
+    - { type: Transform, position: [0, 0, 11.2] }
+    - { type: Light, intensity: 5, range: 22 }
+  - uid: 5
+    components:
+    - { type: Transform, position: [11.2, 0, 0] }
+    - { type: Light, intensity: 5, range: 22 }
+  - uid: 6
+    components:
+    - { type: Transform, position: [0, 0, -11.2] }
+    - { type: Light, intensity: 5, range: 22 }
+  - uid: 7
+    components:
+    - { type: Transform, position: [-11.2, 0, 0] }
+    - { type: Light, intensity: 5, range: 22 }
+- proto: GravityConsole
+  entities:
+  - uid: 8
+    components:
+    - { type: Transform, position: [-2.0, -0.8, 12.2], rotation: [-90, -6, 0] }
+- proto: CraftHullStationRing
+  entities:
+  - uid: 10
+    components:
+    - { type: MapName, name: ringHull }
+    - { type: Transform, position: [0, 0, 0] }

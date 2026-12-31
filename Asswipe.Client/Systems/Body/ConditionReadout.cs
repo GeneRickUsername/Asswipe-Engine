@@ -5,6 +5,8 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Data.Body;
+using Asswipe.Shared.Systems.Body;
 using Asswipe.Systems.Physics;
 
 namespace Asswipe.Client.Systems.Body;
@@ -54,14 +56,18 @@ public static class ConditionReadout
         }
 
         if (hasReaction && reaction.Dying)
-            lines.Add(new("dying", $"Dying Â· {Secs(reaction.DyingLeft)}", ConditionSeverity.Critical));
+            lines.Add(new("dying", $"Dying · {Secs(reaction.DyingLeft)}", ConditionSeverity.Critical));
 
         AddConsciousness(rig, nerves, lines);
         AddStun(rig, hasReaction, reaction, nerves, ragdolls, lines);
+        AddFight(rig, lines);
         AddConcussion(rig, lines);
         AddPain(rig, lines);
         AddCirculation(rig, body, lines);
+        if (rig.Has<PressureLimitsComponent>() && rig.Get<PressureLimitsComponent>().Hurting > 0f)
+            lines.Add(new("pressure", "Harmful pressure", ConditionSeverity.Serious));
         AddLimbs(rig, lines);
+        AddWounds(rig, lines);
         AddOrgans(rig, body, lines);
     }
 
@@ -75,11 +81,24 @@ public static class ConditionReadout
         bool knockedOut = rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out;
         if (knockedOut) return;
         if (n.Unconscious)
-            lines.Add(new("conscious", $"Unconscious Â· wakes in {Secs(n.UnconsciousLeft)}", ConditionSeverity.Critical));
+            lines.Add(new("conscious", $"Unconscious · wakes in {Secs(n.UnconsciousLeft)}", ConditionSeverity.Critical));
         // On its feet but not all there (KnockoutSystem's dazed wander): it can't fight or steer.
         bool down = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         if (n.Dazed >= 0.5f && !down && !(rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State != KnockoutState.None))
-            lines.Add(new("dazed", n.Groggy > 0f ? $"Coming round Â· {Secs(n.Groggy)}" : "Dazed Â· wandering", ConditionSeverity.Serious));
+            lines.Add(new("dazed", n.Groggy > 0f ? $"Coming round · {Secs(n.Groggy)}" : "Dazed · wandering", ConditionSeverity.Serious));
+    }
+
+    /// <summary>Where it stands in a fight: held, bound or out of guard, any of them at once.</summary>
+    private static void AddFight(Entity rig, List<ConditionLine> lines)
+    {
+        if (ClinchSystem.InClinch(rig)) lines.Add(new("clinch", "Grappling", ConditionSeverity.Info));
+        if (BindSystem.IsBound(rig))
+        {
+            float control = rig.Get<BindComponent>().Control;
+            string who = control > 0.1f ? " · in control" : control < -0.1f ? " · losing it" : "";
+            lines.Add(new("bind", (rig.Get<BindComponent>().Armed ? "Weapon bound" : "Arm bound") + who, ConditionSeverity.Info));
+        }
+        if (GuardRecoverySystem.IsOut(rig)) lines.Add(new("guard", "Out of guard", ConditionSeverity.Mild));
     }
 
     /// <summary>Consciousness under which the tag reads Fading (it gets up dazed between the faint line and this).</summary>
@@ -93,13 +112,13 @@ public static class ConditionReadout
             switch (ko.State)
             {
                 case KnockoutState.Woozy:
-                    lines.Add(new("stun", $"Stunned Â· {Secs(ko.Duration - ko.Time)}", ConditionSeverity.Serious));
+                    lines.Add(new("stun", $"Stunned · {Secs(ko.Duration - ko.Time)}", ConditionSeverity.Serious));
                     break;
                 case KnockoutState.Falling:
-                    lines.Add(new("stun", $"Knocked out Â· {Secs(ko.CollapseTime - ko.Time + ko.OutTime)}", ConditionSeverity.Critical));
+                    lines.Add(new("stun", $"Knocked out · {Secs(ko.CollapseTime - ko.Time + ko.OutTime)}", ConditionSeverity.Critical));
                     return;
                 case KnockoutState.Out:
-                    lines.Add(new("stun", $"Knocked out Â· {Secs(ko.OutTime - ko.Time)}", ConditionSeverity.Critical));
+                    lines.Add(new("stun", $"Knocked out · {Secs(ko.OutTime - ko.Time)}", ConditionSeverity.Critical));
                     return;
             }
         }
@@ -121,13 +140,13 @@ public static class ConditionReadout
         float speed = ragdolls?.RootBodySpeed(rig) ?? 0f;
         if (speed >= TumbleSpeed)
         {
-            lines.Add(new("down", $"Thrown Â· {speed.ToString("0.0", Inv)} m/s", ConditionSeverity.Serious));
+            lines.Add(new("down", $"Thrown · {speed.ToString("0.0", Inv)} m/s", ConditionSeverity.Serious));
             return;
         }
         if (reaction.HeldDown)
         {
             string why = HeldDownReason(rig, nerves);
-            lines.Add(new("down", why.Length > 0 ? $"Down Â· {why}" : "Down", ConditionSeverity.Serious));
+            lines.Add(new("down", why.Length > 0 ? $"Down · {why}" : "Down", ConditionSeverity.Serious));
             return;
         }
         if (reaction.Struggling)
@@ -142,11 +161,11 @@ public static class ConditionReadout
         }
         if (GetUpSystem.StandingStrength(rig) < GetUpSystem.Config(rig).GetUpMinStrength)
         {
-            lines.Add(new("down", "Down Â· the legs won't hold it", ConditionSeverity.Serious));
+            lines.Add(new("down", "Down · the legs won't hold it", ConditionSeverity.Serious));
             return;
         }
         float left = MathF.Max(0f, reaction.GetUpDelay - reaction.StillTime);
-        lines.Add(new("down", $"Knocked down Â· up in {Secs(left)}", ConditionSeverity.Mild));
+        lines.Add(new("down", $"Knocked down · up in {Secs(left)}", ConditionSeverity.Mild));
     }
 
     private static string HeldDownReason(Entity rig, NerveSystem? nerves)
@@ -170,7 +189,7 @@ public static class ConditionReadout
                 float share = ko.Daze / MathF.Max(0.01f, ko.WoozyAt);
                 // It only wears off on the feet (not while out cold or falling).
                 string clears = ko.State is KnockoutState.None or KnockoutState.Woozy && ko.DazeDecay > 0f
-                    ? $" Â· clears in {Secs(ko.Daze / ko.DazeDecay)}" : string.Empty;
+                    ? $" · clears in {Secs(ko.Daze / ko.DazeDecay)}" : string.Empty;
                 var sev = share >= 1f ? ConditionSeverity.Serious : share >= 0.5f ? ConditionSeverity.Mild : ConditionSeverity.Info;
                 lines.Add(new("daze", $"Dazed {Pct(share)}{clears}", sev));
             }
@@ -183,7 +202,7 @@ public static class ConditionReadout
             if (daze >= MinDaze)
             {
                 var sev = daze >= 0.6f ? ConditionSeverity.Critical : daze >= 0.25f ? ConditionSeverity.Serious : ConditionSeverity.Mild;
-                lines.Add(new("concussion", $"Concussion {Pct(daze)} Â· clears in {Secs(daze / NerveDazeDecay)}", sev));
+                lines.Add(new("concussion", $"Concussion {Pct(daze)} · clears in {Secs(daze / NerveDazeDecay)}", sev));
             }
         }
     }
@@ -193,7 +212,7 @@ public static class ConditionReadout
         if (!rig.Has<NerveComponent>()) return;
         var n = rig.Get<NerveComponent>();
         if (!n.InPain) return;
-        lines.Add(new("pain", $"In pain Â· {Secs(n.PainLeft)}", ConditionSeverity.Serious));
+        lines.Add(new("pain", $"In pain · {Secs(n.PainLeft)}", ConditionSeverity.Serious));
     }
 
     private static void AddCirculation(Entity rig, BodySystem? body, List<ConditionLine> lines)
@@ -208,6 +227,12 @@ public static class ConditionReadout
         else if (c.Oxygen < 0.6f)
             lines.Add(new("oxygen", $"Low oxygen {Pct(c.Oxygen)}", c.Oxygen < 0.3f ? ConditionSeverity.Critical : ConditionSeverity.Serious));
 
+        if (rig.Has<BreathingComponent>() && rig.Get<BreathingComponent>() is { Holding: true } held)
+            lines.Add(new("air", $"Holding breath · {Secs(held.HeldSeconds)}", held.HeldSeconds < 15f ? ConditionSeverity.Critical : ConditionSeverity.Serious));
+        else if (rig.Has<BreathingComponent>() && rig.Get<BreathingComponent>().AirShare is < 0.9f and var share)
+            lines.Add(share <= 0f ? new("air", "No air to breathe", ConditionSeverity.Critical)
+                : new("air", $"Thin air: a breath gives {Pct(share)}", share < 0.4f ? ConditionSeverity.Serious : ConditionSeverity.Mild));
+
         float fraction = c.BloodFraction;
         if (c.Bleeding >= MinBleed)
         {
@@ -220,9 +245,9 @@ public static class ConditionReadout
             else if (c.InternalBleeding >= MinBleed) sb.Append(" (").Append((c.InternalBleeding * 1000f).ToString("0", Inv)).Append(" internal)");
             // At this rate (clotting slows it, so it is the soonest it could happen).
             float faintAt = c.FaintBlood * c.MaxBlood, deathAt = c.NoPerfusionBlood * c.MaxBlood;
-            if (c.Blood > faintAt) sb.Append(" Â· faint in ").Append(Secs((c.Blood - faintAt) / c.Bleeding));
-            else sb.Append(" Â· no blood to the organs in ").Append(Secs((c.Blood - deathAt) / c.Bleeding));
-            if (c.Press > 0.1f) sb.Append(" Â· pressed");
+            if (c.Blood > faintAt) sb.Append(" · faint in ").Append(Secs((c.Blood - faintAt) / c.Bleeding));
+            else sb.Append(" · no blood to the organs in ").Append(Secs((c.Blood - deathAt) / c.Bleeding));
+            if (c.Press > 0.1f) sb.Append(" · pressed");
             var sev = arterial || c.Bleeding >= 0.05f ? ConditionSeverity.Critical : c.Bleeding >= 0.01f ? ConditionSeverity.Serious : ConditionSeverity.Mild;
             lines.Add(new("bleed", sb.ToString(), sev));
         }
@@ -253,9 +278,22 @@ public static class ConditionReadout
         lines.Add(new("limbs", "Hurt " + sb, sev));
     }
 
+    /// <summary>The worst few wounds, in words.</summary>
+    private static void AddWounds(Entity rig, List<ConditionLine> lines)
+    {
+        if (WoundWork.Of(rig) is not { } wounds) return;
+        int line = 0;
+        foreach (var w in wounds.All.Where(w => w.Damage >= WoundShown).OrderByDescending(w => w.Damage).Take(WoundLines))
+            lines.Add(new($"wound{line++}", WoundWords.Of(w, wounds.Rules), w.State == WoundState.Open || !w.Heals ? ConditionSeverity.Serious : ConditionSeverity.Mild));
+    }
+
+    /// <summary>Wounds listed at most, and the least damage of one that is worth a line.</summary>
+    private const int WoundLines = 3;
+    private const float WoundShown = 5f;
+
     private static readonly (Limb, string)[] Limbs = { (Limb.ArmL, "L arm"), (Limb.ArmR, "R arm"), (Limb.LegL, "L leg"), (Limb.LegR, "R leg") };
 
-    /// <summary>Every vital organ's integrity (health / max), in body-plan order, two lines at most.</summary>
+    /// <summary>Every vital organ's integrity (health / max), in body-plan order, three on a line.</summary>
     private static void AddOrgans(Entity rig, BodySystem? body, List<ConditionLine> lines)
     {
         if (body == null) return;
@@ -270,6 +308,8 @@ public static class ConditionReadout
             if (!o.IsAlive() || !o.Has<OrganComponent>()) continue;
             var organ = o.Get<OrganComponent>();
             float f = organ.Function;
+            // Whole eyes and ears go without saying.
+            if (organ.Kind is OrganKind.Eye or OrganKind.Ear && f >= SenseShown) continue;
             worst = MathF.Min(worst, f);
             if (onLine > 0) sb.Append("  ");
             sb.Append(OrganName(organ)).Append(' ').Append(Pct(f));
@@ -281,6 +321,9 @@ public static class ConditionReadout
         }
         if (onLine > 0) lines.Add(new($"organs{line}", sb.ToString(), OrganSeverity(worst)));
     }
+
+    /// <summary>Eyes and ears are listed when they work less well than this.</summary>
+    private const float SenseShown = 0.95f;
 
     private static ConditionSeverity OrganSeverity(float worst) =>
         worst <= 0f ? ConditionSeverity.Critical : worst < 0.5f ? ConditionSeverity.Serious : worst < 0.95f ? ConditionSeverity.Mild : ConditionSeverity.Info;

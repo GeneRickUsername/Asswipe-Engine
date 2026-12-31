@@ -10,11 +10,14 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
     [Dependency] private NetworkDirtyManager _dirt = default!;
     [Dependency] private NetworkMessageManager Message = default!;
     [Dependency] public Core Core = default!;
+    [Dependency] public IGameTiming Timing = default!;
 
     public NetEntity GetNetEntity(Entity ent) => !Core.NetworkEntityRegistry.TryGetNetId(ent, out var netEnt) ? NetEntity.Invalid : netEnt;
     public Entity GetEntity(NetEntity netEnt) => !Core.NetworkEntityRegistry.TryGetEntity(netEnt, out var ent) ? default : ent;
 
     public void Dirty<T>(Entity ent) where T : struct => _dirt.MarkDirty<T>(ent);
+    /// <summary>For a change that happens once: sent reliably.</summary>
+    public void DirtyReliable<T>(Entity ent) where T : struct => _dirt.MarkDirtyReliable<T>(ent);
     public virtual void RegisterSystem() { }
 
     public virtual ExecutionPhase Phase => ExecutionPhase.Main;
@@ -71,7 +74,10 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
         if (Core.World.Has<T>(entity))
             Core.World.Set(entity, component);
         else
+        {
             Core.World.Add(entity, component);
+            _dirt.MarkDirtyReliable<T>(entity);
+        }
 
         var ev = new ComponentAddedEvent(entity, typeof(T));
         EventBus.Send(ref ev);
@@ -98,6 +104,7 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
             var ev = new ComponentRemovedEvent(entity, typeof(T));
             EventBus.Send(ref ev);
             Core.World.Remove<T>(entity);
+            _dirt.MarkRemoved<T>(entity);
             // Optional: Fire removal event if needed
             //EventBus.Send(new ComponentRemovedEvent<T>(entity));
         }

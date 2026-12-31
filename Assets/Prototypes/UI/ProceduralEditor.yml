@@ -1,0 +1,248 @@
+# Procedural Motion Editor (Editor Selector > Procedural Motion Editor).
+# ProceduralEditorSystem drives every named widget below: loads any rigged mesh prototype onto an isolated 3D treadmill
+# stage, previews all procedural locomotion/crouch/crawl/dive-leap-roll/gymnast-hand-push modes live with slow-mo and
+# single-step, draws live CoM / effector / floor-contact / treadmill overlays, and lets you edit every numeric parameter
+# on ProceduralMotionConfigComponent and CombatMovementComponent in real time.
+
+- type: widget
+  id: ProceduralEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: ProceduralEditor
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: PROCEDURAL MOTION
+        font: stencil
+        fontSize: 22
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 32]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Rig / Mesh prototype"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: ProtoLabel
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetClickAction
+          action: proc:proto-dropdown
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Live motion test"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: ModeLabel
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetClickAction
+          action: proc:mode-dropdown
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PauseButton
+        components:
+        - type: WidgetRect
+          size: [72, 26]
+        - type: WidgetText
+          text: "Pause"
+        - type: WidgetClickAction
+          action: proc:pause
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [62, 26]
+        - type: WidgetText
+          text: "Step"
+        - type: WidgetClickAction
+          action: proc:step
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [76, 26]
+        - type: WidgetText
+          text: "Restart"
+        - type: WidgetClickAction
+          action: proc:restart
+      - widget: SmallButton
+        name: SpeedButton
+        components:
+        - type: WidgetRect
+          size: [78, 26]
+        - type: WidgetText
+          text: "1.00x"
+        - type: WidgetClickAction
+          action: proc:speed-cycle
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: OverlayButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Overlay: ON"
+        - type: WidgetClickAction
+          action: proc:overlay-toggle
+      - widget: SmallButton
+        name: HeadingButton
+        components:
+        - type: WidgetRect
+          size: [98, 24]
+        - type: WidgetText
+          text: "Heading: 0 deg"
+        - type: WidgetClickAction
+          action: proc:heading-cycle
+      - widget: SmallButton
+        name: TestSpeedButton
+        components:
+        - type: WidgetRect
+          size: [100, 24]
+        - type: WidgetText
+          text: "Test Spd: 3.8"
+        - type: WidgetClickAction
+          action: proc:testspeed-cycle
+    - widget: DimMonoLabel
+      name: ReadoutLabel
+      components:
+      - type: WidgetRect
+        size: [300, 62]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Parameter group"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: CategoryLabel
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetClickAction
+          action: proc:cat-dropdown
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [120, 28]
+        - type: WidgetText
+          text: "Reset Defaults"
+        - type: WidgetClickAction
+          action: proc:reset
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [176, 28]
+        - type: WidgetText
+          text: "Apply to Live Player"
+          fontSize: 14
+          padding: [6, 4, 6, 4]
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: proc:apply-world
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+
+  - name: PropPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [344, 12]
+      size: [348, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: HRow
+      children:
+      - widget: AnimEditorSection
+        name: PropHeader
+        components:
+        - type: WidgetRect
+          size: [324, 24]
+        - type: WidgetText
+          text: "Live Procedural Variables (Enter to apply)"
+    - name: PropTable
+      components:
+      - type: WidgetRect
+        size: [324, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [0, 2, 0, 2]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.045, 1.0]
+        cornerRadius: 3
+      - type: WidgetInteractable
+        blocksInput: true
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "Orbit/Pan/Hotkeys configurable in Options > Controls > Editor   Type any number + Enter to tune live"

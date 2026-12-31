@@ -5,7 +5,7 @@ namespace Asswipe.Shared.Components.Animation;
 
 /// <summary>
 /// A rig's wall-run pose at runtime (WallRunAnimationSystem): the lean spring (with the wall it leans off and how far its
-/// face is), the distance run on the wall (the feet's wheel) and the in-plane pitch spring along the run.
+/// face is) and the distance run on the wall (the feet's wheel).
 /// </summary>
 public struct WallRunPoseStateComponent : IComponent
 {
@@ -15,11 +15,9 @@ public struct WallRunPoseStateComponent : IComponent
     [YamlIgnore] public Vector3 Normal;
     [YamlIgnore] public float Distance;
     [YamlIgnore] public float Travel;
-
-    [YamlIgnore] public bool PitchActive;
-    [YamlIgnore] public float PitchAngle;
-    [YamlIgnore] public float PitchVelocity;
-    [YamlIgnore] public Vector3 PitchNormal;
+    /// <summary>Getting on: which foot steps onto the wall first, and whether both are on yet.</summary>
+    [YamlIgnore] public bool LeadRight;
+    [YamlIgnore] public bool BothFeetOn;
 
     public WallRunPoseStateComponent() { }
 }

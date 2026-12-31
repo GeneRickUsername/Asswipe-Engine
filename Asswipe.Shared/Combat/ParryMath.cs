@@ -6,6 +6,20 @@ namespace Asswipe.Shared.Combat;
 /// <summary>The maths of a parry: how good it was, and the one velocity kick it gives the attacker's weapon.</summary>
 public static class ParryMath
 {
+    /// <summary>Only motion into the contact contributes to recoil. Sweep normals can face either way.</summary>
+    public static bool TryContact(Vector3 blow, Vector3 normal, out Vector3 recoil, out float incidence)
+    {
+        recoil = default;
+        incidence = 0f;
+        if (!float.IsFinite(normal.LengthSquared()) || !float.IsFinite(blow.LengthSquared())
+            || normal.LengthSquared() <= 1e-8f || blow.LengthSquared() <= 1e-8f) return false;
+        recoil = Vector3.Normalize(normal);
+        float dot = Vector3.Dot(Vector3.Normalize(blow), recoil);
+        if (dot > 0f) recoil = -recoil;
+        incidence = MathF.Min(1f, MathF.Abs(dot));
+        return true;
+    }
+
     /// <summary>Restitution of a parry unless tuned (low: a knock, not a bounce); the server's contact check assumes it.</summary>
     public const float DefaultRestitution = 0.2f;
     /// <summary>Quality at or above which a contact is a parry; below it a soft block.</summary>

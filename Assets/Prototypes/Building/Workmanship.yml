@@ -1,0 +1,33 @@
+# How well people build (Asswipe.Shared/Prototypes/Building/WorkmanshipPrototype.cs). When a step is done:
+#   difference = mastery + ability (-5 to 5) + specialization + the step's difficulty + the tool's bonus - a d100
+#   scrapAt, shoddyAt, inferiorAt     at most this difference: the step's material is ruined, or the work is poor
+#   superiorFrom, masterworkFrom      at least this: good work, if they are an Expert, or a Master
+#   perPoint, mostPoints              what a specialization point adds to its branch, and most in one
+#   teachesBelow                      a step only teaches while mastery and difficulty add up to less
+#   difficultyPerExperience           one experience for each this much its difficulty is under 100
+- type: workmanship
+  id: Default
+  skill: Construction
+  scrapAt: -30
+  shoddyAt: -20
+  inferiorAt: -10
+  superiorFrom: 10
+  masterworkFrom: 20
+  perPoint: 5
+  mostPoints: 3
+  teachesBelow: 110
+  difficultyPerExperience: 10
+
+# The same roll for surgery (Body/Surgery.yml): scrapAt or less does harm, inferiorAt or less works badly.
+- type: workmanship
+  id: Medicine
+  skill: Medicine
+  scrapAt: -30
+  shoddyAt: -20
+  inferiorAt: -10
+  superiorFrom: 10
+  masterworkFrom: 20
+  perPoint: 5
+  mostPoints: 3
+  teachesBelow: 110
+  difficultyPerExperience: 10

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Shared.Models;
 using Silk.NET.Assimp;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
@@ -29,6 +30,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
     private uint _nextMeshId = 1;
 
     private readonly DeferredDeletionQueue _deletionQueue = new();
+    /// <summary>What meshes with the same triangles are made in (<see cref="UploadPatch"/>).</summary>
+    private readonly Dictionary<uint[], VulkanPatchPool> _patches = new(ReferenceEqualityComparer.Instance);
 
     public VulkanMeshManager()
     {
@@ -65,19 +68,21 @@ public class VulkanMeshManager : EngineClass, IDisposable
         return _nextMeshId++;
     }
 
-    public uint GetOrLoadMesh(string path)
+    /// <param name="offset">Moves a static mesh (m), for a model whose origin isn't where the entity's is.</param>
+    public uint GetOrLoadMesh(string path, Vector3 offset = default)
     {
-        if (_pathToId.TryGetValue(path, out uint id))
+        string key = offset == default ? path : $"{path}@{offset.X:R},{offset.Y:R},{offset.Z:R}";
+        if (_pathToId.TryGetValue(key, out uint id))
         {
             _loadedMeshes[id].AddRef();
             return id;
         }
 
-        VulkanMeshAsset meshAsset = LoadMeshFromFile(path);
+        VulkanMeshAsset meshAsset = LoadMeshFromFile(path, offset);
         uint newId = GetNextMeshId();
 
         _loadedMeshes[newId] = meshAsset;
-        _pathToId[path] = newId;
+        _pathToId[key] = newId;
 
         return newId;
     }
@@ -104,15 +109,41 @@ public class VulkanMeshManager : EngineClass, IDisposable
         {
             if (pair.Value == meshId) { targetPath = pair.Key; break; }
         }
-        if (targetPath != null) _pathToId.Remove(targetPath);
+        if (targetPath != null)
+        {
+            _pathToId.Remove(targetPath);
+            LogInfo($"Queued mesh {targetPath} for deferred disposal.");
+        }
 
         _freeMeshIds.Add(meshId);
         TrimFreeIds();
-
-        LogInfo($"Queued Mesh ID {meshId} for deferred disposal on tick {_deletionQueue.CurrentFrameIndex}.");
     }
 
-    private unsafe VulkanMeshAsset LoadMeshFromFile(string filePath)
+    private VulkanMeshAsset LoadMeshFromFile(string filePath, Vector3 offset) => Upload(ReadFile(filePath, offset));
+
+    /// <summary>
+    /// A mesh that is worked out instead of loaded. It is made once for as long as something uses it, and
+    /// <paramref name="key"/> names it as a path names a file.
+    /// </summary>
+    public uint GetOrMake(string key, Func<MeshData> make)
+    {
+        if (_pathToId.TryGetValue(key, out uint id))
+        {
+            _loadedMeshes[id].AddRef();
+            return id;
+        }
+        var asset = Upload(make());
+        uint made = GetNextMeshId();
+        _loadedMeshes[made] = asset;
+        _pathToId[key] = made;
+        return made;
+    }
+
+    /// <summary>The next one that asks for <paramref name="key"/> gets it made anew. Who has the old one keeps it.</summary>
+    public void Forget(string key) => _pathToId.Remove(key);
+
+    /// <summary>Reads a model without putting it on the graphics card.</summary>
+    public unsafe MeshData ReadFile(string filePath, Vector3 offset = default)
     {
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Mesh not found: '{filePath}'");
@@ -180,28 +211,82 @@ public class VulkanMeshManager : EngineClass, IDisposable
         }
         else
         {
-            SceneUnits.ScaleVertices(vertices, SceneUnits.MetresPerUnit(scene));
+            PlaceParts(scene, parts, vertices);
+            SceneUnits.ScaleVertices(vertices, SceneScale.MetresPerUnit(scene));
+            if (offset != default)
+                for (int i = 0; i < vertices.Length; i++) vertices[i].Position += offset;
         }
 
         _assimp.FreeScene(scene);
+        return new MeshData(vertices, indices.ToArray(), skeletonData);
+    }
 
-        // Buffer allocation logic...
+    private unsafe VulkanMeshAsset Upload(MeshData mesh)
+    {
+        var (vertices, indices, skeletonData) = mesh;
         BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit | BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
         BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit | BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
         CreateGpuBuffer(vertices, vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
-        CreateGpuBuffer(indices.ToArray(), indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
+        CreateGpuBuffer(indices, indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
 
         var blas = new VulkanBLAS(_vk, _device, _khrAccel);
-        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Length, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _buffer);
+        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Length, (uint)sizeof(Vertex), iBuffer, (uint)indices.Length, _buffer);
 
-        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData)
+        ComputeBounds(vertices, out Vector3 boundsCenter, out float boundsRadius);
+        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Length, blas, blas.DeviceAddress, skeletonData)
         {
             // Kept for SkinnedBlasCache, which re-skins the mesh on the CPU so shadows follow the pose.
             SkinSourceVertices = skeletonData != null ? vertices : null,
             // Kept for BodyDamageSystem, which paints hits into the body's damage texture through these triangles' UV0.
-            SkinSourceIndices = skeletonData != null ? indices.ToArray() : null
+            SkinSourceIndices = skeletonData != null ? indices : null,
+            BoundsCenter = boundsCenter,
+            BoundsRadius = boundsRadius
         };
+    }
+
+    private static void ComputeBounds(Vertex[] vertices, out Vector3 center, out float radius)
+    {
+        if (vertices == null || vertices.Length == 0) { center = Vector3.Zero; radius = 0f; return; }
+        Vector3 min = vertices[0].Position, max = min;
+        for (int i = 1; i < vertices.Length; i++)
+        {
+            var p = vertices[i].Position;
+            min = Vector3.Min(min, p);
+            max = Vector3.Max(max, p);
+        }
+        center = (min + max) * 0.5f;
+        float maxR2 = 0f;
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            float d2 = Vector3.DistanceSquared(vertices[i].Position, center);
+            if (d2 > maxR2) maxR2 = d2;
+        }
+        radius = MathF.Sqrt(maxR2);
+    }
+
+    /// <summary>Puts each part of a static model where its node has it.</summary>
+    private static unsafe void PlaceParts(Scene* scene, List<IntPtr> parts, Vertex[] vertices)
+    {
+        int first = 0;
+        foreach (var part in parts)
+        {
+            uint index = 0;
+            while (index < scene->MNumMeshes && (IntPtr)scene->MMeshes[index] != part) index++;
+            int end = first + (int)((Mesh*)part)->MNumVertices;
+            var place = SceneNodes.GlobalOf(scene, index);
+            if (!place.IsIdentity)
+            {
+                var turn = SceneNodes.ForNormals(place);
+                for (int i = first; i < end; i++)
+                {
+                    vertices[i].Position = Vector3.Transform(vertices[i].Position, place);
+                    var normal = Vector3.TransformNormal(vertices[i].Normal, turn);
+                    if (normal.LengthSquared() > 0f) vertices[i].Normal = Vector3.Normalize(normal);
+                }
+            }
+            first = end;
+        }
     }
 
     /// <summary>
@@ -283,7 +368,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
         foreach (var (_, (index, invBind)) in skeletonData.BoneInfo)
             offsets[index] = invBind;
 
-        Matrix4x4 meshNodeGlobal = FindMeshNodeGlobal(scene->MRootNode, meshIndex: 0, Matrix4x4.Identity) ?? Matrix4x4.Identity;
+        Matrix4x4 meshNodeGlobal = SceneNodes.GlobalOf(scene, meshIndex: 0);
         var convention = SkinBindSpace.Bake(vertices, meshNodeGlobal, skeletonData.RootNode.Transformation, offsets);
         if (convention == SkinBindSpace.OffsetConvention.SceneSpace)
             LogInfo($"'{filePath}': bone offsets are scene-space; baked the mesh node transform into the bind pose.");
@@ -295,7 +380,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
         }
 
         // Last, once everything is in skeleton space: scene units -> metres for vertices, bind matrices and node tree.
-        float metresPerUnit = SceneUnits.MetresPerUnit(scene);
+        float metresPerUnit = SceneScale.MetresPerUnit(scene);
         SceneUnits.ScaleVertices(vertices, metresPerUnit);
         SceneUnits.ScaleSkeleton(skeletonData, metresPerUnit);
 
@@ -319,21 +404,6 @@ public class VulkanMeshManager : EngineClass, IDisposable
             return null;
         }
         return Walk(node, null);
-    }
-
-    /// <summary>Global (scene root to node, row-vector) transform of the first node that references <paramref name="meshIndex"/>.</summary>
-    private static unsafe Matrix4x4? FindMeshNodeGlobal(Node* node, uint meshIndex, Matrix4x4 parentGlobal)
-    {
-        Matrix4x4 global = Matrix4x4.Transpose(node->MTransformation) * parentGlobal;
-        for (uint i = 0; i < node->MNumMeshes; i++)
-            if (node->MMeshes[i] == meshIndex) return global;
-
-        for (uint i = 0; i < node->MNumChildren; i++)
-        {
-            var found = FindMeshNodeGlobal(node->MChildren[i], meshIndex, global);
-            if (found.HasValue) return found;
-        }
-        return null;
     }
 
     private static unsafe AssimpNodeData ReadNodeHierarchy(Node* node)
@@ -377,6 +447,25 @@ public class VulkanMeshManager : EngineClass, IDisposable
         _vk.UnmapMemory(_device, memory);
     }
 
+    /// <summary>
+    /// Uploads one of many meshes that have the same triangles between other points, while a frame is recorded. Nothing waits for the graphics card: it gets the
+    /// mesh ready for the rays as part of that frame, so they may meet it from the next frame on.
+    /// </summary>
+    /// <param name="vertices">Always as many for the same triangles.</param>
+    /// <param name="indices">Always the same array. It is uploaded once and kept.</param>
+    /// <param name="cmd">Outside any rendering pass.</param>
+    public unsafe uint UploadPatch<T>(T[] vertices, uint[] indices, CommandBuffer cmd) where T : unmanaged
+    {
+        if (!_patches.TryGetValue(indices, out var pool))
+        {
+            CreateGpuBuffer(indices, BufferUsageFlags.IndexBufferBit | VulkanPatchPool.Rays, out Buffer buffer, out DeviceMemory memory);
+            _patches[indices] = pool = new VulkanPatchPool(_vk, _device, _khrAccel, _buffer, buffer, memory, (uint)indices.Length, (uint)vertices.Length, (uint)sizeof(T));
+        }
+        uint id = GetNextMeshId();
+        _loadedMeshes[id] = pool.Make<T>(vertices, cmd);
+        return id;
+    }
+
     public uint UploadDynamicMesh<T>(T[] vertices, uint[] indices) where T : unmanaged
     {
         if (vertices == null || vertices.Length == 0 || indices == null || indices.Length == 0)
@@ -410,6 +499,12 @@ public class VulkanMeshManager : EngineClass, IDisposable
         }
 
         VulkanMeshAsset meshAsset = new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Length, blas, blas.DeviceAddress);
+        if (vertices is Vertex[] vertexArray)
+        {
+            ComputeBounds(vertexArray, out Vector3 bc, out float br);
+            meshAsset.BoundsCenter = bc;
+            meshAsset.BoundsRadius = br;
+        }
 
         uint newId = GetNextMeshId();
         _loadedMeshes[newId] = meshAsset;
@@ -428,6 +523,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
         _deletionQueue.DisposeAll();
         foreach (var mesh in _loadedMeshes.Values) mesh.Dispose();
         _loadedMeshes.Clear();
+        foreach (var pool in _patches.Values) pool.Dispose();
+        _patches.Clear();
         _pathToId.Clear();
         _freeMeshIds.Clear();
     }

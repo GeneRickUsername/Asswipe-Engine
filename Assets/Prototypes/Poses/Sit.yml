@@ -1,0 +1,34 @@
+# Sitting in a chair: upright, the thighs level, the shins straight down and the hands on the thighs.
+# SitAnimationSystem puts the hips on the seat. Effectors in character space (+Z forward, +X left), for hips at standing height.
+- type: pose
+  id: "Sit"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.2
+  handL: Hand_Open
+  handR: Hand_Open
+  bones:
+  - bone: "foot.L"
+    rotation: [-0.523184, -0.103382, -0.087941, 0.841343]
+  - bone: "foot.R"
+    rotation: [-0.523184, 0.103383, 0.08794, 0.841342]
+  - bone: "shin.L"
+    rotation: [0.707107, 0, 0, 0.707107]
+  - bone: "shin.R"
+    rotation: [0.707107, 0, 0, 0.707107]
+  - bone: "thigh.L"
+    rotation: [0.707107, 0, 0, 0.707107]
+  - bone: "thigh.R"
+    rotation: [0.707107, 0, 0, 0.707107]
+  effectors:
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0.17, 1.12, 0.3]
+    pole: [0.6, 1.1, -0.4]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.17, 1.12, 0.3]
+    pole: [-0.6, 1.1, -0.4]

@@ -12,6 +12,10 @@ namespace Asswipe.Client.Systems.UI.DevTools;
 /// </summary>
 public sealed class SystemProfilerViewSystem : EntitySystem
 {
+    [Dependency] private Asswipe.Systems.Physics.BepuPhysicsSystem _bepu = default!;
+    [Dependency] private Animation.AnimationEvaluationSystem _anim = default!;
+    [Dependency] private Vulkan.VulkanRenderSystem _render = default!;
+    [Dependency] private Audio.SoundSystem _sound = default!;
     [Dependency] private UiVisualizerSystem _visualizers = default!;
 
     public const string VisualizerId = "SystemProfiler";
@@ -169,7 +173,15 @@ public sealed class SystemProfilerViewSystem : EntitySystem
         {
             int n = selected.CopyHistory(_systemSamples, profiler.Head, profiler.SampleCount);
             SetGraph("SystemGraph", _systemSamples, n);
-            SetText("SelectedLabel", $"{selected.Name} ({selected.Phase}): last {selected.LastMs:F3}  avg {selected.AverageMs:F3}  min {selected.MinMs:F3}  max {selected.MaxMs:F3} ms");
+            SetText("SelectedLabel", selected.Name.StartsWith("AnimationEvaluationSystem", StringComparison.Ordinal)
+                ? $"Eval {_anim.EvaluatedRigs} skip {_anim.DeferredRigs} phys {_anim.PhysicsPoses} | 30/15/8 Hz {_anim.NearRigs}/{_anim.MidRigs}/{_anim.FarRigs} | layers {_anim.LayersMs:F2} commit {_anim.CommitMs:F2} IK {_anim.TargetsMs:F2}"
+                : selected.Name.StartsWith("VulkanRenderSystem", StringComparison.Ordinal)
+                ? $"CPU gather {_render.GatherMs:F2}  wounds + clusters {_render.SurfaceMs:F2}  ocean {_render.OceanMs:F2} ms"
+                : selected.Name.StartsWith("SoundSystem", StringComparison.Ordinal)
+                ? $"Voices {_sound.PlayingCount}  refreshed {_sound.PathsUpdated}  rays avg {_sound.RayMilliseconds:F2} ms"
+                : selected.Name.StartsWith("BepuPhysicsSystem", StringComparison.Ordinal)
+                ? $"Bepu {_bepu.ActiveBodies} active  {_bepu.StepsLastFrame} steps drop {_bepu.DroppedSteps}  sim {_bepu.SolverMs:F2}  callbacks {_bepu.CallbackMs:F2}  proxies {_bepu.ProxyMs:F2} ms"
+                : $"{selected.Name} ({selected.Phase}): last {selected.LastMs:F3}  avg {selected.AverageMs:F3}  min {selected.MinMs:F3}  max {selected.MaxMs:F3} ms");
         }
         else
         {

@@ -1,20 +1,17 @@
 # Animation Editor (Editor Selector > Animation Editor). AnimationEditorSystem drives every named widget below.
 # The screen root has no backdrop so the 3D preview stays visible; only the side panel and the effector markers
 # take clicks. Actions:
-#   anim:proto-prev / anim:proto-next / anim:proto-load     pick and (re)load the previewed entity prototype
-#   anim:bone-prev / anim:bone-next / anim:hops-dec / anim:hops-inc / anim:effector-add
+#   anim:proto-dropdown / anim:bone-dropdown / anim:weapon-dropdown / anim:pose-dropdown   searchable lists (SearchMenu.yml)
+#   anim:proto-input / anim:proto-load     (re)load the typed entity prototype
+#   anim:hops-set (text) / anim:effector-add
 #   anim:effector-select (rows and markers) / anim:effector-remove / anim:effector-toggle / anim:effector-snap
-#   anim:nudge:<axis><sign>  e.g. anim:nudge:x+ (moves the selected effector 2 cm in rig space)
-#   anim:turn:<axis><sign>   e.g. anim:turn:y- (turns the selected effector 15 deg about a gizmo axis; switches its rotation on)
 #   anim:rot-toggle (effector drives the bone's rotation too, or position only) / anim:gizmo-space (local / world axes)
 # The selected effector carries a transform gizmo: drag an arrow to move along an axis, a ring to rotate.
-#   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset / anim:effectors-chains
-#   anim:pose-dropdown / anim:proto-dropdown / anim:bone-dropdown / anim:weapon-dropdown (click the name: opens its list)
-#   anim:drop-pick (a row of any open list: picks it; the row's list names which)   anim:weapon-prev / anim:weapon-next
-#   anim:prop-select / anim:prop-set (text) / anim:prop-dec / anim:prop-inc   the selected effector's property table
+#   anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset / anim:effectors-chains
+#   anim:prop-select / anim:prop-set (text) / anim:prop-open   the selected effector's property table
 # Bone overrides (right-hand panel): the bones the pose sets by hand. Only these and the effector chains are saved.
 #   anim:override-add (the bone picked above, or the bone clicked in the viewport) / anim:override-all (every bone)
-#   anim:override-select (rows) / anim:override-remove / anim:override-clear / anim:override-reset (back to rest)
+#   anim:override-dropdown / anim:override-select (rows) / anim:override-remove / anim:override-clear / anim:override-reset (back to rest)
 #   anim:override-capture (the bone as it shows now, IK included)
 # LMB on a joint in the viewport (away from the markers and the gizmo) picks that bone. The gizmo turns the selected
 # override's bone; with an effector selected, anim:pole-toggle adds a pole vector and anim:pole-gizmo moves it.
@@ -28,16 +25,6 @@
     fontSize: 15
     color: [1.0, 0.78, 0.25, 1.0]
     padding: [0, 6, 0, 0]
-
-- type: widget
-  id: AnimEditorArrow
-  parent: SmallButton
-  components:
-  - type: WidgetRect
-    size: [30, 26]
-  - type: WidgetText
-    text: "<"
-    padding: [0, 4, 0, 4]
 
 - type: widget
   id: AnimEditorValue
@@ -85,35 +72,7 @@
     - type: WidgetRect
       size: [150, 0]
 
-# One row of a drop-down list (pose, entity prototype, bone, weapon): click picks it. The row's list names the drop-down.
-- type: widget
-  id: AnimEditorDropRow
-  components:
-  - type: WidgetRect
-    size: [0, 22]
-    clipChildren: true
-  - type: WidgetLayout
-    direction: Horizontal
-    padding: [8, 0, 8, 0]
-  - type: WidgetPanel
-    cornerRadius: 2
-  - type: WidgetStateColors
-    normal: [0.10, 0.10, 0.11, 1.0]
-    hovered: [0.16, 0.16, 0.18, 1.0]
-    pressed: [0.08, 0.08, 0.09, 1.0]
-  - type: WidgetInteractable
-  - type: WidgetClickAction
-    action: anim:drop-pick
-  - type: ListRow
-    list: dropdown
-  children:
-  - widget: MonoLabel
-    name: DropCell
-    components:
-    - type: WidgetRect
-      size: [280, 0]
-
-# The button of a drop-down (a value label that takes clicks) and the list it opens (rows are pooled in by AnimationEditorSystem.Dropdowns).
+# The button of a drop-down (a value label that takes clicks) it opens the shared searchable list, SearchMenu.yml.
 - type: widget
   id: AnimEditorDropButton
   parent: AnimEditorValue
@@ -123,21 +82,6 @@
     hovered: [0.12, 0.12, 0.14, 1.0]
     pressed: [0.03, 0.03, 0.04, 1.0]
   - type: WidgetInteractable
-
-- type: widget
-  id: AnimEditorDropList
-  components:
-  - type: Widget
-    visible: false
-  - type: WidgetRect
-    size: [0, 0]
-  - type: WidgetLayout
-    direction: Vertical
-    spacing: 1
-    padding: [3, 3, 3, 3]
-  - type: WidgetPanel
-    color: [0.04, 0.04, 0.05, 1.0]
-    cornerRadius: 4
 
 # One bone override: bone name and its local rotation (pitch, yaw, roll).
 - type: widget
@@ -242,23 +186,13 @@
         text: Entity prototype
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetClickAction
-          action: anim:proto-prev
       - widget: AnimEditorDropButton
-        name: ProtoLabel               # a drop-down button: click to list every previewable prototype
+        name: ProtoLabel
         components:
+        - type: WidgetRect
+          size: [300, 26]
         - type: WidgetClickAction
           action: anim:proto-dropdown
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: anim:proto-next
-    - widget: AnimEditorDropList
-      name: ProtoDropdown
     - widget: HRow
       children:
       - widget: TextField
@@ -289,23 +223,13 @@
         text: Weapon in hand
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetClickAction
-          action: anim:weapon-prev
       - widget: AnimEditorDropButton
         name: WeaponLabel
         components:
+        - type: WidgetRect
+          size: [300, 26]
         - type: WidgetClickAction
           action: anim:weapon-dropdown
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: anim:weapon-next
-    - widget: AnimEditorDropList
-      name: WeaponDropdown
 
     # --- Effectors ----------------------------------------------------------------------------------
     - widget: AnimEditorSection
@@ -314,42 +238,26 @@
         text: Bone (pick, or click a joint) and IK effectors
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetClickAction
-          action: anim:bone-prev
       - widget: AnimEditorDropButton
-        name: BoneLabel                # a drop-down button: click to list every bone
+        name: BoneLabel
         components:
+        - type: WidgetRect
+          size: [300, 26]
         - type: WidgetClickAction
           action: anim:bone-dropdown
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: anim:bone-next
-    - widget: AnimEditorDropList
-      name: BoneDropdown
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: anim:hops-dec
-      - widget: AnimEditorValue
+      - widget: TextField
         name: HopsLabel
         components:
         - type: WidgetRect
-          size: [96, 26]
-      - widget: AnimEditorArrow
-        components:
+          size: [164, 26]
         - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: anim:hops-inc
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          action: anim:hops-set
+          maxLength: 16
       - widget: SmallButton
         components:
         - type: WidgetRect
@@ -377,133 +285,27 @@
     - widget: HRow
       children:
       - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [46, 26]
-        - type: WidgetText
-          text: X-
-        - type: WidgetClickAction
-          action: anim:nudge:x-
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [46, 26]
-        - type: WidgetText
-          text: X+
-        - type: WidgetClickAction
-          action: anim:nudge:x+
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [46, 26]
-        - type: WidgetText
-          text: Y-
-        - type: WidgetClickAction
-          action: anim:nudge:y-
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [46, 26]
-        - type: WidgetText
-          text: Y+
-        - type: WidgetClickAction
-          action: anim:nudge:y+
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [46, 26]
-        - type: WidgetText
-          text: Z-
-        - type: WidgetClickAction
-          action: anim:nudge:z-
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [46, 26]
-        - type: WidgetText
-          text: Z+
-        - type: WidgetClickAction
-          action: anim:nudge:z+
-    - widget: HRow
-      children:
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [38, 26]
-        - type: WidgetText
-          text: RX-
-          padding: [2, 4, 2, 4]
-        - type: WidgetClickAction
-          action: anim:turn:x-
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [38, 26]
-        - type: WidgetText
-          text: RX+
-          padding: [2, 4, 2, 4]
-        - type: WidgetClickAction
-          action: anim:turn:x+
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [38, 26]
-        - type: WidgetText
-          text: RY-
-          padding: [2, 4, 2, 4]
-        - type: WidgetClickAction
-          action: anim:turn:y-
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [38, 26]
-        - type: WidgetText
-          text: RY+
-          padding: [2, 4, 2, 4]
-        - type: WidgetClickAction
-          action: anim:turn:y+
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [38, 26]
-        - type: WidgetText
-          text: RZ-
-          padding: [2, 4, 2, 4]
-        - type: WidgetClickAction
-          action: anim:turn:z-
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [38, 26]
-        - type: WidgetText
-          text: RZ+
-          padding: [2, 4, 2, 4]
-        - type: WidgetClickAction
-          action: anim:turn:z+
-      - widget: SmallButton
         name: GizmoSpaceButton
         components:
         - type: WidgetRect
-          size: [44, 26]
+          size: [42, 26]
         - type: WidgetText
           text: Local
           padding: [2, 4, 2, 4]
         - type: WidgetClickAction
           action: anim:gizmo-space
-    - widget: HRow
-      children:
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [62, 26]
+          size: [44, 26]
         - type: WidgetText
-          text: On / off
+          text: On/off
         - type: WidgetClickAction
           action: anim:effector-toggle
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [62, 26]
+          size: [40, 26]
         - type: WidgetText
           text: Snap
         - type: WidgetClickAction
@@ -512,7 +314,7 @@
         name: RotationButton
         components:
         - type: WidgetRect
-          size: [96, 26]
+          size: [84, 26]
         - type: WidgetText
           text: Rotation off
         - type: WidgetClickAction
@@ -520,11 +322,11 @@
       - widget: DangerButton
         components:
         - type: WidgetRect
-          size: [70, 26]
+          size: [58, 26]
         - type: WidgetText
           text: Remove
           fontSize: 14
-          padding: [10, 4, 10, 4]
+          padding: [2, 4, 2, 4]
         - type: WidgetClickAction
           action: anim:effector-remove
     - widget: SmallButton
@@ -547,23 +349,13 @@
         text: Pose
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetClickAction
-          action: anim:pose-prev
       - widget: AnimEditorDropButton
-        name: PoseLabel                # a drop-down button: click to list every pose
+        name: PoseLabel
         components:
+        - type: WidgetRect
+          size: [300, 26]
         - type: WidgetClickAction
           action: anim:pose-dropdown
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: anim:pose-next
-    - widget: AnimEditorDropList
-      name: PoseDropdown
     - widget: HRow
       children:
       - widget: SmallButton
@@ -582,49 +374,56 @@
           text: Rest pose
         - type: WidgetClickAction
           action: anim:pose-rest
-    - widget: DimMonoLabel
-      name: StrikeLabel
-      components:
-      - type: WidgetText
-        text: "Strike: -"
     - widget: HRow
       children:
       - widget: SmallButton
+        name: StrikeToggle
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Strike: off"
+        - type: WidgetClickAction
+          action: anim:strike-toggle
+      - widget: SmallButton
+        name: StrikeMove
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Move point"
+        - type: WidgetClickAction
+          action: anim:strike-move
+    - widget: DimMonoLabel
+      name: StrikeMeasures
+      components:
+      - type: WidgetText
+        text: "Height / reach (m)"
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
         components:
         - type: WidgetRect
           size: [96, 26]
         - type: WidgetText
-          text: "Strike dist"
-        - type: WidgetClickAction
-          action: anim:strike-distance-clear
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [30, 26]
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: anim:strike-distance-dec
+          text: "Radius (m)"
       - widget: TextField
-        name: StrikeDistanceInput
+        name: StrikeRadiusInput
         components:
         - type: WidgetRect
-          size: [130, 26]
+          size: [188, 26]
         - type: WidgetText
           fontSize: 13
-          padding: [6, 4, 6, 4]
+          padding: [8, 4, 8, 4]
         - type: WidgetTextInput
-          placeholder: "m (0 = any)"
-          action: anim:strike-distance
+          placeholder: "metres"
+          action: anim:strike-radius
           maxLength: 8
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [30, 26]
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: anim:strike-distance-inc
+    - widget: DimMonoLabel
+      name: StrikeLabel
+      components:
+      - type: WidgetText
+        text: "Strike off"
     - widget: HRow
       children:
       - widget: TextField
@@ -765,21 +564,13 @@
         cornerRadius: 4
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetClickAction
-          action: anim:override-page-prev
-      - widget: AnimEditorValue
-        name: OverridePageLabel
+      - widget: AnimEditorDropButton
+        name: OverridePick
         components:
         - type: WidgetRect
-          size: [244, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [312, 26]
         - type: WidgetClickAction
-          action: anim:override-page-next
+          action: anim:override-dropdown
     - widget: HRow
       children:
       - widget: SmallButton

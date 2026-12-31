@@ -1,15 +1,19 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Items;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Systems.Body;
+using Asswipe.Shared.Systems.Movement;
 
 namespace Asswipe.Client.Systems.Body;
 
 /// <summary>
-/// Keeps each character's <see cref="LimbConditionComponent"/>: body damage that lands on an arm or a leg adds to that
-/// limb and heals slowly. Characters that fight
+/// Keeps each character's <see cref="LimbConditionComponent"/>: how hurt a limb is comes from its
+/// wounds (WoundSystem). Characters that fight
 /// (they have a <see cref="NerveComponent"/> and move) get the component on their first limb hit. What the condition does is
 /// read elsewhere: BalanceSystem (limp, buckle, sag, collapse, step reach), CombatActionSystem (strike and guard power per
 /// arm), RagdollSystem (muscle per body).
@@ -23,6 +27,8 @@ public sealed class LimbConditionSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
+
+    [Dependency] private LimbSystem _limbs = default!;
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<LimbConditionComponent>();
     private readonly QueryDescription _fighters = new QueryDescription()
@@ -46,17 +52,9 @@ public sealed class LimbConditionSystem : EntitySystem
         {
             if (!rig.Has<NerveComponent>() || !rig.Has<CombatMovementComponent>()) return;
             AddComponent(rig, new LimbConditionComponent());
+            WoundWork.Sync(rig);
         }
-        ref var c = ref rig.Get<LimbConditionComponent>();
-        float d = ev.Result.BodyDamage;
-        switch (limb)
-        {
-            case Limb.ArmL: c.ArmL += d; break;
-            case Limb.ArmR: c.ArmR += d; break;
-            case Limb.LegL: c.LegL += d; break;
-            default: c.LegR += d; break;
-        }
-        LastLimbHit = (rig, limb, d);
+        LastLimbHit = (rig, limb, ev.Result.BodyDamage);
     }
 
     public override void Update(float deltaTime)
@@ -72,23 +70,34 @@ public sealed class LimbConditionSystem : EntitySystem
         {
             ref var c = ref rig.Get<LimbConditionComponent>();
             UseOxygen(rig, ref c, deltaTime);
-            float heal = MathF.Max(0f, c.HealRate) * deltaTime;
-            c.ArmL = MathF.Max(0f, c.ArmL - heal);
-            c.ArmR = MathF.Max(0f, c.ArmR - heal);
-            c.LegL = MathF.Max(0f, c.LegL - heal);
-            c.LegR = MathF.Max(0f, c.LegR - heal);
 
-            float gain = 1f;
-            if (rig.Has<DeadComponent>()) gain = 0f;
-            c.MotorGain = Math.Clamp(gain, 0f, 1f);
+            UpdateStrength(rig, ref c, deltaTime);
         }
+    }
+
+    private void UpdateStrength(Entity rig, ref LimbConditionComponent c, float dt)
+    {
+        if (rig.Has<DeadComponent>()) { c.MotorGain = 0f; return; }
+        float deficit = 0f;
+        if (rig.Has<CirculationComponent>() && rig.Get<CirculationComponent>() is { Initialized: true } blood)
+        {
+            // Blood loss can weaken the limbs before saturation falls. Avoid counting the same deficit twice.
+            float volume = SmoothStep(blood.NoPerfusionBlood, 0.95f, blood.BloodFraction);
+            float oxygen = SmoothStep(CirculationSystem.LimbReserve, FullAvailabilityOxygen, blood.Oxygen);
+            deficit = 1f - MathF.Min(volume, oxygen);
+        }
+        float tau = deficit > c.Weakness ? c.FatigueSeconds : c.RecoverySeconds;
+        c.Weakness += (deficit - c.Weakness) * (1f - MathF.Exp(-dt / MathF.Max(0.05f, tau)));
+        if (c.Weakness < 0.001f && deficit == 0f) c.Weakness = 0f;
+        c.MotorGain = 1f - 0.94f * c.Weakness;
+        c.SwayPhase = c.Weakness > 0f ? (c.SwayPhase + dt * (2.8f - c.Weakness)) % (20f * MathF.PI) : 0f;
     }
 
     /// <summary>
     /// The limbs' oxygen this frame: charges what the powered actions take from the blood (linear: more attacks, more oxygen),
     /// then sets how much of it the limbs can have (<see cref="LimbConditionComponent.Availability"/>).
     /// </summary>
-    private static void UseOxygen(Entity rig, ref LimbConditionComponent c, float dt)
+    private void UseOxygen(Entity rig, ref LimbConditionComponent c, float dt)
     {
         if (!rig.Has<CirculationComponent>()) { c.Availability = 1f; return; }
         ref var blood = ref rig.Get<CirculationComponent>();
@@ -105,18 +114,25 @@ public sealed class LimbConditionSystem : EntitySystem
             c.PrevAction = now;
             if (a.Blocking) draw += c.GuardOxygen;
         }
-        if (rig.Has<CombatMovementComponent>())
+        // In deep water the sea carries it, so its speed says nothing.
+        if (rig.Has<SwimmingComponent>() && rig.Has<CombatMovementComponent>() && rig.Get<CombatMovementComponent>().Mode == MovementMode.Swim)
+            draw += c.WalkOxygen * rig.Get<SwimmingComponent>().Effort;
+        else if (rig.Has<CombatMovementComponent>())
         {
             var m = rig.Get<CombatMovementComponent>();
-            float speed = new System.Numerics.Vector2(m.Velocity.X, m.Velocity.Z).Length();
+            float speed = Upright.Level(m.Velocity, CombatMovementSystem.UpOf(rig)).Length();
             float walk = MathF.Max(0.1f, m.WalkSpeed), run = MathF.Max(walk + 0.1f, m.RunSpeed);
             draw += c.WalkOxygen * Math.Clamp(speed / walk, 0f, 1f) + c.SprintOxygen * Math.Clamp((speed - walk) / (run - walk), 0f, 1f);
+            // One leg hopping, or the arms alone, does the work of two legs. A crutch takes part of a hop.
+            if (rig.Has<LostLegsComponent>() && rig.Get<LostLegsComponent>() is var legs && MathF.Max(legs.Hop * (1f - CrutchComponent.Help(rig)), legs.Crawl) is var lost and > 0f)
+                draw += c.WalkOxygen * (MathF.Max(1f, c.HopEffort) - 1f) * lost * Math.Clamp(speed / (walk * 0.5f), 0f, 1f);
         }
         blood.LimbDraw += draw;
+        if (rig.Has<BreathingComponent>()) rig.Get<BreathingComponent>().Effort += draw * dt;
 
         // What the blood has over the organs' reserve is what the limbs can have.
         float reserve = CirculationSystem.LimbReserve;
-        float t = Math.Clamp((blood.Oxygen - reserve) / MathF.Max(0.05f, 0.8f - reserve), 0f, 1f);
+        float t = Math.Clamp((blood.Oxygen - reserve) / MathF.Max(0.05f, FullAvailabilityOxygen - reserve), 0f, 1f);
         c.Availability = MathF.Max(Math.Clamp(c.MinAvailability, 0f, 1f), t * t * (3f - 2f * t));
     }
 
@@ -129,15 +145,19 @@ public sealed class LimbConditionSystem : EntitySystem
         if (oxygen <= 0f || !SkeletonHierarchy.IsAlive(rig) || !rig.Has<CirculationComponent>()) return;
         ref var blood = ref rig.Get<CirculationComponent>();
         blood.Saturation = MathF.Max(MathF.Min(blood.Saturation, CirculationSystem.LimbReserve), blood.Saturation - oxygen);
+        if (rig.Has<BreathingComponent>()) rig.Get<BreathingComponent>().Effort += oxygen;
     }
 
     /// <summary>Heals every limb (respawn, editor reset).</summary>
     public void Restore(Entity rig)
     {
         if (!rig.IsAlive() || !rig.Has<LimbConditionComponent>()) return;
+        WoundWork.Clear(rig);
+        _limbs.Restore(rig);
         ref var c = ref rig.Get<LimbConditionComponent>();
         c.ArmL = c.ArmR = c.LegL = c.LegR = 0f;
         c.BuckleL = c.BuckleR = 0f;
+        c.Weakness = c.SwayPhase = 0f;
         c.MotorGain = 1f;
         c.Availability = 1f;
         c.PrevAction = 0;

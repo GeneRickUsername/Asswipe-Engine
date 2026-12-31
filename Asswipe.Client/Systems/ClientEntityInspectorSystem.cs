@@ -22,6 +22,7 @@ public sealed partial class ClientEntityInspectorSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        if (!EngineMetrics.InspectorOpen) return;
         var selectedId = EngineMetrics.RequestedInspectorEntityId;
         var itemsById = new Dictionary<int, ClientEntityInspectorItem>();
         var childIds = new HashSet<int>();

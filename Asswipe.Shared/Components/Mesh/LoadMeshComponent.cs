@@ -6,4 +6,6 @@ namespace Asswipe.Shared.Components.Mesh;
 public struct LoadMeshComponent : IComponent
 {
     public string MeshPath;
+    /// <summary>Moves the model (m, before the entity's scale), when its origin isn't where the entity's should be.</summary>
+    public System.Numerics.Vector3 Offset;
 }

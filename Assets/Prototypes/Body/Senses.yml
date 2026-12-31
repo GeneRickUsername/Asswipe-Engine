@@ -1,0 +1,9 @@
+# What eyes and ears are worth to a body (Asswipe.Shared/Prototypes/Body/SenseRulesPrototype.cs).
+#   fullAt        an eye or ear that works at least this well is as good as a whole one
+#   changeTime    seconds in which the player's sight or hearing goes, or comes back
+#   lostSideView  share of its view to a side that a fighter keeps without the eye there
+- type: senseRules
+  id: Default
+  fullAt: 0.6
+  changeTime: 0.5
+  lostSideView: 0.3

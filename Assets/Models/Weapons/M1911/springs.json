@@ -1,0 +1,153 @@
+[
+  {
+    "name": "RecoilSpring",
+    "part_no": "5013200",
+    "bom_item": 36,
+    "bone_start": "recoil_plug",
+    "bone_end": "frame",
+    "start_m": [
+      0.0,
+      0.03697,
+      0.1515
+    ],
+    "end_m": [
+      0.0,
+      0.03697,
+      0.057
+    ],
+    "coil_radius_m": 0.005461,
+    "wire_radius_m": 0.0005460999999999999,
+    "turns": 29.0,
+    "color": [
+      0.76,
+      0.62,
+      0.22
+    ]
+  },
+  {
+    "name": "FiringPinSpring",
+    "part_no": "5013204",
+    "bom_item": 27,
+    "bone_start": "slide",
+    "bone_end": "firing_pin",
+    "start_m": [
+      0.0,
+      0.0531,
+      0.011
+    ],
+    "end_m": [
+      0.0,
+      0.0531,
+      -0.0235
+    ],
+    "coil_radius_m": 0.0026288999999999996,
+    "wire_radius_m": 0.00033019999999999995,
+    "turns": 38.0,
+    "color": [
+      0.75,
+      0.62,
+      0.24
+    ]
+  },
+  {
+    "name": "Mainspring",
+    "part_no": "5013208",
+    "bom_item": 6,
+    "bone_start": "frame",
+    "bone_end": "hammer_strut",
+    "start_m": [
+      0.0,
+      -0.046,
+      -0.0445
+    ],
+    "end_m": [
+      0.0,
+      -0.0127,
+      -0.034
+    ],
+    "coil_radius_m": 0.0034671000000000003,
+    "wire_radius_m": 0.0005715,
+    "turns": 19.5,
+    "color": [
+      0.76,
+      0.62,
+      0.22
+    ]
+  },
+  {
+    "name": "MagCatchSpring",
+    "part_no": "5013217",
+    "bom_item": 20,
+    "bone_start": "mag_catch",
+    "bone_end": "frame",
+    "start_m": [
+      -0.007,
+      0.01703,
+      0.00589
+    ],
+    "end_m": [
+      0.007,
+      0.01703,
+      0.00589
+    ],
+    "coil_radius_m": 0.0018414999999999998,
+    "wire_radius_m": 0.00033019999999999995,
+    "turns": 11.0,
+    "color": [
+      0.76,
+      0.62,
+      0.22
+    ]
+  },
+  {
+    "name": "PlungerSpring",
+    "part_no": "5013194",
+    "bom_item": 41,
+    "bone_start": "frame",
+    "bone_end": "frame",
+    "start_m": [
+      0.01208,
+      0.0306,
+      0.005
+    ],
+    "end_m": [
+      0.01208,
+      0.0306,
+      -0.00516
+    ],
+    "coil_radius_m": 0.0013207999999999998,
+    "wire_radius_m": 0.00022859999999999997,
+    "turns": 12.5,
+    "color": [
+      0.76,
+      0.62,
+      0.22
+    ]
+  },
+  {
+    "name": "MagazineSpring",
+    "part_no": "6008607",
+    "bom_item": 48,
+    "bone_start": "magazine",
+    "bone_end": "mag_follower",
+    "start_m": [
+      0.0,
+      -0.052,
+      -0.026
+    ],
+    "end_m": [
+      0.0,
+      0.022,
+      -0.001
+    ],
+    "coil_radius_m": 0.004191,
+    "wire_radius_m": 0.0005968999999999999,
+    "turns": 11.5,
+    "color": [
+      0.76,
+      0.62,
+      0.22
+    ],
+    "oval_aspect": 3.5
+  }
+]

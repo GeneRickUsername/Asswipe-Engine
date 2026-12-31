@@ -1,3 +1,4 @@
+using Asswipe.Shared.Events.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -75,9 +76,14 @@ public sealed class BodySystem : EntitySystem
         // starvation, overpressure, a toxin). The organ remembers what last hurt it.
         _bodies.Clear();
         Core.World.Query(in _bodyQuery, (Entity rig, ref BodyComponent body) => { if (body.Spawned) _bodies.Add(rig); });
-        foreach (var rig in _bodies)
+        bool crowd = _bodies.Count > 40;
+        for (int i = 0; i < _bodies.Count; i++)
+        {
+            var rig = _bodies[i];
+            if (crowd && (((ulong)rig.Id + _frame) & 3ul) != 0ul) continue;
             if (!rig.Has<DeadComponent>() && TryGetOrgan(rig, OrganKind.Brain, out var brain) && brain.Get<OrganComponent>().Destroyed)
                 RequestDeath(rig, brain.Get<OrganComponent>().LastCause ?? "brain destroyed");
+        }
 
         foreach (var (rig, cause) in _pendingDeaths) Kill(rig, cause);
         _pendingDeaths.Clear();
@@ -114,23 +120,14 @@ public sealed class BodySystem : EntitySystem
                 (float)new Vector3D<double>(boneWorld.M31, boneWorld.M32, boneWorld.M33).Length);
             scale = Vector3.Max(scale, new Vector3(1e-4f));
             var organ = SpawnEntity();
-            AddComponent(organ, new TransformComponent { Position = (def.Offset / scale).ToDouble(), Rotation = Quaternion.Identity, Scale = Vector3.One });
-            AddComponent(organ, new OrganComponent
-            {
-                Id = string.IsNullOrEmpty(def.Id) ? def.Kind.ToString() : def.Id,
-                Kind = def.Kind,
-                Owner = rig,
-                Bone = def.Bone,
-                Offset = def.Offset,
-                HalfExtents = Vector3.Max(def.HalfExtents, new Vector3(0.005f)),
-                Health = def.MaxHealth,
-                MaxHealth = def.MaxHealth,
-                PainScale = def.Pain,
-                BleedScale = def.Bleed,
-                OxygenDemand = def.OxygenDemand >= 0f ? def.OxygenDemand : OrganDefaults.Demand(def.Kind),
-                ShockSensitivity = def.ShockSensitivity >= 0f ? def.ShockSensitivity : OrganDefaults.Shock(def.Kind),
-                PressureSensitivity = def.PressureSensitivity >= 0f ? def.PressureSensitivity : OrganDefaults.Pressure(def.Kind)
-            });
+            // One that is seen is turned as it is authored, and hidden until OrganLookSystem gives it its model.
+            bool seen = def.Shows.IsValid;
+            var turn = seen ? OrganShape.Turn(def.Rotation) : Quaternion.Identity;
+            var at = def.Offset + Vector3.Transform(def.ShowsAt, turn);
+            AddComponent(organ, new TransformComponent { Position = (at / scale).ToDouble(), Rotation = turn, Scale = seen ? Vector3.Zero : Vector3.One });
+            if (seen) AddComponent(organ, new OrganLookComponent { Own = def.Shows, Size = def.ShowsSize / scale.X, Shown = string.Empty });
+            AddComponent(organ, Grown(rig, def));
+            if (def.Kind == OrganKind.Lung) AddComponent(organ, new LungComponent { Kind = def.Lung });
             _hierarchy.AttachChild(bone, organ);
             spawned.Add(organ);
         }
@@ -147,6 +144,26 @@ public sealed class BodySystem : EntitySystem
                 if (organ.Get<OrganComponent>().Kind == container.Definition.Organ) { container.Attached = organ; break; }
         }
     }
+
+    private static OrganComponent Grown(Entity rig, OrganDefinition def) => new()
+    {
+        Id = string.IsNullOrEmpty(def.Id) ? def.Kind.ToString() : def.Id,
+        Kind = def.Kind,
+        Owner = rig,
+        Bone = def.Bone,
+        Offset = def.Offset,
+        HalfExtents = Vector3.Max(def.HalfExtents, new Vector3(OrganShape.Least)),
+        Rotation = OrganShape.Turn(def.Rotation),
+        Health = def.MaxHealth,
+        MaxHealth = def.MaxHealth,
+        Strength = 1f,
+        Item = string.Empty,
+        PainScale = def.Pain,
+        BleedScale = def.Bleed,
+        OxygenDemand = def.OxygenDemand >= 0f ? def.OxygenDemand : OrganDefaults.Demand(def.Kind),
+        ShockSensitivity = def.ShockSensitivity >= 0f ? def.ShockSensitivity : OrganDefaults.Shock(def.Kind),
+        PressureSensitivity = def.PressureSensitivity >= 0f ? def.PressureSensitivity : OrganDefaults.Pressure(def.Kind),
+    };
 
     /// <summary>The character's organ entities (empty until spawned).</summary>
     public IReadOnlyList<Entity> Organs(Entity rig)
@@ -196,7 +213,7 @@ public sealed class BodySystem : EntitySystem
         return n == 0 ? 1f : sum / n;
     }
 
-    /// <summary>World centre and rotation of an organ (follows its bone through animation and ragdoll; bone scale ignored).</summary>
+    /// <summary>World centre of an organ and the rotation of its bone (follows its bone through animation and ragdoll; bone scale ignored).</summary>
     public Vector3D<double> OrganWorldCenter(Entity organ, out Quaternion rotation)
     {
         if (!SkeletonHierarchy.TryGetParent(organ, out var bone))
@@ -215,11 +232,23 @@ public sealed class BodySystem : EntitySystem
     public void Restore(Entity rig)
     {
         _pendingDeaths.RemoveAll(p => p.Rig == rig);
-        if (IsDead(rig)) RemoveComponent<DeadComponent>(rig);
+        if (IsDead(rig))
+        {
+            RemoveComponent<DeadComponent>(rig);
+            var revived = new BodyRevivedEvent();
+            EventBus.Raise(rig, ref revived);
+        }
         foreach (var o in Organs(rig))
         {
             if (!SkeletonHierarchy.IsAlive(o)) continue;
             ref var c = ref o.Get<OrganComponent>();
+            // Its own organs again, whatever was put in.
+            string id = c.Id;
+            if ((c.Out || c.Loose || c.Item.Length > 0 || c.Machine) && rig.Get<BodyComponent>().Organs?.Find(d => (string.IsNullOrEmpty(d.Id) ? d.Kind.ToString() : d.Id) == id) is { } grown)
+            {
+                c = Grown(rig, grown);
+                if (o.Has<LungComponent>()) o.Get<LungComponent>().Kind = grown.Lung;
+            }
             c.Health = c.MaxHealth;
         }
     }
@@ -227,6 +256,13 @@ public sealed class BodySystem : EntitySystem
     // =========================================================================================================
     // Damage routing
     // =========================================================================================================
+
+    [Event]
+    public void OnCanAct(Entity<DeadComponent> ent, ref CanActEvent ev)
+    {
+        if (ev.Cancelled) return;
+        ev.Cancelled = true;
+    }
 
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)
@@ -250,11 +286,11 @@ public sealed class BodySystem : EntitySystem
         }
         else if (!BonePoint(rig, ev.Bone, out point, out dir)) return;
 
-        bool penetrating = ev.Type is DamageType.Ballistic or DamageType.Arrow or DamageType.Blade or DamageType.Throwable &&
+        bool penetrating = ev.Result.Layers != null ? ev.Result.Wound != WoundKind.Crushing : ev.Type is DamageType.Ballistic or DamageType.Arrow or DamageType.Blade or DamageType.Throwable &&
                            ev.Result.Outcome is PenetrationOutcome.Full or PenetrationOutcome.Partial or PenetrationOutcome.Unarmored;
         float depth = ev.Result.Outcome == PenetrationOutcome.Partial ? PartialPenetrationDepth : PenetrationDepth;
         RouteDamage(rig, point, dir, ev.Result.BodyDamage, penetrating ? depth : 0f, ev.Zone,
-            !penetrating && ev.Result.Wound == WoundKind.Crushing ? CrushDepth : 0f);
+            !penetrating && ev.Result.Wound == WoundKind.Crushing ? CrushDepth : 0f, ev.Result.Layers);
     }
 
     [Event]
@@ -263,9 +299,10 @@ public sealed class BodySystem : EntitySystem
     /// <summary>
     /// Damages the organs a hit reaches. <paramref name="depth"/> &gt; 0: a penetrating path from <paramref name="point"/>
     /// along <paramref name="direction"/>; 0: blunt, organs near the point. Head and neck blows also concuss the brain.
+    /// With <paramref name="layers"/> each organ only gets what came past the layers in front of it.
     /// Returns the total organ damage dealt.
     /// </summary>
-    public float RouteDamage(Entity rig, Vector3D<double> point, Vector3 direction, float damage, float depth, HitZone zone, float bluntDepth = 0f)
+    public float RouteDamage(Entity rig, Vector3D<double> point, Vector3 direction, float damage, float depth, HitZone zone, float bluntDepth = 0f, LayerResult? layers = null)
     {
         if (!rig.Has<BodyComponent>() || damage <= 0f) return 0f;
         var body = rig.Get<BodyComponent>();
@@ -276,32 +313,34 @@ public sealed class BodySystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(organ)) continue;
             var c = organ.Get<OrganComponent>();
+            float reaches = layers?.Reaching(c.Id) ?? damage;
+            if (reaches <= 0f) continue;
             var center = OrganWorldCenter(organ, out var rot);
-            Quaternion inv = Quaternion.Inverse(rot);
+            Quaternion inv = Quaternion.Inverse(OrganShape.Concat(c.Rotation, rot));
             Vector3 local = Vector3.Transform((point - center).ToFloat(), inv) / c.HalfExtents;
             float share;
             if (depth > 0f)
             {
                 // Segment against the unit sphere in the ellipsoid's scaled frame.
                 Vector3 d = Vector3.Transform(dir * depth, inv) / c.HalfExtents;
-                share = SegmentHitsUnitSphere(local, d) ? body.PenetratingShare : 0f;
+                share = OrganShape.SegmentHits(local, d) ? body.PenetratingShare : 0f;
                 // Grazing the organ from close by still bruises it.
-                if (share == 0f && DistanceToEllipsoid(local, c.HalfExtents) < body.BluntRadius * 0.5f) share = body.BluntShare * 0.5f;
+                if (share == 0f && OrganShape.Distance(local, c.HalfExtents) < body.BluntRadius * 0.5f) share = body.BluntShare * 0.5f;
             }
             else
             {
                 // A crushing blow's force carries in along the blow: the nearest the organ comes to that line.
-                float dist = DistanceToEllipsoid(local, c.HalfExtents);
+                float dist = OrganShape.Distance(local, c.HalfExtents);
                 if (bluntDepth > 0f)
                 {
                     Vector3 step = Vector3.Transform(dir * bluntDepth, inv) / c.HalfExtents;
-                    for (int k = 1; k <= 4; k++) dist = MathF.Min(dist, DistanceToEllipsoid(local + step * (k / 4f), c.HalfExtents));
+                    for (int k = 1; k <= 4; k++) dist = MathF.Min(dist, OrganShape.Distance(local + step * (k / 4f), c.HalfExtents));
                 }
-                share = dist < body.BluntRadius ? body.BluntShare * (1f - dist / body.BluntRadius) : 0f;
+                share = dist < body.BluntRadius ? (layers == null ? body.BluntShare : 1f) * (1f - dist / body.BluntRadius) : 0f;
             }
             if (c.Kind == OrganKind.Brain && zone is HitZone.Head or HitZone.Neck) share = MathF.Max(share, HeadBlowShare);
             if (share <= 0f) continue;
-            total += DamageOrgan(rig, organ, damage * share);
+            total += DamageOrgan(rig, organ, reaches * share);
         }
         return total;
     }
@@ -344,6 +383,8 @@ public sealed class BodySystem : EntitySystem
         BonePoint(rig, "chest", out var point, out var dir);
         var hit = new CharacterHitEvent(rig, "chest", point, dir, 0f, 0f, HitFlags.Lethal);
         EventBus.Send(ref hit);
+        var died = new BodyDiedEvent(cause);
+        EventBus.Raise(rig, ref died);
     }
 
     /// <summary>True once the character is dead (<see cref="DeadComponent"/>).</summary>
@@ -380,23 +421,5 @@ public sealed class BodySystem : EntitySystem
         }
         point = rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Position : default;
         return false;
-    }
-
-    private static bool SegmentHitsUnitSphere(Vector3 start, Vector3 delta)
-    {
-        if (start.LengthSquared() <= 1f) return true;
-        float len2 = delta.LengthSquared();
-        if (len2 < 1e-10f) return false;
-        float t = Math.Clamp(-Vector3.Dot(start, delta) / len2, 0f, 1f);
-        return (start + delta * t).LengthSquared() <= 1f;
-    }
-
-    /// <summary>Approximate distance (m) from a point (in the ellipsoid's unit frame) to the ellipsoid surface; 0 inside.</summary>
-    private static float DistanceToEllipsoid(Vector3 unitLocal, Vector3 halfExtents)
-    {
-        float r = unitLocal.Length();
-        if (r <= 1f) return 0f;
-        Vector3 surface = unitLocal / r;
-        return ((unitLocal - surface) * halfExtents).Length();
     }
 }

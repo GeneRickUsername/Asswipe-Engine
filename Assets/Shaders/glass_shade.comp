@@ -1,0 +1,250 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Stage 2 of Bent G-Buffer Glass (GlassPass.cs):
+// Shades the Bent G-Buffer (u_BentRT0/RT1/RT2/Pos) using the exact same Fox Engine PBR lighting model
+// as deferred_lighting.frag (SurfaceLightingLut, metalness, Blinn-Phong specular + Schlick Fresnel,
+// SSS wrap/scatter, atmospheric SunThroughAir, SeaLeavesSun, BounceLight probes, ray-traced shadows, glow),
+// then composites glass Fresnel reflection + glints into u_To (_seen).
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT u_Tlas;
+struct DirectLight { vec4 position, direction, color; mat4 lightViewProj; vec4 params; };
+layout(std430, set = 0, binding = 1) readonly buffer LightBuffer { DirectLight lights[]; };
+layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint activeLightCount; } u_Counts;
+#define HIT_THINGS 7
+#include "hit.glsl"
+#include "reflect.glsl"
+#define SKY_PARAMS 17
+#define SKY_TRANSMITTANCE 18
+#define SKY_VIEW 19
+#include "sky.glsl"
+#include "random.glsl"
+#define GLASS_SCENE u_Tlas
+#define GLASS_PASSES int(u_View.halo.z)
+#include "glass.glsl"
+
+vec3 SunShare(vec3 p, vec3 toSun) { return u_View.sun.rgb * SeaLeavesSun(p, toSun); }
+#include "bounce.glsl"
+#include "seen.glsl"
+
+layout(set = 0, binding = 20) uniform sampler2D u_GlassNormal;
+layout(set = 0, binding = 21) uniform sampler2D u_GlassColor;
+layout(set = 0, binding = 22) uniform sampler2D u_GlassDepth;
+
+layout(set = 0, binding = 23, rgba16f) uniform readonly image2D u_BentRT0;
+layout(set = 0, binding = 24, rgba16f) uniform readonly image2D u_BentRT1;
+layout(set = 0, binding = 25, rgba16f) uniform readonly image2D u_BentRT2;
+layout(set = 0, binding = 26, rgba32f) uniform readonly image2D u_BentPos;
+layout(set = 0, binding = 27, rgba16f) uniform readonly image2D u_BentMeta;
+
+const uint WATER = 14u;
+
+float BentRangeFalloff(float dist, float range) {
+    float x = dist / max(range, 1e-4);
+    float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+    return window * window / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+}
+
+// Sharp specular glints on the glass pane itself
+vec3 Glints(vec3 p, vec3 n, vec3 mirrored) {
+    vec3 sum = vec3(0.0);
+    uint count = min(u_Counts.activeLightCount, 256u);
+    for (uint i = 0u; i < count; i++) {
+        DirectLight light = lights[i];
+        bool sun = light.position.w < 0.5;
+        vec3 way = sun ? -light.direction.xyz : light.position.xyz - p;
+        float far = sun ? 10000.0 : length(way);
+        way = normalize(way);
+        float sharp = pow(max(dot(way, mirrored), 0.0), 2000.0) * 300.0;
+        if (sharp < 0.01) continue;
+        vec3 gives = sun ? light.color.rgb * light.color.a * SunShare(p, way) * max(dot(n, way), 0.0) : LampOn(light, p, n);
+        if (gives != vec3(0.0)) sum += gives * sharp * LightThrough(p + n * 0.01, 0.001, way, max(far - 0.1, 0.0));
+    }
+    return sum;
+}
+
+// Full Fox Engine Deferred PBR shading over a Bent G-Buffer pixel (matching deferred_lighting.frag!)
+vec3 ShadeBentGBuffer(vec3 worldPos, vec3 viewOrigin, vec4 rt0, vec4 rt1, vec4 rt2) {
+    vec3 albedo = rt0.rgb;
+    float glow = rt0.a;
+    vec3 N = normalize(rt1.rgb * 2.0 - 1.0);
+    float viewRoughness = rt1.a;
+    vec3 toCam = viewOrigin - worldPos;
+    float distToCam = length(toCam);
+    vec3 V = toCam / max(distToCam, 1e-4);
+    float NdotV = max(dot(N, V), 0.0);
+
+    uint materialId = min(uint(rt2.b * 255.0 + 0.5), 15u);
+    SurfaceLighting lut = u_Lut.surfaces[materialId];
+    float specular = rt2.g;
+    float translucency = rt2.a;
+
+    float roughness = max(rt2.r, 0.04);
+    roughness = mix(roughness, 1.0, viewRoughness * (1.0 - NdotV) * (1.0 - NdotV));
+
+    float metal = lut.specular.a * clamp(specular, 0.0, 1.0);
+    float diffuseWeight = mix(1.0, lut.params.y, metal);
+    vec3 F0 = mix(0.08 * specular * lut.specular.rgb, albedo * specular, lut.specular.a);
+    float fresnelStrength = lut.params.x;
+    bool hasSpecular = dot(F0, vec3(1.0)) > 1e-4;
+    float shininess = clamp(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0, 2048.0);
+    float wrap = translucency * lut.scatter.a;
+
+    // 1. Direct lighting across active lights (matching deferred_lighting.frag BRDF + atmospheric sun + shadows)
+    vec3 directAccum = vec3(0.0);
+    uint count = min(u_Counts.activeLightCount, 256u);
+    for (uint i = 0u; i < count; i++) {
+        DirectLight light = lights[i];
+        uint lightType = uint(light.position.w + 0.5);
+        vec3 L;
+        float attenuation = 1.0;
+        float maxDist = 10000.0;
+
+        if (lightType == 0u) {
+            L = normalize(-light.direction.xyz);
+        } else if (lightType == 1u) {
+            vec3 lv = light.position.xyz - worldPos;
+            float d = length(lv);
+            if (d > light.direction.w || d < 1e-4) continue;
+            L = lv / d;
+            maxDist = d;
+            attenuation = BentRangeFalloff(d, light.direction.w);
+        } else {
+            vec3 lv = light.position.xyz - worldPos;
+            float d = length(lv);
+            if (d > light.direction.w || d < 1e-4) continue;
+            L = lv / d;
+            maxDist = d;
+            attenuation = BentRangeFalloff(d, light.direction.w);
+            float theta = dot(-L, normalize(light.direction.xyz));
+            float eps = max(light.params.x - light.params.y, 1e-4);
+            attenuation *= clamp((theta - light.params.y) / eps, 0.0, 1.0);
+        }
+
+        float NdotLRaw = dot(N, L);
+        float NdotL = max(NdotLRaw, 0.0);
+        float wrapped = wrap > 0.0 ? max((NdotLRaw + wrap) / (1.0 + wrap), 0.0) : NdotL;
+        if (wrapped <= 0.0) continue;
+
+        float distBias = max(1.0, distToCam * 0.05);
+        float angleBias = 1.0 + (1.0 - NdotV) * 2.0;
+        float normalCoeff = 0.05 * distBias * angleBias;
+        float dirCoeff = 0.02 * distBias;
+        vec3 shadow = LightThrough(worldPos + N * normalCoeff + L * dirCoeff, 0.001, L, max(maxDist - dirCoeff * 2.0, 0.0));
+        if (max(shadow.r, max(shadow.g, shadow.b)) <= 1e-4) continue;
+
+        vec3 radiance = light.color.rgb * light.color.a * attenuation;
+        if (lightType == 0u && u_Air.sunLight.a > 0.5) {
+            vec3 fromCentre = worldPos - u_Air.centre.xyz;
+            float r = length(fromCentre);
+            radiance *= SunThroughAir(r, dot(fromCentre / max(r, 1e-4), L));
+        }
+        if (lightType == 0u && materialId != WATER) radiance *= SeaLeavesSun(worldPos, L);
+
+        vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
+        directAccum += albedo * radiance * diffuse * shadow * diffuseWeight;
+
+        if (hasSpecular && NdotL > 0.0) {
+            vec3 H = normalize(L + V);
+            float spec = pow(max(dot(N, H), 0.0), shininess) * (shininess + 8.0) / 25.1327;
+            float f = pow(1.0 - max(dot(V, H), 0.0), 5.0) * fresnelStrength;
+            vec3 F = F0 + (vec3(1.0) - F0) * f;
+            directAccum += F * spec * radiance * NdotL * shadow;
+        }
+    }
+
+    // 2. Indirect / GI Probe lighting (matching deferred_lighting.frag)
+    vec3 ambient = Around(worldPos, N);
+    vec3 lit = (directAccum + albedo * ambient * diffuseWeight + albedo * glow) * u_View.camera.w;
+
+    // 3. Environment & sky Fresnel reflections for ALL glossy/metallic TLAS surfaces (not just water!)
+    //    so far-off metals, armor, scopes, wet skin, and water preserve accurate reflectivity through optics!
+    vec3 reflDir = reflect(-V, N);
+    if (materialId == WATER) {
+        float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 4.0);
+        vec3 skyRefl = Sky(reflDir) * u_View.camera.w;
+        lit = mix(lit, skyRefl, fresnel * 0.82);
+        for (uint i = 0u; i < min(count, 8u); i++) {
+            DirectLight dl = lights[i];
+            if (dl.position.w < 0.5) {
+                vec3 toSun = normalize(-dl.direction.xyz);
+                float spec = pow(max(dot(reflDir, toSun), 0.0), 180.0);
+                lit += dl.color.rgb * dl.color.a * SunShare(worldPos, toSun) * spec * 1.8 * u_View.camera.w;
+                break;
+            }
+        }
+    } else if (hasSpecular && roughness < 0.80) {
+        float gloss = 1.0 - roughness;
+        float fresEnv = pow(1.0 - NdotV, 5.0) * fresnelStrength;
+        vec3 Fenv = F0 + (max(vec3(gloss), F0) - F0) * fresEnv;
+        // Blend crisp atmospheric sky reflection (smooth surfaces) with local bounce probe radiance (rougher surfaces)
+        vec3 skyEnv = Sky(reflDir);
+        vec3 probeEnv = Around(worldPos, reflDir);
+        vec3 envRefl = mix(probeEnv, skyEnv, gloss * gloss) * u_View.camera.w;
+        lit += Fenv * envRefl * (gloss * gloss);
+    }
+
+    return lit;
+}
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, imageSize(u_To)))) return;
+
+    vec4 bentPos = imageLoad(u_BentPos, at);
+    float state = bentPos.w;
+    if (state < 0.5) {
+        imageStore(u_To, at, vec4(0.0));
+        return;
+    }
+
+    vec4 meta = imageLoad(u_BentMeta, at);
+    vec3 kept = meta.rgb;
+    float share = meta.a;
+    vec4 rt0 = imageLoad(u_BentRT0, at);
+
+    vec3 through;
+    if (state < 1.5) {
+        // State 1: Full Deferred PBR over the Bent G-Buffer!
+        vec4 rt1 = imageLoad(u_BentRT1, at);
+        vec4 rt2 = imageLoad(u_BentRT2, at);
+        vec2 uv = (vec2(at) + 0.5) / vec2(textureSize(u_Depth, 0));
+        vec3 glassP = ViewPlace(uv, texelFetch(u_GlassDepth, at, 0).r);
+        through = ShadeBentGBuffer(bentPos.xyz, glassP, rt0, rt1, rt2) * kept;
+    } else {
+        // State 2 (unmagnified InPicture reuse) or State 3 (bent sky)
+        through = rt0.rgb * kept;
+    }
+
+    // Glass pane Fresnel reflection + specular glints
+    vec3 back = vec3(0.0);
+    if (share > 0.0) {
+        vec4 glass = texelFetch(u_GlassNormal, at, 0);
+        float depth = texelFetch(u_GlassDepth, at, 0).r;
+        vec3 p = ViewPlace((vec2(at) + 0.5) / vec2(textureSize(u_Depth, 0)), depth);
+        vec3 v = p - u_View.camera.xyz;
+        float away = length(v);
+        v /= max(away, 1e-4);
+        vec3 n = normalize(glass.xyz);
+        if (dot(n, v) > 0.0) n = -n;
+        vec3 mirrored = reflect(v, n);
+        bool traced = u_View.ambient.w > 0.5;
+        float off = min(0.001 + away * 0.0002, 0.01);
+
+        if (traced && u_View.reflect_.w > 0.5) {
+            GlassRay ray = GlassRayFrom(p + n * off, mirrored);
+            Seen(ray, u_View.reflect_.y, false, uvec3(at, 77u), back);
+            back = min(back, vec3(BRIGHTEST));
+        } else {
+            back = Around(p, mirrored) * u_View.camera.w;
+        }
+        if (traced) back += Glints(p, n, mirrored) * u_View.camera.w;
+        back *= u_View.reflect_.z;
+    }
+
+    imageStore(u_To, at, vec4(clamp(mix(through, back, share), vec3(0.0), vec3(60000.0)), 1.0));
+}

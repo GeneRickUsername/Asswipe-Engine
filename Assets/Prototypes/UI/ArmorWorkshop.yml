@@ -1,0 +1,517 @@
+# Dedicated 3D Armor Workshop (ArmorWorkshopSystem).
+# Left panel: Harness name, mannequin pose preview, mirror symmetry, material/thickness/scale, save.
+# Right panels: Armor Piece Palette + Equipped Pieces on Mannequin.
+- type: widget
+  id: ArmorWorkshop
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: ArmorWorkshop
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+
+  # Left Panel: Armor Workshop Controls
+  - name: ArmorControlsPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [332, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 5
+      padding: [10, 8, 10, 8]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.30, 0.56, 0.72, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: ARMOR WORKSHOP
+        font: stencil
+        fontSize: 18
+        color: [0.42, 0.86, 1.0, 1.0]
+    - widget: HRow
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [48, 24]
+        - type: WidgetText
+          text: "Name:"
+          fontSize: 11
+          color: [0.95, 0.86, 0.45, 1.0]
+      - widget: TextField
+        name: ArmorNameInput
+        components:
+        - type: WidgetRect
+          size: [260, 24]
+        - type: WidgetText
+          text: "CustomArmorHarness"
+          fontSize: 12
+          padding: [6, 3, 6, 3]
+        - type: WidgetTextInput
+          placeholder: "Type harness name..."
+          action: aw:set-name
+          maxLength: 48
+          selectAllOnFocus: true
+    - widget: Label
+      name: SummaryLabel
+      components:
+      - type: WidgetText
+        text: "3D Pieces: 0 | Zones: None"
+        fontSize: 11
+        color: [0.85, 0.90, 0.95, 1.0]
+    - widget: PrimaryMenuButton
+      name: StickButton
+      components:
+      - type: WidgetRect
+        size: [312, 26]
+      - type: WidgetText
+        text: "Stick Skull Cap"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: aw:stick
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: PoseButton
+        components:
+        - type: WidgetRect
+          size: [154, 24]
+        - type: WidgetText
+          text: "Pose Preview: Idle"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:pose
+      - widget: MenuButton
+        name: MirrorButton
+        components:
+        - type: WidgetRect
+          size: [154, 24]
+        - type: WidgetText
+          text: "Mirror Symmetry: 2x (X)"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:mirror
+    - widget: Label
+      name: SelectedLabel
+      components:
+      - type: WidgetText
+        text: "Selected: (none — click piece)"
+        fontSize: 10
+        color: [0.95, 0.82, 0.42, 1.0]
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: MaterialButton
+        components:
+        - type: WidgetRect
+          size: [132, 24]
+        - type: WidgetText
+          text: "Material: Steel"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:material
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [32, 24]
+        - type: WidgetText
+          text: "mm"
+          fontSize: 10
+          color: [0.85, 0.88, 0.92, 1.0]
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [24, 24]
+        - type: WidgetText
+          text: "-"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: aw:mm-down
+      - widget: TextField
+        name: ArmorThickInput
+        components:
+        - type: WidgetRect
+          size: [56, 24]
+        - type: WidgetText
+          text: "12"
+          fontSize: 10
+          padding: [4, 2, 4, 2]
+        - type: WidgetTextInput
+          placeholder: "mm"
+          action: aw:set-mm
+          maxLength: 8
+          selectAllOnFocus: true
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [24, 24]
+        - type: WidgetText
+          text: "+"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: aw:mm-up
+    - widget: HRow
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [68, 22]
+        - type: WidgetText
+          text: "XYZ Scale:"
+          fontSize: 10
+          color: [0.80, 0.90, 0.96, 1.0]
+      - widget: TextField
+        name: ArmorScaleInput
+        components:
+        - type: WidgetRect
+          size: [136, 22]
+        - type: WidgetText
+          text: "1.00"
+          fontSize: 10
+          padding: [5, 2, 5, 2]
+        - type: WidgetTextInput
+          placeholder: "1.0 or x,y,z"
+          action: aw:set-scale
+          maxLength: 24
+          selectAllOnFocus: true
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [100, 22]
+        - type: WidgetText
+          text: "Reset Scale"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:scale-reset
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [154, 24]
+        - type: WidgetText
+          text: "Remove Selected (Del)"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:remove
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [154, 24]
+        - type: WidgetText
+          text: "Clear All Pieces"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:clear
+    - widget: HRow
+      children:
+      - widget: PrimaryMenuButton
+        components:
+        - type: WidgetRect
+          size: [112, 26]
+        - type: WidgetText
+          text: "Save Harness"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:save
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [110, 26]
+        - type: WidgetText
+          text: "Ballistics ->"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:advanced
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [82, 26]
+        - type: WidgetText
+          text: "Back (Esc)"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: aw:close
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: "Armor Workshop ready."
+        fontSize: 10
+        color: [0.75, 0.88, 0.76, 1.0]
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: "LMB: Select / Drag Gizmo | RMB: Orbit | X: Mirror | Del: Remove"
+        fontSize: 9
+        color: [0.62, 0.72, 0.80, 1.0]
+
+  # Top-Right Panel: Armor Piece Palette
+  - name: ArmorPalettePanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      position: [-252, 12]
+      size: [240, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 3
+      padding: [8, 6, 8, 6]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.30, 0.56, 0.72, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: "ARMOR PIECES"
+        font: stencil
+        fontSize: 13
+        color: [0.42, 0.86, 1.0, 1.0]
+    - widget: MenuButton
+      name: PalSlot0
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:0
+    - widget: MenuButton
+      name: PalSlot1
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:1
+    - widget: MenuButton
+      name: PalSlot2
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:2
+    - widget: MenuButton
+      name: PalSlot3
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:3
+    - widget: MenuButton
+      name: PalSlot4
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:4
+    - widget: MenuButton
+      name: PalSlot5
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:5
+    - widget: MenuButton
+      name: PalSlot6
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:6
+    - widget: MenuButton
+      name: PalSlot7
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:7
+    - widget: MenuButton
+      name: PalSlot8
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:8
+    - widget: MenuButton
+      name: PalSlot9
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:pal:9
+
+  # Bottom-Right Panel: Equipped Pieces on Mannequin
+  - name: EquippedPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 1]
+      anchorMax: [1, 1]
+      position: [-272, -276]
+      size: [260, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 3
+      padding: [8, 6, 8, 6]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.42, 0.36, 0.24, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      name: EquippedTitle
+      components:
+      - type: WidgetText
+        text: "EQUIPPED (0)"
+        font: stencil
+        fontSize: 12
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: MenuButton
+      name: EqSlot0
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:0
+    - widget: MenuButton
+      name: EqSlot1
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:1
+    - widget: MenuButton
+      name: EqSlot2
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:2
+    - widget: MenuButton
+      name: EqSlot3
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:3
+    - widget: MenuButton
+      name: EqSlot4
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:4
+    - widget: MenuButton
+      name: EqSlot5
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:5
+    - widget: MenuButton
+      name: EqSlot6
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:6
+    - widget: MenuButton
+      name: EqSlot7
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:7
+    - widget: MenuButton
+      name: EqSlot8
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:8
+    - widget: MenuButton
+      name: EqSlot9
+      components:
+      - type: WidgetRect
+        size: [244, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: aw:eq:9

@@ -1,0 +1,23 @@
+# Mountable 75mm Tank Gun Weapon Entity — mates to TurretRingComponent via WeaponSocketKind.Mount!
+- type: entity
+  id: TankGun75mmItem
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 14500
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Huge
+  - type: WeaponItem
+    weapon: TankGun75mm
+  - type: CombatWeapon
+    id: TankGun75mm
+    kind: Firearm
+    graph: SpearGraph
+    drawTime: 1.2
+  - type: RangedWeapon
+    ammo: TankShell75mm
+    magazineSize: 1
+    fireInterval: 3.8
+    reloadTime: 3.4

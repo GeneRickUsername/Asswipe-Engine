@@ -1,0 +1,36 @@
+# The AR as a carried item (how it works: Weapons/M16.yml).
+- type: entity
+  id: M16Item
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1200
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: WeaponItem
+    weapon: M16
+  - type: CombatWeapon
+    id: M16
+    kind: Firearm
+    graph: SpearGraph
+    drawTime: 0.5
+  - type: MeleeWeapon
+    massKg: 3.2
+    swingSpeed: 7
+    damageMultiplier: 1.2
+    damageType: Blunt
+    guardStrength: 20
+  - type: RangedWeapon
+    ammo: Rifle556
+    magazineSize: 30
+    fireInterval: 0.08
+    reloadTime: 2.0
+  # Seen from its left side and a little from behind, with room under it for the hand with the magazine.
+  - type: CloseLook
+    size: [0.86, 0.5]
+    distance: 0.5
+    turnDegrees: [0, -125, 0]
+    tiltDegrees: 25
+    center: [0, 0.0, 0.13]

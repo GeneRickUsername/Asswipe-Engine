@@ -1,16 +1,20 @@
 ﻿namespace Asswipe.Shared.EntityEffects.Conditions;
 
-/// <summary>The fluid is in one of these containers (<c>Bloodstream</c>, <c>Stomach</c>, ...).</summary>
+/// <summary>
+/// Holds when the fluid or reaction is inside one of the named body containers (e.g. <c>Stomach</c>, <c>Bloodstream</c>,
+/// <c>Bladder</c>), allowing YAML-authored fluid effects to distinguish stomach chemistry from bloodstream metabolism.
+/// </summary>
 public sealed class InContainer : EntityEffectCondition
 {
-    public List<string> Ids { get; set; } = new();
+    public List<string> Containers { get; set; } = new();
 
     protected override bool Test(in EntityEffectArgs args)
     {
-        if (args.Container == null) return false;
-        foreach (var id in Ids)
-            if (string.Equals(id, args.Container.Id, StringComparison.OrdinalIgnoreCase)) return true;
+        if (args.Container == null || Containers.Count == 0) return false;
+        string id = args.Container.Id;
+        for (int i = 0; i < Containers.Count; i++)
+            if (string.Equals(Containers[i], id, StringComparison.OrdinalIgnoreCase))
+                return true;
         return false;
     }
 }
-

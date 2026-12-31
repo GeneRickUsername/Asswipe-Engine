@@ -1,0 +1,16 @@
+# 4D Curved-Space TLAS Wormhole pass (WormholePass):
+#   6: main scene depth, 7: Holes SSBO (4D metric + lighting), 8: main HDR image before wormhole,
+#   9: SceneHitTable (hit.glsl), 10-13: BounceLight probe SSBOs (probes.glsl), 14: Mouths SSBO (mouths.glsl).
+#   Set 1 (shadowSet1) binds the hardware Vulkan TLAS (u_Scene).
+- type: descriptorSet
+  id: wormhole
+  bindings:
+    - { binding: 6, descriptorType: CombinedImageSampler, count: 1, stageFlags: FragmentBit }
+    - { binding: 7, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }
+    - { binding: 8, descriptorType: CombinedImageSampler, count: 1, stageFlags: FragmentBit }
+    - { binding: 9, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }
+    - { binding: 10, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }
+    - { binding: 11, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }
+    - { binding: 12, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }
+    - { binding: 13, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }
+    - { binding: 14, descriptorType: StorageBuffer, count: 1, stageFlags: FragmentBit }

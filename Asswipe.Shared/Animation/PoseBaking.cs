@@ -140,7 +140,8 @@ public static class PoseBaking
         Vector3 target = effector.Target / s;
         float total = FabrikSolver.MeasureLengths(positions, _lengths);
         if (total <= FabrikSolver.Epsilon) return false;
-        FabrikSolver.Solve(positions, _lengths.AsSpan(0, c - 1), target, 48, 1e-5f * MathF.Max(1f, total), limits);
+        FabrikSolver.Solve(positions, _lengths.AsSpan(0, c - 1), target, 48, 1e-5f * MathF.Max(1f, total), limits,
+            pole: effector.Pole / s, distributeBend: c >= 4);
         if (effector.Pole is { } pole && PoseMath.IsFinite(pole)) FabrikSolver.ApplyPole(positions, pole / s);
 
         // Write back as local rotations (positions never change, so bone lengths stay exact).
@@ -194,6 +195,15 @@ public static class PoseBaking
     /// <summary>As above, only the bones <paramref name="mask"/> accepts (null = all).</summary>
     public static void BlendBaked(Dictionary<string, BonePoseSample> working, RigSkeleton rig, BakedPose? a, BakedPose? b, float t, float weight, Func<string, bool>? mask)
     {
+        BlendCore(working, default, rig, a, b, t, weight, mask);
+    }
+
+    public static void BlendIndexed(Span<BonePoseSample> indexed, RigSkeleton rig, BakedPose? a, BakedPose? b, float t, float weight)
+        => BlendCore(null, indexed, rig, a, b, t, weight, null);
+
+    private static void BlendCore(Dictionary<string, BonePoseSample>? working, Span<BonePoseSample> indexed,
+        RigSkeleton rig, BakedPose? a, BakedPose? b, float t, float weight, Func<string, bool>? mask)
+    {
         if (!float.IsFinite(t) || !float.IsFinite(weight) || MathF.Abs(weight) < 1e-4f) return;
         if (a == null && b == null) return;
         int n = rig.Count;
@@ -202,14 +212,18 @@ public static class PoseBaking
             if (mask != null && !mask(rig.Names[i])) continue;
             float ma = a?.Mask[i] ?? 0f, mb = b?.Mask[i] ?? 0f;
             if (ma <= 0f && mb <= 0f) continue;
-            if (!working.TryGetValue(rig.Names[i], out var current)) continue;
+            BonePoseSample current;
+            if (working == null) current = indexed[i];
+            else if (!working.TryGetValue(rig.Names[i], out current)) continue;
 
             PoseChannels ch = (a?.Channels[i] ?? PoseChannels.None) | (b?.Channels[i] ?? PoseChannels.None);
             // A pose that does not own the bone contributes the working value at that end of the blend.
             var from = a != null && ma > 0f ? PoseMath.BlendSample(current, a.Bones[i], a.Channels[i] == PoseChannels.None ? ch : a.Channels[i], ma) : current;
             var to = b != null && mb > 0f ? PoseMath.BlendSample(current, b.Bones[i], b.Channels[i] == PoseChannels.None ? ch : b.Channels[i], mb) : current;
             var mixed = PoseMath.BlendSample(from, to, ch, t);
-            working[rig.Names[i]] = PoseMath.BlendSample(current, mixed, ch, weight);
+            var result = PoseMath.BlendSample(current, mixed, ch, weight);
+            if (working == null) indexed[i] = result;
+            else working[rig.Names[i]] = result;
         }
     }
 

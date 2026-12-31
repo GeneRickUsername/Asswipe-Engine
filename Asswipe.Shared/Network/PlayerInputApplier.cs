@@ -1,5 +1,7 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
@@ -27,9 +29,13 @@ public static class PlayerInputApplier
             if (m.CameraRelativeMove) msg.Buttons |= PlayerButtons.CameraRelative;
             msg.MoveX = i.Move.X;
             msg.MoveY = i.Move.Y;
+            msg.Stoop = i.Stoop;
+            if (i.FaceLook) msg.Buttons |= PlayerButtons.FaceLook;
             if (i.Run) msg.Buttons |= PlayerButtons.Run;
             if (i.Duck) msg.Buttons |= PlayerButtons.Duck;
+            if (i.CrawlToggle) msg.Buttons |= PlayerButtons.StanceDown;
             if (i.Roll) msg.Buttons |= PlayerButtons.Roll;
+            if (i.Grip) msg.Buttons |= PlayerButtons.Grip;
             if (i.Jump) msg.Buttons |= PlayerButtons.Jump;
         }
         if (e.Has<AimComponent>())
@@ -37,6 +43,11 @@ public static class PlayerInputApplier
             var a = e.Get<AimComponent>();
             msg.AimYaw = a.Yaw;
             msg.AimPitch = a.Pitch;
+            if (a.HasGunTarget && e.Has<TransformComponent>() && a.GunItem == new WeaponView(e).Held)
+            {
+                msg.MuzzleOffset = (a.GunOrigin - e.Get<TransformComponent>().Position).ToFloat();
+                msg.MuzzleDirection = a.GunDirection;
+            }
             if (a.Aiming) msg.Buttons |= PlayerButtons.Aiming;
         }
         if (e.Has<CombatActionComponent>())
@@ -46,7 +57,6 @@ public static class PlayerInputApplier
             if (c.AttackHeld) msg.Buttons |= PlayerButtons.AttackHeld;
             if (c.Heavy) msg.Buttons |= PlayerButtons.Heavy;
             if (c.Throw) msg.Buttons |= PlayerButtons.Throw;
-            if (c.Block) msg.Buttons |= PlayerButtons.Block;
             if (c.Reload) msg.Buttons |= PlayerButtons.Reload;
             if (c.SwapStep > 0) msg.Buttons |= PlayerButtons.SwapNext;
             if (c.SwapTo is { } slot) msg.SwapTo = (sbyte)Math.Clamp(slot, -1, 100);
@@ -77,9 +87,13 @@ public static class PlayerInputApplier
             m.CameraRelativeMove = (b & PlayerButtons.CameraRelative) != 0;
             ref var i = ref m.Intent;
             i.Move = Vector2.Clamp(new Vector2(Finite(msg.MoveX), Finite(msg.MoveY)), -Vector2.One, Vector2.One);
+            i.Stoop = Math.Clamp(Finite(msg.Stoop), 0f, 1f);
+            i.FaceLook = (b & PlayerButtons.FaceLook) != 0;
             i.Run = (b & PlayerButtons.Run) != 0;
             i.Duck = (b & PlayerButtons.Duck) != 0;
+            i.CrawlToggle |= (b & PlayerButtons.StanceDown) != 0;
             i.Roll = (b & PlayerButtons.Roll) != 0;
+            i.Grip = (b & PlayerButtons.Grip) != 0;
             i.Jump |= (b & PlayerButtons.Jump) != 0;
         }
         if (e.Has<AimComponent>())
@@ -89,15 +103,23 @@ public static class PlayerInputApplier
             a.Pitch = Finite(msg.AimPitch);
             a.Aiming = (b & PlayerButtons.Aiming) != 0;
             a.Initialized = true;
+            a.HasGunTarget = false;
+            if (e.Has<TransformComponent>() && float.IsFinite(msg.MuzzleOffset.LengthSquared()) &&
+                MathF.Abs(msg.MuzzleDirection.LengthSquared() - 1f) < 0.001f)
+            {
+                a.GunItem = new WeaponView(e).Held;
+                a.GunOrigin = e.Get<TransformComponent>().Position + msg.MuzzleOffset.ToDouble();
+                a.GunDirection = Vector3.Normalize(msg.MuzzleDirection);
+                a.HasGunTarget = a.GunItem != Entity.Null;
+            }
         }
         if (e.Has<CombatActionComponent>())
         {
             ref var c = ref e.Get<CombatActionComponent>().Intent;
-            c.Attack |= (b & PlayerButtons.Attack) != 0;
+            if ((b & PlayerButtons.Attack) != 0) c.Attack = c.HoldToStrike = true;
             c.AttackHeld = (b & PlayerButtons.AttackHeld) != 0;
             c.Heavy |= (b & PlayerButtons.Heavy) != 0;
             c.Throw |= (b & PlayerButtons.Throw) != 0;
-            c.Block = (b & PlayerButtons.Block) != 0;
             c.Reload |= (b & PlayerButtons.Reload) != 0;
             if ((b & PlayerButtons.SwapNext) != 0) c.SwapStep = 1;
             if (msg.SwapTo != sbyte.MinValue) c.SwapTo = msg.SwapTo;

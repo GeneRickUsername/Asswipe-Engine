@@ -53,6 +53,17 @@ public sealed class MachineInteractionTests : IDisposable
     }
 
     [Fact]
+    public void ReachGoesByTheMachinesOwnUp()
+    {
+        var machine = Machine();
+        machine.Get<TransformComponent>().Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f); // on a wall: its up is +Z
+        Entity At(double y, double z) => _world.Create(new TransformComponent { Position = new Vector3D<double>(0, y, z) });
+        Assert.Null(MachineInteraction.WhyNot(_world, At(1, 2.5), machine));
+        Assert.Equal("out of reach", MachineInteraction.WhyNot(_world, At(1, 6), machine));
+        Assert.Equal("out of reach", MachineInteraction.WhyNot(_world, At(3, 0), machine));
+    }
+
+    [Fact]
     public void AnExclusiveMachineHasOneOperatorAtATime()
     {
         var machine = Machine();

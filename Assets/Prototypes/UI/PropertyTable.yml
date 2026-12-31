@@ -1,6 +1,6 @@
 # Property tables (PropertyTable.cs): the editors list every property of the selection as a row instead of one at a
-# time behind prev/next arrows. Name (click selects the row) | value (type a value, Enter applies) | - | +.
-# The editor sets the actions (<prefix>:prop-select / prop-set / prop-dec / prop-inc) and the column widths.
+# time. Name (click selects the row) | value: a field (type, Enter applies) or a button that opens the searchable list.
+# The editor sets the actions (<prefix>:prop-select / prop-set / prop-open) and the column widths.
 
 - type: widget
   id: PropTableHeader
@@ -25,19 +25,11 @@
     name: Value
     components:
     - type: WidgetRect
-      size: [104, 18]
+      size: [160, 18]
     - type: WidgetText
       text: "Value"
       fontSize: 12
       horizontalAlignment: Start
-  - widget: DimMonoLabel
-    components:
-    - type: WidgetRect
-      size: [52, 18]
-    - type: WidgetText
-      text: "step"
-      fontSize: 12
-      horizontalAlignment: Center
 
 - type: widget
   id: PropTableRow
@@ -72,7 +64,7 @@
     name: Value
     components:
     - type: WidgetRect
-      size: [104, 22]
+      size: [160, 22]
       clipChildren: true
     - type: WidgetText
       fontSize: 13
@@ -84,26 +76,19 @@
       selectAllOnFocus: true
     - type: ListRow
       list: props
-  - widget: SmallButton
-    name: Dec
+  - widget: AnimEditorDropButton
+    name: Pick
     components:
+    - type: Widget
+      visible: false
     - type: WidgetRect
-      size: [24, 22]
+      size: [160, 22]
+      clipChildren: true
     - type: WidgetText
-      text: "-"
-      padding: [0, 2, 0, 2]
-    - type: WidgetClickAction
-      action: ""
-    - type: ListRow
-      list: props
-  - widget: SmallButton
-    name: Inc
-    components:
-    - type: WidgetRect
-      size: [24, 22]
-    - type: WidgetText
-      text: "+"
-      padding: [0, 2, 0, 2]
+      text: ""
+      fontSize: 13
+      horizontalAlignment: Start
+      padding: [5, 2, 5, 2]
     - type: WidgetClickAction
       action: ""
     - type: ListRow

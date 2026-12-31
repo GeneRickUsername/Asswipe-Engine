@@ -1,0 +1,105 @@
+# Makes chips out of metal scrap. Hold some and press the hopper, then pick a chip on the screen and touch PRINT. It
+# comes out on top. The picking is done by a chip on its board, so it can be opened, rewired and robbed like any machine.
+- type: entity
+  id: ChipPrinter
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3500
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/chip_printer.glb"
+    offset: [0.0, 0.5, 0.0]
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.3, 0.36, 0.42]
+      colorB: [0.24, 0.288, 0.336]
+      colorC: [0.18, 0.216, 0.252]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Machine
+    solidSize: [1.0, 1.0, 1.0]
+    solidCenter: [0.0, 0.5, 0.0]
+    interactRange: 1.8
+    pickCenter: [0.0, 0.81, 0.5]
+    pickRadius: 0.35
+    panelNormal: [0.0, 0.0, 1.0]
+    panelHalfSize: [0.45, 0.16]
+    controls: [ChipPrinterHopper]
+    indicators: [ChipPrinterScreen]
+  - type: MachineHooks
+    gives: { metal: 0, progress: 0 }
+    takes: [print]
+  - type: ChipPrinter
+    print: print
+    stock: metal
+    progress: progress
+    material: MetalScrap
+    most: 100
+    tray: [0.0, 1.03, 0.2]
+  - type: BoardBay
+    center: [0.0, 0.33, 0.501]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.3
+  - type: Board
+    parts:
+    - { id: battery, kind: Source, value: 1.2, out: power }
+    - { id: chip, kind: Chip, chip: PrinterChip, pins: { power: power, mouse: mouse, metal: metal, progress: progress, screen: screen, print: print } }
+
+- type: entity
+  id: ChipPrinterScreen
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: MachineIndicator
+    kind: Page
+    net: screen
+    pivot: [-0.12, 0.81, 0.503]
+  - type: PageScreen
+    mouse: mouse
+    size: [0.5, 0.28]
+    columns: 26
+    rows: 9
+
+- type: entity
+  id: ChipPrinterHopper
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/hopper.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.6, 0.45, 0.03]
+      colorB: [0.48, 0.36, 0.024]
+      colorC: [0.36, 0.27, 0.018]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: MachineControl
+    id: hopper
+    kind: Button
+    pivot: [0.3, 0.81, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.3, 0.81, 0.525]
+    radius: 0.07
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: Hopper

@@ -1,0 +1,51 @@
+# What the layers of a body are made of. The numbers are first guesses, to be tuned in play.
+#   resist       flat damage taken off a blow, by kind (Combat/Damage.yml). A kind that isn't named isn't resisted
+#   takes        the most harm it takes for each millimeter; the rest of the blow goes on
+#   strengthMpa  for the bullet formula. Must be over 1
+#   crushShare   share of a bullet's harm that crushes here
+#   soft         an ammo's spread counts in it
+#   moves        the limb is as weak as this layer is hurt
+#   breaksBelow  broken under this share of its integrity
+#   partsBelow   cut through under this share: an arm or leg that nothing else holds comes off
+# Armor and shells: Armor/Materials.yml.
+- type: layerMaterial
+  id: Skin
+  resist: { Crushing: 1, Hacking: 1 }
+  takes: { Crushing: 0.25, Piercing: 1, Hacking: 1.5, Mangling: 3 }
+  strengthMpa: 20
+  crushShare: 0.2
+  soft: true
+
+- type: layerMaterial
+  id: Connective
+  resist: { Crushing: 2 }
+  takes: { Crushing: 0.3, Piercing: 0.2, Hacking: 0.3, Mangling: 0.5 }
+  strengthMpa: 3
+  crushShare: 0.2
+  soft: true
+
+- type: layerMaterial
+  id: Muscle
+  resist: { Crushing: 2, Piercing: 1, Hacking: 1 }
+  takes: { Crushing: 0.3, Piercing: 0.25, Hacking: 0.6, Mangling: 0.6 }
+  strengthMpa: 3
+  crushShare: 0.2
+  soft: true
+  moves: true
+  partsBelow: 0.1
+
+- type: layerMaterial
+  id: Bone
+  resist: { Crushing: 6, Piercing: 8, Hacking: 8, Mangling: 6 }
+  takes: { Crushing: 2, Piercing: 2, Hacking: 1.5, Mangling: 2 }
+  strengthMpa: 30
+  crushShare: 0.6
+  breaksBelow: 0.5
+  partsBelow: 0.1
+
+# What fills a chest or a head, for shots that go through it.
+- type: layerMaterial
+  id: Viscera
+  strengthMpa: 1.2
+  crushShare: 0.2
+  soft: true

@@ -1,0 +1,97 @@
+# Placeholder M1911: single action, short recoil, 7 rounds of .45 ACP.
+# Weapon frame: +Z out of the muzzle, +Y up, -X the shooter's right, metres. A socket with a bone goes with that part.
+# mechanism: docs in WeaponMechanism.cs, MechanismPart.cs and MechanismLink.cs. Edit it in the Weapon Editor (Mechanism tab).
+- type: weaponDefinition
+  id: "M1911"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Firearm
+    action: SemiAuto
+    feed: DetachableMagazine
+    trigger: SingleAction
+    capacity: 7
+    spareMagazines: 2
+    manualSafety: true
+    lockOpenOnEmpty: true
+    startChambered: false
+    cycleTime: 0.05
+    recoilPitch: 0.06
+    recoilYaw: 0.02
+    kick: [0, 0.3, -1.9]
+    rise: 10
+  hitShapes:
+  - { name: Muzzle, from: Muzzle, radius: 0.028, wound: Crushing, damage: Blunt }
+  sockets:
+  - { name: "Grip", kind: Grip, position: [-0.013, -0.023, -0.034], rotation: [0.48674, 0.31551, 0.63281, 0.51292], hand: "Palm" }
+  - { name: "SupportHand", kind: SupportHand, position: [0.03, -0.034, -0.002], rotation: [0.63281, -0.51292, -0.48674, 0.31551], hand: "Palm", fingerGap: 0.016 }
+  - { name: "Trigger", kind: Trigger, position: [0, -0.004, 0.0245], rotation: [0.70711, 0.70711, 0, 0], bone: "trigger" }
+  - { name: "Muzzle", kind: Muzzle, position: [0, 0.053, 0.176], rotation: [0, 0, 0, 1] }
+  - { name: "Optic", kind: Attachment, position: [0, 0.074, 0.04], rotation: [0, 0, 0, 1] }
+  - { name: "Sight", kind: Sight, position: [0, 0.073, -0.034], rotation: [0, 0, 0, 1], bone: "slide" }
+  - { name: "FrontSight", kind: FrontSight, position: [0, 0.072, 0.162], rotation: [0, 0, 0, 1], bone: "slide" }
+  - { name: "EjectionPort", kind: EjectionPort, position: [-0.0115, 0.06, 0.078], rotation: [0, 0, 0, 1] }
+  - { name: "MagazineWell", kind: Magazine, position: [0, -0.088, -0.04], rotation: [0, 0, 0, 1] }
+  - { name: "SlideGrip", kind: ActionHandle, position: [0.006, 0.0705, -0.022], rotation: [0.5767, -0.40916, 0.40916, 0.5767], bone: "slide", hand: "Palm" }
+  - { name: "MagazineBase", kind: MagazineGrip, position: [0, -0.09138, -0.04104], rotation: [-0.22361, 0.67082, 0.67082, 0.22361], bone: "magazine", hand: "Palm" }
+  mechanism:
+    trigger: "Trigger"
+    handle: "Slide"
+    bolt: "Slide"
+    hammer: "Hammer"
+    magazine: "Magazine"
+    magazineItem: "M1911Magazine"
+    selectorPart: "Safety"
+    selector: [Semi, Safe]
+    round: "round"
+    magazineRound: "magazine.round"
+    pressCheckTravel: 0.012
+    fingerSpeed: 0.06
+    parts:
+    - { name: "Trigger", bone: "trigger", axis: [0, 0, -1], travel: 0.004, mass: 0.01, safetyLocks: true }
+    - { name: "Slide", bone: "slide", axis: [0, 0, -1], travel: 0.047, mass: 0.35, spring: 870, preload: 30, damping: 1, bounce: 0.15, safetyLocks: true }
+    - name: "Barrel"
+      bone: "barrel"
+      axis: [0, -0.5, -0.866]
+      travel: 0.004
+      mass: 0.1
+      spring: 500
+      preload: 3
+      damping: 2
+      cam:
+      - { at: 0.0,    move: [0.0, 0.0, 0.0],        tilt: [0.0, 0.0, 0.0] }
+      - { at: 0.0015, move: [0.0, -0.0010, 0.0],    tilt: [-1.1, 0.0, 1.2] }
+      - { at: 0.004,  move: [0.0, -0.0028, -0.001], tilt: [-3.2, 0.0, 2.5] }
+    - { name: "Hammer", bone: "hammer", motion: Turn, arm: 0.02, axis: [-1, 0, 0], travel: 0.021, mass: 0.02, spring: 1700, preload: 15 }
+    - { name: "Magazine", bone: "magazine", axis: [0, -0.9563, -0.29237], travel: 0.13, mass: 0.1 }
+    # Up is safe, halfway is off.
+    - { name: "Safety", bone: "safety", motion: Turn, arm: 0.01, axis: [1, 0, 0], travel: 0.0087, mass: 0.01 }
+    links:
+    # The sear holds the hammer until the trigger takes it off. The slide going back cuts the trigger off again (the disconnector).
+    - { kind: Catch, part: "Hammer", at: 0.0175, by: "Trigger", release: 0.003, cut: "Slide", cutAt: 0.002, needs: "Slide" }
+    - { kind: Strike, part: "Hammer", speed: 2, needs: "Slide" }
+    - { kind: Drive, part: "Slide", impulse: 2.9, seconds: 0.001 }
+    - { kind: Push, part: "Slide", by: "Barrel", at: 0.001 }
+    - { kind: Push, part: "Slide", by: "Hammer", at: 0.001, ratio: 1.1 }
+    - { kind: Eject, part: "Slide", at: 0.034 }
+    - { kind: Feed, part: "Slide", at: 0.036 }
+    - { kind: HoldOpen, part: "Slide", at: 0.04 }
+  parts: []
+  holster: "Holster.R"
+  skeleton: "Assets/Models/Weapons/Placeholders/m1911.glb"
+  materials:
+  - { type: Metal, colorA: [0.16, 0.17, 0.19], colorB: [0.128, 0.136, 0.152], colorC: [0.096, 0.102, 0.114] }
+  - { type: Metal, colorA: [0.07, 0.07, 0.08], colorB: [0.056, 0.056, 0.064], colorC: [0.042, 0.042, 0.048] }
+  - { type: Wood, colorA: [0.3, 0.15, 0.07], colorB: [0.24, 0.12, 0.056], colorC: [0.18, 0.09, 0.042] }
+  - { type: Metal, colorA: [0.72, 0.52, 0.2], colorB: [0.576, 0.416, 0.16], colorC: [0.432, 0.312, 0.12] }
+  - { type: Metal, colorA: [0.6, 0.32, 0.2], colorB: [0.48, 0.256, 0.16], colorC: [0.36, 0.192, 0.12] }
+  # How long each handling step takes. The parts and the hands move by the mechanism, so there are no keys.
+  actions:
+  - { name: "Drop magazine", step: EjectMagazine, duration: 0.4, keys: [] }
+  - { name: "Seat magazine", step: InsertMagazine, duration: 0.9, keys: [] }
+  - { name: "Rack slide", step: RackSlide, duration: 0.6, keys: [] }
+  - { name: "Slide stop", step: SlideStop, duration: 0.3, keys: [] }
+  - { name: "Safety", step: ToggleSafety, duration: 0.15, keys: [] }
+  - { name: "Check ammo", step: PressCheck, duration: 0.8, keys: [] }
+  - { name: "Cock hammer", step: CockHammer, duration: 0.3, keys: [] }

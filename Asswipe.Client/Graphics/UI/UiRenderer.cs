@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using FontStashSharp;
@@ -10,7 +11,7 @@ using Buffer = Silk.NET.Vulkan.Buffer;
 namespace Asswipe.Client.Graphics.UI;
 
 /// <summary>
-/// Immediate-mode quad batcher for screen-space widgets, drawn with the "ui" ShaderPrototype pipeline
+/// Immediate-mode quad batcher for widgets, flat over the picture or on panels in the world (<see cref="BeginPanel"/>), drawn with the "ui" ShaderPrototype pipeline
 /// on top of the swapchain image after the scene has been lit.
 ///
 /// Per frame: widget systems call <see cref="BeginFrame"/>, <see cref="DrawRect"/> and <see cref="DrawText"/>
@@ -23,8 +24,9 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private VulkanBufferManager _buffers = default!;
     [Dependency] private VulkanPipelineManager _pipelines = default!;
+    [Dependency] private DeferredRenderPass _deferred = default!;
 
-    public const string PipelineId = "ui";
+    public const string PipelineId = "ui", PanelPipelineId = "uiPanel", ScenePipelineId = "uiScene";
     public const string DescriptorLayoutId = "uiTexture";
     public const int MaxQuads = 16384;
 
@@ -35,6 +37,12 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
 
     private readonly UiVertex[] _vertices = new UiVertex[MaxQuads * 4];
     private readonly UiBatchList<UiTexture> _batches = new();
+    /// <summary>The panels in the world: where each is, and its first batch.</summary>
+    private readonly List<(Matrix4x4 Place, int FirstBatch)> _panels = new();
+    private int _firstFlatBatch;
+    private bool _onPanel;
+    /// <summary>A frame was begun and not drawn yet; what is drawn now goes into the lit scene.</summary>
+    private bool _begun, _inScene;
     private int _quadCount;
     private bool _warnedOverflow;
     private bool _warnedMissingPipeline;
@@ -45,7 +53,8 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
     private readonly DescriptorSetLayout _ownedLayout;
     private readonly bool _linearizeColors;
 
-    private Vector2 _screenSize;
+    /// <summary>What is drawn on now: the picture, or a panel's canvas.</summary>
+    private Vector2 _screenSize, _pictureSize;
     /// <summary>Current clip, pixel-aligned (x0, y0, x1, y1). Written into every vertex; the fragment shader discards outside it.</summary>
     private Vector4 _clip;
     private bool _clipEmpty;
@@ -111,11 +120,51 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
     // FRAME BUILDING
     // =========================================================================
 
+    /// <summary>Starts a frame, or goes on with the one <see cref="BeginScene"/> started.</summary>
     public void BeginFrame(Vector2 screenSize)
     {
-        _screenSize = screenSize;
-        _quadCount = 0;
+        _screenSize = _pictureSize = screenSize;
+        if (_begun)
+        {
+            ResetClip();
+            return;
+        }
+        _begun = true;
+        _quadCount = _firstFlatBatch = 0;
+        _onPanel = false;
+        _panels.Clear();
         _batches.Clear();
+        ResetClip();
+    }
+
+    /// <summary>Starts a frame with the panels that are part of the lit scene, up to <see cref="RenderScene"/>.</summary>
+    public void BeginScene(Vector2 screenSize)
+    {
+        _begun = false;
+        BeginFrame(screenSize);
+        _inScene = true;
+    }
+
+    /// <summary>
+    /// What is drawn from here on lies on a panel in the world, in pixels of its canvas, and hides behind what is in front of
+    /// it. All panels come before anything flat.
+    /// </summary>
+    /// <param name="place">Turns canvas pixels (x, y, 0, 1) into clip space.</param>
+    public void BeginPanel(in Matrix4x4 place, Vector2 pixels)
+    {
+        _panels.Add((place, _batches.Break()));
+        _onPanel = true;
+        _screenSize = pixels;
+        ResetClip();
+    }
+
+    /// <summary>What is drawn from here on is flat over the picture.</summary>
+    public void EndPanels()
+    {
+        if (!_onPanel) return;
+        _onPanel = false;
+        _firstFlatBatch = _batches.Break();
+        _screenSize = _pictureSize;
         ResetClip();
     }
 
@@ -150,6 +199,20 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         WriteVertex(baseVertex + 1, position + new Vector2(size.X, 0), Vector2.Zero, linColor, linBorder, new Vector4(half.X, -half.Y, half.X, half.Y), shapeParams);
         WriteVertex(baseVertex + 2, position + new Vector2(0, size.Y), Vector2.Zero, linColor, linBorder, new Vector4(-half.X, half.Y, half.X, half.Y), shapeParams);
         WriteVertex(baseVertex + 3, position + size, Vector2.Zero, linColor, linBorder, new Vector4(half.X, half.Y, half.X, half.Y), shapeParams);
+    }
+
+    /// <summary>Whether the target is sRGB, so texels handed to it are read as linear.</summary>
+    public bool LinearizesColors => _linearizeColors;
+
+    /// <summary>A part of a texture, straight alpha, stretched over a rectangle.</summary>
+    public void DrawImage(UiTexture texture, Vector2 position, Vector2 size, Vector2 uv0, Vector2 uv1)
+    {
+        if (size.X <= 0f || size.Y <= 0f || !TryAllocateQuad(texture, out int baseVertex)) return;
+        Vector4 shapeParams = new(0f, 0f, UiVertex.ModeTextured, 0f);
+        WriteVertex(baseVertex + 0, position, uv0, Vector4.One, default, default, shapeParams);
+        WriteVertex(baseVertex + 1, position + new Vector2(size.X, 0), new Vector2(uv1.X, uv0.Y), Vector4.One, default, default, shapeParams);
+        WriteVertex(baseVertex + 2, position + new Vector2(0, size.Y), new Vector2(uv0.X, uv1.Y), Vector4.One, default, default, shapeParams);
+        WriteVertex(baseVertex + 3, position + size, uv1, Vector4.One, default, default, shapeParams);
     }
 
     /// <summary>
@@ -251,7 +314,7 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
 
     private Vector4 ToLinear(Vector4 srgb)
     {
-        if (!_linearizeColors) return srgb;
+        if (!_linearizeColors && !_inScene) return srgb;
         return new Vector4(SrgbToLinear(srgb.X), SrgbToLinear(srgb.Y), SrgbToLinear(srgb.Z), srgb.W);
     }
 
@@ -267,6 +330,7 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
     /// </summary>
     public void Render(CommandBuffer cmd, VulkanSwapchain swapchain)
     {
+        _begun = false;
         if (_quadCount == 0) return;
 
         if (!_pipelines.TryGetPipeline(PipelineId, out var pipeline))
@@ -282,21 +346,93 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         var vk = _vulkan.Vk;
         uint frame = swapchain.CurrentFrame;
 
-        // 1. Glyph atlas uploads (must happen outside the rendering scope)
-        TextureManager.RecordUploads(cmd, frame);
+        // 1. Glyphs and vertices
+        var vertexBuffer = Upload(cmd, frame);
 
-        // 2. Vertex upload
-        var vertexBuffer = _vertexBuffers[frame % (uint)_vertexBuffers.Length];
-        _vertices.AsSpan(0, _quadCount * 4).CopyTo(vertexBuffer.GetMappedSpan<UiVertex>());
-
-        // 3. Swapchain image: lighting output -> colour attachment (load existing contents)
+        // 2. Swapchain image: lighting output -> colour attachment (load existing contents)
         Image image = swapchain.SwapchainImages[swapchain.ImageIndex];
         TransitionSwapchainImage(cmd, image, ImageLayout.PresentSrcKhr, ImageLayout.ColorAttachmentOptimal);
 
+        var target = swapchain.SwapchainImageViews[swapchain.ImageIndex];
+        if (_panels.Count > 0 && _pipelines.TryGetPipeline(PanelPipelineId, out var onPanels)) RenderPanels(cmd, target, swapchain.Extent, onPanels, vertexBuffer);
+        if (_firstFlatBatch < _batches.Batches.Count) RenderFlat(cmd, target, swapchain.Extent, pipeline, vertexBuffer);
+
+        // Restore full-frame scissor for anything recorded later in this command buffer
+        Rect2D fullScissor = new() { Extent = swapchain.Extent };
+        vk.CmdSetScissor(cmd, 0, 1, &fullScissor);
+
+        TransitionSwapchainImage(cmd, image, ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
+    }
+
+    /// <summary>
+    /// Draws the panels since <see cref="BeginScene"/> into the lit scene, so that the glass, lens and tone passes after it treat
+    /// them like everything else there. Expects that picture in the General layout, and leaves it there. Outside any rendering pass.
+    /// </summary>
+    public void RenderScene(CommandBuffer cmd, uint frame)
+    {
+        EndPanels();
+        _inScene = false;
+        if (_panels.Count > 0 && _quadCount > 0 && _pipelines.TryGetPipeline(ScenePipelineId, out var pipeline))
+        {
+            var vertices = Upload(cmd, frame);
+            var lit = _deferred.HdrTarget;
+            lit.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
+            RenderPanels(cmd, lit.ImageView, lit.Extent, pipeline, vertices);
+            lit.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.General);
+        }
+        _panels.Clear();
+    }
+
+    /// <summary>Hands over new glyphs and all vertices so far. Outside any rendering pass.</summary>
+    private Buffer Upload(CommandBuffer cmd, uint frame)
+    {
+        TextureManager.RecordUploads(cmd, frame);
+        var buffer = _vertexBuffers[frame % (uint)_vertexBuffers.Length];
+        _vertices.AsSpan(0, _quadCount * 4).CopyTo(buffer.GetMappedSpan<UiVertex>());
+        return buffer.Handle;
+    }
+
+    /// <summary>The panels in the world, tested against the depth the scene left behind.</summary>
+    private void RenderPanels(CommandBuffer cmd, ImageView target, Extent2D extent, VulkanPipelineBuilder pipeline, Buffer vertices)
+    {
+        MoveDepth(cmd, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.DepthStencilAttachmentOptimal);
+        RenderingAttachmentInfo depth = new()
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = _deferred.DepthTarget.ImageView,
+            ImageLayout = ImageLayout.DepthStencilAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Load,
+            StoreOp = AttachmentStoreOp.Store
+        };
+        BeginPass(cmd, target, extent, pipeline, vertices, &depth);
+        for (int i = 0; i < _panels.Count; i++)
+        {
+            var (place, first) = _panels[i];
+            int end = i + 1 < _panels.Count ? _panels[i + 1].FirstBatch : _firstFlatBatch;
+            _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Matrix4x4), &place);
+            DrawBatches(cmd, pipeline, first, end);
+        }
+        _vulkan.Vk.CmdEndRendering(cmd);
+        MoveDepth(cmd, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+    }
+
+    private void RenderFlat(CommandBuffer cmd, ImageView target, Extent2D extent, VulkanPipelineBuilder pipeline, Buffer vertices)
+    {
+        BeginPass(cmd, target, extent, pipeline, vertices, null);
+        Vector2 screenSize = new(extent.Width, extent.Height);
+        _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Vector2), &screenSize);
+        DrawBatches(cmd, pipeline, _firstFlatBatch, _batches.Batches.Count);
+        _vulkan.Vk.CmdEndRendering(cmd);
+    }
+
+    /// <summary>Starts drawing quads over what is in a picture.</summary>
+    private void BeginPass(CommandBuffer cmd, ImageView target, Extent2D extent, VulkanPipelineBuilder pipeline, Buffer vb, RenderingAttachmentInfo* depth)
+    {
+        var vk = _vulkan.Vk;
         RenderingAttachmentInfo colorAttachment = new()
         {
             SType = StructureType.RenderingAttachmentInfo,
-            ImageView = swapchain.SwapchainImageViews[swapchain.ImageIndex],
+            ImageView = target,
             ImageLayout = ImageLayout.ColorAttachmentOptimal,
             LoadOp = AttachmentLoadOp.Load,
             StoreOp = AttachmentStoreOp.Store
@@ -305,34 +441,36 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         RenderingInfo renderingInfo = new()
         {
             SType = StructureType.RenderingInfo,
-            RenderArea = new Rect2D { Extent = swapchain.Extent },
+            RenderArea = new Rect2D { Extent = extent },
             LayerCount = 1,
             ColorAttachmentCount = 1,
-            PColorAttachments = &colorAttachment
+            PColorAttachments = &colorAttachment,
+            PDepthAttachment = depth
         };
 
         vk.CmdBeginRendering(cmd, &renderingInfo);
 
-        Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0f, MaxDepth = 1f };
+        Viewport viewport = new() { Width = extent.Width, Height = extent.Height, MinDepth = 0f, MaxDepth = 1f };
         vk.CmdSetViewport(cmd, 0, 1, &viewport);
 
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
 
-        Vector2 screenSize = new(swapchain.Extent.Width, swapchain.Extent.Height);
-        vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Vector2), &screenSize);
-
-        Buffer vb = vertexBuffer.Handle;
         ulong offset = 0;
         vk.CmdBindVertexBuffers(cmd, 0, 1, &vb, &offset);
         vk.CmdBindIndexBuffer(cmd, _indexBuffer.Handle, 0, IndexType.Uint32);
 
-        UiTexture? boundTexture = null;
         // Clipping is per vertex (UiVertex.Clip), so one full-frame scissor serves every batch.
-        Rect2D frameScissor = new() { Extent = swapchain.Extent };
+        Rect2D frameScissor = new() { Extent = extent };
         vk.CmdSetScissor(cmd, 0, 1, &frameScissor);
+    }
 
-        foreach (var batch in _batches.Batches)
+    private void DrawBatches(CommandBuffer cmd, VulkanPipelineBuilder pipeline, int from, int to)
+    {
+        var vk = _vulkan.Vk;
+        UiTexture? boundTexture = null;
+        for (int i = from; i < to; i++)
         {
+            var batch = _batches.Batches[i];
             var texture = batch.Texture ?? WhiteTexture; // an all-shapes batch samples nothing; any texture will do
             if (texture != boundTexture)
             {
@@ -343,14 +481,28 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
 
             vk.CmdDrawIndexed(cmd, (uint)(batch.QuadCount * 6), 1, (uint)(batch.FirstQuad * 6), 0, 0);
         }
+    }
 
-        vk.CmdEndRendering(cmd);
-
-        // Restore full-frame scissor for anything recorded later in this command buffer
-        Rect2D fullScissor = new() { Extent = swapchain.Extent };
-        vk.CmdSetScissor(cmd, 0, 1, &fullScissor);
-
-        TransitionSwapchainImage(cmd, image, ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
+    /// <summary>The scene's depth, between being read by the picture effects and being tested against here.</summary>
+    private void MoveDepth(CommandBuffer cmd, ImageLayout from, ImageLayout to)
+    {
+        const PipelineStageFlags readers = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+        const PipelineStageFlags tests = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
+        const AccessFlags tested = AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit;
+        bool testing = to == ImageLayout.DepthStencilAttachmentOptimal;
+        ImageMemoryBarrier barrier = new()
+        {
+            SType = StructureType.ImageMemoryBarrier,
+            OldLayout = from,
+            NewLayout = to,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Image = _deferred.DepthTarget.Image,
+            SubresourceRange = new ImageSubresourceRange(FoxPipelineFactory.GetDepthAspectFlags(_deferred.DepthTarget.Format), 0, 1, 0, 1),
+            SrcAccessMask = testing ? AccessFlags.None : tested,
+            DstAccessMask = testing ? tested : AccessFlags.ShaderReadBit
+        };
+        _vulkan.Vk.CmdPipelineBarrier(cmd, testing ? readers : tests, testing ? tests : readers, 0, 0, null, 0, null, 1, &barrier);
     }
 
     private void TransitionSwapchainImage(CommandBuffer cmd, Image image, ImageLayout from, ImageLayout to)

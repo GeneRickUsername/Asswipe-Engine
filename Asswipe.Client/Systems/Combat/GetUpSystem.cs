@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -7,7 +8,9 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Physics;
 using Asswipe.Systems.Physics;
@@ -23,6 +26,7 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed class GetUpSystem : EntitySystem
 {
     [Dependency] private RagdollSystem _ragdolls = default!;
+    [Dependency] private FloatMovementSystem _floating = default!;
 
     public static GetUpConfigComponent Config(Entity e) =>
         SkeletonHierarchy.IsAlive(e) && e.Has<GetUpConfigComponent>() ? e.Get<GetUpConfigComponent>() : new GetUpConfigComponent();
@@ -40,10 +44,27 @@ public sealed class GetUpSystem : EntitySystem
         if (ragdoll.Muscle < tone) ragdoll.Muscle = MathF.Min(tone, ragdoll.Muscle + dt * 0.25f);
         else ragdoll.Muscle = MathF.Max(tone, ragdoll.Muscle - dt * 0.5f);
 
-        float rootSpeed = _ragdolls.RootBodySpeed(entity);
-        reaction.StillTime = rootSpeed < 0.3f ? reaction.StillTime + dt : 0f;
-        // Held down by the nerves (fainted, collapsed under pain): no getting up, quick or not, until they let go.
-        if (reaction.HeldDown) { reaction.DownTime = 0f; return; }
+        float gScale = BodyCenterOfMass.GravityVelocityScale(BodyCenterOfMass.GravityOf(entity));
+        float comSpeed = _ragdolls.CenterOfMassSpeed(entity);
+        float stillSpeed = 0.65f * gScale;
+        // Tolerate minor ragdoll/slope settle jitter and decay StillTime smoothly instead of hard-resetting on a 1-frame bump.
+        reaction.StillTime = comSpeed < stillSpeed ? reaction.StillTime + dt : MathF.Max(0f, reaction.StillTime - dt * 1.5f);
+        // Held down by nerves (fainted/pain) or still flying fast in a fall: no getting up until released.
+        if (reaction.HeldDown || reaction.AirborneHold)
+        {
+            reaction.RecoveryPhase = reaction.AirborneHold ? FallRecoveryPhase.AirborneFall : FallRecoveryPhase.GroundedDown;
+            reaction.DownTime = 0f;
+            return;
+        }
+        reaction.RecoveryPhase = FallRecoveryPhase.GroundedDown;
+
+        // In water there is no floor to push off from: it starts to swim as soon as the water has slowed it.
+        if (reaction.DownTime >= cfg.SwimDelay && comSpeed < cfg.SwimMaxSpeed * gScale && AbleToStand(entity) && _ragdolls.Afloat(entity)
+            && _ragdolls.TryGetRootBodyPose(entity, out var floats, out _) && !Core.WorldQuery.RaycastWorld(floats, -CombatMovementSystem.UpOf(entity), cfg.SwimOverFloor, out _))
+        {
+            GetUp(entity, ref reaction, cfg.LimpRecoverySeconds, intoCrouch: true);
+            return;
+        }
 
         // Overgrowth: the roll key, jump or a movement key pops a knocked-down character straight back up and rolls it clear,
         // once it has been down a moment and is no longer tumbling hard.
@@ -51,10 +72,9 @@ public sealed class GetUpSystem : EntitySystem
         {
             ref var move = ref entity.Get<CombatMovementComponent>();
             // Hurt, it takes longer to scramble up, and a body too weak (bad legs, pain, shock) can't spring up at all.
-            var cond = entity.Has<LimbConditionComponent>() ? entity.Get<LimbConditionComponent>() : new LimbConditionComponent { MotorGain = 1f };
-            float strong = cond.StandingLegs * cond.MotorGain;
+            float strong = StandingStrength(entity);
             float delay = move.QuickGetUpDelay / MathF.Max(0.4f, strong);
-            if (move.GetUpRequested && strong >= cfg.QuickGetUpMinStrength && reaction.DownTime >= delay && rootSpeed < cfg.QuickGetUpMaxSpeed)
+            if (move.GetUpRequested && strong >= cfg.QuickGetUpMinStrength && reaction.DownTime >= delay && comSpeed < cfg.QuickGetUpMaxSpeed * gScale)
             {
                 move.GetUpRequested = false;
                 move.PendingRoll = true;
@@ -83,6 +103,7 @@ public sealed class GetUpSystem : EntitySystem
                 reaction.RightingTime = 0f;
                 Struggles++;
             }
+            reaction.RecoveryPhase = FallRecoveryPhase.Struggling;
             StepRighting(entity, ref reaction, ref ragdoll, dt);
             if (reaction.RightingTime < cfg.StruggleSeconds) return;
             if (able) { reaction.Struggling = false; GetUp(entity, ref reaction, cfg.RightedRecoverySeconds); return; }
@@ -98,16 +119,17 @@ public sealed class GetUpSystem : EntitySystem
             return;
         }
 
-        if (reaction.StillTime >= reaction.GetUpDelay || reaction.DownTime > 8f || reaction.RightingTime > 0f)
+        if (reaction.StillTime >= reaction.GetUpDelay || reaction.DownTime > 5f || reaction.RightingTime > 0f)
         {
-            // First the body rights itself with its own muscles (rolls over, gets its arms and knees under it, pushes up),
-            // so the get-up starts from where it really is instead of blending up off the floor.
-            if (cfg.SelfRighting && reaction.RightingTime < cfg.RightingSeconds && entity.Has<CombatMovementComponent>())
+            // Brief grounded settle/tuck before transitioning smoothly into a crouch-rise (no chest-levitation crane).
+            if (cfg.SelfRighting && reaction.RightingTime < MathF.Min(0.15f, cfg.RightingSeconds) && entity.Has<CombatMovementComponent>())
             {
+                reaction.RecoveryPhase = FallRecoveryPhase.Righting;
                 StepRighting(entity, ref reaction, ref ragdoll, dt);
                 return;
             }
-            GetUp(entity, ref reaction, reaction.RightingTime > 0f ? cfg.RightedRecoverySeconds : cfg.RecoverySeconds);
+            // Hand off into the unified whole-body procedural righting sequence (ProneToStand / SupineToStand)!
+            GetUp(entity, ref reaction, cfg.RecoverySeconds, intoCrouch: false);
         }
     }
 
@@ -116,13 +138,10 @@ public sealed class GetUpSystem : EntitySystem
     private bool AbleToStand(Entity entity) => StandingStrength(entity) >= Config(entity).GetUpMinStrength;
 
     /// <summary>What the body has to stand with: the legs it can stand on (mostly the better one: it gets up and limps on
-    /// one good leg) times the pain's motor gain.</summary>
-    public static float StandingStrength(Entity entity)
-    {
-        if (!entity.Has<LimbConditionComponent>()) return 1f;
-        var cond = entity.Get<LimbConditionComponent>();
-        return cond.StandingLegs * cond.MotorGain;
-    }
+    /// one good leg) times the pain's motor gain. Without legs, the arms it comes up on to crawl.</summary>
+    public static float StandingStrength(Entity entity) => LegsComponent.Standing(entity).Count > 0
+        ? LegsComponent.Strength(entity) * LimbConditionComponent.GainOf(entity)
+        : 0.5f * (LimbConditionComponent.StrengthOf(entity, Limb.ArmL) + LimbConditionComponent.StrengthOf(entity, Limb.ArmR));
 
     /// <summary>
     /// The struggle of a body too weak to get up: on, the least strength that still tries (below it, it lies still), how
@@ -138,7 +157,7 @@ public sealed class GetUpSystem : EntitySystem
 
     /// <summary>How high (m) the push-off lifts the chest off where it lay: onto the elbows face up, hands and knees face down.</summary>
 
-    private readonly Dictionary<Entity, float> _rightingBase = new();
+    private readonly Dictionary<Entity, double> _rightingBase = new();
     /// <summary>Self-rightings so far (tests): rolled over first, and in all.</summary>
     public int Rightings { get; private set; }
     public int RollOvers { get; private set; }
@@ -161,58 +180,59 @@ public sealed class GetUpSystem : EntitySystem
         float t = reaction.RightingTime;
         float w = Math.Clamp(t / 0.35f, 0f, 1f);
         reaction.Righting = w * w * (3f - 2f * w);
-        // The muscles take hold (as much as the body's state allows). Struggling, the legs give out under it: it gets
-        // part of the way up and no further.
+        // Gentle muscle brace while tucking (no unnatural upward chest-levitation velocity impulse).
         float gain = LimbConditionComponent.GainOf(entity);
         if (reaction.Struggling) gain *= Math.Clamp(StandingStrength(entity) / MathF.Max(0.05f, cfg.GetUpMinStrength), 0.35f, 1f);
-        ragdoll.Muscle = MathF.Max(ragdoll.Muscle, cfg.RightingMuscle * gain * reaction.Righting);
-
-        // The roll: the trunk turns over about its own length.
-        if (reaction.RightingRoll && t < 0.45f && _ragdolls.TryGetDynamicBody(entity, "hips", out _, out var hips)
-            && _ragdolls.TryGetDynamicBody(entity, "chest", out _, out var chest))
-        {
-            Vector3 axis = chest - hips;
-            if (axis.LengthSquared() > 1e-4f)
-            {
-                axis = Vector3.Normalize(axis);
-                Vector3 spin = axis * (cfg.RightingRollSpeed * gain * dt / 0.45f);
-                foreach (var b in TrunkBones) _ragdolls.AddBodyVelocity(entity, b, Vector3.Zero, spin);
-            }
-        }
-        // The push-off: arms (and knees) under it, the trunk comes up off the floor. A lift toward a height over where the
-        // chest lay, carrying its own weight (gravity) plus cfg.PushOffAcceleration of drive, as strong as the body's muscle.
-        if (_ragdolls.TryGetDynamicBody(entity, "chest", out _, out var chestAt))
-        {
-            float height = Vector3.Dot(chestAt, up);
-            if (t <= 0.35f || !_rightingBase.ContainsKey(entity)) _rightingBase[entity] = height;
-            if (t > 0.35f)
-            {
-                bool faceUp = reaction.RightingKind == GetUpKind.FaceUp;
-                float lift = cfg.RightingLift * (faceUp ? 0.7f : 1f);
-                float rise = height - _rightingBase[entity];
-                _ragdolls.TryGetBodyVelocity(entity, "chest", out var vel);
-                float wantSpeed = Math.Clamp((lift - rise) * 6f, -0.5f, 1.2f);
-                float accel = 9.81f + Math.Clamp((wantSpeed - Vector3.Dot(vel, up)) * 12f, -cfg.PushOffAcceleration, cfg.PushOffAcceleration);
-                float dv = MathF.Max(0f, accel) * gain * reaction.Righting * dt;
-                _ragdolls.AddBodyVelocity(entity, "chest", up * dv, Vector3.Zero);
-                _ragdolls.AddBodyVelocity(entity, "spine", up * (dv * 0.7f), Vector3.Zero);
-                if (!faceUp) _ragdolls.AddBodyVelocity(entity, "hips", up * (dv * 0.6f), Vector3.Zero);
-            }
-        }
+        ragdoll.Muscle = MathF.Max(ragdoll.Muscle, MathF.Min(0.45f, cfg.RightingMuscle) * gain * reaction.Righting);
     }
 
     /// <summary>Root body speed (m/s) under which a quick get-up is allowed.</summary>
     /// <summary>Legs × motor gain (LimbConditionComponent) needed for the quick get-up; weaker, it waits for the slow one.</summary>
     /// <summary>Blend back to animation for a quick get-up (a normal get-up takes 0.7 s).</summary>
 
-    /// <summary>Moves the character to where its pelvis landed (along the ground plane) and blends back to animation.</summary>
+    /// <summary>
+    /// Up out of a ragdoll it went into on purpose: straight into the crouch that the crouch key uses, which then stands up, stays
+    /// down or moves off as the keys say. In the air or without gravity it goes on flying instead. A body that can't spring up
+    /// (out cold, held down by pain, too weak) stops being limp and gets up the way any other downed body does.
+    /// </summary>
     /// <remarks>Do not use <paramref name="reaction"/> after this returns: the entity may have moved storage.</remarks>
-    public void GetUp(Entity entity, ref HitReactionComponent reaction, float recoverySeconds = GetUpConfigComponent.DefaultRecoverySeconds)
+    public void GetUpFromLimp(Entity entity, ref HitReactionComponent reaction)
+    {
+        reaction.SelfRagdoll = false;
+        var cfg = Config(entity);
+        if (reaction.HeldDown || !InTheAir(entity) && StandingStrength(entity) < cfg.QuickGetUpMinStrength) return;
+        GetUp(entity, ref reaction, cfg.LimpRecoverySeconds, intoCrouch: true);
+    }
+
+    /// <summary>Its pelvis is too far over the floor for it to lie there, or nothing pulls on it.</summary>
+    private bool InTheAir(Entity entity) => _ragdolls.TryGetRootBodyPose(entity, out var pelvis, out _) && MeasureGroundBelow(entity, pelvis, CombatMovementSystem.UpOf(entity), out _);
+
+    /// <summary>
+    /// Shared floor-projection helper for the unified Fall &amp; Get-Up pipeline: returns true if the body is airborne
+    /// (or weightless), and outputs <paramref name="below"/> (m) from pelvis to the ground/root reference height.
+    /// </summary>
+    public bool MeasureGroundBelow(Entity entity, in Vector3D<double> pelvis, Vector3 up, out float below)
+    {
+        float refHeight = entity.Has<CombatMovementComponent>()
+            ? BodyCenterOfMass.PostureHeightEstimate(in entity.Get<CombatMovementComponent>(), RootBelowPelvis)
+            : RootBelowPelvis;
+        refHeight = Math.Clamp(refHeight, 0.45f, 1.35f);
+        bool floorBelow = Core.WorldQuery.RaycastWorld(pelvis, -up, refHeight + 0.3f, out var floor);
+        below = floorBelow ? MathF.Min(refHeight, floor.Distance) : refHeight;
+        return !floorBelow || floor.Distance > LyingPelvisHeight || _floating.Weightless(entity, pelvis);
+    }
+
+    /// <summary>Moves the character to where its pelvis landed and blends back to animation. <paramref name="intoCrouch"/>: without
+    /// the face-down or face-up get-up, and keeping its speed.</summary>
+    /// <remarks>Do not use <paramref name="reaction"/> after this returns: the entity may have moved storage.</remarks>
+    public void GetUp(Entity entity, ref HitReactionComponent reaction, float recoverySeconds = GetUpConfigComponent.DefaultRecoverySeconds, bool intoCrouch = false)
     {
         var cfg = Config(entity);
-        bool quick = recoverySeconds <= cfg.QuickRecoverySeconds + 1e-3f;
+        bool quick = !intoCrouch && recoverySeconds <= cfg.QuickRecoverySeconds + 1e-3f;
         GetUpKind kind = GetUpKind.None;
         reaction.KnockedDown = false;
+        reaction.AirborneHold = false;
+        reaction.RecoveryPhase = FallRecoveryPhase.Rising;
         reaction.RightingTime = 0f;
         reaction.Righting = 0f;
         reaction.RightingRoll = false;
@@ -237,18 +257,11 @@ public sealed class GetUpSystem : EntitySystem
             ref var transform = ref entity.Get<TransformComponent>();
             var rootWorld = SkeletonHierarchy.ComputeWorldMatrix(entity);
             Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, BoneColliderMath.ExtractRotation(rootWorld)));
-            Vector3 delta = (pelvis - rootWorld.GetTranslation()).ToFloat();
-            Vector3 along = delta - up * Vector3.Dot(delta, up);
-            transform.Position += along.ToDouble();
-            bool floorBelow = Core.WorldQuery.RaycastWorld(pelvis.ToFloat(), -up, RootBelowPelvis + 0.3f, out var floor);
-            if (!floorBelow || floor.Distance > LyingPelvisHeight)
-            {
-                airborne = true;
-                flight = _ragdolls.RootBodyVelocity(entity);
-                // The root has to follow the body up (or down) too, not only along the ground.
-                float below = floorBelow ? MathF.Min(RootBelowPelvis, floor.Distance) : RootBelowPelvis;
-                transform.Position += (up * (Vector3.Dot(delta, up) - below)).ToDouble();
-            }
+            airborne = MeasureGroundBelow(entity, pelvis, up, out float below);
+            // Whole-body mass-weighted CoM velocity so momentum handoff conserves linear momentum.
+            flight = _ragdolls.CenterOfMassVelocity(entity);
+            // The root has to follow the body up (or down) too, not only along the ground.
+            transform.Position += (pelvis - rootWorld.GetTranslation()) - (up * below).ToDouble();
             // Which way it lies picks the get-up key, and the body turns to line up with it: face down it faces the way its
             // head points (up from hands and knees), face up the way its feet point (sitting up toward them).
             if (!quick && !airborne && TryLyingFacing(entity, up, out kind, out Vector3 heading))
@@ -260,8 +273,14 @@ public sealed class GetUpSystem : EntitySystem
             }
             if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
 
-            // Keep the pelvis where it lies for the recovery snapshot: its local offset compensates the root move.
+            // Keep the pelvis anchored where it lies for the recovery snapshot and refresh bone world matrices so
+            // child bones never pop/snap when ExitRagdoll captures the recovery pose.
+            var parentWorld = SkeletonHierarchy.TryGetParent(entity, out var rootParent)
+                ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
+                : Matrix4X4<double>.Identity;
+            SkeletonHierarchy.PropagateWorldMatrices(entity, parentWorld);
             RagdollPoseWritebackSystem.WriteBoneWorld(bone, head, headRot);
+            SkeletonHierarchy.PropagateWorldMatrices(entity, parentWorld);
         }
 
         float muscle = reaction.RestoreMuscle, balance = reaction.RestoreBalance, poseMatch = reaction.RestorePoseMatch;
@@ -271,8 +290,29 @@ public sealed class GetUpSystem : EntitySystem
         if (entity.Has<CombatMovementComponent>())
         {
             ref var move = ref entity.Get<CombatMovementComponent>();
-            MovementManeuvers.BeginGetUp(ref move, quick || airborne, recoverySeconds, kind);
-            if (airborne) MovementManeuvers.CarryFlight(ref move, flight);
+            bool lowCeiling = false;
+            if (!airborne && entity.Has<TransformComponent>())
+            {
+                Vector3 upCheck = CombatMovementSystem.UpOf(entity);
+                var feetPos = entity.Get<TransformComponent>().Position;
+                lowCeiling = Core.WorldQuery.RaycastWorld(feetPos + (upCheck * 0.22f).ToDouble(), upCheck, 0.85f, out _);
+            }
+            if (lowCeiling)
+            {
+                // Low headroom above downed body: transition cleanly into prone/supine Crawl instead of popping through ceiling!
+                MovementManeuvers.BeginGetUp(ref move, quick: true, recoverySeconds, GetUpKind.None);
+                move.Mode = MovementMode.Crawl;
+                move.CrawlHeld = true;
+                move.CrawlWeight = 1f;
+                move.CrawlSupine = kind == GetUpKind.FaceUp;
+                move.CrawlSupineBlend = move.CrawlSupine ? 1f : 0f;
+            }
+            else
+            {
+                MovementManeuvers.BeginGetUp(ref move, quick || intoCrouch || airborne, recoverySeconds, kind);
+                if (airborne) MovementManeuvers.CarryFlight(ref move, flight);
+                else if (intoCrouch) MovementManeuvers.IntoCrouch(ref move, recoverySeconds * cfg.LimpCrouchShare, Upright.Level(flight, CombatMovementSystem.UpOf(entity)));
+            }
         }
         if (entity.Has<RagdollComponent>())
         {
@@ -303,9 +343,9 @@ public sealed class GetUpSystem : EntitySystem
             || !_boneLookup.TryGetValue("thigh.R", out var thighR)) return false;
         Entity upper = _boneLookup.TryGetValue("chest", out var c) ? c : _boneLookup.TryGetValue("spine", out var sp) ? sp : Entity.Null;
         if (upper == Entity.Null) return false;
-        Vector3 P(Entity b) => SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat();
-        Vector3 left = P(thighL) - P(thighR);
-        Vector3 along = P(upper) - P(hips);
+        Vector3 Between(Entity a, Entity b) => (SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation() - SkeletonHierarchy.ComputeWorldMatrix(a).GetTranslation()).ToFloat();
+        Vector3 left = Between(thighR, thighL);
+        Vector3 along = Between(hips, upper);
         if (left.LengthSquared() < 1e-6f || along.LengthSquared() < 1e-6f) return false;
         // Rig frame: +X left, +Y up, +Z front, so front = left x up.
         Vector3 front = Vector3.Normalize(Vector3.Cross(Vector3.Normalize(left), Vector3.Normalize(along)));

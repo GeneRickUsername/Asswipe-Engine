@@ -1,10 +1,88 @@
-# What a fumble does, as lists of entity effects. A fumble's score picks the entry with the highest `from` not above it
-# (the first entry when the score is below all of them). AttackerFumbles apply to the attacker, DefenderFumbles to the defender.
-# Add entries of the form:
-#   - { name: Stumble, from: 0, effects: [ { type: <EntityEffect class>, ... } ] }
+# HackMaster-inspired fumble tables. FumbleScore = (margin * 10) + d1000p (0..1000+). Picks highest `from` not above it.
+# AttackerFumbles apply to the attacker on a critical miss; DefenderFumbles apply to the defender on a critical defense failure.
 - type: fumbleTable
   id: AttackerFumbles
-  entries: []
+  entries:
+  - name: Overextended Slip
+    from: 0
+    effects:
+    - { type: LoseGuard, lockoutSeconds: 0.45 }
+    - { type: SelfStumble, push: 1.6, hobbleSeconds: 0.2 }
+
+  - name: Pulled Muscle
+    from: 200
+    effects:
+    - { type: LoseGuard, lockoutSeconds: 0.55 }
+    - { type: SprainLimb, part: Arm, pain: 18, severity: 0.22 }
+
+  - name: Twisted Ankle
+    from: 350
+    effects:
+    - { type: SprainLimb, part: Leg, pain: 24, severity: 0.30 }
+    - { type: SelfStumble, push: 2.5, hobbleSeconds: 0.5 }
+
+  - name: Lost Grip
+    from: 500
+    effects:
+    - { type: DropWeapon, tossSpeed: 1.8 }
+    - { type: LoseGuard, lockoutSeconds: 0.65 }
+
+  - name: Sprained Wrist & Dropped Weapon
+    from: 650
+    effects:
+    - { type: DropWeapon, tossSpeed: 2.4 }
+    - { type: SprainLimb, part: Arm, pain: 28, severity: 0.35 }
+    - { type: LoseGuard, lockoutSeconds: 0.75 }
+
+  - name: Heavy Stumble
+    from: 800
+    effects:
+    - { type: SelfStumble, push: 3.8, hobbleSeconds: 0.7 }
+    - { type: LoseGuard, lockoutSeconds: 0.9 }
+
+  - name: Self-Inflicted Strike
+    from: 920
+    effects:
+    - { type: SelfHit, pain: 42, push: 2.4, limbSeverity: 0.32 }
+    - { type: DropWeapon, tossSpeed: 2.2 }
+    - { type: LoseGuard, lockoutSeconds: 1.0 }
+
 - type: fumbleTable
   id: DefenderFumbles
-  entries: []
+  entries:
+  - name: Guard Tangled
+    from: 0
+    effects:
+    - { type: LoseGuard, lockoutSeconds: 0.5 }
+
+  - name: Footing Lost
+    from: 250
+    effects:
+    - { type: LoseGuard, lockoutSeconds: 0.6 }
+    - { type: SelfStumble, push: 2.0, hobbleSeconds: 0.35 }
+
+  - name: Sprained Blocking Arm
+    from: 450
+    effects:
+    - { type: SprainLimb, part: Arm, pain: 24, severity: 0.30 }
+    - { type: LoseGuard, lockoutSeconds: 0.7 }
+
+  - name: Knocked Weapon Loose
+    from: 650
+    effects:
+    - { type: DropWeapon, tossSpeed: 2.0 }
+    - { type: LoseGuard, lockoutSeconds: 0.8 }
+
+  - name: Twisted Knee & Hard Stumble
+    from: 800
+    effects:
+    - { type: SprainLimb, part: Leg, pain: 32, severity: 0.38 }
+    - { type: SelfStumble, push: 3.6, hobbleSeconds: 0.65 }
+    - { type: LoseGuard, lockoutSeconds: 0.9 }
+
+  - name: Disastrous Collapse
+    from: 920
+    effects:
+    - { type: SelfHit, pain: 36, push: 3.8, limbSeverity: 0.30 }
+    - { type: DropWeapon, tossSpeed: 2.6 }
+    - { type: LoseGuard, lockoutSeconds: 1.0 }

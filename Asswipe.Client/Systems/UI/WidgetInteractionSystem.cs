@@ -1,6 +1,9 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.UI;
+using Asswipe.Client.Context;
 using Asswipe.Client.Engine;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Silk.NET.Input;
@@ -58,7 +61,7 @@ public sealed class WidgetInteractionSystem : EntitySystem
         bool blocksInput = false;
         WidgetTree.CollectRoots(Core.World, _roots);
         foreach (var root in _roots)
-            HitTest(root, mouse, ref blocksInput);
+            if (PointOn(root, mouse) is { } at) HitTest(root, at, ref blocksInput);
 
         if (_hovered != Entity.Null)
             _hovered.Get<WidgetInteractableComponent>().IsHovered = true;
@@ -98,6 +101,17 @@ public sealed class WidgetInteractionSystem : EntitySystem
             _focused = Entity.Null;
 
         Input.IsMouseCapturedByUi = (_hovered != Entity.Null && blocksInput) || _pressed != Entity.Null;
+    }
+
+    /// <summary>The mouse in a root's own pixels, or null when it can't be on it.</summary>
+    private static Vector2? PointOn(Entity root, Vector2 mouse)
+    {
+        if (!root.Has<WorldPanelComponent>()) return mouse;
+        var panel = root.Get<WorldPanelComponent>();
+        var eye = RenderFrameContext.Eye;
+        if (!panel.Clickable || !WorldPanels.Seen(in panel, in eye)) return null;
+        var place = WorldPanels.Place(in panel, in eye, RenderFrameContext.ViewFromEye.ToFloat());
+        return WorldPanels.PixelAt(in place, mouse, new Vector2(Input.FramebufferSize.X, Input.FramebufferSize.Y));
     }
 
     private void HitTest(Entity widget, Vector2 mouse, ref bool blocksInput)

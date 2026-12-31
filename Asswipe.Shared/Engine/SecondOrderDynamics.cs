@@ -31,6 +31,9 @@ public struct SecondOrderDynamics
     /// <summary>A velocity kick: the state's velocity jumps by <paramref name="deltaV"/> and the system carries on from there.</summary>
     public void Kick(Vector3 deltaV) => yd += deltaV;
 
+    /// <summary>What it counts from moved: the same state, measured from there.</summary>
+    public void Shift(Vector3 by) { xp += by; y += by; }
+
     /// <summary>Back to rest at <paramref name="at"/>.</summary>
     public void Reset(Vector3 at) { xp = at; y = at; yd = Vector3.Zero; }
 

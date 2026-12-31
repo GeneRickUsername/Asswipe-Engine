@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Silk.NET.Maths;
 using BepuPhysics;
 
 namespace Asswipe.Shared.Components.Physics;
@@ -11,7 +12,7 @@ public struct ArmGrab
     /// <summary>The hand's hold: a <c>BallSocket</c> to a body, or a one-body linear servo to a static's point.</summary>
     public BepuPhysics.ConstraintHandle GrabConstraint;
     public bool HasConstraint;
-    public Vector3 TargetWorldPoint;
+    public Vector3D<double> TargetWorldPoint;
     /// <summary>Strongest pull (N) the hand holds before it lets go.</summary>
     public float MaxGripForce;
     /// <summary>Share of the arm chain the balance owns (0..1), blended over the base pose.</summary>

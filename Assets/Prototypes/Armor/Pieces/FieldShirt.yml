@@ -1,0 +1,33 @@
+# 100% Procedural Cloth Garment: fitted field shirt draped over torso and sleeves via GarmentComponent.
+- type: entity
+  id: FieldShirt
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 18.0
+  - type: Transform
+  - type: ArmorPiece
+    name: "Field shirt"
+    socket: "Chest"
+    bone: "chest"
+    offset: [0.0, 0.0, 0.0]
+    rotation: [0.0, 0.0, 0.0, 1.0]
+    hidePanelBoxes: true
+    panels:
+    - name: "Cloth torso"
+      position: [0.0, -0.02, 0.15]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.32, 0.44]
+      color: [0.30, 0.34, 0.25, 1.0]
+      order: 1
+      layers:
+      - material: "Cloth"
+        thicknessMm: 1.5
+  - type: Garment
+    layerOrder: 1
+    shells:
+    - name: "ShirtBody"
+      bones: ["hips", "spine", "chest", "upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R"]
+      thicknessM: 0.012
+      materialSlot: 0
+      color: [0.30, 0.34, 0.25, 1.0]

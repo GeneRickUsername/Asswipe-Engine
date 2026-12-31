@@ -1,0 +1,223 @@
+# A vending machine (machine-interaction/DESIGN.md sections 5, 18 and 30). The map puts its body and tray ledge there to look
+# at; what is solid is the machine's own box. Put coins in the coin holder, type a number and press OK. The numpad, coin holder
+# and screen are wired to one chip, which only knows the numbers: what is sold under each is in the slots below.
+# An item costs what it is worth (its Worth), changed into the machine's money, unless its slot has a price in that money.
+# The machine's own space has +Z out of its front.
+- type: entity
+  id: VendingMachine
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 1800
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: AcousticSurface
+    material: Metal
+  - type: Machine
+    solidSize: [1.0, 1.9, 0.6]
+    solidCenter: [0.0, 0.95, 0.0]
+    interactRange: 1.8
+    pickCenter: [0.05, 1.25, 0.3]
+    pickRadius: 0.5
+    panelNormal: [0.0, 0.0, 1.0]
+    panelHalfSize: [0.4, 0.25]
+    controls: [VendNumpad, VendCoinHolder]
+    indicators: [VendPage, VendScreen]
+  - type: SoundEmitter
+    sound: MachineHum
+    height: 1.0
+  - type: Vending
+    money: OldEnglish
+    tray: [0.0, 0.5, 0.38]
+    slots:
+    - { code: 1, item: VendedCanteen, stock: 6 }
+    - { code: 2, item: VendedKnife, stock: 3 }
+  # It tells its board the price and stock of the number on pick, and sells the one on vend.
+  - type: MachineHooks
+    gives: { price: 0, left: 0 }
+    takes: [pick, vend]
+  # Its board, behind a screwed-on cover between the keys and the tray.
+  - type: BoardBay
+    center: [0.0, 0.76, 0.301]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.3
+  - type: Board
+    parts:
+    - { id: battery, kind: Source, value: 1.2, out: power }
+    - { id: chip, kind: Chip, chip: VendingChip, pins: { power: power, coins: coins, price: price, left: left, keys: keys, screen: screen, pick: pick, take: take, vend: vend } }
+
+- type: entity
+  id: VendNumpad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/numpad.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineControl
+    id: numpad
+    kind: Button
+    pivot: [0.2, 1.28, 0.31]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.2, 1.28, 0.32]
+    radius: 0.125
+    min: 0
+    max: 0.004
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: Keyboard
+    pin: keys
+    size: [0.15, 0.2]
+  - type: Numpad
+    columns: 3
+    keys:
+    - { label: "1", code: 49 }
+    - { label: "2", code: 50 }
+    - { label: "3", code: 51 }
+    - { label: "4", code: 52 }
+    - { label: "5", code: 53 }
+    - { label: "6", code: 54 }
+    - { label: "7", code: 55 }
+    - { label: "8", code: 56 }
+    - { label: "9", code: 57 }
+    - { label: "<", code: 8 }
+    - { label: "0", code: 48 }
+    - { label: OK, code: 13 }
+
+- type: entity
+  id: VendCoinHolder
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/coin_holder.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.45, 0.34, 0.08]
+      colorB: [0.36, 0.27, 0.06]
+      colorC: [0.27, 0.20, 0.05]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: MachineControl
+    id: coin_holder
+    kind: Button
+    pivot: [0.39, 1.28, 0.32]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.39, 1.28, 0.34]
+    radius: 0.06
+    min: 0
+    max: 0.004
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: CoinHolder
+    pin: coins
+    take: take
+    money: OldEnglish
+  # Pulse unlock on the board and what is in it can be reached. Another pulse locks it.
+  - type: CashBox
+    unlock: unlock
+    float: { FarthingCoin: 12, HalfpennyCoin: 6, PennyCoin: 20, ThreepenceCoin: 6, GroatCoin: 4, SixpenceCoin: 6, ShillingCoin: 10, FlorinCoin: 3, HalfCrownCoin: 2 }
+  - type: InventoryGrid
+    width: 6
+    height: 4
+
+- type: entity
+  id: VendPage
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: MachineIndicator
+    kind: Page
+    net: screen
+    pivot: [-0.14, 1.28, 0.303]
+  - type: PageScreen
+    size: [0.4, 0.26]
+    columns: 22
+    rows: 6
+
+- type: entity
+  id: VendingBody
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/vending_body.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.35, 0.05, 0.04]
+      colorB: [0.35, 0.05, 0.04]
+      colorC: [0.2, 0.14, 0.09]
+      dirty: 0.15
+      damage: 0.1
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.95, 0.40, 0.00]
+      colorB: [0.76, 0.32, 0.00]
+      colorC: [0.57, 0.24, 0.00]
+
+- type: entity
+  id: VendingLedge
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/vending_ledge.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.1, 0.1, 0.11]
+      colorB: [0.1, 0.1, 0.11]
+      colorC: [0.2, 0.14, 0.09]
+      dirty: 0.15
+      damage: 0.1
+
+# What it sells: ordinary items, shown as stand-in boxes until they have models.
+- type: entity
+  id: VendedCanteen
+  parent: Canteen
+  components:
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Item
+    size: Small
+  - type: FloorItem
+
+- type: entity
+  id: VendedKnife
+  parent: KnifeItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.03, 0.04, 0.22]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: FloorItem

@@ -24,6 +24,25 @@ public sealed class SwordBeltTests : IClassFixture<SwordBeltRun>
 
     [Fact] public void UnarmedGuardIsUnchanged() { _run.Assert("player.guard"); _run.Assert("foe.guard"); }
 
+    [Fact] public void SwitchBetweenEmptyHands() => _run.Assert("hands.empty-switch");
+    [Fact] public void SwordGuardMirrorsOverHalfASecond() => _run.Assert("guard.left-blend");
+    [Fact] public void TransferSwordToLeftHand() => _run.Assert("hands.transfer");
+    [Fact] public void HelmetRoundTrip() => _run.Assert("wear.Head");
+    [Fact] public void BreastplateRoundTrip() => _run.Assert("wear.Chest");
+    [Fact] public void ReequipAtWaist() => _run.Assert("wear.reequip");
+    [Fact] public void ClickWithOccupiedHand() => _run.Assert("item.use");
+    [Fact] public void RestoredScabbardStoresWeapon() => _run.Assert("item.stow");
+    [Fact] public void ReachingStopsGuarding() => _run.Assert("reach.no-guard");
+    [Fact] public void RemoveEmptyBelt() => _run.Assert("wear.belt");
+    [Fact] public void BagGridSurvivesRemoval() => _run.Assert("bag.grid");
+    [Fact] public void OpenAndRemoveBag() => _run.Assert("wear.bag");
+    [Fact] public void OpposedBagActions() => _run.Assert("wear.opposed");
+    [Fact] public void OwnBeltNeedsNoContest() => _run.Assert("belt.click");
+    [Fact] public void LeavingReachCancelsBeforeRolling() => _run.Assert("belt.cancel");
+    [Fact] public void OtherBeltUsesUnmodifiedObservation() => _run.Assert("belt.contest");
+    [Fact] public void PickpocketAgainstActiveHand() => _run.Assert("hands.contest");
+    [Fact] public void BeltTransfersSameSword() => _run.Assert("belt.transfer");
+
     [Fact] public void BugWearsNoBelt() => _run.Assert("bug.no-belt");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");

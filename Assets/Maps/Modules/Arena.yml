@@ -1,0 +1,201 @@
+# Asswipe map (format 3): Arena & Pit module built with continuous MapBrushes (ZERO BlockGrid!).
+meta: { format: 3, nextUid: 42 }
+entities:
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Arena, author: Asswipe, description: "3D melee arena and pit built with continuous brushes.", mode: arena, killHeight: -10 }
+- proto: MapBrush
+  entities:
+  - uid: 2
+    components:
+    - { type: MapName, name: arenaFloor }
+    - { type: Transform, position: [0, -0.5, 0] }
+    - { type: MapBrush, size: [42, 1, 20], color: [0.38, 0.40, 0.44, 1] }
+  - uid: 3
+    components:
+    - { type: MapName, name: pitFloor }
+    - { type: Transform, position: [32, -0.5, 0] }
+    - { type: MapBrush, size: [22, 1, 22], color: [0.34, 0.36, 0.40, 1] }
+  - uid: 4
+    components:
+    - { type: MapName, name: arenaNorthWall }
+    - { type: Transform, position: [0, 2.0, -10.5] }
+    - { type: MapBrush, size: [42, 4, 1], color: [0.30, 0.32, 0.36, 1] }
+  - uid: 5
+    components:
+    - { type: MapName, name: arenaSouthWall }
+    - { type: Transform, position: [0, 2.0, 10.5] }
+    - { type: MapBrush, size: [42, 4, 1], color: [0.30, 0.32, 0.36, 1] }
+  - uid: 6
+    components:
+    - { type: MapName, name: arenaWestWall }
+    - { type: Transform, position: [-20.5, 2.0, 0] }
+    - { type: MapBrush, size: [1, 4, 20], color: [0.30, 0.32, 0.36, 1] }
+  - uid: 7
+    components:
+    - { type: MapName, name: pitEastWall }
+    - { type: Transform, position: [42.5, 2.0, 0] }
+    - { type: MapBrush, size: [1, 4, 22], color: [0.30, 0.32, 0.36, 1] }
+- proto: MapLane
+  entities:
+  - uid: 13
+    components:
+    - { type: MapName, name: main }
+    - { type: Transform, position: [2, 0, 4.6] }
+    - { type: LaneTrack, laneCount: 3, laneWidth: 1.3, halfLength: 8, endMin: Arena, endMax: Arena }
+- proto: MapZone
+  entities:
+  - uid: 14
+    components:
+    - { type: MapName, name: pit }
+    - { type: Transform, position: [32, 2, 0] }
+    - { type: FreeRoamZone, halfExtents: [10, 4, 10] }
+- proto: PlayerSpawn
+  entities:
+  - uid: 15
+    components:
+    - { type: MapName, name: p1 }
+    - { type: Transform, position: [-14, 0, 0], rotation: [0, 90, 0] }
+  - uid: 16
+    components:
+    - { type: MapName, name: p2 }
+    - { type: Transform, position: [-14, 0, -1.6], rotation: [0, 90, 0] }
+- proto: EnemySpawn
+  entities:
+  - uid: 17
+    components:
+    - { type: MapName, name: foe1 }
+    - { type: Transform, position: [4, 0, -4], rotation: [0, -90, 0] }
+    - { type: SpawnPoint, prototype: ArmoredFoe }
+  - uid: 18
+    components:
+    - { type: MapName, name: dummy1 }
+    - { type: Transform, position: [-12.4, 0, 0], rotation: [0, -90, 0] }
+    - { type: SpawnPoint, prototype: SwordDummy }
+  - uid: 19
+    components:
+    - { type: MapName, name: bug1 }
+    - { type: Transform, position: [33, 0, -3], rotation: [0, -90, 0] }
+    - { type: SpawnPoint, prototype: BigBug }
+- proto: LightSun
+  entities:
+  - uid: 20
+    components:
+    - { type: MapName, name: sun }
+    - { type: Transform, position: [0, 20, 0], rotation: [-50, 30, 0] }
+- proto: Light
+  entities:
+  - uid: 21
+    components:
+    - { type: MapName, name: lampWest }
+    - { type: Transform, position: [-10, 4, 3] }
+  - uid: 22
+    components:
+    - { type: MapName, name: lampPit }
+    - { type: Transform, position: [32, 5, 0] }
+  - uid: 23
+    components:
+    - { type: MapName, name: prop1 }
+    - { type: Transform, position: [-5, 7, -2] }
+- proto: MachineConsole
+  entities:
+  - uid: 25
+    components:
+    - { type: MapName, name: console1 }
+    - { type: Transform, position: [-17, 0, -0.8], rotation: [0, 90, 0] }
+- proto: MachineLeverBase
+  entities:
+  - uid: 26
+    components:
+    - { type: MapName, name: console1LeverBase }
+    - { type: Transform, position: [-16.638, 1.384, -1.35], rotation: [53.13, 90, 0], scale: [0.1, 0.1, 0.1] }
+  - uid: 32
+    components:
+    - { type: MapName, name: vending1LeverBase }
+    - { type: Transform, position: [-16.7, 1.2, 1.05], rotation: [53.13, 90, 0], scale: [0.1, 0.1, 0.1] }
+- proto: MachinePlaceholderBox
+  entities:
+  - uid: 27
+    components:
+    - { type: MapName, name: console1Screen }
+    - { type: Transform, position: [-16.654, 1.422, -0.4], rotation: [-36.87, 90, 0], scale: [0.6, 0.36, 0.02] }
+- proto: VendingMachine
+  entities:
+  - uid: 29
+    components:
+    - { type: MapName, name: vending1 }
+    - { type: Transform, position: [-17, 0, 1.3], rotation: [0, 90, 0] }
+- proto: VendingBody
+  entities:
+  - uid: 30
+    components:
+    - { type: MapName, name: vending1Body }
+    - { type: Transform, position: [-17, 0.95, 1.3], rotation: [0, 90, 0] }
+- proto: VendingLedge
+  entities:
+  - uid: 31
+    components:
+    - { type: MapName, name: vending1Ledge }
+    - { type: Transform, position: [-16.62, 0.42, 1.3], rotation: [0, 90, 0] }
+- proto: ConsoleKeyCard
+  entities:
+  - uid: 33
+    components:
+    - { type: MapName, name: consoleKey }
+    - { type: Transform, position: [-16, 0.01, -2.4], rotation: [0, 30, 0] }
+- proto: ShillingCoin
+  entities:
+  - uid: 34
+    components:
+    - { type: MapName, name: vendingShillings }
+    - { type: Transform, position: [-16, 0.02, 2.3] }
+    - { type: Coin, count: 12 }
+- proto: SovereignCoin
+  entities:
+  - uid: 35
+    components:
+    - { type: MapName, name: vendingSovereigns }
+    - { type: Transform, position: [-15.75, 0.02, 2.3] }
+    - { type: Coin, count: 2 }
+- proto: GroatCoin
+  entities:
+  - uid: 36
+    components:
+    - { type: MapName, name: vendingGroats }
+    - { type: Transform, position: [-15.5, 0.02, 2.3] }
+    - { type: Coin, count: 9 }
+- proto: SixpenceCoin
+  entities:
+  - uid: 37
+    components:
+    - { type: MapName, name: vendingSixpences }
+    - { type: Transform, position: [-16, 0.02, 2.55] }
+    - { type: Coin, count: 6 }
+- proto: PennyCoin
+  entities:
+  - uid: 38
+    components:
+    - { type: MapName, name: vendingPennies }
+    - { type: Transform, position: [-15.75, 0.02, 2.55] }
+    - { type: Coin, count: 20 }
+- proto: FarthingCoin
+  entities:
+  - uid: 39
+    components:
+    - { type: MapName, name: vendingFarthings }
+    - { type: Transform, position: [-15.5, 0.02, 2.55] }
+    - { type: Coin, count: 12 }
+- proto: Chair
+  entities:
+  - uid: 40
+    components:
+    - { type: MapName, name: chair }
+    - { type: Transform, position: [-17, 0, 4], rotation: [0, 90, 0] }
+- proto: PilotChair
+  entities:
+  - uid: 41
+    components:
+    - { type: MapName, name: pilotChair }
+    - { type: Transform, position: [-17, 0, 6], rotation: [0, 90, 0] }

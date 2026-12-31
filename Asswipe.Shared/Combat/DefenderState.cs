@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Components.Combat;
@@ -19,9 +20,9 @@ public struct DefenderState
 
     /// <summary>Where the hit lands on the body (world), when known: block zones and rails need it.</summary>
     public bool HasHitPoint;
-    public Vector3 HitPoint;
+    public Vector3D<double> HitPoint;
     /// <summary>The defender's rig frame (block zones are authored in it).</summary>
-    public Vector3 RigOrigin;
+    public Vector3D<double> RigOrigin;
     public Quaternion RigRotation;
     /// <summary>The zone the guard covers this frame (null = none, or a character without zones).</summary>
     public BlockZone? ActiveZone;

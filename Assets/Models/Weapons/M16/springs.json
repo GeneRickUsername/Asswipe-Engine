@@ -1,0 +1,50 @@
+[
+  {
+    "name": "ActionBufferSpring",
+    "bone_start": "bolt",
+    "bone_end": "frame",
+    "start_m": [
+      0.0,
+      0.072,
+      -0.055
+    ],
+    "end_m": [
+      0.0,
+      0.072,
+      -0.262
+    ],
+    "coil_radius_m": 0.0112,
+    "wire_radius_m": 0.0011,
+    "turns": 34.0,
+    "color": [
+      0.76,
+      0.62,
+      0.22
+    ],
+    "oval_aspect": 1.0
+  },
+  {
+    "name": "MagazineSpring",
+    "bone_start": "magazine",
+    "bone_end": "mag_follower",
+    "start_m": [
+      0.0,
+      -0.13,
+      0.125
+    ],
+    "end_m": [
+      0.0,
+      0.034,
+      0.109
+    ],
+    "coil_radius_m": 0.0085,
+    "wire_radius_m": 0.0009,
+    "turns": 14.0,
+    "color": [
+      0.76,
+      0.62,
+      0.22
+    ],
+    "oval_aspect": 2.8
+  }
+]

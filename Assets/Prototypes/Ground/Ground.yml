@@ -1,0 +1,27 @@
+# The shape of planets (Asswipe.Shared/Data/Ground/PlanetGround.cs). Everything in metres is the same on small and large worlds.
+#   mapWidth                       points round the equator in the map of continents and mountain ranges
+#   beltWidth, beltShare           how far mountains reach from where two plates meet (m), at most this share of the radius
+#   uplift, trench, rift           what plates do to each other, as shares of the planet's height range
+#   plateRelief                    unevenness inside a plate, same
+#   plain, rugged                  how steep hills are on plains and in mountains (0.3 is about 17 degrees)
+#   hillShare                      the highest a single hill gets, as a share of the planet's height range
+#   erosion                        how much slopes are smoothed below, which cuts gullies
+#   smallest, bumpsBelow, bumpSteepness   the smallest bumps (m), and how steep the ones under bumpsBelow (m) are
+#   step                           distance between two points of the ground that is stood on (m)
+- type: groundRules
+  id: Default
+  mapWidth: 1024
+  beltWidth: 300000
+  beltShare: 0.12
+  uplift: 0.4
+  trench: 0.35
+  rift: 0.3
+  plateRelief: 0.22
+  plain: 0.05
+  rugged: 0.3
+  hillShare: 0.12
+  erosion: 1.6
+  smallest: 3
+  bumpsBelow: 12
+  bumpSteepness: 0.035
+  step: 1

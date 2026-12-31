@@ -8,6 +8,7 @@ namespace Asswipe.IntegrationTests;
 public sealed class AnimationEditorWeaponTests : IClassFixture<AnimationEditorWeaponRun>
 {
     private readonly ScenarioRun _run;
+    [Fact] public void PreviewUsesRuntimeBakeAcrossEdits() { _run.Assert("preview.matches"); _run.Assert("preview.edit"); _run.Assert("preview.stable"); }
     public AnimationEditorWeaponTests(AnimationEditorWeaponRun fixture) => _run = fixture.Run;
 
     [Fact] public void EditorOpensWithWeaponList() { _run.Assert("editor"); _run.Assert("weapons.listed"); _run.Assert("weapons.none-at-start"); }

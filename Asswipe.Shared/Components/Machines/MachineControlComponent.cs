@@ -14,6 +14,18 @@ public struct MachineControlComponent : IComponent
     public string Id;
     public ControlKind Kind;
 
+    /// <summary>Geometry, in the machine's space (m). <see cref="Pivot"/> is where the control sits at value 0;
+    /// <see cref="Axis"/> is the press or travel direction (button, slider) or the turning axis (lever, rotary);
+    /// <see cref="Handle"/> is where the hand takes hold at value 0, and <see cref="Radius"/> how near the cursor must be.</summary>
+    public System.Numerics.Vector3 Pivot, Axis, Handle;
+    public float Radius;
+    /// <summary>How the control's model is turned on the machine: [pitch, yaw, roll] in degrees.</summary>
+    public System.Numerics.Vector3 MountDegrees;
+    /// <summary>The machine it belongs to (set when the machine spawns it).</summary>
+    [YamlIgnore] public Entity Machine;
+    /// <summary>Its place in the machine's control list: how both sides of a connection name it.</summary>
+    [YamlIgnore] public int Index;
+
     /// <summary>Travel limits. A multiturn rotary ignores them.</summary>
     public float Min, Max;
     /// <summary>The value it springs back to (and starts at).</summary>
@@ -39,10 +51,16 @@ public struct MachineControlComponent : IComponent
     /// <summary>How hard a grabbing hand pulls the control to its target (same units as <see cref="Spring"/>).</summary>
     public float GrabStiffness;
 
+    /// <summary>Secondary roll &amp; yaw-twist limits (degrees) and optional extra board pins for a 3-axis <see cref="ControlKind.Joystick"/>.</summary>
+    public float RollMin, RollMax, TwistMin, TwistMax;
+    public string? RollPin, TwistPin;
+
     // Runtime state
     [YamlIgnore] public float Value, Velocity;
     /// <summary>Where the operator's hand wants it while grabbed.</summary>
     [YamlIgnore] public float Target;
+    [YamlIgnore] public float RollValue, RollVelocity, RollTarget;
+    [YamlIgnore] public float TwistValue, TwistVelocity, TwistTarget;
     [YamlIgnore] public bool Grabbed;
     /// <summary>Button or switch is considered pressed (hysteresis applied).</summary>
     [YamlIgnore] public bool Pressed;
@@ -62,7 +80,13 @@ public struct MachineControlComponent : IComponent
         DetentStrength = 60f; DetentBand = 0f;
         Latching = false; Steps = 0; Multiturn = false;
         GrabStiffness = 400f;
+        RollMin = -28f; RollMax = 28f; TwistMin = -28f; TwistMax = 28f;
+        RollPin = null; TwistPin = null;
+        Pivot = default; Axis = System.Numerics.Vector3.UnitX; Handle = default; Radius = 0.04f; MountDegrees = default;
+        Machine = Entity.Null;
         Value = 0f; Velocity = 0f; Target = 0f;
+        RollValue = 0f; RollVelocity = 0f; RollTarget = 0f;
+        TwistValue = 0f; TwistVelocity = 0f; TwistTarget = 0f;
         Grabbed = false; Pressed = false; CapDown = false; StepIndex = 0; Initialized = false;
     }
 }

@@ -1,4 +1,5 @@
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -159,6 +160,9 @@ public sealed partial class PrototypeManager : EngineClass
     /// pose graph: every field of a <c>combatWeapon</c> document) and registers as that combat weapon, so the combat systems
     /// keep reading <see cref="Prototypes.Combat.CombatWeaponPrototype"/> while the data lives on the weapon entity.
     /// </summary>
+    public List<Prototypes.Combat.AttackDefinition> CopyGraph(Prototypes.Combat.CombatGraphPrototype graph) =>
+        _deserializer.Deserialize<List<Prototypes.Combat.AttackDefinition>>(_serializer.Serialize(graph.PoseGraph));
+
     private void RegisterWeaponComponent(EntityPrototype bp)
     {
         var key = bp.Components.Keys.FirstOrDefault(k => string.Equals(k, "CombatWeapon", StringComparison.OrdinalIgnoreCase));
@@ -279,18 +283,5 @@ public sealed partial class PrototypeManager : EngineClass
             return (T)proto;
         }
         return null;
-    }
-
-    public Dictionary<int, Entity> SpawnMapFromFilePath(string mapFilePath)
-    {
-        if (!File.Exists(mapFilePath))
-        {
-            LogError($"Map file path not found: '{mapFilePath}'");
-            return new Dictionary<int, Entity>();
-        }
-
-        string rawYaml = File.ReadAllText(mapFilePath);
-        var mapLoader = new MapLoader(_world, this);
-        return mapLoader.LoadMapFromYaml(rawYaml);
     }
 }

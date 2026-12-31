@@ -1,0 +1,195 @@
+# Tools for building and for patients. They have no models yet, so each is a box of its size. What each is good for goes
+# from 1 to 5 (Tools/Tools.yml).
+- type: entity
+  id: Scalpel
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 9
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/scalpel.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.70, 0.72, 0.75]
+      colorB: [0.56, 0.58, 0.60]
+      colorC: [0.42, 0.43, 0.45]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: CloseLook
+    size: [0.15, 0.03]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Cutting: 3, Precision: 5 }
+
+- type: entity
+  id: BoneSaw
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 2.88
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/bone_saw.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.70, 0.72, 0.75]
+      colorB: [0.56, 0.58, 0.60]
+      colorC: [0.42, 0.43, 0.45]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: CloseLook
+    size: [0.28, 0.08]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Sawing: 3, Precision: 3 }
+
+- type: entity
+  id: MetalSaw
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 14
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/metal_saw.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.25, 0.35, 0.60]
+      colorB: [0.20, 0.28, 0.48]
+      colorC: [0.15, 0.21, 0.36]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: CloseLook
+    size: [0.4, 0.11]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Sawing: 4, Precision: 1 }
+
+- type: entity
+  id: NeedleAndThread
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.16
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/needle_and_thread.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.85, 0.85, 0.80]
+      colorB: [0.68, 0.68, 0.64]
+      colorC: [0.51, 0.51, 0.48]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Plastic
+      colorA: [0.95, 0.40, 0.00]
+      colorB: [0.76, 0.32, 0.00]
+      colorC: [0.57, 0.24, 0.00]
+  - type: CloseLook
+    size: [0.08, 0.03]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Sewing: 4, Precision: 4 }
+
+- type: entity
+  id: WeldingTorch
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 150
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: CloseLook
+    size: [0.24, 0.09]
+    turnDegrees: [0, 90, 0]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Heating: 5, Precision: 1 }
+  - type: WeaponItem
+    weapon: WeldingTorch
+  - type: CombatWeapon
+    id: WeldingTorch
+    kind: Blunt
+    graph: HammerGraph
+  - type: MeleeWeapon
+    damageType: Blunt
+    massKg: 0.8
+    reach: 0.82
+
+- type: entity
+  id: HammerItem
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1.44
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: Tool
+    ratings: { Striking: 4 }
+  - type: CloseLook
+    size: [1.2, 0.6]
+    turnDegrees: [0, -90, 0]
+  - type: WeaponItem
+    weapon: Hammer
+  - type: CombatWeapon
+    id: Hammer
+    kind: Blunt
+    graph: HammerGraph
+  - type: MeleeWeapon
+    damageType: Blunt
+    massKg: 2.5
+    reach: 1.15
+
+- type: entity
+  id: KnifeItem
+  components:
+  - type: Bayonet
+  - type: Worth
+    money: Dollar
+    amount: 5
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.03, 0.04, 0.22]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Cutting: 3, Prying: 1, Precision: 2 }
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"

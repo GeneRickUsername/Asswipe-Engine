@@ -8,7 +8,7 @@ namespace Asswipe.Engine;
 public static class EventSubscriberExtensions
 {
     /// <summary>
-    /// SS14-style global scanner: Scans an assembly for all EntitySystem instances active in the world 
+    /// Global scanner: Scans an assembly for all EntitySystem instances active in the world 
     /// and automatically registers their [SubscribeLocalEvent] handlers in one go.
     /// </summary>
     public static void AutoRegisterAllEntitySystems(this NetworkMessageManager netManager, SystemRegistry system, Assembly assembly)

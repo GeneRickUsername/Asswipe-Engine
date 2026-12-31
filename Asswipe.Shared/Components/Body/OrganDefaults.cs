@@ -10,6 +10,7 @@ public static class OrganDefaults
         OrganKind.Lung => 0.5f,
         OrganKind.Liver => 0.4f,
         OrganKind.Stomach => 0.3f,
+        OrganKind.Eye => 0.3f,
         _ => 0.2f
     };
     public static float Shock(OrganKind kind) => kind switch
@@ -19,6 +20,7 @@ public static class OrganDefaults
         OrganKind.Lung => 0.6f,
         OrganKind.Liver => 0.3f,
         OrganKind.Stomach => 0.3f,
+        OrganKind.Eye or OrganKind.Ear => 0f,
         _ => 0.2f
     };
     public static float Pressure(OrganKind kind) => kind switch
@@ -28,6 +30,7 @@ public static class OrganDefaults
         OrganKind.Lung => 1.5f,
         OrganKind.Liver => 1.5f,
         OrganKind.Stomach => 1.2f,
+        OrganKind.Eye or OrganKind.Ear => 0.5f,
         _ => 1f
     };
 }

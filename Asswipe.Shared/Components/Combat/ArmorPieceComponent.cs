@@ -29,6 +29,8 @@ public struct ArmorPieceComponent : IComponent
     public Vector3 Offset;
     /// <summary>Piece orientation relative to <see cref="Bone"/>.</summary>
     public Quaternion Rotation;
+    /// <summary>Granular non-exclusive sub-zone coverage bitmask (e.g., SkullCap = HeadCrown|HeadBack, GasMask = HeadFace|HeadJaw).</summary>
+    public ArmorZoneFlags OccupiedZones;
     public List<ArmorPanelDefinition> Panels;
 
     // --- runtime ---

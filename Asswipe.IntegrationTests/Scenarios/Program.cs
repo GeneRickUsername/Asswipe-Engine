@@ -8,31 +8,17 @@ public static class Program
         if (args.Contains("-probe")) return Probe();
         int at = Array.IndexOf(args, "-scenario");
         string name = at >= 0 && at + 1 < args.Length ? args[at + 1] : "";
-        ScenarioDriverSystem.Script = name switch
+        var found = ScenarioRegistry.All().Where(s => s.Name == name).ToArray();
+        if (found.Length != 1)
         {
-            "balance" => BalanceScenarios.Run(),
-            "beatdown" => BeatdownScenarios.Run(),
-            "combat-pose" => CombatPoseScenarios.Run(),
-            "strike-targeting" => StrikeTargetingScenarios.Run(),
-            "parry" => ParryScenarios.Run(),
-            "fluids" => FluidScenarios.Run(),
-            "wounds" => WoundScenarios.Run(),
-            "pain" => PainScenarios.Run(),
-            "death" => DeathScenarios.Run(),
-            "sword-belt" => SwordBeltScenarios.Run(),
-            "pose-graph-weapon" => PoseGraphWeaponScenarios.Run(),
-            "animation-editor-weapon" => AnimationEditorWeaponScenarios.Run(),
-            "weapon-editor-model" => WeaponEditorModelScenarios.Run(),
-            "map-restart" => MapRestartScenarios.Run(),
-            _ => null
-        };
-        if (ScenarioDriverSystem.Script == null)
-        {
-            Console.Error.WriteLine($"unknown scenario '{name}'");
+            Console.Error.WriteLine(found.Length == 0
+                ? $"unknown scenario '{name}'"
+                : $"scenario '{name}' is claimed by {string.Join(", ", found.Select(s => s.Type.Name))}");
             return 2;
         }
-        using var app = new ScenarioApp();
-        app.InitializeAndRun(standalone: false);
+        ScenarioDriverSystem.Script = found[0].Run();
+        using var app = new ScenarioApp(small: found[0].Small);
+        app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }
 

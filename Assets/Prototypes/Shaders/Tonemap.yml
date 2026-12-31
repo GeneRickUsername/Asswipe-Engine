@@ -1,4 +1,5 @@
-# HDR resolve: the pre-exposed lit scene through the Gran Turismo (Uchimura) curve used by MGSV / Fox Engine, to the swapchain.
+# HDR resolve: the pre-exposed lit scene through the Gran Turismo (Uchimura) curve used by MGSV / Fox Engine, with what
+# happens in the lens (bloom, flares, dirt), as sRGB in 8 bits. Then edges are smoothed (FXAA), to the swapchain.
 - type: shader
   id: tonemap
   vertexShaderPath: Assets/Shaders/deferred_lighting.vert
@@ -9,12 +10,32 @@
   depthCompareOp: Always
   blendEnable: false
   additiveBlend: false
-  pushConstantSize: 32
+  pushConstantSize: 112
+  pushStages: FragmentBit
+  colorFormats:
+    - R8G8B8A8Unorm
+  depthFormat: None
+  vertexLayout: None # fullscreen triangle from gl_VertexIndex
+  descriptorLayouts:
+    - hdrInput
+  shaderType: PostProcess
+
+- type: shader
+  id: fxaa
+  vertexShaderPath: Assets/Shaders/deferred_lighting.vert
+  fragmentShaderPath: Assets/Shaders/fxaa.frag
+  cullMode: None
+  depthTest: false
+  depthWrite: false
+  depthCompareOp: Always
+  blendEnable: false
+  additiveBlend: false
+  pushConstantSize: 16
   pushStages: FragmentBit
   colorFormats:
     - Swapchain
   depthFormat: None
   vertexLayout: None # fullscreen triangle from gl_VertexIndex
   descriptorLayouts:
-    - hdrInput
+    - shownInput
   shaderType: PostProcess

@@ -12,3 +12,31 @@
   abilities: [Agility]
   universal: true
   experienceCost: 100
+# Building by hand, and everything made that way (Building/Workmanship.yml).
+- type: skill
+  id: Construction
+  name: "Construction"
+  abilities: [Strength, Agility]
+  universal: false
+  experienceCost: 100
+# Staying up in deep water (Movement/Swimming.yml says how often and how hard).
+- type: skill
+  id: Swimming
+  name: "Swimming"
+  abilities: [Strength]
+  universal: false
+  experienceCost: 100
+# Treating wounds (Body/Surgery.yml).
+- type: skill
+  id: Medicine
+  name: "Medicine"
+  abilities: [Agility]
+  universal: false
+  experienceCost: 100
+# Scaling ladders, trees, buildings, and (for masters) sheer cliffs or smooth walls.
+- type: skill
+  id: Climbing
+  name: "Climbing"
+  abilities: [Strength, Agility]
+  universal: true
+  experienceCost: 100

@@ -1,0 +1,151 @@
+# What the mess is cleaned up with. Hold Alt and the right mouse button to draw the tool in hand over a floor or a wall.
+# Alt-click a bucket with it to wring it out, or to fill it when it is empty.
+# CleaningTool and FluidVessel: Asswipe.Shared/Components/Spills.
+
+# Soaks up liquid. The fuller it is, the more it smears. Dried blood has to be made wet first: dip it in water.
+- type: entity
+  id: Mop
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.48
+  - type: BuildPart
+    id: Mop
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/mop.glb"
+  - type: Material
+    slots:
+    - type: Wood
+      colorA: [0.60, 0.42, 0.25]
+      colorB: [0.48, 0.34, 0.20]
+      colorC: [0.36, 0.25, 0.15]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.85, 0.85, 0.80]
+      colorB: [0.68, 0.68, 0.64]
+      colorC: [0.51, 0.51, 0.48]
+  - type: Item
+    size: Large
+  - type: CleaningTool
+    kind: Mop
+    width: 0.3
+    reach: 2.2
+    length: 1.2
+    speed: 1
+    thorough: 3
+    leaves: 0.3
+    drags: 0.3
+  - type: FluidVessel
+    capacity: 1.5
+    takesPowder: false
+
+# Pushes powder along.
+- type: entity
+  id: Broom
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.36
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/broom.glb"
+  - type: Material
+    slots:
+    - type: Wood
+      colorA: [0.60, 0.42, 0.25]
+      colorB: [0.48, 0.34, 0.20]
+      colorC: [0.36, 0.25, 0.15]
+    - type: Wood
+      colorA: [0.75, 0.55, 0.20]
+      colorB: [0.60, 0.44, 0.16]
+      colorC: [0.45, 0.33, 0.12]
+  - type: Item
+    size: Large
+  - type: CleaningTool
+    kind: Broom
+    width: 0.45
+    reach: 2.2
+    length: 1.2
+    thorough: 4
+
+# Picks powder up, and tips it out again where there is none.
+- type: entity
+  id: Shovel
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1.44
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/shovel.glb"
+  - type: Material
+    slots:
+    - type: Wood
+      colorA: [0.60, 0.42, 0.25]
+      colorB: [0.48, 0.34, 0.20]
+      colorC: [0.36, 0.25, 0.15]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: Item
+    size: Large
+  - type: CleaningTool
+    kind: Scoop
+    width: 0.3
+    reach: 2
+    length: 0.9
+    speed: 10
+  - type: FluidVessel
+    capacity: 5
+    takesLiquid: false
+
+# Holds whatever goes in. It pours out, and scoops from liquid deeper than 2 cm.
+- type: entity
+  id: Bucket
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.72
+  - type: BuildPart
+    id: Bucket
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Tools/Placeholders/bucket.glb"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+    - type: Plastic
+      colorA: [0.05, 0.05, 0.06]
+      colorB: [0.04, 0.04, 0.05]
+      colorC: [0.03, 0.03, 0.04]
+  - type: Item
+    size: Medium
+  - type: CleaningTool
+    kind: Scoop
+    width: 0.28
+    reach: 1.8
+    length: 0.4
+    speed: 5
+    leastDepth: 0.02
+  - type: FluidVessel
+    capacity: 10

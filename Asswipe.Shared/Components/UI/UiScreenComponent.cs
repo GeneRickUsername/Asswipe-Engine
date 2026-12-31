@@ -11,10 +11,14 @@ public struct UiScreenComponent : IComponent
     /// <summary>Screen shown when Escape is pressed on this one (empty = Escape does nothing).</summary>
     public string Back;
 
+    /// <summary>The game gets no keys or clicks while it is open. An editor whose ghost has hands lets them through.</summary>
+    public bool Modal;
+
     public UiScreenComponent()
     {
         ScreenId = string.Empty;
         Back = string.Empty;
+        Modal = true;
     }
 }
 

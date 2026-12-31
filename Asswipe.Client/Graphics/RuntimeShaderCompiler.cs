@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Silk.NET.Shaderc;
 
 namespace Asswipe.Client.Graphics;
@@ -36,7 +37,7 @@ public class RuntimeShaderCompiler : IDisposable
         CompilationResult* result = _shaderc.CompileIntoSpv(
             _compiler,
             source,
-            (nuint)source.Length,
+            (nuint)System.Text.Encoding.UTF8.GetByteCount(source),
             stage,
             fileName,
             "main",
@@ -65,6 +66,15 @@ public class RuntimeShaderCompiler : IDisposable
         return spirvBytes;
     }
 
+    /// <summary>The file's text with every <c>#include "other.glsl"</c> line replaced by that file, found next to it.</summary>
+    public static string WithIncludes(string filePath)
+    {
+        string folder = Path.GetDirectoryName(filePath) ?? string.Empty;
+        return Include.Replace(File.ReadAllText(filePath), m => WithIncludes(Path.Combine(folder, m.Groups[1].Value)));
+    }
+
+    private static readonly Regex Include = new("""^[ \t]*#include[ \t]+"([^"]+)"[ \t]*\r?$""", RegexOptions.Multiline | RegexOptions.Compiled);
+
     /// <summary>
     /// Loads and compiles a GLSL or HLSL shader file into SPIR-V byte code.
     /// </summary>
@@ -73,7 +83,7 @@ public class RuntimeShaderCompiler : IDisposable
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Shader file not found at: {filePath}");
 
-        string sourceCode = File.ReadAllText(filePath);
+        string sourceCode = WithIncludes(filePath);
         string fileName = Path.GetFileName(filePath);
 
         CompileOptions* options = _shaderc.CompileOptionsInitialize();

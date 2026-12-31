@@ -1,14 +1,18 @@
 using Arch.Core.Extensions;
+using Asswipe.Shared.Data.Reactions;
+using Asswipe.Shared.Systems.EntityEffects;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Prototypes.Reactions;
 
 namespace Asswipe.Shared.Systems.Body;
 
 /// <summary>
 /// Ticks every <see cref="FluidContainersComponent"/> once a second (shared: client and server run the same rules):
 /// <list type="bullet">
-/// <item><b>Reactions</b>: fluids that share a container react by their <see cref="FluidPrototype.Reactions"/> (water and
+/// <item><b>Reactions</b>: fluids that share a container react (<see cref="ReactionPrototype"/>: water and
 /// hydrochloric acid in the stomach make gastric acid).</item>
 /// <item><b>Absorption</b>: a container with <c>absorbInto</c> passes its absorbable fluids on (the stomach feeds water
 /// and nutrients into the bloodstream).</item>
@@ -28,6 +32,8 @@ public sealed class FluidSystem : EntitySystem
 
     /// <summary>Seconds between ticks.</summary>
     public const float TickInterval = 1f;
+
+    [Dependency] private EntityEffectSystem _effects = default!;
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<FluidContainersComponent>();
     private readonly List<Entity> _scratch = new();
@@ -64,14 +70,21 @@ public sealed class FluidSystem : EntitySystem
 
         foreach (var c in f.Live!)
         {
-            React(c, dt);
+            React(e, c, dt);
             Leak(ref f, c, dt);
             if (!dead) Produce(c, dt);
         }
         if (!dead)
+        {
+            string? stomachId = e.Has<StomachComponent>() ? e.Get<StomachComponent>().Container : null;
             foreach (var c in f.Live!)
+            {
+                // Avoid double-absorbing the stomach when StomachSystem already pumps it scaled by Stomach organ efficiency.
+                if (stomachId != null && string.Equals(c.Id, stomachId, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!string.IsNullOrEmpty(c.Definition.AbsorbInto) && f.Get(c.Definition.AbsorbInto) is { } into && into != c)
                     Absorb(c, into, dt);
+            }
+        }
 
         // The rest is up to what else the entity is (a body: BodyFluidSystem).
         var ev = new FluidTickEvent(dt, dead);
@@ -82,34 +95,15 @@ public sealed class FluidSystem : EntitySystem
     // Containers
     // =========================================================================================================
 
-    /// <summary>Reacts the fluids in one container for <paramref name="dt"/> seconds (by their <see cref="FluidPrototype.Reactions"/>).</summary>
-    public void React(FluidContainer c, float dt)
+    /// <summary>Reacts the fluids in one of a body's containers for <paramref name="dt"/> seconds, with what that does to the body.</summary>
+    public void React(Entity e, FluidContainer c, float dt)
     {
-        if (c.Contents.Count < 2) return;
-        _keys.Clear();
-        _keys.AddRange(c.Contents.Keys);
-        foreach (var id in _keys)
+        if (c.Contents.Count == 0) return;
+        double standard = 101.325;
+        Reactor.Step(new ReactiveBody(c, standard), Core.Reactions.Among(c.Contents.Keys), null, standard, dt, (reaction, batches) =>
         {
-            if (Proto.TryIndex<FluidPrototype>(id) is not { } fluid || fluid.Reactions.Count == 0) continue;
-            foreach (var r in fluid.Reactions)
-            {
-                if (string.IsNullOrEmpty(r.With) || string.Equals(r.With, id, StringComparison.Ordinal)) continue;
-                float have = c.Get(id), other = c.Get(r.With);
-                float ratio = MathF.Max(1e-4f, r.Ratio);
-                if (have <= 0f || other <= 0f) continue;
-                // x litres of this fluid with x × ratio of the other, limited by whichever runs out first.
-                float x = MathF.Min(have, other / ratio) * Math.Clamp(r.Rate * dt, 0f, 1f);
-                if (x <= 1e-7f) continue;
-                c.Add(id, -x);
-                c.Add(r.With, -x * ratio);
-                float total = 0f;
-                foreach (var share in r.Products.Values) total += MathF.Max(0f, share);
-                if (total <= 0f) continue;
-                float volume = x + x * ratio;
-                foreach (var (product, share) in r.Products)
-                    if (share > 0f) c.Add(product, volume * share / total);
-            }
-        }
+            if (reaction.Kind.Effects.Count > 0) _effects.Apply(reaction.Kind.Effects, new EntityEffectArgs(e, dt, c, null, (float)batches));
+        });
     }
 
     /// <summary>

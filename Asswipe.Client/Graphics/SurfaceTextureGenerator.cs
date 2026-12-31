@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Graphics;
 using System.Numerics;
 using Asswipe.Client.Components.Graphics;
 
@@ -23,6 +24,7 @@ public static class SurfaceTextureGenerator
         SurfaceMaterial.Metal => Build(size, Metal),
         SurfaceMaterial.Leather => Build(size, Leather),
         SurfaceMaterial.Wood => Build(size, Wood),
+        SurfaceMaterial.Glass => Build(size, (_, _) => new Vector4(0f, 0f, 0.5f, 0.5f)),
         _ => Build(size, Plastic),
     };
 
@@ -131,15 +133,15 @@ public static class SurfaceTextureGenerator
         return data;
     }
 
-    private static int Wrap(int i, int n) => ((i % n) + n) % n;
+    internal static int Wrap(int i, int n) => ((i % n) + n) % n;
 
-    private static float Smooth(float a, float b, float x)
+    internal static float Smooth(float a, float b, float x)
     {
         float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
         return t * t * (3f - 2f * t);
     }
 
-    private static float Hash(int x, int y, int seed)
+    internal static float Hash(int x, int y, int seed)
     {
         unchecked
         {
@@ -151,7 +153,7 @@ public static class SurfaceTextureGenerator
     }
 
     /// <summary>Value noise on a <paramref name="period"/> x <paramref name="period"/> lattice that wraps at u,v = 1.</summary>
-    private static float Value(float u, float v, int period, int seed)
+    internal static float Value(float u, float v, int period, int seed)
     {
         float x = u * period, y = v * period;
         int x0 = (int)MathF.Floor(x), y0 = (int)MathF.Floor(y);
@@ -163,7 +165,7 @@ public static class SurfaceTextureGenerator
         return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
     }
 
-    private static float Fbm(float u, float v, int period, int octaves, int seed)
+    internal static float Fbm(float u, float v, int period, int octaves, int seed)
     {
         float sum = 0f, amp = 0.5f, norm = 0f;
         for (int o = 0; o < octaves; o++)
@@ -176,7 +178,7 @@ public static class SurfaceTextureGenerator
     }
 
     /// <summary>Distance to the nearest jittered cell point (0 at the point, ~1 at cell edges), wrapping.</summary>
-    private static float Cellular(float u, float v, int period, int seed)
+    internal static float Cellular(float u, float v, int period, int seed)
     {
         float x = u * period, y = v * period;
         int cx = (int)MathF.Floor(x), cy = (int)MathF.Floor(y);

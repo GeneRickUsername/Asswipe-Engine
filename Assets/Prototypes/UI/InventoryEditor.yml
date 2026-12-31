@@ -8,15 +8,16 @@
 # The preview wears the working kit live. A container's own slots (position, rotation, what they accept) are edited
 # here too and saved into the container entity's file.
 # Actions:
-#   inv:proto-prev / inv:proto-next / inv:inv-prev / inv:inv-next / inv:revert
+#   inv:proto-dropdown / inv:inv-dropdown / inv:socket-dropdown / inv:armor-dropdown / inv:slot-dropdown   searchable lists
+#   inv:revert
 #   inv:save                         write Assets/Prototypes/Inventories/<id>.yml and register it
 #   inv:use                          set (LoadKit) this inventory on the user entity's prototype file
-#   inv:socket-prev / inv:socket-next / inv:socket-add / inv:socket-remove
+#   inv:socket-add / inv:socket-remove
 #   inv:sockets-save                 write the body's ArmorSockets into the user entity's prototype file
 #   inv:gizmo-space                  gizmo axes: the socket's own, or the world's
-#   inv:armor-prev / inv:armor-next / inv:armor-add (piece id typed in the field) / inv:armor-remove
-#   inv:slot-prev / inv:slot-next / inv:slot-add / inv:slot-remove / inv:container-save
-#   inv:item-set (item id typed in the field) / inv:item-clear / inv:step
+#   inv:armor-add (piece id typed in the field) / inv:armor-remove
+#   inv:slot-add / inv:slot-remove / inv:container-save
+#   inv:item-set (item id typed in the field) / inv:item-clear
 #   invp:prop-*                      the socket table (selected socket's bone, fit and scale, selected armor's socket)
 #   invs:prop-*                      the slot table (selected container slot)
 - type: widget
@@ -73,75 +74,45 @@
         text: "User entity"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: inv:proto-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: ProtoLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: inv:proto-next
+          action: inv:proto-dropdown
     - widget: AnimEditorSection
       components:
       - type: WidgetText
         text: "Inventory"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: inv:inv-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: InvLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: inv:inv-next
+          action: inv:inv-dropdown
     - widget: AnimEditorSection
       components:
       - type: WidgetText
         text: "Armor sockets"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: inv:socket-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: SocketLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: inv:socket-next
+          action: inv:socket-dropdown
     - widget: HRow
       children:
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [96, 24]
+          size: [146, 24]
         - type: WidgetText
           text: "+ Socket"
         - type: WidgetClickAction
@@ -149,26 +120,17 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [96, 24]
+          size: [146, 24]
         - type: WidgetText
           text: "- Socket"
         - type: WidgetClickAction
           action: inv:socket-remove
-      - widget: SmallButton
-        name: StepButton
-        components:
-        - type: WidgetRect
-          size: [96, 24]
-        - type: WidgetText
-          text: "fine"
-        - type: WidgetClickAction
-          action: inv:step
     - widget: HRow
       children:
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [148, 24]
+          size: [146, 24]
         - type: WidgetText
           text: "Save sockets to body"
         - type: WidgetClickAction
@@ -177,7 +139,7 @@
         name: GizmoSpaceButton
         components:
         - type: WidgetRect
-          size: [148, 24]
+          size: [146, 24]
         - type: WidgetText
           text: "Axes: socket"
         - type: WidgetClickAction
@@ -188,23 +150,13 @@
         text: "Armor worn"
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: inv:armor-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: ArmorLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: inv:armor-next
+          action: inv:armor-dropdown
     - widget: HRow
       children:
       - widget: TextField
@@ -284,23 +236,13 @@
         text: ""
     - widget: HRow
       children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: inv:slot-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: SlotLabel
         components:
         - type: WidgetRect
-          size: [232, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
+          size: [300, 26]
         - type: WidgetClickAction
-          action: inv:slot-next
+          action: inv:slot-dropdown
     - widget: HRow
       children:
       - widget: SmallButton

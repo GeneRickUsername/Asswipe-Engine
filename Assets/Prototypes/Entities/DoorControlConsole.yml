@@ -1,0 +1,106 @@
+# Rear cargo bay / airlock door control console (Asswipe.Shared/Systems/Blocks/DoorActuatorSystem.cs).
+# Flip the lever up to open the connected sealing door(s), or pull down to seal airtight.
+- type: entity
+  id: DoorControlConsole
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 2500
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.65, 0.75, 0.65]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/console_frame.fbx"
+    offset: [0.0, 0.4, 0.0]
+  - type: Machine
+    solidSize: [1.4, 1.3, 0.8]
+    solidCenter: [0.0, 0.65, 0.05]
+    interactRange: 1.8
+    pickCenter: [0.0, 1.15, 0.25]
+    pickRadius: 0.55
+    panelNormal: [0.0, 0.6, 0.8]
+    panelHalfSize: [0.5, 0.22]
+    controls: [DoorControlLever, FittedHandCrank]
+    indicators: [DoorControlActuator, FittedPowerCable]
+  - type: MachineHooks
+  - type: Destructible
+    integrity: 100
+    maxIntegrity: 100
+    scatterSpeed: 4.0
+  - type: BoardBay
+    center: [0.0, 0.28, 0.32]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.35
+  - type: Board
+    parts: []
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.36, 0.38, 0.41]
+      colorB: [0.25, 0.26, 0.28]
+      colorC: [0.20, 0.16, 0.10]
+      dirty: 0.15
+      damage: 0.10
+
+- type: entity
+  id: DoorControlLever
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.62, 0.10]
+      colorB: [0.70, 0.48, 0.08]
+      colorC: [0.50, 0.34, 0.05]
+  - type: MachineControl
+    id: door
+    kind: Lever
+    pivot: [0.0, 1.12, 0.28]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.0, 1.25, 0.44]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.09
+    min: -28
+    max: 28
+    rest: 28
+    detents: [-28, 28]
+    detentStrength: 180
+    detentBand: 18
+    damping: 12
+    grabStiffness: 260
+  - type: DoodadOutput
+    pin: door
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.0 }]
+
+- type: entity
+  id: DoorControlActuator
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/Placeholders/lamp.glb"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+    - type: Metal
+      colorA: [0.50, 0.52, 0.55]
+      colorB: [0.40, 0.42, 0.44]
+      colorC: [0.30, 0.31, 0.33]
+  - type: MachineIndicator
+    kind: Lamp
+    net: door
+    pivot: [0.0, 1.24, 0.22]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    threshold: 0.5
+  - type: DoorActuator
+    threshold: 0.5
+    range: 6.0
+    doorBlockId: CargoRampDoor

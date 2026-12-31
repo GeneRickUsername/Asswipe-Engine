@@ -1,0 +1,92 @@
+# How bodies move in deep water (Asswipe.Shared/Systems/Movement/SwimMovementSystem.cs).
+#   start, stop          with more water than start over the feet (m) one swims, and with less than stop one stands again
+#   leave                with less water than this over the feet (m) a body in the air falls back in
+#   rest, settle         how deep the feet are at the surface (m), and how fast a body settles there (share of the way, each second)
+#   rise                 how fast a body that does nothing comes up (m/s)
+#   breast, side, dive   the speeds of the strokes, and of going straight up or down (m/s)
+#   hurry                how much faster it all is with the run key
+#   stroke, drag         how fast a stroke changes the speed (m/s^2), and how much the water slows what is fast (1/m)
+#   diveLook, under      looking down this far (degrees) dives, and this far under (m) one swims the way one looks
+#   leap                 the speed of a leap out of the water (m/s)
+#   turn, aside          how fast one turns (degrees a second), and how much more sideways than forward a sidestroke goes
+#   radius, head         half the width of a body, and how high its head is over its feet (m)
+#   skill                the skill that is rolled to stay up. A failed roll takes one under, flailing, until a later one succeeds
+#   checkSeconds, sinkSeconds    how long until the next roll while swimming, and while under (s)
+#   difficulty, sinkDifficulty   what moves those rolls in a flat sea (less is easier: -80 is easy, -40 average)
+#   waveDifficulty       how much harder each metre of waves makes it
+#   freeLoad             what a person of usual strength can have on them before it matters (kg)
+#   loadDifficulty       how much harder each kilogram over that makes it. Someone twice as strong feels half the weight
+#   sink                 how fast one goes down (m/s)
+#   strokeEffort, sinkEffort     the oxygen that swimming and flailing take, as many times what walking does
+- type: swimRules
+  id: Default
+  start: 1.4
+  stop: 1.2
+  leave: 0.7
+  rest: 1.5
+  settle: 3
+  rise: 0.6
+  breast: 1.5
+  side: 1.2
+  dive: 1.2
+  hurry: 1.5
+  stroke: 4
+  drag: 0.5
+  diveLook: 35
+  under: 0.4
+  leap: 4
+  turn: 200
+  aside: 2
+  radius: 0.35
+  head: 1.65
+  skill: Swimming
+  checkSeconds: 20
+  sinkSeconds: 5
+  difficulty: -80
+  sinkDifficulty: -60
+  waveDifficulty: 5
+  freeLoad: 3
+  loadDifficulty: 2
+  sink: 0.5
+  strokeEffort: 1
+  sinkEffort: 2.5
+
+# The strokes (Asswipe.Client/Systems/Animation/SwimAnimationSystem.cs). A stroke goes round its keys, each reached at its
+# share of the way round.
+#   seconds, metres      how long it takes to go round, or how far one gets by it when metres is over 0
+#   lift                 how much higher a body lies than it stands (m)
+#   short                how far short of lying flat it stays (degrees)
+- type: swimStroke
+  id: Tread
+  seconds: 1.5
+  keys:
+  - { pose: Swim_Tread_A, at: 0 }
+  - { pose: Swim_Tread_B, at: 0.5 }
+# Going under, with the same keys as a long fall.
+- type: swimStroke
+  id: Flail
+  seconds: 0.96
+  keys:
+  - { pose: Fall_Flail_A, at: 0 }
+  - { pose: Fall_Flail_B, at: 0.333 }
+  - { pose: Fall_Flail_C, at: 0.667 }
+- type: swimStroke
+  id: Breast
+  metres: 2.2
+  lift: 0.42
+  short: 8
+  keys:
+  - { pose: Swim_Breast_Reach, at: 0 }
+  - { pose: Swim_Breast_Reach, at: 0.25 }
+  - { pose: Swim_Breast_Pull, at: 0.5 }
+  - { pose: Swim_Breast_Gather, at: 0.75 }
+# On the right side, with the right arm ahead. The other side is its mirror image.
+- type: swimStroke
+  id: Side
+  metres: 1.9
+  lift: 0.42
+  short: 6
+  keys:
+  - { pose: Swim_Side_Reach, at: 0 }
+  - { pose: Swim_Side_Reach, at: 0.3 }
+  - { pose: Swim_Side_Gather, at: 0.65 }

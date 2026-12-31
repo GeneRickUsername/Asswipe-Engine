@@ -171,4 +171,125 @@ public static class RigPoseMath
         Vector3 scale = rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Scale : Vector3.One;
         return frame.ToWorld(charPoint * scale);
     }
+
+    /// <summary>
+    /// Places a two-bone limb (<paramref name="upper"/> -> <paramref name="lower"/> -> <paramref name="end"/>) directly in
+    /// character space by aiming the upper link toward <paramref name="targetMid"/> (exact elbow/knee position) and the lower
+    /// link toward <paramref name="targetEnd"/> (exact hand/foot position), while aligning upper-bone axial twist to the bend
+    /// plane so hinges flex anatomically without twisting inside-out. Independent of bind-pose T-pose/A-pose angles.
+    /// </summary>
+    public static void AlignTwoBoneInCharSpace(
+        Entity rig,
+        Entity upper,
+        Entity lower,
+        Entity end,
+        Dictionary<string, BonePoseSample> working,
+        Vector3 targetMid,
+        Vector3 targetEnd,
+        Vector3 poleHint,
+        float weight = 1f)
+    {
+        weight = Math.Clamp(weight, 0f, 1f);
+        if (weight <= 1e-4f) return;
+        if (!SkeletonHierarchy.IsAlive(upper) || !SkeletonHierarchy.IsAlive(lower) || !SkeletonHierarchy.IsAlive(end)) return;
+
+        Vector3 p0 = CharPosition(rig, upper, working);
+        Vector3 p1 = CharPosition(rig, lower, working);
+        Vector3 curUpper = p1 - p0;
+        Vector3 wantUpper = targetMid - p0;
+        if (curUpper.LengthSquared() < 1e-8f || wantUpper.LengthSquared() < 1e-8f) return;
+
+        Vector3 curUpperDir = Vector3.Normalize(curUpper);
+        Vector3 wantUpperDir = Vector3.Normalize(wantUpper);
+
+        // 1. Swing upper bone onto desired elbow/knee direction.
+        Quaternion qSwing = QuaternionExtensions.CreateFromTwoVectors(curUpperDir, wantUpperDir);
+        RotateBoneInCharSpace(rig, upper, working, Quaternion.Slerp(Quaternion.Identity, qSwing, weight));
+
+        // 2. Stabilize upper-bone axial twist so the joint's natural hinge bend plane lines up with wantLowerDir (or -poleHint).
+        Vector3 p1After = CharPosition(rig, lower, working);
+        Vector3 p2After = CharPosition(rig, end, working);
+        Vector3 curLower = p2After - p1After;
+        Vector3 wantLower = targetEnd - p1After;
+        if (curLower.LengthSquared() < 1e-8f || wantLower.LengthSquared() < 1e-8f) return;
+
+        Vector3 curLowerDir = Vector3.Normalize(curLower);
+        Vector3 wantLowerDir = Vector3.Normalize(wantLower);
+        Vector3 upperDirNow = Vector3.Normalize(p1After - p0);
+
+        Vector3 curPerp = curLowerDir - upperDirNow * Vector3.Dot(curLowerDir, upperDirNow);
+        Vector3 wantPerp = wantLowerDir - upperDirNow * Vector3.Dot(wantLowerDir, upperDirNow);
+        if (wantPerp.LengthSquared() < 1e-3f && poleHint.LengthSquared() > 1e-6f)
+        {
+            Vector3 negPole = -Vector3.Normalize(poleHint);
+            wantPerp = negPole - upperDirNow * Vector3.Dot(negPole, upperDirNow);
+        }
+
+        if (curPerp.LengthSquared() > 1e-4f && wantPerp.LengthSquared() > 1e-4f)
+        {
+            curPerp = Vector3.Normalize(curPerp);
+            wantPerp = Vector3.Normalize(wantPerp);
+            float twist = MathF.Atan2(Vector3.Dot(Vector3.Cross(curPerp, wantPerp), upperDirNow), Math.Clamp(Vector3.Dot(curPerp, wantPerp), -1f, 1f));
+            if (float.IsFinite(twist) && MathF.Abs(twist) > 1e-4f)
+                RotateBoneInCharSpace(rig, upper, working, Quaternion.CreateFromAxisAngle(upperDirNow, twist * weight));
+        }
+
+        // 3. Aim lower bone onto desired wrist/ankle direction.
+        p1After = CharPosition(rig, lower, working);
+        p2After = CharPosition(rig, end, working);
+        curLower = p2After - p1After;
+        wantLower = targetEnd - p1After;
+        if (curLower.LengthSquared() < 1e-8f || wantLower.LengthSquared() < 1e-8f) return;
+
+        Quaternion qLower = QuaternionExtensions.CreateFromTwoVectors(Vector3.Normalize(curLower), Vector3.Normalize(wantLower));
+        RotateBoneInCharSpace(rig, lower, working, Quaternion.Slerp(Quaternion.Identity, qLower, weight));
+    }
+
+    /// <summary>
+    /// Exact analytical law-of-cosines two-bone IK directly in character space: solves the elbow/knee position for
+    /// <paramref name="targetEnd"/> biased toward <paramref name="poleDir"/>, then aligns the limb via
+    /// <see cref="AlignTwoBoneInCharSpace"/>.
+    /// </summary>
+    public static void SolveTwoBoneInCharSpace(
+        Entity rig,
+        Entity upper,
+        Entity lower,
+        Entity end,
+        Dictionary<string, BonePoseSample> working,
+        Vector3 targetEnd,
+        Vector3 poleDir,
+        float weight = 1f)
+    {
+        if (!SkeletonHierarchy.IsAlive(upper) || !SkeletonHierarchy.IsAlive(lower) || !SkeletonHierarchy.IsAlive(end)) return;
+
+        Vector3 p0 = CharPosition(rig, upper, working);
+        Vector3 p1 = CharPosition(rig, lower, working);
+        Vector3 p2 = CharPosition(rig, end, working);
+        float l1 = (p1 - p0).Length();
+        float l2 = (p2 - p1).Length();
+        if (l1 < 1e-4f || l2 < 1e-4f) return;
+
+        Vector3 toEnd = targetEnd - p0;
+        float rawDist = toEnd.Length();
+        if (rawDist < 1e-5f) return;
+
+        Vector3 axis = toEnd / rawDist;
+        float minDist = MathF.Abs(l1 - l2) + 0.015f;
+        float maxDist = (l1 + l2) * 0.992f;
+        float dist = Math.Clamp(rawDist, minDist, maxDist);
+
+        // Law of cosines: distance along axis and perpendicular height to the mid joint.
+        float along = (l1 * l1 + dist * dist - l2 * l2) / (2f * dist);
+        float perpSq = MathF.Max(0f, l1 * l1 - along * along);
+        float perp = MathF.Sqrt(perpSq);
+
+        Vector3 bend = poleDir - axis * Vector3.Dot(poleDir, axis);
+        if (bend.LengthSquared() < 1e-6f)
+            bend = Vector3.Cross(axis, MathF.Abs(axis.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX);
+        bend = Vector3.Normalize(bend);
+
+        Vector3 mid = p0 + axis * along + bend * perp;
+        Vector3 clampedEnd = p0 + axis * dist;
+        AlignTwoBoneInCharSpace(rig, upper, lower, end, working, mid, clampedEnd, bend, weight);
+    }
 }

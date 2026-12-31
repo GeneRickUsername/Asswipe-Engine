@@ -12,9 +12,7 @@ namespace Asswipe.Systems.IK;
 /// <summary>
 /// Three-joint chains (hip-knee-ankle, shoulder-elbow-wrist) are solved in closed form by
 /// <see cref="FabrikSolver.SolveTwoBone"/>, and written back with a twist that puts the middle joint's hinge axis on the
-/// solved bend-plane normal. There are no pole vectors: a fixed-plane hinge decides the bend plane from its own axis, and
-/// any other limit keeps the plane of the animated pose, so the pose is a function of the target, the joint constraints and
-/// the pose layer alone. Nothing carries over from the previous frame, so there is no drift and no second solution to flip into.
+/// solved bend-plane normal. Explicit poles guide the bend when the joint permits it.
 /// </summary>
 public sealed partial class FABRIKSolverSystem
 {
@@ -61,14 +59,14 @@ public sealed partial class FABRIKSolverSystem
             : Quaternion.Identity;
 
     private void SolveTwoBoneChain(Entity rigEntity, ref FabrikChainSpec spec, List<Entity> chain, Vector3D<double> origin,
-        Vector3 target, Quaternion parentOfRootRotation, Entity rootParent, float totalLength, int watchIndex)
+        Vector3 target, Quaternion parentOfRootRotation, Entity rootParent, float totalLength, int watchIndex, bool propagateSubtree = true)
     {
         Quaternion rigRotation = ComputeWorldRotation(rigEntity);
         var settings = new FabrikSolver.TwoBoneSettings
         {
             MinBend = 0f,
             MaxBend = DefaultMaxBendDegrees * MathF.PI / 180f,
-            SoftReach = MathF.Max(0f, spec.SoftReach),
+            SoftReach = spec.RigidGrip ? 0f : MathF.Max(0f, spec.SoftReach),
             LimbRadius = MathF.Max(0f, spec.LimbRadius),
             HasPole = spec.HasPole && double.IsFinite(spec.PolePosition.X),
             Pole = spec.HasPole ? (spec.PolePosition - origin).ToFloat() : Vector3.Zero,
@@ -129,9 +127,7 @@ public sealed partial class FABRIKSolverSystem
             _tbPositions[0] = _positions[0];
             _tbPositions[1] = _positions[1];
             _tbPositions[2] = _positions[2];
-            float turn = spec.AvoidTurn;
-            result = FabrikSolver.SolveTwoBone(_tbPositions, _tbLengths, wrist, settings, avoid, spec.Tolerance, out bendNormal, ref turn);
-            spec.AvoidTurn = turn;
+            result = FabrikSolver.SolveTwoBone(_tbPositions, _tbLengths, wrist, settings, avoid, spec.Tolerance, out bendNormal);
             if (result == FabrikSolver.Result.Skipped) return;
             LimitSource(wrist, ref bendNormal);
 
@@ -139,6 +135,7 @@ public sealed partial class FABRIKSolverSystem
             // The end bone's own limit against the last link, then the chain's wrist cone.
             _positions[1] = _tbPositions[1];
             _positions[2] = _tbPositions[2];
+            if (spec.RigidGrip) break;
             var endLimited = LimitEnd(rigEntity, chain, 3, effectorWorld);
             bool endMoved = endLimited.HasValue && Quaternion.Dot(endLimited.Value, effectorWorld.Value) < 1f - 1e-7f;
             effectorWorld = endLimited;
@@ -165,10 +162,13 @@ public sealed partial class FABRIKSolverSystem
             Record(watchIndex, chain, 3, origin, target, bendNormal, totalLength, result);
         }
 
-        Matrix4X4<double> rootParentWorld = SkeletonHierarchy.IsAlive(rootParent)
-            ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
-            : Matrix4X4<double>.Identity;
-        SkeletonHierarchy.PropagateWorldMatrices(chain[0], rootParentWorld);
+        if (propagateSubtree)
+        {
+            Matrix4X4<double> rootParentWorld = SkeletonHierarchy.IsAlive(rootParent)
+                ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
+                : Matrix4X4<double>.Identity;
+            SkeletonHierarchy.PropagateWorldMatrices(chain[0], rootParentWorld);
+        }
     }
 
     /// <summary>
@@ -248,7 +248,7 @@ public sealed partial class FABRIKSolverSystem
         if (list == null || list.Count == 0) return;
 
         var cache = GetRigCache(rigEntity);
-        Vector3D<double> rigOrigin = SkeletonHierarchy.ComputeWorldMatrix(rigEntity).GetTranslation();
+        Vector3D<double> rigOrigin = rigEntity.Get<TransformComponent>().WorldMatrix.GetTranslation();
 
         foreach (var cap in list)
         {
@@ -267,7 +267,7 @@ public sealed partial class FABRIKSolverSystem
         if (!string.IsNullOrWhiteSpace(bone))
         {
             if (!TryLookup(rigEntity, cache, bone, out Entity e)) { point = default; return false; }
-            basePoint = SkeletonHierarchy.ComputeWorldMatrix(e).GetTranslation();
+            basePoint = e.Get<TransformComponent>().WorldMatrix.GetTranslation();
         }
         point = (basePoint - origin).ToFloat() + Vector3.Transform(offset, rigRotation);
         return FabrikSolver.IsFinite(point);

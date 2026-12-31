@@ -1,6 +1,7 @@
 using System.Numerics;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Combat;
 
@@ -28,8 +29,10 @@ public struct DamageInput
     public bool IgnoreGuard;
     /// <summary>A parry's weapon contact: the limb flinches, the body is never stepped or dropped by it (HitFlags.Contact).</summary>
     public bool Contact;
-    /// <summary>The wound this hit leaves when it gets through (a spear thrust pierces); null: by <see cref="Type"/>.</summary>
-    public WoundKind? Wound;
+    /// <summary>The kind of damage it does when it gets through (a spear thrust pierces); unset: by <see cref="Type"/>.</summary>
+    public ProtoId<DamagePrototype> Harm;
+    /// <summary>What a projectile does to the layers of a body (its <see cref="LayerShot.Ammo"/> and speed are filled in when it gets there).</summary>
+    public LayerShot Shot;
     /// <summary>How the striking edge or fist was moving when it landed (world, m/s); zero when unknown. A cut runs along it.</summary>
     public Vector3 Motion;
 
@@ -65,5 +68,16 @@ public struct DamageInput
 
     public readonly float KineticEnergy => 0.5f * MassKg * VelocityMps * VelocityMps;
     public readonly float Momentum => MassKg * VelocityMps;
+
+    /// <summary>Flat damage on top (good or bad work). Never less than none.</summary>
+    public void AddDamage(float more) => BaseDamage = MathF.Max(0f, BaseDamage + more);
+
+    public void ApplySwingSpeed(float measured, float nominal, float maxRatio)
+    {
+        if (!float.IsFinite(measured) || !(nominal > 0f)) return;
+        float ratio = Math.Clamp(measured / nominal, 0f, MathF.Max(0f, maxRatio));
+        VelocityMps = nominal * ratio;
+        BaseDamage *= ratio * ratio;
+    }
 }
 

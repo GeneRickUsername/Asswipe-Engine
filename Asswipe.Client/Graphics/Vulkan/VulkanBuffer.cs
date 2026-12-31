@@ -13,6 +13,7 @@ public unsafe class VulkanBuffer : IDisposable
     public DeviceMemory Memory { get; }
     public ulong Size { get; }
     public void* MappedPtr { get; private set; }
+    public ulong DeviceAddress { get; set; }
 
     public VulkanBuffer(Vk vk, Device device, Buffer handle, DeviceMemory memory, ulong size, void* mappedPtr = null)
     {

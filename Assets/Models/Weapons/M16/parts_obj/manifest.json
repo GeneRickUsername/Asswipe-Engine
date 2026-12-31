@@ -1,0 +1,254 @@
+[
+  {
+    "name": "LowerReceiver",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\LowerReceiver.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\01_LowerReceiver.step",
+    "bone": "frame",
+    "slot": 0,
+    "verts": 1050,
+    "faces": 2112
+  },
+  {
+    "name": "PistolGrip",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\PistolGrip.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\02_PistolGrip.step",
+    "bone": "frame",
+    "slot": 2,
+    "verts": 4298,
+    "faces": 8570
+  },
+  {
+    "name": "Buttstock",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\Buttstock.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\03_Buttstock.step",
+    "bone": "frame",
+    "slot": 2,
+    "verts": 465,
+    "faces": 930
+  },
+  {
+    "name": "BufferTube",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\BufferTube.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\04_BufferTube.step",
+    "bone": "frame",
+    "slot": 3,
+    "verts": 1728,
+    "faces": 3452
+  },
+  {
+    "name": "Selector",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\Selector.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\05_Selector.step",
+    "bone": "selector",
+    "slot": 1,
+    "verts": 221,
+    "faces": 438
+  },
+  {
+    "name": "BoltCatch",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\BoltCatch.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\06_BoltCatch.step",
+    "bone": "bolt_catch",
+    "slot": 1,
+    "verts": 132,
+    "faces": 260
+  },
+  {
+    "name": "MagCatch",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\MagCatch.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\07_MagCatch.step",
+    "bone": "mag_catch",
+    "slot": 1,
+    "verts": 4136,
+    "faces": 8268
+  },
+  {
+    "name": "UpperReceiver",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\UpperReceiver.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\08_UpperReceiver.step",
+    "bone": "frame",
+    "slot": 0,
+    "verts": 934,
+    "faces": 1884
+  },
+  {
+    "name": "RearSight",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\RearSight.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\09_RearSight.step",
+    "bone": "frame",
+    "slot": 1,
+    "verts": 1142,
+    "faces": 2284
+  },
+  {
+    "name": "ForwardAssist",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\ForwardAssist.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\10_ForwardAssist.step",
+    "bone": "frame",
+    "slot": 1,
+    "verts": 178,
+    "faces": 352
+  },
+  {
+    "name": "DustCover",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\DustCover.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\11_DustCover.step",
+    "bone": "frame",
+    "slot": 1,
+    "verts": 572,
+    "faces": 1140
+  },
+  {
+    "name": "Barrel",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\Barrel.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\12_Barrel.step",
+    "bone": "frame",
+    "slot": 1,
+    "verts": 1052,
+    "faces": 2124
+  },
+  {
+    "name": "GasTube",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\GasTube.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\13_GasTube.step",
+    "bone": "frame",
+    "slot": 3,
+    "verts": 64,
+    "faces": 124
+  },
+  {
+    "name": "Handguard",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\Handguard.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\14_Handguard.step",
+    "bone": "frame",
+    "slot": 2,
+    "verts": 900,
+    "faces": 1852
+  },
+  {
+    "name": "FrontSightBase",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\FrontSightBase.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\15_FrontSightBase.step",
+    "bone": "frame",
+    "slot": 1,
+    "verts": 1460,
+    "faces": 2936
+  },
+  {
+    "name": "BoltCarrier",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\BoltCarrier.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\16_BoltCarrier.step",
+    "bone": "bolt",
+    "slot": 3,
+    "verts": 1038,
+    "faces": 2088
+  },
+  {
+    "name": "FiringPin",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\FiringPin.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\17_FiringPin.step",
+    "bone": "bolt",
+    "slot": 5,
+    "verts": 1478,
+    "faces": 2952
+  },
+  {
+    "name": "ChargingHandle",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\ChargingHandle.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\18_ChargingHandle.step",
+    "bone": "handle",
+    "slot": 1,
+    "verts": 62,
+    "faces": 120
+  },
+  {
+    "name": "Trigger",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\Trigger.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\19_Trigger.step",
+    "bone": "trigger",
+    "slot": 1,
+    "verts": 3745,
+    "faces": 7494
+  },
+  {
+    "name": "Hammer",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\Hammer.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\20_Hammer.step",
+    "bone": "hammer",
+    "slot": 3,
+    "verts": 258,
+    "faces": 520
+  },
+  {
+    "name": "Buffer",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\Buffer.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\21_Buffer.step",
+    "bone": "bolt",
+    "slot": 3,
+    "verts": 3622,
+    "faces": 7244
+  },
+  {
+    "name": "ChamberCase",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\ChamberCase.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\22_ChamberCase.step",
+    "bone": "round",
+    "slot": 4,
+    "verts": 448,
+    "faces": 892
+  },
+  {
+    "name": "ChamberBullet",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\ChamberBullet.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\23_ChamberBullet.step",
+    "bone": "round.bullet",
+    "slot": 5,
+    "verts": 560,
+    "faces": 1116
+  },
+  {
+    "name": "MagazineBody",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\MagazineBody.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\24_MagazineBody.step",
+    "bone": "magazine",
+    "slot": 0,
+    "verts": 686,
+    "faces": 1376
+  },
+  {
+    "name": "MagazineFloorplate",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\MagazineFloorplate.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\25_MagazineFloorplate.step",
+    "bone": "magazine",
+    "slot": 1,
+    "verts": 130,
+    "faces": 256
+  },
+  {
+    "name": "MagazineFollower",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\MagazineFollower.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\26_MagazineFollower.step",
+    "bone": "mag_follower",
+    "slot": 2,
+    "verts": 163,
+    "faces": 322
+  },
+  {
+    "name": "MagRound",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\MagRound.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\27_MagRound.step",
+    "bone": "magazine.round",
+    "slot": 4,
+    "verts": 480,
+    "faces": 956
+  },
+  {
+    "name": "MagRoundBullet",
+    "path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_obj\\MagRoundBullet.obj",
+    "step_path": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Assets\\Models\\Weapons\\M16\\parts_step\\28_MagRoundBullet.step",
+    "bone": "magazine.round",
+    "slot": 5,
+    "verts": 561,
+    "faces": 1118
+  }
+]

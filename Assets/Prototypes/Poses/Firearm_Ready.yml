@@ -1,0 +1,40 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Firearm_Ready"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.15
+  bones:
+  - bone: "hips"
+    rotation: [0.679481, -0.258014, -0.279423, 0.627421]
+  effectors:
+  - bone: "head"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.000998, 1.793808, 0.174594]
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.141948, 1.173811, 0.605345]
+    rotation: [-0.371811, 0.42255, 0.811852, 0.15527]
+    pole: [0.56, 0.92, 0.08]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.19, 1.21, 0.32]
+    rotation: [0.593682, 0.225106, 0.650935, 0.416121]
+    pole: [-0.49, 0.95, -0.22]
+  - bone: "foot.L"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0.042548, 0.220686, 0.363142]
+  - bone: "foot.R"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.04222, 0.285379, -0.143097]
+    rotation: [-0.912462, 0.222218, -0.21953, -0.26427]
+    pole: [-0.373207, 0.428263, 0.271039]

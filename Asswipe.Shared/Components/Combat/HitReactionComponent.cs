@@ -3,6 +3,18 @@ using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Combat;
 
+/// <summary>Unified fall, tumble, and recovery lifecycle shared by HitReactionSystem, FallSystem, StumbleSystem, and GetUpSystem.</summary>
+public enum FallRecoveryPhase : byte
+{
+    Standing = 0,
+    Stumbling,
+    AirborneFall,
+    GroundedDown,
+    Righting,
+    Struggling,
+    Rising
+}
+
 /// <summary>
 /// How a character (player or enemy alike) reacts physically to hits. Thresholds are impulses in N·s after dividing by
 /// <see cref="Stability"/>; a hit under the knockdown threshold is only a flinch. See <see cref="Asswipe.Shared.Combat.HitReactionRules"/> for the tiers.
@@ -78,6 +90,11 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public float RestorePoseMatch;
     /// <summary>Keeps a knocked-down character on the floor (pain, unconsciousness, a requested ragdoll): no getting up.</summary>
     [YamlIgnore] public bool HeldDown;
+    /// <summary>Owned by the unified Fall/Get-Up recovery pipeline while the body is still flying/tumbling fast; separate from nerve HeldDown.</summary>
+    [YamlIgnore] public bool AirborneHold;
+    /// <summary>Current stage in the unified fall/get-up state machine.</summary>
+    [YamlIgnore] public FallRecoveryPhase RecoveryPhase;
+    [YamlIgnore] public bool KnockoutLimp;
     /// <summary>Went limp with the ragdoll key: stays down until the key is pressed again.</summary>
     [YamlIgnore] public bool SelfRagdoll;
     /// <summary>Hit lethally and still standing (see <see cref="DeathDelay"/>): seconds left before the body goes limp.</summary>
@@ -92,7 +109,7 @@ public struct HitReactionComponent : IComponent
         FlinchStrength = 1f;
         MaxFlinchDegrees = 28f;
         KnockdownMuscle = 0.15f;
-        GetUpDelay = 1.0f;
+        GetUpDelay = 0.35f;
         DeathDelay = 0f; // a kill goes limp at once: the body is long down before the brain is gone
         Dead = false;
         KnockedDown = false;

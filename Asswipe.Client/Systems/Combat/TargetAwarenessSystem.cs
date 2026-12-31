@@ -29,17 +29,32 @@ public sealed class TargetAwarenessSystem : EntitySystem
     /// <summary>Eye height above a character's feet (m), where the look aims when no head bone is found.</summary>
     public float EyeHeight = 1.62f;
 
+    private const double CellSize = 8.0;
     private readonly QueryDescription _characters = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
     private readonly List<(Entity E, Vector3D<double> Pos, Vector3 Up, Vector3 Facing, bool Alive, bool Living)> _all = new();
+    private readonly Dictionary<(long, long, long), List<int>> _grid = new();
+    private readonly List<List<int>> _usedBuckets = new();
+    private readonly Stack<List<int>> _bucketPool = new();
     private readonly Dictionary<Entity, Entity> _heads = new();
-    private readonly Dictionary<string, Entity> _scratch = new(StringComparer.Ordinal);
 
     /// <summary>Last look and face target per character (tests, debug).</summary>
     public readonly Dictionary<Entity, (Entity Look, Entity Face)> LastTargets = new();
 
+    private static (long, long, long) CellOf(in Vector3D<double> p) =>
+        ((long)Math.Floor(p.X / CellSize), (long)Math.Floor(p.Y / CellSize), (long)Math.Floor(p.Z / CellSize));
+
     public override void Update(float deltaTime)
     {
+        if (_all.Count > 40 && (Timing.CurFrame & 3u) != 0u) return;
         _all.Clear();
+        for (int i = 0; i < _usedBuckets.Count; i++)
+        {
+            _usedBuckets[i].Clear();
+            _bucketPool.Push(_usedBuckets[i]);
+        }
+        _usedBuckets.Clear();
+        _grid.Clear();
+
         Core.World.Query(in _characters, (Entity e, ref TransformComponent t) =>
         {
             Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
@@ -48,42 +63,70 @@ public sealed class TargetAwarenessSystem : EntitySystem
             var at = t.Position;
             if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>() is { HasRootBody: true } r && r.Mode is RagdollMode.Active or RagdollMode.Limp)
                 at = r.RootBodyPosition;
-            _all.Add((e, at, up, facing, !Disabled(e), !Dead(e)));
+            bool living = !Dead(e);
+            int idx = _all.Count;
+            _all.Add((e, at, up, facing, !Disabled(e), living));
+            if (living)
+            {
+                var cell = CellOf(at);
+                if (!_grid.TryGetValue(cell, out var bucket))
+                {
+                    bucket = _bucketPool.Count > 0 ? _bucketPool.Pop() : new List<int>(8);
+                    _grid[cell] = bucket;
+                    _usedBuckets.Add(bucket);
+                }
+                bucket.Add(idx);
+            }
         });
         LastTargets.Clear();
 
-        foreach (var me in _all)
+        float cosArc = MathF.Cos(LookArc * MathF.PI / 180f);
+        for (int mi = 0; mi < _all.Count; mi++)
         {
+            var me = _all[mi];
             ref var move = ref me.E.Get<CombatMovementComponent>();
             move.HasLookTarget = false;
             move.HasFaceTarget = false;
             move.FaceTargetDown = false;
             // Only while it can fight: not down, dying, or on its way up off the floor.
             if (!me.Alive || move.GettingUp) continue;
-            float cosArc = MathF.Cos(LookArc * MathF.PI / 180f);
+            float maxRange = MathF.Max(move.FaceTargetRange, move.LookTargetRange);
+            if (maxRange <= 0f) continue;
+
             Entity look = Entity.Null, face = Entity.Null;
             float bestLook = float.MaxValue, bestFace = float.MaxValue;
             Vector3D<double> lookAt = default, faceAt = default;
             bool faceDown = false;
-            foreach (var other in _all)
+
+            int span = Math.Clamp((int)Math.Ceiling(maxRange / CellSize), 1, 4);
+            var (cx, cy, cz) = CellOf(me.Pos);
+            for (long dx = -span; dx <= span; dx++)
+            for (long dy = -span; dy <= span; dy++)
+            for (long dz = -span; dz <= span; dz++)
             {
-                if (other.E == me.E || !other.Living) continue;
-                Vector3 to = (other.Pos - me.Pos).ToFloat();
-                to -= me.Up * Vector3.Dot(to, me.Up);
-                float d = to.Length();
-                if (d < 1e-3f) continue;
-                if (d <= move.FaceTargetRange && d < bestFace) { bestFace = d; face = other.E; faceAt = other.Pos; faceDown = !other.Alive; }
-                if (d <= move.LookTargetRange && d < bestLook && Vector3.Dot(to / d, me.Facing) >= cosArc)
+                if (!_grid.TryGetValue((cx + dx, cy + dy, cz + dz), out var bucket)) continue;
+                for (int bi = 0; bi < bucket.Count; bi++)
                 {
-                    bestLook = d; look = other.E;
-                    lookAt = HeadOf(other.E, other.Pos, other.Up);
+                    var other = _all[bucket[bi]];
+                    if (other.E == me.E) continue;
+                    Vector3 to = (other.Pos - me.Pos).ToFloat();
+                    to -= me.Up * Vector3.Dot(to, me.Up);
+                    float d2 = to.LengthSquared();
+                    if (d2 < 1e-6f || d2 > maxRange * maxRange) continue;
+                    float d = MathF.Sqrt(d2);
+                    if (d <= move.FaceTargetRange && d < bestFace) { bestFace = d; face = other.E; faceAt = other.Pos; faceDown = !other.Alive; }
+                    if (d <= move.LookTargetRange && d < bestLook && Vector3.Dot(to / d, me.Facing) >= cosArc)
+                    {
+                        bestLook = d; look = other.E;
+                        lookAt = HeadOf(other.E, other.Pos, other.Up);
+                    }
                 }
             }
             if (look != Entity.Null) { move.HasLookTarget = true; move.LookTarget = lookAt; }
             if (face != Entity.Null) { move.HasFaceTarget = true; move.FaceTarget = faceAt; move.FaceTargetDown = faceDown; move.FaceTargetEntity = face; }
             if (look != Entity.Null || face != Entity.Null) LastTargets[me.E] = (look, face);
         }
-        if (_heads.Count > 256) _heads.Clear();
+        if (_heads.Count > 512) _heads.Clear();
     }
 
     /// <summary>The character's head bone (world), else its eye height above the feet.</summary>
@@ -91,13 +134,12 @@ public sealed class TargetAwarenessSystem : EntitySystem
     {
         if (!_heads.TryGetValue(e, out var head) || !SkeletonHierarchy.IsAlive(head))
         {
-            _scratch.Clear();
-            SkeletonHierarchy.BuildBoneNameMap(e, _scratch);
-            head = _scratch.TryGetValue("head", out var h) ? h : Entity.Null;
+            var bones = SkeletonHierarchy.BoneMap(e);
+            head = bones.TryGetValue("head", out var h) ? h : Entity.Null;
             _heads[e] = head;
         }
         return head != Entity.Null && SkeletonHierarchy.IsAlive(head)
-            ? SkeletonHierarchy.ComputeWorldMatrix(head).GetTranslation()
+            ? head.Get<TransformComponent>().WorldMatrix.GetTranslation()
             : pos + (up * EyeHeight).ToDouble();
     }
 

@@ -26,8 +26,8 @@ public struct LedgeProbeConfigComponent : IComponent
     public float LetGoSpeed = 1.2f, LetGoMinTime = 0.25f, PullUpMinTime = 0.2f;
     /// <summary>Shimmy: how far ahead (m) the edge must go on, how much its height may change (m), and the acceleration (m/s2).</summary>
     public float ShimmyLookahead = 0.35f, ShimmyTolerance = 0.25f, ShimmyAccel = 8f;
-    /// <summary>The pull-up: the rise ends at this share of the climb, the move over the lip starts at this share, and the body clears the lip by this much (m).</summary>
-    public float RiseEnd = 0.85f, OverStart = 0.35f, OverClearance = 0.1f;
+    /// <summary>The pull-up: the rise finishes before the body drives over the lip so hips clear the ledge before the leg hooks up!</summary>
+    public float RiseEnd = 0.68f, OverStart = 0.48f, OverClearance = 0.12f;
 
     public LedgeProbeConfigComponent() { }
 }

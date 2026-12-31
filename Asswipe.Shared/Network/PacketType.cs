@@ -10,4 +10,6 @@ public enum PacketType : byte
     EntityDespawnSync = 5,
     /// <summary>An <see cref="INetworkMessage"/>: [ushort message id][payload], routed by NetworkMessageManager.</summary>
     Message = 6,
+    /// <summary>Components taken off entities: [ushort entities] then per entity [uint net id][ushort count][type names].</summary>
+    ComponentRemoveSync = 7,
 }

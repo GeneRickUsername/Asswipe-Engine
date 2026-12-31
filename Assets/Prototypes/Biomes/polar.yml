@@ -1,5 +1,8 @@
 - type: biome
   id: polar
+  ground: Snow
+  colorB: [0.80, 0.87, 0.96, 1.0]
+  colorC: [0.62, 0.70, 0.80, 1.0]
   color: [0.92, 0.94, 0.96, 1.0]
-  percipitation: 0.15
+  precipitation: 0.15
   temperature: -135

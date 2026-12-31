@@ -1,0 +1,408 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Context;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Ground;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
+using Asswipe.Client.Systems.Ground;
+using Asswipe.Client.Systems.Ocean;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Data.Ground;
+using Asswipe.Shared.Data.Space;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Space;
+using Silk.NET.Maths;
+using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
+
+namespace Asswipe.Client.Systems.Vulkan;
+
+/// <summary>
+/// The solid things of one space and of the ships in and around it, ready to be drawn into the g-buffer from any number of points: what the camera sees, and what
+/// is seen through a wormhole. Everything about them is uploaded once each frame (<see cref="Gather"/>).
+/// </summary>
+public sealed class SceneGeometrySystem : EntitySystem
+{
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private GroundDrawSystem _ground = default!;
+    [Dependency] private OceanDrawSystem _ocean = default!;
+    [Dependency] private VulkanPipelineManager _pipeline = default!;
+    [Dependency] private VulkanMaterialManager _material = default!;
+    [Dependency] private VulkanMeshManager _mesh = default!;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private GBufferRenderPass _gbuffer = default!;
+    [Dependency] private BodyDamageTextures _bodyDamage = default!;
+    [Dependency] private SurfaceLightingLut _lut = default!;
+
+    private const int MaxInstancesPerBatch = 512;
+    private const string MeshPipeline = "gbuffer", GlassPipeline = "glass", GroundPipeline = "terrain";
+    /// <summary>A whole number of ground texture tiles (m).</summary>
+    private const double TexturePeriod = 16384;
+
+    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass);
+    private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius, Planet Planet, Vector3D<double> At, double Width);
+
+    /// <param name="Pose">Where its space lies in the one that is drawn.</param>
+    private sealed record Planet(GroundTree Tree, PlanetFrame Frame, SpacePose Pose);
+
+    /// <param name="origin">What its places are measured from.</param>
+    private sealed class Scene(Vector3D<double> origin)
+    {
+        public readonly Vector3D<double> Origin = origin;
+        public readonly List<Batch> Batches = [];
+        public readonly List<Patch> Patches = [];
+        /// <summary>Those that aren't behind the horizon from <see cref="Eye"/>.</summary>
+        public readonly List<Patch> Above = [];
+        public Vector3D<double>? Eye;
+    }
+
+    [Dependency] private Animation.AnimationEvaluationSystem _animation = default!;
+    private static readonly QueryDescription Meshes = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
+
+    private readonly Dictionary<int, Scene> _scenes = new();
+    private uint _frame, _bones;
+    private int _materialSlots, _patches;
+    private uint _biomes;
+    private bool _boneOverflowWarned, _instanceOverflowWarned, _materialSlotOverflowWarned;
+
+    /// <summary>Starts a frame: nothing is uploaded yet.</summary>
+    public void Begin(uint frame)
+    {
+        _frame = frame;
+        _scenes.Clear();
+        _uploadedPalettes.Clear();
+        // Slot 0 of the region is the reserved identity (offset 0 = unskinned), so palettes start at 1.
+        _bones = 1;
+        _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>()[_gbuffer.BoneRegionBase(frame)] = Matrix4x4.Identity;
+        (_materialSlots, _patches, _biomes) = (0, 0, 0);
+        _lut.EnsureLoaded(); // material-ID lighting LUT, once the prototypes are in
+    }
+
+    /// <summary>Enables camera frustum culling for G-buffer rasterization (reflections &amp; shadows still trace the full TLAS).</summary>
+    public bool FrustumCullingEnabled { get; set; } = true;
+    public int CulledMeshesLastFrame { get; private set; }
+
+    private readonly Dictionary<Matrix4x4[], uint> _uploadedPalettes = new(ReferenceEqualityComparer.Instance);
+    private readonly List<(Entity Entity, uint MeshId, SpacePose? Pose)> _items = new();
+    private readonly List<Batch> _glassBatches = new();
+
+    /// <summary>Uploads what is in a space, unless it already was this frame.</summary>
+    /// <param name="from">Where it is seen from. Places go to the graphics card measured from there: as world places, floats are too coarse far from the
+    /// origin, and things shake.</param>
+    public void Gather(int slot, in Vector3D<double> from)
+    {
+        if (_scenes.ContainsKey(slot)) return;
+        var scene = _scenes[slot] = new Scene(from);
+        _items.Clear();
+        var viewOrigin = from;
+        const double MaxSkinnedDistSq = 220.0 * 220.0;
+        bool useFrustum = FrustumCullingEnabled && from == RenderFrameContext.Eye && RenderFrameContext.ViewFromEye != Matrix4X4<double>.Identity;
+        ViewBounds frustum = useFrustum ? new ViewBounds(RenderFrameContext.ViewProjectionFrom(from)) : default;
+        int culled = 0;
+
+        Core.World.Query(in Meshes, (Entity e, ref RenderMeshComponent mesh, ref TransformComponent transform) =>
+        {
+            var meshAsset = _mesh.GetMesh(mesh.MeshId);
+            if (meshAsset == null) return;
+            var worldPos = transform.WorldMatrix.GetTranslation();
+            SpacePose? pose = null;
+            if (_spaces.Map.Several && _spaces.SlotAt(worldPos) is var at && at != slot)
+            {
+                if (!_ships.Between(at, slot, out var link)) return;
+                pose = link;
+                worldPos = link.Of(worldPos);
+            }
+
+            bool isSkinned = e.Has<SkinnedMeshComponent>();
+            if (isSkinned && (worldPos - viewOrigin).LengthSquared > MaxSkinnedDistSq) return;
+
+            // Frustum cull off-screen meshes from G-buffer rasterization & bone uploads.
+            // Ray-traced reflections, shadows, and GI trace the independent TLAS in SceneRayTracingManager, so they stay unaffected!
+            if (useFrustum && meshAsset.BoundsRadius > 0f)
+            {
+                var wm = transform.WorldMatrix;
+                double sx2 = wm.M11 * wm.M11 + wm.M12 * wm.M12 + wm.M13 * wm.M13;
+                double sy2 = wm.M21 * wm.M21 + wm.M22 * wm.M22 + wm.M23 * wm.M23;
+                double sz2 = wm.M31 * wm.M31 + wm.M32 * wm.M32 + wm.M33 * wm.M33;
+                float maxScale = (float)Math.Sqrt(Math.Max(sx2, Math.Max(sy2, sz2)));
+                // Generous padding for skinned/ragdolled limbs extending beyond bind-pose AABB
+                float radius = meshAsset.BoundsRadius * maxScale + (isSkinned ? 1.8f : 0.25f);
+                var localC = meshAsset.BoundsCenter;
+                var worldCenter = new Vector3D<double>(
+                    localC.X * wm.M11 + localC.Y * wm.M21 + localC.Z * wm.M31 + wm.M41,
+                    localC.X * wm.M12 + localC.Y * wm.M22 + localC.Z * wm.M32 + wm.M42,
+                    localC.X * wm.M13 + localC.Y * wm.M23 + localC.Z * wm.M33 + wm.M43);
+                if (pose is { } p) worldCenter = p.Of(worldCenter);
+                if (!frustum.Shows((worldCenter - viewOrigin).ToFloat(), radius))
+                {
+                    culled++;
+                    return;
+                }
+            }
+
+            if (isSkinned)
+                UploadBones(e, ref e.Get<SkinnedMeshComponent>());
+
+            _items.Add((e, mesh.MeshId, pose));
+        });
+        if (useFrustum) CulledMeshesLastFrame = culled;
+        // Materials are per-instance data, so all instances of a mesh draw in one call.
+        _items.Sort((a, b) => a.MeshId.CompareTo(b.MeshId));
+
+        var instances = _gbuffer.InstanceSsbo.GetMappedSpan<InstanceData>();
+        int region = _gbuffer.InstanceRegionBase(_frame);
+        for (int start = 0; start < _items.Count;)
+        {
+            uint mesh = _items[start].MeshId, first = (uint)region + RenderFrameContext.GlobalInstanceOffset;
+            int count = 0;
+            bool glass = false;
+            for (; start + count < _items.Count && _items[start + count].MeshId == mesh && count < MaxInstancesPerBatch
+                   && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame; count++, RenderFrameContext.GlobalInstanceOffset++)
+            {
+                glass |= HasGlass(_items[start + count].Entity);
+                instances[region + (int)RenderFrameContext.GlobalInstanceOffset] = InstanceOf(_items[start + count].Entity, _items[start + count].Pose, scene.Origin);
+            }
+            if (count == 0)
+            {
+                Warn(ref _instanceOverflowWarned, $"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
+                break;
+            }
+            scene.Batches.Add(new Batch(mesh, (uint)count, first, glass));
+            start += count;
+        }
+        GatherGround(slot, scene);
+    }
+
+    private static bool HasGlass(Entity e)
+    {
+        if (!e.Has<MaterialComponent>()) return false;
+        var slots = e.Get<MaterialComponent>().Slots;
+        if (slots == null) return false;
+        for (int i = 0; i < slots.Count; i++)
+            if (slots[i].IsGlass) return true;
+        return false;
+    }
+
+    /// <summary>Uploads this frame's palette. Offsets are absolute indices into the bone SSBO (frame region base included) so the shader can
+    /// index globalBones[] directly.</summary>
+    private void UploadBones(Entity entity, ref SkinnedMeshComponent skinned)
+    {
+        skinned.BoneMatrixOffset = 0;
+        Matrix4x4[]? palette = skinned.FinalBoneMatrices;
+        if (!skinned.PaletteValid || palette == null || palette.Length == 0) return;
+        // Garment shells share the wearer's FinalBoneMatrices array: reuse the same SSBO slice instead of re-uploading!
+        if (_uploadedPalettes.TryGetValue(palette, out uint existingAt))
+        {
+            skinned.BoneMatrixOffset = existingAt;
+            return;
+        }
+        if (_bones + (uint)palette.Length > GBufferRenderPass.MaxBoneMatricesPerFrame)
+        {
+            Warn(ref _boneOverflowWarned, $"Bone SSBO full ({GBufferRenderPass.MaxBoneMatricesPerFrame} matrices per frame); extra skinned meshes draw in bind pose.");
+            return;
+        }
+        uint at = (uint)_gbuffer.BoneRegionBase(_frame) + _bones;
+        _animation.DisplayPalette(entity, palette).AsSpan().CopyTo(_gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>().Slice((int)at, palette.Length));
+        skinned.BoneMatrixOffset = at;
+        _uploadedPalettes[palette] = at;
+        _bones += (uint)palette.Length;
+    }
+
+    /// <param name="pose">Where its space lies in the one that is drawn, when it is in another.</param>
+    private InstanceData InstanceOf(Entity e, in SpacePose? pose, in Vector3D<double> origin)
+    {
+        var world = pose is { } there ? e.Get<TransformComponent>().WorldMatrix * there.Matrix : e.Get<TransformComponent>().WorldMatrix;
+        // Per-instance surface materials: copy this entity's slots into the frame's region of the slot SSBO.
+        uint slotOffset = 0, slotCount = 0;
+        if (e.Has<MaterialComponent>() && e.Get<MaterialComponent>().Slots is { Count: > 0 } slots)
+        {
+            if (_materialSlots + slots.Count <= GBufferRenderPass.MaxMaterialSlotsPerFrame)
+            {
+                slotOffset = (uint)(_gbuffer.MaterialSlotRegionBase(_frame) + _materialSlots);
+                slotCount = (uint)slots.Count;
+                var mapped = _gbuffer.MaterialSlotSsbo.GetMappedSpan<GpuMaterialSlot>();
+                for (int s = 0; s < slots.Count; s++) mapped[(int)slotOffset + s] = GpuMaterialSlot.From(slots[s], _lut.Defaults(slots[s].Type));
+                _materialSlots += slots.Count;
+            }
+            else Warn(ref _materialSlotOverflowWarned, $"Material slot SSBO full ({GBufferRenderPass.MaxMaterialSlotsPerFrame} slots per frame); extra meshes draw without materials.");
+        }
+        return new InstanceData
+        {
+            WorldMatrix = (world * Matrix4X4.CreateTranslation(-origin)).ToFloat(),
+            BoneBufferOffset = e.Has<SkinnedMeshComponent>() ? e.Get<SkinnedMeshComponent>().BoneMatrixOffset : 0,
+            MaterialSlotOffset = slotOffset,
+            MaterialSlotCount = slotCount,
+            // This body's layer in the damage texture array (0 = never hit: the shader skips it).
+            DamageLayer = _bodyDamage.LayerOf(e),
+            Glow = e.Has<GlowComponent>() ? MathF.Max(e.Get<GlowComponent>().Strength, 0f) : 0f
+        };
+    }
+
+    private void GatherGround(int slot, Scene scene)
+    {
+        int region = (int)_frame * GBufferRenderPass.MaxGroundPatchesPerFrame;
+        foreach (var (planet, tree) in _ground.Trees)
+        {
+            if (!_ships.Between(_spaces.SlotOf(planet), slot, out var pose) || tree.Visible.Count == 0 || !planet.Has<MaterialComponent>() || planet.Get<MaterialComponent>().DescriptorSet.Handle == 0) continue;
+            var settings = planet.Get<PlanetComponent>();
+            var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+            var ground = new Planet(tree, frame, pose);
+            var biomes = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
+            uint firstBiome = _biomes;
+            foreach (var id in settings.BiomeList)
+            {
+                if (_biomes >= biomes.Length) break;
+                var biome = Proto.Index(id);
+                biomes[(int)_biomes++] = new GpuBiomeData
+                {
+                    Color = biome.Color,
+                    Precipitation = biome.Precipitation,
+                    Temperature = biome.Temperature,
+                    GroundLayer = (uint)biome.Ground,
+                    ColorB = biome.ColorB,
+                    ColorC = biome.ColorC
+                };
+            }
+            var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
+            foreach (var (meshId, at, width, ball) in tree.Visible)
+            {
+                if (_patches >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) == null) continue;
+                // Textures repeat, so they only need the last few kilometres of where they are.
+                float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
+                var turn = Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat);
+                var middle = (pose.Of(frame.Out(at)) - scene.Origin).ToFloat();
+                patches[region + _patches] = new TerrainInstanceData
+                {
+                    Middle = new Vector4(middle, settings.WaterLevelRatio),
+                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), _ocean.Drawn(planet) ? 1f : 0f),
+                    Turn = new Vector4(turn.X, turn.Y, turn.Z, turn.W),
+                    Up = Vector3.Normalize(at.ToFloat()),
+                    BiomeBufferOffset = firstBiome,
+                    BiomeCount = _biomes - firstBiome
+                };
+                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));
+            }
+        }
+    }
+
+    /// <summary>The ground that isn't behind the horizon. All six views around a mouth are from the same point, so it is looked for once.</summary>
+    private static List<Patch> Above(Scene scene, in Vector3D<double> eye)
+    {
+        if (scene.Eye == eye) return scene.Above;
+        scene.Eye = eye;
+        scene.Above.Clear();
+        Planet? planet = null;
+        GroundHorizon horizon = default;
+        foreach (var patch in scene.Patches)
+        {
+            if (patch.Planet != planet) horizon = (planet = patch.Planet).Tree.HorizonFrom(planet.Frame.In(planet.Pose.Back.Of(eye)));
+            if (!horizon.Hides(patch.At, patch.Width)) scene.Above.Add(patch);
+        }
+        return scene.Above;
+    }
+
+    /// <summary>Draws a space that was gathered this frame into the g-buffer that is bound.</summary>
+    /// <param name="eye">Where it is seen from.</param>
+    /// <param name="fromEye">View and projection for places measured from there.</param>
+    public unsafe void Draw(CommandBuffer cmd, int slot, in Vector3D<double> eye, in Matrix4X4<double> fromEye)
+    {
+        if (!_scenes.TryGetValue(slot, out var scene)) return;
+        var viewProjection = (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat();
+        if (scene.Batches.Count > 0) DrawMeshes(cmd, MeshPipeline, scene.Batches, viewProjection);
+        if (scene.Patches.Count == 0) return;
+        var ground = Bind(cmd, GroundPipeline, &viewProjection);
+        DescriptorSet bound = default;
+        Buffer indices = default;
+        var bounds = new ViewBounds(viewProjection);
+        foreach (var patch in Above(scene, eye))
+        {
+            if (!bounds.Shows(patch.Middle, patch.Radius)) continue;
+            if (patch.Material.Handle != bound.Handle)
+            {
+                bound = patch.Material;
+                var set = bound;
+                _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, ground.PipelineLayout, 0, 1, &set, 0, null);
+            }
+            DrawMesh(cmd, patch.MeshId, 1, patch.Instance, ref indices);
+        }
+    }
+
+    /// <summary>Whether anything in a space that was gathered this frame has glass on it.</summary>
+    public bool HasGlass(int slot)
+    {
+        if (!_scenes.TryGetValue(slot, out var scene)) return false;
+        var batches = scene.Batches;
+        for (int i = 0; i < batches.Count; i++)
+            if (batches[i].Glass) return true;
+        return false;
+    }
+
+    /// <summary>Draws the glass of a space that was gathered this frame into the glass buffer that is bound, as <see cref="Draw"/> does the rest.</summary>
+    public void DrawGlass(CommandBuffer cmd, int slot, in Vector3D<double> eye, in Matrix4X4<double> fromEye)
+    {
+        if (!_scenes.TryGetValue(slot, out var scene)) return;
+        _glassBatches.Clear();
+        var batches = scene.Batches;
+        for (int i = 0; i < batches.Count; i++)
+            if (batches[i].Glass) _glassBatches.Add(batches[i]);
+        if (_glassBatches.Count > 0)
+            DrawMeshes(cmd, GlassPipeline, _glassBatches, (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat());
+    }
+
+    private unsafe void DrawMeshes(CommandBuffer cmd, string shader, List<Batch> batches, Matrix4x4 viewProjection)
+    {
+        DescriptorSet* sets = stackalloc DescriptorSet[3];
+        sets[0] = _material.DefaultMaterialDescriptorSet;
+        sets[1] = _gbuffer.SkinningDescriptorSet;
+        sets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
+        var pipeline = Bind(cmd, shader, &viewProjection);
+        _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 3, sets, 0, null);
+        Buffer indexed = default;
+        for (int i = 0; i < batches.Count; i++)
+        {
+            var batch = batches[i];
+            DrawMesh(cmd, batch.MeshId, batch.Count, batch.FirstInstance, ref indexed);
+        }
+    }
+
+    private unsafe VulkanPipelineBuilder Bind(CommandBuffer cmd, string id, Matrix4x4* viewProjection)
+    {
+        var pipeline = _pipeline.GetPipeline(id);
+        _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
+        _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Matrix4x4), viewProjection);
+        return pipeline;
+    }
+
+    /// <param name="indices">The index buffer that is bound. Patches of ground all have the same one.</param>
+    private unsafe void DrawMesh(CommandBuffer cmd, uint meshId, uint count, uint firstInstance, ref Buffer indices)
+    {
+        if (_mesh.GetMesh(meshId) is not { } mesh) return;
+        Buffer vertices = mesh.VertexBuffer;
+        ulong offset = 0;
+        _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vertices, &offset);
+        if (indices.Handle != mesh.IndexBuffer.Handle)
+        {
+            indices = mesh.IndexBuffer;
+            _vulkan.Vk.CmdBindIndexBuffer(cmd, indices, 0, IndexType.Uint32);
+        }
+        _vulkan.Vk.CmdDrawIndexed(cmd, mesh.IndexCount, count, 0, 0, firstInstance);
+    }
+
+    private void Warn(ref bool warned, string message)
+    {
+        if (warned) return;
+        warned = true;
+        LogWarning(message);
+    }
+}

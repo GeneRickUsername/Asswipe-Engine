@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Shared.Events.Space;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
@@ -9,7 +10,10 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Furniture;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Physics;
 using Asswipe.Systems.Physics;
@@ -37,6 +41,8 @@ public sealed class FallSystem : EntitySystem
 {
     [Dependency] private RagdollSystem _ragdolls = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
+    [Dependency] private GetUpSystem _getUp = default!;
+    [Dependency] private Asswipe.Shared.Systems.TransformRecursionSystem _transforms = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -51;
@@ -51,12 +57,12 @@ public sealed class FallSystem : EntitySystem
     public const string BracePose = "Fall_Brace";
 
     /// <summary>Falling faster than this (m/s)...</summary>
-    public float FlailSpeed { get; set; } = 8f;
+    public float FlailSpeed { get; set; } = 13.5f;
     /// <summary>...for this long (s), or falling at all for <see cref="FlailFallTime"/>, starts the flail.</summary>
-    public float FlailDelay { get; set; } = 0.35f;
+    public float FlailDelay { get; set; } = 0.65f;
     /// <summary>A knocked-down body moving faster than this (m/s) is driven by the flail / protect / brace poses too.</summary>
     public float KnockdownFlailSpeed { get; set; } = 3f;
-    public float FlailFallTime { get; set; } = 1.4f;
+    public float FlailFallTime { get; set; } = 2.4f;
     /// <summary>Muscle of the flailing ragdoll (enough to show the poses, not to hold the body rigid).</summary>
     public float FlailMuscle { get; set; } = 0.6f;
     /// <summary>Any surface this close (m) makes the arms protect the head.</summary>
@@ -79,8 +85,8 @@ public sealed class FallSystem : EntitySystem
     public float WritheMuscle { get; set; } = 0.7f;
     /// <summary>Muscle the clutching arms get while down (at full clutch), so the hands stay on the wound.</summary>
     public float ClutchMuscle { get; set; } = 0.6f;
-    /// <summary>Pose that covers the face (fists in front of it).</summary>
-    public string FaceGuardPose { get; set; } = "Atk_Guard";
+    /// <summary>Pose that covers the face/head against impending impact.</summary>
+    public string FaceGuardPose { get; set; } = "Fall_ProtectHead";
     /// <summary>Muscle the down reactions get (at full weight) so the poses show on a weak, knocked-down body.</summary>
     public float DownReactionMuscle { get; set; } = 0.45f;
     /// <summary>Seconds the guards stay up after a hit or a tumble (the alarm fades over this).</summary>
@@ -96,8 +102,10 @@ public sealed class FallSystem : EntitySystem
         public float Time;
         public float Protect;
         public float Brace;
+        public float AirFaceGuard;
         public float NearestSurface = float.PositiveInfinity;
         public float FrontSurface = float.PositiveInfinity;
+        public float AirFaceSurface = float.PositiveInfinity;
         public Vector3D<double> PlacedRoot;
         /// <summary>Started by a real fall or flight (it holds the body down while it moves fast).</summary>
         public bool Flew;
@@ -135,9 +143,31 @@ public sealed class FallSystem : EntitySystem
         if (deltaTime <= 0f) return;
         _scratch.Clear();
         Core.World.Query(in _query, (Entity e) => _scratch.Add(e));
+        bool crowd = _scratch.Count > 40;
+        uint frame = Timing.CurFrame;
         foreach (var rig in _scratch)
         {
             if (!_states.TryGetValue(rig, out var state)) _states[rig] = state = new FallState();
+            if (Chairs.Buckled(rig))
+            {
+                // Buckled into a chair it can't fall.
+                if (state.Flailing) End(state);
+                rig.Get<CombatMovementComponent>().Crashed = false;
+                state.FastTime = 0f;
+                continue;
+            }
+            if (crowd && !rig.Get<CombatMovementComponent>().PlayerControlled)
+            {
+                bool activeAir = state.Flailing && !state.Grounded;
+                if (!activeAir)
+                {
+                    if ((((uint)rig.Id + frame) & 3u) != 0u) continue;
+                    float stepDt = MathF.Min(0.1f, deltaTime * 4f);
+                    if (state.Flailing) StepFlail(rig, state, stepDt);
+                    else WatchFall(rig, state, stepDt);
+                    continue;
+                }
+            }
             if (state.Flailing) StepFlail(rig, state, deltaTime);
             else WatchFall(rig, state, deltaTime);
         }
@@ -152,67 +182,100 @@ public sealed class FallSystem : EntitySystem
         bool dead = rig.Has<DeadComponent>();
         if (move.Crashed)
         {
-            // Slammed into something (a high-speed hit, or anything mid air roll): the ragdoll takes it, then it gets
-            // up by itself or rolls out (the quick get-up).
+            // Slammed into something (a high-speed hit, or anything mid air roll): transfer any air-roll spin
+            // angular velocity into the ragdoll so it tumbles seamlessly out of the flip.
+            Vector3 spin = AirRollAngularVelocity(rig, in move);
             rig.Get<CombatMovementComponent>().Crashed = false;
-            if (!dead && ragdoll.Mode == RagdollMode.Animated && StartFlail(rig, move.CrashVelocity))
+            if (!dead && ragdoll.Mode == RagdollMode.Animated && StartFlail(rig, move.CrashVelocity, spin))
             {
                 // The hit itself, as a ragdoll body hitting that surface: damage and a mark from the speed along its normal.
                 LastCrashImpactSpeed = _ragdolls.SurfaceImpact(rig, move.CrashImpactVelocity, move.CrashNormal);
                 return;
             }
         }
-        float down = -move.Velocity.Y;
-        state.FastTime = !move.Grounded && down > FlailSpeed ? state.FastTime + dt : 0f;
+        float gScale = BodyCenterOfMass.GravityVelocityScale(BodyCenterOfMass.GravityOf(rig));
+        float down = -Vector3.Dot(move.Velocity, CombatMovementSystem.UpOf(rig));
+        state.FastTime = !move.Grounded && down > FlailSpeed * gScale ? state.FastTime + dt : 0f;
         // Any knockdown that sends the body flying (a launch, a big hit, a fall off a ledge mid-ragdoll) is driven by the
         // same three poses while it moves fast (Overgrowth's active ragdoll: flail in the open, curl up near a surface,
-        // brace against one in front). A ragdoll gone limp on purpose (the ragdoll key) stays limp.
-        if (!dead && ragdoll.Mode == RagdollMode.Active && rig.Has<HitReactionComponent>())
+        // brace against one in front). A ragdoll gone limp on purpose (the ragdoll key) has no muscle to show them, but the
+        // character follows its body all the same.
+        if (!dead && (ragdoll.Mode is RagdollMode.Active or RagdollMode.Limp) && rig.Has<HitReactionComponent>())
         {
-            var r = rig.Get<HitReactionComponent>();
-            if (r.KnockedDown && !r.SelfRagdoll)
+            ref var r = ref rig.Get<HitReactionComponent>();
+            if (r.KnockedDown)
             {
-                // Flying (a launch, a big hit): the flight's poses; otherwise straight into the down reactions.
-                bool flying = _ragdolls.RootBodySpeed(rig) > KnockdownFlailSpeed;
+                // Flying (a launch, a big hit): use whole-body CoM speed scaled to local gravity.
+                bool flying = _ragdolls.CenterOfMassSpeed(rig) > KnockdownFlailSpeed * gScale;
                 state.Flailing = true;
                 state.Flew = false;
                 state.Grounded = !flying;
                 state.SlowTime = 0f;
                 state.Time = 0f;
-                state.Protect = state.Brace = 0f;
+                state.Protect = state.Brace = state.AirFaceGuard = 0f;
                 state.Writhe = state.HeadGuard = state.FaceGuard = 0f;
                 state.Alarm = 1f;
                 state.PlacedRoot = rig.Get<TransformComponent>().Position;
+                r.RecoveryPhase = flying ? FallRecoveryPhase.AirborneFall : FallRecoveryPhase.GroundedDown;
             }
             return;
         }
         if (move.Grounded || dead || ragdoll.Mode != RagdollMode.Animated) return;
-        if (state.FastTime < FlailDelay && move.FallTime < FlailFallTime) return;
+        float dynamicFallTime = FlailFallTime / MathF.Max(0.35f, gScale);
+        if (state.FastTime < FlailDelay && move.FallTime < dynamicFallTime) return;
 
         // Go: the ragdoll takes over with the character's momentum.
         StartFlail(rig, move.Velocity);
+    }
+
+    /// <summary>Computes the world-space angular velocity (rad/s) of an active air roll for seamless ragdoll handoff.</summary>
+    private static Vector3 AirRollAngularVelocity(Entity rig, in CombatMovementComponent move)
+    {
+        if (move.Maneuver != Maneuver.AirFlip || !rig.Has<TransformComponent>()) return Vector3.Zero;
+        float flipTime = MathF.Max(0.15f, move.FlipTime);
+        float u = Math.Clamp(move.RollPhase, 0f, 1f);
+        const float h = 1e-3f;
+        float rate = (Asswipe.Shared.Movement.MovementManeuvers.FlipCurve(MathF.Min(1f, u + h), move.FlipAnticipation)
+                    - Asswipe.Shared.Movement.MovementManeuvers.FlipCurve(MathF.Max(0f, u - h), move.FlipAnticipation)) / (2f * h);
+        float radPerSec = Math.Clamp(rate * (2f * MathF.PI) / flipTime, -20f, 20f);
+        var dLocal = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
+        Vector3 axisLocal = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, dLocal));
+        Vector3 axisWorld = Vector3.Transform(axisLocal, rig.Get<TransformComponent>().Rotation);
+        return axisWorld * radPerSec;
     }
 
     /// <summary>
     /// Throws the character into the flailing fall now, moving at <paramref name="velocity"/> (long falls start it by
     /// themselves; launches and explosions can call it). Returns false when it cannot ragdoll.
     /// </summary>
-    public bool StartFlail(Entity rig, Vector3 velocity)
+    public bool StartFlail(Entity rig, Vector3 velocity, Vector3 angularVelocity = default)
     {
         if (!_states.TryGetValue(rig, out var state)) _states[rig] = state = new FallState();
         if (!_reactions.KnockDown(rig, FlailMuscle)) return false;
-        _ragdolls.QueueVelocity(rig, velocity);
+        _ragdolls.QueueVelocity(rig, velocity, angularVelocity);
         state.Flailing = true;
         state.Flew = true;
         state.Grounded = false;
         state.SlowTime = 0f;
         state.Time = 0f;
-        state.Protect = state.Brace = 0f;
+        state.Protect = state.Brace = state.AirFaceGuard = 0f;
         state.Writhe = state.HeadGuard = state.FaceGuard = 0f;
         state.Alarm = 1f;
         state.PlacedRoot = rig.Get<TransformComponent>().Position;
-        if (rig.Has<HitReactionComponent>()) rig.Get<HitReactionComponent>().HeldDown = true;
+        if (rig.Has<HitReactionComponent>())
+        {
+            ref var r = ref rig.Get<HitReactionComponent>();
+            r.AirborneHold = true;
+            r.RecoveryPhase = FallRecoveryPhase.AirborneFall;
+        }
         return true;
+    }
+
+    /// <summary>Going through a wormhole doesn't end a fall.</summary>
+    [Event]
+    public void OnCrossed(Entity<RagdollComponent> rig, ref SpaceCrossedEvent ev)
+    {
+        if (_states.TryGetValue(rig.Owner, out var state)) state.PlacedRoot = ev.To;
     }
 
     private void StepFlail(Entity rig, FallState state, float dt)
@@ -229,7 +292,8 @@ public sealed class FallSystem : EntitySystem
             if (rig.Has<HitReactionComponent>())
             {
                 ref var r = ref rig.Get<HitReactionComponent>();
-                r.KnockedDown = false; r.HeldDown = false; r.StillTime = 0f;
+                r.KnockedDown = false; r.HeldDown = false; r.AirborneHold = false; r.StillTime = 0f;
+                r.RecoveryPhase = FallRecoveryPhase.Standing;
                 if (rig.Has<RagdollComponent>())
                 {
                     ref var rd = ref rig.Get<RagdollComponent>();
@@ -239,68 +303,162 @@ public sealed class FallSystem : EntitySystem
             End(state);
             return;
         }
-        if (!knockedDown || mode is not (RagdollMode.Active or RagdollMode.Limp)) { End(state); return; }
-
-        state.Time += dt;
-        if (!_ragdolls.TryGetRootBodyPose(rig, out var pelvis, out _)) return;
-        float speed = _ragdolls.RootBodySpeed(rig);
-
-        // Follow the body down with the root (camera, kill height, get-up spot).
-        Vector3 p = pelvis.ToFloat();
-        float rootY = p.Y - RootBelowPelvis;
-        if (Core.WorldQuery.RaycastWorld(p, -Vector3.UnitY, RootBelowPelvis + 0.3f, out var floor)) rootY = p.Y - floor.Distance;
-        transform.Position = new Vector3D<double>(p.X, rootY, p.Z);
-        state.PlacedRoot = transform.Position;
-        if (!rig.Has<TransformDirtyComponent>()) AddComponent(rig, new TransformDirtyComponent());
-
-        // Flying or down: down once it has been slow for a moment, flying again if something sends it off.
-        if (speed > KnockdownFlailSpeed) { state.Grounded = false; state.SlowTime = 0f; }
-        else if (speed < GroundedSpeed) { state.SlowTime += dt; if (state.SlowTime > 0.3f) state.Grounded = true; }
-        state.Alarm = MathF.Max(speed > GroundedSpeed ? 1f : 0f, state.Alarm - dt / MathF.Max(0.1f, AlarmTime));
-        if (state.Grounded)
+        if (!knockedDown || mode is not (RagdollMode.Active or RagdollMode.Limp))
         {
-            StepDown(rig, state, dt);
-            HoldDownWhileFlying(rig, state, speed);
+            if (rig.Has<HitReactionComponent>()) rig.Get<HitReactionComponent>().AirborneHold = false;
+            End(state);
             return;
         }
 
-        // What is near: anything (protect the head), and in front of the chest (brace).
+        if (rig.Get<RagdollComponent>().AtRest)
+        {
+            if (rig.Has<HitReactionComponent>()) rig.Get<HitReactionComponent>().AirborneHold = false;
+            return;
+        }
+        state.Time += dt;
+        if (!_ragdolls.TryGetRootBodyPose(rig, out var pelvis, out _)) return;
+        float gScale = BodyCenterOfMass.GravityVelocityScale(BodyCenterOfMass.GravityOf(rig));
+        float speed = _ragdolls.CenterOfMassSpeed(rig);
+
+        // Follow the body down with the root using the unified floor-projection helper shared with GetUpSystem.
+        var p = pelvis;
+        Vector3 up = CombatMovementSystem.UpOf(rig);
+        Quaternion tilt = Upright.Tilt(up);
+        _getUp.MeasureGroundBelow(rig, p, up, out float below);
+        var newPos = pelvis - (up * below).ToDouble();
+        bool moved = (newPos - transform.Position).LengthSquared > 1e-4;
+        transform.Position = newPos;
+        state.PlacedRoot = newPos;
+        if (moved) _transforms.MarkDirty(rig);
+
+        if (mode == RagdollMode.Limp) return;
+
+        // Flying or down: down once whole-body CoM speed settles, flying again if launched.
+        float flailThreshold = KnockdownFlailSpeed * gScale;
+        float groundThreshold = GroundedSpeed * gScale;
+        if (speed > flailThreshold) { state.Grounded = false; state.SlowTime = 0f; }
+        else if (speed < groundThreshold) { state.SlowTime += dt; if (state.SlowTime > 0.25f) state.Grounded = true; }
+        state.Alarm = MathF.Max(speed > groundThreshold ? 1f : 0f, state.Alarm - dt / MathF.Max(0.1f, AlarmTime));
+        if (state.Grounded)
+        {
+            StepDown(rig, state, dt);
+            HoldDownWhileFlying(rig, state, speed, gScale);
+            return;
+        }
+
+        var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
+        bool distant = eye != default && (p - eye).LengthSquared > 18.0 * 18.0
+            && !(rig.Has<CombatMovementComponent>() && rig.Get<CombatMovementComponent>().PlayerControlled);
+        if (distant)
+        {
+            state.NearestSurface = below;
+            state.FrontSurface = float.PositiveInfinity;
+            state.AirFaceSurface = float.PositiveInfinity;
+            HoldDownWhileFlying(rig, state, speed, gScale);
+            return;
+        }
+
+        // What is near: evaluate head/face proximity, falling velocity, and pitch angle so airborne characters
+        // shield their face when falling face-first toward terrain, or wrap arms over their head otherwise.
         _bones = SkeletonHierarchy.BoneMap(rig);
-        Vector3 chest = p, chestForward = Vector3.UnitZ;
+        Vector3D<double> chest = p;
+        Vector3 chestForward = Vector3.UnitZ;
         if (_bones.TryGetValue("chest", out var chestBone))
         {
             var m = SkeletonHierarchy.ComputeWorldMatrix(chestBone);
-            chest = m.GetTranslation().ToFloat();
+            chest = m.GetTranslation();
             chestForward = Vector3.Transform(Vector3.UnitZ, BoneColliderMath.ExtractRotation(m)); // +Z is forward on this rig
         }
+        Vector3D<double> headPos = chest;
+        Vector3 faceForward = chestForward;
+        if (_bones.TryGetValue("head", out var headBone))
+        {
+            var hm = SkeletonHierarchy.ComputeWorldMatrix(headBone);
+            headPos = hm.GetTranslation();
+            faceForward = Vector3.Transform(Vector3.UnitZ, BoneColliderMath.ExtractRotation(hm));
+        }
+
+        // Speed-scaled look-ahead distance along the actual fall/impact trajectory (time-to-impact awareness).
+        float speedFactor = Math.Clamp(speed / 6.0f, 0.4f, 1.8f);
+        float dynamicProtectRange = Math.Clamp(ProtectRange * speedFactor, 2.2f, 6.0f);
+        float dynamicFaceRange = Math.Clamp(3.0f * speedFactor, 1.8f, 5.2f);
+
         float nearest = float.PositiveInfinity;
-        foreach (var dir in ProbeDirections)
-            if (Core.WorldQuery.RaycastWorld(chest, dir, ProtectRange, out var hit)) nearest = MathF.Min(nearest, hit.Distance);
+        for (int pi = 0; pi < ProbeDirections.Length; pi++)
+            if (Core.WorldQuery.RaycastWorld(chest, Vector3.Transform(ProbeDirections[pi], tilt), dynamicProtectRange, out var hit)) nearest = MathF.Min(nearest, hit.Distance);
+
+        // Probe directly in front of the face AND straight down from the head.
+        float faceDist = float.PositiveInfinity;
+        if (Core.WorldQuery.RaycastWorld(headPos, faceForward, dynamicFaceRange, out var faceHit)) faceDist = faceHit.Distance;
+        float headDownDist = float.PositiveInfinity;
+        if (Core.WorldQuery.RaycastWorld(headPos, -up, dynamicProtectRange, out var downHit)) headDownDist = downHit.Distance;
+        nearest = MathF.Min(nearest, headDownDist);
+
+        // Face-down angle relative to ground: > 0 means the face is angled toward the ground/impact surface.
+        float faceDownAngle = Math.Clamp(Vector3.Dot(faceForward, -up), 0f, 1f);
+
         float front = float.PositiveInfinity;
         if (Core.WorldQuery.RaycastWorld(chest, chestForward, BraceRange, out var ahead)) front = ahead.Distance;
-        // (Face-first onto the floor counts too: the chest then faces down, so the front ray finds the ground.)
+
         state.NearestSurface = nearest;
         state.FrontSurface = front;
+        state.AirFaceSurface = faceDist;
 
-        float protectTarget = float.IsFinite(nearest) ? 1f - Math.Clamp(nearest / ProtectRange, 0f, 1f) : 0f;
-        float braceTarget = float.IsFinite(front) ? 1f - Math.Clamp(front / BraceRange, 0f, 1f) : 0f;
-        protectTarget = MathF.Min(1f, protectTarget * 1.6f);
-        braceTarget = MathF.Min(1f, braceTarget * 1.8f);
-        if (braceTarget > 0f) protectTarget *= 1f - braceTarget;
-        state.Protect += (protectTarget - state.Protect) * (1f - MathF.Exp(-dt * 10f));
-        state.Brace += (braceTarget - state.Brace) * (1f - MathF.Exp(-dt * 10f));
+        // Protect face strongly when the face is close to a surface OR angled downward toward approaching ground at speed.
+        float faceProx = float.IsFinite(faceDist) ? (1f - Math.Clamp(faceDist / dynamicFaceRange, 0f, 1f)) : 0f;
+        float groundFaceThreat = float.IsFinite(headDownDist)
+            ? (1f - Math.Clamp(headDownDist / dynamicFaceRange, 0f, 1f)) * Math.Clamp((faceDownAngle - 0.25f) * 1.6f, 0f, 1f)
+            : 0f;
+        float airFaceTarget = MathF.Min(1f, MathF.Max(faceProx * 1.75f, groundFaceThreat * 1.9f) * Math.Clamp(speed / 3.5f, 0.5f, 1.4f));
 
-        HoldDownWhileFlying(rig, state, speed);
+        // Wrap arms around the head when close to ground/walls from non-face-first angles.
+        float protectTarget = float.IsFinite(nearest) ? (1f - Math.Clamp(nearest / dynamicProtectRange, 0f, 1f)) * 1.6f : 0f;
+        protectTarget = MathF.Min(1f, protectTarget);
+
+        // Brace with extended arms only when chest-first and not slamming face-first.
+        float braceTarget = float.IsFinite(front) ? MathF.Min(1f, (1f - Math.Clamp(front / BraceRange, 0f, 1f)) * 1.6f) : 0f;
+        braceTarget *= (1f - airFaceTarget * 0.85f);
+        protectTarget *= (1f - MathF.Max(airFaceTarget * 0.8f, braceTarget));
+
+        float reactEase = 1f - MathF.Exp(-dt * 12f);
+        state.AirFaceGuard += (airFaceTarget - state.AirFaceGuard) * reactEase;
+        state.Protect += (protectTarget - state.Protect) * reactEase;
+        state.Brace += (braceTarget - state.Brace) * reactEase;
+
+        // Give active ragdoll arms extra muscle when shielding the face or head right before impact.
+        float guardStrength = MathF.Max(state.AirFaceGuard, state.Protect);
+        if (guardStrength > 0.1f && rig.Has<RagdollComponent>())
+        {
+            ref var rd = ref rig.Get<RagdollComponent>();
+            rd.Muscle = MathF.Max(rd.Muscle, FlailMuscle + 0.25f * guardStrength);
+        }
+
+        HoldDownWhileFlying(rig, state, speed, gScale);
     }
 
-    /// <summary>Keep it down while it is still falling; on the floor, HitReactionSystem decides when it gets up.</summary>
-    private static void HoldDownWhileFlying(Entity rig, FallState state, float speed)
+    /// <summary>Keep AirborneHold set while CoM is still flying fast; releases cleanly onto GetUpSystem once settled (never clobbering NerveSystem.HeldDown).</summary>
+    private void HoldDownWhileFlying(Entity rig, FallState state, float speed, float gScale)
     {
-        if (!state.Flew || !rig.Has<HitReactionComponent>()) return;
+        if (!rig.Has<HitReactionComponent>()) return;
         ref var r = ref rig.Get<HitReactionComponent>();
-        if (speed > 2.5f) r.HeldDown = true;
-        // Without nerves nothing else lets go of it: once it has slowed down, the usual get-up rules apply.
-        else if (speed < 1f && !rig.Has<NerveComponent>()) r.HeldDown = false;
+        if (!state.Flew)
+        {
+            r.AirborneHold = false;
+            return;
+        }
+        float holdSpeed = KnockdownFlailSpeed * 0.85f * gScale;
+        float releaseSpeed = GroundedSpeed * 0.75f * gScale;
+        if (speed > holdSpeed)
+        {
+            r.AirborneHold = true;
+            r.RecoveryPhase = FallRecoveryPhase.AirborneFall;
+        }
+        else if (speed <= releaseSpeed || state.Grounded)
+        {
+            r.AirborneHold = false;
+            if (r.RecoveryPhase == FallRecoveryPhase.AirborneFall)
+                r.RecoveryPhase = FallRecoveryPhase.GroundedDown;
+        }
     }
 
     /// <summary>
@@ -315,16 +473,25 @@ public sealed class FallSystem : EntitySystem
         bool self = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().SelfRagdoll;
         if (out_ || self) awake = 0f;
 
-        _bones = SkeletonHierarchy.BoneMap(rig);
-        float head = float.PositiveInfinity, face = float.PositiveInfinity;
-        if (_bones.TryGetValue("head", out var headBone))
+        float head = state.HeadSurface, face = state.FaceSurface;
+        var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
+        bool nearCam = eye == default || (state.PlacedRoot - eye).LengthSquared <= 16.0 * 16.0
+            || (rig.Has<CombatMovementComponent>() && rig.Get<CombatMovementComponent>().PlayerControlled);
+        bool probeNow = nearCam && (eye == default || (((uint)rig.Id + Timing.CurFrame) & 3u) == 0u);
+        if (awake > 0f && state.Alarm > 0f && probeNow && SkeletonHierarchy.BoneMap(rig).TryGetValue("head", out var headBone))
         {
+            head = float.PositiveInfinity; face = float.PositiveInfinity;
+            Quaternion tilt = Upright.Tilt(CombatMovementSystem.UpOf(rig));
             var m = SkeletonHierarchy.ComputeWorldMatrix(headBone);
-            Vector3 p = m.GetTranslation().ToFloat();
+            var p = m.GetTranslation();
             Vector3 forward = Vector3.Transform(Vector3.UnitZ, BoneColliderMath.ExtractRotation(m)); // the face (+Z on this rig)
-            foreach (var dir in ProbeDirections)
-                if (Core.WorldQuery.RaycastWorld(p, dir, HeadGuardRange, out var hit)) head = MathF.Min(head, hit.Distance);
+            for (int pi = 0; pi < ProbeDirections.Length; pi++)
+                if (Core.WorldQuery.RaycastWorld(p, Vector3.Transform(ProbeDirections[pi], tilt), HeadGuardRange, out var hit)) head = MathF.Min(head, hit.Distance);
             if (Core.WorldQuery.RaycastWorld(p, forward, FaceGuardRange, out var ahead)) face = ahead.Distance;
+        }
+        else if (awake <= 0f || state.Alarm <= 0f || !nearCam)
+        {
+            head = float.PositiveInfinity; face = float.PositiveInfinity;
         }
         state.HeadSurface = head;
         state.FaceSurface = face;
@@ -371,7 +538,7 @@ public sealed class FallSystem : EntitySystem
         state.Flailing = false;
         state.FastTime = 0f;
         state.Time = 0f;
-        state.Protect = state.Brace = 0f;
+        state.Protect = state.Brace = state.AirFaceGuard = 0f;
     }
 
     // =========================================================================================================
@@ -422,10 +589,23 @@ public sealed class FallSystem : EntitySystem
             return;
         }
 
-        float flail = MathF.Max(0f, 1f - state.Protect - state.Brace);
+        float flail = MathF.Max(0f, 1f - state.Protect - state.Brace - state.AirFaceGuard);
         BlendFlailCycle(ev, state.Time, 1f);
         if (state.Protect > 0.001f) ev.Blend(ProtectPose, state.Protect);
         if (state.Brace > 0.001f) ev.Blend(BracePose, state.Brace);
+        if (state.AirFaceGuard > 0.001f)
+        {
+            ev.Blend(FaceGuardPose, state.AirFaceGuard);
+            _bones = SkeletonHierarchy.BoneMap(rig);
+            // Tuck chin & pull forearms/hands tightly across the face to shield it from impending ground impact.
+            float fg = state.AirFaceGuard;
+            Swing(rig, ev, "head", 22f * fg);
+            Swing(rig, ev, "neck", 14f * fg);
+            Swing(rig, ev, "upper_arm.L", 48f * fg);
+            Swing(rig, ev, "upper_arm.R", 48f * fg);
+            Swing(rig, ev, "forearm.L", 62f * fg);
+            Swing(rig, ev, "forearm.R", 62f * fg);
+        }
 
         // Windmill on top of the flail pose: the arms swing round in opposite phase, the legs pedal.
         if (flail <= 0.01f) return;

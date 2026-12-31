@@ -1,14 +1,19 @@
 ﻿using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Physics;
 
 /// <summary>
-/// What CapturePointStepSystem measured this step and the catch step it is taking. World space, metres; "XZ" means on the
+/// What CapturePointStepSystem measured this step and the catch step it is taking. World axes, metres,
+/// places counted from <see cref="From"/>; "XZ" means on the
 /// ground plane (perpendicular to gravity).
 /// </summary>
 public struct BalanceMetricsComponent : IComponent
 {
+    /// <summary>What the places below are measured from: where the physics simulation counts from.</summary>
+    [YamlIgnore] public Vector3D<double> From;
     [YamlIgnore] public Vector3 CoMPosition;
     [YamlIgnore] public Vector3 CoMVelocity;
     /// <summary>Instantaneous Capture Point on the ground (Pratt &amp; Goswami, Eq. 10).</summary>
@@ -72,5 +77,22 @@ public struct BalanceMetricsComponent : IComponent
     /// <summary>Speed (m/s) bracing along the thighs and muscular damping took out of the CoM over the last second, and in all.</summary>
     [YamlIgnore] public float BracedSpeed;
     [YamlIgnore] public float DampedSpeed;
+
+    /// <summary>Counts the places it remembers from somewhere else. A foot that hasn't stood yet stays at zero.</summary>
+    public void CountFrom(in Vector3D<double> from)
+    {
+        if (from == From) return;
+        Vector3 by = (From - from).ToFloat();
+        From = from;
+        CoMPosition += by;
+        CapturePoint += by;
+        SupportPolygonCenter += by;
+        SupportProjection += by;
+        SwingStart += by;
+        SwingTarget += by;
+        Left.Move(by);
+        Right.Move(by);
+        GroundHeight += Vector3.Dot(by, Up);
+    }
 }
 

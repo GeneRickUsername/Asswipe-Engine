@@ -1,10 +1,12 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Services;
+using Asswipe.Client.Systems.Admin;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
@@ -14,6 +16,9 @@ using LiteNetLib;
 using Silk.NET.Maths;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Systems.Gravity;
+using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.Systems.Wormholes;
 
 namespace Asswipe.Client.Systems.Networking;
 
@@ -38,6 +43,10 @@ public sealed class NetworkPlayerSystem : EntitySystem
     [Dependency] private AimCameraSystem _aimCamera = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
     [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private AdminGhostSystem _ghosts = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
+    [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -72;
@@ -51,6 +60,10 @@ public sealed class NetworkPlayerSystem : EntitySystem
     public uint InputSequence { get; private set; }
     /// <summary>Stop sending input (tests).</summary>
     public bool SendInput = true;
+    /// <summary>Optional per-frame input injector for automated network replication tests (runs after CombatInputSystem, before Capture and CombatMovementSystem).</summary>
+    public Action<Entity>? TestInputHook;
+    private float _inputAccum;
+    private PlayerButtons _lastButtons;
 
     // ------------------------------------------------------------------ reconciliation
     private const int HistorySize = 256;
@@ -85,8 +98,15 @@ public sealed class NetworkPlayerSystem : EntitySystem
 
     private void OnAssigned(NetPeer? peer, AssignedPlayerEntityMessage msg)
     {
-        AssignedNetId = msg.NetEntityId;
-        LocalPlayer = Entity.Null;
+        Unbind();
+        AssignedNetId = msg.Role == PlayerRole.Body ? msg.NetEntityId : 0;
+        Array.Clear(_history);
+        if (msg.Role != PlayerRole.Body)
+        {
+            if (!_ghosts.Haunt(msg.Role == PlayerRole.AdminGhost, out var error)) LogWarning(error);
+            else _ghosts.Adopt(msg.NetEntityId, msg.Bag);
+            return;
+        }
         LogInfo($"Server assigned player entity NetId {msg.NetEntityId}.");
         if (_registry.TryGetEntity(new NetEntity(msg.NetEntityId), out var e) && e.IsAlive())
             Bind(e);
@@ -109,19 +129,26 @@ public sealed class NetworkPlayerSystem : EntitySystem
 
     private void Bind(Entity e)
     {
-        if (!e.Has<PredictedLocallyComponent>())
-            AddComponent(e, new PredictedLocallyComponent());
+        if (e == LocalPlayer) return;
+        // Only what moves is predicted; anything else just follows the server.
         if (e.Has<CombatMovementComponent>())
         {
-            ref var move = ref e.Get<CombatMovementComponent>();
-            move.PlayerControlled = true;
-            move.TankLaneControls = true;
+            if (!e.Has<PredictedLocallyComponent>()) AddComponent(e, new PredictedLocallyComponent());
+            e.Get<CombatMovementComponent>().TankLaneControls = true;
         }
         LocalPlayer = e;
         _network.Connection.LocalPlayerEntity = e;
-        if (e.Has<CharacterRigComponent>())
-            _aimCamera.Enable();
-        LogInfo($"Local player is entity #{e.Id} (NetId {AssignedNetId}); predicting it locally.");
+        if (!_ghosts.Enter(e, out var error)) LogWarning(error);
+        LogInfo($"Local player is entity #{e.Id} (NetId {AssignedNetId}).");
+    }
+
+    /// <summary>Stops predicting the body we had, so the server's copy of it applies again.</summary>
+    private void Unbind()
+    {
+        if (LocalPlayer != Entity.Null && LocalPlayer.IsAlive() && LocalPlayer.Has<PredictedLocallyComponent>())
+            RemoveComponent<PredictedLocallyComponent>(LocalPlayer);
+        LocalPlayer = Entity.Null;
+        _network.Connection.LocalPlayerEntity = Entity.Null;
     }
 
     private float _frameDt = 1f / 60f;
@@ -150,15 +177,25 @@ public sealed class NetworkPlayerSystem : EntitySystem
             LocalPlayer = Entity.Null;
 
         if (!SendInput || !_network.IsConnected || LocalPlayer == Entity.Null) return;
+        TestInputHook?.Invoke(LocalPlayer);
         var peer = _network.Connection.ServerPeer;
         if (peer == null) return;
 
-        var msg = PlayerInputApplier.Capture(LocalPlayer, ++InputSequence);
+        var msg = PlayerInputApplier.Capture(LocalPlayer, InputSequence + 1);
+        bool urgent = PlayerInputApplier.HasHandling(msg) || msg.Buttons != _lastButtons;
+        _inputAccum += deltaTime;
+        if (!urgent && _inputAccum < (1f / 60f)) return;
+        _inputAccum = 0f;
+        _lastButtons = msg.Buttons;
+        msg.Sequence = ++InputSequence;
+
+        if (LocalPlayer.Has<MachineStationComponent>() && LocalPlayer.Get<MachineStationComponent>() is var station && _registry.TryGetNetId(station.Machine, out var at))
+            (msg.Station, msg.StationBoard) = (at.Id, station.Board);
         // Where we were when this input went out: the server's position once it has applied input N should match the
         // position we had when we sent N + 1 (one simulation step later).
         _history[InputSequence % HistorySize] = (InputSequence, LocalPlayer.Get<TransformComponent>().Position);
         if (PlayerInputApplier.HasHandling(msg)) LastHandlingSequence = InputSequence;
-        Core.NetworkMessageManager.SendMessage(peer, msg, DeliveryMethod.ReliableOrdered);
+        Core.NetworkMessageManager.SendMessage(peer, msg, urgent ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Sequenced);
     }
 
     /// <summary>
@@ -187,6 +224,8 @@ public sealed class NetworkPlayerSystem : EntitySystem
             a = s1.Pos;
             if (s2.Seq == ack + 2) b = s2.Pos;
         }
+        // One of us may have gone through a wormhole or aboard a ship a moment before the other.
+        server.Position = SameSide(server.Position, a);
         var ab = b - a;
         double len2 = Vector3D.Dot(ab, ab);
         double t = len2 > 1e-9 ? Math.Clamp(Vector3D.Dot(server.Position - a, ab) / len2, 0, 1) : 0;
@@ -203,11 +242,27 @@ public sealed class NetworkPlayerSystem : EntitySystem
             Corrections++;
             LogInfo($"Corrected prediction by {LastError:0.00} m (input {ack}, speed {speed:0.0} m/s).");
         }
-        else if (atRest && (server.Position - local.Position).Length > 0.01)
+        if (move.Mode == MovementMode.Float) FollowTurn(e, server.Rotation);
+        else if (atRest && SameSide(LastServerPosition, local.Position) - local.Position is { Length: > 0.01 } off)
         {
-            local.Position += (server.Position - local.Position) * 0.2;
+            local.Position += off * 0.2;
         }
     }
+
+    /// <summary>A tumble that began a moment apart stays apart, so a floating body eases toward how the server has it.</summary>
+    private void FollowTurn(Entity e, System.Numerics.Quaternion server)
+    {
+        ref var local = ref e.Get<TransformComponent>();
+        var off = System.Numerics.Quaternion.Normalize(server * System.Numerics.Quaternion.Inverse(local.Rotation));
+        float height = _gravity.Rules.CenterHeight;
+        var center = local.Position + (System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, local.Rotation) * height).ToDouble();
+        _gravity.Turn(e, ref e.Get<CombatMovementComponent>(), ref local, center, System.Numerics.Quaternion.Slerp(System.Numerics.Quaternion.Identity, off, FollowShare), height);
+    }
+
+    /// <summary>The share of the difference a floating body makes up with each report.</summary>
+    private const float FollowShare = 0.1f;
+
+    private Vector3D<double> SameSide(in Vector3D<double> server, in Vector3D<double> ours) => _wormholes.SameSide(_ships.SameSide(server, ours), ours);
 
     /// <summary>
     /// The server's firearm replaces ours once it has simulated every input that carried a handling step or a trigger
@@ -241,6 +296,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
 
     private void DropReplicatedWorld()
     {
+        _ghosts.Reset();
         if (LocalPlayer != Entity.Null) _aimCamera.Disable();
         AssignedNetId = 0;
         LocalPlayer = Entity.Null;

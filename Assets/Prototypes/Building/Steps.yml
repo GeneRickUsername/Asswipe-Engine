@@ -1,0 +1,353 @@
+# How things are built by hand (Asswipe.Shared/Prototypes/Building/BuildStepPrototype.cs). There is no list in the game:
+# what someone holds, and what they hold it to, decides which step it is.
+#   from, to   what it is before and after: block ids (Blocks/Blocks.yml), empty for an empty cell
+#   item       true: it is about something lying around. from is then a material (Materials.yml) or the id of a BuildPart,
+#              and to an entity (undone, it is the other way round: what it was made from comes back by itself,
+#              or, if that was a material and the undo has gives, those instead)
+#   takes      how many of the material lying there it takes (left out: 1)
+#   shell      Cut, Fit, Fasten: on the front of a machine shell. Mount: in a panel socket of any machine (Data/Building/ShellWork.cs).
+#              From PanelMachine: any machine with panel sockets that is no part of anything else
+#   side       Seam: welds one edge of a plate, for every plate that meets there; four make it `to`.
+#              Cover, Weld: puts a sheet on one side of a block that has covers, or welds it. Six welds make it `to`
+#   mends      gives this much integrity (0 to 1) back to a harmed block, chair or machine, up to mendsTo (left out: 1). It has
+#              no from and to. bolts: true: only on a chair or machine that has come off, which goes back to where it was
+#   unbolts    true: unbolts a chair or machine, so that it can be slid around. No from and to either
+#   turn       how the part is held: 0 flat, 1 upright; left out, either way does
+#   uses       one material and how many of it
+#   needs      ratings the tool in hand must have (Tools/Tools.yml), for a step that uses nothing
+#   gives      materials it leaves besides
+#   seconds    with a tool that just suits it
+#   difficulty   added to the builder's side of the roll (Workmanship.yml): 90 is easy, -10 very hard; left out, 90
+#   branch       what a builder can specialize in: Structures (left out), Smithing, Electronics, Plumbing
+#   undo       the way back: name, needs, seconds, gives (left out: everything it used). A bare hand is a tool too
+- type: buildRules
+  id: Default
+  reach: 2.5
+  shoulders: 1.3
+  apart: 1.5
+  partRadius: 0.35
+  stackReach: 1.5
+  torchStarts: Spark
+
+# ---------------------------------------------------------------- mending what is harmed: a new sheet makes it whole, a torch alone doesn't
+- type: buildStep
+  id: MendWeld
+  name: weld the damage
+  mends: 0.2
+  mendsTo: 0.8
+  needs: { Heating: 4 }
+  difficulty: 80
+  seconds: 3
+
+- type: buildStep
+  id: MendPatch
+  name: patch it with the sheet
+  mends: 0.5
+  uses: { MetalSheet: 1 }
+  seconds: 4
+
+- type: buildStep
+  id: BoltDown
+  name: bolt it down
+  mends: 0.25
+  mendsTo: 0.25
+  bolts: true
+  needs: { Driving: 3, Gripping: 3 }
+  seconds: 5
+
+- type: buildStep
+  id: Unbolt
+  name: unbolt it
+  unbolts: true
+  needs: { Driving: 3, Gripping: 3 }
+  seconds: 3
+
+- type: buildStep
+  id: CutSheet
+  name: saw the sheet into rods
+  item: true
+  from: MetalSheet
+  needs: { Sawing: 3 }
+  gives: { MetalRod: 4 }
+  seconds: 5
+
+# ---------------------------------------------------------------- rods in a cell: the third one decides
+- type: buildStep
+  id: LayRods
+  name: lay two rods side by side
+  to: Rods
+  uses: { MetalRod: 2 }
+  seconds: 1
+  undo: { name: take the rods away, needs: { Gripping: 2 }, seconds: 1 }
+
+- type: buildStep
+  id: CloseFrame
+  name: close the frame with two more rods
+  from: Rods
+  to: Frame
+  turn: 0
+  uses: { MetalRod: 2 }
+  seconds: 1
+  undo: { name: saw the frame open, needs: { Sawing: 3 }, seconds: 3, gives: { MetalRod: 1, MetalScrap: 4 } }
+
+- type: buildStep
+  id: AddRungs
+  name: put rungs between the rods
+  from: Rods
+  to: Ladder
+  turn: 1
+  uses: { MetalRod: 2 }
+  seconds: 1.5
+  undo: { name: saw the rungs off, needs: { Sawing: 3 }, seconds: 3, gives: { MetalRod: 1, MetalScrap: 4 } }
+
+# ---------------------------------------------------------------- what goes on a frame
+- type: buildStep
+  id: SheetOnFrame
+  name: put the sheet on the frame
+  from: Frame
+  to: LoosePlate
+  uses: { MetalSheet: 1 }
+  seconds: 1.5
+  undo: { name: pry the sheet off, needs: { Prying: 4 }, seconds: 2 }
+
+- type: buildStep
+  id: WeldPlate
+  difficulty: 80
+  name: weld this edge
+  from: LoosePlate
+  to: Plate
+  side: Seam
+  needs: { Heating: 4 }
+  seconds: 2
+  undo: { name: cut this edge open, needs: { Heating: 5 }, seconds: 2 }
+
+- type: buildStep
+  id: GlassInFrame
+  name: put the glass in the frame
+  from: Frame
+  to: LooseGlass
+  uses: { Glass: 1 }
+  seconds: 1.5
+  undo: { name: lift the glass out, needs: { Gripping: 2 }, seconds: 1.5 }
+
+- type: buildStep
+  id: SealWindow
+  difficulty: 80
+  name: seal the rim
+  from: LooseGlass
+  to: Window
+  uses: { Sealant: 1 }
+  seconds: 4
+  undo: { name: cut the sealant out, needs: { Cutting: 3 }, seconds: 4, gives: {} }
+
+- type: buildStep
+  id: RodsAcross
+  name: lay rods across the frame
+  from: Frame
+  to: Grate
+  turn: 0
+  uses: { MetalRod: 3 }
+  seconds: 1.5
+  undo: { name: saw the rods out, needs: { Sawing: 3 }, seconds: 4, gives: { MetalRod: 2, MetalScrap: 4 } }
+
+- type: buildStep
+  id: HangDoor
+  difficulty: 40
+  name: fit the hinges and the motor
+  from: Frame
+  to: DoorFrame
+  uses: { DoorMotor: 1 }
+  seconds: 4
+  undo: { name: unscrew the motor, needs: { Driving: 3 }, seconds: 4 }
+
+- type: buildStep
+  id: SheetOnDoor
+  difficulty: 80
+  name: hang the sheet on the hinges
+  from: DoorFrame
+  to: Door
+  uses: { MetalSheet: 1 }
+  seconds: 2
+  undo: { name: pry the door off its hinges, needs: { Prying: 4 }, seconds: 3 }
+
+# ---------------------------------------------------------------- a girder, and its six sides
+- type: buildStep
+  id: StandRods
+  name: stand rods up into a cage
+  from: Frame
+  to: Girder
+  turn: 1
+  uses: { MetalRod: 4 }
+  seconds: 3
+  undo: { name: saw the cage down, needs: { Sawing: 3 }, seconds: 6, gives: { MetalRod: 3, MetalScrap: 4 } }
+
+- type: buildStep
+  id: SheetOnGirder
+  name: put the sheet on this side
+  from: Girder
+  to: Girder
+  side: Cover
+  uses: { MetalSheet: 1 }
+  seconds: 1.5
+  undo: { name: pry the sheet off, needs: { Prying: 4 }, seconds: 2 }
+
+- type: buildStep
+  id: WeldGirder
+  difficulty: 80
+  name: weld this side
+  from: Girder
+  to: Structure
+  side: Weld
+  needs: { Heating: 4 }
+  seconds: 8
+  undo: { name: cut the welds, needs: { Heating: 5 }, seconds: 8 }
+
+# ---------------------------------------------------------------- smaller things
+- type: buildStep
+  id: RollSheet
+  branch: Smithing
+  difficulty: 40
+  name: beat the sheet into a tube
+  item: true
+  from: MetalSheet
+  to: RolledSheet
+  needs: { Striking: 3 }
+  seconds: 6
+  undo: { name: beat it flat again, needs: { Striking: 3 }, seconds: 6 }
+
+- type: buildStep
+  id: BucketBottom
+  branch: Smithing
+  difficulty: 80
+  name: put a bottom under it
+  item: true
+  from: RolledSheet
+  to: LooseBucket
+  uses: { MetalSheet: 1 }
+  gives: { MetalScrap: 12 }
+  seconds: 3
+  undo: { name: pry the bottom off, needs: { Prying: 2 }, seconds: 2, gives: { MetalScrap: 4 } }
+
+- type: buildStep
+  id: WeldBucket
+  branch: Smithing
+  difficulty: 80
+  name: weld it watertight
+  item: true
+  from: LooseBucket
+  to: Bucket
+  needs: { Heating: 4 }
+  seconds: 5
+  undo: { name: cut the bottom loose, needs: { Heating: 5 }, seconds: 5 }
+
+- type: buildStep
+  id: ClothOnRod
+  branch: Smithing
+  name: wrap the cloth around the rod
+  item: true
+  from: MetalRod
+  to: WrappedRod
+  uses: { Cloth: 1 }
+  seconds: 2
+  undo: { name: pull the cloth off, needs: { Gripping: 2 }, seconds: 1 }
+
+- type: buildStep
+  id: TieMop
+  branch: Smithing
+  difficulty: 80
+  name: tie the cloth on with wire
+  item: true
+  from: WrappedRod
+  to: Mop
+  uses: { Wire: 1 }
+  seconds: 3
+  undo: { name: untwist the wire, needs: { Gripping: 2 }, seconds: 2 }
+
+# ---------------------------------------------------------------- machines: a box, holes in its front, and a mount
+- type: buildStep
+  id: BoxFrame
+  name: weld twelve rods into a box
+  item: true
+  from: MetalRod
+  takes: 12
+  to: MachineFrame
+  needs: { Heating: 4 }
+  difficulty: 80
+  seconds: 10
+  undo: { name: saw the box frame apart, needs: { Sawing: 3 }, seconds: 10, gives: { MetalRod: 11, MetalScrap: 4 } }
+
+- type: buildStep
+  id: SheetsOnBox
+  name: put sheets around the frame
+  item: true
+  from: MachineFrame
+  to: LooseShell
+  uses: { MetalSheet: 5 }
+  seconds: 5
+  undo: { name: take the sheets off, needs: { Prying: 2 }, seconds: 4 }
+
+- type: buildStep
+  id: ScrewShell
+  name: screw the sheets on
+  item: true
+  from: LooseShell
+  to: MachineShell
+  needs: { Driving: 3 }
+  difficulty: 80
+  seconds: 6
+  undo: { name: unscrew the shell, needs: { Driving: 3 }, seconds: 6 }
+
+- type: buildStep
+  id: SawHole
+  name: saw a hole here
+  item: true
+  from: MachineShell
+  shell: Cut
+  needs: { Sawing: 3 }
+  branch: Electronics
+  seconds: 3
+
+- type: buildStep
+  id: FitDoodad
+  name: put it in the hole
+  item: true
+  from: MachineShell
+  shell: Fit
+  seconds: 1
+  undo: { name: take it out of the hole, needs: { Gripping: 2 }, seconds: 1 }
+
+- type: buildStep
+  id: FastenDoodad
+  name: screw it down
+  item: true
+  from: MachineShell
+  shell: Fasten
+  needs: { Driving: 2 }
+  difficulty: 80
+  branch: Electronics
+  seconds: 2
+  undo: { name: unscrew it, needs: { Driving: 2 }, seconds: 2 }
+
+- type: buildStep
+  id: MountBay
+  name: screw the board mount in
+  item: true
+  from: MachineShell
+  shell: Mount
+  uses: { BoardMount: 1 }
+  difficulty: 80
+  branch: Electronics
+  seconds: 4
+  undo: { name: unscrew the board mount, needs: { Driving: 2 }, seconds: 4 }
+
+- type: buildStep
+  id: MountPanel
+  name: screw the board mount in
+  item: true
+  from: PanelMachine
+  shell: Mount
+  uses: { BoardMount: 1 }
+  difficulty: 80
+  branch: Electronics
+  seconds: 4
+  undo: { name: unscrew the board mount, needs: { Driving: 2 }, seconds: 4 }

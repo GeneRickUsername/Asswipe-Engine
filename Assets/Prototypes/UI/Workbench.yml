@@ -1,0 +1,1249 @@
+# Dedicated Arms Workshop (WorkbenchSystem).
+# Left side uses clean vertical 1D columns: [Archetypes] | [Part Slots] | [Parts List],
+# Center-left has simulation & internals controls, Right side has [Weapons] + [Relations].
+- type: widget
+  id: ArmsWorkshop
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: ArmsWorkshop
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+    children:
+    - widget: Label
+      name: TrackLabel0
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [210, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [0.92, 0.96, 1.0, 1.0]
+    - widget: Label
+      name: TrackLabel1
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [210, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [0.92, 0.96, 1.0, 1.0]
+    - widget: Label
+      name: TrackLabel2
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [210, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [0.92, 0.96, 1.0, 1.0]
+    - widget: Label
+      name: TrackLabel3
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [210, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [0.92, 0.96, 1.0, 1.0]
+    - widget: Label
+      name: TrackLabel4
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [210, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [0.92, 0.96, 1.0, 1.0]
+    - widget: Label
+      name: TrackLabel5
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [210, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [0.92, 0.96, 1.0, 1.0]
+    - widget: Label
+      name: TrackLabel6
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [210, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [0.92, 0.96, 1.0, 1.0]
+    - widget: Label
+      name: TrackLabel7
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [210, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [0.92, 0.96, 1.0, 1.0]
+    - widget: Label
+      name: RelCalloutLabel
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [0, 0]
+        position: [0, 0]
+        size: [340, 18]
+      - type: WidgetText
+        text: ""
+        fontSize: 11
+        color: [1.0, 0.85, 0.35, 1.0]
+
+  # COLUMN 1 (Far Left 1D Vertical Strip): Weapon Archetype Categories
+  - name: ArchetypeRail
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [10, 12]
+      size: [68, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [5, 6, 5, 6]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 6
+      borderThickness: 1
+      borderColor: [0.32, 0.44, 0.36, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: "TYPE"
+        font: stencil
+        fontSize: 11
+        color: [0.45, 0.95, 0.60, 1.0]
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "All"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:arch:All
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "Rifle"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:arch:Rifle
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "Pistol"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:arch:Pistol
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "Rev"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:arch:Revolver
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "Heavy"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:arch:Heavy
+
+  # COLUMN 2 (1D Vertical Strip): Part Slot Categories
+  - name: SlotRail
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [82, 12]
+      size: [68, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [5, 6, 5, 6]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 6
+      borderThickness: 1
+      borderColor: [0.32, 0.44, 0.36, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: "SLOT"
+        font: stencil
+        fontSize: 11
+        color: [0.45, 0.95, 0.60, 1.0]
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "Rec"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:type:Receiver
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "Barrel"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:type:Barrel
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "Sight"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:type:Sight
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 26]
+      - type: WidgetText
+        text: "Stock"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:type:Stock
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 24]
+      - type: WidgetText
+        text: "Grip"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:type:Grip
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 24]
+      - type: WidgetText
+        text: "Mag"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:type:Mag
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 24]
+      - type: WidgetText
+        text: "Internal"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:type:Internal
+    - widget: MenuButton
+      components:
+      - type: WidgetRect
+        size: [58, 24]
+      - type: WidgetText
+        text: "All"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:type:All
+
+  # COLUMN 3: Visual 3D Thumbnail Grid (3x4 tiles, hover pops up name & specs) + Custom .glb Import
+  - name: PartPalette
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [154, 12]
+      size: [198, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [6, 6, 6, 6]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 6
+      borderThickness: 1
+      borderColor: [0.32, 0.44, 0.36, 1.0]
+    - type: WidgetInteractable
+    - type: WidgetClickAction
+      action: wb:palette-trash
+    children:
+    - widget: Label
+      name: WbBucketTitle
+      components:
+      - type: WidgetText
+        text: "ALL | RECEIVER  1/1"
+        font: stencil
+        fontSize: 11
+        color: [0.45, 0.95, 0.60, 1.0]
+    - widget: PrimaryMenuButton
+      name: ImportGlbButton
+      components:
+      - type: WidgetRect
+        size: [184, 22]
+      - type: WidgetText
+        text: "+ Import Custom .glb"
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:import-glb
+    # 3x4 Visual Part Thumbnail Table (hover tile for part name & details; Shift+Click adds free copy)
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: WbSlot0
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:0
+      - widget: MenuButton
+        name: WbSlot1
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:1
+      - widget: MenuButton
+        name: WbSlot2
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:2
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: WbSlot3
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:3
+      - widget: MenuButton
+        name: WbSlot4
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:4
+      - widget: MenuButton
+        name: WbSlot5
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:5
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: WbSlot6
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:6
+      - widget: MenuButton
+        name: WbSlot7
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:7
+      - widget: MenuButton
+        name: WbSlot8
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:8
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: WbSlot9
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:9
+      - widget: MenuButton
+        name: WbSlot10
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:10
+      - widget: MenuButton
+        name: WbSlot11
+        components:
+        - type: WidgetRect
+          size: [58, 58]
+        - type: WidgetImage
+          icon: ""
+          inset: 4
+        - type: WidgetText
+          text: ""
+          fontSize: 8
+        - type: WidgetClickAction
+          action: wb:slot:11
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [90, 22]
+        - type: WidgetText
+          text: "< Prev"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:page-prev
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [90, 22]
+        - type: WidgetText
+          text: "Next >"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:page-next
+
+  # Main Workshop Simulation & Internals Controls Panel
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [358, 12]
+      size: [336, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [10, 8, 10, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.07, 0.08, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.42, 0.36, 0.24, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: ARMS WORKSHOP
+        font: stencil
+        fontSize: 18
+        color: [1.0, 0.78, 0.25, 1.0]
+    # Editable Weapon Name field (type any name to save as a brand new prototype/map!)
+    - widget: HRow
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [48, 24]
+        - type: WidgetText
+          text: "Name:"
+          fontSize: 11
+          color: [0.95, 0.86, 0.45, 1.0]
+      - widget: TextField
+        name: WeaponNameInput
+        components:
+        - type: WidgetRect
+          size: [264, 24]
+        - type: WidgetText
+          text: "CustomWeapon"
+          fontSize: 12
+          padding: [6, 3, 6, 3]
+        - type: WidgetTextInput
+          placeholder: "Type new weapon name..."
+          action: wb:set-name
+          maxLength: 48
+          selectAllOnFocus: true
+    - widget: Label
+      name: SummaryLabel
+      components:
+      - type: WidgetText
+        text: "Ready"
+        fontSize: 11
+        color: [0.85, 0.90, 0.95, 1.0]
+    - widget: HRow
+      children:
+      - widget: PrimaryMenuButton
+        name: SecondaryButton
+        components:
+        - type: WidgetRect
+          size: [112, 26]
+        - type: WidgetText
+          text: "Pull Trigger"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: wb:secondary
+      - widget: MenuButton
+        name: RackButton
+        components:
+        - type: WidgetRect
+          size: [104, 26]
+        - type: WidgetText
+          text: "Rack / Charge"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: wb:rack
+      - widget: MenuButton
+        name: CockButton
+        components:
+        - type: WidgetRect
+          size: [86, 26]
+        - type: WidgetText
+          text: "Slide Lock"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: wb:cock
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: SafetyButton
+        components:
+        - type: WidgetRect
+          size: [112, 24]
+        - type: WidgetText
+          text: "Safety Lock"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:safety
+      - widget: MenuButton
+        name: MagButton
+        components:
+        - type: WidgetRect
+          size: [104, 24]
+        - type: WidgetText
+          text: "Next / +Plane"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:mag
+      - widget: MenuButton
+        name: ReloadButton
+        components:
+        - type: WidgetRect
+          size: [86, 24]
+        - type: WidgetText
+          text: "Reload"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:reload
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: SlowMoButton
+        components:
+        - type: WidgetRect
+          size: [164, 24]
+        - type: WidgetText
+          text: "Sim Speed: 1x"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:slowmo
+      - widget: MenuButton
+        name: StepButton
+        components:
+        - type: WidgetRect
+          size: [70, 24]
+        - type: WidgetText
+          text: "Step .25m"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:step-sim
+      - widget: MenuButton
+        name: SymmetryButton
+        components:
+        - type: WidgetRect
+          size: [68, 24]
+        - type: WidgetText
+          text: "X-Ray"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:symmetry
+    - widget: Label
+      name: SpringStatsLabel
+      components:
+      - type: WidgetText
+        text: "Springs: 0 | +Spring to add procedural coil"
+        fontSize: 10
+        color: [0.95, 0.82, 0.42, 1.0]
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [74, 22]
+        - type: WidgetText
+          text: "+ Spring"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:spring-add
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [74, 22]
+        - type: WidgetText
+          text: "Next Spr"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:spring-next
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [74, 22]
+        - type: WidgetText
+          text: "Bind Part"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:spring-bind
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [76, 22]
+        - type: WidgetText
+          text: "Del Spr"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:spring-del
+    - widget: HRow
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [32, 22]
+        - type: WidgetText
+          text: "Dia"
+          fontSize: 10
+          color: [0.85, 0.88, 0.92, 1.0]
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [22, 22]
+        - type: WidgetText
+          text: "-"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: wb:spring-dia-down
+      - widget: TextField
+        name: SpringDiaInput
+        components:
+        - type: WidgetRect
+          size: [48, 22]
+        - type: WidgetText
+          text: "12.0"
+          fontSize: 10
+          padding: [4, 2, 4, 2]
+        - type: WidgetTextInput
+          placeholder: "mm"
+          action: wb:set-spring-dia
+          maxLength: 8
+          selectAllOnFocus: true
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [22, 22]
+        - type: WidgetText
+          text: "+"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: wb:spring-dia-up
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [32, 22]
+        - type: WidgetText
+          text: "Len"
+          fontSize: 10
+          color: [0.85, 0.88, 0.92, 1.0]
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [22, 22]
+        - type: WidgetText
+          text: "-"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: wb:spring-len-down
+      - widget: TextField
+        name: SpringLenInput
+        components:
+        - type: WidgetRect
+          size: [48, 22]
+        - type: WidgetText
+          text: "95"
+          fontSize: 10
+          padding: [4, 2, 4, 2]
+        - type: WidgetTextInput
+          placeholder: "mm"
+          action: wb:set-spring-len
+          maxLength: 8
+          selectAllOnFocus: true
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [22, 22]
+        - type: WidgetText
+          text: "+"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: wb:spring-len-up
+    - widget: HRow
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [72, 22]
+        - type: WidgetText
+          text: "Part Scale:"
+          fontSize: 10
+          color: [0.80, 0.90, 0.96, 1.0]
+      - widget: TextField
+        name: PartScaleInput
+        components:
+        - type: WidgetRect
+          size: [120, 22]
+        - type: WidgetText
+          text: "1.00"
+          fontSize: 10
+          padding: [5, 2, 5, 2]
+        - type: WidgetTextInput
+          placeholder: "1.0 or x,y,z"
+          action: wb:set-part-scale
+          maxLength: 24
+          selectAllOnFocus: true
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [112, 22]
+        - type: WidgetText
+          text: "Reset Scale"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:part-scale-reset
+    - widget: Label
+      name: RelStatsLabel
+      components:
+      - type: WidgetText
+        text: "Plane 1/1: SideYZ (LMB drag parts inside receiver!)"
+        fontSize: 10
+        color: [0.55, 0.90, 1.0, 1.0]
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [74, 22]
+        - type: WidgetText
+          text: "+ 2D Body"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:mech-add-part
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [80, 22]
+        - type: WidgetText
+          text: "+ Blocker"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:mech-add-link
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [74, 22]
+        - type: WidgetText
+          text: "Gas Port"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:mech-cycle-link
+      - widget: MenuButton
+        components:
+        - type: WidgetRect
+          size: [70, 22]
+        - type: WidgetText
+          text: "Reset Sim"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:mech-del-link
+    - widget: HRow
+      children:
+      - widget: MenuButton
+        name: ToolButton
+        components:
+        - type: WidgetRect
+          size: [204, 24]
+        - type: WidgetText
+          text: "Tool: Sim Hand / Pick (1)"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:tool-toggle
+      - widget: MenuButton
+        name: ClearPartsButton
+        components:
+        - type: WidgetRect
+          size: [102, 24]
+        - type: WidgetText
+          text: "Clear Parts"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:clear-parts
+    - widget: HRow
+      children:
+      - widget: PrimaryMenuButton
+        name: SaveButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: "Save Proto"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:save
+      - widget: MenuButton
+        name: SaveMapButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: "Save Map"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:save-map
+      - widget: MenuButton
+        name: CloseButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: "Back (Esc)"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: wb:close
+    - widget: Label
+      name: EventLogLabel
+      components:
+      - type: WidgetText
+        text: "Events: ready"
+        fontSize: 10
+        color: [0.95, 0.72, 0.45, 1.0]
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: "Arms Workshop ready."
+        fontSize: 10
+        color: [0.75, 0.88, 0.76, 1.0]
+    - widget: Label
+      name: HelpLabel
+      components:
+      - type: WidgetText
+        text: "LMB Drag: Internals | 1:Pick 2:Gizmo | H:X-Ray | Shift+Tile:Free Add"
+        fontSize: 9
+        color: [0.62, 0.72, 0.80, 1.0]
+
+  # Right Panel 1: Archetype-Filtered Direct Weapon / Armor Browser
+  - name: EntityBrowser
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      position: [-252, 12]
+      size: [240, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 3
+      padding: [8, 6, 8, 6]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.42, 0.36, 0.24, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      name: EntityBrowserTitle
+      components:
+      - type: WidgetText
+        text: "WEAPONS [ALL]"
+        font: stencil
+        fontSize: 13
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: MenuButton
+      name: EntSlot0
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:0
+    - widget: MenuButton
+      name: EntSlot1
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:1
+    - widget: MenuButton
+      name: EntSlot2
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:2
+    - widget: MenuButton
+      name: EntSlot3
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:3
+    - widget: MenuButton
+      name: EntSlot4
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:4
+    - widget: MenuButton
+      name: EntSlot5
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:5
+    - widget: MenuButton
+      name: EntSlot6
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:6
+    - widget: MenuButton
+      name: EntSlot7
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:7
+    - widget: MenuButton
+      name: EntSlot8
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:8
+    - widget: MenuButton
+      name: EntSlot9
+      components:
+      - type: WidgetRect
+        size: [224, 23]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:entity:9
+
+  # Right Panel 2 (Bottom-Right): Live Mechanism Relations Inspector (always shows all M16/M1911/custom relations!)
+  - name: RelationsPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 1]
+      anchorMax: [1, 1]
+      position: [-336, -276]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 3
+      padding: [8, 6, 8, 6]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.56, 0.72, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      name: RelationsTitle
+      components:
+      - type: WidgetText
+        text: "2D SOLVER CONSTRAINTS"
+        font: stencil
+        fontSize: 12
+        color: [0.45, 0.88, 1.0, 1.0]
+    - widget: MenuButton
+      name: RelSlot0
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:0
+    - widget: MenuButton
+      name: RelSlot1
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:1
+    - widget: MenuButton
+      name: RelSlot2
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:2
+    - widget: MenuButton
+      name: RelSlot3
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:3
+    - widget: MenuButton
+      name: RelSlot4
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:4
+    - widget: MenuButton
+      name: RelSlot5
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:5
+    - widget: MenuButton
+      name: RelSlot6
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:6
+    - widget: MenuButton
+      name: RelSlot7
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:7
+    - widget: MenuButton
+      name: RelSlot8
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:8
+    - widget: MenuButton
+      name: RelSlot9
+      components:
+      - type: WidgetRect
+        size: [308, 22]
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+      - type: WidgetClickAction
+        action: wb:rel:9
+
+  # Floating Hover Tooltip for visual part tiles (never intercepts mouse)
+  - name: HoverTooltip
+    components:
+    - type: Widget
+      visible: false
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [0, 0]
+      size: [228, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 2
+      padding: [8, 6, 8, 6]
+    - type: WidgetPanel
+      color: [0.04, 0.05, 0.07, 0.96]
+      cornerRadius: 6
+      borderThickness: 1
+      borderColor: [0.45, 0.92, 0.62, 1.0]
+    children:
+    - widget: Label
+      name: TooltipTitle
+      components:
+      - type: WidgetText
+        text: ""
+        fontSize: 12
+        color: [1.0, 0.92, 0.55, 1.0]
+    - widget: Label
+      name: TooltipSub
+      components:
+      - type: WidgetText
+        text: ""
+        fontSize: 10
+        color: [0.78, 0.86, 0.92, 1.0]

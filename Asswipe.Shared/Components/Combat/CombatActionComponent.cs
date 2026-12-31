@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using YamlDotNet.Serialization;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Combat;
@@ -23,10 +24,16 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public bool HeavyAttack;
     [YamlIgnore] public bool ChainQueued;
     [YamlIgnore] public bool ThrowQueued;
+    /// <summary>The last press has to stay held to go through (<see cref="CombatActionIntent.HoldToStrike"/>).</summary>
+    [YamlIgnore] public bool HoldToStrike;
+    /// <summary>The recovery is a feint going back to the guard, and how far out (0..1) the pose was when it was pulled back.</summary>
+    [YamlIgnore] public bool Feinting;
+    [YamlIgnore] public float FeintReach;
     [YamlIgnore] public bool Blocking;
     [YamlIgnore] public float BlockTime;
     [YamlIgnore] public bool Ducking;
     [YamlIgnore] public int SwapTarget;
+    [YamlIgnore] public Entity SwapFromItem, SwapToItem;
     [YamlIgnore] public float FireCooldown;
     [YamlIgnore] public float DrawAmount;
     /// <summary>Entities already hit by the current swing (one hit per target per swing).</summary>
@@ -45,10 +52,8 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public AttackHeight AutoBand;
     /// <summary>Who the current move was thrown at (the nearest opponent when it started; Null when nobody).</summary>
     [YamlIgnore] public Entity StrikeTarget;
-    /// <summary>Set by ClinchSystem: in the clinch with someone (only clinch moves are offered then, and only then).</summary>
+    /// <summary>Set by ClinchSystem: who the fighter holds or is held by (clinch moves are offered then, and only then).</summary>
     [YamlIgnore] public Entity ClinchWith;
-    /// <summary>Set by ClinchSystem: the hands holding a grip (1 left, 2 right).</summary>
-    [YamlIgnore] public byte GripHands;
     /// <summary>The attack signal last received (CombatActionSystem): who is striking, with which move, and the seconds
     /// left until it lands when it was sent; and how old the signal is now.</summary>
     [YamlIgnore] public Entity SignalFrom;
@@ -74,7 +79,7 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public float DefendVelocity;
     [YamlIgnore] public float DefendTimer;
     /// <summary>The incoming blow's line (world): a point on it at the striking limb's height and its direction.</summary>
-    [YamlIgnore] public System.Numerics.Vector3 DefendPoint;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> DefendPoint;
     [YamlIgnore] public System.Numerics.Vector3 DefendDirection;
     /// <summary>Where a guarding weapon's blade points while it crosses the blow out in front (unit; zero: no weapon crossing).</summary>
     [YamlIgnore] public System.Numerics.Vector3 DefendBlade;
@@ -98,9 +103,14 @@ public struct CombatActionComponent : IComponent
     /// <summary>The fighter's replicated random stream: moves are drawn from it, so every machine with the same seed picks
     /// the same (the server sets <see cref="Asswipe.Shared.Combat.SharedRandom.Seed"/>; 0 until seeded).</summary>
     [YamlIgnore] public SharedRandom Random;
-    /// <summary>The attack/defense roll made when the current strike launched: whether it was rolled, against whom, and whether the blow lands.</summary>
+    /// <summary>The attack/defense roll made when the current strike launched: whether it was rolled, against whom, whether the blow lands, margin, and outcome.</summary>
     [YamlIgnore] public bool StrikeRolled, StrikeLands;
+    [YamlIgnore] public int StrikeMargin;
+    [YamlIgnore] public Asswipe.Shared.Combat.RollOutcome StrikeOutcome;
+    [YamlIgnore] public float GuardError;
     [YamlIgnore] public Entity StrikeDefender;
+    public readonly bool WonAgainst(Entity target) =>
+        State == CombatActionState.Active && StrikeRolled && StrikeLands && StrikeDefender == target;
     [YamlIgnore] public float AimWeight;
     [YamlIgnore] public string? AimBone;
     /// <summary>The spot (world) the current blow is aiming at, valid while <see cref="AimBone"/> is set (debug overlay).</summary>
@@ -132,8 +142,8 @@ public struct CombatActionComponent : IComponent
     /// <summary>The current blow is a counter (thrown from a bind or block).</summary>
     [YamlIgnore] public bool Countering;
     /// <summary>
-    /// Strike lock: the world point the current blow is going for, fixed when the move starts (the vital spot where it was
-    /// then). The strike goes there and doesn't track the opponent: one who moves off the spot makes it miss.
+    /// Freeze this blow at the last tracked vital point when the defender evades, or at the initial
+    /// point for attackers explicitly configured to lock on move start.
     /// </summary>
     [YamlIgnore] public bool AimLocked;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> AimLockPoint;
@@ -151,6 +161,7 @@ public struct CombatActionComponent : IComponent
         StateTime = 0f; StateLength = 0f; ComboIndex = 0; HeavyAttack = false; ChainQueued = false; ThrowQueued = false;
         Blocking = false; BlockTime = 0f; Ducking = false; SwapTarget = -1; FireCooldown = 0f; DrawAmount = 0f;
         HitThisSwing = null; ChainCount = 0;
+        HoldToStrike = false; Feinting = false; FeintReach = 0f;
         GuardRaise = 0f; QueuedInput = default; QueuedDirection = default; QueuedHeight = null; AutoSpot = null;
         Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;

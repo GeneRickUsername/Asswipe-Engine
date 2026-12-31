@@ -1,0 +1,12 @@
+# Players' voices. Every field and its default: VoiceChatPrototype.cs.
+- type: voiceChat
+  id: Default
+  referenceDistance: 1.5
+  maxDistance: 40
+  volume: 1
+  mouthBone: head
+  # Open microphone: how far (dB) over the background noise speech has to be.
+  openAbove: 12
+  closeAbove: 6
+  hold: 0.4
+  delay: 0.06

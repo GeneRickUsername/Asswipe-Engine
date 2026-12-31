@@ -1,3 +1,4 @@
+using Asswipe.Shared.Prototypes.Body;
 using System.Numerics;
 using System.Text;
 using Asswipe.Shared.Physics;
@@ -38,6 +39,8 @@ public static class ArmorAuthoring
             {
                 sb.Append("    - material: ").Append(Quote(l.Material.Id ?? string.Empty)).Append('\n');
                 sb.Append("      thicknessMm: ").Append(F(l.ThicknessMm)).Append('\n');
+                if (l.Porosity > 0f) sb.Append("      porosity: ").Append(F(l.Porosity)).Append('\n');
+                if (l.GapMm2 > 0f) sb.Append("      gapMm2: ").Append(F(l.GapMm2)).Append('\n');
             }
         }
         return sb.ToString();
@@ -61,7 +64,7 @@ public static class ArmorAuthoring
         CoverageDegrees = p.CoverageDegrees,
         AngleDegrees = p.AngleDegrees,
         Order = p.Order,
-        Layers = p.Layers.Select(l => new ArmorLayerDefinition { Material = l.Material, ThicknessMm = l.ThicknessMm }).ToList()
+        Layers = p.Layers.Select(l => l.Clone()).ToList()
     };
 
     public static readonly string[] Presets = { "Plate", "Tactical", "Carapace", "Leather" };
@@ -173,7 +176,7 @@ public static class ArmorAuthoring
     }
 
     /// <summary>Plate mass (kg): covered share of the collider surface x layer thickness x density.</summary>
-    public static float PlateMassKg(ArmorPlateDefinition plate, BoneColliderDefinition? collider, Func<string, ArmorMaterialPrototype?> materials)
+    public static float PlateMassKg(ArmorPlateDefinition plate, BoneColliderDefinition? collider, Func<string, LayerMaterialPrototype?> materials)
     {
         if (collider == null) return 0f;
         float coverage = plate.CoverageDegrees >= 179.9f ? 1f : (1f - MathF.Cos(plate.CoverageDegrees * MathF.PI / 180f)) * 0.5f;

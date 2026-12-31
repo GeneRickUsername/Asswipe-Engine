@@ -1,0 +1,12 @@
+- type: weaponDefinition
+  id: WeldingTorch
+  preview: PlayerEntity
+  function:
+    kind: Blunt
+  model: "Assets/Models/Tools/Placeholders/welding_torch.glb"
+  sockets:
+  - { name: Grip, kind: Grip, position: [0, 0, -0.083] }
+  - { name: Brace, kind: SupportHand, position: [0, 0.025, 0.015], hand: Palm }
+  - { name: Head, kind: Edge, position: [0, 0.026, 0.11] }
+  hitShapes:
+  - { name: Head, from: Head, radius: 0.04, wound: Crushing, damage: Blunt }

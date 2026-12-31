@@ -44,6 +44,21 @@ public sealed partial class BodyDamageSystem : EntitySystem
     /// <summary>Hits paint damage and blood. Off: only <see cref="Paint"/> calls do.</summary>
     public bool PaintOnHit = true;
 
+    /// <summary>Maximum distance from camera (m) to run expensive CPU mesh skinning &amp; 512x512 decal rasterization on NPC hits.</summary>
+    public float DetailPaintRange = 12f;
+
+    private bool WithinDetailRange(Entity entity)
+    {
+        var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
+        if (eye == default || !entity.IsAlive() || !entity.Has<TransformComponent>()) return true;
+        if (entity.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>() && entity.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().PlayerControlled) return true;
+        double d2 = (entity.Get<TransformComponent>().Position - eye).LengthSquared;
+        if (d2 > (double)DetailPaintRange * DetailPaintRange) return false;
+        // Avoid thrashing the 32-layer BodyDamageTextures pool when 300 NPCs bleed simultaneously: keep far layers for hero proximity (< 8 m).
+        if (_textures.ActiveBodies >= BodyDamageTextures.MaxBodies - 4 && d2 > 8.0 * 8.0) return false;
+        return true;
+    }
+
     /// <summary>A hit point further than this (m) from the skin is not painted (it hit armor or a loose collider).</summary>
     public float MaxSnapDistance = 0.2f;
 
@@ -57,6 +72,32 @@ public sealed partial class BodyDamageSystem : EntitySystem
         public static Stroke Blood(float radius, float amount) => new(BodyDamageTextures.ChannelFluid, radius, amount, BodyDamageTextures.FluidBlood);
         /// <summary>Water around the point: soaked through at <paramref name="amount"/> 1.</summary>
         public static Stroke Water(float radius, float amount) => new(BodyDamageTextures.ChannelFluid, radius, amount, BodyDamageTextures.FluidWater);
+    }
+
+    // One scratch mesh shared by wound, landing and paint queries. Palettes mutate in place.
+    private Vertex[]? _preparedVertices;
+    private uint[]? _preparedIndices;
+    private Matrix4x4[] _preparedPalette = [];
+    private const int BlockIndices = 32 * 3;
+    private (Vector3 Min, Vector3 Max)[] _bounds = [];
+
+    private void BoundTriangles(uint[] indices, int count)
+    {
+        int blocks = (indices.Length + BlockIndices - 1) / BlockIndices;
+        if (_bounds.Length < blocks) _bounds = new (Vector3, Vector3)[blocks];
+        for (int block = 0; block < blocks; block++)
+        {
+            Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+            int end = Math.Min(indices.Length, (block + 1) * BlockIndices);
+            for (int i = block * BlockIndices; i < end; i++)
+            {
+                uint v = indices[i];
+                if (v >= count) continue;
+                min = Vector3.Min(min, _skinned[v]);
+                max = Vector3.Max(max, _skinned[v]);
+            }
+            _bounds[block] = (min, max);
+        }
     }
 
     private Vector3[] _skinned = Array.Empty<Vector3>();
@@ -80,7 +121,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)
     {
-        if (!PaintOnHit || ev.Damage <= 0f || (ev.Flags & HitFlags.Blocked) != 0) return;
+        if (!PaintOnHit || ev.Damage <= 0f || (ev.Flags & HitFlags.Blocked) != 0 || !WithinDetailRange(ev.Target)) return;
 
         // How hard the blow was, from the damage it did (which already carries the attacker's strength, the blow's speed
         // and the effective mass behind it): 1 for a heavy blow (PaintFullDamage), in proportion below it and on past it
@@ -172,7 +213,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
     [Event]
     public void OnRagdollImpact(ref RagdollImpactEvent ev)
     {
-        if (!PaintOnHit || ev.Damage <= 0f) return;
+        if (!PaintOnHit || ev.Damage <= 0f || !WithinDetailRange(ev.Target)) return;
         if (!PaintImpact(ev)) _pendingImpactPaints.Add((ev, 4));
     }
 
@@ -315,10 +356,21 @@ public sealed partial class BodyDamageSystem : EntitySystem
             ref readonly var skin = ref entity.Get<SkinnedMeshComponent>();
             if (skin.PaletteValid && skin.FinalBoneMatrices is { Length: > 0 }) palette = skin.FinalBoneMatrices;
         }
-        if (palette != null)
-            SkinnedBlasCache.Skin(vertices, palette, skinned);
-        else
-            for (int i = 0; i < vertices.Length; i++) skinned[i] = vertices[i].Position; // bind pose, as the GPU draws it then
+        if (_preparedVertices != vertices || _preparedIndices != asset.SkinSourceIndices ||
+            !palette.AsSpan().SequenceEqual(_preparedPalette))
+        {
+            if (palette != null)
+                SkinnedBlasCache.Skin(vertices, palette, skinned);
+            else
+                for (int i = 0; i < vertices.Length; i++) skinned[i] = vertices[i].Position;
+
+            BoundTriangles(asset.SkinSourceIndices, vertices.Length);
+            _preparedVertices = vertices;
+            _preparedIndices = asset.SkinSourceIndices;
+            if (_preparedPalette.Length != (palette?.Length ?? 0))
+                _preparedPalette = new Matrix4x4[palette?.Length ?? 0];
+            palette.AsSpan().CopyTo(_preparedPalette);
+        }
 
         // Rotation and scale only: the translation is taken off in double precision first (Relative).
         Matrix4x4 rotScale = entity.Get<TransformComponent>().WorldMatrix.ToFloat() with { M41 = 0f, M42 = 0f, M43 = 0f };
@@ -361,8 +413,20 @@ public sealed partial class BodyDamageSystem : EntitySystem
             // 1. Stamp: the strongest coverage of each texel over all triangles (max, so texels on the shared edge of two
             //    triangles are not counted twice).
             int sx0 = size, sy0 = size, sx1 = 0, sy1 = 0;
+            Vector3 low = Vector3.Min(center, centerB) - new Vector3(radius);
+            Vector3 high = Vector3.Max(center, centerB) + new Vector3(radius);
             for (int t = 0; t + 2 < indices.Length; t += 3)
             {
+                if (t % BlockIndices == 0)
+                {
+                    var (min, max) = _bounds[t / BlockIndices];
+                    if (max.X < low.X || max.Y < low.Y || max.Z < low.Z ||
+                        min.X > high.X || min.Y > high.Y || min.Z > high.Z)
+                    {
+                        t += BlockIndices - 3;
+                        continue;
+                    }
+                }
                 uint ia = indices[t], ib = indices[t + 1], ic = indices[t + 2];
                 if (ia >= vertices.Length || ib >= vertices.Length || ic >= vertices.Length) continue;
                 Vector3 pa = _skinned[ia], pb = _skinned[ib], pc = _skinned[ic];

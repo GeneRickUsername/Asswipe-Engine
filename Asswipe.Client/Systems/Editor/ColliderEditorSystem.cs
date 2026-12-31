@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -9,6 +10,8 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Models;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.YAML;
@@ -23,8 +26,12 @@ namespace Asswipe.Client.Systems.Editor;
 /// <summary>
 /// Drives the "ColliderEditor" screen (Editor Selector > Collider Editor).
 ///
-/// <para>Loads an entity prototype with a skeleton into an isolated preview and edits a <see cref="RagdollProfilePrototype"/>
-/// for it: one collider per bone (capsule, sphere, box or cylinder) with offset, rotation, per-axis scale, hit zone, mass
+/// <para>Loads any entity prototype with a model, static or skeletal, into an isolated preview. The list of them can be
+/// narrowed (<see cref="MeshEntityFilter"/>) and searched. It edits one of three things (<see cref="Editing"/>): the colliders
+/// on bones, a list of shapes in the entity's frame (ColliderEditorSystem.Shapes.cs), or the entity's sockets
+/// (<see cref="EntitySocketEditing"/>).</para>
+///
+/// <para>Bone colliders are a <see cref="RagdollProfilePrototype"/>: one collider per bone (capsule, sphere, box or cylinder) with offset, rotation, per-axis scale, hit zone, mass
 /// share and joint (ball swing/twist cone, hinge axis/range, fixed or free root). Colliders and bone joints are drawn as dot
 /// outlines over the 3D view; the collider under the mouse is ray-tested with the same <see cref="BoneColliderMath"/> the
 /// damage code uses, so what highlights here is exactly what a bullet would hit.</para>
@@ -42,10 +49,17 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
     [Dependency] private RagdollSystem _ragdolls = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
+
+    public enum Editing { Bones, Shapes, Sockets }
 
     public const string ScreenId = "ColliderEditor";
     public const string DefaultPrototype = "PlayerEntity";
     public static readonly Vector3D<double> PreviewOrigin = new(0.0, 5200.0, 0.0);
+
+    /// <summary>A person, for models with a skeleton: their file's bounds are of the pose they were modelled in.</summary>
+    private const float SkeletonViewRadius = 0.95f;
+    private static readonly string[] ModeNames = { "Bone colliders", "Collider shapes", "Sockets" };
 
     private static readonly Vector4 ColliderColor = new(0.25f, 0.8f, 1.0f, 0.85f);
     private static readonly Vector4 SelectedColor = new(1.0f, 0.78f, 0.25f, 1.0f);
@@ -59,17 +73,24 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
 
-    private sealed record Prop(string Name, Func<string> Show, Action<int> Step);
-
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
-    private Entity _status, _protoLabel, _profileLabel, _boneLabel, _bodyLabel, _propLabel, _valueLabel, _selectedLabel, _profileInput, _stepButton;
+    private Entity _status, _filterLabel, _protoLabel, _profileLabel, _boneLabel, _bodyLabel, _propTable, _selectedLabel, _profileInput;
     private readonly List<Entity> _boneMarkers = new();
 
-    private readonly List<string> _protoIds = new();
-    private int _protoIndex;
+    private EditorDropdowns _drops = null!;
+    private PropertyTable _table = null!;
+    private EntitySocketEditing _sockets = null!;
+    private Editing _editing;
+    /// <summary>What to edit whatever the entity is, once picked. Without it the entity decides.</summary>
+    private Editing? _asked;
+    /// <summary>The entities with a model, and those of them that the filter leaves.</summary>
+    private readonly List<string> _allProtoIds = new(), _protoIds = new();
+    private int _filter;
+    private bool _skeletal;
+    /// <summary>The box around the model in the entity's space (m), when its file could be read.</summary>
+    private (Vector3 Min, Vector3 Max)? _bounds;
     private readonly List<string> _profileIds = new();
-    private int _profileIndex;
     private RagdollProfilePrototype _working = new();
     private bool _rigReady;
     private readonly List<Entity> _bones = new();
@@ -77,9 +98,8 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     private int _boneIndex;
     private int _selected = -1;
     private int _hovered = -1;
-    private readonly List<Prop> _props = new();
+    private readonly List<PropertyTable.Row> _props = new();
     private int _propIndex;
-    private bool _coarse;
     private bool _dirty;
     private string _statusText = string.Empty;
     private bool _uiDirty = true;
@@ -92,6 +112,8 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     public Entity PreviewEntity => _view?.Preview ?? Entity.Null;
     public Vector3D<double> StageOrigin => _view?.Origin ?? PreviewOrigin;
     public int SelectedBody => _selected;
+    public Editing Mode => _editing;
+    public EntitySocketEditing Sockets => _sockets;
 
     /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
     public OverlayPen OverlayPen => _view.Pen;
@@ -99,6 +121,15 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     public override void RegisterSystem()
     {
         _view = new EditorViewport(this, Proto, PreviewOrigin, "EditorOverlayDot");
+        _sockets = new EntitySocketEditing(_view, Gizmo, _boneLookup);
+        _table = new PropertyTable(Proto, _interaction, "col", visibleRows: 9, nameWidth: 116f, valueWidth: 170f);
+        _drops = new EditorDropdowns(Proto, _interaction, "col");
+        _drops.Add("mode", "ModeLabel", () => ModeNames, () => (int)_editing, i => Edit((Editing)i));
+        _drops.Add("filter", "FilterLabel", () => MeshEntityFilter.All.Select(f => f.Name).ToList(), () => _filter, SetFilter);
+        _drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => PickPrototype(_protoIds[i]));
+        _drops.Add("profile", "ProfileLabel", () => ProfileIds, () => ProfileIds.IndexOf(ProfileId), i => LoadProfileOrSet(ProfileIds[i]));
+        _drops.Add("bone", "BoneLabel", BoneNames, () => _boneIndex, i => SelectBone(i));
+        _drops.Add("body", "BodyLabel", ListNames, ListIndex, SelectListed);
     }
 
     public override void Update(float deltaTime)
@@ -118,24 +149,26 @@ public sealed partial class ColliderEditorSystem : EntitySystem
             Handle(action, widget, text);
         }
 
-        if (_shapeMode)
+        if (_skeletal && _editing != Editing.Shapes && SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
+
+        switch (_editing)
         {
-            UpdateShapes();
-            if (_uiDirty) RefreshUi();
-            return;
+            case Editing.Shapes: UpdateShapes(); break;
+            case Editing.Sockets: UpdateSockets(); break;
+            default:
+                _view.UpdateCamera();
+                if (_rigReady)
+                {
+                    UpdateHover();
+                    UpdatePoke();
+                }
+                DrawOverlay();
+                break;
         }
 
-        if (SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
-
-        _view.UpdateCamera();
-        if (_rigReady)
-        {
-            UpdateHover();
-            UpdatePoke();
-        }
-        DrawOverlay();
-
+        _drops.Sync();
         if (_uiDirty) RefreshUi();
+        _table.Sync(_propTable, _props, _propIndex);
     }
 
     // =====================================================================================================
@@ -147,28 +180,29 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         _root = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
+        _filterLabel = Proto.FindWidget(root, "FilterLabel");
         _protoLabel = Proto.FindWidget(root, "ProtoLabel");
         _profileLabel = Proto.FindWidget(root, "ProfileLabel");
         _boneLabel = Proto.FindWidget(root, "BoneLabel");
         _bodyLabel = Proto.FindWidget(root, "BodyLabel");
-        _propLabel = Proto.FindWidget(root, "PropLabel");
-        _valueLabel = Proto.FindWidget(root, "ValueLabel");
+        _propTable = Proto.FindWidget(root, "PropTable");
         _selectedLabel = Proto.FindWidget(root, "SelectedLabel");
         _profileInput = Proto.FindWidget(root, "ProfileIdInput");
-        _stepButton = Proto.FindWidget(root, "StepButton");
-        _modeButton = Proto.FindWidget(root, "ModeButton");
+        _modeLabel = Proto.FindWidget(root, "ModeLabel");
         _spaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
         _addButton = Proto.FindWidget(root, "AddBodyButton");
         _boneMarkers.Clear();
+        _drops.Attach(root);
 
-        _protoIds.Clear();
-        _protoIds.AddRange(_view.MeshPrototypeIds());
+        _allProtoIds.Clear();
+        _allProtoIds.AddRange(_view.MeshPrototypeIds());
+        SetFilter(_filter);
         _view.PlaceStage(PreviewOrigin);
         _view.EnsureCamera();
 
-        string initial = _view.PreviewPrototype.Length > 0 && _protoIds.Contains(_view.PreviewPrototype) ? _view.PreviewPrototype
-            : _protoIds.Contains(DefaultPrototype) ? DefaultPrototype
-            : _protoIds.FirstOrDefault() ?? string.Empty;
+        string initial = _view.PreviewPrototype.Length > 0 && _allProtoIds.Contains(_view.PreviewPrototype) ? _view.PreviewPrototype
+            : _allProtoIds.Contains(DefaultPrototype) ? DefaultPrototype
+            : _allProtoIds.FirstOrDefault() ?? string.Empty;
 
         if (initial.Length > 0) LoadPrototype(initial);
         else SetStatus("No entity prototype with a LoadMesh component is loaded.");
@@ -178,34 +212,100 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     private void Detach()
     {
         StopSimulation();
+        _drops.Detach();
+        _table.Detach();
         _view.Close();
-        _root = _overlay = _status = _protoLabel = _profileLabel = _boneLabel = _bodyLabel = _propLabel = _valueLabel = _selectedLabel = _profileInput = _stepButton = Entity.Null;
+        _root = _overlay = _status = _filterLabel = _protoLabel = _profileLabel = _boneLabel = _bodyLabel = _propTable = _selectedLabel = _profileInput = Entity.Null;
         _boneMarkers.Clear();
         _rigReady = false;
-        _shapeMode = false;
-        _modeOverride = null;
-        _modeButton = _spaceButton = _addButton = Entity.Null;
+        _editing = Editing.Bones;
+        _asked = null;
+        _modeLabel = _spaceButton = _addButton = Entity.Null;
+    }
+
+    private void SetFilter(int index)
+    {
+        _filter = index;
+        var fits = MeshEntityFilter.All[index].Fits;
+        _protoIds.Clear();
+        _protoIds.AddRange(_allProtoIds.Where(id => Proto.TryGetEntityPrototype(id) is { } p && fits(p)));
+        _uiDirty = true;
+    }
+
+    private void PickPrototype(string id)
+    {
+        // Going through entities to place their sockets shouldn't mean asking for sockets each time.
+        if (_editing != Editing.Sockets) _asked = null;
+        LoadPrototype(id);
+    }
+
+    /// <summary>Edits the bones' colliders, the shapes or the sockets of the entity.</summary>
+    public void Edit(Editing what)
+    {
+        _asked = what;
+        if (_view.PreviewPrototype.Length > 0) LoadPrototype(_view.PreviewPrototype);
     }
 
     private void LoadPrototype(string id)
     {
         StopSimulation();
-        _shapeMode = false;
+        bool another = id != _view.PreviewPrototype;
         if (!_view.LoadPreview(id, out string error)) { SetStatus(error); return; }
-        _protoIndex = Math.Max(0, _protoIds.IndexOf(id));
         _rigReady = false;
         _bones.Clear();
         _boneLookup.Clear();
-        _selected = -1;
-        _hovered = -1;
+        _boneIndex = 0;
+        _selected = _hovered = -1;
 
-        if (LoadShapesFor(id)) return;
+        var prototype = Proto.TryGetEntityPrototype(id);
+        _skeletal = prototype != null && MeshEntityFilter.IsSkeletal(prototype);
+        // Before anything has run on it: loading the model takes the component off, and a machine's sockets get the model's mixed in.
+        _sockets.Load(_view.Preview, _skeletal);
+        Measure(another);
+        HoldStill();
 
-        // The prototype's own profile (Ragdoll component), else "<Prototype>Ragdoll".
-        string profileId = _view.PrototypeRagdollProfile(id) ?? id + "Ragdoll";
-        RefreshProfileList(profileId);
-        LoadProfile(profileId);
-        SetStatus($"Loading '{id}'...");
+        string? set = _view.PrototypeComponentField(id, ColliderSetAuthoring.ComponentName, "set");
+        _editing = _asked ?? (set != null || !_skeletal ? Editing.Shapes : Editing.Bones);
+        switch (_editing)
+        {
+            case Editing.Shapes:
+                RefreshSetList(set ?? id + "Colliders");
+                LoadSet(set ?? id + "Colliders");
+                break;
+            case Editing.Sockets:
+                RebuildProps();
+                SetStatus($"'{id}' has {_sockets.All.Count} sockets.");
+                break;
+            default:
+                // The prototype's own profile (Ragdoll component), else "<Prototype>Ragdoll".
+                string profileId = _view.PrototypeRagdollProfile(id) ?? id + "Ragdoll";
+                RefreshProfileList(profileId);
+                LoadProfile(profileId);
+                SetStatus(_skeletal ? $"Loading '{id}'..." : $"'{id}' is a static model and has no bones: edit its shapes instead.");
+                break;
+        }
+    }
+
+    /// <summary>Finds the model's size, and shows all of a model that has another than the last one.</summary>
+    private void Measure(bool frame)
+    {
+        _bounds = null;
+        if (!_view.Preview.Has<LoadMeshComponent>()) return;
+        var model = _view.Preview.Get<LoadMeshComponent>();
+        if (string.IsNullOrEmpty(model.MeshPath) || ModelFile.Bounds(model.MeshPath) is not { } box) return;
+        var scale = _view.Preview.Get<TransformComponent>().Scale;
+        Vector3 a = (box.Min + model.Offset) * scale, b = (box.Max + model.Offset) * scale;
+        _bounds = (Vector3.Min(a, b), Vector3.Max(a, b));
+        if (frame && !_skeletal) _view.Frame((a + b) * 0.5f, Vector3.Distance(a, b) * 0.5f);
+        else if (frame) _view.Frame(Vector3.UnitY, SkeletonViewRadius);
+    }
+
+    /// <summary>The preview neither falls nor collides: it would leave the stage, and its saved shapes would get in the way of the ones being edited.</summary>
+    private void HoldStill()
+    {
+        var preview = _view.Preview;
+        if (preview.Has<RigidBodyComponent>()) RemoveComponent<RigidBodyComponent>(preview);
+        if (preview.Has<ColliderSetComponent>()) RemoveComponent<ColliderSetComponent>(preview);
     }
 
     private void RefreshProfileList(string? include)
@@ -220,7 +320,6 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     {
         var saved = Proto.TryIndex<RagdollProfilePrototype>(id);
         _working = saved != null ? RagdollAuthoring.Clone(saved) : new RagdollProfilePrototype { ID = id, Skeleton = _view.PreviewPrototype };
-        _profileIndex = Math.Max(0, _profileIds.IndexOf(id));
         _selected = _working.Bodies.Count > 0 ? 0 : -1;
         _dirty = false;
         SetText(_profileInput, id);
@@ -235,7 +334,11 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         _bones.Clear();
         SkeletonHierarchy.CollectSubtree(_view.Preview, _bones, includeRoot: false, bonesOnly: true);
         _rigReady = true;
-        _boneIndex = 0;
+        if (_editing == Editing.Sockets)
+        {
+            RebuildProps();
+            return;
+        }
         if (_selected >= 0) SelectBody(_selected);
         int missing = _working.Bodies.Count(b => !_boneLookup.ContainsKey(b.Bone));
         SetStatus($"{_view.PreviewPrototype}: {_bones.Count} bones, profile '{_working.ID}' has {_working.Bodies.Count} bodies" + (missing > 0 ? $" ({missing} on missing bones)" : "") + ".");
@@ -263,23 +366,19 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
-        if (HandleShapes(action, text)) return;
+        if (_drops.TryHandle(action, widget, text)) return;
+        if (_table.TryHandle(action, widget, text, _props, out int row, out bool changed))
+        {
+            _propIndex = row;
+            if (!changed) return;
+            if (_editing != Editing.Sockets) _dirty = true;
+            RebuildProps(); // shape and joint kinds change which rows there are
+            return;
+        }
+        if (action == "col:gizmo-space") { Gizmo.Local = !Gizmo.Local; return; }
+        if (HandleShapes(action, text) || HandleSockets(action)) return;
         switch (action)
         {
-            case "col:proto-prev":
-            case "col:proto-next":
-                if (_protoIds.Count == 0) break;
-                _protoIndex = (_protoIndex + (action.EndsWith("next") ? 1 : -1) + _protoIds.Count) % _protoIds.Count;
-                LoadPrototype(_protoIds[_protoIndex]);
-                break;
-
-            case "col:profile-prev":
-            case "col:profile-next":
-                if (_profileIds.Count == 0) break;
-                _profileIndex = (_profileIndex + (action.EndsWith("next") ? 1 : -1) + _profileIds.Count) % _profileIds.Count;
-                LoadProfile(_profileIds[_profileIndex]);
-                break;
-
             case "col:autofit":
                 AutoFit();
                 break;
@@ -288,25 +387,11 @@ public sealed partial class ColliderEditorSystem : EntitySystem
                 LoadProfile(_working.ID);
                 break;
 
-            case "col:bone-prev":
-            case "col:bone-next":
-                if (_bones.Count == 0) break;
-                _boneIndex = (_boneIndex + (action.EndsWith("next") ? 1 : -1) + _bones.Count) % _bones.Count;
-                SelectBodyForBone(BoneName(_boneIndex));
-                break;
-
             case "col:bone-pick":
                 if (widget.IsAlive() && widget.Has<ListRowComponent>())
                 {
-                    _boneIndex = Math.Clamp(widget.Get<ListRowComponent>().Index, 0, Math.Max(0, _bones.Count - 1));
-                    SelectBodyForBone(BoneName(_boneIndex));
+                    SelectBone(Math.Clamp(widget.Get<ListRowComponent>().Index, 0, Math.Max(0, _bones.Count - 1)));
                 }
-                break;
-
-            case "col:body-prev":
-            case "col:body-next":
-                if (_working.Bodies.Count == 0) break;
-                SelectBody(((_selected < 0 ? 0 : _selected) + (action.EndsWith("next") ? 1 : -1) + _working.Bodies.Count) % _working.Bodies.Count);
                 break;
 
             case "col:body-add":
@@ -319,26 +404,6 @@ public sealed partial class ColliderEditorSystem : EntitySystem
                 _working.Bodies.RemoveAt(_selected);
                 SelectBody(Math.Min(_selected, _working.Bodies.Count - 1));
                 _dirty = true;
-                break;
-
-            case "col:prop-prev":
-            case "col:prop-next":
-                if (_props.Count == 0) break;
-                _propIndex = (_propIndex + (action.EndsWith("next") ? 1 : -1) + _props.Count) % _props.Count;
-                break;
-
-            case "col:val-dec":
-            case "col:val-inc":
-                if (_propIndex < 0 || _propIndex >= _props.Count) break;
-                _props[_propIndex].Step(action.EndsWith("inc") ? 1 : -1);
-                _dirty = true;
-                string current = _props[_propIndex].Name;
-                RebuildProps(); // shape/joint kind changes alter the property list
-                _propIndex = Math.Max(0, _props.FindIndex(p => p.Name == current));
-                break;
-
-            case "col:step":
-                _coarse = !_coarse;
                 break;
 
             case "col:sim-limp":
@@ -363,6 +428,44 @@ public sealed partial class ColliderEditorSystem : EntitySystem
 
     private string BoneName(int index) =>
         index >= 0 && index < _bones.Count && _bones[index].IsAlive() ? _bones[index].Get<BoneComponent>().BoneName ?? string.Empty : string.Empty;
+
+    private List<string> BoneNames() => Enumerable.Range(0, _bones.Count).Select(BoneName).ToList();
+
+    private void SelectBone(int index)
+    {
+        _boneIndex = index;
+        if (_editing == Editing.Bones) SelectBodyForBone(BoneName(index));
+    }
+
+    // The profile and body lists hold what is being edited.
+
+    private List<string> ProfileIds => _editing == Editing.Shapes ? _setIds : _profileIds;
+    private string ProfileId => _editing == Editing.Shapes ? _set.ID : _working.ID;
+
+    private void LoadProfileOrSet(string id)
+    {
+        if (_editing == Editing.Shapes) LoadSet(id);
+        else LoadProfile(id);
+    }
+
+    private List<string> ListNames() => _editing switch
+    {
+        Editing.Shapes => _set.Colliders.Select((c, i) => $"{i + 1}  {c.Shape}").ToList(),
+        Editing.Sockets => _sockets.All.Select(EntitySocketEditing.Label).ToList(),
+        _ => _working.Bodies.Select(b => $"{b.Bone}  {b.Shape}").ToList()
+    };
+
+    private int ListIndex() => _editing switch { Editing.Shapes => _shape, Editing.Sockets => _sockets.SelectedIndex, _ => _selected };
+
+    private void SelectListed(int index)
+    {
+        switch (_editing)
+        {
+            case Editing.Shapes: SelectShape(index); break;
+            case Editing.Sockets: _sockets.Select(index); RebuildProps(); break;
+            default: SelectBody(index); break;
+        }
+    }
 
     private void SelectBodyForBone(string bone)
     {
@@ -448,7 +551,6 @@ public sealed partial class ColliderEditorSystem : EntitySystem
             string path = RagdollAuthoring.Save(_working);
             Proto.RegisterDataPrototype(RagdollAuthoring.Clone(_working));
             RefreshProfileList(id);
-            _profileIndex = Math.Max(0, _profileIds.IndexOf(id));
             _dirty = false;
             SetText(_profileInput, id);
             SetStatus($"Saved '{id}' ({_working.Bodies.Count} bodies) to {path}");
@@ -464,98 +566,159 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     // Properties of the selected body
     // =====================================================================================================
 
-    private float LengthStep => _coarse ? 0.02f : 0.005f;
-    private float AngleStep => _coarse ? 15f : 5f;
-    private float FractionStep => _coarse ? 0.02f : 0.005f;
-
-    private static T Cycle<T>(T value, int dir) where T : struct, Enum
-    {
-        var values = Enum.GetValues<T>();
-        int i = Array.IndexOf(values, value);
-        return values[(i + dir + values.Length) % values.Length];
-    }
+    /// <summary>No side of a shape is thinner than this (m).</summary>
+    private const float MinSize = 0.005f, MinScale = 0.05f;
 
     private static string M(float v) => $"{v:0.000} m";
-    private static string D(float v) => $"{v:0} deg";
+    private static string D(float v) => $"{v:0.#} deg";
 
     private void RebuildProps()
     {
-        if (_shapeMode) { RebuildShapeProps(); return; }
         _props.Clear();
+        switch (_editing)
+        {
+            case Editing.Shapes: AddSetProps(); break;
+            case Editing.Sockets: _sockets.AddRows(_props); break;
+            default: AddBodyProps(); break;
+        }
+        _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
+        _uiDirty = true;
+    }
+
+    private void AddBodyProps()
+    {
         if (_selected >= 0 && _selected < _working.Bodies.Count)
         {
             var b = _working.Bodies[_selected];
             var j = b.Joint;
             AddShapeProps(b, includeZone: true);
-            _props.Add(new Prop("Mass share", () => $"{b.MassFraction:0.000} ({b.MassFraction * _working.TotalMass:0.0} kg)", d => b.MassFraction = MathF.Max(0f, b.MassFraction + d * FractionStep)));
-            _props.Add(new Prop("Joint", () => j.Kind.ToString(), d => j.Kind = Cycle(j.Kind, d)));
+            Number("Mass share", () => $"{b.MassFraction:0.000}", v => b.MassFraction = MathF.Max(0f, v));
+            _props.Add(PropertyTable.Row.Of("Joint", () => j.Kind, v => j.Kind = v));
             switch (j.Kind)
             {
                 case RagdollJointKind.Ball:
-                    _props.Add(new Prop("Swing limit", () => D(j.SwingLimitDegrees), d => j.SwingLimitDegrees = Math.Clamp(j.SwingLimitDegrees + d * AngleStep, 1f, 179f)));
-                    _props.Add(new Prop("Twist min", () => D(j.TwistMinDegrees), d => j.TwistMinDegrees = Math.Clamp(j.TwistMinDegrees + d * AngleStep, -179f, j.TwistMaxDegrees)));
-                    _props.Add(new Prop("Twist max", () => D(j.TwistMaxDegrees), d => j.TwistMaxDegrees = Math.Clamp(j.TwistMaxDegrees + d * AngleStep, j.TwistMinDegrees, 179f)));
+                    Number("Swing limit", () => D(j.SwingLimitDegrees), v => j.SwingLimitDegrees = Math.Clamp(v, 1f, 179f));
+                    Number("Twist min", () => D(j.TwistMinDegrees), v => j.TwistMinDegrees = Math.Clamp(v, -179f, j.TwistMaxDegrees));
+                    Number("Twist max", () => D(j.TwistMaxDegrees), v => j.TwistMaxDegrees = Math.Clamp(v, j.TwistMinDegrees, 179f));
                     break;
                 case RagdollJointKind.Hinge:
-                    _props.Add(new Prop("Hinge axis", () => FormatAxis(j.HingeAxis), d => j.HingeAxis = NextAxis(j.HingeAxis, d)));
-                    _props.Add(new Prop("Hinge min", () => D(j.HingeMinDegrees), d => j.HingeMinDegrees = Math.Clamp(j.HingeMinDegrees + d * AngleStep, -179f, j.HingeMaxDegrees)));
-                    _props.Add(new Prop("Hinge max", () => D(j.HingeMaxDegrees), d => j.HingeMaxDegrees = Math.Clamp(j.HingeMaxDegrees + d * AngleStep, j.HingeMinDegrees, 179f)));
+                    _props.Add(PropertyTable.Row.Of("Hinge axis", () => FormatAxis(j.HingeAxis), () => Axes.Select(FormatAxis).ToList(),
+                        name => j.HingeAxis = Axes.First(a => FormatAxis(a) == name)));
+                    Number("Hinge min", () => D(j.HingeMinDegrees), v => j.HingeMinDegrees = Math.Clamp(v, -179f, j.HingeMaxDegrees));
+                    Number("Hinge max", () => D(j.HingeMaxDegrees), v => j.HingeMaxDegrees = Math.Clamp(v, j.HingeMinDegrees, 179f));
                     break;
             }
             if (j.Kind is RagdollJointKind.Ball or RagdollJointKind.Hinge)
-                _props.Add(new Prop("Muscle strength", () => $"x{j.Strength:0.00}", d => j.Strength = MathF.Max(0f, j.Strength + d * (_coarse ? 0.25f : 0.05f))));
+                Number("Muscle strength", () => $"{j.Strength:0.00}", v => j.Strength = MathF.Max(0f, v));
         }
 
-        _props.Add(new Prop("Total mass", () => $"{_working.TotalMass:0.0} kg", d => _working.TotalMass = MathF.Max(1f, _working.TotalMass + d * (_coarse ? 10f : 1f))));
-        _props.Add(new Prop("Friction", () => $"{_working.Friction:0.00}", d => _working.Friction = Math.Clamp(_working.Friction + d * 0.05f, 0f, 2f)));
-        _propIndex = Math.Clamp(_propIndex, 0, _props.Count - 1);
-        _uiDirty = true;
+        Number("Total mass", () => $"{_working.TotalMass:0.0} kg", v => _working.TotalMass = MathF.Max(1f, v));
+        Number("Friction", () => $"{_working.Friction:0.00}", v => _working.Friction = Math.Clamp(v, 0f, 2f));
     }
+
+    private void Number(string name, Func<string> show, Action<float> set) => _props.Add(new PropertyTable.Row(name, show, set));
 
     /// <summary>Shape, size, offset, rotation and scale properties shared by bone colliders and entity shapes.</summary>
     private void AddShapeProps(BoneColliderDefinition b, bool includeZone)
     {
-        _props.Add(new Prop("Shape", () => b.Shape.ToString(), d => b.Shape = Cycle(b.Shape, d)));
-        if (includeZone) _props.Add(new Prop("Hit zone", () => b.Zone.ToString(), d => b.Zone = Cycle(b.Zone, d)));
-        if (b.Shape == ColliderShapeKind.Box)
-        {
-            _props.Add(new Prop("Size X", () => M(b.Size.X), d => b.Size.X = MathF.Max(0.005f, b.Size.X + d * LengthStep)));
-            _props.Add(new Prop("Size Y", () => M(b.Size.Y), d => b.Size.Y = MathF.Max(0.005f, b.Size.Y + d * LengthStep)));
-            _props.Add(new Prop("Size Z", () => M(b.Size.Z), d => b.Size.Z = MathF.Max(0.005f, b.Size.Z + d * LengthStep)));
-        }
+        _props.Add(PropertyTable.Row.Of("Shape", () => b.Shape, v => b.Shape = v));
+        if (includeZone) _props.Add(PropertyTable.Row.Of("Hit zone", () => b.Zone, v => b.Zone = v));
+        if (b.Shape == ColliderShapeKind.Box) PerAxis("Size", axis => M(b.Size[axis]), (axis, v) => b.Size[axis] = MathF.Max(MinSize, v));
         else
         {
-            _props.Add(new Prop("Radius", () => M(b.Radius), d => b.Radius = MathF.Max(0.005f, b.Radius + d * LengthStep)));
-            if (b.Shape != ColliderShapeKind.Sphere)
-                _props.Add(new Prop("Length", () => M(b.Length), d => b.Length = MathF.Max(0f, b.Length + d * LengthStep)));
+            Number("Radius", () => M(b.Radius), v => b.Radius = MathF.Max(MinSize, v));
+            if (b.Shape != ColliderShapeKind.Sphere) Number("Length", () => M(b.Length), v => b.Length = MathF.Max(0f, v));
         }
-        _props.Add(new Prop("Offset X", () => M(b.Offset.X), d => b.Offset.X += d * LengthStep));
-        _props.Add(new Prop("Offset Y", () => M(b.Offset.Y), d => b.Offset.Y += d * LengthStep));
-        _props.Add(new Prop("Offset Z", () => M(b.Offset.Z), d => b.Offset.Z += d * LengthStep));
-        foreach (var (axisName, axis) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
+        PerAxis("Offset", axis => M(b.Offset[axis]), (axis, v) => b.Offset[axis] = v);
+        foreach (var (name, axis) in new[] { ("pitch", 0), ("yaw", 1), ("roll", 2) })
+            Number("Rotation " + name, () => D(EditorAngles.Of(b.Rotation)[axis]), v => b.Rotation = EditorAngles.With(b.Rotation, axis, v));
+        PerAxis("Scale", axis => $"{b.Scale[axis]:0.00}", (axis, v) => b.Scale[axis] = MathF.Max(MinScale, v));
+    }
+
+    private void PerAxis(string name, Func<int, string> show, Action<int, float> set)
+    {
+        for (int i = 0; i < 3; i++)
         {
-            _props.Add(new Prop($"Rotate {axisName}", () => FormatEuler(b.Rotation),
-                d => b.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(axis, d * AngleStep * MathF.PI / 180f), b.Rotation))));
+            int axis = i;
+            Number($"{name} {"XYZ"[axis]}", () => show(axis), v => set(axis, v));
         }
-        _props.Add(new Prop("Scale (all)", () => $"[{b.Scale.X:0.00} {b.Scale.Y:0.00} {b.Scale.Z:0.00}]", d => b.Scale = Vector3.Max(new Vector3(0.05f), b.Scale * (1f + d * (_coarse ? 0.1f : 0.025f)))));
-        _props.Add(new Prop("Scale Y (length)", () => $"{b.Scale.Y:0.00}", d => b.Scale.Y = MathF.Max(0.05f, b.Scale.Y + d * (_coarse ? 0.1f : 0.025f))));
     }
 
     private static readonly Vector3[] Axes = { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ };
 
-    private static Vector3 NextAxis(Vector3 axis, int dir)
-    {
-        int i = Array.FindIndex(Axes, a => Vector3.DistanceSquared(a, Vector3.Normalize(axis)) < 1e-4f);
-        return Axes[((i < 0 ? 0 : i) + dir + Axes.Length) % Axes.Length];
-    }
-
     private static string FormatAxis(Vector3 a) =>
         Math.Abs(a.X) > 0.9f ? (a.X > 0 ? "+X" : "-X") : Math.Abs(a.Y) > 0.9f ? (a.Y > 0 ? "+Y" : "-Y") : Math.Abs(a.Z) > 0.9f ? (a.Z > 0 ? "+Z" : "-Z") : $"[{a.X:0.0} {a.Y:0.0} {a.Z:0.0}]";
 
-    private static string FormatEuler(Quaternion q)
+    // =====================================================================================================
+    // Sockets
+    // =====================================================================================================
+
+    private bool HandleSockets(string action)
     {
-        Vector3 e = global::QuaternionExtensions.ToEulerZYX(q) * (180f / MathF.PI);
-        return $"[{e.X:0} {e.Y:0} {e.Z:0}]";
+        if (_editing != Editing.Sockets) return false;
+        switch (action)
+        {
+            case "col:body-add":
+                // On the front of the model, where a panel can be got at.
+                var front = _bounds is { } box ? new Vector3((box.Min.X + box.Max.X) * 0.5f, (box.Min.Y + box.Max.Y) * 0.5f, box.Max.Z) : Vector3.Zero;
+                var added = _sockets.Add(_rigReady ? BoneName(_boneIndex) : string.Empty, front / _view.Preview.Get<TransformComponent>().Scale);
+                RebuildProps();
+                SetStatus(added.Kind == EntitySocketKind.Panel ? "Added a panel socket: drag it into place. Machines use these."
+                    : $"Added an armor socket on '{added.Bone}': drag it into place.");
+                return true;
+            case "col:body-remove":
+                bool removed = _sockets.Remove();
+                RebuildProps();
+                SetStatus(removed ? "Removed the socket. If the model has one of that name, that one counts again."
+                    : _sockets.Selected != null ? "That socket is part of the model: take its empty out in Blender." : "No socket is selected.");
+                return true;
+            case "col:save":
+                SaveSockets();
+                return true;
+            case "col:bone-pick":
+                return false;
+        }
+        return true; // profiles and ragdoll tests aren't about sockets
+    }
+
+    private void SaveSockets()
+    {
+        if (!_sockets.Dirty) { SetStatus("No socket was changed."); return; }
+        try
+        {
+            string path = _sockets.Save(Proto, _view.PreviewPrototype);
+            SetStatus($"Saved the sockets of '{_view.PreviewPrototype}' to {path}");
+        }
+        catch (Exception ex)
+        {
+            LogError($"Saving the sockets of '{_view.PreviewPrototype}' failed: {ex.Message}");
+            SetStatus($"Save failed: {ex.Message}");
+        }
+    }
+
+    private void UpdateSockets()
+    {
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging);
+        if (_sockets.Update(EyePosition, Input.IsMouseCapturedByUi)) RebuildProps();
+        if (_overlay.IsAlive())
+        {
+            _view.BeginDots(_overlay);
+            _sockets.Draw(_overlay, EyePosition);
+            _view.EndDots();
+        }
+        UpdateBoneMarkers();
+    }
+
+    private void RefreshSocketsUi()
+    {
+        bool machine = _view.Preview.IsAlive() && _view.Preview.Has<Asswipe.Shared.Components.Machines.MachineComponent>();
+        SetText(_selectedLabel, _sockets.Selected switch
+        {
+            null => "No socket selected.",
+            { FromModel: true } => "Made in the model. Changing it here writes it on the entity, which then counts instead.",
+            { Kind: EntitySocketKind.Panel } when !machine => "Only machines use panel sockets, and this isn't one.",
+            _ => _sockets.Dirty ? "Written on the entity. Not saved yet." : "Written on the entity."
+        });
     }
 
     // =====================================================================================================
@@ -574,8 +737,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
 
         if (_floor == null)
         {
-            var origin = _view.Origin.ToFloat();
-            _floor = _bepu.AddStaticBox(origin - new Vector3(0f, 0.25f, 0f), new Vector3(20f, 0.5f, 20f));
+            _floor = _bepu.AddStaticBox(_view.Origin - new Vector3D<double>(0, 0.25, 0), new Vector3(20f, 0.5f, 20f));
         }
 
         bool ok = mode == RagdollMode.Active ? _ragdolls.EnterActive(preview) : _ragdolls.EnterLimp(preview);
@@ -739,16 +901,29 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     private void RefreshUi()
     {
         _uiDirty = false;
-        if (_shapeMode) { RefreshShapesUi(); return; }
         SetText(_status, _statusText);
-        SetText(_protoLabel, _view.PreviewPrototype.Length > 0 ? _view.PreviewPrototype : "(none)");
-        SetText(_profileLabel, _working.ID + (_dirty ? " *" : ""));
+        SetText(_modeLabel, "Edit: " + ModeNames[(int)_editing]);
+        SetText(_filterLabel, $"{MeshEntityFilter.All[_filter].Name} ({_protoIds.Count})   v");
+        SetText(_protoLabel, (_view.PreviewPrototype.Length > 0 ? _view.PreviewPrototype : "(none)"));
+        SetText(_profileLabel, ProfileId + (_dirty ? " *" : ""));
+        SetText(_spaceButton, Gizmo.Local ? "Axes: own" : "Axes: world");
+        var listed = ListNames();
+        int at = ListIndex();
+        SetText(_bodyLabel, (at >= 0 ? $"{listed[at]}  ({at + 1}/{listed.Count})" : listed.Count > 0 ? $"pick one of {listed.Count}" : "none yet"));
+        SetText(_addButton, _editing switch { Editing.Shapes => "Add shape", Editing.Sockets => "Add socket", _ => "Add / refit on bone" });
+        SetText(Proto.FindWidget(_root, "ListTitle"), _editing switch { Editing.Shapes => "Shapes", Editing.Sockets => "Sockets", _ => "Bodies" });
+        SetText(Proto.FindWidget(_root, "AutoFitButton"), _editing == Editing.Shapes ? "Box around model" : "Auto-fit skeleton");
+        SetText(Proto.FindWidget(_root, "SaveLabel"), _editing == Editing.Sockets ? "Save on the entity" : "Save as");
+        Show("ProfileGroup", _editing != Editing.Sockets);
+        Show("GizmoSpaceButton", _editing != Editing.Bones);
+        Show("ProfileIdInput", _editing != Editing.Sockets);
+        Show("SimGroup", _editing == Editing.Bones);
+        Show("BoneLabel", _editing != Editing.Shapes && _skeletal);
+        if (_editing == Editing.Shapes) { RefreshShapesUi(); return; }
+
         string bone = BoneName(_boneIndex);
-        SetText(_boneLabel, bone.Length > 0 ? (_working.Find(bone) != null ? bone + "  [body]" : bone) : "(no skeleton yet)");
-        SetText(_bodyLabel, _selected >= 0 ? $"{_selected + 1}/{_working.Bodies.Count}  {_working.Bodies[_selected].Bone}" : $"- /{_working.Bodies.Count}");
-        SetText(_propLabel, _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Name : "-");
-        SetText(_valueLabel, _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Show() : "-");
-        SetText(_stepButton, _coarse ? "coarse" : "fine");
+        SetText(_boneLabel, (bone.Length == 0 ? "(no skeleton yet)" : _editing == Editing.Bones && _working.Find(bone) != null ? bone + "  [body]" : bone));
+        if (_editing == Editing.Sockets) { RefreshSocketsUi(); return; }
 
         if (_selected >= 0 && _selected < _working.Bodies.Count)
         {
@@ -761,6 +936,12 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         {
             SetText(_selectedLabel, "No body selected (profile settings below).");
         }
+    }
+
+    private void Show(string widget, bool visible)
+    {
+        Entity w = Proto.FindWidget(_root, widget);
+        if (w.IsAlive()) w.Get<WidgetComponent>().Visible = visible;
     }
 
     private void SetStatus(string text)

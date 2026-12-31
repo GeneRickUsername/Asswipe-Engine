@@ -1,0 +1,36 @@
+# What tools are worth (Asswipe.Shared/Prototypes/Tools). Ratings go from 1 to 5: Cutting, Sawing, Sewing, Gripping,
+# Driving, Prying, Striking, Heating, Precision. An item has them in its Tool component, and work asks for them, so
+# anything with the rating will do.
+#   perPoint        what each point over or under is worth on the roll; mostExtra: at most, for all points over
+#   mostUnder       further under than this, the tool can't do it
+#   perQuality      what each point of the tool's quality (-2 to 2) is worth
+#   fasterPerBonus  share of the time each point on the roll saves; fastest: the least share that is left
+- type: toolRules
+  id: Default
+  perPoint: 10
+  mostExtra: 20
+  mostUnder: 2
+  perQuality: 5
+  fasterPerBonus: 0.02
+  fastest: 0.5
+  bareHand: { Gripping: 2, Prying: 1, Precision: 2 }
+
+# Work on a machine's board (BoardToolSystem).
+#   needs    what it asks of a tool
+#   seconds  how long it takes with a tool that just suits it
+- type: toolStep
+  id: BoardScrew
+  needs: { Driving: 4 }
+
+- type: toolStep
+  id: BoardSolder
+  needs: { Heating: 3, Precision: 4 }
+
+- type: toolStep
+  id: BoardCut
+  needs: { Cutting: 2, Precision: 3 }
+
+- type: toolStep
+  id: BoardPry
+  needs: { Prying: 4 }
+  seconds: 1.5

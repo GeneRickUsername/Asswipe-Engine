@@ -1,0 +1,42 @@
+# Breaststroke, the glide: arms ahead, legs together.
+# Upright as it is here; SwimAnimationSystem lays the body down for the strokes. Effectors in character space (+Z forward, +X left).
+- type: pose
+  id: "Swim_Breast_Reach"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.2
+  handL: Hand_Open
+  handR: Hand_Open
+  bones:
+  - bone: "spine"
+    rotation: [-0.034899, 0, 0, 0.999391]
+  - bone: "chest"
+    rotation: [-0.069756, 0, 0, 0.997564]
+  - bone: "neck"
+    rotation: [-0.241922, 0, 0, 0.970296]
+  - bone: "head"
+    rotation: [-0.173648, 0, 0, 0.984808]
+  effectors:
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0.12, 2.1, 0.12]
+    pole: [0.7, 1.8, 0.3]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.12, 2.1, 0.12]
+    pole: [-0.7, 1.8, 0.3]
+  - bone: "foot.L"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0.17, 0.12, -0.08]
+    pole: [0.15, 0.6, 0.9]
+  - bone: "foot.R"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.17, 0.12, -0.08]
+    pole: [-0.15, 0.6, 0.9]
