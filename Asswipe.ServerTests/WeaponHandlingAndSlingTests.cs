@@ -134,7 +134,7 @@ public class WeaponHandlingAndSlingTests
         using var core = new Asswipe.Shared.Engine.Core(server: true);
         core.Initialize(Path.Combine(Directory.GetCurrentDirectory(), "Assets", "Prototypes"));
 
-        string[] expectedSuites = ["WeaponHandling", "CombatCycles", "AirCycles", "SwimCycles", "AnimCycles", "AnimRefs", "IdleAndProneVerify"];
+        string[] expectedSuites = ["WeaponHandling", "CombatCycles", "AirCycles", "SwimCycles", "AnimCycles", "AnimRefs", "IdleAndProneVerify", "SwordDrawHolsterVerify"];
         foreach (string id in expectedSuites)
         {
             var suite = core.PrototypeManager.TryIndex<AnimCaptureSuitePrototype>(id);

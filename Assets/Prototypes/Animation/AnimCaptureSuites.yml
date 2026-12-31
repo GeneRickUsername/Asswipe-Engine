@@ -220,3 +220,28 @@
   - { name: "sup_up_1",        mode: "SupineToStand", yaw: -1.35, pitch: 0.16, dist: 2.95, focus: [0, 0.40, 0.00], actionT: 0.36 }
   - { name: "sup_up_2",        mode: "SupineToStand", yaw: -1.35, pitch: 0.16, dist: 2.95, focus: [0, 0.55, 0.00], actionT: 0.68 }
   - { name: "sup_up_3",        mode: "SupineToStand", yaw: -1.35, pitch: 0.16, dist: 2.95, focus: [0, 0.78, 0.00], actionT: 1.02 }
+
+- type: animCaptureSuite
+  id: SwordDrawHolsterVerify
+  waitFrames: 18
+  shots:
+  # 1. Western / HEMA Left-Hip Cross-Draw (Grip -> Mid-Extract -> Tip Clear -> Two-Hand Guard)
+  - { name: "wdraw_0", mode: "SwordWestDraw",       yaw:  0.55, pitch: 0.10, dist: 3.15, focus: [0, 1.02, 0.08], phase: 0.18 }
+  - { name: "wdraw_1", mode: "SwordWestDraw",       yaw:  0.45, pitch: 0.10, dist: 3.15, focus: [0, 1.08, 0.10], phase: 0.42 }
+  - { name: "wdraw_2", mode: "SwordWestDraw",       yaw:  0.35, pitch: 0.10, dist: 3.25, focus: [0, 1.15, 0.12], phase: 0.62 }
+  - { name: "wdraw_3", mode: "SwordWestDraw",       yaw:  0.30, pitch: 0.10, dist: 3.20, focus: [0, 1.05, 0.10], phase: 0.92 }
+  # 2. Western / HEMA Left-Hip Re-Sheathing (Lift -> Tip Index -> Mid-Slide -> Seated)
+  - { name: "wstow_0", mode: "SwordWestStow",       yaw:  0.38, pitch: 0.10, dist: 3.25, focus: [0, 1.16, 0.10], phase: 0.32 }
+  - { name: "wstow_1", mode: "SwordWestStow",       yaw:  0.45, pitch: 0.10, dist: 3.20, focus: [0, 1.12, 0.10], phase: 0.44 }
+  - { name: "wstow_2", mode: "SwordWestStow",       yaw:  0.50, pitch: 0.10, dist: 3.15, focus: [0, 1.05, 0.08], phase: 0.70 }
+  - { name: "wstow_3", mode: "SwordWestStow",       yaw:  0.55, pitch: 0.10, dist: 3.10, focus: [0, 1.00, 0.08], phase: 0.96 }
+  # 3. Eastern Iaido Nukitsuke (Koiguchi Grip -> Saya-biki Extract -> Sayabanare Tip Clear -> Zanshin Slash)
+  - { name: "idraw_0", mode: "SwordIaidoNukitsuke", yaw:  0.55, pitch: 0.10, dist: 3.15, focus: [0, 0.98, 0.06], phase: 0.18 }
+  - { name: "idraw_1", mode: "SwordIaidoNukitsuke", yaw:  0.45, pitch: 0.10, dist: 3.20, focus: [0, 0.98, 0.08], phase: 0.40 }
+  - { name: "idraw_2", mode: "SwordIaidoNukitsuke", yaw:  0.35, pitch: 0.10, dist: 3.25, focus: [0, 1.02, 0.10], phase: 0.56 }
+  - { name: "idraw_3", mode: "SwordIaidoNukitsuke", yaw:  0.35, pitch: 0.10, dist: 3.30, focus: [0, 1.02, 0.10], phase: 0.86 }
+  # 4. Eastern Iaido Noto (Mune Contact -> Mune Slide Across Left Thumb -> Kissaki Entry -> Tsuba Seated)
+  - { name: "inoto_0", mode: "SwordIaidoNoto",      yaw:  0.35, pitch: 0.10, dist: 3.15, focus: [0, 1.02, 0.08], phase: 0.24 }
+  - { name: "inoto_1", mode: "SwordIaidoNoto",      yaw:  0.28, pitch: 0.10, dist: 3.20, focus: [0, 1.04, 0.10], phase: 0.44 }
+  - { name: "inoto_2", mode: "SwordIaidoNoto",      yaw:  0.35, pitch: 0.10, dist: 3.20, focus: [0, 1.02, 0.10], phase: 0.62 }
+  - { name: "inoto_3", mode: "SwordIaidoNoto",      yaw:  0.50, pitch: 0.10, dist: 3.10, focus: [0, 0.98, 0.08], phase: 0.96 }

@@ -112,16 +112,39 @@ public class ParametricCombatTests
         var chamber = ParametricCombatModel.Evaluate(BaseInput(
             sword: SwordSchool.EasternKenjutsu, grip: WeaponGripStyle.OneHanded, draw: WeaponDrawStyle.IaidoNukitsuke,
             tech: CombatTechniqueKind.Nukitsuke, phase: 0.20f, armed: true));
+        var sayabanare = ParametricCombatModel.Evaluate(BaseInput(
+            sword: SwordSchool.EasternKenjutsu, grip: WeaponGripStyle.OneHanded, draw: WeaponDrawStyle.IaidoNukitsuke,
+            tech: CombatTechniqueKind.Nukitsuke, phase: 0.56f, armed: true));
         var strike = ParametricCombatModel.Evaluate(BaseInput(
             sword: SwordSchool.EasternKenjutsu, grip: WeaponGripStyle.OneHanded, draw: WeaponDrawStyle.IaidoNukitsuke,
             tech: CombatTechniqueKind.Nukitsuke, phase: 0.78f, armed: true));
 
-        // Left hand performs saya-biki (pulls scabbard rearward along -Z from chamber to draw-cut)
-        Assert.True(strike.LeftArm.EndTarget.Z < chamber.LeftArm.EndTarget.Z - 0.05f);
-        // Right hand sweeps explosively across from left hip (+X) out to right front (-X, +Z)
-        Assert.True(chamber.RightArm.EndTarget.X > 0f);
+        // Left hand performs saya-biki (pulls scabbard rearward >= 0.14m from chamber to sayabanare, staying rearward in strike!)
+        Assert.True(sayabanare.LeftArm.EndTarget.Z < chamber.LeftArm.EndTarget.Z - 0.14f);
+        Assert.True(strike.LeftArm.EndTarget.Z < chamber.LeftArm.EndTarget.Z - 0.02f);
+        // Right hand acquires tsuka cleanly IN FRONT of belly (+Z > 0.14 m) then sweeps explosively out to right front (-X, +Z)
+        Assert.True(chamber.RightArm.EndTarget.X > 0f && chamber.RightArm.EndTarget.Z > 0.14f,
+            $"Expected front-left tsuka grip, got ({chamber.RightArm.EndTarget.X:0.000}, {chamber.RightArm.EndTarget.Z:0.000})");
         Assert.True(strike.RightArm.EndTarget.X < -0.15f);
         Assert.True(strike.RightArm.EndTarget.Z > chamber.RightArm.EndTarget.Z + 0.15f);
+
+        // Western Left-Hip Cross-Draw keeps sword collinear along bore until full tip clearance (0.875 m) while off-hand braces left scabbard!
+        var westMid = ParametricCombatModel.Evaluate(BaseInput(
+            sword: SwordSchool.WesternLongsword, grip: WeaponGripStyle.TwoHanded, draw: WeaponDrawStyle.WesternCrossDraw,
+            tech: CombatTechniqueKind.DrawWeapon, phase: 0.45f, armed: true));
+        Assert.True(westMid.PinBladeToLiveBore && westMid.PinOffHandToLiveMouth && westMid.AlignWeaponOriginToTarget);
+        Assert.True(westMid.LeftArm.EndTarget.X > 0.10f, "Off-hand must grip left-hip scabbard during Western cross-draw");
+        Assert.InRange(westMid.LiveBoreDistance, 0.30f, 0.75f);
+
+        // Eastern Iaido Noto mune-slide aims blade straight through live koiguchi mouth before collinear bore insertion!
+        var notoMune = ParametricCombatModel.Evaluate(BaseInput(
+            sword: SwordSchool.EasternKenjutsu, grip: WeaponGripStyle.OneHanded, draw: WeaponDrawStyle.IaidoNukitsuke,
+            tech: CombatTechniqueKind.StowWeapon, phase: 0.42f, armed: true));
+        var notoSeat = ParametricCombatModel.Evaluate(BaseInput(
+            sword: SwordSchool.EasternKenjutsu, grip: WeaponGripStyle.OneHanded, draw: WeaponDrawStyle.IaidoNukitsuke,
+            tech: CombatTechniqueKind.StowWeapon, phase: 0.85f, armed: true));
+        Assert.True(notoMune.PinMuneToLiveMouth && notoMune.PinOffHandToLiveMouth);
+        Assert.True(notoSeat.PinBladeToLiveBore && notoSeat.LiveBoreDistance < 0.35f);
     }
 
     [Fact]

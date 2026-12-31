@@ -104,26 +104,23 @@ public sealed class ScabbardPhysicsSystem : EntitySystem
                     ref var vt = ref dyn.Visual.Get<TransformComponent>();
                     vt.Position = pt.Position + Vector3.Transform(dyn.HingeLocal * ps, pr).ToDouble();
                     vt.Rotation = pr;
-                    vt.Scale = ps;
+                    vt.Scale = new Vector3(ScabbardPhysicsModel.ScabbardMeshScale);
                     vt.WorldMatrix = vt.LocalMatrix;
                 }
                 continue;
             }
 
-            // Authentic carry side: Eastern Iaido wears the katana scabbard on the LEFT hip (+X) for Saya-biki cross-draw;
-            // Western hip carry defaults to the right hip (-X) matching SwordBelt.yml!
-            bool leftHipCarry = ap.Wearer.Has<CombatStyleComponent>()
-                && ap.Wearer.Get<CombatStyleComponent>().DrawStyle == WeaponDrawStyle.IaidoNukitsuke;
-            Vector3 desiredHinge = leftHipCarry
+            // Authentic historical carry side: BOTH Western Longsword cross-draw AND Eastern Iaido wear the scabbard
+            // on the LEFT hip (+X) for right-handed fighters (mirroring to Right hip -X only for left-handed fighters)!
+            bool leftHanded = ap.Wearer.Has<NaturalWeaponsComponent>()
+                && NaturalWeaponsComponent.LeadsLeft(ap.Wearer);
+            Vector3 baseHinge = leftHanded
                 ? new Vector3(-ScabbardPhysicsModel.DefaultHingeLocal.X, ScabbardPhysicsModel.DefaultHingeLocal.Y, ScabbardPhysicsModel.DefaultHingeLocal.Z)
                 : ScabbardPhysicsModel.DefaultHingeLocal;
-            if (MathF.Sign(desiredHinge.X) != MathF.Sign(dyn.HingeLocal.X))
+            if (MathF.Sign(baseHinge.X) != MathF.Sign(dyn.HingeLocal.X))
                 dyn.Spring = default;
-            dyn.HingeLocal = desiredHinge;
 
             Vector3 pieceScale = ArmorSocket.SafeScaleOf(ap.WornScale);
-            Vector3 scaledHinge = dyn.HingeLocal * pieceScale;
-            Vector3D<double> hingeWorld = piecePos + Vector3.Transform(scaledHinge, pieceRot).ToDouble();
 
             // Gather live thigh, shin, and pelvis capsules in hip/belt local frame for exact zero-clipping avoidance!
             int capCount = BuildLegCapsulesInHipSpace(ap.Wearer, piecePos, pieceRot, capsules);
@@ -131,7 +128,16 @@ public sealed class ScabbardPhysicsSystem : EntitySystem
             float drawTilt = DrawPhysics.ActiveScabbardTiltRad(ap.Wearer);
             float sayaBiki = DrawPhysics.ActiveIaidoSayaBiki(ap.Wearer);
 
-            // Solve 2-DOF pendulum + exact capsule push-out!
+            // Shared off-hand draw/stow scabbard pose (exact same math as ParametricCombatModel so blade is 100% collinear with bore!)
+            ScabbardHandControl handCtrl = default;
+            if (ap.Wearer.Has<CombatStyleComponent>())
+            {
+                ref readonly var cs = ref ap.Wearer.Get<CombatStyleComponent>();
+                if (cs.StanceWeight > 0.25f || cs.PreviewOverride)
+                    handCtrl = ScabbardPhysicsModel.ComputeActiveDrawControl(cs.ActiveTechnique, cs.DrawStyle, cs.TechniquePhase, leftHanded);
+            }
+
+            // Solve 2-DOF pendulum + off-hand Saya-biki/cross-draw control + exact capsule push-out!
             dyn.DeltaRot = ScabbardPhysicsModel.Step(
                 ref dyn.Spring,
                 dt,
@@ -141,15 +147,20 @@ public sealed class ScabbardPhysicsSystem : EntitySystem
                 drawTilt,
                 sayaBiki,
                 capsules[..capCount],
-                scaledHinge);
+                baseHinge * pieceScale,
+                handCtrl);
 
-            // Place the dynamic scabbard mesh cleanly at the hip hanger hinge!
+            dyn.HingeLocal = baseHinge + dyn.Spring.HingeShiftLocal;
+            Vector3 scaledHinge = dyn.HingeLocal * pieceScale;
+            Vector3D<double> hingeWorld = piecePos + Vector3.Transform(scaledHinge, pieceRot).ToDouble();
+
+            // Place the dynamic scabbard mesh cleanly at the hip hanger hinge with UNIFORM scale (never stretched by oval waist scale)!
             if (SkeletonHierarchy.IsAlive(dyn.Visual))
             {
                 ref var vt = ref dyn.Visual.Get<TransformComponent>();
                 vt.Position = hingeWorld;
                 vt.Rotation = Quaternion.Normalize(Quaternion.Concatenate(dyn.DeltaRot, pieceRot));
-                vt.Scale = pieceScale;
+                vt.Scale = new Vector3(ScabbardPhysicsModel.ScabbardMeshScale);
                 vt.WorldMatrix = vt.LocalMatrix;
             }
         }

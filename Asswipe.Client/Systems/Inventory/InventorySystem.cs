@@ -4,6 +4,7 @@ using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
@@ -406,11 +407,13 @@ public sealed class InventorySystem : EntitySystem
         if (s.Name.Contains("Scabbard", StringComparison.OrdinalIgnoreCase)
             && _scabbards.TryGetDynamicOffset(container, out var hingeLocal, out var deltaRot))
         {
-            // Mirror X onto left hip automatically when wearing in Iaido left-hip carry!
-            if (hingeLocal.X > 0f && localPos.X < 0f) localPos.X = -localPos.X;
+            // Place stowed sword EXACTLY collinear with sword_scabbard.glb's mouth collar & tube centerline (0 mm offset)!
             Vector3 scaledHinge = hingeLocal * pieceScale;
-            localPos = scaledHinge + Vector3.Transform(localPos - scaledHinge, deltaRot);
-            localRot = Quaternion.Normalize(Quaternion.Concatenate(localRot, deltaRot));
+            Vector3 tubeDir = Vector3.Normalize(Vector3.Transform(ScabbardPhysicsModel.RestTubeDirLocal, deltaRot));
+            Vector3 mouthLocal = scaledHinge + Vector3.Transform(ScabbardPhysicsModel.MouthOffsetLocal, deltaRot);
+            // Crossguard sits at weapon +Z = 0.090 m, so placing weapon origin 0.090 m out from mouth seats crossguard flush!
+            localPos = mouthLocal - tubeDir * 0.090f;
+            localRot = Asswipe.Client.Systems.Combat.HolsterSystem.LookRotation(tubeDir, Vector3.UnitY);
         }
         position = piecePos + Vector3.Transform(localPos, pieceRot).ToDouble();
         rotation = Quaternion.Normalize(Quaternion.Concatenate(localRot, pieceRot));
