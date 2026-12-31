@@ -1,8 +1,8 @@
-# A sling over the right shoulder that carries a rifle across the back, muzzle down to the left and the grip out to the right hand,
-# with a pouch for a magazine on the chest.
+# A bandolier over the right shoulder that carries a rifle across the back, muzzle down to the left and the grip out to the right hand,
+# with a pouch for a magazine on the chest. (Distinct from the modular RifleSling weapon attachment in WeaponAttachments.yml.)
 # Piece frame = the chest bone's (+X left, +Y up, +Z forward).
 - type: entity
-  id: RifleSling
+  id: RifleBandolier
   components:
   - type: Worth
     money: Dollar
@@ -17,7 +17,7 @@
     - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
     - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
   - type: ArmorPiece
-    name: "Rifle sling"
+    name: "Rifle bandolier"
     socket: "Back"
     bone: "chest"
     offset: [0.0, 0.0, 0.0]

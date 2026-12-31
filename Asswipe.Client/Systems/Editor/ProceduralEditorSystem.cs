@@ -41,6 +41,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     [Dependency] private WidgetInteractionSystem _interaction = default!;
     [Dependency] private WeaponGripSystem _weaponGrips = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private EntityHierarchySystem _hierarchy = default!;
     [Dependency] private ScabbardPhysicsSystem _scabbards = default!;
     [Dependency] private WeaponSlingSystem _slings = default!;
 
@@ -184,6 +185,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private HolsterSlot? _previewSwordHolster;
     private bool _previewSwordSpawned;
     private Entity _previewRifle = Entity.Null;
+    private Entity _previewRifleSling = Entity.Null;
     private string _previewProto = string.Empty;
     private bool _rigReady;
     private readonly List<string> _protoIds = new();
@@ -321,7 +323,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 wh.HasSolvedWeaponPose = false;
             }
             SyncPreviewSword(IsSwordPreviewMode(mode));
-            SyncPreviewRifle(IsWeaponHandlingPreviewMode(mode));
+            SyncPreviewRifle(IsWeaponHandlingPreviewMode(mode), IsSlingPreviewMode(mode));
             bool isAirFlip = mode is PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip;
             bool isAirOther = mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace;
             if (isAirFlip || isAirOther)
@@ -517,7 +519,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private void DespawnPreview()
     {
         SyncPreviewSword(false);
-        SyncPreviewRifle(false);
+        SyncPreviewRifle(false, false);
         if (SkeletonHierarchy.IsAlive(_preview)) DespawnEntity(_preview);
         _preview = Entity.Null;
         _rigReady = false;
@@ -647,7 +649,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             cs.ClinchMove = CombatTechniqueKind.None;
         }
         SyncPreviewSword(IsSwordPreviewMode(_mode));
-        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode), IsSlingPreviewMode(_mode));
         if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
         {
             ref var wh = ref _preview.Get<WeaponHandlingComponent>();
@@ -990,11 +992,15 @@ public sealed class ProceduralEditorSystem : EntitySystem
         or PreviewMode.WeaponRelaxedCarry or PreviewMode.WeaponPatrolSling or PreviewMode.WeaponBackSling
         or PreviewMode.WeaponShoulderSling or PreviewMode.WeaponDonSling or PreviewMode.WeaponSwimToBack;
 
+    private static bool IsSlingPreviewMode(PreviewMode mode) => mode is
+        PreviewMode.WeaponPatrolSling or PreviewMode.WeaponBackSling or PreviewMode.WeaponShoulderSling
+        or PreviewMode.WeaponDonSling or PreviewMode.WeaponSwimToBack;
+
     private static void ConfigureWeaponHandlingPreview(ref WeaponHandlingComponent wh, PreviewMode mode, float phase)
     {
         wh.PreviewOverride = true;
         wh.PreviewWeaponId = "M16";
-        wh.HasSling = true;
+        wh.HasSling = IsSlingPreviewMode(mode);
         wh.ActionPhase = Math.Clamp(phase, 0f, 1f);
         wh.ActiveAction = WeaponHandlingAction.None;
         switch (mode)
@@ -1018,27 +1024,61 @@ public sealed class ProceduralEditorSystem : EntitySystem
         }
     }
 
-    private void SyncPreviewRifle(bool wantRifle)
+    private void SyncPreviewRifle(bool wantRifle, bool wantSling)
     {
         if (!SkeletonHierarchy.IsAlive(_preview))
         {
+            if (SkeletonHierarchy.IsAlive(_previewRifleSling)) DespawnEntity(_previewRifleSling);
+            _previewRifleSling = Entity.Null;
             if (SkeletonHierarchy.IsAlive(_previewRifle)) DespawnEntity(_previewRifle);
             _previewRifle = Entity.Null;
             return;
         }
         if (wantRifle)
         {
-            if (SkeletonHierarchy.IsAlive(_previewRifle) && new WeaponView(_preview).Held == _previewRifle) return;
-            if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
-            if (HandsSystem.All(_preview).Length == 0) return;
-            if (_weaponGrips.Give(_preview, "M16"))
-                _previewRifle = new WeaponView(_preview).Held;
+            if (!SkeletonHierarchy.IsAlive(_previewRifle) || new WeaponView(_preview).Held != _previewRifle)
+            {
+                if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
+                if (HandsSystem.All(_preview).Length == 0) return;
+                if (_weaponGrips.Give(_preview, "M16"))
+                    _previewRifle = new WeaponView(_preview).Held;
+            }
+            if (SkeletonHierarchy.IsAlive(_previewRifle))
+            {
+                if (wantSling)
+                {
+                    if (!SkeletonHierarchy.IsAlive(_previewRifleSling))
+                    {
+                        var sling = Proto.SpawnFromPrototype("RifleSling");
+                        if (SkeletonHierarchy.IsAlive(sling))
+                        {
+                            _hierarchy.AttachChild(_previewRifle, sling);
+                            _previewRifleSling = sling;
+                        }
+                    }
+                }
+                else if (SkeletonHierarchy.IsAlive(_previewRifleSling))
+                {
+                    _hierarchy.DetachChild(_previewRifle, _previewRifleSling);
+                    DespawnEntity(_previewRifleSling);
+                    _previewRifleSling = Entity.Null;
+                }
+            }
         }
-        else if (SkeletonHierarchy.IsAlive(_previewRifle))
+        else
         {
-            _hands.LetGo(_preview, _previewRifle);
-            DespawnEntity(_previewRifle);
-            _previewRifle = Entity.Null;
+            if (SkeletonHierarchy.IsAlive(_previewRifleSling))
+            {
+                if (SkeletonHierarchy.IsAlive(_previewRifle)) _hierarchy.DetachChild(_previewRifle, _previewRifleSling);
+                DespawnEntity(_previewRifleSling);
+                _previewRifleSling = Entity.Null;
+            }
+            if (SkeletonHierarchy.IsAlive(_previewRifle))
+            {
+                _hands.LetGo(_preview, _previewRifle);
+                DespawnEntity(_previewRifle);
+                _previewRifle = Entity.Null;
+            }
         }
     }
 
@@ -1071,7 +1111,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             sw.Weight = Vector2.Zero;
         }
         SyncPreviewSword(false);
-        SyncPreviewRifle(true);
+        SyncPreviewRifle(true, IsSlingPreviewMode(_mode));
         if (!_preview.Has<WeaponHandlingComponent>())
             AddComponent(_preview, WeaponHandlingComponent.Default);
         ref var wh = ref _preview.Get<WeaponHandlingComponent>();
@@ -1279,7 +1319,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
         }
 
         SyncPreviewSword(IsSwordPreviewMode(_mode));
-        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode), IsSlingPreviewMode(_mode));
         if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
         {
             ref var wh = ref _preview.Get<WeaponHandlingComponent>();
@@ -1328,7 +1368,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             cs.ClinchMove = CombatTechniqueKind.None;
         }
         SyncPreviewSword(IsSwordPreviewMode(_mode));
-        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode), IsSlingPreviewMode(_mode));
         if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
         {
             ref var wh = ref _preview.Get<WeaponHandlingComponent>();

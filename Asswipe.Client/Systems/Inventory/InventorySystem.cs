@@ -411,9 +411,10 @@ public sealed class InventorySystem : EntitySystem
             Vector3 scaledHinge = hingeLocal * pieceScale;
             Vector3 tubeDir = Vector3.Normalize(Vector3.Transform(ScabbardPhysicsModel.RestTubeDirLocal, deltaRot));
             Vector3 mouthLocal = scaledHinge + Vector3.Transform(ScabbardPhysicsModel.MouthOffsetLocal, deltaRot);
-            // Crossguard sits at weapon +Z = 0.090 m, so placing weapon origin 0.090 m out from mouth seats crossguard flush!
-            localPos = mouthLocal - tubeDir * 0.090f;
+            // Crossguard sits at weapon +Z = 0.090 m; WeaponPlacementSystem.Place subtracts Sword.yml Grip offset
+            // (-0.02468, -0.03082, -0.00226) from slot world pos, so compensate here to seat blade dead-center in bore!
             localRot = Asswipe.Client.Systems.Combat.HolsterSystem.LookRotation(tubeDir, Vector3.UnitY);
+            localPos = mouthLocal - tubeDir * 0.090f + Vector3.Transform(new Vector3(-0.02468f, -0.03082f, -0.00226f), localRot);
         }
         position = piecePos + Vector3.Transform(localPos, pieceRot).ToDouble();
         rotation = Quaternion.Normalize(Quaternion.Concatenate(localRot, pieceRot));

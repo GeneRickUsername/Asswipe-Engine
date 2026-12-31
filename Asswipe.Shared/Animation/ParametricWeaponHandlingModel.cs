@@ -86,21 +86,34 @@ public static class ParametricWeaponHandlingModel
             ? input.Geometry
             : WeaponHandlingGeometry.M16Default;
 
-        ParametricWeaponHandlingSample s;
-        if (input.Action != WeaponHandlingAction.None)
+        // Without a mounted RifleSling attachment, sling-donning/stowing actions and hands-free sling postures fall back cleanly
+        // to held RelaxedCarry so an unslinged rifle never floats unsupported in mid-air!
+        WeaponCarryPosture effPosture = input.Posture;
+        WeaponHandlingAction effAction = input.Action;
+        if (!input.HasSling)
         {
-            s = input.Action switch
+            if (effAction is WeaponHandlingAction.DonSlingLoopThrow or WeaponHandlingAction.SwimToBackSling
+                or WeaponHandlingAction.PresentFromSling or WeaponHandlingAction.DoffSlingOverhead)
+                effAction = WeaponHandlingAction.None;
+            if (effPosture is WeaponCarryPosture.PatrolSlingHang or WeaponCarryPosture.BackSlingCarry or WeaponCarryPosture.ShoulderSlingCarry)
+                effPosture = WeaponCarryPosture.RelaxedCarry;
+        }
+
+        ParametricWeaponHandlingSample s;
+        if (effAction != WeaponHandlingAction.None)
+        {
+            s = effAction switch
             {
                 WeaponHandlingAction.DonSlingLoopThrow => EvaluateDonSlingLoopThrow(in input, geom, hipY, hipX, footY, shY, eyeY, sH),
                 WeaponHandlingAction.SwimToBackSling => EvaluateSwimToBackSling(in input, geom, hipY, hipX, footY, shY, eyeY, sH),
                 WeaponHandlingAction.PresentFromSling => EvaluatePresentFromSling(in input, geom, hipY, hipX, footY, shY, eyeY, sH),
                 WeaponHandlingAction.DoffSlingOverhead => EvaluateDoffSlingOverhead(in input, geom, hipY, hipX, footY, shY, eyeY, sH),
-                _ => EvaluatePosture(input.Posture, input.AimPitchRad, input.HasSling, geom, hipY, hipX, footY, shY, eyeY, sH),
+                _ => EvaluatePosture(effPosture, input.AimPitchRad, input.HasSling, geom, hipY, hipX, footY, shY, eyeY, sH),
             };
         }
         else
         {
-            s = EvaluatePosture(input.Posture, input.AimPitchRad, input.HasSling, geom, hipY, hipX, footY, shY, eyeY, sH);
+            s = EvaluatePosture(effPosture, input.AimPitchRad, input.HasSling, geom, hipY, hipX, footY, shY, eyeY, sH);
         }
 
         // Compute exact hand targets from weapon sockets whenever a hand is actively holding the weapon!

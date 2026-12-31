@@ -1,4 +1,5 @@
 using System.Numerics;
+using Arch.Core.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Prototypes.Animation;
@@ -210,5 +211,53 @@ public class WeaponHandlingAndSlingTests
         Assert.True(sprintSample.StrideHeightScale >= 3.6f, $"Sprint flight height scale should reach >= 3.6x, got {sprintSample.StrideHeightScale:0.00}");
         float peakFrontForearmY = MathF.Max(sprintSample.LeftArm.ForearmDir.Y, sprintSample.RightArm.ForearmDir.Y);
         Assert.True(peakFrontForearmY > 0.28f, $"Sprint front forearm must pump upward toward upper chest/collarbone, got Y={peakFrontForearmY:0.00}");
+    }
+
+    [Fact]
+    public void RifleSlingAttachment_HasUniqueEntityPrototypeAndOptInHandlingFallback()
+    {
+        using var core = new Asswipe.Shared.Engine.Core(server: true);
+        core.Initialize(Path.Combine(Directory.GetCurrentDirectory(), "Assets", "Prototypes"));
+
+        // 1. RifleSling must resolve unambiguously as the modular WeaponAttachment (kind: Sling), never overwritten by an ArmorPiece!
+        var slingProto = core.PrototypeManager.TryGetEntityPrototype("RifleSling");
+        Assert.NotNull(slingProto);
+        Assert.True(slingProto!.Components.ContainsKey("WeaponAttachment"), "RifleSling must be a modular WeaponAttachment entity");
+        Assert.False(slingProto.Components.ContainsKey("ArmorPiece"), "RifleSling must not collide with the back RifleBandolier ArmorPiece");
+
+        var spawned = core.PrototypeManager.SpawnFromPrototype("RifleSling");
+        Assert.True(spawned.Has<Asswipe.Shared.Components.Weapons.WeaponAttachmentComponent>());
+        var att = spawned.Get<Asswipe.Shared.Components.Weapons.WeaponAttachmentComponent>();
+        Assert.Equal(Asswipe.Shared.Components.Weapons.WeaponAttachmentKind.Sling, att.Kind);
+        Assert.Equal("Sling", att.Socket);
+        Assert.True(att.Fits("M16") && att.Fits("BlueHeavyRifle"), "RifleSling should fit M16 and generic long rifles");
+
+        // 2. Back carrier in GunBeltKit resolves cleanly as RifleBandolier!
+        var bandolierProto = core.PrototypeManager.TryGetEntityPrototype("RifleBandolier");
+        Assert.NotNull(bandolierProto);
+        Assert.True(bandolierProto!.Components.ContainsKey("ArmorPiece"));
+
+        // 3. Without a mounted RifleSling (HasSling = false), bare rifle ADS stays clean and hands-free sling postures fall back to held carry!
+        var geom = WeaponHandlingGeometry.M16Default;
+        var bareAds = ParametricWeaponHandlingModel.Evaluate(new ParametricWeaponHandlingInput
+        {
+            Posture = WeaponCarryPosture.Ads, Geometry = geom, HasSling = false, HipY = 0.96f, HipX = 0.105f, FootY = 0.12f
+        });
+        Assert.True(bareAds.Active && bareAds.RightHandOnWeapon && bareAds.LeftHandOnWeapon);
+        Assert.Equal(WeaponSlingTopology.FreeHanging, bareAds.SlingTopology);
+
+        var barePatrol = ParametricWeaponHandlingModel.Evaluate(new ParametricWeaponHandlingInput
+        {
+            Posture = WeaponCarryPosture.PatrolSlingHang, Geometry = geom, HasSling = false, HipY = 0.96f, HipX = 0.105f, FootY = 0.12f
+        });
+        Assert.True(barePatrol.RightHandOnWeapon, "Unslinged rifle must never float hands-free in PatrolSlingHang");
+
+        var bareDon = ParametricWeaponHandlingModel.Evaluate(new ParametricWeaponHandlingInput
+        {
+            Posture = WeaponCarryPosture.PatrolSlingHang, Action = WeaponHandlingAction.DonSlingLoopThrow, ActionPhase = 0.45f,
+            Geometry = geom, HasSling = false, HipY = 0.96f, HipX = 0.105f, FootY = 0.12f
+        });
+        Assert.Equal(WeaponSlingTopology.FreeHanging, bareDon.SlingTopology);
+        Assert.True(bareDon.RightHandOnWeapon);
     }
 }

@@ -78,7 +78,7 @@ public sealed class WeaponSlingSystem : EntitySystem
         foreach (var rig in _candidates)
         {
             if (!SkeletonHierarchy.IsAlive(rig)) continue;
-            if (!TryResolveActiveSlingEndpoints(rig, out var def, out var frontWorld, out var rearWorld,
+            if (!TryResolveActiveSlingEndpoints(rig, out var def, out var slingEnt, out var frontWorld, out var rearWorld,
                 out var topology, out float loopOpen, out float slack, out bool snapEq))
             {
                 if (_slings.TryGetValue(rig, out var existing) && existing.Visible)
@@ -88,7 +88,7 @@ public sealed class WeaponSlingSystem : EntitySystem
 
             if (!_slings.TryGetValue(rig, out var vis))
                 _slings[rig] = vis = new SlingRigVisual();
-            EnsureVisualEntities(vis);
+            EnsureVisualEntities(vis, slingEnt);
 
             ref readonly var rt = ref rig.Get<TransformComponent>();
             Quaternion rigRot = rt.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(rt.Rotation) : Quaternion.Identity;
@@ -164,6 +164,7 @@ public sealed class WeaponSlingSystem : EntitySystem
     private bool TryResolveActiveSlingEndpoints(
         Entity rig,
         out WeaponDefinitionPrototype? def,
+        out Entity slingAttachmentEnt,
         out Vector3D<double> frontWorld,
         out Vector3D<double> rearWorld,
         out WeaponSlingTopology topology,
@@ -172,6 +173,7 @@ public sealed class WeaponSlingSystem : EntitySystem
         out bool snapEquilibrium)
     {
         def = null;
+        slingAttachmentEnt = Entity.Null;
         frontWorld = default;
         rearWorld = default;
         topology = WeaponSlingTopology.CrossBodyFront;
@@ -180,20 +182,33 @@ public sealed class WeaponSlingSystem : EntitySystem
         snapEquilibrium = false;
 
         // 1. Active WeaponHandlingComponent (editor preview OR live slinging/handling!)
+        //    STRICTLY opt-in: live weapons ONLY render a sling when a RifleSling (WeaponAttachmentKind.Sling) entity is
+        //    actually mounted on the weapon! Editor previews only render a sling when wh.HasSling is explicitly enabled.
         if (rig.Has<WeaponHandlingComponent>())
         {
             ref readonly var wh = ref rig.Get<WeaponHandlingComponent>();
-            if (wh.HasSolvedWeaponPose && (wh.HasSling || wh.PreviewOverride))
+            if (wh.HasSolvedWeaponPose)
             {
                 string? wid = wh.PreviewOverride ? wh.PreviewWeaponId : null;
-                if (string.IsNullOrEmpty(wid) && rig.Has<NaturalWeaponsComponent>())
+                Entity activeItem = Entity.Null;
+                if (rig.Has<NaturalWeaponsComponent>())
                 {
                     var wv = new WeaponView(rig);
-                    if (wv.Current >= 0) wid = wv.IdAt(wv.Current);
+                    if (wv.Current >= 0)
+                    {
+                        if (string.IsNullOrEmpty(wid)) wid = wv.IdAt(wv.Current);
+                        activeItem = wv.ItemAt(wv.Current) ?? Entity.Null;
+                    }
+                    if (activeItem == Entity.Null) activeItem = wv.Held;
                 }
+                bool mounted = SkeletonHierarchy.IsAlive(activeItem)
+                    && WeaponPlacementSystem.TryGetAttachmentEntity(activeItem, WeaponAttachmentKind.Sling, out slingAttachmentEnt);
+                bool allowSling = wh.PreviewOverride ? (wh.HasSling || mounted) : mounted;
+                if (!allowSling) return false;
+
                 def = !string.IsNullOrEmpty(wid) ? Proto.TryIndex<WeaponDefinitionPrototype>(wid) : null;
                 var geom = WeaponHandlingGeometry.Resolve(def);
-                if (!geom.HasTwoPointSling && !wh.HasSling) return false;
+                if (!geom.HasTwoPointSling) return false;
 
                 ref readonly var rt = ref rig.Get<TransformComponent>();
                 Quaternion rigRot = rt.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(rt.Rotation) : Quaternion.Identity;
@@ -209,18 +224,22 @@ public sealed class WeaponSlingSystem : EntitySystem
             }
         }
 
-        // 2. Live placed long weapon (M16 or any rifle with SlingFront/SlingRear or worn RifleSling!)
+        // 2. Live placed weapons: ONLY render the 2-point sling when THAT weapon entity has a mounted RifleSling attachment!
         var placed = _weapons.Placed(rig);
-        if (placed.Count == 0) return false;
+        if (placed.Count == 0 || !rig.Has<NaturalWeaponsComponent>()) return false;
+        var weapons = new WeaponView(rig);
         for (int i = 0; i < placed.Count; i++)
         {
             var p = placed[i];
             if (p.Where == WeaponPlacementSystem.Where.Hidden) continue;
+            Entity item = weapons.ItemAt(p.Slot) ?? Entity.Null;
+            if (!SkeletonHierarchy.IsAlive(item) ||
+                !WeaponPlacementSystem.TryGetAttachmentEntity(item, WeaponAttachmentKind.Sling, out slingAttachmentEnt))
+                continue;
+
             var cand = Proto.TryIndex<WeaponDefinitionPrototype>(p.Weapon);
             if (cand == null) continue;
             var geom = WeaponHandlingGeometry.Resolve(cand);
-            bool hasExplicit = cand.FindSocket(WeaponSocketKind.SlingFront) != null && cand.FindSocket(WeaponSocketKind.SlingRear) != null;
-            if (!hasExplicit && !(geom.IsTwoHanded && HasWornRifleSling(rig))) continue;
 
             def = cand;
             frontWorld = p.ToWorld(geom.SlingFrontLocal);
@@ -230,21 +249,6 @@ public sealed class WeaponSlingSystem : EntitySystem
                 : WeaponSlingTopology.CrossBodyFront;
             slack = p.Where == WeaponPlacementSystem.Where.Holstered ? 0.02f : 0.12f;
             return true;
-        }
-        return false;
-    }
-
-    private bool HasWornRifleSling(Entity rig)
-    {
-        if (!rig.Has<ChildrenComponent>() || rig.Get<ChildrenComponent>().Entities is not { } children) return false;
-        foreach (var ch in children)
-        {
-            if (SkeletonHierarchy.IsAlive(ch) && ch.Has<ArmorPieceComponent>() && ch.Has<ContainerComponent>())
-            {
-                var slots = ch.Get<ContainerComponent>().Slots;
-                if (slots != null && slots.Any(s => string.Equals(s.Name, "Rifle", StringComparison.OrdinalIgnoreCase)))
-                    return true;
-            }
         }
         return false;
     }
@@ -296,17 +300,19 @@ public sealed class WeaponSlingSystem : EntitySystem
             _swivelMeshId = _meshes.GetOrMake(SwivelMeshKey, BuildSwivelMesh);
     }
 
-    private void EnsureVisualEntities(SlingRigVisual vis)
+    private void EnsureVisualEntities(SlingRigVisual vis, Entity slingAttachmentEnt)
     {
-        // Olive-drab / tactical cordura nylon webbing material (clearly readable against skin, armor, and black rifle!)
-        var strapMat = new List<MaterialSlot>
+        // Inherit webbing & hardware colors from the mounted RifleSling entity when available; fallback to olive-drab cordura!
+        var strapSlot = new MaterialSlot { Type = SurfaceMaterial.Leather, ColorA = new Vector3(0.24f, 0.25f, 0.16f), ColorB = new Vector3(0.19f, 0.20f, 0.13f), ColorC = new Vector3(0.14f, 0.15f, 0.10f) };
+        var metalSlot = new MaterialSlot { Type = SurfaceMaterial.Metal, ColorA = new Vector3(0.18f, 0.19f, 0.21f), ColorB = new Vector3(0.13f, 0.14f, 0.16f), ColorC = new Vector3(0.09f, 0.10f, 0.11f) };
+        if (SkeletonHierarchy.IsAlive(slingAttachmentEnt) && slingAttachmentEnt.Has<MaterialComponent>() &&
+            slingAttachmentEnt.Get<MaterialComponent>().Slots is { Count: > 0 } attSlots)
         {
-            new() { Type = SurfaceMaterial.Leather, ColorA = new Vector3(0.24f, 0.25f, 0.16f), ColorB = new Vector3(0.19f, 0.20f, 0.13f), ColorC = new Vector3(0.14f, 0.15f, 0.10f) },
-        };
-        var metalMat = new List<MaterialSlot>
-        {
-            new() { Type = SurfaceMaterial.Metal, ColorA = new Vector3(0.18f, 0.19f, 0.21f), ColorB = new Vector3(0.13f, 0.14f, 0.16f), ColorC = new Vector3(0.09f, 0.10f, 0.11f) },
-        };
+            strapSlot = attSlots[0];
+            if (attSlots.Count > 1) metalSlot = attSlots[1];
+        }
+        var strapMat = new List<MaterialSlot> { strapSlot };
+        var metalMat = new List<MaterialSlot> { metalSlot };
 
         for (int i = 0; i < SegmentCount; i++)
         {
