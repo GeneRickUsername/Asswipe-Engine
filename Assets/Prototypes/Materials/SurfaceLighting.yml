@@ -64,6 +64,28 @@
   fresnel: 1.0
   specular: 0.5                   # 4% reflectance
 
+# Planet terrain (terrain.frag): dielectric fresnel for wet shorelines, rocky facets, and crystalline snow,
+# plus soft sub-surface wrap for snow / grassy ground when translucency > 0.
+- type: surfaceLighting
+  id: Terrain
+  materialId: 12
+  specularTint: [1.0, 1.0, 1.0]
+  fresnel: 0.75
+  scatterColor: [0.82, 0.90, 1.0]
+  scatterWrap: 0.35
+  specular: 0.4
+
+# Trees, bushes, and grass (foliage.frag): waxy specular + warm green sub-surface scattering.
+- type: surfaceLighting
+  id: Foliage
+  materialId: 13
+  specularTint: [0.92, 1.0, 0.86]
+  fresnel: 0.65
+  scatterColor: [0.55, 0.88, 0.28]
+  scatterWrap: 0.7
+  specular: 0.35
+  translucency: 0.65
+
 # The sea (terrain.frag): not a surface type either.
 - type: surfaceLighting
   id: Water

@@ -28,127 +28,239 @@ layout(std430, set = 0, binding = 2) readonly buffer GlobalBiomeBuffer {
 };
 
 // Generated ground textures, one layer per GroundLayer (see GroundTextureGenerator.cs)
-layout(set = 0, binding = 3) uniform sampler2DArray groundDetail;       // R colorB mask, G colorC mask, B grain, A roughness
+layout(set = 0, binding = 3) uniform sampler2DArray groundDetail;       // R colorB mask, G colorC mask, B grain*AO, A roughness
 layout(set = 0, binding = 4) uniform sampler2DArray groundNormalHeight; // RGB tangent normal, A height
 
 layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
 layout(location = 2) out vec4 outMaterial;
 
-
 const float TILE_METERS = 4.0;           // matches GroundTextureGenerator.TileMeters
-const uint ROCK_LAYER = 1u;              // GroundLayer.Rock
-const vec3 ROCK_COLOR = vec3(0.42, 0.39, 0.36);
+const uint SAND_LAYER   = 0u;
+const uint ROCK_LAYER   = 1u;            // GroundLayer.Rock
+const uint GRASS_LAYER  = 4u;
+const uint LITTER_LAYER = 5u;
+const uint SNOW_LAYER   = 6u;            // GroundLayer.Snow
+
+const vec3 ROCK_COLOR   = vec3(0.42, 0.39, 0.36);
 const vec3 ROCK_COLOR_B = vec3(0.55, 0.47, 0.38);
-const vec3 ROCK_COLOR_C = vec3(0.45, 0.50, 0.32);
-const float SHORE = 0.02;                // share of the height range over which the ground turns to rock below the sea
+const vec3 ROCK_COLOR_C = vec3(0.30, 0.36, 0.22);
+
+const vec3 SNOW_COLOR   = vec3(0.92, 0.94, 0.97);
+const vec3 SNOW_COLOR_B = vec3(0.80, 0.87, 0.96);
+const vec3 SNOW_COLOR_C = vec3(0.62, 0.72, 0.84);
+
+const float SHORE = 0.022;               // share of the height range over which the ground turns to rock below the sea
+const float WET_BAND = 0.014;            // wet glossy shoreline band above sea level
+const float TERRAIN_MATERIAL_ID = 12.0 / 255.0; // SurfaceLighting.yml: Terrain
 
 struct Ground {
     vec3 albedo;
     float roughness;
+    float specular;
+    float translucency;
     float height;
-    vec3 normalDelta; // planet space, added to the surface normal
+    vec3 normal; // unit normal in planet space
 };
 
 struct Projection {
     vec3 weights;
+    vec3 signUp;
     vec3 p;    // position in tiles
     vec3 dpdx;
     vec3 dpdy;
     float far; // 0 near, 1 where one tile is too small on screen to show
+    float mid; // 0 near, 1 at mid/macro distance
 };
 
-float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+// Fast 2D -> 2D hash for Heitz & Neyret hex/triangle stochastic tiling
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
 }
 
-float valueNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
+float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
+float valueNoise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-               mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+    float n000 = hash31(i + vec3(0,0,0)), n100 = hash31(i + vec3(1,0,0));
+    float n010 = hash31(i + vec3(0,1,0)), n110 = hash31(i + vec3(1,1,0));
+    float n001 = hash31(i + vec3(0,0,1)), n101 = hash31(i + vec3(1,0,1));
+    float n011 = hash31(i + vec3(0,1,1)), n111 = hash31(i + vec3(1,1,1));
+    return mix(
+        mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+        mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+        f.z);
 }
 
-// One projection plane. To hide the repeat, a slow noise picks between shifted copies of the tile and blends
-// neighbouring choices, keeping the copy with the higher surface on top.
-void samplePlane(uint layer, vec2 uv, vec2 dx, vec2 dy, out vec4 detail, out vec4 normalHeight) {
-    float choice = valueNoise(uv * 0.23) * 8.0;
-    float index = floor(choice);
-    vec2 offsetA = sin(vec2(3.0, 7.0) * index);
-    vec2 offsetB = sin(vec2(3.0, 7.0) * (index + 1.0));
-
-    vec4 nhA = textureGrad(groundNormalHeight, vec3(uv + offsetA, float(layer)), dx, dy);
-    vec4 nhB = textureGrad(groundNormalHeight, vec3(uv + offsetB, float(layer)), dx, dy);
-    float t = smoothstep(0.3, 0.7, fract(choice) + (nhB.a - nhA.a) * 0.3);
-
-    normalHeight = mix(nhA, nhB, t);
-    detail = mix(textureGrad(groundDetail, vec3(uv + offsetA, float(layer)), dx, dy),
-                 textureGrad(groundDetail, vec3(uv + offsetB, float(layer)), dx, dy), t);
+float fbm3(vec3 p) {
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 3; i++) {
+        s += valueNoise3(p) * a;
+        p = p * 2.07 + vec3(13.1, 7.7, 19.3);
+        a *= 0.5;
+    }
+    return s;
 }
 
-// Triplanar sample of one layer, tinted with three colors.
-Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projection proj) {
+// Eric Heitz & Fabrice Neyret 3-tap Hex/Triangle Stochastic Tiling with height-weighted contrast preservation:
+// eliminates visible tile grids without the muddy washout of naive linear blending.
+void sampleHexPlane(uint layer, vec2 uv, vec2 dx, vec2 dy, out vec4 detail, out vec4 normalHeight) {
+    // Skew UV into equilateral triangle lattice (~1.6 tiles per hex cell)
+    const mat2 skew = mat2(1.0, 0.0, -0.57735027, 1.15470054);
+    vec2 st = skew * (uv * 0.62);
+    vec2 cell = floor(st);
+    vec2 f = fract(st);
+
+    vec2 v0, v1, v2;
+    vec3 w;
+    if (f.x + f.y <= 1.0) {
+        v0 = cell;
+        v1 = cell + vec2(1.0, 0.0);
+        v2 = cell + vec2(0.0, 1.0);
+        w = vec3(1.0 - f.x - f.y, f.x, f.y);
+    } else {
+        v0 = cell + vec2(1.0, 1.0);
+        v1 = cell + vec2(0.0, 1.0);
+        v2 = cell + vec2(1.0, 0.0);
+        w = vec3(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y);
+    }
+
+    vec2 o0 = hash22(v0);
+    vec2 o1 = hash22(v1);
+    vec2 o2 = hash22(v2);
+
+    float fl = float(layer);
+    vec4 nh0 = textureGrad(groundNormalHeight, vec3(uv + o0, fl), dx, dy);
+    vec4 nh1 = textureGrad(groundNormalHeight, vec3(uv + o1, fl), dx, dy);
+    vec4 nh2 = textureGrad(groundNormalHeight, vec3(uv + o2, fl), dx, dy);
+
+    // Height-biased sharpened barycentric weights preserve crisp contrast & micro-detail across hex seams
+    vec3 h = vec3(nh0.a, nh1.a, nh2.a);
+    vec3 bw = max(w * w * (0.35 + h * 0.85), vec3(1e-4));
+    float maxW = max(bw.x, max(bw.y, bw.z)) - 0.22;
+    bw = max(bw - maxW, vec3(0.0));
+    bw /= (bw.x + bw.y + bw.z);
+
+    vec4 d0 = textureGrad(groundDetail, vec3(uv + o0, fl), dx, dy);
+    vec4 d1 = textureGrad(groundDetail, vec3(uv + o1, fl), dx, dy);
+    vec4 d2 = textureGrad(groundDetail, vec3(uv + o2, fl), dx, dy);
+
+    normalHeight = nh0 * bw.x + nh1 * bw.y + nh2 * bw.z;
+    detail       = d0  * bw.x + d1  * bw.y + d2  * bw.z;
+}
+
+// Whiteout triplanar normal blend: transforms each axis's tangent normal cleanly into planet space
+// (respecting axis sign so negative cube faces never invert lighting) without flattening detail.
+vec3 whiteoutTriplanar(vec3 geomN, vec3 tX, vec3 tY, vec3 tZ, vec3 w) {
+    vec3 nX = vec3(0.0, tX.y, tX.x * (geomN.x >= 0.0 ? 1.0 : -1.0));
+    vec3 nY = vec3(tY.x, 0.0, tY.y * (geomN.y >= 0.0 ? 1.0 : -1.0));
+    vec3 nZ = vec3(tZ.x * (geomN.z >= 0.0 ? 1.0 : -1.0), tZ.y, 0.0);
+
+    // Whiteout blend onto geomN per contributing plane
+    vec3 blendedX = normalize(vec3(geomN.x, geomN.y + nX.y, geomN.z + nX.z));
+    vec3 blendedY = normalize(vec3(geomN.x + nY.x, geomN.y, geomN.z + nY.z));
+    vec3 blendedZ = normalize(vec3(geomN.x + nZ.x, geomN.y + nZ.y, geomN.z));
+    return normalize(blendedX * w.x + blendedY * w.y + blendedZ * w.z);
+}
+
+// Triplanar sample of one ground layer with 3-scale macro breakup (4m micro -> 28m mid -> 250m+ orbital).
+Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projection proj, vec3 geomN, float macroMid, float macroFar) {
     vec4 detail = vec4(0.0);
     float height = 0.0;
-    vec3 normalDelta = vec3(0.0);
+    vec3 tX = vec3(0.0, 0.0, 1.0), tY = vec3(0.0, 0.0, 1.0), tZ = vec3(0.0, 0.0, 1.0);
     vec4 d, nh;
 
-    if (proj.weights.x > 0.0) {
-        samplePlane(layer, proj.p.zy, proj.dpdx.zy, proj.dpdy.zy, d, nh);
-        vec2 n = nh.xy * 2.0 - 1.0;
-        detail += d * proj.weights.x;
-        height += nh.a * proj.weights.x;
-        normalDelta += vec3(0.0, n.y, n.x) * proj.weights.x;
-    }
-    if (proj.weights.y > 0.0) {
-        samplePlane(layer, proj.p.xz, proj.dpdx.xz, proj.dpdy.xz, d, nh);
-        vec2 n = nh.xy * 2.0 - 1.0;
-        detail += d * proj.weights.y;
-        height += nh.a * proj.weights.y;
-        normalDelta += vec3(n.x, 0.0, n.y) * proj.weights.y;
-    }
-    if (proj.weights.z > 0.0) {
-        samplePlane(layer, proj.p.xy, proj.dpdx.xy, proj.dpdy.xy, d, nh);
-        vec2 n = nh.xy * 2.0 - 1.0;
-        detail += d * proj.weights.z;
-        height += nh.a * proj.weights.z;
-        normalDelta += vec3(n.x, n.y, 0.0) * proj.weights.z;
+    if (proj.far < 0.99) {
+        if (proj.weights.x > 0.0) {
+            sampleHexPlane(layer, proj.p.zy, proj.dpdx.zy, proj.dpdy.zy, d, nh);
+            detail += d * proj.weights.x;
+            height += nh.a * proj.weights.x;
+            tX = nh.xyz * 2.0 - 1.0;
+        }
+        if (proj.weights.y > 0.0) {
+            sampleHexPlane(layer, proj.p.xz, proj.dpdx.xz, proj.dpdy.xz, d, nh);
+            detail += d * proj.weights.y;
+            height += nh.a * proj.weights.y;
+            tY = nh.xyz * 2.0 - 1.0;
+        }
+        if (proj.weights.z > 0.0) {
+            sampleHexPlane(layer, proj.p.xy, proj.dpdx.xy, proj.dpdy.xy, d, nh);
+            detail += d * proj.weights.z;
+            height += nh.a * proj.weights.z;
+            tZ = nh.xyz * 2.0 - 1.0;
+        }
     }
 
-    // Far away the pattern would read as a grid: fade to the layer's average (its smallest mip).
-    detail = mix(detail, textureLod(groundDetail, vec3(0.5, 0.5, float(layer)), 16.0), proj.far);
+    // Mid-scale (28 m) tile breakup so medium hillsides never look flat or repetitive
+    vec2 midUv = proj.weights.y >= max(proj.weights.x, proj.weights.z) ? proj.p.xz
+               : (proj.weights.x >= proj.weights.z ? proj.p.zy : proj.p.xy);
+    vec4 midDetail = texture(groundDetail, vec3(midUv * (1.0 / 7.0), float(layer)));
+    vec4 avgDetail = textureLod(groundDetail, vec3(0.5, 0.5, float(layer)), 16.0);
 
-    // A second, 16x larger copy varies brightness over tens of metres.
-    vec2 coarseUv = proj.weights.y >= max(proj.weights.x, proj.weights.z) ? proj.p.xz
-                  : (proj.weights.x >= proj.weights.z ? proj.p.zy : proj.p.xy);
-    float coarse = texture(groundDetail, vec3(coarseUv / 16.0, float(layer))).b;
+    // At orbital distance, keep rich macro color breakup instead of washing out to one solid flat color
+    vec4 farDetail = vec4(
+        clamp(avgDetail.r + (macroFar - 0.5) * 0.55, 0.0, 1.0),
+        clamp(avgDetail.g + (macroMid - 0.5) * 0.45, 0.0, 1.0),
+        clamp(0.46 + (macroFar - 0.5) * 0.24 + (macroMid - 0.5) * 0.14, 0.22, 0.78),
+        avgDetail.a
+    );
+    detail = mix(detail, farDetail, proj.far);
 
+    // Combine micro tint + 28m macro tonal variation + 250m geological variation
+    vec3 albedo = mix(mix(colorA, colorB, detail.r), colorC, detail.g);
+    float microGrain = 0.52 + detail.b * 0.96;                        // centered around 1.0, carries baked cavity AO
+    float midBreakup = 0.78 + midDetail.b * 0.44;                     // 28 m natural brightness patches
+    float macroBreakup = 0.84 + macroMid * 0.22 + (macroFar - 0.5) * 0.20;
+    albedo *= mix(microGrain * midBreakup, macroBreakup, proj.far * 0.85);
+    albedo *= mix(1.0, macroBreakup, 0.45);
+
+    // Tier-3 orbital forest canopy coloration for LeafLitter biomes so forests read richly from space
+    if (layer == LITTER_LAYER && proj.far > 0.05) {
+        float canopyPatch = smoothstep(0.32, 0.72, macroMid * 0.65 + macroFar * 0.35);
+        vec3 canopyTint = mix(colorA * 0.62, colorC * 0.72, macroMid);
+        albedo = mix(albedo, canopyTint, proj.far * canopyPatch * 0.45);
+    }
+
+    // Physical roughness directly from the authored texture A channel (no harsh 0.85 clamp!)
+    float roughness = clamp(mix(detail.a, avgDetail.a + (macroMid - 0.5) * 0.14, proj.far), 0.10, 0.98);
+    float specular = (layer == SNOW_LAYER) ? 0.52 : (layer == ROCK_LAYER ? 0.42 : 0.34);
+    float translucency = (layer == SNOW_LAYER) ? 0.45 : (layer == GRASS_LAYER ? 0.18 : 0.0);
+
+    vec3 blendedN = whiteoutTriplanar(geomN, tX, tY, tZ, proj.weights);
     Ground g;
-    g.albedo = mix(mix(colorA, colorB, detail.r), colorC, detail.g);
-    g.albedo *= (0.5 + detail.b) * (0.5 + coarse);
-    g.roughness = clamp(0.85 + (detail.a - 0.5) * 0.5, 0.05, 1.0);
-    g.height = height;
-    g.normalDelta = normalDelta * (1.0 - proj.far);
+    g.albedo = clamp(albedo, 0.0, 1.0);
+    g.roughness = roughness;
+    g.specular = specular;
+    g.translucency = translucency;
+    g.height = mix(height, macroMid, proj.far);
+    g.normal = normalize(mix(blendedN, geomN, proj.far));
     return g;
 }
 
-// Blend b over a by t, letting whichever surface stands higher show through first.
+// Height-based material blend: lets whichever surface stands higher poke through crevices first.
 Ground heightBlend(Ground a, Ground b, float t) {
     float ha = a.height + (1.0 - t);
     float hb = b.height + t;
-    float top = max(ha, hb) - 0.2;
+    float top = max(ha, hb) - 0.18;
     float wa = max(ha - top, 0.0);
     float wb = max(hb - top, 0.0);
-    float k = wb / (wa + wb);
+    float k = wb / max(wa + wb, 1e-5);
 
     Ground g;
-    g.albedo = mix(a.albedo, b.albedo, k);
-    g.roughness = mix(a.roughness, b.roughness, k);
-    g.height = mix(a.height, b.height, k);
-    g.normalDelta = mix(a.normalDelta, b.normalDelta, k);
+    g.albedo       = mix(a.albedo, b.albedo, k);
+    g.roughness    = mix(a.roughness, b.roughness, k);
+    g.specular     = mix(a.specular, b.specular, k);
+    g.translucency = mix(a.translucency, b.translucency, k);
+    g.height       = mix(a.height, b.height, k);
+    g.normal       = normalize(mix(a.normal, b.normal, k));
     return g;
 }
 
@@ -161,22 +273,30 @@ void main() {
     if (height < seaLevel && fragSeaDrawn == 0.0) {
         vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), clamp(height / max(seaLevel, 1e-5), 0.0, 1.0));
         outAlbedo = vec4(waterColor, 1.0);
-        outNormal = vec4(Turn(fragTurn, normalize(fragUp)) * 0.5 + 0.5, 0.0);     // A: view-dependent roughness (none)
-        outMaterial = vec4(0.05, 0.5, 14.0 / 255.0, 0.0);             // roughness, specular, material ID (Water), no SSS
+        outNormal = vec4(Turn(fragTurn, normalize(fragUp)) * 0.5 + 0.5, 0.0);
+        outMaterial = vec4(0.05, 0.5, 14.0 / 255.0, 0.0); // Water LUT row
         return;
     }
 
-    // The two biomes closest to this climate; the ground blends between them near the border.
-    vec2 climateCoords = vec2(precipitation, temperature);
+    vec3 geomN = normalize(fragNormal);
+    vec3 planetUp = normalize(fragUp);
+    vec3 posDx = dFdx(fragTexturePos);
+    vec3 posDy = dFdy(fragTexturePos);
+
+    // Multi-scale 3D planet-space noise for organic biome borders, macro variation, and orbital detail
+    float macroMid = fbm3(fragTexturePos * 0.022); // ~45 m patches
+    float macroFar = fbm3(fragTexturePos * 0.0035 + vec3(41.7, 17.3, 9.1)); // ~285 m geological bands
+
+    // Noise-warped climate lookup breaks straight geometric biome lines into natural interlocking transitions
+    vec2 climateWarp = vec2(macroMid - 0.5, macroFar - 0.5) * 0.045;
+    vec2 climateCoords = clamp(vec2(precipitation, temperature) + climateWarp, 0.0, 1.0);
+
     uint nearest = 0u, second = 0u;
     float nearestDistance = 1e10, secondDistance = 1e10;
 
-    // Index directly into this planet's slice of the global biome buffer
-    uint count = min(fragBiomeCount, 50u); // Max per-planet cap
+    uint count = min(fragBiomeCount, 50u);
     for (uint i = 0u; i < count; i++) {
         BiomeData biome = globalBiomes[fragBiomeOffset + i];
-
-        // Crush temperature from [-150, 150] into [0, 1] to match texture space
         float normalizedTemp = clamp((biome.temperature + 150.0) / 300.0, 0.0, 1.0);
         vec2 biomeClimate = vec2(biome.precipitation, normalizedTemp);
 
@@ -192,36 +312,59 @@ void main() {
         }
     }
 
-    vec3 up = normalize(fragNormal);
-    vec3 posDx = dFdx(fragTexturePos);
-    vec3 posDy = dFdy(fragTexturePos);
-
     Projection proj;
     proj.p = fragTexturePos / TILE_METERS;
     proj.dpdx = posDx / TILE_METERS;
     proj.dpdy = posDy / TILE_METERS;
-    proj.far = smoothstep(0.15, 0.6, max(length(proj.dpdx), length(proj.dpdy)));
-    vec3 weights = pow(abs(up), vec3(8.0));
-    weights /= weights.x + weights.y + weights.z;
-    weights = max(weights - 0.02, 0.0); // skip planes that barely contribute
-    proj.weights = weights / (weights.x + weights.y + weights.z);
+    float gradLen = max(length(proj.dpdx), length(proj.dpdy));
+    proj.far = smoothstep(0.18, 0.72, gradLen);
+    proj.mid = smoothstep(0.03, 0.25, gradLen);
+    proj.signUp = sign(geomN);
+
+    vec3 weights = pow(abs(geomN), vec3(7.0));
+    weights /= max(weights.x + weights.y + weights.z, 1e-5);
+    weights = max(weights - 0.02, 0.0);
+    proj.weights = weights / max(weights.x + weights.y + weights.z, 1e-5);
 
     BiomeData a = globalBiomes[fragBiomeOffset + nearest];
-    Ground ground = sampleGround(a.groundLayer, a.color.rgb, a.colorB.rgb, a.colorC.rgb, proj);
+    Ground ground = sampleGround(a.groundLayer, a.color.rgb, a.colorB.rgb, a.colorC.rgb, proj, geomN, macroMid, macroFar);
 
-    float border = 0.5 - (secondDistance - nearestDistance) / 0.04; // 0.5 on the border itself
+    // Wider organic height-blended biome border (0.085 climate span)
+    float border = clamp(0.5 - (secondDistance - nearestDistance) / 0.085, 0.0, 1.0);
     if (count > 1u && border > 0.0) {
         BiomeData b = globalBiomes[fragBiomeOffset + second];
-        ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj), border);
+        ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj, geomN, macroMid, macroFar), border);
     }
 
-    // Bare rock on steep ground and on the sea floor.
-    float steep = max(smoothstep(0.12, 0.3, 1.0 - dot(up, normalize(fragUp))), smoothstep(0.0, SHORE, seaLevel - height));
+    // Bare stratified rock on steep slopes and sea floor
+    float slope = 1.0 - clamp(dot(geomN, planetUp), 0.0, 1.0);
+    float steep = max(smoothstep(0.11, 0.30, slope), smoothstep(0.0, SHORE, seaLevel - height));
     if (steep > 0.0) {
-        ground = heightBlend(ground, sampleGround(ROCK_LAYER, ROCK_COLOR, ROCK_COLOR_B, ROCK_COLOR_C, proj), steep);
+        // Horizontal sedimentary strata band variation by altitude on cliff faces
+        float strataBand = 0.88 + 0.22 * sin(height * 220.0 + macroMid * 4.5);
+        Ground rock = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar);
+        ground = heightBlend(ground, rock, steep);
+    }
+
+    // Alpine altitude snowline on high cold peaks (collects on flatter ledges, slides off sheer vertical cliffs)
+    float snowAlt = smoothstep(0.68, 0.86, height + (0.45 - temperature) * 0.35 + (macroFar - 0.5) * 0.08);
+    float snowSlope = 1.0 - smoothstep(0.24, 0.48, slope);
+    float snowMask = snowAlt * snowSlope;
+    if (snowMask > 0.01 && a.groundLayer != SNOW_LAYER) {
+        Ground snow = sampleGround(SNOW_LAYER, SNOW_COLOR, SNOW_COLOR_B, SNOW_COLOR_C, proj, geomN, macroMid, macroFar);
+        ground = heightBlend(ground, snow, snowMask);
+    }
+
+    // Wet shoreline band right above sea level: darkens porous sand/rock and adds glossy dielectric sheen
+    float aboveSea = height - seaLevel;
+    float wet = (1.0 - smoothstep(-0.002, WET_BAND + (macroMid - 0.5) * 0.004, aboveSea)) * step(-SHORE * 0.5, aboveSea);
+    if (wet > 0.0) {
+        ground.albedo *= mix(1.0, 0.52, wet);
+        ground.roughness = mix(ground.roughness, 0.14, wet);
+        ground.specular = mix(ground.specular, 0.78, wet);
     }
 
     outAlbedo = vec4(ground.albedo, 1.0);
-    outNormal = vec4(Turn(fragTurn, normalize(up + ground.normalDelta)) * 0.5 + 0.5, 0.0);
-    outMaterial = vec4(ground.roughness, 0.5, 0.0, 0.0);
+    outNormal = vec4(Turn(fragTurn, ground.normal) * 0.5 + 0.5, 0.15); // subtle view-dependent roughness
+    outMaterial = vec4(ground.roughness, ground.specular, TERRAIN_MATERIAL_ID, ground.translucency);
 }
