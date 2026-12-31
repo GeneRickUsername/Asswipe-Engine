@@ -42,7 +42,10 @@ public sealed class PanelSocketSystem : EntitySystem
 
     private List<PanelSocket> Find(Entity machine)
     {
-        var sockets = PanelSockets.Together(PanelSockets.Of(machine), machine.Has<LoadMeshComponent>() ? PanelSockets.InModel(machine.Get<LoadMeshComponent>()) : []);
+        var written = PanelSockets.Of(machine);
+        var sockets = written.Count > 0
+            ? new List<PanelSocket>(written)
+            : PanelSockets.Together([], machine.Has<LoadMeshComponent>() ? PanelSockets.InModel(machine.Get<LoadMeshComponent>()) : []);
 
         if (!machine.Has<BoardBayComponent>())
         {

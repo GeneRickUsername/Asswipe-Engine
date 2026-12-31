@@ -63,7 +63,11 @@ jobs:
         run: dotnet build Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj -c Debug
 
       - name: Run server tests
-        run: dotnet test Asswipe.ServerTests/Asswipe.ServerTests.csproj
+        run: |
+          dotnet build Asswipe.ServerTests/Asswipe.ServerTests.csproj -c Debug
+          # Silk.NET doesn't find bundled native libraries (Assimp) on Linux unless LD_LIBRARY_PATH includes runtimes/linux-x64/native.
+          export LD_LIBRARY_PATH="$PWD/Asswipe.ServerTests/bin/Debug/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          dotnet test Asswipe.ServerTests/Asswipe.ServerTests.csproj --no-build
 
       - name: Run integration tests
         run: |
