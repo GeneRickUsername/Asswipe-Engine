@@ -189,9 +189,31 @@ public static class DrawPhysics
             if (a.State == Asswipe.Shared.Components.Combat.CombatActionState.Swapping && a.StateLength > 0f)
             {
                 float t = Math.Clamp(a.StateTime / a.StateLength, 0f, 1f);
-                return 0.24f * MathF.Sin(t * MathF.PI);
+                return 0.26f * MathF.Sin(t * MathF.PI);
             }
         }
+        if (wearer.Has<Asswipe.Shared.Components.Combat.CombatStyleComponent>())
+        {
+            var cs = wearer.Get<Asswipe.Shared.Components.Combat.CombatStyleComponent>();
+            if (cs.ActiveTechnique is Asswipe.Shared.Combat.CombatTechniqueKind.DrawWeapon or Asswipe.Shared.Combat.CombatTechniqueKind.StowWeapon)
+                return 0.28f * MathF.Sin(Math.Clamp(cs.TechniquePhase, 0f, 1f) * MathF.PI);
+        }
+        return 0f;
+    }
+
+    /// <summary>
+    /// Returns 0..1 Eastern Iaido <i>Saya-biki</i> scabbard counter-pull intensity during Nukitsuke draw-cut or Noto sheathing
+    /// so <see cref="Asswipe.Client.Systems.Combat.ScabbardPhysicsSystem"/> pulls &amp; levels the scabbard in sync with the off-hand.
+    /// </summary>
+    public static float ActiveIaidoSayaBiki(Entity wearer)
+    {
+        if (!SkeletonHierarchy.IsAlive(wearer) || !wearer.Has<Asswipe.Shared.Components.Combat.CombatStyleComponent>()) return 0f;
+        var cs = wearer.Get<Asswipe.Shared.Components.Combat.CombatStyleComponent>();
+        if (cs.ActiveTechnique == Asswipe.Shared.Combat.CombatTechniqueKind.Nukitsuke)
+            return MathF.Sin(Math.Clamp(cs.TechniquePhase, 0f, 1f) * MathF.PI);
+        if (cs.ActiveTechnique == Asswipe.Shared.Combat.CombatTechniqueKind.StowWeapon
+            && cs.DrawStyle == Asswipe.Shared.Combat.WeaponDrawStyle.IaidoNukitsuke)
+            return 0.65f * MathF.Sin(Math.Clamp(cs.TechniquePhase, 0f, 1f) * MathF.PI);
         return 0f;
     }
 

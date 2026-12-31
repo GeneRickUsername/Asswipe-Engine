@@ -807,12 +807,17 @@ public abstract class EngineApp : EngineClass, IDisposable
             ("shomen_0",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastShomenUchi,     -1.20f, 0.10f, 3.35f, new(0f, 1.10f, 0.10f), 0.30f, -1f),
             ("shomen_1",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastShomenUchi,     -1.20f, 0.10f, 3.35f, new(0f, 1.10f, 0.10f), 0.50f, -1f),
             ("shomen_2",      Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordEastShomenUchi,     -1.20f, 0.10f, 3.35f, new(0f, 1.10f, 0.10f), 0.66f, -1f),
-            // 4. Iaido Nukitsuke + Noto
-            ("iaido_draw_0",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,     -0.65f, 0.10f, 3.25f, new(0f, 1.00f, 0.08f), 0.25f, -1f),
-            ("iaido_draw_1",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,     -0.65f, 0.10f, 3.25f, new(0f, 1.00f, 0.08f), 0.55f, -1f),
-            ("iaido_draw_2",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,     -0.65f, 0.10f, 3.25f, new(0f, 1.00f, 0.08f), 0.80f, -1f),
-            ("iaido_noto_0",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNoto,           0.75f, 0.10f, 3.15f, new(0f, 1.00f, 0.05f), 0.45f, -1f),
-            ("iaido_noto_1",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNoto,           0.75f, 0.10f, 3.15f, new(0f, 1.00f, 0.05f), 0.80f, -1f),
+            // 4. Western Cross-Draw & Stow + Iaido Nukitsuke & Noto (with live dynamic scabbard!)
+            ("west_draw_0",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestDraw,           -0.75f, 0.10f, 3.20f, new(0f, 1.00f, 0.08f), 0.22f, -1f),
+            ("west_draw_1",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestDraw,           -0.75f, 0.10f, 3.20f, new(0f, 1.00f, 0.08f), 0.55f, -1f),
+            ("west_draw_2",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestDraw,           -0.75f, 0.10f, 3.20f, new(0f, 1.00f, 0.08f), 0.88f, -1f),
+            ("west_stow_0",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestStow,           -0.75f, 0.10f, 3.20f, new(0f, 1.00f, 0.08f), 0.35f, -1f),
+            ("west_stow_1",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordWestStow,           -0.75f, 0.10f, 3.20f, new(0f, 1.00f, 0.08f), 0.78f, -1f),
+            ("iaido_draw_0",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,      0.75f, 0.10f, 3.20f, new(0f, 0.96f, 0.06f), 0.24f, -1f),
+            ("iaido_draw_1",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,      0.75f, 0.10f, 3.20f, new(0f, 0.96f, 0.06f), 0.44f, -1f),
+            ("iaido_draw_2",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNukitsuke,      0.42f, 0.10f, 3.25f, new(0f, 0.98f, 0.08f), 0.80f, -1f),
+            ("iaido_noto_0",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNoto,           0.75f, 0.10f, 3.15f, new(0f, 0.96f, 0.05f), 0.42f, -1f),
+            ("iaido_noto_1",  Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.SwordIaidoNoto,           0.75f, 0.10f, 3.15f, new(0f, 0.96f, 0.05f), 0.80f, -1f),
             // 5. Unarmed Striking (clean side-profile camera on Roundhouse Impact matching REF Muay Thai Roundhouse!)
             ("box_guard",     Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedBoxingGuard,      -0.85f, 0.10f, 2.95f, new(0f, 1.00f, 0.05f), 0.00f, -1f),
             ("box_cross_0",   Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.UnarmedBoxingCross,      -1.20f, 0.10f, 3.05f, new(0f, 1.00f, 0.10f), 0.25f, -1f),

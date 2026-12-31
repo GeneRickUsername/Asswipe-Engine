@@ -41,6 +41,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     [Dependency] private WidgetInteractionSystem _interaction = default!;
     [Dependency] private WeaponGripSystem _weaponGrips = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private ScabbardPhysicsSystem _scabbards = default!;
 
     public const string ScreenId = "ProceduralEditor";
     public const string DefaultPrototype = "PlayerCharacter";
@@ -64,6 +65,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
         SwordEastKoteUchi,
         SwordIaidoNukitsuke,
         SwordIaidoNoto,
+        SwordWestDraw,
+        SwordWestStow,
         UnarmedNamelessGuard,
         UnarmedBoxingGuard,
         UnarmedBoxingCross,
@@ -165,6 +168,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     private Entity _preview = Entity.Null;
     private Entity _previewSword = Entity.Null;
+    private HolsterSlot? _previewSwordHolster;
+    private bool _previewSwordSpawned;
     private string _previewProto = string.Empty;
     private bool _rigReady;
     private readonly List<string> _protoIds = new();
@@ -276,6 +281,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             _procedural.PreviewAirGroundDist.Remove(_preview);
             _procedural.PreviewFallRecovery.Remove(_preview);
             _procedural.ResetAirPreviewBlend(_preview);
+            _scabbards.ResetWearer(_preview);
             if (_preview.Has<CombatStyleComponent>())
             {
                 ref var cs = ref _preview.Get<CombatStyleComponent>();
@@ -707,6 +713,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
             case PreviewMode.SwordEastKoteUchi:
             case PreviewMode.SwordIaidoNukitsuke:
             case PreviewMode.SwordIaidoNoto:
+            case PreviewMode.SwordWestDraw:
+            case PreviewMode.SwordWestStow:
             case PreviewMode.UnarmedNamelessGuard:
             case PreviewMode.UnarmedBoxingGuard:
             case PreviewMode.UnarmedBoxingCross:
@@ -850,7 +858,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             or PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat
             or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace
             or PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
-            or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto
+            or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto or PreviewMode.SwordWestDraw or PreviewMode.SwordWestStow
             or PreviewMode.UnarmedNamelessGuard or PreviewMode.UnarmedBoxingGuard or PreviewMode.UnarmedBoxingCross or PreviewMode.UnarmedMuayThaiRoundhouse or PreviewMode.UnarmedMuayThaiTeep or PreviewMode.UnarmedSpinningBackKick
             or PreviewMode.ClinchUnderhook or PreviewMode.ClinchHipThrowOGoshi or PreviewMode.ClinchSeoiNage or PreviewMode.ClinchOsotoGari or PreviewMode.ClinchFootSweep or PreviewMode.ClinchDoubleLeg or PreviewMode.ClinchThaiKnee))
         {
@@ -860,6 +868,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             _procedural.PreviewAirGroundDist.Remove(_preview);
             _procedural.PreviewFallRecovery.Remove(_preview);
             _procedural.ResetAirPreviewBlend(_preview);
+            _scabbards.ResetWearer(_preview);
             if (_preview.Has<SwimPoseStateComponent>())
             {
                 ref var sw = ref _preview.Get<SwimPoseStateComponent>();
@@ -913,37 +922,69 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     private static bool IsCombatPreviewMode(PreviewMode mode) => mode is
         PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
-        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto
+        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto or PreviewMode.SwordWestDraw or PreviewMode.SwordWestStow
         or PreviewMode.UnarmedNamelessGuard or PreviewMode.UnarmedBoxingGuard or PreviewMode.UnarmedBoxingCross or PreviewMode.UnarmedMuayThaiRoundhouse or PreviewMode.UnarmedMuayThaiTeep or PreviewMode.UnarmedSpinningBackKick
         or PreviewMode.ClinchUnderhook or PreviewMode.ClinchHipThrowOGoshi or PreviewMode.ClinchSeoiNage or PreviewMode.ClinchOsotoGari or PreviewMode.ClinchFootSweep or PreviewMode.ClinchDoubleLeg or PreviewMode.ClinchThaiKnee;
 
     private static bool IsSwordPreviewMode(PreviewMode mode) => mode is
         PreviewMode.SwordNamelessGuard or PreviewMode.SwordWestVomTag or PreviewMode.SwordWestOchs or PreviewMode.SwordWestPflug or PreviewMode.SwordWestAlber or PreviewMode.SwordWestHalfSword or PreviewMode.SwordWestZornhau or PreviewMode.SwordWestZwerchhau or PreviewMode.SwordWestMordhau
-        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto;
+        or PreviewMode.SwordEastChudan or PreviewMode.SwordEastJodan or PreviewMode.SwordEastHasso or PreviewMode.SwordEastShomenUchi or PreviewMode.SwordEastKoteUchi or PreviewMode.SwordIaidoNukitsuke or PreviewMode.SwordIaidoNoto or PreviewMode.SwordWestDraw or PreviewMode.SwordWestStow;
 
     private void SyncPreviewSword(bool wantSword)
     {
         if (!SkeletonHierarchy.IsAlive(_preview))
         {
-            if (SkeletonHierarchy.IsAlive(_previewSword)) DespawnEntity(_previewSword);
+            if (_previewSwordSpawned && SkeletonHierarchy.IsAlive(_previewSword)) DespawnEntity(_previewSword);
             _previewSword = Entity.Null;
+            _previewSwordHolster = null;
+            _previewSwordSpawned = false;
             return;
         }
         if (wantSword)
         {
-            if (SkeletonHierarchy.IsAlive(_previewSword)) return;
+            if (SkeletonHierarchy.IsAlive(_previewSword) && new WeaponView(_preview).Held == _previewSword) return;
             if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
-            if (HandsSystem.All(_preview).Length > 0 && _weaponGrips.Give(_preview, "Sword"))
+            if (HandsSystem.All(_preview).Length == 0) return;
+
+            // Prefer drawing the ACTUAL sword sitting in the preview's belt scabbard so the scabbard becomes visibly EMPTY!
+            if (_preview.Has<HolsterComponent>() && _preview.Get<HolsterComponent>().Slots is { } slots)
+            {
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    var item = slots[i].Storage.Item;
+                    if (!SkeletonHierarchy.IsAlive(item) || !item.Has<WeaponItemComponent>()) continue;
+                    if (!string.Equals(item.Get<WeaponItemComponent>().Weapon, "Sword", StringComparison.OrdinalIgnoreCase)) continue;
+                    slots[i].Storage.Item = Entity.Null;
+                    if (_hands.Grip(_preview, item, HandsSystem.SelectFree(_preview, item)))
+                    {
+                        _previewSword = item;
+                        _previewSwordHolster = slots[i];
+                        _previewSwordSpawned = false;
+                        return;
+                    }
+                    slots[i].Storage.Item = item;
+                }
+            }
+            if (_weaponGrips.Give(_preview, "Sword"))
+            {
                 _previewSword = new WeaponView(_preview).Held;
+                _previewSwordHolster = null;
+                _previewSwordSpawned = true;
+            }
         }
         else
         {
             if (SkeletonHierarchy.IsAlive(_previewSword))
             {
                 _hands.LetGo(_preview, _previewSword);
-                DespawnEntity(_previewSword);
+                if (_previewSwordHolster != null && !_previewSwordSpawned)
+                    _previewSwordHolster.Storage.Item = _previewSword; // Stow cleanly back inside the dynamic scabbard!
+                else if (_previewSwordSpawned)
+                    DespawnEntity(_previewSword);
             }
             _previewSword = Entity.Null;
+            _previewSwordHolster = null;
+            _previewSwordSpawned = false;
         }
     }
 
@@ -1003,6 +1044,12 @@ public sealed class ProceduralEditorSystem : EntitySystem
             case PreviewMode.SwordIaidoNoto:
                 cs.SwordStyle = SwordSchool.EasternKenjutsu; cs.GripStyle = WeaponGripStyle.OneHanded; cs.DrawStyle = WeaponDrawStyle.IaidoNukitsuke;
                 cs.ActiveGuard = CombatGuardKind.Chudan; cs.ActiveTechnique = CombatTechniqueKind.StowWeapon; break;
+            case PreviewMode.SwordWestDraw:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded; cs.DrawStyle = WeaponDrawStyle.WesternCrossDraw;
+                cs.ActiveGuard = CombatGuardKind.Pflug; cs.ActiveTechnique = CombatTechniqueKind.DrawWeapon; break;
+            case PreviewMode.SwordWestStow:
+                cs.SwordStyle = SwordSchool.WesternLongsword; cs.GripStyle = WeaponGripStyle.TwoHanded; cs.DrawStyle = WeaponDrawStyle.WesternCrossDraw;
+                cs.ActiveGuard = CombatGuardKind.Pflug; cs.ActiveTechnique = CombatTechniqueKind.StowWeapon; break;
             case PreviewMode.UnarmedNamelessGuard:
                 cs.UnarmedStyle = UnarmedSchool.Nameless;
                 cs.ActiveGuard = CombatGuardKind.NamelessUnarmed; cs.ActiveTechnique = CombatTechniqueKind.None; break;

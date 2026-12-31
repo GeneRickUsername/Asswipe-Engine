@@ -9,9 +9,10 @@
     money: OldEnglish
     amount: 2.4
   - type: Transform
-  # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
+  # The waist belt strap sits rigidly on hips; the hanging scabbard (sword_scabbard.glb) is simulated dynamically
+  # around its hip hanger hinge by ScabbardPhysicsSystem with live thigh/leg collision avoidance!
   - type: LoadMesh
-    meshPath: "Assets/Models/Armor/Placeholders/sword_belt.glb"
+    meshPath: "Assets/Models/Armor/Placeholders/sword_belt_strap.glb"
   - type: Material
     slots:
     - { type: Leather, colorA: [0.3, 0.2, 0.12], colorB: [0.24, 0.16, 0.096], colorC: [0.18, 0.12, 0.072] }
