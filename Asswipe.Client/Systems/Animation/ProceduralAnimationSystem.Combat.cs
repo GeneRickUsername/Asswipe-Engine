@@ -330,7 +330,7 @@ public sealed partial class ProceduralAnimationSystem
                 if (sample.LeftFootGrounded)
                     AlignFootToCharGroundPitch(rig, lft, working, rest, sample.LeftLeg.AnklePitchRad, legW, groundedFootYaw);
                 else
-                    RigPoseMath.RotateBoneInCharSpace(rig, lft, working, Quaternion.CreateFromAxisAngle(Vector3.UnitX, sample.LeftLeg.AnklePitchRad * legW));
+                    ApplyLocalAnklePitch(working, "foot.L", sample.LeftLeg.AnklePitchRad * legW);
             }
             if (bones.TryGetValue("thigh.R", out var rth) && bones.TryGetValue("shin.R", out var rsh) && bones.TryGetValue("foot.R", out var rft))
             {
@@ -338,7 +338,7 @@ public sealed partial class ProceduralAnimationSystem
                 if (sample.RightFootGrounded)
                     AlignFootToCharGroundPitch(rig, rft, working, rest, sample.RightLeg.AnklePitchRad, legW, groundedFootYaw);
                 else
-                    RigPoseMath.RotateBoneInCharSpace(rig, rft, working, Quaternion.CreateFromAxisAngle(Vector3.UnitX, sample.RightLeg.AnklePitchRad * legW));
+                    ApplyLocalAnklePitch(working, "foot.R", sample.RightLeg.AnklePitchRad * legW);
             }
         }
 
@@ -446,5 +446,17 @@ public sealed partial class ProceduralAnimationSystem
             ? desiredLocal
             : Quaternion.Normalize(Quaternion.Slerp(Quaternion.Normalize(curSample.Rotation), desiredLocal, weight));
         working[name] = curSample;
+    }
+
+    /// <summary>
+    /// Applies anatomical ankle plantarflexion (+rad) / dorsiflexion (-rad) in the foot bone's OWN local hinge frame
+    /// so airborne kicks (Roundhouse, Spinning Back Kick, Teep) point toes along the shin's true orientation rather than global +X!
+    /// </summary>
+    private static void ApplyLocalAnklePitch(Dictionary<string, BonePoseSample> working, string footBoneName, float pitchRad)
+    {
+        if (MathF.Abs(pitchRad) < 1e-4f || !working.TryGetValue(footBoneName, out var sample)) return;
+        Quaternion localPitch = Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitchRad);
+        sample.Rotation = Quaternion.Normalize(Quaternion.Concatenate(localPitch, Quaternion.Normalize(sample.Rotation)));
+        working[footBoneName] = sample;
     }
 }

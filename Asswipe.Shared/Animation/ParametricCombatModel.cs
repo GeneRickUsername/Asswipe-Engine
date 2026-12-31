@@ -1025,17 +1025,18 @@ public static class ParametricCombatModel
                 // Chopping Muay Thai / MMA low shin kick slicing horizontally across opponent's lead calf/thigh!
                 s.PelvisOffset = new Vector3(+0.10f * snap * sH, -0.06f * sH, +0.06f * snap * sH);
                 s.PelvisYawRad = float.Lerp(-16f * Deg, +56f * Deg, hipDrive);
-                s.PelvisRollRad = +12f * Deg * snap;
+                s.PelvisRollRad = -10f * Deg * snap;
                 s.ChestYawRad = +14f * Deg * hipDrive;
                 s.LeftLeg.EndTarget = new Vector3(+hipX + 0.04f * sH, footY, +0.06f * sH);
                 s.RightFootGrounded = false;
                 s.RightLeg.EndTarget = QuadBezier(
                     new Vector3(-0.46f * sH, 0.36f * sH, +0.12f * sH),
-                    new Vector3(-0.28f * sH, 0.44f * sH, +0.62f * sH),
-                    new Vector3(+0.14f * sH, 0.46f * sH, +0.86f * sH),
+                    new Vector3(-0.24f * sH, 0.44f * sH, +0.62f * sH),
+                    new Vector3(+0.18f * sH, 0.46f * sH, +0.86f * sH),
                     Smooth01((p - 0.14f) / 0.46f));
-                s.RightLeg.PoleDir = NormalizeSafe(new(-0.86f, +0.24f, +0.44f), -Vector3.UnitX);
-                s.RightLeg.AnklePitchRad = 46f * Deg * snap;
+                // Front of knee/shin/toes points INWARD toward midline (+X) so shin strikes cleanly across!
+                s.RightLeg.PoleDir = NormalizeSafe(new(+0.82f, +0.26f, +0.51f), Vector3.UnitX);
+                s.RightLeg.AnklePitchRad = 48f * Deg * snap;
                 s.RightArm.EndTarget = Vector3.Lerp(guard.RightArm.EndTarget, new Vector3(-0.48f * sH, 1.06f * sH, -0.14f * sH), snap);
                 s.RightArm.PoleDir = NormalizeSafe(new(-0.86f, -0.44f, -0.24f), -Vector3.UnitX);
                 s.LeftArm.EndTarget = new Vector3(+0.16f * sH, 1.46f * sH, 0.46f * sH);
@@ -1090,17 +1091,19 @@ public static class ParametricCombatModel
                 s.LeftLeg.PoleDir = NormalizeSafe(new(+0.82f, +0.20f, +0.54f), Vector3.UnitX);
                 s.LeftLeg.AnklePitchRad = 16f * Deg * kickEnv;
 
-                // Kicking right leg: chamber wide-out -> FULL straight horizontal baseball-bat shin extension (100% legLen)!
+                // Kicking right leg: chamber knee aiming toward midline -> FULL straight horizontal baseball-bat shin extension!
+                // CRITICAL: Front of knee, shin edge, and plantarflexed toes point INWARD TOWARD THE MIDLINE (+X, slightly up)!
                 s.RightFootGrounded = false;
                 Vector3 hipR = new(s.PelvisOffset.X - hipX * MathF.Cos(s.PelvisYawRad), hipY + s.PelvisOffset.Y, s.PelvisOffset.Z + hipX * MathF.Sin(s.PelvisYawRad));
-                Vector3 kickDir = NormalizeSafe(new Vector3(-0.04f, +0.42f, +0.91f), Vector3.UnitZ);
-                Vector3 rhChamber = hipR + NormalizeSafe(new Vector3(-0.74f, +0.26f, +0.62f), -Vector3.UnitX) * (legLen * 0.66f);
-                Vector3 rhImpact  = hipR + kickDir * (legLen * 1.00f); // Straight extended shin/instep whip — zero bent knee!
+                Vector3 kickDir = NormalizeSafe(new Vector3(+0.12f, +0.40f, +0.91f), Vector3.UnitZ);
+                Vector3 rhChamber = hipR + NormalizeSafe(new Vector3(-0.42f, +0.22f, +0.88f), Vector3.UnitZ) * (legLen * 0.62f);
+                Vector3 rhImpact  = hipR + kickDir * (legLen * 0.98f); // Straight extended shin whip crossing into midline!
                 s.RightLeg.EndTarget = extU > 0.01f
                     ? Vector3.Lerp(rhChamber, rhImpact, extU)
                     : Vector3.Lerp(guard.RightLeg.EndTarget, rhChamber, kickEnv);
-                s.RightLeg.PoleDir = NormalizeSafe(new(-0.88f, +0.34f, +0.32f), -Vector3.UnitX); // Turned-over horizontal hip!
-                s.RightLeg.AnklePitchRad = 58f * Deg * kickEnv; // Sleek plantarflexed instep!
+                // Knee pole points INWARD toward midline (+X) & slightly up so shin/instep/toes face the midline/target (never inverted outward)!
+                s.RightLeg.PoleDir = NormalizeSafe(new(+0.86f, +0.36f, +0.36f), Vector3.UnitX);
+                s.RightLeg.AnklePitchRad = 58f * Deg * kickEnv; // Local-axis plantarflexion pointing toes cleanly toward midline!
 
                 // Iconic Muay Thai right-arm straight counterweight whip outward-downward; left hand guarding jaw cleanly!
                 s.RightArm.EndTarget = Vector3.Lerp(guard.RightArm.EndTarget, new Vector3(-0.56f * sH, 1.04f * sH, -0.18f * sH), kickEnv);

@@ -248,5 +248,7 @@ public class ParametricCombatTests
         float reach = (kick.RightLeg.EndTarget - pelvisPos).Length();
         Assert.True(reach > 0.72f, $"Roundhouse kick folded too tight: reach={reach:0.00}m");
         Assert.True(kick.RightLeg.EndTarget.Y > 1.20f);
+        // Front of kicking knee / shin / plantarflexed toe must point INWARD toward midline (+X), never outward (-X)!
+        Assert.True(kick.RightLeg.PoleDir.X > 0.5f, $"Roundhouse knee/toe pointed wrong way: PoleDir={kick.RightLeg.PoleDir}");
     }
 }
