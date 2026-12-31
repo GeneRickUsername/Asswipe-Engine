@@ -622,6 +622,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
 
         _guards.PoseGuard(rig, in move, ev, record);
         _defense.PoseDefense(rig, ev, record);
+        ApplyCombat(rig, in ev);
 
         // Smooth acceleration lean + MGSV centrifugal cornering bank while moving upright/crouching
         // (fades to 0 at stop so pelvis never rocks off travel line, attenuated while crouched so braking/starting
@@ -909,6 +910,8 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         bool jumping = hasMove && IsJumpPoseActive(in move);
         bool rolling = hasMove && move.Maneuver == Maneuver.Roll && move.RollStyle != RollStyle.WalkDrive;
         bool airMove = IsAirMoveActive(rig);
+        bool combatLegs = CombatOwnsLegs(rig);
+        bool combatArms = CombatOwnsArms(rig);
         float crawlWeight = hasMove ? EffectiveCrawlWeight(rig, in move) : (rig.Has<LostLegsComponent>() ? rig.Get<LostLegsComponent>().Crawl : 0f);
         bool crawling = crawlWeight > 0.05f;
         float swimWeight = CurrentSwimWeight(rig);
@@ -991,7 +994,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
                     // our procedural crouch/sprint torso lean or shoves tucked elbows outward!
                     // (Any weapon, grab, block, or aim layer sets Claimed = true which automatically overrides PoseLock to 0.)
                     if (isHead || isHand) want = 1f;
-                    if (isFoot && (crawling || swimming || airMove || airborne || maneuver)) want = 1f;
+                    if (isFoot && (crawling || swimming || airMove || airborne || maneuver || combatLegs)) want = 1f;
                 }
             }
 
@@ -1004,6 +1007,8 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
             if (crawling && !righting && !mgsvAction && !parkour5A && !jumping && (isHand || isFoot || isHead)) current = MathF.Max(current, crawlWeight);
             if (swimming && (isHand || isFoot || isHead)) current = MathF.Max(current, swimWeight);
             if (airMove && (isHand || isFoot || isHead)) current = 1f;
+            if (combatLegs && (isFoot || isHead)) current = 1f;
+            if (combatArms && isHand) current = 1f;
             if (current <= 0f) _poseLocks.Remove(key);
             else _poseLocks[key] = current;
 
@@ -1129,7 +1134,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
         if (!rig.Has<CombatMovementComponent>() || !rig.Has<TransformComponent>()) return;
         ref readonly var mv = ref rig.Get<CombatMovementComponent>();
         if (mv.Maneuver != Maneuver.None || mv.Handstand != HandstandPhase.None || mv.PostureTransition != PostureTransition.None
-            || mv.CrawlBarrelRolling || mv.CrawlAiming || mv.Mode is MovementMode.Swim or MovementMode.Float || CurrentSwimWeight(rig) > 0.1f || IsAirMoveActive(rig))
+            || mv.CrawlBarrelRolling || mv.CrawlAiming || mv.Mode is MovementMode.Swim or MovementMode.Float || CurrentSwimWeight(rig) > 0.1f || IsAirMoveActive(rig) || IsCombatPoseActive(rig))
         {
             _headAntic.Remove(rig);
             return;

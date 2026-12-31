@@ -134,6 +134,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             return;
         }
 
+        // Unified pure-procedural combat (ProceduralAnimationSystem.Combat) replaces legacy static keyframe / pose-graph melee attacks.
+        if (rig.Has<CombatStyleComponent>()) return;
+
         var weapon = _weaponry.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
         if (attack == null) return;

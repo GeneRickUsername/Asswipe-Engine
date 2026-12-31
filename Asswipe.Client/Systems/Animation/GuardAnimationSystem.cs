@@ -98,6 +98,15 @@ public sealed class GuardAnimationSystem : EntitySystem
             : guard?.Pose.Id;
         bool firearm = weapon?.Kind == WeaponKind.Firearm ||
             (rig.Has<Asswipe.Shared.Components.Weapons.FirearmComponent>() && rig.Get<Asswipe.Shared.Components.Weapons.FirearmComponent>().Drawn);
+        // Unified pure-procedural combat (ProceduralAnimationSystem.Combat) replaces legacy Atk_Guard & pose-graph melee guards;
+        // GuardAnimationSystem now handles firearms via FirearmStanceSystem (and legacy rigs without CombatStyleComponent).
+        if (!firearm && rig.Has<CombatStyleComponent>())
+        {
+            st.Applied = 0f;
+            st.Height = 0f;
+            if (record) LastGuardWeight = 0f;
+            return;
+        }
         if (firearm && !attacking) pose = FirearmStanceSystem.Select(rig, move);
         bool hasPose = !string.IsNullOrEmpty(pose);
         bool armedGuard = !unarmed && hasPose;

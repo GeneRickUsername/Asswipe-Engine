@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
@@ -99,6 +100,7 @@ public sealed class ClinchMoveSystem : EntitySystem
             if (weapon != Entity.Null && SkeletonHierarchy.IsAlive(weapon))
             {
                 _directCooldown[e] = 0.85f;
+                TriggerClinchAnim(e, CombatTechniqueKind.WeaponStripDisarm, 0.55f);
                 int margin = CloseQuarters.Contest(e, o, Asswipe.Shared.Combat.RollKind.Grapple,
                     _weaponry.ModifiersOf(e).AttackRoll + Asswipe.Shared.Combat.AbilityContest.ModifierOf(e, Ability.Strength),
                     _weaponry.ModifiersOf(o).DefenseRoll + Asswipe.Shared.Combat.AbilityContest.ModifierOf(o, Ability.Strength));
@@ -118,24 +120,27 @@ public sealed class ClinchMoveSystem : EntitySystem
         {
             a.Intent.Attack = a.Intent.Heavy = false;
             _directCooldown[e] = 0.8f;
+            TriggerClinchAnim(e, CombatTechniqueKind.ClinchShove, 0.48f);
             Shove(e, o, new AttackDefinition { BalancePush = 2.8f });
             return true;
         }
 
-        // 3. Crouch/Duck + LMB -> Foot Sweep / Trip
+        // 3. Crouch/Duck + LMB -> Foot Sweep / Trip (De-Ashi-Barai)
         if (a.Intent.Duck)
         {
             a.Intent.Attack = a.Intent.Heavy = false;
             _directCooldown[e] = 0.75f;
+            TriggerClinchAnim(e, CombatTechniqueKind.FootSweepDeAshi, 0.56f);
             Trip(e, o, new AttackDefinition { Limb = AttackLimb.FootR, BalancePush = 2.6f });
             return true;
         }
 
-        // 4. Left / Right + LMB (or Heavy) while holding a grip -> Hip Toss / Judo Throw
+        // 4. Left / Right + LMB (or Heavy) while holding a grip -> Hip Toss / Judo O-Goshi Throw
         if (holding && (a.Intent.Heavy || a.Intent.Direction is MoveDirection.Left or MoveDirection.Right))
         {
             a.Intent.Attack = a.Intent.Heavy = false;
             _directCooldown[e] = 1.1f;
+            TriggerClinchAnim(e, CombatTechniqueKind.HipThrowOGoshi, 0.68f);
             int margin = CloseQuarters.Contest(e, o, Asswipe.Shared.Combat.RollKind.Grapple,
                 _weaponry.ModifiersOf(e).AttackRoll + Asswipe.Shared.Combat.AbilityContest.ModifierOf(e, Ability.Strength),
                 _weaponry.ModifiersOf(o).DefenseRoll + Math.Max(
@@ -159,11 +164,12 @@ public sealed class ClinchMoveSystem : EntitySystem
             return true;
         }
 
-        // 5. Forward + LMB -> Close-range Knee / Elbow body jolt
+        // 5. Forward + LMB -> Close-range Thai Plum Clinch Knee
         if (a.Intent.Direction == MoveDirection.Forward && holding)
         {
             a.Intent.Attack = a.Intent.Heavy = false;
             _directCooldown[e] = 0.65f;
+            TriggerClinchAnim(e, CombatTechniqueKind.ClinchKnee, 0.48f);
             Vector3 dir = CloseQuarters.Across(e, o);
             float power = 2.2f * CloseQuarters.Strength(e, Limb.LegL, Limb.LegR) / MathF.Max(0.4f, CloseQuarters.Strength(o, Limb.LegL, Limb.LegR));
             _balance.Push(o, dir * power);
@@ -174,6 +180,15 @@ public sealed class ClinchMoveSystem : EntitySystem
         }
 
         return false;
+    }
+
+    private void TriggerClinchAnim(Entity e, CombatTechniqueKind kind, float duration)
+    {
+        if (!e.Has<CombatStyleComponent>()) AddComponent(e, new CombatStyleComponent());
+        ref var style = ref e.Get<CombatStyleComponent>();
+        style.ClinchMove = kind;
+        style.ClinchMoveTime = 0f;
+        style.ClinchMoveDuration = duration;
     }
 
     private void Grip(Entity e, Entity o, AttackDefinition atk)

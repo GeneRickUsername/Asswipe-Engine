@@ -75,6 +75,12 @@ public class Program
             string outDir = airCyclesArg + 1 < args.Length ? args[airCyclesArg + 1] : "air_cycles";
             app.ConfigureAnimRefCapture(outDir, cyclesMode: false, swimMode: false, airMode: true);
         }
+        int combatCyclesArg = Array.IndexOf(args, "--capture-combat-cycles");
+        if (combatCyclesArg >= 0)
+        {
+            string outDir = combatCyclesArg + 1 < args.Length ? args[combatCyclesArg + 1] : "combat_cycles";
+            app.ConfigureAnimRefCapture(outDir, cyclesMode: false, swimMode: false, airMode: false, combatMode: true);
+        }
 
         app.InitializeAndRun();
     }

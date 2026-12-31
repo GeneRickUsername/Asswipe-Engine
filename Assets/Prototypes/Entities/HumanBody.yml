@@ -1003,6 +1003,8 @@
     - { bone: "head", softness: 0.08 }
   # Live-tunable procedural motion parameters (editable in Procedural Motion Editor!).
   - type: ProceduralMotionConfig
+  # Unified procedural melee combat style & live grip configuration (Western Longsword, Eastern Kenjutsu, Unarmed, Clinch).
+  - type: CombatStyle
   # Purely procedural locomotion (ProceduralAnimationSystem + ParametricGaitModel + ParametricCrawlModel):
   # Zero authored locomotion/crouch/crawl keyframes — Walk, Jog, Run, Crouch, Crouch-Move, Front Crawl, and Back Crawl
   # are generated continuously from ground-synced parametric curves and limb metrics below.

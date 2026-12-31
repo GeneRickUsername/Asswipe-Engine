@@ -142,8 +142,24 @@ public sealed class ClinchSystem : EntitySystem
         reach.Time += dt * MathF.Max(0.1f, e.Get<CombatActionComponent>().Speed);
         bool wristHeld = _grips.GripsOn(e).Any(g => g.Socket.Holds.Contains(FreeLimbStrikeSystem.HandLimb(hand)));
         if (!HandsSystem.Free(hand) || wristHeld || !CloseQuarters.Able(target)) { StopReaching(e); return; }
-        if (reach.Time < c.GrabTime) return;
+
+        // Step-in close-quarters lunge while reaching so a grab initiated at bumper spacing reliably closes into socket reach!
         bool there = InReach(e, hand, target, socket);
+        if (!there && e.Has<CombatMovementComponent>())
+        {
+            Vector3 toward = CloseQuarters.Across(e, target);
+            float dist = CloseQuarters.Distance(e, target);
+            if (dist > 0.36f && dist < 1.35f)
+            {
+                ref var mv = ref e.Get<CombatMovementComponent>();
+                mv.ClinchShift = toward * MathF.Min(0.32f, dist - 0.34f);
+                if (e.Has<TransformComponent>())
+                    e.Get<TransformComponent>().Position += (toward * MathF.Min(1.6f * dt, MathF.Max(0f, dist - 0.36f))).ToDouble();
+            }
+            there = InReach(e, hand, target, socket);
+        }
+
+        if (reach.Time < c.GrabTime) return;
         if (!there && reach.Time < c.GrabTimeout) return;
         StopReaching(e);
         int margin = there ? Roll(e, hand.Get<HandComponent>().Left, target) : 0;
@@ -154,10 +170,18 @@ public sealed class ClinchSystem : EntitySystem
         EventBus.Raise(e, ref missed);
     }
 
-    /// <summary>The hand is close enough to the socket to close on it.</summary>
-    public bool InReach(Entity e, Entity hand, Entity target, ClinchSocket socket) =>
-        GripSystem.TrySocket(target, socket, out var at)
-        && (float)(SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation() - at).Length <= e.Get<ClinchComponent>().GripReach + 0.15f;
+    /// <summary>The hand (or reaching arm shoulder-to-socket envelope) is close enough to the socket to close on it.</summary>
+    public bool InReach(Entity e, Entity hand, Entity target, ClinchSocket socket)
+    {
+        if (!GripSystem.TrySocket(target, socket, out var at)) return false;
+        var c = e.Get<ClinchComponent>();
+        if ((float)(SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation() - at).Length <= c.GripReach + 0.18f)
+            return true;
+        // Also verify full-arm shoulder-to-socket reach so 1-frame IK lag never drops a geometrically reachable clinch grab.
+        if (hand.Has<HandComponent>() && CloseQuarters.TryArm(e, hand.Get<HandComponent>().Left, out var shoulder, out _, out float armLen))
+            return (float)(at - shoulder).Length <= armLen + c.GripReach + 0.14f;
+        return false;
+    }
 
     private void StopReaching(Entity e)
     {
