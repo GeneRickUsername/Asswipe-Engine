@@ -15,7 +15,7 @@ layout(location = 0) in vec2 v_QuadUV;
 layout(location = 1) flat in vec3 v_LocalView;
 layout(location = 2) flat in vec4 v_Rot;
 layout(location = 3) flat in vec4 v_TintFade;
-layout(location = 4) flat in float v_FadePol;
+layout(location = 4) flat in vec2 v_FadeDist; // x = fadePolarity, y = dist (m)
 
 layout(location = 0) out vec4 out_RT0;
 layout(location = 1) out vec4 out_RT1;
@@ -55,7 +55,7 @@ void main() {
     float fade = v_TintFade.a;
     if (fade < 0.999) {
         float thresh = bayer4(ivec2(gl_FragCoord.xy));
-        if (v_FadePol > 0.5) {
+        if (v_FadeDist.x > 0.5) {
             if (fade <= thresh) discard;
         } else {
             if (fade <= (1.0 - thresh)) discard;
@@ -64,40 +64,51 @@ void main() {
 
     float grid = pc.gridParams.x;
     float cellsMax = grid - 1.0;
-
-    // 3-tap barycentric interpolation across the nearest octahedral triangle -> zero angle popping!
     vec2 octCoord = clamp(dirToHemiOct(v_LocalView), vec2(0.0), vec2(1.0)) * cellsMax;
-    vec2 baseCell = floor(octCoord);
-    vec2 frac = octCoord - baseCell;
 
-    vec2 c0 = clamp(baseCell, vec2(0.0), vec2(cellsMax));
-    vec2 c1, c2;
-    vec3 w;
-    if (frac.x >= frac.y) {
-        c1 = clamp(baseCell + vec2(1.0, 0.0), vec2(0.0), vec2(cellsMax));
-        c2 = clamp(baseCell + vec2(1.0, 1.0), vec2(0.0), vec2(cellsMax));
-        w = vec3(1.0 - frac.x, frac.x - frac.y, frac.y);
+    vec3 albedo;
+    vec3 objN;
+    if (v_FadeDist.y > 220.0) {
+        // Fast 1-tap nearest octahedral cell beyond 220 m (3x less texture bandwidth on distant forest horizons!)
+        vec2 nearestCell = clamp(floor(octCoord + 0.5), vec2(0.0), vec2(cellsMax));
+        vec4 a0, n0;
+        sampleCell(nearestCell, grid, v_QuadUV, a0, n0);
+        if (a0.a < pc.gridParams.w) discard;
+        albedo = a0.rgb * v_TintFade.rgb;
+        objN = normalize(n0.xyz * 2.0 - 1.0);
     } else {
-        c1 = clamp(baseCell + vec2(0.0, 1.0), vec2(0.0), vec2(cellsMax));
-        c2 = clamp(baseCell + vec2(1.0, 1.0), vec2(0.0), vec2(cellsMax));
-        w = vec3(1.0 - frac.y, frac.y - frac.x, frac.x);
+        // 3-tap barycentric interpolation across the nearest octahedral triangle up close -> zero angle popping!
+        vec2 baseCell = floor(octCoord);
+        vec2 frac = octCoord - baseCell;
+
+        vec2 c0 = clamp(baseCell, vec2(0.0), vec2(cellsMax));
+        vec2 c1, c2;
+        vec3 w;
+        if (frac.x >= frac.y) {
+            c1 = clamp(baseCell + vec2(1.0, 0.0), vec2(0.0), vec2(cellsMax));
+            c2 = clamp(baseCell + vec2(1.0, 1.0), vec2(0.0), vec2(cellsMax));
+            w = vec3(1.0 - frac.x, frac.x - frac.y, frac.y);
+        } else {
+            c1 = clamp(baseCell + vec2(0.0, 1.0), vec2(0.0), vec2(cellsMax));
+            c2 = clamp(baseCell + vec2(1.0, 1.0), vec2(0.0), vec2(cellsMax));
+            w = vec3(1.0 - frac.y, frac.y - frac.x, frac.x);
+        }
+
+        vec4 a0, n0, a1, n1, a2, n2;
+        sampleCell(c0, grid, v_QuadUV, a0, n0);
+        sampleCell(c1, grid, v_QuadUV, a1, n1);
+        sampleCell(c2, grid, v_QuadUV, a2, n2);
+
+        float alpha = a0.a * w.x + a1.a * w.y + a2.a * w.z;
+        if (alpha < pc.gridParams.w) discard;
+
+        vec3 ow = vec3(w.x * a0.a, w.y * a1.a, w.z * a2.a);
+        float owSum = max(ow.x + ow.y + ow.z, 1e-4);
+        ow /= owSum;
+
+        albedo = (a0.rgb * ow.x + a1.rgb * ow.y + a2.rgb * ow.z) * v_TintFade.rgb;
+        objN = normalize((n0.xyz * 2.0 - 1.0) * ow.x + (n1.xyz * 2.0 - 1.0) * ow.y + (n2.xyz * 2.0 - 1.0) * ow.z);
     }
-
-    vec4 a0, n0, a1, n1, a2, n2;
-    sampleCell(c0, grid, v_QuadUV, a0, n0);
-    sampleCell(c1, grid, v_QuadUV, a1, n1);
-    sampleCell(c2, grid, v_QuadUV, a2, n2);
-
-    float alpha = a0.a * w.x + a1.a * w.y + a2.a * w.z;
-    if (alpha < pc.gridParams.w) discard;
-
-    // Weight RGB and Normal by opaque contributors so silhouette edges never pull colors from empty cells
-    vec3 ow = vec3(w.x * a0.a, w.y * a1.a, w.z * a2.a);
-    float owSum = max(ow.x + ow.y + ow.z, 1e-4);
-    ow /= owSum;
-
-    vec3 albedo = (a0.rgb * ow.x + a1.rgb * ow.y + a2.rgb * ow.z) * v_TintFade.rgb;
-    vec3 objN = normalize((n0.xyz * 2.0 - 1.0) * ow.x + (n1.xyz * 2.0 - 1.0) * ow.y + (n2.xyz * 2.0 - 1.0) * ow.z);
     vec3 worldN = normalize(qrot(v_Rot, objN));
 
     out_RT0 = vec4(clamp(albedo, 0.0, 1.0), 1.0);

@@ -23,7 +23,7 @@ layout(location = 0) out vec2 v_QuadUV;         // [0..1] across billboard
 layout(location = 1) flat out vec3 v_LocalView; // unit camera direction in tree's local frame (Y >= 0)
 layout(location = 2) flat out vec4 v_Rot;       // tree world quaternion (to rotate baked object normals into world space)
 layout(location = 3) flat out vec4 v_TintFade;  // rgb = tint, a = fade [0..1]
-layout(location = 4) flat out float v_FadePol;
+layout(location = 4) flat out vec2 v_FadeDist;  // x = fadePolarity, y = dist (m)
 
 vec3 qrot(vec4 q, vec3 v) {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
@@ -70,5 +70,5 @@ void main() {
     v_LocalView = localView;
     v_Rot = inst.rotation;
     v_TintFade = vec4(inst.tintPhase.rgb * pc.tintExtra.rgb, inst.fadeParams.x);
-    v_FadePol = inst.fadeParams.y;
+    v_FadeDist = vec2(inst.fadeParams.y, inst.fadeParams.z);
 }

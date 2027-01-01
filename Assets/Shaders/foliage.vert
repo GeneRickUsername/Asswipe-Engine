@@ -64,7 +64,14 @@ void main() {
     }
 
     vec3 relPos = inst.posScale.xyz + qrot(inst.rotation, localPos);
-    vec3 worldN = normalize(qrot(inst.rotation, inNormal));
+    vec3 localN = inNormal;
+    if ((uint(pc.matParams.z + 0.5) & 1u) != 0u) {
+        // Volumetric spherical-canopy normal in tree-local space: works on every side of curved planets and
+        // eliminates pitch-black leaf card undersides so LOD0 trees match impostors seamlessly!
+        vec3 canopyDir = normalize(vec3(inPosition.x, max(inPosition.y * 0.35, 0.45), inPosition.z) + vec3(0.0, 0.65, 0.0));
+        localN = normalize(mix(localN, canopyDir, 0.68));
+    }
+    vec3 worldN = normalize(qrot(inst.rotation, localN));
 
     gl_Position = pc.viewProj * vec4(relPos, 1.0);
     v_RelPos = relPos;

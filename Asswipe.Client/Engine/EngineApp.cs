@@ -74,6 +74,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private int _screenshotRemainingFrames;
     private bool _screenshotMapLoaded;
     private bool _screenshotWormholeExit;
+    private bool _screenshotForest;
     private bool _screenshotTeleported;
     private uint _screenshotDebugGround;
 
@@ -142,13 +143,14 @@ public abstract class EngineApp : EngineClass, IDisposable
     }
 
     /// <summary>Configures CLI screenshot mode: loads <paramref name="mapId"/>, renders <paramref name="frames"/> frames, saves PNG to <paramref name="outPath"/>, and exits.</summary>
-    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0)
+    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false)
     {
         _screenshotMap = mapId;
         _screenshotOutPath = outPath;
         _screenshotRemainingFrames = Math.Max(2, frames);
         _screenshotMapLoaded = false;
         _screenshotWormholeExit = wormholeExit;
+        _screenshotForest = forest;
         _screenshotTeleported = false;
         _screenshotDebugGround = debugGroundMode;
     }
@@ -437,25 +439,120 @@ public abstract class EngineApp : EngineClass, IDisposable
             }
             else
             {
-                if (_screenshotWormholeExit && !_screenshotTeleported && _screenshotRemainingFrames > 10)
+                if ((_screenshotWormholeExit || _screenshotForest) && !_screenshotTeleported && _screenshotRemainingFrames > 10)
                 {
-                    var wh = IoCManager.Resolve<Asswipe.Shared.Systems.Wormholes.WormholeSystem>();
-                    if (wh.Open.Count > 0)
+                    bool didTeleport = false;
+                    Silk.NET.Maths.Vector3D<double> targetPos = default;
+                    System.Numerics.Quaternion targetRot = System.Numerics.Quaternion.Identity;
+                    string label = "";
+
+                    if (_screenshotWormholeExit)
                     {
-                        var hole = wh.Open[0];
+                        var wh = IoCManager.Resolve<Asswipe.Shared.Systems.Wormholes.WormholeSystem>();
+                        if (wh.Open.Count > 0)
+                        {
+                            var end = wh.Open[0].Far;
+                            var outFwd = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, end.Facing);
+                            var outUp = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, end.Facing);
+                            targetPos = end.Center + new Silk.NET.Maths.Vector3D<double>(outFwd.X * 6.0 + outUp.X * 1.2, outFwd.Y * 6.0 + outUp.Y * 1.2, outFwd.Z * 6.0 + outUp.Z * 1.2);
+                            targetRot = end.Facing;
+                            label = "wormhole exit";
+                            didTeleport = true;
+                        }
+                    }
+                    else if (_screenshotForest)
+                    {
+                        var gSys = IoCManager.Resolve<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                        var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
+                        var eyeNow = Asswipe.Client.Context.RenderFrameContext.Eye;
+                        var planet = gSys.Nearest(eyeNow, out var pFrame);
+                        if (planet != Arch.Core.Entity.Null)
+                        {
+                            var pComp = Core.World.Get<Asswipe.Shared.Components.Planet.PlanetComponent>(planet);
+                            var g = gSys.Soon(pComp);
+                            if (g != null)
+                            {
+                                var biomes = pComp.BiomeList.Select(id => proto.TryIndex<Asswipe.Shared.Prototypes.BiomePrototype>(id.Id!)).Where(b => b != null).Cast<Asswipe.Shared.Prototypes.BiomePrototype>().ToArray();
+                                double seaM = pComp.WaterLevelRatio * pComp.MaxElevationInMeters;
+                                var startDir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(eyeNow));
+                                var refAx = Math.Abs(startDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
+                                var tU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(refAx, startDir));
+                                var tV = Silk.NET.Maths.Vector3D.Cross(startDir, tU);
+
+                                // Spiral-search planet surface for the closest dense forest biome (LeafLitter / Taiga / TemperateForest / Rainforest)
+                                bool foundForest = false;
+                                Silk.NET.Maths.Vector3D<double> bestDir = startDir;
+                                double bestH = 0;
+                                string bestBiomeId = "";
+                                for (int ring = 1; ring <= 48 && !foundForest; ring++)
+                                {
+                                    double angDist = (ring * 120.0) / g.Radius;
+                                    int steps = Math.Max(16, ring * 6);
+                                    for (int s = 0; s < steps; s++)
+                                    {
+                                        double a = s * (Math.PI * 2.0) / steps;
+                                        var candDir = Silk.NET.Maths.Vector3D.Normalize(startDir + (tU * Math.Cos(a) + tV * Math.Sin(a)) * angDist);
+                                        var gp = g.At(candDir);
+                                        if (gp.Height < seaM + 5.0) continue;
+                                        // Find nearest biome
+                                        Asswipe.Shared.Prototypes.BiomePrototype? nearest = null;
+                                        float bestD2 = float.MaxValue;
+                                        foreach (var b in biomes)
+                                        {
+                                            float tn = Math.Clamp((b.Temperature + 150f) / 300f, 0f, 1f);
+                                            float dr = gp.Rain - b.Precipitation, dt = gp.Warmth - tn;
+                                            float d2 = dr * dr + dt * dt;
+                                            if (d2 < bestD2) { bestD2 = d2; nearest = b; }
+                                        }
+                                        if (nearest != null && (nearest.Ground == Asswipe.Shared.Prototypes.GroundLayer.LeafLitter || nearest.ID.Contains("forest", StringComparison.OrdinalIgnoreCase) || nearest.ID.Contains("taiga", StringComparison.OrdinalIgnoreCase)))
+                                        {
+                                            // Verify we're deep inside the forest (not just a 1-cell border sliver): step 250 m further along radial direction!
+                                            var deeper = Silk.NET.Maths.Vector3D.Normalize(startDir + (tU * Math.Cos(a) + tV * Math.Sin(a)) * ((ring * 120.0 + 280.0) / g.Radius));
+                                            var gpDeep = g.At(deeper);
+                                            if (gpDeep.Height >= seaM + 5.0)
+                                            {
+                                                bestDir = deeper;
+                                                bestH = gpDeep.Height;
+                                            }
+                                            else
+                                            {
+                                                bestDir = candDir;
+                                                bestH = gp.Height;
+                                            }
+                                            bestBiomeId = nearest.ID;
+                                            foundForest = true;
+                                            break;
+                                        }
+                                    }
+                                }
+
+                                if (foundForest)
+                                {
+                                    var surfLocal = bestDir * (g.Radius + bestH + 2.0);
+                                    targetPos = pFrame.Out(surfLocal);
+                                    var upD = pFrame.OutWay(bestDir);
+                                    var upW = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)upD.X, (float)upD.Y, (float)upD.Z));
+                                    var fwdW = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(MathF.Abs(upW.Y) < 0.9f ? System.Numerics.Vector3.UnitY : System.Numerics.Vector3.UnitX, upW));
+                                    var rightW = System.Numerics.Vector3.Cross(upW, fwdW);
+                                    targetRot = System.Numerics.Quaternion.CreateFromRotationMatrix(new System.Numerics.Matrix4x4(
+                                        rightW.X, rightW.Y, rightW.Z, 0, upW.X, upW.Y, upW.Z, 0, fwdW.X, fwdW.Y, fwdW.Z, 0, 0, 0, 0, 1));
+                                    label = $"closest forest '{bestBiomeId}'";
+                                    didTeleport = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if (didTeleport)
+                    {
                         _screenshotTeleported = true;
-                        var end = hole.Far;
-                        // Step 6 m out from the exit mouth along its forward normal and align above desert ground
-                        var outFwd = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, end.Facing);
-                        var outUp = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, end.Facing);
-                        var targetPos = end.Center + new Silk.NET.Maths.Vector3D<double>(outFwd.X * 6.0 + outUp.X * 1.2, outFwd.Y * 6.0 + outUp.Y * 1.2, outFwd.Z * 6.0 + outUp.Z * 1.2);
                         var plyQ = new Arch.Core.QueryDescription().WithAll<Asswipe.Shared.Components.Movement.CombatMovementComponent, Asswipe.Shared.Components.TransformComponent>();
                         var phys = IoCManager.Resolve<Asswipe.Shared.Physics.PhysicsContext>();
                         Core.World.Query(in plyQ, (Arch.Core.Entity pe, ref Asswipe.Shared.Components.Movement.CombatMovementComponent pm, ref Asswipe.Shared.Components.TransformComponent pt) =>
                         {
                             if (!pm.PlayerControlled) return;
                             pt.Position = targetPos;
-                            pt.Rotation = end.Facing;
+                            pt.Rotation = targetRot;
                             if (Core.World.Has<Asswipe.Shared.Components.RigidBodyComponent>(pe))
                             {
                                 var body = Core.World.Get<Asswipe.Shared.Components.RigidBodyComponent>(pe);
@@ -463,14 +560,15 @@ public abstract class EngineApp : EngineClass, IDisposable
                                 {
                                     var bRef = phys.Simulation.Bodies.GetBodyReference(body.Handle);
                                     bRef.Pose.Position = phys.Places.In(targetPos);
-                                    bRef.Pose.Orientation = end.Facing;
+                                    bRef.Pose.Orientation = targetRot;
                                     bRef.Velocity.Linear = System.Numerics.Vector3.Zero;
                                     bRef.Velocity.Angular = System.Numerics.Vector3.Zero;
                                     bRef.Awake = true;
                                 }
                             }
                         });
-                        Console.WriteLine($"[Screenshot] Teleported player to wormhole exit ({targetPos.X:F1}, {targetPos.Y:F1}, {targetPos.Z:F1})");
+                        Core.SystemRegistry.Profiler.Reset();
+                        Console.WriteLine($"[Screenshot] Teleported player to {label} ({targetPos.X:F1}, {targetPos.Y:F1}, {targetPos.Z:F1})");
                     }
                 }
 
@@ -489,6 +587,11 @@ public abstract class EngineApp : EngineClass, IDisposable
                             Console.WriteLine($"  GPU {name,-24} {ms,7:F3} ms");
                         }
                         Console.WriteLine($"  GPU TOTAL                   {gpuSum,7:F3} ms ({(gpuSum > 0.001 ? 1000.0 / gpuSum : 0):F0} GPU FPS equiv)");
+                        var profiler = Core.SystemRegistry.Profiler;
+                        profiler.ComputeAggregates();
+                        Console.WriteLine("[Screenshot CPU] Top 10 Systems (Avg / Max ms):");
+                        foreach (var st in profiler.Systems.OrderByDescending(s => s.AverageMs).Take(10))
+                            Console.WriteLine($"  CPU {st.Name,-30} avg={st.AverageMs,6:F3} ms  max={st.MaxMs,6:F3} ms");
                     }
                     catch (Exception ex)
                     {

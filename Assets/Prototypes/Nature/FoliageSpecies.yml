@@ -17,8 +17,8 @@
   maxAltitude: 520
   sinkMeters: 0.35
   alignToSlope: 0.08
-  lod0Distance: 95
-  impostorDistance: 1450
+  lod0Distance: 68
+  impostorDistance: 1050
   crossFadeMeters: 12
   alphaCutoff: 0.45
   windStrength: 0.14
@@ -48,8 +48,8 @@
   maxAltitude: 920
   sinkMeters: 0.35
   alignToSlope: 0.05
-  lod0Distance: 98
-  impostorDistance: 1550
+  lod0Distance: 72
+  impostorDistance: 1050
   crossFadeMeters: 12
   alphaCutoff: 0.45
   windStrength: 0.16
@@ -79,8 +79,8 @@
   maxAltitude: 220
   sinkMeters: 0.30
   alignToSlope: 0.12
-  lod0Distance: 74
-  impostorDistance: 1350
+  lod0Distance: 62
+  impostorDistance: 1000
   crossFadeMeters: 15
   alphaCutoff: 0.45
   windStrength: 0.22
@@ -110,8 +110,8 @@
   maxAltitude: 450
   sinkMeters: 0.30
   alignToSlope: 0.08
-  lod0Distance: 95
-  impostorDistance: 1450
+  lod0Distance: 68
+  impostorDistance: 1050
   crossFadeMeters: 12
   alphaCutoff: 0.45
   windStrength: 0.12

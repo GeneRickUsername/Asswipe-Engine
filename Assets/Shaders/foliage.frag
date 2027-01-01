@@ -52,33 +52,39 @@ void main() {
     bool useSpom = (flags & 8u) != 0u;
 
     vec3 N = normalize(v_Normal);
-    if (isLeaf && !gl_FrontFacing) N = -N;
+    // Keep thin double-sided leaf cards facing into the upper hemisphere (prevents backface RT shadow self-occlusion!)
+    if (isLeaf && N.y < 0.0) N.y = -N.y;
 
     vec2 uv = v_UV;
     vec2 uvDx = dFdx(uv);
     vec2 uvDy = dFdy(uv);
     float pomCreviceAO = 1.0;
 
-    // Close-range POM (bark furrows, rocky surfaces) & Curved Silhouette POM (sparse spherical boulders!)
+    // Compute cotangent TBN ONCE (shared by POM and normal mapping -> 2x fewer dFdx/dFdy/cross ops!)
     float dist = v_FadeDist.y;
-    float pomFade = 1.0 - smoothstep(22.0, 48.0, dist);
-    if (hasHeight && pc.matParams.w > 0.001 && pomFade > 0.01) {
+    float pomFade = 1.0 - smoothstep(10.0, 24.0, dist);
+    bool doPom = hasHeight && pc.matParams.w > 0.001 && pomFade > 0.01;
+    mat3 TBN = mat3(1.0);
+    if (doPom || hasNormal) {
+        TBN = pomCotangentFrame(N, v_RelPos, uv);
+    }
+
+    // Close-range POM (bark furrows, rocky surfaces) & Curved Silhouette POM (sparse spherical boulders!)
+    if (doPom) {
         vec3 V = normalize(-v_RelPos);
-        mat3 TBN = pomCotangentFrame(N, v_RelPos, uv);
         vec3 viewTS = normalize(transpose(TBN) * V);
         float effDepth = pc.matParams.w * pomFade;
         float hitDepth = 0.0;
 
         if (useSpom) {
             vec2 spomUV;
-            if (!spomCurvedArray(u_NormalHeight, 0.0, uv, uvDx, uvDy, viewTS, effDepth, pc.tintCurv.w * pomFade, 16, spomUV, hitDepth)) {
+            if (!spomCurvedArray(u_NormalHeight, 0.0, uv, uvDx, uvDy, viewTS, effDepth, pc.tintCurv.w * pomFade, 12, spomUV, hitDepth)) {
                 discard; // Carved convex rock silhouette!
             }
             uv = spomUV;
         } else {
-            uv = pomRaymarchArray(u_NormalHeight, 0.0, uv, uvDx, uvDy, viewTS, effDepth, 12, hitDepth);
+            uv = pomRaymarchArray(u_NormalHeight, 0.0, uv, uvDx, uvDy, viewTS, effDepth, 6, hitDepth);
         }
-        // Subtle crevice darkening in deep carved height pockets
         pomCreviceAO = mix(1.0, 0.72, hitDepth * 0.75 * pomFade);
     }
 
@@ -87,7 +93,6 @@ void main() {
 
     if (hasNormal) {
         vec3 tN = textureGrad(u_NormalHeight, vec3(uv, 0.0), uvDx, uvDy).xyz * 2.0 - 1.0;
-        mat3 TBN = pomCotangentFrame(N, v_RelPos, uv);
         N = normalize(TBN * tN);
     }
 
