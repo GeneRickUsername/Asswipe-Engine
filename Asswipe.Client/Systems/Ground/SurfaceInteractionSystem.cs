@@ -44,6 +44,7 @@ public sealed class SurfaceInteractionSystem : EntitySystem
     private readonly List<(Vector3D<double> Center, float Radius)> _primBounds = new(128);
     private readonly Dictionary<SurfaceInteractionPass.TileKey, List<int>> _touchedTiles = new(32);
     private readonly Dictionary<Entity, Vector3D<double>> _prevPos = new(64);
+    private readonly Dictionary<Entity, Vector3D<double>> _prevBonePos = new(256);
     private readonly HashSet<SurfaceInteractionPass.TileKey> _activeDecaySet = new(64);
     private readonly List<Entity> _genericBones = new(32);
 
@@ -91,6 +92,7 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         _touchedTiles.Clear();
 
         // 1. Gather exact 3D limb capsules from every articulated skeleton (players, NPCs, ragdolls, creatures)
+        if (_prevBonePos.Count > 2048) _prevBonePos.Clear();
         Core.World.Query(in SkeletonsQuery, (Entity e, ref SkeletonComponent skel, ref TransformComponent t) =>
         {
             if (_spaces.SlotOf(e) != camSlot) return;
@@ -100,7 +102,7 @@ public sealed class SurfaceInteractionSystem : EntitySystem
             if (_prevPos.TryGetValue(e, out var prevPos))
                 worldVel = ((t.Position - prevPos) / dt).ToFloat();
             _prevPos[e] = t.Position;
-            Vector3 velInPlanet = frame.InWay(worldVel.ToDouble()).ToFloat();
+            Vector3 rootVelPlanet = frame.InWay(worldVel.ToDouble()).ToFloat();
 
             var bones = SkeletonHierarchy.BoneMap(e);
             if (bones.Count == 0) return;
@@ -108,27 +110,27 @@ public sealed class SurfaceInteractionSystem : EntitySystem
             bool isHumanoid = bones.ContainsKey("foot.L") || bones.ContainsKey("foot.R") || bones.ContainsKey("hips");
             if (isHumanoid)
             {
-                // Feet & toes: crisp anatomically-sized left/right footprints (real gap between standing feet!)
-                AddBoneSegment(bones, "foot.L", "toe.L", 0.068f, 0.16f, 1.0f, 1.0f, 0.90f, velInPlanet, frame, eyeInPlanet);
-                AddBoneSegment(bones, "foot.R", "toe.R", 0.068f, 0.16f, 1.0f, 1.0f, 0.90f, velInPlanet, frame, eyeInPlanet);
+                // Feet & toes: crisp anatomically-sized left/right footprints with true per-bone strike/push velocity for raised lips!
+                AddBoneSegment(bones, "foot.L", "toe.L", 0.068f, 0.16f, 1.0f, 1.0f, 0.90f, rootVelPlanet, dt, frame, eyeInPlanet);
+                AddBoneSegment(bones, "foot.R", "toe.R", 0.068f, 0.16f, 1.0f, 1.0f, 0.90f, rootVelPlanet, dt, frame, eyeInPlanet);
 
                 // Shins: part waist-high grass cleanly while standing; stamp knee/shin prints ONLY when kneeling/prone!
-                AddBoneSegment(bones, "shin.L", "foot.L", 0.062f, 0.12f, 0.85f, 0.95f, 0.95f, velInPlanet, frame, eyeInPlanet);
-                AddBoneSegment(bones, "shin.R", "foot.R", 0.062f, 0.12f, 0.85f, 0.95f, 0.95f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "shin.L", "foot.L", 0.062f, 0.12f, 0.85f, 0.95f, 0.95f, rootVelPlanet, dt, frame, eyeInPlanet);
+                AddBoneSegment(bones, "shin.R", "foot.R", 0.062f, 0.12f, 0.85f, 0.95f, 0.95f, rootVelPlanet, dt, frame, eyeInPlanet);
 
                 // Thighs: part tall grass smoothly around upper legs; stamp thighs ONLY when prone/sitting!
-                AddBoneSegment(bones, "thigh.L", "shin.L", 0.082f, 0.12f, 0.80f, 0.90f, 1.05f, velInPlanet, frame, eyeInPlanet);
-                AddBoneSegment(bones, "thigh.R", "shin.R", 0.082f, 0.12f, 0.80f, 0.90f, 1.05f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "thigh.L", "shin.L", 0.082f, 0.12f, 0.80f, 0.90f, 1.05f, rootVelPlanet, dt, frame, eyeInPlanet);
+                AddBoneSegment(bones, "thigh.R", "shin.R", 0.082f, 0.12f, 0.80f, 0.90f, 1.05f, rootVelPlanet, dt, frame, eyeInPlanet);
 
                 // Pelvis, torso, and head: zero ground footprints when upright (fails 3D gap check!), full body outline when prone/ragdolled!
-                AddBoneSegment(bones, "hips", "chest", 0.135f, 0.16f, 0.95f, 0.95f, 1.15f, velInPlanet, frame, eyeInPlanet);
-                AddBoneSegment(bones, "chest", "head", 0.095f, 0.16f, 0.80f, 0.70f, 1.05f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "hips", "chest", 0.135f, 0.16f, 0.95f, 0.95f, 1.15f, rootVelPlanet, dt, frame, eyeInPlanet);
+                AddBoneSegment(bones, "chest", "head", 0.095f, 0.16f, 0.80f, 0.70f, 1.05f, rootVelPlanet, dt, frame, eyeInPlanet);
 
                 // Arms & forearms: sweep waist-high grass and carve crawl hand/elbow prints when prone!
-                AddBoneSegment(bones, "upper_arm.L", "forearm.L", 0.055f, 0.12f, 0.70f, 0.80f, 1.00f, velInPlanet, frame, eyeInPlanet);
-                AddBoneSegment(bones, "forearm.L", "hand.L",      0.052f, 0.12f, 0.75f, 0.85f, 0.95f, velInPlanet, frame, eyeInPlanet);
-                AddBoneSegment(bones, "upper_arm.R", "forearm.R", 0.055f, 0.12f, 0.70f, 0.80f, 1.00f, velInPlanet, frame, eyeInPlanet);
-                AddBoneSegment(bones, "forearm.R", "hand.R",      0.052f, 0.12f, 0.75f, 0.85f, 0.95f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "upper_arm.L", "forearm.L", 0.055f, 0.12f, 0.70f, 0.80f, 1.00f, rootVelPlanet, dt, frame, eyeInPlanet);
+                AddBoneSegment(bones, "forearm.L", "hand.L",      0.052f, 0.12f, 0.75f, 0.85f, 0.95f, rootVelPlanet, dt, frame, eyeInPlanet);
+                AddBoneSegment(bones, "upper_arm.R", "forearm.R", 0.055f, 0.12f, 0.70f, 0.80f, 1.00f, rootVelPlanet, dt, frame, eyeInPlanet);
+                AddBoneSegment(bones, "forearm.R", "hand.R",      0.052f, 0.12f, 0.75f, 0.85f, 0.95f, rootVelPlanet, dt, frame, eyeInPlanet);
             }
             else
             {
@@ -150,7 +152,7 @@ public sealed class SurfaceInteractionSystem : EntitySystem
                     }
                     var pA = frame.In(wA);
                     var pB = frame.In(wB);
-                    AddPrimitive((pA - eyeInPlanet).ToFloat(), (pB - eyeInPlanet).ToFloat(), 0.075f, 1f, velInPlanet, 0.14f, 0.85f, 0.90f, 0.95f, (pA + pB) * 0.5);
+                    AddPrimitive((pA - eyeInPlanet).ToFloat(), (pB - eyeInPlanet).ToFloat(), 0.075f, 1f, rootVelPlanet, 0.14f, 0.85f, 0.90f, 0.95f, (pA + pB) * 0.5);
                 }
             }
         });
@@ -248,25 +250,42 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         float footprintWeight,
         float grassWeight,
         float grassMaxH,
-        Vector3 velInPlanet,
+        Vector3 fallbackVelPlanet,
+        float dt,
         in PlanetFrame frame,
         in Vector3D<double> anchor)
     {
         if (_prims.Count >= SurfaceInteractionPass.MaxPrimitivesPerFrame) return;
-        if (!TryBoneWorldPos(bones, boneA, out var wA)) return;
-        if (!TryBoneWorldPos(bones, boneB, out var wB)) wB = wA;
+        if (!TryBoneWorldPos(bones, boneA, out var entA, out var wA)) return;
+        if (!TryBoneWorldPos(bones, boneB, out _, out var wB)) wB = wA;
+
+        var midWorld = (wA + wB) * 0.5;
+        Vector3 velPlanet = fallbackVelPlanet;
+        if (_prevBonePos.TryGetValue(entA, out var prevMid))
+        {
+            var delta = midWorld - prevMid;
+            if (delta.LengthSquared < 9.0) // ignore teleports (> 3 m in 1 frame)
+            {
+                velPlanet = frame.InWay(delta / dt).ToFloat();
+                float spd = velPlanet.Length();
+                if (spd > 12f) velPlanet *= 12f / spd;
+            }
+        }
+        _prevBonePos[entA] = midWorld;
 
         var pA = frame.In(wA);
         var pB = frame.In(wB);
         var mid = (pA + pB) * 0.5;
-        AddPrimitive((pA - anchor).ToFloat(), (pB - anchor).ToFloat(), radius, 1f, velInPlanet, maxGroundGap, footprintWeight, grassWeight, grassMaxH, mid);
+        AddPrimitive((pA - anchor).ToFloat(), (pB - anchor).ToFloat(), radius, 1f, velPlanet, maxGroundGap, footprintWeight, grassWeight, grassMaxH, mid);
     }
 
-    private bool TryBoneWorldPos(Dictionary<string, Entity> bones, string name, out Vector3D<double> pos)
+    private bool TryBoneWorldPos(Dictionary<string, Entity> bones, string name, out Entity boneEntity, out Vector3D<double> pos)
     {
+        boneEntity = Entity.Null;
         pos = default;
         if (!bones.TryGetValue(name, out var b)) return false;
         if (!Core.World.IsAlive(b) || !Core.World.Has<TransformComponent>(b)) return false;
+        boneEntity = b;
         pos = Core.World.Get<TransformComponent>(b).WorldMatrix.GetTranslation();
         return true;
     }

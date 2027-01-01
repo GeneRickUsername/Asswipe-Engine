@@ -440,19 +440,22 @@ void main() {
             interactionCubeTangents(fSide, axX, axY);
             vec3 tU = normalize(axX - pDir * dot(axX, pDir));
             vec3 tV = normalize(axY - pDir * dot(axY, pDir));
-            // Recessed bowl normal perturbation: positive gradient tilts normal into the stamped footprint depression
+            // Signed surface normal perturbation: sculpts BOTH recessed bowls (dep > 0) AND velocity-pushed raised lips (dep < 0)!
             float dentStrength = (a.groundLayer == SAND_LAYER || a.groundLayer == SNOW_LAYER) ? 0.65 : 0.38;
             ground.normal = normalize(ground.normal + (tU * gUV.x + tV * gUV.y) * (dentStrength * fade));
-            // Compacted sand/snow/soil inside footprints is subtly shadowed and slightly smoother from compression
-            float packed = clamp(dep * fade, 0.0, 1.0);
-            ground.albedo *= mix(vec3(1.0), vec3(0.76, 0.72, 0.65), packed);
-            ground.roughness = mix(ground.roughness, max(0.36, ground.roughness - 0.14), packed);
+            // Compacted interior (dep > 0) is subtly shadowed & smoother; displaced raised lip (dep < 0) is looser & slightly brighter
+            float pit = clamp(dep * fade, 0.0, 1.0);
+            float lip = clamp(-dep * fade, 0.0, 1.0);
+            ground.albedo *= mix(vec3(1.0), vec3(0.76, 0.72, 0.65), pit);
+            ground.albedo *= mix(vec3(1.0), vec3(1.09, 1.07, 1.03), lip);
+            ground.roughness = mix(ground.roughness, max(0.36, ground.roughness - 0.14), pit);
+            ground.roughness = mix(ground.roughness, min(0.98, ground.roughness + 0.08), lip);
         }
     }
 
     // F9 On-Ground 2D Debug Visualizer:
-    //   Mode 1 = Live CubeSphere SurfaceInteractionField (Cyan/White = permanent B footprints/ruts,
-    //            Red/Green = live RG grass push vector, Magenta = elastic A crush, Green grid = active 4m tiles)
+    //   Mode 1 = Live CubeSphere SurfaceInteractionField (Cyan/White = permanent B>0 footprints/ruts,
+    //            Gold/Amber = permanent B<0 velocity-raised lips, Red/Green = live RG push vector, Magenta = A crush, Grid = 4m tiles)
     //   Mode 2 = Terrain POM Displacement Heightmap (deep purple cavities -> teal mid -> gold/white peaks)
     if (debugMode == 1u && interactTiles > 0u) {
         vec4 dbgField;
@@ -473,7 +476,11 @@ void main() {
             // A elastic grass crush halo (magenta)
             vis = mix(vis, vec3(0.85, 0.12, 0.75), clamp(dbgField.a * 0.55, 0.0, 0.55));
 
-            // B permanent ground depression (bright electric cyan -> white core for crisp left/right feet & body!)
+            // B < 0 permanent velocity-pushed raised displacement lip (warm gold/amber)
+            float lip = clamp(-dbgField.b * 1.8, 0.0, 1.0);
+            vis = mix(vis, vec3(1.0, 0.72, 0.12), smoothstep(0.04, 0.45, lip));
+
+            // B > 0 permanent ground depression (bright electric cyan -> white core for crisp left/right feet & body!)
             float foot = clamp(dbgField.b, 0.0, 1.0);
             vis = mix(vis, mix(vec3(0.05, 0.75, 1.0), vec3(1.0, 1.0, 1.0), foot), smoothstep(0.02, 0.35, foot));
         }

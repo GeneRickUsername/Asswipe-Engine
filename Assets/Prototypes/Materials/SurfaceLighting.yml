@@ -75,16 +75,16 @@
   scatterWrap: 0.35
   specular: 0.4
 
-# Trees, bushes, and grass (foliage.frag): matte waxy leaves + warm green sub-surface scattering.
+# Trees, bushes, and grass (foliage.frag / grass.frag): matte waxy leaves + natural chlorophyll sub-surface scattering.
 - type: surfaceLighting
   id: Foliage
   materialId: 13
-  specularTint: [0.92, 1.0, 0.86]
-  fresnel: 0.35
-  scatterColor: [0.58, 0.90, 0.30]
-  scatterWrap: 0.75
+  specularTint: [0.90, 0.96, 0.88]
+  fresnel: 0.32
+  scatterColor: [0.42, 0.68, 0.34]
+  scatterWrap: 0.65
   specular: 0.22
-  translucency: 0.68
+  translucency: 0.62
 
 # The sea (terrain.frag): not a surface type either.
 - type: surfaceLighting

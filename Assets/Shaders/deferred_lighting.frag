@@ -131,7 +131,7 @@ uint FindCluster(uint base, vec3 worldPos) {
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
 // How much of the light arrives, by colour.
-vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
+vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam, uint materialId) {
     // No scene in the TLAS this frame (it may still reference freed BLASes): unshadowed.
     if (pc.clusterParams.w < 0.5) return vec3(1.0);
     // Surface normal facing relative to camera view
@@ -143,6 +143,14 @@ vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistanc
     
     float normalCoeff = 0.05 * distBias * angleBias;
     float dirCoeff    = 0.02 * distBias;
+
+    // Foliage (id 13: grass blades & leaf canopies) sits rooted right against/slightly inside the terrain TLAS mesh;
+    // lifting shadow origins by a 26 cm ground-clearance floor prevents false planet-floor self-shadowing up close
+    // while preserving crisp shadows from characters, trees, rocks, and buildings!
+    if (materialId == 13u) {
+        normalCoeff = max(normalCoeff, 0.26);
+        dirCoeff    = max(dirCoeff, 0.12);
+    }
 
     vec3 rayOrigin = worldPos + (N * normalCoeff) + (rayDir * dirCoeff);
 
@@ -279,7 +287,7 @@ void main() {
 
         if (wrapped > 0.0) {
             bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
-            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam) : vec3(1.0);
+            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam, materialId) : vec3(1.0);
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
@@ -313,9 +321,9 @@ void main() {
             if (!MouthShine(mouthSet, mouth, i, worldPos, shine)) continue;
             float facing = dot(N, shine.way), NdotL = max(facing, 0.0), wrapped = max((facing + wrap) / (1.0 + wrap), 0.0);
             if (wrapped <= 0.0) continue;
-            vec3 arrives = shine.light * TraceShadowRay(worldPos, N, V, shine.way, shine.far, distToCam);
+            vec3 arrives = shine.light * TraceShadowRay(worldPos, N, V, shine.way, shine.far, distToCam, materialId);
             if (arrives == vec3(0.0)) continue;
-            arrives *= TraceShadowRay(shine.from, shine.back, shine.back, shine.back, shine.farBack, 0.0);
+            arrives *= TraceShadowRay(shine.from, shine.back, shine.back, shine.back, shine.farBack, 0.0, 0u);
             directAccumulation += albedo * arrives * (vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb) * diffuseWeight;
             if (hasSpecular && NdotL > 0.0) {
                 vec3 H = normalize(shine.way + V);

@@ -20,35 +20,36 @@ layout(location = 1) out vec4 out_RT1; // RGB: world normal, A: view roughness
 layout(location = 2) out vec4 out_RT2; // R: roughness, G: specular, B: materialId (13/255), A: SSS translucency
 
 void main() {
+    // Thin double-sided foliage always keeps its upper-hemisphere normal (NEVER flip N into the ground on backfaces,
+    // which would push RT shadow rays underground into the planet TLAS and turn foreground grass pitch dark!).
     vec3 N = normalize(v_Normal);
-    if (!gl_FrontFacing) N = -N;
 
     float dry = v_DryShadeCrush.x;
     float shade = v_DryShadeCrush.y;
     float crush = v_DryShadeCrush.z;
 
-    // Natural Ghost of Tsushima meadow palette: mossy root -> rich olive-emerald mid -> sunlit silky tip
-    vec3 soilRoot = vec3(0.036, 0.048, 0.020);
+    // Rich natural Ghost of Tsushima chlorophyll palette (balanced green/blue ratio — never acid lime!)
+    vec3 soilRoot = vec3(0.026, 0.044, 0.020);
     vec3 lushBase = pc.baseColorA.rgb;
     vec3 lushTip  = pc.tipColorA.rgb;
-    vec3 dryBase  = vec3(0.145, 0.118, 0.042);
-    vec3 dryTip   = vec3(0.300, 0.245, 0.095);
+    vec3 dryBase  = vec3(0.115, 0.102, 0.046);
+    vec3 dryTip   = vec3(0.225, 0.195, 0.088);
 
     vec3 baseCol = mix(lushBase, dryBase, dry);
     vec3 tipCol  = mix(lushTip,  dryTip,  dry);
 
-    // Subtle central midrib + soft root occlusion; crushed blades tucked into the understory darken naturally!
+    // Subtle central midrib + soft root ambient occlusion; crushed blades tuck naturally into understory
     float midrib = 1.0 - 0.08 * (1.0 - abs(v_Edge));
-    float rootAo = mix(0.72, 1.10, smoothstep(0.0, 0.52, v_T)) * mix(1.0, 0.58, crush);
+    float rootAo = mix(0.62, 1.06, smoothstep(0.0, 0.52, v_T)) * mix(1.0, 0.65, crush);
     vec3 col = mix(soilRoot, baseCol, smoothstep(0.0, 0.25, v_T));
-    col = mix(col, tipCol, smoothstep(0.28, 1.0, v_T) * (1.0 - crush * 0.55));
+    col = mix(col, tipCol, smoothstep(0.28, 1.0, v_T) * (1.0 - crush * 0.45));
     col *= shade * midrib * rootAo;
 
-    // Silky waxy sheen along upright arched blades; crushed blades lying flat turn matte so they never glare lime!
+    // Silky waxy sheen along upright arched blades; crushed blades turn matte so they never glare
     float archSheen = smoothstep(0.28, 0.92, v_T) * (1.0 - crush * 0.85);
-    float roughness = mix(0.80, 0.36, archSheen);
-    float specular  = mix(0.16, 0.40, archSheen);
-    float sss       = 0.78 * smoothstep(0.12, 0.90, v_T) * (1.0 - crush * 0.75);
+    float roughness = mix(0.82, 0.42, archSheen);
+    float specular  = mix(0.14, 0.34, archSheen);
+    float sss       = 0.65 * smoothstep(0.15, 0.92, v_T) * (1.0 - crush * 0.70);
 
     out_RT0 = vec4(clamp(col, 0.0, 1.0), 1.0);
     out_RT1 = vec4(N * 0.5 + 0.5, 0.0);

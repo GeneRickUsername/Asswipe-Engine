@@ -119,9 +119,9 @@ bool sampleInteractionFootprint(vec3 planetDir, uint tilesPerSide, uint planetHa
     float bx1 = textureLod(u_InteractionAtlas, interactionSlotUv(slot, clamp(localUv + vec2(1.0 / 62.0, 0.0), 0.0, 1.0)), 0.0).b;
     float by0 = textureLod(u_InteractionAtlas, interactionSlotUv(slot, clamp(localUv - vec2(0.0, 1.0 / 62.0), 0.0, 1.0)), 0.0).b;
     float by1 = textureLod(u_InteractionAtlas, interactionSlotUv(slot, clamp(localUv + vec2(0.0, 1.0 / 62.0), 0.0, 1.0)), 0.0).b;
-    // Bounded slope derivative matching natural ~30 deg angle of repose for sand/snow/soil depressions
+    // Bounded slope derivative matching natural ~30 deg angle of repose for both recessed bowls (B>0) & raised lips (B<0)
     gradUV = clamp(vec2(bx1 - bx0, by1 - by0) * 1.4, vec2(-1.2), vec2(1.2));
-    return depression > 0.003 || dot(gradUV, gradUV) > 1e-5;
+    return abs(depression) > 0.003 || dot(gradUV, gradUV) > 1e-5;
 }
 
 // Debug helper for F9 on-ground visualization: returns raw 4-channel interaction sample, tile local UV, and whether tile is allocated.

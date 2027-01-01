@@ -3,9 +3,9 @@
   ground: Grass
   # Calibrated linear HDR meadow hues matching the mean shaded luminance of the 3D Bezier grass ocean
   # so distant rolling hills past 195 m blend seamlessly with zero visible fade-out band!
-  color: [0.068, 0.128, 0.030, 1.0]
-  colorB: [0.105, 0.162, 0.042, 1.0]
-  colorC: [0.055, 0.042, 0.024, 1.0]
+  color: [0.052, 0.108, 0.042, 1.0]
+  colorB: [0.082, 0.140, 0.056, 1.0]
+  colorC: [0.055, 0.044, 0.028, 1.0]
   precipitation: 0.50
   temperature: 30
   foliage:

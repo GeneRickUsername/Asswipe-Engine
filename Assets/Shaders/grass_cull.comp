@@ -226,7 +226,7 @@ void main() {
             if (ringMode < 2u && dist < 48.0 && u.interactMeta.x > 0u) {
                 uint interactSide;
                 vec4 interact = sampleInteractionField(planetDir, u.interactMeta.x, u.interactMeta.y, interactSide);
-                crush = clamp(max(interact.b, interact.a), 0.0, 1.0);
+                crush = clamp(max(max(interact.b, 0.0), interact.a), 0.0, 1.0);
                 if (dot(interact.rg, interact.rg) > 1e-4) {
                     vec3 axX, axY;
                     interactionCubeTangents(interactSide, axX, axY);

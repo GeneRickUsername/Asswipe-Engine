@@ -352,8 +352,8 @@ public sealed class GrassPass : EngineClass, IDisposable
         {
             ViewProj = viewFromEye,
             WindParams = new Vector4(timeSeconds, 0.28f, 0f, 0f),
-            BaseColorA = new Vector4(0.078f, 0.158f, 0.040f, 1f),
-            TipColorA  = new Vector4(0.205f, 0.285f, 0.078f, 1f)
+            BaseColorA = new Vector4(0.048f, 0.105f, 0.042f, 1f),
+            TipColorA  = new Vector4(0.115f, 0.195f, 0.078f, 1f)
         };
         vk.CmdPushConstants(cmd, pipe.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(GrassPushConstants), &push);
         vk.CmdDrawIndirect(cmd, _indirectBuf.Handle, baseOffset, 1, (uint)cmdSize);
