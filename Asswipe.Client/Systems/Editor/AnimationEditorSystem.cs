@@ -615,7 +615,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             case "anim:proto-load":
             {
                 string id = (action == "anim:proto-input" ? text : GetText(_protoInput)).Trim();
-                LoadPrototype(id.Length > 0 ? id : _previewPrototype);
+                _leaveGuard.Switch(Edits.Changed, id.Length > 0 ? id : _previewPrototype, SetStatus, LoadPrototype);
                 break;
             }
 
@@ -682,11 +682,11 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 break;
 
             case "anim:pose-load":
-                if (_poseIndex >= 0 && _poseIndex < _poseIds.Count) LoadPose(_poseIds[_poseIndex]);
+                if (_poseIndex >= 0 && _poseIndex < _poseIds.Count) _leaveGuard.Switch(Edits.Changed, _poseIds[_poseIndex], SetStatus, LoadPose);
                 break;
 
             case "anim:pose-rest":
-                LoadPose(null);
+                _leaveGuard.Switch(Edits.Changed, "Rest pose", SetStatus, _ => LoadPose(null));
                 break;
 
             case "anim:pose-save":

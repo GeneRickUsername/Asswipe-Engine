@@ -1165,8 +1165,12 @@ public sealed class WorkbenchSystem : EntitySystem
         {
             if (entIdx >= 0 && entIdx < _entityBrowserIndices.Count)
             {
-                _armsPresetIdx = _entityBrowserIndices[entIdx];
-                LoadArmsPreset(ArmsPresets[_armsPresetIdx].Id);
+                int preset = _entityBrowserIndices[entIdx];
+                _leaveGuard.Switch(Edits.Changed, ArmsPresets[preset].Id, SetStatus, id =>
+                {
+                    _armsPresetIdx = preset;
+                    LoadArmsPreset(id);
+                });
             }
             return;
         }

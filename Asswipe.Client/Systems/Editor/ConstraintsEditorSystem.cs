@@ -265,7 +265,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     private EditorDropdowns MakeDropdowns()
     {
         var drops = new EditorDropdowns(Proto, _interaction, "ik");
-        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => LoadPrototype(_protoIds[i]));
+        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty, _protoIds[i], SetStatus, LoadPrototype));
         drops.Add("chain", "ChainLabel", () => _chains.Select(c => $"{Or(c.SourceBone, "?")} > {c.EndEffectorBone}").ToList(), () => _chain, SelectChain);
         // Every link of the chain takes a limit: source, middle joints and end.
         drops.Add("joint", "JointLabel", () => Enumerable.Range(0, JointCount).Select(JointName).ToList(), () => _joint, i => { _joint = i; RebuildProps(); });

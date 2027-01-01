@@ -97,7 +97,7 @@ public sealed class CreatureEditorSystem : EntitySystem
         _view = new EditorViewport(this, Proto, StagePlace, "EditorOverlayDot");
         _drops = new EditorDropdowns(Proto, _interaction, "cre");
         _table = new PropertyTable(Proto, _interaction, "cre", visibleRows: 8, nameWidth: 190f, valueWidth: 92f);
-        _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => LoadCreature(_creatures[i]));
+        _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_changed, _creatures[i], SetStatus, LoadCreature));
         _drops.Add("organ", "OrganLabel", () => _organs.All.Select(Describe).ToList(), () => _selected, Select);
         _drops.Add("kind", "KindLabel", () => _rules.Organs.Select(o => o.Id).ToList(), () => _kind, PickKind);
         _drops.Add("bone", "BoneLabel", () => _boneNames, () => _boneNames.IndexOf(Selected?.Bone ?? string.Empty), i => MoveToBone(_boneNames[i]));

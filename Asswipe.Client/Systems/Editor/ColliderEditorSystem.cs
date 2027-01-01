@@ -125,10 +125,10 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         _sockets = new EntitySocketEditing(_view, Gizmo, _boneLookup);
         _table = new PropertyTable(Proto, _interaction, "col", visibleRows: 9, nameWidth: 116f, valueWidth: 170f);
         _drops = new EditorDropdowns(Proto, _interaction, "col");
-        _drops.Add("mode", "ModeLabel", () => ModeNames, () => (int)_editing, i => Edit((Editing)i));
+        _drops.Add("mode", "ModeLabel", () => ModeNames, () => (int)_editing, i => _leaveGuard.Switch(_dirty || _sockets.Dirty, ModeNames[i], SetStatus, _ => Edit((Editing)i)));
         _drops.Add("filter", "FilterLabel", () => MeshEntityFilter.All.Select(f => f.Name).ToList(), () => _filter, SetFilter);
-        _drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => PickPrototype(_protoIds[i]));
-        _drops.Add("profile", "ProfileLabel", () => ProfileIds, () => ProfileIds.IndexOf(ProfileId), i => LoadProfileOrSet(ProfileIds[i]));
+        _drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty || _sockets.Dirty, _protoIds[i], SetStatus, PickPrototype));
+        _drops.Add("profile", "ProfileLabel", () => ProfileIds, () => ProfileIds.IndexOf(ProfileId), i => _leaveGuard.Switch(_dirty || _sockets.Dirty, ProfileIds[i], SetStatus, LoadProfileOrSet));
         _drops.Add("bone", "BoneLabel", BoneNames, () => _boneIndex, i => SelectBone(i));
         _drops.Add("body", "BodyLabel", ListNames, ListIndex, SelectListed);
     }

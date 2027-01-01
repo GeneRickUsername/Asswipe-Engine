@@ -20,21 +20,21 @@ namespace Asswipe.IntegrationTests.Scenarios;
 [Scenario("editor-screens", Small = true)]
 public static class EditorScreensScenarios
 {
-    /// <summary>The editors, what Ctrl+Z goes by in them, and an edit to try: a button, or a value field with what to type.</summary>
-    private static readonly (string Screen, Func<EditorUndo> Edits, string Action, string Text)[] Editors =
+    /// <summary>The editors, what Ctrl+Z goes by in them, and an edit to try: a button, or a value field with what to type. Then the lists that load something else.</summary>
+    private static readonly (string Screen, Func<EditorUndo> Edits, string Action, string Text, string Lists)[] Editors =
     [
-        ("AnimationEditor", () => Sys<AnimationEditorSystem>().Edits, "anim:effector-remove", ""),
-        ("ColliderEditor", () => Sys<ColliderEditorSystem>().Edits, "col:body-remove", ""),
-        ("CreatureEditor", () => Sys<CreatureEditorSystem>().Edits, "cre:remove", ""),
-        ("CreatureParts", () => Sys<CreaturePartsSystem>().Edits, "part:remove", ""),
-        ("ArmorEditor", () => Sys<ArmorEditorSystem>().Edits, "arm:layer-add", ""),
-        ("InventoryEditor", () => Sys<InventoryEditorSystem>().Edits, "inv:armor-remove", ""),
-        ("ConstraintsEditor", () => Sys<ConstraintsEditorSystem>().Edits, "ik:chain-remove", ""),
-        ("WeaponEditor", () => Sys<WeaponEditorSystem>().Edits, "wpn:part-add", ""),
-        ("ProceduralEditor", () => Sys<ProceduralEditorSystem>().Edits, "proc:prop-set", "0.77"),
-        ("HandPoseEditor", () => Sys<HandPoseEditorSystem>().Edits, "handpose:mode", ""),
-        ("ArmorWorkshop", () => Sys<ArmorWorkshopSystem>().Edits, "aw:pal:5", ""),
-        ("ArmsWorkshop", () => Sys<WorkbenchSystem>().Edits, "wb:mech-add-part", ""),
+        ("AnimationEditor", () => Sys<AnimationEditorSystem>().Edits, "anim:effector-remove", "", "anim:pose-dropdown"),
+        ("ColliderEditor", () => Sys<ColliderEditorSystem>().Edits, "col:body-remove", "", "col:proto-dropdown"),
+        ("CreatureEditor", () => Sys<CreatureEditorSystem>().Edits, "cre:remove", "", "cre:creature-dropdown"),
+        ("CreatureParts", () => Sys<CreaturePartsSystem>().Edits, "part:remove", "", "part:creature-dropdown"),
+        ("ArmorEditor", () => Sys<ArmorEditorSystem>().Edits, "arm:layer-add", "", "arm:piece-dropdown arm:profile-dropdown"),
+        ("InventoryEditor", () => Sys<InventoryEditorSystem>().Edits, "inv:armor-remove", "", "inv:inv-dropdown"),
+        ("ConstraintsEditor", () => Sys<ConstraintsEditorSystem>().Edits, "ik:chain-remove", "", "ik:proto-dropdown"),
+        ("WeaponEditor", () => Sys<WeaponEditorSystem>().Edits, "wpn:part-add", "", "wpn:weapon-dropdown"),
+        ("ProceduralEditor", () => Sys<ProceduralEditorSystem>().Edits, "proc:prop-set", "0.77", "proc:proto-dropdown"),
+        ("HandPoseEditor", () => Sys<HandPoseEditorSystem>().Edits, "handpose:mode", "", ""),
+        ("ArmorWorkshop", () => Sys<ArmorWorkshopSystem>().Edits, "aw:pal:5", "", ""),
+        ("ArmsWorkshop", () => Sys<WorkbenchSystem>().Edits, "wb:mech-add-part", "", "wb:entity:1"),
     ];
 
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -53,7 +53,7 @@ public static class EditorScreensScenarios
         var before = Input.FramebufferSize;
         for (int i = 0; i < 5; i++) yield return null;
         var screens = Sys<UiScreenSystem>();
-        foreach (var (id, edits, action, typed) in Editors)
+        foreach (var (id, edits, action, typed, lists) in Editors)
         {
             screens.Show(id);
             for (int i = 0; i < 25; i++) { Input.SetFramebufferSize(size, size); yield return null; }
@@ -104,8 +104,58 @@ public static class EditorScreensScenarios
 
             if (id == "ProceduralEditor")
                 foreach (var step in SaveMotion(field, action)) yield return step;
+
+            if (lists.Length > 0)
+                foreach (var step in SwitchFile(id, root, undo, action, typed, lists)) yield return step;
         }
         Input.SetFramebufferSize(before, before);
+    }
+
+    /// <summary>With an edit that isn't saved, loading something else is held back once and then goes through.</summary>
+    private static IEnumerable<object?> SwitchFile(string id, Entity root, EditorUndo undo, string action, string typed, string lists)
+    {
+        if (typed.Length > 0)
+        {
+            var field = Shown(root).Where(w => w.Has<WidgetTextInputComponent>() && w.Get<WidgetTextInputComponent>().Action == action).ElementAt(1);
+            var submitted = new WidgetTextSubmittedEvent(field, action, "0.66");
+            EventBus.Send(ref submitted);
+        }
+        else Click(Buttons(root, action).First(), action);
+        for (int i = 0; i < 12; i++) yield return null;
+        bool edited = undo.Changed, held = false;
+        int picked = -1;
+        // The creature that opens in Creature Parts is the second one, in the others it is the first.
+        int other = id == "CreatureParts" ? -1 : 0;
+
+        for (int pick = 0; pick < 2; pick++)
+        {
+            string list = lists.Split(' ').First(l => Buttons(root, l).Any());
+            Click(Buttons(root, list).First(), list);
+            for (int i = 0; i < 4; i++) yield return null;
+            if (list.EndsWith("-dropdown", StringComparison.Ordinal))
+            {
+                string choose = list[..list.IndexOf(':')] + ":menu-pick";
+                var rows = Buttons(root, choose).ToList();
+                var row = rows.FirstOrDefault(r => picked >= 0 ? r.Get<ListRowComponent>().Index == picked : r.Has<ListRowComponent>() && r.Get<ListRowComponent>().Index > other);
+                if (!row.IsAlive()) break;
+                picked = row.Get<ListRowComponent>().Index;
+                Click(row, choose);
+                for (int i = 0; i < 4; i++) yield return null;
+            }
+            if (pick == 0)
+                held = undo.Changed && Shown(root).Any(w => w.Get<WidgetComponent>().Name == "StatusLabel" && w.Get<WidgetTextComponent>().Text?.Contains("unsaved changes") == true);
+        }
+        for (int i = 0; i < 12; i++) yield return null;
+        Report.Check($"{id}.switch", edited && held && !undo.Changed, $"edited {edited}, held {held}, picked {picked}, still unsaved {undo.Changed}");
+    }
+
+    private static IEnumerable<Entity> Buttons(Entity root, string action)
+        => Shown(root).Where(w => w.Has<WidgetClickActionComponent>() && w.Get<WidgetClickActionComponent>().Action == action);
+
+    private static void Click(Entity button, string action)
+    {
+        var clicked = new WidgetClickedEvent(button, action);
+        EventBus.Send(ref clicked);
     }
 
     /// <summary>Ctrl+S puts a tuned value in the character's file, and the next character has it.</summary>
