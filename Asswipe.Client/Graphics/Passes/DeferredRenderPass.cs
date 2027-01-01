@@ -64,9 +64,9 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             DescriptorSet = default;
         }
 
-        // 4 CombinedImageSamplers, 11 StorageBuffers (light probes, their table, places and trust, lights, clusters, sky, what rays hit, wormholes), 2 UniformBuffers
+        // 6 CombinedImageSamplers (4 G-buffer + 2 planet SPOM maps), 11 StorageBuffers, 2 UniformBuffers
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
-        poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
+        poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 6 };
         poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 11 };
         poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 2 }; // light counts + surface lighting LUT
 
@@ -121,19 +121,21 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         if (DescriptorSet.Handle == 0 || lightBuffer.Handle == 0 || lightBufferSize == 0)
             return;
 
-        // 4 G-Buffer Image Samplers
-        DescriptorImageInfo* imageInfos = stackalloc DescriptorImageInfo[4];
+        // 4 G-Buffer Image Samplers + 2 Planet SPOM Fallback Maps
+        DescriptorImageInfo* imageInfos = stackalloc DescriptorImageInfo[6];
         imageInfos[0] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT0.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         imageInfos[1] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT1.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         imageInfos[2] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT2.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         imageInfos[3] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = DepthTarget.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        imageInfos[4] = new DescriptorImageInfo { Sampler = _atmosphere.SpomSampler, ImageView = _atmosphere.SpomAlbedoMap.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        imageInfos[5] = new DescriptorImageInfo { Sampler = _atmosphere.SpomSampler, ImageView = _atmosphere.SpomHeightMap.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
 
         // Buffer Information
         DescriptorBufferInfo probeBufferInfo = new() { Buffer = _bounce.Probes.Handle, Offset = 0, Range = Vk.WholeSize };
         DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
         DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
 
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[17];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[19];
 
         // Bindings 0-3: G-Buffer & Depth
         for (uint i = 0; i < 4; i++)
@@ -266,7 +268,21 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             PBufferInfo = &mouthsInfo
         };
 
-        _vk.UpdateDescriptorSets(_device, 17, writes, 0, null);
+        // Bindings 17-18: planet SPOM equirectangular albedo+roughness & height+water+slope maps
+        for (uint i = 0; i < 2; i++)
+        {
+            writes[17 + i] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = DescriptorSet,
+                DstBinding = 17 + i,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.CombinedImageSampler,
+                PImageInfo = &imageInfos[4 + i]
+            };
+        }
+
+        _vk.UpdateDescriptorSets(_device, 19, writes, 0, null);
         _bounce.Watch(DepthTarget.ImageView, GBufferRT1.ImageView, GBufferSampler);
     }
 

@@ -20,4 +20,8 @@ public struct TerrainInstanceData
     public float PlanetRadius;
     public uint InteractionTilesPerSide;
     public uint PlanetSeedHash;
+    public float PlanetRelief;
+    public float _pad0;
+    public float _pad1;
+    public float _pad2;
 }

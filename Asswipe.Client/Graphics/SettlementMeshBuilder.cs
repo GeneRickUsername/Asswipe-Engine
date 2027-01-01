@@ -1433,8 +1433,9 @@ public static class SettlementMeshBuilder
             return p + upLocal * lift;
         }
 
-        // 1.6 m half-tile grid: every quad maps monotonically onto [V0..V1] or [V1..V0] at exact 1:1 rock scale with ZERO ground poking!
-        float cell = RoadTileMeters * 0.5f;
+        // 2.6 m non-mirrored grid with golden-ratio per-row U offset (ZERO horizontal accordion stripes!)
+        // Outer perimeter vertices sit 2.5 cm below road deck height so perimeter roads blend over the rim with zero Z-fighting!
+        float cell = RoadTileMeters * 0.85f;
         int gx0 = (int)MathF.Floor(minU / cell) - 1;
         int gx1 = (int)MathF.Ceiling(maxU / cell) + 1;
         int gz0 = (int)MathF.Floor(minV / cell) - 1;
@@ -1443,9 +1444,10 @@ public static class SettlementMeshBuilder
         for (int gz = gz0; gz < gz1; gz++)
         {
             float z0 = gz * cell, z1 = (gz + 1) * cell;
-            bool oddRow = (gz & 1) != 0;
-            float v0 = oddRow ? strip.V1 : strip.V0;
-            float v1 = oddRow ? strip.V0 : strip.V1;
+            // Monotonic V0 -> V1 on EVERY row + golden-ratio U stagger breaks all banding & mirror symmetry!
+            float v0 = strip.V0;
+            float v1 = strip.V1;
+            float uRowShift = MathF.IEEERemainder(gz * 0.618034f, 1.0f);
             float VOf(float z) => v0 + (v1 - v0) * Math.Clamp((z - z0) / cell, 0f, 1f);
 
             for (int gx = gx0; gx < gx1; gx++)
@@ -1455,33 +1457,34 @@ public static class SettlementMeshBuilder
                 if (!InsidePoly(cx, cz) && !InsidePoly(x0, z0) && !InsidePoly(x1, z0) && !InsidePoly(x1, z1) && !InsidePoly(x0, z1))
                     continue;
 
-                Vector2 c00 = ClampToPoly(x0, z0);
-                Vector2 c10 = ClampToPoly(x1, z0);
-                Vector2 c11 = ClampToPoly(x1, z1);
-                Vector2 c01 = ClampToPoly(x0, z1);
+                bool in00 = InsidePoly(x0, z0), in10 = InsidePoly(x1, z0), in11 = InsidePoly(x1, z1), in01 = InsidePoly(x0, z1);
+                Vector2 c00 = in00 ? new Vector2(x0, z0) : ClampToPoly(x0, z0);
+                Vector2 c10 = in10 ? new Vector2(x1, z0) : ClampToPoly(x1, z0);
+                Vector2 c11 = in11 ? new Vector2(x1, z1) : ClampToPoly(x1, z1);
+                Vector2 c01 = in01 ? new Vector2(x0, z1) : ClampToPoly(x0, z1);
 
-                Vector3 p00 = SqPt(c00);
-                Vector3 p10 = SqPt(c10);
-                Vector3 p11 = SqPt(c11);
-                Vector3 p01 = SqPt(c01);
+                Vector3 p00 = SqPt(c00) - (in00 ? Vector3.Zero : upLocal * 0.025f);
+                Vector3 p10 = SqPt(c10) - (in10 ? Vector3.Zero : upLocal * 0.025f);
+                Vector3 p11 = SqPt(c11) - (in11 ? Vector3.Zero : upLocal * 0.025f);
+                Vector3 p01 = SqPt(c01) - (in01 ? Vector3.Zero : upLocal * 0.025f);
 
                 // Ensure upward-facing (+upLocal) winding
                 bool ccw = Vector3.Dot(Vector3.Cross(p10 - p00, p11 - p00), upLocal) >= 0f;
                 if (ccw)
                 {
                     acc.QuadUV(p00, p10, p11, p01,
-                        new(c00.X / RoadTileMeters, VOf(c00.Y)),
-                        new(c10.X / RoadTileMeters, VOf(c10.Y)),
-                        new(c11.X / RoadTileMeters, VOf(c11.Y)),
-                        new(c01.X / RoadTileMeters, VOf(c01.Y)));
+                        new(c00.X / RoadTileMeters + uRowShift, VOf(c00.Y)),
+                        new(c10.X / RoadTileMeters + uRowShift, VOf(c10.Y)),
+                        new(c11.X / RoadTileMeters + uRowShift, VOf(c11.Y)),
+                        new(c01.X / RoadTileMeters + uRowShift, VOf(c01.Y)));
                 }
                 else
                 {
                     acc.QuadUV(p00, p01, p11, p10,
-                        new(c00.X / RoadTileMeters, VOf(c00.Y)),
-                        new(c01.X / RoadTileMeters, VOf(c01.Y)),
-                        new(c11.X / RoadTileMeters, VOf(c11.Y)),
-                        new(c10.X / RoadTileMeters, VOf(c10.Y)));
+                        new(c00.X / RoadTileMeters + uRowShift, VOf(c00.Y)),
+                        new(c01.X / RoadTileMeters + uRowShift, VOf(c01.Y)),
+                        new(c11.X / RoadTileMeters + uRowShift, VOf(c11.Y)),
+                        new(c10.X / RoadTileMeters + uRowShift, VOf(c10.Y)));
                 }
             }
         }
@@ -1528,10 +1531,10 @@ public static class SettlementMeshBuilder
         for (int gz = -halfN; gz < halfN; gz++)
         {
             float z0 = gz * cell, z1 = (gz + 1) * cell;
-            // Even/odd row flips V direction cleanly along Z so cobbles stay C0 continuous with zero fold inside any quad!
-            bool oddRow = (gz & 1) != 0;
-            float v0 = oddRow ? strip.V1 : strip.V0;
-            float v1 = oddRow ? strip.V0 : strip.V1;
+            // Monotonic V0 -> V1 + golden-ratio row U stagger prevents mirror-accordion banding on hubs too!
+            float v0 = strip.V0;
+            float v1 = strip.V1;
+            float uRowShift = MathF.IEEERemainder(gz * 0.618034f, 1.0f);
             for (int gx = -halfN; gx < halfN; gx++)
             {
                 float x0 = gx * cell, x1 = (gx + 1) * cell;
@@ -1549,10 +1552,10 @@ public static class SettlementMeshBuilder
                     return v0 + (v1 - v0) * frac;
                 }
                 acc.QuadUV(p00, p01, p11, p10,
-                    new(p00.X / RoadTileMeters, VOf(p00.Z)),
-                    new(p01.X / RoadTileMeters, VOf(p01.Z)),
-                    new(p11.X / RoadTileMeters, VOf(p11.Z)),
-                    new(p10.X / RoadTileMeters, VOf(p10.Z)));
+                    new(p00.X / RoadTileMeters + uRowShift, VOf(p00.Z)),
+                    new(p01.X / RoadTileMeters + uRowShift, VOf(p01.Z)),
+                    new(p11.X / RoadTileMeters + uRowShift, VOf(p11.Z)),
+                    new(p10.X / RoadTileMeters + uRowShift, VOf(p10.Z)));
             }
         }
 

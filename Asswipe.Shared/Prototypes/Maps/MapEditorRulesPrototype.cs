@@ -17,7 +17,7 @@ public sealed class MapEditorRulesPrototype : IPrototype
     /// <summary>Metres a second the ghost flies for every metre the view is zoomed out, how slow that gets at least, and how many times faster with Shift.</summary>
     public float FlySpeed = 0.6f, SlowestFlight = 3f, FastFlight = 4f;
     /// <summary>How far (m) the mouse finds a surface to put things on.</summary>
-    public float Reach = 20_000f;
+    public float Reach = 500_000f;
     /// <summary>What the time button goes through: how many times faster than the clock the sky of the map goes.</summary>
     public double[] TimeSpeeds = [1, 0, 60, 600];
     /// <summary>How long (s) something that was put down has to lie still before where it lies is written into the map.</summary>

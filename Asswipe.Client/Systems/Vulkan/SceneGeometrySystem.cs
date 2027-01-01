@@ -346,6 +346,7 @@ public sealed class SceneGeometrySystem : EntitySystem
             uint seedHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed);
             float waterRatio = tree.Ground.SeaLevelRatio;
             float planetRadius = settings.Radius;
+            float planetRelief = settings.MaxElevationInMeters;
 
             var visible = tree.Visible;
             for (int vIdx = 0; vIdx < visible.Count; vIdx++)
@@ -365,7 +366,8 @@ public sealed class SceneGeometrySystem : EntitySystem
                     BiomeCount = planetBiomeCount,
                     PlanetRadius = planetRadius,
                     InteractionTilesPerSide = interactionTiles,
-                    PlanetSeedHash = seedHash
+                    PlanetSeedHash = seedHash,
+                    PlanetRelief = planetRelief
                 };
                 scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), matDesc, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));
             }

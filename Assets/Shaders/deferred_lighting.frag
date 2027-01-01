@@ -60,6 +60,8 @@ layout(std430, set = 0, binding = 8) readonly buffer LightClusters { uint u_Clus
 #define SKY_PARAMS 11
 #define SKY_TRANSMITTANCE 12
 #define SKY_VIEW 13
+#define PLANET_SPOM_ALBEDO 17
+#define PLANET_SPOM_HEIGHT 18
 #include "sky.glsl"
 #include "glow.glsl"
 #define MOUTHS 16
@@ -188,8 +190,15 @@ void main() {
     // Background / Sky Handling (reversed Z: nothing drawn leaves the cleared 0)
     if (depth <= 0.0) {
         out_Color = texelFetch(u_RT0, pixelCoord, 0);
+        vec3 viewDir = normalize(FromCamera(uv, 1.0));
+        // Origin-tiered far-planet SPOM fallback: fills horizons beyond local GroundTree patches and entire orbital planets!
+        vec3 spomColor;
+        if (TracePlanetSpom(viewDir, spomColor)) {
+            if (any(isnan(spomColor)) || any(isinf(spomColor))) spomColor = vec3(0.0);
+            out_Color = vec4(spomColor * pc.ambientFallback.w, 1.0);
+            return;
+        }
         if (u_Air.sunLight.a > 0.5 || u_Air.space.w > 0.5) {
-            vec3 viewDir = normalize(FromCamera(uv, 1.0));
             vec3 below = normalize(FromCamera(uv + vec2(0.0, 1.0 / float(textureSize(u_DepthMap, 0).y)), 1.0));
             out_Color.rgb += min(SkyRadiance(viewDir, length(below - viewDir)) * pc.ambientFallback.w, vec3(60000.0)); // as much as the picture can hold
         }

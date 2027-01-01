@@ -32,6 +32,7 @@ public sealed class GroundDrawSystem : EntitySystem
     [Dependency] private VulkanMeshManager _meshes = default!;
     [Dependency] private SceneRayTracingManager _rays = default!;
     [Dependency] private WormholePass _wormhole = default!;
+    [Dependency] private AtmospherePass _atmosphere = default!;
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
@@ -63,6 +64,7 @@ public sealed class GroundDrawSystem : EntitySystem
         if (_wormhole.Sight is { } sight) foreach (var view in sight.Views) _from.Add((_spaces.SlotAt(view.From), view.From));
         _planets.Clear();
         _rays.Ground.Clear();
+        _atmosphere.SpomMinStartMeters = 0f;
         _rays.AlsoAt = _ships.Slots.Any() ? at => _spaces.SlotAt(at) is var other && other != slot && _ships.Between(other, slot, out SpacePose seen) ? seen.Matrix : null : null;
         Core.World.Query(in Planets, (Entity e, ref PlanetComponent _) => { if (_spaces.SlotOf(e) is var at && _from.Any(f => _ships.Between(at, f.Slot, out SpacePose _))) _planets.Add(e); });
         Rest(deltaTime);
@@ -103,7 +105,30 @@ public sealed class GroundDrawSystem : EntitySystem
                 first ??= pose;
                 _eyes.Add(frame.In(pose.Of(eye)));
             }
-            tree.Look(_eyes, RenderFrameContext.CommandBuffer);
+
+            // Origin-tiered SPOM fallback: once the planet's 512x256 GPU SPOM atlas is ready, drop all distant
+            // patches beyond surface reach and skip ALL mesh patches at orbital/high-altitude origins!
+            double maxPatchRange = double.PositiveInfinity;
+            if (_atmosphere.IsSpomReadyFor(currentGround) && _eyes.Count > 0)
+            {
+                double minAlt = double.PositiveInfinity;
+                foreach (var eyePos in _eyes)
+                    minAlt = Math.Min(minAlt, eyePos.Length - (currentGround.Radius + currentGround.Highest));
+
+                double surfaceTierCeiling = Math.Clamp(currentGround.Radius * 0.18, 4_500.0, 22_000.0);
+                if (minAlt > surfaceTierCeiling)
+                {
+                    maxPatchRange = 0.0;
+                    _atmosphere.SpomMinStartMeters = 0f;
+                }
+                else
+                {
+                    maxPatchRange = Math.Clamp(Math.Max(minAlt * 5.0, 18_000.0), 18_000.0, 48_000.0);
+                    _atmosphere.SpomMinStartMeters = (float)(maxPatchRange * 0.50);
+                }
+            }
+
+            tree.Look(_eyes, RenderFrameContext.CommandBuffer, maxPatchRange);
             var back = first!.Value.Back;
             if (!_looks.TryGetValue(planet, out var look)) _looks[planet] = look = LookOf(planet.Get<PlanetComponent>(), tree.Ground);
             var place = Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat));

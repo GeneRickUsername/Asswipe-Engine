@@ -219,9 +219,9 @@ public static class SettlementPlanner
         };
         float setback = comp.Style switch
         {
-            SettlementStyle.City => 1.4f,
-            SettlementStyle.Town => 1.8f,
-            _ => 2.5f
+            SettlementStyle.City => 1.8f,
+            SettlementStyle.Town => 2.35f,
+            _ => 2.8f
         };
 
         string defaultTrim = comp.Style == SettlementStyle.Village ? "ArchVillage" : "ArchTown";
@@ -305,7 +305,7 @@ public static class SettlementPlanner
                         if (slopeDeg > picked.MaxSlopeDeg) valid = false;
                     }
                     // Reject lots whose footprint falls inside or encroaches on a closed-loop Town Square (keep Marktplatz crisp & open!)
-                    if (valid && !anchored && IsInsideOrNearAnyTownSquare(candPos, plan.Squares, lotRadius * 0.72f))
+                    if (valid && !anchored && IsInsideOrNearAnyTownSquare(candPos, plan.Squares, lotRadius * 0.95f + 0.6f))
                         valid = false;
                     // Reject overlap with any intersection hub (never block a crossroads!)
                     if (valid)
@@ -322,7 +322,7 @@ public static class SettlementPlanner
                         for (int k = 0; k < roadSamplesForClearance.Count; k++)
                         {
                             var rs = roadSamplesForClearance[k];
-                            float bClear = rs.EdgeIndex == ribbon.EdgeIndex ? lotD * 0.50f : lotRadius * 0.92f;
+                            float bClear = rs.EdgeIndex == ribbon.EdgeIndex ? lotD * 0.58f + 0.45f : lotRadius * 0.96f + 0.35f;
                             float req = rs.HalfClear + bClear;
                             if ((candPos - rs.Pos).LengthSquared < req * req) { valid = false; break; }
                         }

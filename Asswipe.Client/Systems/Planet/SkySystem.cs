@@ -2,11 +2,14 @@ using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
+using Asswipe.Client.Graphics.Ground;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Atmosphere;
+using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.Systems.Atmosphere;
+using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Maps;
@@ -27,6 +30,7 @@ public sealed partial class SkySystem : EntitySystem
 {
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private AirSystem _air = default!;
+    [Dependency] private GroundSystem _ground = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private SpinSystem _spins = default!;
@@ -37,6 +41,7 @@ public sealed partial class SkySystem : EntitySystem
     [Dependency] private DevConsoleSystem _console = default!;
 
     private static readonly QueryDescription Lights = new QueryDescription().WithAll<LightComponent, TransformComponent>();
+    private readonly Dictionary<Entity, (int Count, PlanetSpomBaker.SpomBiome[] Biomes)> _spomBiomeCache = new();
 
     /// <summary>What is in the sky this frame, besides stars, when the map says where in space it lies.</summary>
     public List<SkySight> Seen { get; private set; } = [];
@@ -109,6 +114,7 @@ public sealed partial class SkySystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _atmosphere.View = null;
+        _atmosphere.Spom = null;
         LookUp();
         var camera = RenderFrameContext.Eye;
         int here = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(camera), slot = here;
@@ -122,7 +128,7 @@ public sealed partial class SkySystem : EntitySystem
             planet = _air.NearestPlanet(inward.Back.Of(camera), out centre, slot);
         }
         centre = inward.Of(centre);
-        if (planet == Entity.Null || !planet.Has<AtmosphereComponent>()) return;
+        if (planet == Entity.Null) return;
         Entity sun = Sun();
         if (sun == Entity.Null) return;
 
@@ -131,10 +137,49 @@ public sealed partial class SkySystem : EntitySystem
         Vector3 toSun = -Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, transform.WorldMatrix.ToFloat()));
         // Lights point the way they do in their own space.
         if (_spaces.SlotOf(sun) is var lit && lit != here && _ships.Between(lit, here, out var turned)) toSun = Vector3.Transform(toSun, turned.TurnFloat);
-        var optics = AtmosphereOptics.Of(Core.World.Get<PlanetComponent>(planet), Core.World.Get<AtmosphereComponent>(planet));
         // The lighting pass shades a diffuse surface as albedo * light, so the light's irradiance is pi times that.
         Vector3 sunLight = light.Color * light.Intensity * MathF.PI;
+
+        var pComp = Core.World.Get<PlanetComponent>(planet);
+        if (_ground.Soon(pComp) is { } pGround)
+        {
+            var pFrame = GroundSystem.FrameOf(Core.World.Get<TransformComponent>(planet));
+            Quaternion pTurn = Quaternion.Normalize(inward.TurnFloat * pFrame.TurnFloat);
+            _atmosphere.Spom = new PlanetSpomView(
+                pGround,
+                pComp.MaxElevationInMeters,
+                GetSpomBiomes(planet, pComp),
+                (camera - centre).ToFloat(),
+                pTurn,
+                toSun,
+                sunLight);
+        }
+
+        if (!planet.Has<AtmosphereComponent>()) return;
+        var optics = AtmosphereOptics.Of(pComp, Core.World.Get<AtmosphereComponent>(planet));
         _atmosphere.View = new SkyView(optics, centre.ToFloat(), (camera - centre).ToFloat(), toSun, sunLight);
+    }
+
+    private PlanetSpomBaker.SpomBiome[] GetSpomBiomes(Entity planet, in PlanetComponent settings)
+    {
+        int count = settings.BiomeList.Count;
+        if (_spomBiomeCache.TryGetValue(planet, out var cached) && cached.Count == count)
+            return cached.Biomes;
+        var arr = new PlanetSpomBaker.SpomBiome[count];
+        for (int i = 0; i < count; i++)
+        {
+            var b = Proto.Index(settings.BiomeList[i]);
+            arr[i] = new PlanetSpomBaker.SpomBiome(
+                new Vector3(b.Color.X, b.Color.Y, b.Color.Z),
+                new Vector3(b.ColorB.X, b.ColorB.Y, b.ColorB.Z),
+                new Vector3(b.ColorC.X, b.ColorC.Y, b.ColorC.Z),
+                b.Precipitation,
+                Math.Clamp((b.Temperature + 150f) / 300f, 0f, 1f),
+                b.Ground == GroundLayer.Snow,
+                b.Ground == GroundLayer.LeafLitter);
+        }
+        _spomBiomeCache[planet] = (count, arr);
+        return arr;
     }
 
     /// <summary>The stars, which are there on every map. Also the planets and the sun, and the sunlight turned to where that is, when the map

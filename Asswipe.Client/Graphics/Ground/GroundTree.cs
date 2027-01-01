@@ -86,6 +86,8 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     private readonly List<Eye> _eyes = [];
     private int _making, _frame, _made;
     private int _gradeVersion = ground.GradeVersion;
+    private double _maxPatchRange = double.PositiveInfinity;
+    private double _lastMaxPatchRange = double.PositiveInfinity;
 
     /// <summary>What to draw this frame.</summary>
     public List<GroundPiece> Visible { get; } = [];
@@ -99,7 +101,8 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
 
     /// <param name="eyes">The camera and wherever else the planet is looked at from, from its middle.</param>
     /// <param name="cmd">Where new patches are made ready for the rays, outside any rendering pass.</param>
-    public void Look(IReadOnlyList<Vector3D<double>> eyes, CommandBuffer cmd)
+    /// <param name="maxPatchRange">Maximum distance (m) from any eye to keep terrain patches; 0 skips all patches (SPOM orbital tier).</param>
+    public void Look(IReadOnlyList<Vector3D<double>> eyes, CommandBuffer cmd, double maxPatchRange = double.PositiveInfinity)
     {
         int gv = ground.GradeVersion;
         if (gv != _gradeVersion)
@@ -107,8 +110,13 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
             _gradeVersion = gv;
             Settled = false;
         }
-        if (Settled && _done.IsEmpty && Same(eyes)) return;
+        bool rangeChanged = Math.Abs(maxPatchRange - _lastMaxPatchRange) > 250.0
+            || (maxPatchRange <= 0.0) != (_lastMaxPatchRange <= 0.0)
+            || double.IsInfinity(maxPatchRange) != double.IsInfinity(_lastMaxPatchRange);
+        if (!rangeChanged && Settled && _done.IsEmpty && Same(eyes)) return;
         _frame++;
+        _maxPatchRange = maxPatchRange;
+        _lastMaxPatchRange = maxPatchRange;
         for (int i = 0; i < UploadsPerFrame && _done.TryDequeue(out var done); i++)
         {
             _making--;
@@ -122,7 +130,8 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
         Settled = true;
         _eyes.Clear();
         foreach (var eye in eyes) _eyes.Add(EyeAt(eye));
-        foreach (var side in _sides) if (!Hidden(side)) Look(side);
+        if (maxPatchRange > 0.0)
+            foreach (var side in _sides) if (!Hidden(side)) Look(side);
 
         if (_made > Kept && _frame % SweepEvery == 0) foreach (var side in _sides) Sweep(side);
     }
@@ -212,7 +221,19 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
 
     private bool Hidden(Node node)
     {
-        foreach (var eye in _eyes) if (!eye.Horizon.Hides(node.Middle, eye.Limits[node.Patch.Level])) return false;
+        bool limited = double.IsFinite(_maxPatchRange);
+        double reachSq = 0.0;
+        if (limited)
+        {
+            double reach = _maxPatchRange + node.Width * 0.85 + Math.Max(0.0, ground.Highest - ground.Lowest);
+            reachSq = reach * reach;
+        }
+        foreach (var eye in _eyes)
+        {
+            if (eye.Horizon.Hides(node.Middle, eye.Limits[node.Patch.Level])) continue;
+            if (limited && Apart(eye.Place, node.Middle) > reachSq) continue;
+            return false;
+        }
         return true;
     }
 

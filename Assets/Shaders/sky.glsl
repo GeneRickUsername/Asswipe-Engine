@@ -17,9 +17,18 @@ layout(std430, set = 0, binding = SKY_PARAMS) readonly buffer AtmosphereParams {
     vec4 spaceLight; // rgb sunlight here, without air
     vec4 space;     // x bodies, y how bright the stars are, z glint of far planets, w = enabled
     SkyBody bodies[16];
+    vec4 spomOrigin;    // xyz camera from planet center (m), w planet radius (m)
+    vec4 spomBounds;    // x lowest (m), y highest (m), z seaLevel (m), w hasWater (1/0)
+    vec4 spomTurn;      // planet local-to-world rotation quaternion
+    vec4 spomLight;     // xyz world sun direction, w min ray start distance (m)
+    vec4 spomSunColor;  // rgb sun irradiance, a = 1 when SPOM atlas is ready
 } u_Air;
 layout(std430, set = 0, binding = SKY_TRANSMITTANCE) readonly buffer AtmosphereTransmittance { vec4 u_Transmittance[]; };
 layout(std430, set = 0, binding = SKY_VIEW) readonly buffer AtmosphereSky { vec4 u_Sky[]; };
+#ifdef PLANET_SPOM_ALBEDO
+layout(set = 0, binding = PLANET_SPOM_ALBEDO) uniform sampler2D u_PlanetSpomAlbedo;
+layout(set = 0, binding = PLANET_SPOM_HEIGHT) uniform sampler2D u_PlanetSpomHeight;
+#endif
 
 // =============================================================================
 // ATMOSPHERE
@@ -338,12 +347,18 @@ vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float dist
     float phaseM = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + cosSun * cosSun)
         / ((2.0 + g * g) * pow(max(1.0 + g * g - 2.0 * g * cosSun, 1e-4), 1.5));
 
-    const int STEPS = 3;
-    float dt = (t1 - t0) / float(STEPS);
+    const int STEPS = 4;
+    float span = t1 - t0;
     vec3 through = vec3(1.0);
     vec3 inScatter = vec3(0.0);
+    float prev = 0.0;
     for (int i = 0; i < STEPS; i++) {
-        float t = t0 + (float(i) + 0.5) * dt;
+        // Quadratic step distribution (finer near camera, wider toward horizon) eliminates low-altitude grazing banding!
+        float e = float(i + 1) / float(STEPS);
+        float next = span * e * e;
+        float dt = next - prev;
+        float t = t0 + prev + dt * 0.5;
+        prev = next;
         vec3 pos = camP + rayDir * t;
         float pr = length(pos);
         float h = max(pr - seaR, 0.0);
@@ -354,7 +369,7 @@ vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float dist
         float localSunMu = dot(pos / max(pr, 1.0), sunDir);
         vec3 sunT = SunThroughAir(pr, localSunMu);
         // Single scatter + gentle isotropic multi-scatter fill so shaded horizons & limbs glow realistically
-        vec3 multiFill = vec3(0.055) * smoothstep(-0.22, 0.35, localSunMu);
+        vec3 multiFill = vec3(0.048) * smoothstep(-0.22, 0.35, localSunMu);
         vec3 source = (rayleigh * phaseR + vec3(mieS * phaseM)) * sunT + (rayleigh + vec3(mieS)) * multiFill;
         vec3 stepT = exp(-ext * dt);
         inScatter += through * source * (vec3(1.0) - stepT) / max(ext, vec3(1e-20));
@@ -363,3 +378,148 @@ vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float dist
 
     return col * through + inScatter * u_Air.sunLight.rgb;
 }
+
+#ifdef PLANET_SPOM_ALBEDO
+// =============================================================================
+// ORIGIN-TIERED FAR-PLANET SPOM (SILHOUETTE PARALLAX OCCLUSION MAPPING) FALLBACK
+// =============================================================================
+// Analytically raymarches the planet's baked equirectangular elevation shell [R + lowest, R + highest]
+// directly from planet-centric double-precision origin (u_Air.spomOrigin.xyz), producing true 3D mountain
+// silhouettes, ocean bathymetry + sun glint, clouds, and Rayleigh/Mie haze with ZERO mesh patches needed
+// when far away or beyond the local GroundTree patch horizon!
+vec2 SpomEquirectUv(vec3 localDir) {
+    return vec2(atan(localDir.z, localDir.x) / (2.0 * PI) + 0.5, asin(clamp(localDir.y, -1.0, 1.0)) / PI + 0.5);
+}
+
+vec3 SpomTurnInv(vec4 q, vec3 v) {
+    return Turn(vec4(-q.xyz, q.w), v);
+}
+
+float SpomSurfaceRadius(vec3 worldPosRelCenter, float R, float lowM, float spanM, float seaM, out vec4 hData, out vec3 localDir, out vec2 uv) {
+    float rP = max(length(worldPosRelCenter), 1.0);
+    localDir = SpomTurnInv(u_Air.spomTurn, worldPosRelCenter / rP);
+    uv = SpomEquirectUv(localDir);
+    hData = textureLod(u_PlanetSpomHeight, uv, 0.0);
+    float hM = lowM + hData.r * spanM;
+    return R + (hData.g > 0.5 ? max(hM, seaM) : hM);
+}
+
+bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
+    outColor = vec3(0.0);
+    if (u_Air.spomSunColor.a < 0.5 || u_Air.spomOrigin.w <= 1.0) return false;
+
+    vec3 camP = u_Air.spomOrigin.xyz;
+    float R = u_Air.spomOrigin.w;
+    float lowM = u_Air.spomBounds.x;
+    float highM = u_Air.spomBounds.y;
+    float seaM = u_Air.spomBounds.z;
+    bool hasWater = u_Air.spomBounds.w > 0.5;
+    float spanM = max(highM - lowM, 1.0);
+
+    float topSurf = max(highM, hasWater ? seaM : lowM);
+    float botSurf = min(lowM, hasWater ? seaM : lowM);
+    float rOuter = R + topSurf + 6.0;
+    float rInner = max(R + botSurf - 6.0, R * 0.5);
+
+    vec2 outerHit = SphereHit(camP, viewDir, rOuter);
+    if (outerHit.y <= 0.0) return false;
+
+    vec2 innerHit = SphereHit(camP, viewDir, rInner);
+    float minStart = u_Air.spomLight.w;
+    float tStart = max(max(0.0, outerHit.x), minStart);
+    float tEnd = (innerHit.x > 0.0) ? innerHit.x : outerHit.y;
+    if (tEnd <= tStart) return false;
+
+    // 24-step adaptive march through the elevation shell + 6-step binary refinement for crisp mountain silhouettes!
+    const int MARCH_STEPS = 24;
+    float span = tEnd - tStart;
+    float dt = span / float(MARCH_STEPS);
+    float prevT = tStart;
+    bool hit = false;
+    float tHit = tEnd;
+    vec4 hData = vec4(0.0);
+    vec3 lDir = vec3(0.0, 1.0, 0.0);
+    vec2 eUv = vec2(0.5);
+
+    for (int i = 0; i <= MARCH_STEPS; i++) {
+        float t = tStart + dt * float(i);
+        vec3 p = camP + viewDir * t;
+        float rSurf = SpomSurfaceRadius(p, R, lowM, spanM, seaM, hData, lDir, eUv);
+        float diff = length(p) - rSurf;
+        if (diff <= 0.0) {
+            if (i == 0) {
+                tHit = tStart;
+            } else {
+                float lo = prevT, hi = t;
+                for (int b = 0; b < 6; b++) {
+                    float mid = 0.5 * (lo + hi);
+                    vec3 pm = camP + viewDir * mid;
+                    float rs = SpomSurfaceRadius(pm, R, lowM, spanM, seaM, hData, lDir, eUv);
+                    if (length(pm) - rs > 0.0) lo = mid; else hi = mid;
+                }
+                tHit = 0.5 * (lo + hi);
+            }
+            hit = true;
+            break;
+        }
+        prevT = t;
+    }
+
+    if (!hit) {
+        if (innerHit.x <= 0.0) return false; // ray cleanly grazed past mountain silhouettes into sky!
+        tHit = tEnd;
+    }
+
+    vec3 hitP = camP + viewDir * tHit;
+    float hitR = max(length(hitP), 1.0);
+    vec3 wUp = hitP / hitR;
+    SpomSurfaceRadius(hitP, R, lowM, spanM, seaM, hData, lDir, eUv);
+    vec4 albR = textureLod(u_PlanetSpomAlbedo, eUv, 0.0);
+    float waterT = smoothstep(0.22, 0.78, hData.g);
+
+    // Reconstruct exact macro + micro mountain-ridge normal in planet-local frame matching terrain.frag!
+    vec3 lEast = normalize(vec3(-lDir.z, 0.0, lDir.x) + vec3(1e-6, 0.0, 0.0));
+    vec3 lNorth = cross(lEast, lDir);
+    vec3 landN = normalize(lDir - lEast * hData.b - lNorth * hData.a);
+    if (waterT < 0.98) {
+        const float eps = 0.0022;
+        float hC = Patches(lDir * 95.0);
+        float hE = Patches(normalize(lDir + lEast * eps) * 95.0);
+        float hN = Patches(normalize(lDir + lNorth * eps) * 95.0);
+        landN = normalize(landN - (lEast * (hE - hC) + lNorth * (hN - hC)) * (0.22 / eps * 0.0045));
+    }
+    vec3 lN = normalize(mix(landN, lDir, waterT));
+    vec3 N = normalize(Turn(u_Air.spomTurn, lN));
+    vec3 L = normalize(u_Air.spomLight.xyz);
+    vec3 V = -viewDir;
+    float NdotL = max(dot(N, L), 0.0);
+
+    // Match deferred_lighting.frag exact diffuse radiance (spomSunColor carries irradiance = light * PI, so divide by PI!)
+    vec3 sunRad = u_Air.spomSunColor.rgb / PI;
+    if (u_Air.sunLight.a > 0.5) sunRad *= SunThroughAir(hitR, dot(wUp, L));
+
+    vec3 albedo = albR.rgb;
+    // Subtle orbital macro tonal breakup matching terrain.frag farDetail so continents feel richly varied from air & orbit
+    if (waterT < 0.98) {
+        float m1 = Patches(lDir * 48.0 + vec3(7.3, 19.1, 3.7));
+        float m2 = Patches(lDir * 15.0 + vec3(2.1, 5.4, 11.8));
+        float landBreakup = clamp(0.84 + m1 * 0.22 + (m2 - 0.5) * 0.24, 0.62, 1.24);
+        albedo *= mix(landBreakup, 1.0, waterT);
+    }
+
+    vec3 lit = albedo * sunRad * NdotL;
+    if (waterT > 0.02 && NdotL > 0.0) {
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 140.0) * (148.0 / 25.1327);
+        float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+        lit += sunRad * spec * fres * NdotL * (0.45 * waterT);
+    }
+
+    float dayFactor = smoothstep(-0.18, 0.28, dot(wUp, L));
+    vec3 amb = (u_Air.sunLight.a > 0.5 ? vec3(0.035, 0.062, 0.115) : vec3(0.004)) * dayFactor * (0.4 + 0.6 * max(dot(N, wUp), 0.0));
+    lit += albedo * amb;
+
+    outColor = ApplyAerialPerspectiveAndClouds(lit, viewDir * tHit, tHit);
+    return true;
+}
+#endif

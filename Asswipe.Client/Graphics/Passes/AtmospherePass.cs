@@ -1,8 +1,10 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Asswipe.Client.Graphics.Ground;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Shared.Data.Atmosphere;
+using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Space;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
@@ -31,6 +33,16 @@ public readonly record struct SpaceView(IReadOnlyList<SkySight> Sights, Quaterni
     public bool OnlyStars => Sights.Count == 0;
 }
 
+/// <summary>Planet-centric SPOM fallback state for the nearest planet (matching GroundTree patches at far/orbital distances).</summary>
+public readonly record struct PlanetSpomView(
+    PlanetGround Ground,
+    float Relief,
+    IReadOnlyList<PlanetSpomBaker.SpomBiome> Biomes,
+    Vector3 CameraFromPlanet,
+    Quaternion PlanetTurn,
+    Vector3 SunDirection,
+    Vector3 SunLight);
+
 /// <summary>
 /// The sky's lookup tables (Assets/Shaders/atmosphere.comp): transmittance and multiple scattering, redone when the
 /// air changes, and the sky view, redone every frame. The lighting pass reads <see cref="Params"/>,
@@ -49,12 +61,22 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
     public VulkanBuffer Transmittance { get; private set; } = null!;
     public VulkanBuffer MultiScatter { get; private set; } = null!;
     public VulkanBuffer Sky { get; private set; } = null!;
+    public StorageImage SpomAlbedoMap { get; private set; } = null!;
+    public StorageImage SpomHeightMap { get; private set; } = null!;
+    public Sampler SpomSampler { get; private set; }
 
     public SkyQuality Quality { get; set; } = SkyQuality.High;
     /// <summary>This frame's sky, set by SkySystem; null outside any planet with air.</summary>
     public SkyView? View { get; set; }
     /// <summary>This frame's stars, planets and moons, set by SkySystem; null where there are none.</summary>
     public SpaceView? Space { get; set; }
+    /// <summary>This frame's planet SPOM fallback view, set by SkySystem for the nearest planet.</summary>
+    public PlanetSpomView? Spom { get; set; }
+    /// <summary>Minimum ray start distance (m) for SPOM raymarching when local GroundTree patches cover the near field; 0 in orbital SPOM-only tier.</summary>
+    public float SpomMinStartMeters { get; set; }
+    /// <summary>True once the 512x256 GPU SPOM atlas for <paramref name="ground"/> has been baked and uploaded.</summary>
+    public bool IsSpomReadyFor(PlanetGround? ground) =>
+        _initialized && Quality != SkyQuality.Off && ground != null && ReferenceEquals(_spomReadyGround, ground);
     /// <summary>Frames with a sky recorded, and times the air's tables were rebuilt (tests, debug).</summary>
     public long FramesRecorded { get; private set; }
     public long TableRebuilds { get; private set; }
@@ -67,6 +89,16 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
         /// <summary>How many bodies there are, how bright the stars are, and the glint of planets.</summary>
         public Vector4 Space;
         public fixed float Bodies[MostBodies * 12];
+        /// <summary>SPOM far-planet fallback: xyz = camera from planet center (m), w = planet radius (m).</summary>
+        public Vector4 SpomOrigin;
+        /// <summary>x = lowest (m), y = highest (m), z = seaLevel (m), w = hasWater (1/0).</summary>
+        public Vector4 SpomBounds;
+        /// <summary>Planet local-to-world rotation quaternion.</summary>
+        public Vector4 SpomTurn;
+        /// <summary>xyz = world sun direction, w = min ray start distance (m) for near-patch overlap protection.</summary>
+        public Vector4 SpomLight;
+        /// <summary>rgb = sun irradiance, a = 1 when SPOM atlas is ready for this planet.</summary>
+        public Vector4 SpomSunColor;
     }
 
     /// <summary>One body: where it is from the camera and its size, both in thousands of km; its color and what it is; how it is turned.</summary>
@@ -91,6 +123,11 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
 
     private bool _drawing;
     private bool _initialized;
+    private VulkanBuffer? _spomAlbedoStage;
+    private VulkanBuffer? _spomHeightStage;
+    private PlanetGround? _spomBakeRequestedGround;
+    private PlanetGround? _spomReadyGround;
+    private Task<PlanetSpomBaker.BakedAtlas>? _spomBakeTask;
 
     public void Initialize()
     {
@@ -98,14 +135,34 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
         Transmittance = Table(TransmittanceWidth * TransmittanceHeight);
         MultiScatter = Table(MultiScatterSize * MultiScatterSize);
         Sky = Table(SkyWidth * SkyHeight);
+        var spomExtent = new Extent2D(PlanetSpomBaker.Width, PlanetSpomBaker.Height);
+        SpomAlbedoMap = new StorageImage(_vulkan, spomExtent, Format.R8G8B8A8Unorm);
+        SpomHeightMap = new StorageImage(_vulkan, spomExtent, Format.R16G16B16A16Sfloat);
+        SamplerCreateInfo spomSamplerInfo = new()
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Linear,
+            MinFilter = Filter.Linear,
+            MipmapMode = SamplerMipmapMode.Nearest,
+            AddressModeU = SamplerAddressMode.Repeat,
+            AddressModeV = SamplerAddressMode.ClampToEdge,
+            AddressModeW = SamplerAddressMode.ClampToEdge
+        };
+        if (_vulkan.Vk.CreateSampler(_vulkan.Device, &spomSamplerInfo, null, out var spomSampler) != Result.Success)
+            throw new Exception("[AtmospherePass] Failed to create SPOM sampler.");
+        SpomSampler = spomSampler;
+        _spomAlbedoStage = _buffers.CreateBuffer((ulong)(PlanetSpomBaker.Width * PlanetSpomBaker.Height * 4), BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        _spomHeightStage = _buffers.CreateBuffer((ulong)(PlanetSpomBaker.Width * PlanetSpomBaker.Height * 8), BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
         CreatePipeline();
         AllocateSet();
 
-        // All zero: SunLight.a = 0 tells the lighting pass there is no air.
+        // All zero: SunLight.a = 0 tells the lighting pass there is no air; SPOM maps start in ShaderReadOnlyOptimal.
         CommandBuffer cmd = _buffers.BeginSingleTimeCommands();
         _vulkan.Vk.CmdFillBuffer(cmd, Params.Handle, 0, Vk.WholeSize, 0);
         _vulkan.Vk.CmdFillBuffer(cmd, Transmittance.Handle, 0, Vk.WholeSize, 0);
         _vulkan.Vk.CmdFillBuffer(cmd, Sky.Handle, 0, Vk.WholeSize, 0);
+        SpomAlbedoMap.Move(cmd, ImageLayout.Undefined, ImageLayout.ShaderReadOnlyOptimal);
+        SpomHeightMap.Move(cmd, ImageLayout.Undefined, ImageLayout.ShaderReadOnlyOptimal);
         _buffers.EndSingleTimeCommands(cmd);
         _initialized = true;
     }
@@ -179,9 +236,29 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
         SkyView? view = Quality == SkyQuality.Off ? null : View;
         // Already told the lighting pass there is no air: nothing to do.
         SpaceView? space = Quality == SkyQuality.Off ? null : Space;
-        if (view == null && space == null && !_drawing) return;
+        PlanetSpomView? spom = Quality == SkyQuality.Off ? null : Spom;
+        if (view == null && space == null && spom == null && !_drawing) return;
 
         var vk = _vulkan.Vk;
+        if (spom is { } sp)
+        {
+            if (!ReferenceEquals(sp.Ground, _spomBakeRequestedGround))
+            {
+                var g = sp.Ground;
+                float rel = sp.Relief;
+                var bList = sp.Biomes;
+                _spomBakeRequestedGround = g;
+                _spomBakeTask = Task.Run(() => PlanetSpomBaker.Bake(g, rel, bList));
+            }
+            if (_spomBakeTask is { IsCompletedSuccessfully: true } done
+                && ReferenceEquals(_spomBakeRequestedGround, sp.Ground)
+                && !ReferenceEquals(_spomReadyGround, sp.Ground))
+            {
+                UploadSpomAtlas(cmd, done.Result);
+                _spomReadyGround = sp.Ground;
+            }
+        }
+
         GpuParams p = default;
         if (view is { } v)
         {
@@ -218,13 +295,26 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
             p.Space = new Vector4(count, s.Stars, s.Glint, 1f);
         }
 
+        if (spom is { } spData && ReferenceEquals(_spomReadyGround, spData.Ground))
+        {
+            p.SpomOrigin = new Vector4(spData.CameraFromPlanet, (float)spData.Ground.Radius);
+            p.SpomBounds = new Vector4(
+                spData.Ground.Lowest,
+                spData.Ground.Highest,
+                spData.Ground.Climate.HasWater ? spData.Ground.SeaLevelMeters : (spData.Ground.Lowest - 100f),
+                spData.Ground.Climate.HasWater ? 1f : 0f);
+            p.SpomTurn = new Vector4(spData.PlanetTurn.X, spData.PlanetTurn.Y, spData.PlanetTurn.Z, spData.PlanetTurn.W);
+            p.SpomLight = new Vector4(spData.SunDirection, MathF.Max(0f, SpomMinStartMeters));
+            p.SpomSunColor = new Vector4(spData.SunLight, 1f);
+        }
+
         // Last frame's lighting pass read these.
         Barrier(cmd, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit,
             PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit, AccessFlags.TransferWriteBit | AccessFlags.ShaderWriteBit);
         vk.CmdUpdateBuffer(cmd, Params.Handle, 0, (ulong)sizeof(GpuParams), &p);
         Barrier(cmd, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit,
             PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, AccessFlags.ShaderReadBit);
-        _drawing = view != null || space != null;
+        _drawing = view != null || space != null || spom != null;
         if (view is not { } sky) return;
 
         DescriptorSet set = _set;
@@ -255,6 +345,42 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
         _vulkan.Vk.CmdPipelineBarrier(cmd, src, dst, 0, 1, &barrier, 0, null, 0, null);
     }
 
+    private void UploadSpomAtlas(CommandBuffer cmd, in PlanetSpomBaker.BakedAtlas atlas)
+    {
+        if (_spomAlbedoStage == null || _spomHeightStage == null) return;
+        var vk = _vulkan.Vk;
+        var device = _vulkan.Device;
+
+        void* dst = null;
+        vk.MapMemory(device, _spomAlbedoStage.Memory, 0, _spomAlbedoStage.Size, 0, &dst);
+        fixed (byte* src = atlas.AlbedoRgba8)
+            System.Buffer.MemoryCopy(src, dst, (long)_spomAlbedoStage.Size, atlas.AlbedoRgba8.Length);
+        vk.UnmapMemory(device, _spomAlbedoStage.Memory);
+
+        vk.MapMemory(device, _spomHeightStage.Memory, 0, _spomHeightStage.Size, 0, &dst);
+        fixed (Half* src = atlas.HeightRgba16F)
+            System.Buffer.MemoryCopy(src, dst, (long)_spomHeightStage.Size, atlas.HeightRgba16F.Length * sizeof(Half));
+        vk.UnmapMemory(device, _spomHeightStage.Memory);
+
+        SpomAlbedoMap.Move(cmd, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferDstOptimal);
+        SpomHeightMap.Move(cmd, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferDstOptimal);
+
+        BufferImageCopy region = new()
+        {
+            BufferOffset = 0,
+            BufferRowLength = 0,
+            BufferImageHeight = 0,
+            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            ImageOffset = new Offset3D(0, 0, 0),
+            ImageExtent = new Extent3D(PlanetSpomBaker.Width, PlanetSpomBaker.Height, 1)
+        };
+        vk.CmdCopyBufferToImage(cmd, _spomAlbedoStage.Handle, SpomAlbedoMap.Image, ImageLayout.TransferDstOptimal, 1, &region);
+        vk.CmdCopyBufferToImage(cmd, _spomHeightStage.Handle, SpomHeightMap.Image, ImageLayout.TransferDstOptimal, 1, &region);
+
+        SpomAlbedoMap.Move(cmd, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+        SpomHeightMap.Move(cmd, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+    }
+
     public void Dispose()
     {
         var vk = _vulkan.Vk;
@@ -263,10 +389,15 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
         if (_pipelineLayout.Handle != 0) vk.DestroyPipelineLayout(device, _pipelineLayout, null);
         if (_pool.Handle != 0) vk.DestroyDescriptorPool(device, _pool, null);
         if (_setLayout.Handle != 0) vk.DestroyDescriptorSetLayout(device, _setLayout, null);
+        if (SpomSampler.Handle != 0) vk.DestroySampler(device, SpomSampler, null);
         Params?.Dispose();
         Transmittance?.Dispose();
         MultiScatter?.Dispose();
         Sky?.Dispose();
+        SpomAlbedoMap?.Dispose();
+        SpomHeightMap?.Dispose();
+        _spomAlbedoStage?.Dispose();
+        _spomHeightStage?.Dispose();
         _initialized = false;
     }
 }
