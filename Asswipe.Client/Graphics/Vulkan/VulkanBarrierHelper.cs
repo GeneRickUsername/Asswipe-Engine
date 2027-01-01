@@ -31,12 +31,12 @@ public static class VulkanBarrierHelper
         PipelineStageFlags sourceStage;
         PipelineStageFlags destinationStage;
 
-        // 1. Undefined -> Color Attachment
+        // 1. Undefined -> Color Attachment (Wait on prior frame's fragment/compute/color reads & writes so single-buffered G-buffer/HDR targets never clear while Frame N-1 still reads them!)
         if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.ColorAttachmentOptimal)
         {
-            barrier.SrcAccessMask = AccessFlags.None;
-            barrier.DstAccessMask = AccessFlags.ColorAttachmentWriteBit;
-            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            barrier.SrcAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit | AccessFlags.TransferReadBit | AccessFlags.TransferWriteBit;
+            barrier.DstAccessMask = AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit;
+            sourceStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.TransferBit;
             destinationStage = PipelineStageFlags.ColorAttachmentOutputBit;
         }
         // 2. Color Attachment -> Shader Read
@@ -63,13 +63,13 @@ public static class VulkanBarrierHelper
             sourceStage = PipelineStageFlags.TopOfPipeBit;
             destinationStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         }
-        // 5. Undefined -> Depth/Stencil Attachment
+        // 5. Undefined -> Depth/Stencil Attachment (Wait on prior frame's depth reads in deferred/compute passes so reversed-Z depth never clears mid-frame!)
         else if (oldLayout == ImageLayout.Undefined &&
                 (newLayout == ImageLayout.DepthAttachmentOptimal || newLayout == ImageLayout.DepthStencilAttachmentOptimal))
         {
-            barrier.SrcAccessMask = AccessFlags.None;
+            barrier.SrcAccessMask = AccessFlags.ShaderReadBit | AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.TransferReadBit;
             barrier.DstAccessMask = AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit;
-            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            sourceStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.TransferBit;
             destinationStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
         }
         // 6. Color Attachment -> Present
@@ -91,9 +91,9 @@ public static class VulkanBarrierHelper
         // 8. Undefined -> General (For Storage Images / Compute Shaders)
         else if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.General)
         {
-            barrier.SrcAccessMask = AccessFlags.None;
+            barrier.SrcAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit;
             barrier.DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit;
-            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            sourceStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit;
             destinationStage = PipelineStageFlags.ComputeShaderBit;
         }
         // 9. General -> Shader Read (For sampling compute output in fragment/graphics pipeline)
@@ -139,9 +139,9 @@ public static class VulkanBarrierHelper
         // PresentSrcKhr -> ColorAttachmentOptimal
         else if (oldLayout == ImageLayout.PresentSrcKhr && newLayout == ImageLayout.ColorAttachmentOptimal)
         {
-            barrier.SrcAccessMask = AccessFlags.None;
-            barrier.DstAccessMask = AccessFlags.ColorAttachmentWriteBit;
-            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
+            barrier.DstAccessMask = AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit;
+            sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
             destinationStage = PipelineStageFlags.ColorAttachmentOutputBit;
         }
         else

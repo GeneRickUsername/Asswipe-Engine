@@ -36,6 +36,8 @@ public enum DebugOverlayLayers
     Recoil = 1 << 15,
     /// <summary>Procedural animation &amp; roll overlay: CoM plumb line, hip-knee-foot alignment, pinned feet, elbow/knee poles, roll arch/spin axis &amp; head clearance.</summary>
     Anim = 1 << 16,
-    All = Firearm | Click | Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades | Sound | Com | Recovery | Recoil | Anim,
+    /// <summary>Bepu physics static &amp; dynamic collision wireframes (tree trunk capsules, boulder hulls/spheres, boxes, character bodies; toggle with F10 or 'overlay colliders').</summary>
+    Colliders = 1 << 17,
+    All = Firearm | Click | Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades | Sound | Com | Recovery | Recoil | Anim | Colliders,
 }
 

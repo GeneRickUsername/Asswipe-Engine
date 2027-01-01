@@ -31,7 +31,7 @@ public sealed unsafe class EffectViewBuffer : EngineClass, IDisposable
     {
         const AccessFlags all = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
         MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = all, DstAccessMask = all };
-        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
+        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
         _vulkan.Vk.CmdUpdateBuffer(cmd, Buffer.Handle, 0, (ulong)sizeof(EffectView), &view);
         // ComputeProgram.Run waits for it.
     }

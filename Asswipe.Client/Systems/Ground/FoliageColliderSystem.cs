@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Graphics;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Movement;
@@ -15,7 +16,9 @@ using Asswipe.Shared.Systems.Space;
 using Asswipe.Systems.Physics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
+using Silk.NET.Assimp;
 using Silk.NET.Maths;
+using Quaternion = System.Numerics.Quaternion;
 
 namespace Asswipe.Client.Systems.Ground;
 
@@ -42,18 +45,23 @@ public sealed class FoliageColliderSystem : EntitySystem
     private sealed class ColliderCell
     {
         public readonly List<StaticHandle> Handles = [];
+        public readonly List<TypedIndex> Shapes = [];
         public bool Built;
         public float Unused;
         public int OverrideVersion;
         public int ZoneFingerprint;
     }
 
+    private sealed record SpeciesMeshFit(Vector3[]? HullPoints, Vector3 TrunkCenterLocal, Quaternion TrunkTiltLocal, float TrunkRadius, float TrunkLength);
+
     private readonly Dictionary<(Entity Planet, FoliageCellKey Key), ColliderCell> _cells = new();
     private readonly ConcurrentQueue<(Entity Planet, FoliageCellKey Key, List<FoliageInstance> Instances, int OverrideVer, int ZoneFp)> _done = new();
     private readonly List<(Entity, FoliageCellKey)> _expired = [];
     private readonly HashSet<(int X, int Y, int Z)> _visitedCells = new();
     private readonly Dictionary<Entity, (FoliageZoneSnapshot Zones, int Frame)> _zoneCache = new();
+    private readonly Dictionary<string, SpeciesMeshFit> _meshFits = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, FoliageSpeciesPrototype>? _species;
+    private Assimp? _assimp;
     private int _frameTick;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -101,7 +109,8 @@ public sealed class FoliageColliderSystem : EntitySystem
             if (!cell.Built) continue;
             bool dead = !Core.World.IsAlive(key.Planet);
             bool overrideChanged = !dead && _ground.FoliageOverridesOf(key.Planet.Get<PlanetComponent>().Seed).Version != cell.OverrideVersion;
-            if (dead || cell.Unused > Kept || overrideChanged)
+            bool zoneChanged = !dead && GetZones(key.Planet, GroundSystem.FrameOf(key.Planet.Get<TransformComponent>())).Fingerprint != cell.ZoneFingerprint;
+            if (dead || cell.Unused > Kept || overrideChanged || zoneChanged)
                 _expired.Add(key);
         }
 
@@ -113,6 +122,11 @@ public sealed class FoliageColliderSystem : EntitySystem
             {
                 _bepu.RemoveStatic(cell.Handles[h]);
                 SolidCount--;
+            }
+            for (int s = 0; s < cell.Shapes.Count; s++)
+            {
+                if (cell.Shapes[s].Exists)
+                    _physics.Simulation.Shapes.RemoveAndDispose(cell.Shapes[s], _physics.BufferPool);
             }
             _cells.Remove(key);
         }
@@ -201,33 +215,165 @@ public sealed class FoliageColliderSystem : EntitySystem
             if (!_species!.TryGetValue(inst.SpeciesId, out var sp) || sp.ColliderKind == FoliageColliderKind.None) continue;
 
             var worldRot = Quaternion.Normalize(frame.TurnFloat * inst.PlanetLocalRot);
-            var upWorld = Vector3.Transform(Vector3.UnitY, worldRot);
+            var fit = GetOrBuildMeshFit(sp);
 
             TypedIndex shape;
             Vector3D<double> centerWorld;
+            Quaternion shapeRot = worldRot;
 
             if (sp.ColliderKind == FoliageColliderKind.TrunkCapsule)
             {
-                float r = MathF.Max(0.10f, sp.ColliderRadius * inst.Scale);
-                float h = MathF.Max(0.5f, sp.ColliderHeight * inst.Scale);
+                float r = MathF.Max(0.12f, fit.TrunkRadius * inst.Scale);
+                float h = MathF.Max(0.5f, fit.TrunkLength * inst.Scale);
                 shape = _physics.Simulation.Shapes.Add(new Capsule(r, h));
-                centerWorld = frame.Out(inst.PlanetLocalPos) + (upWorld * (h * 0.5f)).ToDouble();
+                centerWorld = frame.Out(inst.PlanetLocalPos) + Vector3.Transform(fit.TrunkCenterLocal * inst.Scale, worldRot).ToDouble();
+                shapeRot = Quaternion.Normalize(worldRot * fit.TrunkTiltLocal);
+            }
+            else if (fit.HullPoints != null && fit.HullPoints.Length >= 4)
+            {
+                // Exact GLB ConvexHull scaled per instance -> matches every face, slope, and edge of boulders 1:1!
+                var scaled = new Vector3[fit.HullPoints.Length];
+                for (int p = 0; p < scaled.Length; p++) scaled[p] = fit.HullPoints[p] * inst.Scale;
+                var hull = new ConvexHull(scaled, _physics.BufferPool, out var hullCenter);
+                shape = _physics.Simulation.Shapes.Add(hull);
+                centerWorld = frame.Out(inst.PlanetLocalPos) + Vector3.Transform(hullCenter, worldRot).ToDouble();
             }
             else
             {
+                var upWorld = Vector3.Transform(Vector3.UnitY, worldRot);
                 float r = MathF.Max(0.25f, sp.ColliderRadius * inst.Scale);
                 shape = _physics.Simulation.Shapes.Add(new Sphere(r));
                 centerWorld = frame.Out(inst.PlanetLocalPos) + (upWorld * (r * 0.55f)).ToDouble();
             }
 
-            var handle = _physics.Places.AddStatic(centerWorld, worldRot, shape);
+            var handle = _physics.Places.AddStatic(centerWorld, shapeRot, shape);
             cell.Handles.Add(handle);
+            cell.Shapes.Add(shape);
             SolidCount++;
         }
 
         cell.OverrideVersion = overVer;
         cell.ZoneFingerprint = zoneFp;
         cell.Built = true;
+    }
+
+    private unsafe SpeciesMeshFit GetOrBuildMeshFit(FoliageSpeciesPrototype sp)
+    {
+        if (_meshFits.TryGetValue(sp.ID, out var cached)) return cached;
+
+        float fallbackR = MathF.Max(0.12f, sp.ColliderRadius);
+        float fallbackH = MathF.Max(0.5f, sp.ColliderHeight);
+        var fallback = new SpeciesMeshFit(null, new Vector3(0f, fallbackH * 0.5f, 0f), Quaternion.Identity, fallbackR, fallbackH);
+
+        if (string.IsNullOrWhiteSpace(sp.ModelPath)) return _meshFits[sp.ID] = fallback;
+        string path = System.IO.File.Exists(sp.ModelPath) ? sp.ModelPath : Path.Combine(AppContext.BaseDirectory, sp.ModelPath);
+        if (!System.IO.File.Exists(path)) return _meshFits[sp.ID] = fallback;
+
+        try
+        {
+            _assimp ??= Assimp.GetApi();
+            Scene* scene = _assimp.ImportFile(path, (uint)PostProcessSteps.Triangulate);
+            if (scene == null || scene->MNumMeshes == 0) return _meshFits[sp.ID] = fallback;
+            try
+            {
+                float unitScale = path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase) ? 0.01f : 1f;
+
+                if (sp.ColliderKind == FoliageColliderKind.BoulderSphere)
+                {
+                    var pts = new List<Vector3>(128);
+                    for (uint m = 0; m < scene->MNumMeshes; m++)
+                    {
+                        Silk.NET.Assimp.Mesh* part = scene->MMeshes[m];
+                        var xf = SceneNodes.GlobalOf(scene, m);
+                        for (uint k = 0; k < part->MNumVertices; k++)
+                        {
+                            var p = new Vector3(part->MVertices[k].X, part->MVertices[k].Y, part->MVertices[k].Z);
+                            if (!xf.IsIdentity) p = Vector3.Transform(p, xf);
+                            pts.Add(p * unitScale);
+                        }
+                    }
+                    return _meshFits[sp.ID] = new SpeciesMeshFit(pts.ToArray(), Vector3.Zero, Quaternion.Identity, fallbackR, fallbackH);
+                }
+
+                // TrunkCapsule: measure the actual lower-to-mid bark trunk centerline & radius from mesh 0
+                Silk.NET.Assimp.Mesh* bark = scene->MMeshes[0];
+                var barkXf = SceneNodes.GlobalOf(scene, 0);
+                var barkPts = new List<Vector3>((int)bark->MNumVertices);
+                for (uint k = 0; k < bark->MNumVertices; k++)
+                {
+                    var p = new Vector3(bark->MVertices[k].X, bark->MVertices[k].Y, bark->MVertices[k].Z);
+                    if (!barkXf.IsIdentity) p = Vector3.Transform(p, barkXf);
+                    barkPts.Add(p * unitScale);
+                }
+
+                // Sample trunk centerline at base (Y in [0.1, 0.9]) and upper-mid trunk (Y in [2.2, min(h, 4.2)])
+                static bool BandCenter(List<Vector3> pts, float yMin, float yMax, float maxR, out Vector3 center, out float medR)
+                {
+                    Vector3 sum = Vector3.Zero;
+                    int cnt = 0;
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        var p = pts[i];
+                        if (p.Y < yMin || p.Y > yMax) continue;
+                        if (p.X * p.X + p.Z * p.Z > maxR * maxR) continue;
+                        sum += p;
+                        cnt++;
+                    }
+                    if (cnt < 3) { center = default; medR = 0f; return false; }
+                    center = sum / cnt;
+                    var rs = new List<float>(cnt);
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        var p = pts[i];
+                        if (p.Y < yMin || p.Y > yMax) continue;
+                        if (p.X * p.X + p.Z * p.Z > maxR * maxR) continue;
+                        rs.Add(MathF.Sqrt((p.X - center.X) * (p.X - center.X) + (p.Z - center.Z) * (p.Z - center.Z)));
+                    }
+                    rs.Sort();
+                    medR = rs[rs.Count / 2];
+                    return true;
+                }
+
+                bool hasBot = BandCenter(barkPts, 0.05f, 1.0f, 1.2f, out var botC, out float botR);
+                bool hasTop = BandCenter(barkPts, 1.8f, MathF.Min(fallbackH, 4.2f), 1.4f, out var topC, out float topR);
+
+                Vector3 axis = Vector3.UnitY;
+                Vector3 baseAnchor = hasBot ? new Vector3(botC.X, 0f, botC.Z) : Vector3.Zero;
+                float fitR = fallbackR;
+                if (hasBot && hasTop && topC.Y > botC.Y + 0.5f)
+                {
+                    Vector3 rawAxis = Vector3.Normalize(topC - botC);
+                    if (rawAxis.Y > 0.75f) axis = rawAxis;
+                    fitR = Math.Clamp(MathF.Max(fallbackR, (botR + topR) * 0.5f), 0.18f, 0.65f);
+                }
+                else if (hasBot)
+                {
+                    fitR = Math.Clamp(MathF.Max(fallbackR, botR * 0.85f), 0.18f, 0.65f);
+                }
+
+                // Build capsule tilt rotation from UnitY -> trunk axis
+                Quaternion tilt = Quaternion.Identity;
+                float dot = Vector3.Dot(Vector3.UnitY, axis);
+                if (dot < 0.9999f)
+                {
+                    Vector3 cross = Vector3.Cross(Vector3.UnitY, axis);
+                    if (cross.LengthSquared() > 1e-8f)
+                        tilt = Quaternion.CreateFromAxisAngle(Vector3.Normalize(cross), MathF.Acos(Math.Clamp(dot, -1f, 1f)));
+                }
+
+                // Capsule total length is h + 2r; keep bottom hemisphere anchored near ground (baseAnchor + axis * (h*0.5))
+                Vector3 center = baseAnchor + axis * (fallbackH * 0.5f);
+                return _meshFits[sp.ID] = new SpeciesMeshFit(null, center, tilt, fitR, fallbackH);
+            }
+            finally
+            {
+                _assimp.FreeScene(scene);
+            }
+        }
+        catch
+        {
+            return _meshFits[sp.ID] = fallback;
+        }
     }
 
     private FoliageZoneSnapshot GetZones(Entity planet, in PlanetFrame frame)

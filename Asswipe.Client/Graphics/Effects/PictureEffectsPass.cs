@@ -206,7 +206,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         for (int i = 0; i < count; i++) ((T*)(data + 16))[i] = what[i];
         const AccessFlags all = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
         MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = all, DstAccessMask = all };
-        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
+        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
         _vulkan.Vk.CmdUpdateBuffer(cmd, to.Handle, 0, (ulong)(16 + count * sizeof(T)), data);
     }
 

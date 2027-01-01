@@ -75,6 +75,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private bool _screenshotMapLoaded;
     private bool _screenshotWormholeExit;
     private bool _screenshotForest;
+    private bool _screenshotOverlayColliders;
     private bool _screenshotTeleported;
     private uint _screenshotDebugGround;
 
@@ -143,7 +144,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     }
 
     /// <summary>Configures CLI screenshot mode: loads <paramref name="mapId"/>, renders <paramref name="frames"/> frames, saves PNG to <paramref name="outPath"/>, and exits.</summary>
-    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false)
+    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false, bool overlayColliders = false)
     {
         _screenshotMap = mapId;
         _screenshotOutPath = outPath;
@@ -151,6 +152,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         _screenshotMapLoaded = false;
         _screenshotWormholeExit = wormholeExit;
         _screenshotForest = forest;
+        _screenshotOverlayColliders = overlayColliders;
         _screenshotTeleported = false;
         _screenshotDebugGround = debugGroundMode;
     }
@@ -410,8 +412,8 @@ public abstract class EngineApp : EngineClass, IDisposable
             MaxLights = BufferManager.MaxLights,
             ActiveLightCount = 0
         };
-
-        BufferManager.UpdateCounts(0);
+        // Never zero HostCountsPtr here: Frame N-1 may still be reading CountsBuffer on the GPU!
+        // LightGatherSystem writes the exact ActiveLightCount after gathering lights.
 
         long tr1 = Stopwatch.GetTimestamp();
         Core.TickRender(deltaTime);
@@ -433,6 +435,8 @@ public abstract class EngineApp : EngineClass, IDisposable
             {
                 _screenshotMapLoaded = true;
                 SurfaceInteraction.DebugVisualizeMode = _screenshotDebugGround;
+                if (_screenshotOverlayColliders)
+                    IoCManager.Resolve<Asswipe.Client.Systems.Diagnostics.DebugOverlaySystem>().Layers |= Asswipe.Client.Systems.Diagnostics.DebugOverlayLayers.Colliders;
                 var sp = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.SinglePlayerSystem>();
                 if (!sp.Play(_screenshotMap))
                     LogError($"[Screenshot] Failed to load map '{_screenshotMap}': {sp.LastError}");

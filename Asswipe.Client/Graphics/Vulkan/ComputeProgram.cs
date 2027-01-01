@@ -102,11 +102,11 @@ public sealed unsafe class ComputeProgram : IDisposable
     {
         var vk = _vulkan.Vk;
         var bound = Sets[set];
-        const AccessFlags srcAccess = AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit | AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.TransferWriteBit | AccessFlags.AccelerationStructureWriteBitKhr;
+        const AccessFlags srcAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit | AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.TransferWriteBit | AccessFlags.AccelerationStructureWriteBitKhr;
         const AccessFlags dstAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit;
         MemoryBarrier before = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = srcAccess, DstAccessMask = dstAccess };
         vk.CmdPipelineBarrier(cmd,
-            PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.TransferBit | PipelineStageFlags.AccelerationStructureBuildBitKhr,
+            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.TransferBit | PipelineStageFlags.AccelerationStructureBuildBitKhr,
             PipelineStageFlags.ComputeShaderBit, 0, 1, &before, 0, null, 0, null);
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, _layout, 0, 1, &bound, 0, null);
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, Load(path));

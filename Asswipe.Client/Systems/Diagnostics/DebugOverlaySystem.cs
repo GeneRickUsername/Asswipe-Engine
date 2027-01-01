@@ -23,6 +23,11 @@ using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Weapons;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Weapons;
+using Asswipe.Client.Context;
+using Asswipe.Client.Engine;
+using BepuPhysics;
+using BepuPhysics.Collidables;
+using Silk.NET.Input;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Diagnostics;
@@ -44,6 +49,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     [Dependency] private WeaponDynamicsSystem _weaponDynamics = default!;
     [Dependency] private SoundOverlay _soundOverlay = default!;
     [Dependency] private ProceduralAnimationSystem _procAnim = default!;
+    [Dependency] private PhysicsContext _physics = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Overlay;
     public override int Order => -10;
@@ -160,8 +166,8 @@ public sealed class DebugOverlaySystem : EntitySystem
     public override void RegisterSystem()
     {
         RegisterSweepRadius();
-        _console.Commands.Register("overlay", "overlay [anim|com|recovery|recoil|roadmap|skeleton|ik|aim|firearm|lanes|trajectory|sweeps|springs|blades|click|strikes|sound|all|off]",
-            "Toggle debug drawing over the game (lines drawn on top, no occlusion tests). 'anim' shows procedural locomotion/roll/feet/poles; 'roadmap' toggles anim+com+recovery+recoil.", ctx =>
+        _console.Commands.Register("overlay", "overlay [colliders|anim|com|recovery|recoil|roadmap|skeleton|ik|aim|firearm|lanes|trajectory|sweeps|springs|blades|click|strikes|sound|all|off]",
+            "Toggle debug drawing over the game (lines drawn on top, no occlusion tests). 'colliders' (or F10) shows Bepu physics static & dynamic collision wireframes; 'anim' shows procedural locomotion/roll/feet/poles; 'roadmap' toggles anim+com+recovery+recoil.", ctx =>
             {
                 if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}"); return; }
                 foreach (var arg in ctx.Args)
@@ -201,6 +207,9 @@ public sealed class DebugOverlaySystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        if (Input.IsKeyPressedRaw(Key.F10) && !Input.IsKeyboardCapturedByUi)
+            Layers ^= DebugOverlayLayers.Colliders;
+
         bool anyScrambling = false;
         Core.World.Query(in Scramblers, (ref CombatMovementComponent m) =>
         {
@@ -238,6 +247,7 @@ public sealed class DebugOverlaySystem : EntitySystem
         if ((Layers & DebugOverlayLayers.Recovery) != 0) DrawRecovery();
         if ((Layers & DebugOverlayLayers.Recoil) != 0) DrawRecoil();
         if ((Layers & DebugOverlayLayers.Anim) != 0) DrawAnim();
+        if ((Layers & DebugOverlayLayers.Colliders) != 0) DrawColliders();
     }
 
     /// <summary>
@@ -930,6 +940,208 @@ public sealed class DebugOverlaySystem : EntitySystem
                         Pen.Line(headW, headW - (up * MathF.Max(0f, snap.HeadClearance)).ToDouble(), headCol, 2f);
                     }
                 }
+            }
+        }
+    }
+
+    private static readonly Vector4 StaticBoxColor     = new(0.20f, 0.90f, 1.00f, 0.85f);
+    private static readonly Vector4 StaticCapsuleColor = new(0.30f, 1.00f, 0.42f, 0.92f);
+    private static readonly Vector4 StaticRockColor    = new(1.00f, 0.58f, 0.14f, 0.95f);
+    private static readonly Vector4 DynamicBodyColor   = new(1.00f, 0.30f, 0.88f, 0.90f);
+    private static readonly Vector4 KinematicBodyColor = new(1.00f, 0.92f, 0.20f, 0.90f);
+
+    /// <summary>
+    /// Draws live Bepu physics static &amp; dynamic collision wireframes within 45 m of the camera (toggle via F10 or
+    /// <c>overlay colliders</c>). Skips huge terrain patch meshes (&gt; 512 tris) so props, tree trunks, boulders, and
+    /// characters remain crystal clear.
+    /// </summary>
+    private void DrawColliders()
+    {
+        var sim = _physics?.Simulation;
+        if (sim == null) return;
+        var places = _physics.Places;
+        var eye = RenderFrameContext.Eye;
+        const double maxDistSq = 45.0 * 45.0;
+
+        // 1. Static colliders (world boxes, tree trunk capsules, rock spheres/hulls/small meshes)
+        var statics = sim.Statics;
+        for (int i = 0; i < statics.Count; i++)
+        {
+            var handle = statics.IndexToHandle[i];
+            var sRef = statics.GetStaticReference(handle);
+            var pose = sRef.Pose;
+            var worldPos = places.Out(pose.Position);
+            if ((worldPos - eye).LengthSquared > maxDistSq) continue;
+            DrawBepuShape(sim.Shapes, sRef.Shape, worldPos, pose.Orientation, isStatic: true, isKinematic: false);
+        }
+
+        // 2. Dynamic & kinematic rigid bodies (characters, props, ragdoll limbs)
+        var sets = sim.Bodies.Sets;
+        for (int s = 0; s < sets.Length; s++)
+        {
+            ref var set = ref sets[s];
+            if (!set.Allocated) continue;
+            for (int i = 0; i < set.Count; i++)
+            {
+                var handle = set.IndexToHandle[i];
+                var bRef = sim.Bodies.GetBodyReference(handle);
+                var pose = bRef.Pose;
+                var worldPos = places.Out(pose.Position);
+                if ((worldPos - eye).LengthSquared > maxDistSq) continue;
+                bool kinematic = bRef.LocalInertia.InverseMass <= 0f;
+                DrawBepuShape(sim.Shapes, bRef.Collidable.Shape, worldPos, pose.Orientation, isStatic: false, isKinematic: kinematic);
+            }
+        }
+    }
+
+    private void DrawBepuShape(Shapes shapes, TypedIndex shapeIdx, in Vector3D<double> pos, Quaternion rot, bool isStatic, bool isKinematic)
+    {
+        if (!shapeIdx.Exists) return;
+        int type = shapeIdx.Type;
+
+        if (type == Box.Id)
+        {
+            ref readonly var b = ref shapes.GetShape<Box>(shapeIdx.Index);
+            var col = isStatic ? StaticBoxColor : (isKinematic ? KinematicBodyColor : DynamicBodyColor);
+            DrawWireBox(pos, rot, new Vector3(b.HalfWidth, b.HalfHeight, b.HalfLength), col);
+        }
+        else if (type == Sphere.Id)
+        {
+            ref readonly var sp = ref shapes.GetShape<Sphere>(shapeIdx.Index);
+            var col = isStatic ? StaticRockColor : (isKinematic ? KinematicBodyColor : DynamicBodyColor);
+            DrawWireSphere(pos, rot, sp.Radius, col);
+        }
+        else if (type == Capsule.Id)
+        {
+            ref readonly var c = ref shapes.GetShape<Capsule>(shapeIdx.Index);
+            var col = isStatic ? StaticCapsuleColor : (isKinematic ? KinematicBodyColor : DynamicBodyColor);
+            DrawWireCapsule(pos, rot, c.Radius, c.HalfLength, col);
+        }
+        else if (type == Cylinder.Id)
+        {
+            ref readonly var cy = ref shapes.GetShape<Cylinder>(shapeIdx.Index);
+            var col = isStatic ? StaticCapsuleColor : (isKinematic ? KinematicBodyColor : DynamicBodyColor);
+            DrawWireCylinder(pos, rot, cy.Radius, cy.HalfLength, col);
+        }
+        else if (type == ConvexHull.Id)
+        {
+            ref readonly var h = ref shapes.GetShape<ConvexHull>(shapeIdx.Index);
+            var col = isStatic ? StaticRockColor : (isKinematic ? KinematicBodyColor : DynamicBodyColor);
+            DrawWireConvexHull(in h, pos, rot, col);
+        }
+        else if (type == Mesh.Id)
+        {
+            ref readonly var m = ref shapes.GetShape<Mesh>(shapeIdx.Index);
+            // Skip giant planet terrain patches (2048 tris) so prop/rock meshes stay readable!
+            if (m.Triangles.Length > 512) return;
+            var col = isStatic ? StaticRockColor : DynamicBodyColor;
+            var scale = m.Scale;
+            for (int t = 0; t < m.Triangles.Length; t++)
+            {
+                ref readonly var tri = ref m.Triangles[t];
+                var a = pos + Vector3.Transform(tri.A * scale, rot).ToDouble();
+                var b = pos + Vector3.Transform(tri.B * scale, rot).ToDouble();
+                var c = pos + Vector3.Transform(tri.C * scale, rot).ToDouble();
+                Pen.Line(a, b, col, 1.5f);
+                Pen.Line(b, c, col, 1.5f);
+                Pen.Line(c, a, col, 1.5f);
+            }
+        }
+        else if (type == Compound.Id)
+        {
+            ref readonly var comp = ref shapes.GetShape<Compound>(shapeIdx.Index);
+            for (int i = 0; i < comp.Children.Length; i++)
+            {
+                ref readonly var ch = ref comp.Children[i];
+                var chPos = pos + Vector3.Transform(ch.LocalPose.Position, rot).ToDouble();
+                var chRot = Quaternion.Normalize(rot * ch.LocalPose.Orientation);
+                DrawBepuShape(shapes, ch.ShapeIndex, chPos, chRot, isStatic, isKinematic);
+            }
+        }
+        else if (type == BigCompound.Id)
+        {
+            ref readonly var comp = ref shapes.GetShape<BigCompound>(shapeIdx.Index);
+            for (int i = 0; i < comp.Children.Length; i++)
+            {
+                ref readonly var ch = ref comp.Children[i];
+                var chPos = pos + Vector3.Transform(ch.LocalPose.Position, rot).ToDouble();
+                var chRot = Quaternion.Normalize(rot * ch.LocalPose.Orientation);
+                DrawBepuShape(shapes, ch.ShapeIndex, chPos, chRot, isStatic, isKinematic);
+            }
+        }
+    }
+
+    private void DrawWireBox(in Vector3D<double> pos, Quaternion rot, Vector3 h, Vector4 col)
+    {
+        Span<Vector3D<double>> c = stackalloc Vector3D<double>[8];
+        for (int i = 0; i < 8; i++)
+        {
+            var local = new Vector3((i & 1) == 0 ? -h.X : h.X, (i & 2) == 0 ? -h.Y : h.Y, (i & 4) == 0 ? -h.Z : h.Z);
+            c[i] = pos + Vector3.Transform(local, rot).ToDouble();
+        }
+        Pen.Line(c[0], c[1], col, 1.6f); Pen.Line(c[2], c[3], col, 1.6f); Pen.Line(c[4], c[5], col, 1.6f); Pen.Line(c[6], c[7], col, 1.6f);
+        Pen.Line(c[0], c[2], col, 1.6f); Pen.Line(c[1], c[3], col, 1.6f); Pen.Line(c[4], c[6], col, 1.6f); Pen.Line(c[5], c[7], col, 1.6f);
+        Pen.Line(c[0], c[4], col, 1.6f); Pen.Line(c[1], c[5], col, 1.6f); Pen.Line(c[2], c[6], col, 1.6f); Pen.Line(c[3], c[7], col, 1.6f);
+    }
+
+    private void DrawWireSphere(in Vector3D<double> pos, Quaternion rot, float r, Vector4 col)
+    {
+        var ax = Vector3.Transform(Vector3.UnitX, rot);
+        var ay = Vector3.Transform(Vector3.UnitY, rot);
+        var az = Vector3.Transform(Vector3.UnitZ, rot);
+        Pen.Circle(pos, ax, az, r, col, 20, 1.6f);
+        Pen.Circle(pos, ax, ay, r, col, 20, 1.6f);
+        Pen.Circle(pos, az, ay, r, col, 20, 1.6f);
+    }
+
+    private void DrawWireCapsule(in Vector3D<double> pos, Quaternion rot, float r, float halfLen, Vector4 col)
+    {
+        var ax = Vector3.Transform(Vector3.UnitX, rot);
+        var ay = Vector3.Transform(Vector3.UnitY, rot);
+        var az = Vector3.Transform(Vector3.UnitZ, rot);
+        var top = pos + (ay * halfLen).ToDouble();
+        var bot = pos - (ay * halfLen).ToDouble();
+        Pen.Circle(top, ax, az, r, col, 16, 1.6f);
+        Pen.Circle(bot, ax, az, r, col, 16, 1.6f);
+        Pen.Circle(top, ax, ay, r, col, 10, 1.4f, 0f, MathF.PI);
+        Pen.Circle(top, az, ay, r, col, 10, 1.4f, 0f, MathF.PI);
+        Pen.Circle(bot, ax, -ay, r, col, 10, 1.4f, 0f, MathF.PI);
+        Pen.Circle(bot, az, -ay, r, col, 10, 1.4f, 0f, MathF.PI);
+        Pen.Line(bot + (ax * r).ToDouble(), top + (ax * r).ToDouble(), col, 1.6f);
+        Pen.Line(bot - (ax * r).ToDouble(), top - (ax * r).ToDouble(), col, 1.6f);
+        Pen.Line(bot + (az * r).ToDouble(), top + (az * r).ToDouble(), col, 1.6f);
+        Pen.Line(bot - (az * r).ToDouble(), top - (az * r).ToDouble(), col, 1.6f);
+    }
+
+    private void DrawWireCylinder(in Vector3D<double> pos, Quaternion rot, float r, float halfLen, Vector4 col)
+    {
+        var ax = Vector3.Transform(Vector3.UnitX, rot);
+        var ay = Vector3.Transform(Vector3.UnitY, rot);
+        var az = Vector3.Transform(Vector3.UnitZ, rot);
+        var top = pos + (ay * halfLen).ToDouble();
+        var bot = pos - (ay * halfLen).ToDouble();
+        Pen.Circle(top, ax, az, r, col, 16, 1.6f);
+        Pen.Circle(bot, ax, az, r, col, 16, 1.6f);
+        Pen.Line(bot + (ax * r).ToDouble(), top + (ax * r).ToDouble(), col, 1.6f);
+        Pen.Line(bot - (ax * r).ToDouble(), top - (ax * r).ToDouble(), col, 1.6f);
+        Pen.Line(bot + (az * r).ToDouble(), top + (az * r).ToDouble(), col, 1.6f);
+        Pen.Line(bot - (az * r).ToDouble(), top - (az * r).ToDouble(), col, 1.6f);
+    }
+
+    private void DrawWireConvexHull(in ConvexHull hull, in Vector3D<double> pos, Quaternion rot, Vector4 col)
+    {
+        for (int f = 0; f < hull.FaceToVertexIndicesStart.Length; f++)
+        {
+            hull.GetVertexIndicesForFace(f, out var faceIndices);
+            if (faceIndices.Length < 2) continue;
+            hull.GetPoint(faceIndices[faceIndices.Length - 1], out var prevLocal);
+            var prev = pos + Vector3.Transform(prevLocal, rot).ToDouble();
+            for (int k = 0; k < faceIndices.Length; k++)
+            {
+                hull.GetPoint(faceIndices[k], out var curLocal);
+                var cur = pos + Vector3.Transform(curLocal, rot).ToDouble();
+                Pen.Line(prev, cur, col, 1.5f);
+                prev = cur;
             }
         }
     }

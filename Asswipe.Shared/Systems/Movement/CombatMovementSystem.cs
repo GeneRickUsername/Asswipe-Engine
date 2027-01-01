@@ -2281,6 +2281,28 @@ public sealed class CombatMovementSystem : EntitySystem
                 {
                     var probe = probes[pi];
                     if (!Core.WorldQuery.RaycastWorld(origin, probe, r, out var hit)) continue;
+                    // Embedded-in-convex escape: if a ray started inside a rock/trunk collider (hit.Distance == 0),
+                    // cast inward from 1.6 m outside along -probe to find the true outward surface & eject cleanly!
+                    if (hit.Distance <= 1e-4f)
+                    {
+                        const float escapeReach = 1.6f;
+                        var outer = origin + (probe * escapeReach).ToDouble();
+                        if (Core.WorldQuery.RaycastWorld(outer, -probe, escapeReach, out var backHit) && backHit.Distance > 1e-3f)
+                        {
+                            if (MathF.Abs(Vector3.Dot(backHit.Normal, up)) <= 0.75f)
+                            {
+                                Vector3 bn = backHit.Normal - up * Vector3.Dot(backHit.Normal, up);
+                                if (bn.LengthSquared() > 1e-6f)
+                                {
+                                    bn = Vector3.Normalize(bn);
+                                    float depth = (escapeReach - backHit.Distance) + clearance;
+                                    float needEsc = depth - Vector3.Dot(push, bn);
+                                    if (needEsc > 0f) push += bn * needEsc;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     if (MathF.Abs(Vector3.Dot(hit.Normal, up)) > 0.7f) continue;
                     Vector3 n = hit.Normal - up * Vector3.Dot(hit.Normal, up);
                     if (n.LengthSquared() < 1e-6f) continue;
