@@ -1077,8 +1077,35 @@ public sealed class PlanetClimate
             {
                 float fill = Math.Clamp((aridity - 0.85f) / 0.40f, 0.2f, 0.95f);
                 float endorheicLevel = minH + (_seaMeters - minH) * fill;
+                var rimFrontier = new List<int>(cells.Count * 2);
                 foreach (int idx in cells)
+                {
                     _waterLevel[idx] = endorheicLevel;
+                    rimFrontier.Add(idx);
+                }
+                // Dilate endorheic water level onto surrounding dry rim so ocean.vert never stretches a vertical water cliff!
+                for (int ring = 0; ring < 3 && rimFrontier.Count > 0; ring++)
+                {
+                    var nextRim = new List<int>(rimFrontier.Count);
+                    foreach (int idx in rimFrontier)
+                    {
+                        int r = idx / Width, c = idx % Width;
+                        void StampRim(int nr, int nc)
+                        {
+                            int ni = nr * Width + nc;
+                            if (!isGlobalOcean[ni] && elev[ni] >= endorheicLevel && _waterLevel[ni] == _seaMeters)
+                            {
+                                _waterLevel[ni] = endorheicLevel;
+                                nextRim.Add(ni);
+                            }
+                        }
+                        StampRim(r, (c + 1) & (Width - 1));
+                        StampRim(r, (c - 1 + Width) & (Width - 1));
+                        if (r + 1 < Height) StampRim(r + 1, c);
+                        if (r - 1 >= 0) StampRim(r - 1, c);
+                    }
+                    rimFrontier = nextRim;
+                }
                 HasVariableWaterLevels = true;
             }
         }

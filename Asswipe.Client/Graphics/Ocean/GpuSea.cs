@@ -64,6 +64,8 @@ public struct GpuSea
     {
         static double Horizon(double ball, double from) => from > ball ? Math.Acos(ball / from) : 0;
         double ball = Math.Clamp(far >= radius ? radius : floor, 1, radius);
-        return Math.Min(Horizon(ball, Math.Max(far, ball)) + Horizon(ball, radius + crest), Math.PI * 0.95);
+        // Wrap cleanly past the geometric horizon (including sub-sea-level basins & coarse outer rings) so the sea never cuts off early!
+        double margin = Math.Max(crest, 28.0);
+        return Math.Min(Horizon(ball, Math.Max(far, ball)) + Horizon(ball, radius + margin), Math.PI * 0.95);
     }
 }

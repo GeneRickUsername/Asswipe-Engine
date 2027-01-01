@@ -1,0 +1,35 @@
+using Xunit;
+
+namespace Asswipe.IntegrationTests;
+
+/// <summary>What every editor has to do: fit a 1280 x 720 window, leave room for what is edited, undo, and ask before changes are lost.</summary>
+[Trait("Category", "Integration")]
+public sealed class EditorScreensTests : IClassFixture<EditorScreensRun>
+{
+    public static readonly TheoryData<string> Editors =
+    [
+        "AnimationEditor",
+        "ColliderEditor",
+        "CreatureEditor",
+        "CreatureParts",
+        "ArmorEditor",
+        "InventoryEditor",
+        "ConstraintsEditor",
+        "WeaponEditor",
+        "ProceduralEditor",
+        "HandPoseEditor",
+        "ArmorWorkshop",
+        "ArmsWorkshop",
+    ];
+
+    private readonly ScenarioRun _run;
+    public EditorScreensTests(EditorScreensRun fixture) => _run = fixture.Run;
+
+    [Theory, MemberData(nameof(Editors))] public void EveryButtonIsOnTheScreen(string editor) { _run.Assert($"{editor}.fits"); _run.Assert($"{editor}.help"); }
+
+    [Theory, MemberData(nameof(Editors))] public void ThePanelsLeaveRoom(string editor) => _run.Assert($"{editor}.free");
+
+    [Theory, MemberData(nameof(Editors))] public void AnEditIsUndoneAndNotLost(string editor) => _run.Assert($"{editor}.undo");
+
+    [Fact] public void TunedMotionIsSavedToTheCharacter() { _run.Assert("motion.saved"); _run.Assert("motion.rest"); }
+}

@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
@@ -196,6 +197,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             }
         }
 
+        Edits.Update(busy: !_rigReady || _resnapStage > 0 || _dragEffector >= 0);
         UpdateCamera();
         UpdateMarkers();
         DrawOverlay();
@@ -466,6 +468,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _boneIndex = _effectors.Count > 0 ? Math.Max(0, _boneNames.IndexOf(_effectors[0].Bone)) : 0;
         _overridesDirty = true;
         _rigReady = true;
+        Edits.Reset();
         SetStatus($"{_previewPrototype}: {_boneNames.Count} bones, {_effectors.Count} effectors");
         _uiDirty = true;
     }
@@ -776,6 +779,34 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         return made.Count;
     }
 
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_effectors, _overrides, _handL, _handR, _strikeEnabled, _strikeCenter, _strikeRadius], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        _effectors.Clear();
+        _effectors.AddRange((List<Effector>)was[0]!);
+        _overrides.Clear();
+        _overrides.AddRange((List<BoneOverride>)was[1]!);
+        (_handL, _handR) = ((string)was[2]!, (string)was[3]!);
+        (_strikeEnabled, _strikeCenter, _strikeRadius) = ((bool)was[4]!, (Vector3)was[5]!, (float)was[6]!);
+        _movingStrike &= _strikeEnabled;
+        _selected = Math.Min(_selected, _effectors.Count - 1);
+        _selectedOverride = Math.Min(_selectedOverride, _overrides.Count - 1);
+        _overridesDirty = _uiDirty = _propsDirty = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(Edits.Changed)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
+    }
+
     /// <summary>Saves the shown pose under <paramref name="id"/> (tests, batch authoring).</summary>
     public void SaveCurrentPose(string id) => SavePose(id);
 
@@ -915,6 +946,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         else { _overrides.Clear(); _selectedOverride = -1; }
         _overridesDirty = true;
         _loadedPoseId = id ?? string.Empty;
+        Edits.Reset();
 
         if (pose != null && pose.Effectors.Count > 0 && _rigReady)
         {
@@ -992,6 +1024,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             _poses.Register(pose);
             _loadedPoseId = id;
             string strikeNote = pose.Strike is { } st ? $", strike {st.Band} with {string.Join(" + ", st.Effectors.Select(e => e.Bone))}" : "";
+            Edits.Saved();
             SetStatus($"Saved '{id}' ({pose.Bones.Count} bone overrides, {pose.Effectors.Count} chains{strikeNote}) to {sourcePath}");
         }
         catch (Exception ex)
@@ -1031,7 +1064,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             _distance = Math.Clamp(_distance * MathF.Max(0.1f, 1f - Input.ScrollDelta.Y * 0.12f), 0.3f, 40f);
 
         CameraBasis(out Vector3 forward, out Vector3 r, out Vector3 u);
-        Vector3D<double> eye = Focus - (forward * _distance).ToDouble();
+        Vector3D<double> eye = Focus - (forward * _distance + r * EditorViewport.Aside(_root, _distance, _camera.Get<CameraComponent>().FieldOfView)).ToDouble();
 
         // Rows are the camera's basis vectors (row-vector convention); the camera looks down its local -Z.
         var look = new Matrix4x4(

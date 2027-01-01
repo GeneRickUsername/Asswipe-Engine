@@ -40,6 +40,7 @@ public sealed class GroundDrawSystem : EntitySystem
     /// <summary>Those of planets that went out of sight, and since when. One often looks back, as at a wormhole.</summary>
     private readonly Dictionary<Entity, (GroundTree Tree, double Since)> _resting = new();
     private readonly Dictionary<Entity, GroundLook> _looks = new();
+    private readonly Dictionary<Entity, bool> _orbitalSpomMode = new();
     private readonly List<Entity> _planets = [];
     private readonly List<(int Slot, Vector3D<double> Eye)> _from = [];
     private readonly List<Vector3D<double>> _eyes = [];
@@ -106,8 +107,8 @@ public sealed class GroundDrawSystem : EntitySystem
                 _eyes.Add(frame.In(pose.Of(eye)));
             }
 
-            // Origin-tiered SPOM fallback: once the planet's 512x256 GPU SPOM atlas is ready, drop all distant
-            // patches beyond surface reach and skip ALL mesh patches at orbital/high-altitude origins!
+            // Origin-tiered SPOM fallback with hysteresis: keep razor-sharp GroundTree patches at surface & aerial altitudes,
+            // seamlessly fill far horizons with the 2048x1024 fractal-coastline SPOM sphere, and drop all mesh patches in orbit!
             double maxPatchRange = double.PositiveInfinity;
             if (_atmosphere.IsSpomReadyFor(currentGround) && _eyes.Count > 0)
             {
@@ -115,16 +116,25 @@ public sealed class GroundDrawSystem : EntitySystem
                 foreach (var eyePos in _eyes)
                     minAlt = Math.Min(minAlt, eyePos.Length - (currentGround.Radius + currentGround.Highest));
 
-                double surfaceTierCeiling = Math.Clamp(currentGround.Radius * 0.18, 4_500.0, 22_000.0);
-                if (minAlt > surfaceTierCeiling)
+                double surfaceTierCeiling = Math.Clamp(currentGround.Radius * 0.55, 18_000.0, 95_000.0);
+                bool wasOrbital = _orbitalSpomMode.TryGetValue(planet, out bool prevOrb) && prevOrb;
+                bool isOrbital = wasOrbital
+                    ? minAlt > surfaceTierCeiling * 0.90
+                    : minAlt > surfaceTierCeiling * 1.10;
+                _orbitalSpomMode[planet] = isOrbital;
+
+                if (isOrbital)
                 {
                     maxPatchRange = 0.0;
                     _atmosphere.SpomMinStartMeters = 0f;
                 }
                 else
                 {
-                    maxPatchRange = Math.Clamp(Math.Max(minAlt * 5.0, 18_000.0), 18_000.0, 48_000.0);
-                    _atmosphere.SpomMinStartMeters = (float)(maxPatchRange * 0.50);
+                    double desiredRange = Math.Clamp(Math.Max(minAlt * 4.5, 24_000.0), 24_000.0, 110_000.0);
+                    double maxCamReach = Math.Max(RenderFrameContext.CameraFar * 0.85, 1_000.0);
+                    // Never build/draw patches past the active camera's FarClip; let the SPOM spherical backend kick in seamlessly right before it!
+                    maxPatchRange = Math.Min(desiredRange, maxCamReach);
+                    _atmosphere.SpomMinStartMeters = (float)(maxPatchRange * 0.55);
                 }
             }
 

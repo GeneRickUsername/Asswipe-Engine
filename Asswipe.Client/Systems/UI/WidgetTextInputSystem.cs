@@ -19,6 +19,8 @@ public sealed class WidgetTextInputSystem : EntitySystem
     public override int Order => -85; // after WidgetInteractionSystem has resolved focus
 
     private Entity _lastFocused = Entity.Null;
+    /// <summary>What the focused field held when it was last submitted, or got the focus.</summary>
+    private string _committed = string.Empty;
 
     public override void Update(float deltaTime)
     {
@@ -27,12 +29,16 @@ public sealed class WidgetTextInputSystem : EntitySystem
         if (focused != _lastFocused)
         {
             if (_lastFocused.IsAlive() && _lastFocused.Has<WidgetTextInputComponent>())
+            {
                 _lastFocused.Get<WidgetTextInputComponent>().AllSelected = false;
+                CommitLeft(_lastFocused);
+            }
 
             if (focused.IsAlive() && focused.Has<WidgetTextInputComponent>())
             {
                 ref var gained = ref focused.Get<WidgetTextInputComponent>();
                 gained.AllSelected = gained.SelectAllOnFocus;
+                _committed = TextOf(focused);
             }
 
             _lastFocused = focused;
@@ -89,16 +95,40 @@ public sealed class WidgetTextInputSystem : EntitySystem
             var ev = new WidgetTextSubmittedEvent(focused, field.Action, value);
             if (field.ClearOnSubmit)
                 text.Text = string.Empty;
+            bool done = field.CommitOnBlur;
+            _committed = value;
 
             EventBus.Send(ref ev);
+            if (!done) return;
+            _lastFocused = Entity.Null;
+            _interaction.Focus(Entity.Null);
+            Input.ConsumeKeyPress(Key.Enter);
+            Input.ConsumeKeyPress(Key.KeypadEnter);
         }
         else if (Input.IsKeyPressedRaw(Key.Escape))
         {
+            if (field.CommitOnBlur)
+            {
+                text.Text = _committed;
+                _lastFocused = Entity.Null;
+            }
             _interaction.Focus(Entity.Null);
             Input.IsKeyboardCapturedByUi = false;
             Input.ConsumeKeyPress(Key.Escape); // so screens don't also treat it as "back"
         }
     }
+
+    /// <summary>Submits what was typed in a field that the user clicked away from.</summary>
+    private void CommitLeft(Entity widget)
+    {
+        var field = widget.Get<WidgetTextInputComponent>();
+        string typed = TextOf(widget);
+        if (!field.CommitOnBlur || typed == _committed) return;
+        var ev = new WidgetTextSubmittedEvent(widget, field.Action, typed);
+        EventBus.Send(ref ev);
+    }
+
+    private static string TextOf(Entity widget) => widget.Has<WidgetTextComponent>() ? widget.Get<WidgetTextComponent>().Text ?? string.Empty : string.Empty;
 
     private static string DeleteWord(string value)
     {

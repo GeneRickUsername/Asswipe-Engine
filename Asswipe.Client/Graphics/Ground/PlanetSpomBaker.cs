@@ -11,8 +11,8 @@ namespace Asswipe.Client.Graphics.Ground;
 /// </summary>
 public static class PlanetSpomBaker
 {
-    public const int Width = 1024;
-    public const int Height = 512;
+    public const int Width = 2048;
+    public const int Height = 1024;
 
     public readonly record struct SpomBiome(
         Vector3 ColorA,
@@ -93,15 +93,16 @@ public static class PlanetSpomBaker
                 float effH = effHeights[idx];
                 float hNorm = Math.Clamp((hM - lowM) / spanM, 0f, 1f);
                 bool isWater = hasWater && effH < seaM;
+                float signedAboveSeaNorm = hasWater ? Math.Clamp((effH - seaM) / spanM, -1f, 1f) : 1f;
 
                 float slopeEast = Math.Clamp((float)((heights[row + xPlus] - heights[row + xMinus]) / lonDenom), -8f, 8f);
                 float slopeNorth = Math.Clamp((float)((heights[yPlus * Width + x] - heights[yMinus * Width + x]) / latDenom), -8f, 8f);
 
                 int hOut = idx * 4;
                 heightHalf[hOut] = (Half)hNorm;
-                heightHalf[hOut + 1] = (Half)(isWater ? 1f : 0f);
-                heightHalf[hOut + 2] = (Half)(isWater ? 0f : slopeEast);
-                heightHalf[hOut + 3] = (Half)(isWater ? 0f : slopeNorth);
+                heightHalf[hOut + 1] = (Half)signedAboveSeaNorm;
+                heightHalf[hOut + 2] = (Half)slopeEast;
+                heightHalf[hOut + 3] = (Half)slopeNorth;
 
                 Vector3 col;
                 float rough;

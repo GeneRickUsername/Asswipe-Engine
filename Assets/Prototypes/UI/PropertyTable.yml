@@ -58,6 +58,7 @@
     - type: WidgetInteractable
     - type: WidgetClickAction
       action: ""
+      commitOnBlur: true
     - type: ListRow
       list: props
   - widget: TextField

@@ -67,6 +67,8 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     {
         public FoliageCellKey Key;
         public Vector3D<double> SphereCenter;
+        public Vector3D<double> BoundsCenter;
+        public float BoundsRadius;
         public double ScanDistSq;
         public ResolvedInstance[]? Resolved;
         public int ZoneFingerprint;
@@ -130,13 +132,16 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             return;
         }
 
-        // Drain completed background cell scatters and bake fast ResolvedInstance[] arrays once
+        // Drain completed background cell scatters and bake fast ResolvedInstance[] arrays + exact 3D bounding spheres once
         while (_completed.TryDequeue(out var done))
         {
             Interlocked.Decrement(ref _inflightJobs);
             if (_planets.TryGetValue(done.Planet, out var pCache) && pCache.Cells.TryGetValue(done.Key, out var cell))
             {
-                cell.Resolved = ResolveInstances(done.Instances);
+                var resolved = ResolveInstances(done.Instances, out var boundsCenter, out float boundsRadius);
+                cell.Resolved = resolved;
+                cell.BoundsCenter = boundsCenter;
+                cell.BoundsRadius = boundsRadius;
                 cell.ZoneFingerprint = done.ZoneFp;
                 cell.OverrideVersion = done.OverrideVer;
                 cell.Building = false;
@@ -250,8 +255,10 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         }
     }
 
-    private ResolvedInstance[] ResolveInstances(List<FoliageInstance> raw)
+    private ResolvedInstance[] ResolveInstances(List<FoliageInstance> raw, out Vector3D<double> boundsCenter, out float boundsRadius)
     {
+        boundsCenter = default;
+        boundsRadius = 0f;
         if (raw.Count == 0) return Array.Empty<ResolvedInstance>();
         var list = new List<ResolvedInstance>(raw.Count);
         for (int i = 0; i < raw.Count; i++)
@@ -285,7 +292,23 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
                 Flags = flags
             });
         }
-        return list.Count > 0 ? list.ToArray() : Array.Empty<ResolvedInstance>();
+        if (list.Count == 0) return Array.Empty<ResolvedInstance>();
+
+        var arr = list.ToArray();
+        // Exact elevation-aware 3D bounding sphere enclosing every placed instance in this cell (never underground on mountains!)
+        Vector3D<double> sum = default;
+        for (int i = 0; i < arr.Length; i++)
+            sum += arr[i].PlanetLocalPos + arr[i].BoundsCenterLocal.ToDouble();
+        boundsCenter = sum / arr.Length;
+        double maxR = 0.0;
+        for (int i = 0; i < arr.Length; i++)
+        {
+            var p = arr[i].PlanetLocalPos + arr[i].BoundsCenterLocal.ToDouble();
+            double r = (p - boundsCenter).Length + arr[i].CullRadius + 2.0;
+            if (r > maxR) maxR = r;
+        }
+        boundsRadius = (float)maxR;
+        return arr;
     }
 
     private void StreamAndCollectTier(
@@ -307,8 +330,9 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         int cellsPerSide = PlanetFoliage.CellsPerSide(ground, tier);
         double cellWidth = PlanetFoliage.CellWidthMeters(ground, tier);
         var horizonLimit = new GroundHorizon.Limit(horizon, cellWidth);
-        double maxStreamSq = (streamRadius + cellWidth) * (streamRadius + cellWidth) + (ground.Highest + 100.0) * (ground.Highest + 100.0);
-        float cellCullR = (float)(cellWidth * 0.9 + Math.Max(35.0, comp.MaxElevationInMeters * 0.25));
+        // Horizontal sphere-projected distance so high mountains (1.8 km - 8.8 km) never penalize nearby foliage streaming!
+        var eyeOnSphere = eyeInPlanet * (ground.Radius / eyeInPlanet.Length);
+        double maxStreamSq = (streamRadius + cellWidth) * (streamRadius + cellWidth);
         float shadowRadSq = (float)(ShadowCasterRadius * ShadowCasterRadius);
 
         int seed = comp.Seed;
@@ -364,13 +388,13 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
                     if (!cache.Cells.TryGetValue(key, out var cell))
                     {
                         var center = PlanetFoliage.CellCenterOnSphere(ground, key);
-                        double dSq = (center - eyeInPlanet).LengthSquared;
+                        double dSq = (center - eyeOnSphere).LengthSquared;
                         if (dSq > maxStreamSq) continue;
                         cache.Cells[key] = cell = new CachedCell { Key = key, SphereCenter = center, ScanDistSq = dSq };
                     }
                     else
                     {
-                        double dSq = (cell.SphereCenter - eyeInPlanet).LengthSquared;
+                        double dSq = (cell.SphereCenter - eyeOnSphere).LengthSquared;
                         if (dSq > maxStreamSq) continue;
                         cell.ScanDistSq = dSq;
                     }
@@ -407,11 +431,11 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             if (resolved == null || resolved.Length == 0) continue;
             if (horizon.Hides(cell.SphereCenter, horizonLimit)) continue;
 
-            // Fast cell-level SIMD frustum cull directly in planet-local space (ZERO Vector3.Transform!)
+            // Fast cell-level SIMD frustum cull using exact elevation-aware 3D instance bounds (never culls highland cells!)
             if (useFrustum)
             {
-                var cellRelPlanet = (cell.SphereCenter - eyeInPlanet).ToFloat();
-                if (!frustum.Shows(cellRelPlanet, cellCullR)) continue;
+                var cellRelPlanet = (cell.BoundsCenter - eyeInPlanet).ToFloat();
+                if (!frustum.Shows(cellRelPlanet, cell.BoundsRadius)) continue;
             }
 
             // Hot per-instance loop: ZERO dictionary lookups, ZERO transforms on off-screen trees!

@@ -4,6 +4,8 @@ using Asswipe.Client.Context;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Graphics.Overlay;
+using Asswipe.Client.Systems.UI;
+using Asswipe.Shared.Components.UI;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -55,7 +57,7 @@ public sealed class EditorViewport
     /// <summary>What is up in the view: the turn from +Y to it. On the far side of a planet up isn't +Y.</summary>
     public Quaternion Upright = Quaternion.Identity;
 
-    private const float NearShare = 0.001f, FarShare = 50f, NearClip = 0.05f, FarClip = 250_000f;
+    private const float NearShare = 0.001f, FarShare = 20f, NearClip = 0.05f, FarClip = 25_000f;
     /// <summary>How many radii away a framed ball fits the editors' 45 degree view, with room for the panel.</summary>
     private const float FrameDistance = 3.4f;
     private const float OrbitSensitivity = 0.008f;
@@ -132,6 +134,36 @@ public sealed class EditorViewport
     public Vector3D<double> Focus =>
         (SkeletonHierarchy.IsAlive(Preview) ? PoseAuthoring.GetRigFrame(Preview).Origin : Origin) + PreciseFocus;
 
+    /// <summary>The screen whose panels what is looked at should stay clear of. Null: it is in the middle of the window.</summary>
+    public Entity Screen = Entity.Null;
+
+    /// <summary>
+    /// How far right (m) the camera's target has to be to show in the middle of what the panels of <paramref name="screen"/> leave free,
+    /// from <paramref name="distance"/> with a lens of <paramref name="lens"/> degrees.
+    /// </summary>
+    public static float Aside(Entity screen, float distance, float lens)
+    {
+        var window = Input.FramebufferSize;
+        if (!screen.IsAlive() || !screen.Has<WidgetComponent>() || window.X <= 0 || window.Y <= 0) return 0f;
+        float left = 0f, right = window.X;
+        foreach (var panel in screen.Get<WidgetComponent>().Children)
+        {
+            if (!WidgetTree.IsVisible(panel) || !panel.Has<WidgetPanelComponent>() || !panel.Has<WidgetLayoutComponent>()) continue;
+            var rect = panel.Get<WidgetRectComponent>();
+            var (from, to) = (rect.ComputedPosition, rect.ComputedPosition + rect.ComputedSize);
+            // One that is only along the top or the bottom leaves the middle free.
+            if (from.Y > window.Y * 0.5f || to.Y < window.Y * 0.35f) continue;
+            if (from.X + to.X < window.X) left = MathF.Max(left, to.X);
+            else right = MathF.Min(right, from.X);
+        }
+        if (right - left < window.X * LeastFree) return 0f;
+        float pixels = ((left + right) - window.X) * 0.5f;
+        return pixels * 2f * distance * MathF.Tan(lens * MathF.PI / 360f) / window.Y;
+    }
+
+    /// <summary>With less than this share of the window free the view stays as it is.</summary>
+    private const float LeastFree = 0.15f;
+
     public void UpdateCamera(bool blockMouse = false)
     {
         if (!SkeletonHierarchy.IsAlive(Camera)) return;
@@ -158,7 +190,7 @@ public sealed class EditorViewport
         var look = new Matrix4x4(r.X, r.Y, r.Z, 0, u.X, u.Y, u.Z, 0, -forward.X, -forward.Y, -forward.Z, 0, 0, 0, 0, 1);
 
         ref var transform = ref Camera.Get<TransformComponent>();
-        transform.Position = Focus - forward.ToDouble() * Distance;
+        transform.Position = Focus - (forward * Distance + r * Aside(Screen, Distance, Camera.Get<CameraComponent>().FieldOfView)).ToDouble();
         transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
         transform.Scale = Vector3.One;
         transform.WorldMatrix = transform.LocalMatrix;
