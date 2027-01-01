@@ -17,6 +17,12 @@
     - type: WidgetRect
       anchorMin: [0, 0]
       anchorMax: [1, 1]
+  # The names of places (MapEditorNames)
+  - name: Names
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
 
   # --- TOP WORKBENCH BAR --------------------------------------------------------------------------------
   - name: TopBar
@@ -135,6 +141,15 @@
         text: "Local (X)"
       - type: WidgetClickAction
         action: map:gizmo-space
+    - widget: SmallButton
+      name: PlacesButton
+      components:
+      - type: WidgetRect
+        size: [82, 28]
+      - type: WidgetText
+        text: "Places"
+      - type: WidgetClickAction
+        action: map:places-dropdown
     - widget: SmallButton
       components:
       - type: WidgetRect
@@ -643,6 +658,47 @@
           - type: WidgetClickAction
             action: map:settle-pop-node
 
+  # --- WHERE THE MOUSE IS, AND HOW BIG THINGS ARE --------------------------------------------------------
+  - widget: DimMonoLabel
+    name: ReadoutLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [-90, -32]
+      size: [760, 22]
+    - type: WidgetPanel
+      color: [0.05, 0.06, 0.08, 0.88]
+      cornerRadius: 4
+    - type: WidgetText
+      text: ""
+      color: [0.85, 0.88, 0.92, 1.0]
+      horizontalAlignment: Center
+  - name: ScaleBar
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0, 1]
+      position: [320, -32]
+      size: [100, 3]
+    - type: WidgetPanel
+      color: [0.90, 0.92, 0.95, 1.0]
+  - widget: DimMonoLabel
+    name: ScaleLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0, 1]
+      position: [320, -36]
+      size: [130, 18]
+    - type: WidgetText
+      text: ""
+      color: [0.90, 0.92, 0.95, 1.0]
+      horizontalAlignment: Start
+
   # --- BOTTOM HOTKEY BAR --------------------------------------------------------------------------------
   - widget: DimMonoLabel
     name: HelpLabel
@@ -657,5 +713,19 @@
       color: [0.05, 0.06, 0.08, 0.88]
       cornerRadius: 4
     - type: WidgetText
-      text: "Click select | Drag globe/vel handle | X Local/World | Ctrl+Z/Y Undo | F7 Spawn | Tab next | F frame | Ctrl+S save | WASD+RMB fly"
+      text: "Wheel zoom to mouse | Drag ground | RMB turn | WASD fly | Double-click go there | P places | F frame | Home north up | Backspace back | F7 spawn"
       horizontalAlignment: Center
+
+# The name of a place over the view (MapEditorNames)
+- type: widget
+  id: MapPlaceName
+  parent: DimMonoLabel
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+    size: [0, 16]
+  - type: WidgetText
+    text: ""
+    fontSize: 12
+    color: [0.95, 0.96, 0.98, 1.0]

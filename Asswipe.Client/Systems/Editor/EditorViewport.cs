@@ -55,6 +55,13 @@ public sealed class EditorViewport
     /// <summary>What is up in the view: the turn from +Y to it. On the far side of a planet up isn't +Y.</summary>
     public Quaternion Upright = Quaternion.Identity;
 
+    /// <summary>How far (0 to 1) the view is turned to look straight down, whatever <see cref="Pitch"/> says. The Map Editor does so over a whole planet.</summary>
+    public float TopDown;
+
+    /// <summary>Moves the eye out of whatever it may not be in, such as the ground.</summary>
+    public Func<Vector3D<double>, Vector3D<double>>? KeepEye;
+
+    private const float Overhead = 1.5533f; // 89 degrees: straight down there is no up
     private const float NearShare = 0.001f, FarShare = 50f, NearClip = 0.05f, FarClip = 250_000f;
     /// <summary>How many radii away a framed ball fits the editors' 45 degree view, with room for the panel.</summary>
     private const float FrameDistance = 3.4f;
@@ -154,11 +161,11 @@ public sealed class EditorViewport
         if (!captured && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f)
             Distance = Math.Clamp(Distance * MathF.Exp(-Input.ScrollDelta.Y * 0.14f), 0.3f, MaxDistance);
 
-        Basis(out Vector3 forward, out Vector3 r, out Vector3 u);
+        Pose(out var eye, out Vector3 forward, out Vector3 r, out Vector3 u);
         var look = new Matrix4x4(r.X, r.Y, r.Z, 0, u.X, u.Y, u.Z, 0, -forward.X, -forward.Y, -forward.Z, 0, 0, 0, 0, 1);
 
         ref var transform = ref Camera.Get<TransformComponent>();
-        transform.Position = Focus - forward.ToDouble() * Distance;
+        transform.Position = eye;
         transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
         transform.Scale = Vector3.One;
         transform.WorldMatrix = transform.LocalMatrix;
@@ -168,10 +175,18 @@ public sealed class EditorViewport
         EditorSun.Follow(_sun, transform.Rotation);
     }
 
+    /// <summary>Where the camera is and how it looks with the view as it is set now, before <see cref="UpdateCamera"/> puts it there.</summary>
+    public void Pose(out Vector3D<double> eye, out Vector3 forward, out Vector3 right, out Vector3 up)
+    {
+        Basis(out forward, out right, out up);
+        eye = Focus - forward.ToDouble() * Distance;
+        if (KeepEye != null) eye = KeepEye(eye);
+    }
+
     public void Basis(out Vector3 forward, out Vector3 right, out Vector3 up)
     {
-        float cosPitch = MathF.Cos(Pitch);
-        Vector3 offset = new(cosPitch * MathF.Sin(Yaw), MathF.Sin(Pitch), cosPitch * MathF.Cos(Yaw));
+        float pitch = Pitch + (Overhead - Pitch) * TopDown, cosPitch = MathF.Cos(pitch);
+        Vector3 offset = new(cosPitch * MathF.Sin(Yaw), MathF.Sin(pitch), cosPitch * MathF.Cos(Yaw));
         forward = Vector3.Normalize(-offset);
         right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         up = Vector3.Cross(right, forward);

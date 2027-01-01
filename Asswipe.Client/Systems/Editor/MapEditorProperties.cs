@@ -182,6 +182,13 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
                 SettlementComponent St() => Proto.Get<SettlementComponent>(e);
                 void Set(ComponentEdit<SettlementComponent> edit) => Proto.Edit(e, edit);
                 _props.Add(Prop("On", () => string.IsNullOrWhiteSpace(St().On) ? "(flat map)" : St().On));
+                if (SettlementPlacement.TryMiddle(St(), out _))
+                {
+                    (double Latitude, double Longitude) Middle() => SettlementPlacement.TryMiddle(St(), out var way) ? Asswipe.Shared.Data.Space.SolarSystem.Coordinates(way) : default;
+                    void Put(double latitude, double longitude) => Set((ref SettlementComponent s) => SettlementPlacement.MoveTo(ref s, SettlementPlacement.Direction(Math.Clamp(latitude, -89.0, 89.0), longitude)));
+                    _props.Add(Prop("Latitude", () => Middle().Latitude.ToString("0.#####", CultureInfo.InvariantCulture), v => Put(v, Middle().Longitude)));
+                    _props.Add(Prop("Longitude", () => Middle().Longitude.ToString("0.#####", CultureInfo.InvariantCulture), v => Put(Middle().Latitude, v)));
+                }
                 _props.Add(PropertyTable.Row.Of("Style", () => St().Style, v => Set((ref SettlementComponent s) =>
                 {
                     s.Style = v;
