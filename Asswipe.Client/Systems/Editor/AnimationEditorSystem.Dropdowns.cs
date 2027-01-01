@@ -23,8 +23,8 @@ public sealed partial class AnimationEditorSystem
     {
         if (_drops != null) return;
         _drops = new EditorDropdowns(Proto, _interaction, "anim");
-        _poseDrop = _drops.Add("pose", "PoseLabel", () => _poseIds, () => _poseIndex, i => { _poseIndex = i; LoadPose(_poseIds[i]); });
-        _protoDrop = _drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIndex, i => LoadPrototype(_protoIds[i]));
+        _poseDrop = _drops.Add("pose", "PoseLabel", () => _poseIds, () => _poseIndex, i => _leaveGuard.Switch(Edits.Changed, _poseIds[i], SetStatus, LoadPoseById));
+        _protoDrop = _drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIndex, i => _leaveGuard.Switch(Edits.Changed, _protoIds[i], SetStatus, LoadPrototype));
         _boneDrop = _drops.Add("bone", "BoneLabel", () => _boneNames, () => _boneIndex, i => _boneIndex = i);
         _weaponDrop = _drops.Add("weapon", "WeaponLabel", () => _weaponIds, () => _weaponIndex, i => SetWeapon(_weaponIds[i]));
         _overrideDrop = _drops.Add("override", "OverridePick", () => _overrides.Select(o => o.Bone).ToList(), () => _selectedOverride, SelectOverride);

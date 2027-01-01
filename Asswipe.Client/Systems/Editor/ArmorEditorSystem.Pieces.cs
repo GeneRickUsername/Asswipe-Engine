@@ -324,12 +324,13 @@ public sealed partial class ArmorEditorSystem
             {
                 string id = (text.Length > 0 ? text : GetText(_pieceInput)).Trim();
                 if (id.Length == 0) { SetStatus("Type an entity id to import, or a new piece id."); return true; }
-                if (LoadPiece(id) && !_pieceMode)
+                _leaveGuard.Switch(_pieceDirty, id, SetStatus, piece =>
                 {
+                    if (!LoadPiece(piece) || _pieceMode) return;
                     string status = _statusText;
                     SetPieceMode(true);
                     SetStatus(status);
-                }
+                });
                 return true;
             }
             case "arm:piece-focus":

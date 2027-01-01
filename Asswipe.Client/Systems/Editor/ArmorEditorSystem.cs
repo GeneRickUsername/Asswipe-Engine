@@ -192,8 +192,8 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     private EditorDropdowns MakeDropdowns()
     {
         var drops = new EditorDropdowns(Proto, _interaction, "arm");
-        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => LoadPrototype(_protoIds[i]));
-        drops.Add("profile", "ProfileLabel", () => _profileIds, () => _profileIds.IndexOf(_working.ID), i => LoadProfile(_profileIds[i]));
+        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty, _protoIds[i], SetStatus, LoadPrototype));
+        drops.Add("profile", "ProfileLabel", () => _profileIds, () => _profileIds.IndexOf(_working.ID), i => _leaveGuard.Switch(_dirty, _profileIds[i], SetStatus, LoadProfile));
         drops.Add("preset", "PresetLabel", () => ArmorAuthoring.Presets, () => _presetIndex, i => _presetIndex = i);
         drops.Add("body", "BoneLabel", () => _colliders?.Bodies.Select(b => $"{b.Bone} ({b.Zone})").ToList() ?? new(), () => _bodyIndex, SelectBody);
         // In pieces mode the plate and layer controls act on the piece's panels.
@@ -207,8 +207,8 @@ public sealed partial class ArmorEditorSystem : EntitySystem
             PlateChanged();
         });
         drops.Add("weapon", "WeaponLabel", () => _weapons, () => _weaponIndex, i => _weaponIndex = i);
-        drops.Add("piece", "PieceLabel", () => _pieceIds, () => _pieceIds.IndexOf(_pieceId), i => LoadPiece(_pieceIds[i]));
-        drops.Add("harness", "HarnessLabel", () => _harnessIds, () => _harnessIds.IndexOf(_workingHarness.ID), i => LoadHarness(_harnessIds[i]));
+        drops.Add("piece", "PieceLabel", () => _pieceIds, () => _pieceIds.IndexOf(_pieceId), i => _leaveGuard.Switch(_pieceDirty, _pieceIds[i], SetStatus, id => LoadPiece(id)));
+        drops.Add("harness", "HarnessLabel", () => _harnessIds, () => _harnessIds.IndexOf(_workingHarness.ID), i => _leaveGuard.Switch(_harnessDirty, _harnessIds[i], SetStatus, LoadHarness));
         drops.Add("hpalette", "HarnessPaletteLabel", () => _harnessPalette, () => _harnessPaletteIndex, i => { _harnessPaletteIndex = i; _uiDirty = true; });
         drops.Add("hpart", "HarnessPartLabel", () => _workingHarness.Parts.Select(p => p.Name).ToList(), () => _harnessPartIndex, i => { _harnessPartIndex = i; _harnessPlaceMode = false; _uiDirty = true; });
         return drops;
