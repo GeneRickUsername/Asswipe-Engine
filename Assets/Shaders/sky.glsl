@@ -401,7 +401,9 @@ float SpomSurfaceRadius(vec3 worldPosRelCenter, float R, float lowM, float spanM
     uv = SpomEquirectUv(localDir);
     hData = textureLod(u_PlanetSpomHeight, uv, 0.0);
     float hM = lowM + hData.r * spanM;
-    return R + (hData.g > 0.5 ? max(hM, seaM) : hM);
+    bool hasWater = u_Air.spomBounds.w > 0.5;
+    float signedAboveSeaM = hasWater ? (hData.g * spanM) : 1000.0;
+    return R + ((hasWater && signedAboveSeaM < 0.0) ? max(hM, seaM) : hM);
 }
 
 bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
@@ -475,18 +477,29 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     vec3 wUp = hitP / hitR;
     SpomSurfaceRadius(hitP, R, lowM, spanM, seaM, hData, lDir, eUv);
     vec4 albR = textureLod(u_PlanetSpomAlbedo, eUv, 0.0);
-    float waterT = smoothstep(0.22, 0.78, hData.g);
 
-    // Reconstruct exact macro + micro mountain-ridge normal in planet-local frame matching terrain.frag!
+    // Continuous signed height above sea level + 2-octave procedural fractal detail -> infinitely sharp coastlines!
+    float f1 = Patches(lDir * 95.0);
+    float f2 = Patches(lDir * 240.0 + vec3(5.1, 13.7, 9.3));
+    float fractal = (f1 * 0.65 + f2 * 0.35) - 0.5;
+    float signedAboveSeaM = hasWater ? (hData.g * spanM) : 1000.0;
+    float coastDetailM = signedAboveSeaM + fractal * 12.0;
+    float waterT = hasWater ? (1.0 - smoothstep(-1.6, 1.6, coastDetailM)) : 0.0;
+
+    // Reconstruct exact macro + 2-octave micro mountain-ridge normal in planet-local frame matching terrain.frag!
     vec3 lEast = normalize(vec3(-lDir.z, 0.0, lDir.x) + vec3(1e-6, 0.0, 0.0));
     vec3 lNorth = cross(lEast, lDir);
     vec3 landN = normalize(lDir - lEast * hData.b - lNorth * hData.a);
     if (waterT < 0.98) {
-        const float eps = 0.0022;
-        float hC = Patches(lDir * 95.0);
-        float hE = Patches(normalize(lDir + lEast * eps) * 95.0);
-        float hN = Patches(normalize(lDir + lNorth * eps) * 95.0);
-        landN = normalize(landN - (lEast * (hE - hC) + lNorth * (hN - hC)) * (0.22 / eps * 0.0045));
+        const float eps1 = 0.0020;
+        float hE1 = Patches(normalize(lDir + lEast * eps1) * 95.0);
+        float hN1 = Patches(normalize(lDir + lNorth * eps1) * 95.0);
+        const float eps2 = 0.0008;
+        float hE2 = Patches(normalize(lDir + lEast * eps2) * 240.0 + vec3(5.1, 13.7, 9.3));
+        float hN2 = Patches(normalize(lDir + lNorth * eps2) * 240.0 + vec3(5.1, 13.7, 9.3));
+        vec3 microGrad = lEast * ((hE1 - f1) * (0.20 / eps1 * 0.0045) + (hE2 - f2) * (0.09 / eps2 * 0.0020))
+                       + lNorth * ((hN1 - f1) * (0.20 / eps1 * 0.0045) + (hN2 - f2) * (0.09 / eps2 * 0.0020));
+        landN = normalize(landN - microGrad);
     }
     vec3 lN = normalize(mix(landN, lDir, waterT));
     vec3 N = normalize(Turn(u_Air.spomTurn, lN));
@@ -498,14 +511,29 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     vec3 sunRad = u_Air.spomSunColor.rgb / PI;
     if (u_Air.sunLight.a > 0.5) sunRad *= SunThroughAir(hitR, dot(wUp, L));
 
-    vec3 albedo = albR.rgb;
-    // Subtle orbital macro tonal breakup matching terrain.frag farDetail so continents feel richly varied from air & orbit
+    // Crisp zero-bleed separation across the fractal coastline: clean analytical ocean bathymetry vs land biome color!
+    vec3 landAlbedo = albR.rgb;
     if (waterT < 0.98) {
         float m1 = Patches(lDir * 48.0 + vec3(7.3, 19.1, 3.7));
         float m2 = Patches(lDir * 15.0 + vec3(2.1, 5.4, 11.8));
-        float landBreakup = clamp(0.84 + m1 * 0.22 + (m2 - 0.5) * 0.24, 0.62, 1.24);
-        albedo *= mix(landBreakup, 1.0, waterT);
+        float landBreakup = clamp(0.84 + m1 * 0.22 + (m2 - 0.5) * 0.24 + fractal * 0.14, 0.58, 1.26);
+        landAlbedo *= landBreakup;
+        // Clean warm shore sand right above fractal waterline (eliminates any blue ocean bilinear texel bleed onto dry beaches)
+        float shoreFringe = hasWater ? (1.0 - smoothstep(0.5, 9.0, max(coastDetailM, 0.0))) : 0.0;
+        landAlbedo = mix(landAlbedo, vec3(0.35, 0.30, 0.21), shoreFringe * 0.65);
     }
+    vec3 oceanAlbedo = albR.rgb;
+    if (waterT > 0.02) {
+        float depthM = max(-coastDetailM, 0.0);
+        float shelf = exp(-depthM / max(spanM * 0.085, 22.0));
+        float deepT = smoothstep(0.0, max(spanM * 0.32, 90.0), depthM);
+        vec3 deepSea  = vec3(0.015, 0.055, 0.175);
+        vec3 midSea   = vec3(0.032, 0.145, 0.320);
+        vec3 shelfSea = vec3(0.085, 0.385, 0.465);
+        oceanAlbedo = mix(midSea, deepSea, deepT);
+        oceanAlbedo = mix(oceanAlbedo, shelfSea, shelf * shelf * (0.70 + 0.30 * f1));
+    }
+    vec3 albedo = mix(landAlbedo, oceanAlbedo, waterT);
 
     vec3 lit = albedo * sunRad * NdotL;
     if (waterT > 0.02 && NdotL > 0.0) {
