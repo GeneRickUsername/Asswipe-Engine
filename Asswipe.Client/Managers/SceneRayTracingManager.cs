@@ -162,6 +162,11 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         // 1. Collect standard meshes using Arch query
         world.Query(in _meshQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
         {
+            // Skip flat architectural window glass panes from the hardware TLAS: adding 180+ ForceNoOpaqueBitKhr window panes
+            // forces software any-hit ray traversal across every deferred shadow/GI/reflection ray, while sunlight passes
+            // naturally through window openings and GlassPass renders full Fresnel reflection, glints & tint from glass.frag!
+            if (world.Has<Asswipe.Shared.Components.Maps.BreakableWindowComponent>(e)) return;
+
             VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
             if (mesh == null || mesh.BlasDeviceAddress == 0) return;
 

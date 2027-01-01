@@ -45,6 +45,8 @@ public sealed class SettlementSystem : EntitySystem
     {
         public ulong Hash;
         public bool GroundReady;
+        public PlanetGround? GradedGround;
+        public int GradeOwnerId;
         public SettlementPlanner.Plan Plan = new();
         public readonly List<Entity> Children = new();
         public readonly List<uint> DynamicMeshes = new();
@@ -159,6 +161,21 @@ public sealed class SettlementSystem : EntitySystem
         var kit = Proto.EnumeratePrototypes<SettlementBuildingPrototype>().ToList();
         var plan = SettlementPlanner.Build(comp, surface, kit);
         state.Plan = plan;
+
+        // Grade planet terrain beneath every building, town square, intersection hub, and roadbed so buildings & plazas
+        // cut cleanly into hillsides with smooth C2 cut-and-fill embankments (no floating stilts or dirt poking into floors!).
+        if (surface.IsPlanet && surface.Ground != null)
+        {
+            int gradeOwnerId = (owner.Id & 0x0FFFFFFF) | 0x20000000;
+            var gradePads = BuildTerrainGradePads(plan, comp.RoadClass != SettlementRoadClass.Dirt, surface.Ground, surface.Frame);
+            if (gradePads.Count > 0)
+            {
+                surface.Ground.SetGradePads(gradeOwnerId, gradePads);
+                state.GradedGround = surface.Ground;
+                state.GradeOwnerId = gradeOwnerId;
+                ConformSurfaceGeometryToGradedGround(plan, surface.Ground, surface.Frame);
+            }
+        }
 
         // Keep the settlement entity's Transform anchored at the settlement center so Map Editor focus/selection finds it!
         if (owner.Has<TransformComponent>() && plan.Anchor != default)
@@ -318,13 +335,13 @@ public sealed class SettlementSystem : EntitySystem
                 doorCount++;
             }
 
-            // Real breakable refractive glass panes rendered by GlassPass!
+            // Real breakable refractive glass panes rendered by GlassPass (ONE shared unit 1x1x1 glass mesh scaled per window -> 1 instanced draw call!)
+            uint unitGlassMeshId = GetOrBuildUnitGlassMesh();
             foreach (var win in spec.Windows)
             {
                 var winWorld = lot.Position + Vector3.Transform(win.CenterLocal, lot.Rotation).ToDouble();
                 var winRot = Quaternion.Normalize(lot.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, win.YawDeg * (MathF.PI / 180f)));
-                uint glassMeshId = GetOrBuildGlassMesh(win.Width, win.Height, 0.04f);
-                var winEnt = SpawnGlassChild(winWorld, winRot, glassMeshId, glassSlotList);
+                var winEnt = SpawnGlassChild(winWorld, winRot, new Vector3(win.Width, win.Height, 0.04f), unitGlassMeshId, glassSlotList);
                 var wHandle = _bepu.AddStaticBox(winWorld, winRot, new Vector3(win.Width, win.Height, 0.08f));
                 _bepu.SetStaticOwner(wHandle, winEnt);
                 AddComponent(winEnt, new BreakableWindowComponent
@@ -409,26 +426,57 @@ public sealed class SettlementSystem : EntitySystem
             tightMaskCount++;
         }
 
-        // Helper for exact oriented road & alleyway ribbon segments
+        // Helper for exact oriented road & alleyway ribbon segments: merges consecutive near-collinear stations into
+        // compact ~10-12 m OBBs (cutting 350+ tiny boxes down to ~60-80 while staying blade-perfect along curved roads!)
         void EmitRibbonMasks(IReadOnlyList<SettlementPlanner.RoadPoint> stations, float halfWidth)
         {
-            for (int i = 0; i < stations.Count - 1; i++)
+            int i = 0;
+            while (i < stations.Count - 1)
             {
+                int j = i + 1;
+                var startPt = stations[i].Position;
+                var startUp = stations[i].Up;
+                while (j + 1 < stations.Count)
+                {
+                    var candEnd = stations[j + 1].Position;
+                    float span = (float)(candEnd - startPt).Length;
+                    if (span > 11.5f) break;
+                    var chord = (candEnd - startPt).ToFloat();
+                    chord -= startUp * Vector3.Dot(chord, startUp);
+                    float cLen = chord.Length();
+                    if (cLen < 0.25f) { j++; continue; }
+                    var cDir = chord / cLen;
+                    bool straight = true;
+                    for (int k = i + 1; k <= j; k++)
+                    {
+                        var rel = (stations[k].Position - startPt).ToFloat();
+                        rel -= startUp * Vector3.Dot(rel, startUp);
+                        float along = Vector3.Dot(rel, cDir);
+                        float lat = (rel - cDir * along).Length();
+                        if (lat > 0.22f) { straight = false; break; }
+                    }
+                    if (!straight) break;
+                    j++;
+                }
+
                 var a = stations[i];
-                var b = stations[i + 1];
+                var b = stations[j];
                 var mid = (a.Position + b.Position) * 0.5;
                 var seg = (b.Position - a.Position).ToFloat();
                 float len = seg.Length();
-                if (len < 0.25f) continue;
-                var up = Vector3.Normalize(a.Up + b.Up);
-                var fwd = seg / len;
-                var right = Vector3.Normalize(Vector3.Cross(up, fwd));
-                fwd = Vector3.Normalize(Vector3.Cross(right, up));
-                var rot = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
-                    right.X, right.Y, right.Z, 0, up.X, up.Y, up.Z, 0, fwd.X, fwd.Y, fwd.Z, 0, 0, 0, 0, 1)));
-                var half = new Vector3(halfWidth, 10f, len * 0.5f + 0.35f);
-                EmitZone(mid, rot, FoliageZoneShape.Box, half.Length(), half, falloff: 0.28f, priority: 20, densityMult: 0f, excludeSpecies: null);
-                tightMaskCount++;
+                if (len >= 0.25f)
+                {
+                    var up = Vector3.Normalize(a.Up + b.Up);
+                    var fwd = seg / len;
+                    var right = Vector3.Normalize(Vector3.Cross(up, fwd));
+                    fwd = Vector3.Normalize(Vector3.Cross(right, up));
+                    var rot = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+                        right.X, right.Y, right.Z, 0, up.X, up.Y, up.Z, 0, fwd.X, fwd.Y, fwd.Z, 0, 0, 0, 0, 1)));
+                    var half = new Vector3(halfWidth, 10f, len * 0.5f + 0.35f);
+                    EmitZone(mid, rot, FoliageZoneShape.Box, half.Length(), half, falloff: 0.28f, priority: 20, densityMult: 0f, excludeSpecies: null);
+                    tightMaskCount++;
+                }
+                i = j;
             }
         }
 
@@ -559,10 +607,10 @@ public sealed class SettlementSystem : EntitySystem
         return new List<MaterialSlot>(3) { deck, curb, sidewalk };
     }
 
-    private Entity SpawnGlassChild(in Vector3D<double> pos, Quaternion rot, uint meshId, List<MaterialSlot> slots)
+    private Entity SpawnGlassChild(in Vector3D<double> pos, Quaternion rot, Vector3 scale, uint meshId, List<MaterialSlot> slots)
     {
         var e = SpawnEntity();
-        AddComponent(e, new TransformComponent { Position = pos, Rotation = rot, Scale = Vector3.One });
+        AddComponent(e, new TransformComponent { Position = pos, Rotation = rot, Scale = scale });
         AddComponent(e, new TransformDirtyComponent());
         AddComponent(e, new RenderMeshComponent { MeshId = meshId });
         AddComponent(e, new MaterialComponent { Slots = slots });
@@ -591,20 +639,162 @@ public sealed class SettlementSystem : EntitySystem
         return _doorMeshCache[key] = id;
     }
 
-    private uint GetOrBuildGlassMesh(float width, float height, float thickness)
+    private uint GetOrBuildUnitGlassMesh()
     {
-        var key = ((int)MathF.Round(width * 100f), (int)MathF.Round(height * 100f));
+        var key = (100, 100);
         if (_glassMeshCache.TryGetValue(key, out uint existing) && _meshes.GetMesh(existing) != null)
             return existing;
-        var (verts, inds) = SettlementMeshBuilder.BuildGlassPaneMesh(width, height, thickness);
+        var (verts, inds) = SettlementMeshBuilder.BuildGlassPaneMesh(1f, 1f, 1f);
         uint id = _meshes.UploadDynamicMesh(verts, inds);
         _meshes.GetMesh(id)?.AddRef();
         return _glassMeshCache[key] = id;
     }
 
+    private static List<TerrainGradePad> BuildTerrainGradePads(
+        SettlementPlanner.Plan plan,
+        bool pavedRoad,
+        PlanetGround ground,
+        in PlanetFrame frame)
+    {
+        var pads = new List<TerrainGradePad>(plan.Buildings.Count + plan.Squares.Count + plan.Hubs.Count + plan.Roads.Count * 8);
+        var invTurn = Quaternion.Inverse(frame.TurnFloat);
+
+        // 1. Sloped hillside road benches (PriorityRoad): keep cross-section level while following road grade smoothly!
+        foreach (var ribbon in plan.Roads)
+        {
+            if (ribbon.Stations.Count < 2) continue;
+            double halfW = ribbon.Width * 0.5 + (pavedRoad ? 1.65 : 0.65);
+            int i = 0;
+            while (i < ribbon.Stations.Count - 1)
+            {
+                int j = i + 1;
+                var startPt = ribbon.Stations[i].Position;
+                var startUp = ribbon.Stations[i].Up;
+                while (j + 1 < ribbon.Stations.Count)
+                {
+                    var cand = ribbon.Stations[j + 1].Position;
+                    if ((cand - startPt).Length > 9.5) break;
+                    var chord = (cand - startPt).ToFloat();
+                    chord -= startUp * Vector3.Dot(chord, startUp);
+                    float cLen = chord.Length();
+                    if (cLen < 0.25f) { j++; continue; }
+                    var cDir = chord / cLen;
+                    bool straight = true;
+                    for (int k = i + 1; k <= j; k++)
+                    {
+                        var rel = (ribbon.Stations[k].Position - startPt).ToFloat();
+                        rel -= startUp * Vector3.Dot(rel, startUp);
+                        float along = Vector3.Dot(rel, cDir);
+                        if ((rel - cDir * along).Length() > 0.28f) { straight = false; break; }
+                    }
+                    if (!straight) break;
+                    j++;
+                }
+
+                // Slightly tuck roadbed (-0.04 m) so the road ribbon mesh rides cleanly on top without terrain z-fighting
+                var pA = frame.In(ribbon.Stations[i].Position) - Vector3.Transform(ribbon.Stations[i].Up, invTurn).ToDouble() * 0.04;
+                var pB = frame.In(ribbon.Stations[j].Position) - Vector3.Transform(ribbon.Stations[j].Up, invTurn).ToDouble() * 0.04;
+                pads.Add(TerrainGradePad.CreateRoadBench(pA, pB, halfW, blendMeters: 3.4, ground.Radius, TerrainGradePad.PriorityRoad));
+                i = j;
+            }
+        }
+
+        // 2. Intersection hubs & Town Squares (PrioritySquare)
+        foreach (var hub in plan.Hubs)
+        {
+            var localPos = frame.In(hub.Position);
+            var localUp = localPos.Length > 1e-6 ? Vector3D.Normalize(localPos) : Vector3D<double>.UnitY;
+            var localRot = Quaternion.Normalize(invTurn * hub.Rotation);
+            var axX = Vector3.Transform(Vector3.UnitX, localRot).ToDouble();
+            var axZ = Vector3.Transform(Vector3.UnitZ, localRot).ToDouble();
+            double r = hub.Radius + 0.45;
+            pads.Add(TerrainGradePad.CreateLevel(
+                localPos - localUp * 0.04, axX, axZ, r, r,
+                blendMeters: 3.5, ground.Radius, TerrainGradePad.PrioritySquare, cornerRadius: r * 0.85));
+        }
+        foreach (var sq in plan.Squares)
+        {
+            var localPos = frame.In(sq.Center);
+            var localUp = localPos.Length > 1e-6 ? Vector3D.Normalize(localPos) : Vector3D<double>.UnitY;
+            var axX = Vector3.Transform(sq.TangentU, invTurn).ToDouble();
+            var axZ = Vector3.Transform(sq.TangentV, invTurn).ToDouble();
+            double halfR = Math.Max(4.0, sq.Radius * 0.92);
+            pads.Add(TerrainGradePad.CreateLevel(
+                localPos - localUp * 0.10, axX, axZ, halfR, halfR,
+                blendMeters: 5.5, ground.Radius, TerrainGradePad.PrioritySquare, cornerRadius: halfR * 0.40));
+        }
+
+        // 3. Flat cut-and-fill pads under every enterable building (PriorityBuilding):
+        //    lot.Position sits at y = 0 (plinth base) while interior FloorY = 0.24 m; grading to +0.08 m embeds the
+        //    foundation plinth snugly into flat ground on all 4 sides while keeping terrain 16 cm below every interior floor!
+        foreach (var lot in plan.Buildings)
+        {
+            var localPos = frame.In(lot.Position);
+            var localUp = localPos.Length > 1e-6 ? Vector3D.Normalize(localPos) : Vector3D<double>.UnitY;
+            var localRot = Quaternion.Normalize(invTurn * lot.Rotation);
+            var axX = Vector3.Transform(Vector3.UnitX, localRot).ToDouble();
+            var axZ = Vector3.Transform(Vector3.UnitZ, localRot).ToDouble();
+            double halfX = Math.Max(2.0, lot.Footprint.X * 0.5 + 0.85);
+            double halfZ = Math.Max(2.0, lot.Footprint.Y * 0.5 + 0.85);
+            pads.Add(TerrainGradePad.CreateLevel(
+                localPos + localUp * 0.08, axX, axZ, halfX, halfZ,
+                blendMeters: 3.8, ground.Radius, TerrainGradePad.PriorityBuilding, cornerRadius: 0.85));
+        }
+
+        return pads;
+    }
+
+    /// <summary>
+    /// Re-projects ground-hugging town square rings and alleyway ribbons onto the newly graded <see cref="PlanetGround"/>
+    /// so plazas and alleys sit flush on freshly cut house pads and sloped embankments with zero gaps or clipping.
+    /// </summary>
+    private static void ConformSurfaceGeometryToGradedGround(SettlementPlanner.Plan plan, PlanetGround ground, PlanetFrame frame)
+    {
+        Vector3D<double> Snap(in Vector3D<double> worldPos, double extraMeters = 0.0)
+        {
+            var local = frame.In(worldPos);
+            double len = local.Length;
+            if (len < 1e-6) return worldPos;
+            var dir = local / len;
+            return frame.Out(dir * (ground.Radius + ground.HeightOf(dir) + extraMeters));
+        }
+
+        foreach (var ribbon in plan.Roads)
+        {
+            for (int i = 0; i < ribbon.Stations.Count; i++)
+            {
+                var st = ribbon.Stations[i];
+                ribbon.Stations[i] = st with { Position = Snap(st.Position, 0.04) };
+            }
+        }
+
+        for (int i = 0; i < plan.Hubs.Count; i++)
+        {
+            var h = plan.Hubs[i];
+            plan.Hubs[i] = h with { Position = Snap(h.Position, 0.04) };
+        }
+
+        foreach (var sq in plan.Squares)
+        {
+            sq.Center = Snap(sq.Center, 0.10);
+            for (int i = 0; i < sq.RingInner.Count; i++) sq.RingInner[i] = Snap(sq.RingInner[i], 0.10);
+            for (int i = 0; i < sq.RingOuter.Count; i++) sq.RingOuter[i] = Snap(sq.RingOuter[i], 0.10);
+        }
+
+        foreach (var alley in plan.Alleyways)
+        {
+            for (int i = 0; i < alley.Stations.Count; i++)
+            {
+                var st = alley.Stations[i];
+                alley.Stations[i] = st with { Position = Snap(st.Position, 0.06) };
+            }
+        }
+    }
+
     private void TearDown(Entity owner)
     {
         if (!_built.Remove(owner, out var b)) return;
+        b.GradedGround?.ClearGradePads(b.GradeOwnerId);
         foreach (var h in b.Statics) _bepu.RemoveStatic(h);
         foreach (var c in b.Children)
         {

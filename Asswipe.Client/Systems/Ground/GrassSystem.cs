@@ -42,12 +42,14 @@ public sealed class GrassSystem : EntitySystem
         int OriginStepsU,
         int OriginStepsV,
         int ZoneFingerprint,
+        int GradeVersion,
         Vector4[] NearHeights,
         byte[] NearBiomes,
         Vector4[] FarHeights,
         byte[] FarBiomes,
         GrassPass.GpuGrassMaskZone[] MaskZones,
-        int MaskZoneCount);
+        int MaskZoneCount,
+        uint[] MaskGrid);
 
     private readonly ConcurrentQueue<SnapshotResult> _ready = new();
     private SnapshotResult? _active;
@@ -76,7 +78,7 @@ public sealed class GrassSystem : EntitySystem
         {
             _building = false;
             _active = done;
-            _pass.QueueSnapshotUpload(done.NearHeights, done.NearBiomes, done.FarHeights, done.FarBiomes, done.MaskZones, done.MaskZoneCount);
+            _pass.QueueSnapshotUpload(done.NearHeights, done.NearBiomes, done.FarHeights, done.FarBiomes, done.MaskZones, done.MaskZoneCount, done.MaskGrid);
         }
 
         var eye = RenderFrameContext.Eye;
@@ -118,9 +120,11 @@ public sealed class GrassSystem : EntitySystem
         var eyeDir = eyeInPlanet / eyeInPlanet.Length;
         var surfUnderEye = eyeDir * (ground.Radius + ground.HeightOf(eyeDir));
 
+        int gradeVer = ground.GradeVersion;
         bool needSnapshot = _active == null
                          || _active.Planet != planet
                          || _active.ZoneFingerprint != _cachedZones.Fingerprint
+                         || _active.GradeVersion != gradeVer
                          || (surfUnderEye - _active.AnchorInPlanet).Length > ReanchorDistance;
 
         if (needSnapshot && !_building)
@@ -161,10 +165,12 @@ public sealed class GrassSystem : EntitySystem
 
             Task.Run(() =>
             {
+                int builtGradeVer = ground.GradeVersion;
                 BuildCascade(ground, relief, seaLevel, biomes, anchor, tanU, tanV, GrassPass.NearPatchSizeMeters, out var nh, out var nb);
                 BuildCascade(ground, relief, seaLevel, biomes, anchor, tanU, tanV, GrassPass.FarPatchSizeMeters,  out var fh, out var fb);
                 var masks = PackGrassMaskZones(zones, anchor, GrassPass.FarPatchSizeMeters * 0.65 + 45.0, out int maskCount);
-                _ready.Enqueue(new SnapshotResult(planet, anchor, tanU, tanV, up, originStepsU, originStepsV, zones.Fingerprint, nh, nb, fh, fb, masks, maskCount));
+                var maskGrid = BuildMaskGrid(masks, maskCount, tanU, tanV);
+                _ready.Enqueue(new SnapshotResult(planet, anchor, tanU, tanV, up, originStepsU, originStepsV, zones.Fingerprint, builtGradeVer, nh, nb, fh, fb, masks, maskCount, maskGrid));
             });
         }
 
@@ -309,6 +315,87 @@ public sealed class GrassSystem : EntitySystem
             };
         }
         return packed;
+    }
+
+    private static uint[] BuildMaskGrid(GrassPass.GpuGrassMaskZone[] zones, int count, Vector3 tanU, Vector3 tanV)
+    {
+        var grid = new uint[GrassPass.MaskGridTotalUints];
+        if (count <= 0) return grid;
+
+        int cursor = 0;
+        BinCascade(grid, zones, count, tanU, tanV, headerBase: 0, GrassPass.NearPatchSizeMeters, ref cursor);
+        BinCascade(grid, zones, count, tanU, tanV, headerBase: GrassPass.MaskGridDim * GrassPass.MaskGridDim, GrassPass.FarPatchSizeMeters, ref cursor);
+        return grid;
+    }
+
+    private static void BinCascade(uint[] grid, GrassPass.GpuGrassMaskZone[] zones, int count, Vector3 tanU, Vector3 tanV, int headerBase, float patchSize, ref int cursor)
+    {
+        const int Dim = GrassPass.MaskGridDim;
+        const int Cells = Dim * Dim;
+        Span<int> counts = stackalloc int[Cells];
+        Span<int> offsets = stackalloc int[Cells];
+        Span<int> writePos = stackalloc int[Cells];
+        counts.Clear();
+
+        float invSize = 1f / patchSize;
+        for (int zi = 0; zi < count; zi++)
+        {
+            var cbr = zones[zi].CenterAndBoundR;
+            var rel = new Vector3(cbr.X, cbr.Y, cbr.Z);
+            float u = Vector3.Dot(rel, tanU);
+            float v = Vector3.Dot(rel, tanV);
+            float r = cbr.W + 0.85f;
+
+            int x0 = (int)MathF.Floor(((u - r) * invSize + 0.5f) * Dim);
+            int x1 = (int)MathF.Floor(((u + r) * invSize + 0.5f) * Dim);
+            int y0 = (int)MathF.Floor(((v - r) * invSize + 0.5f) * Dim);
+            int y1 = (int)MathF.Floor(((v + r) * invSize + 0.5f) * Dim);
+            if (x1 < 0 || x0 >= Dim || y1 < 0 || y0 >= Dim) continue;
+
+            x0 = Math.Max(0, x0); x1 = Math.Min(Dim - 1, x1);
+            y0 = Math.Max(0, y0); y1 = Math.Min(Dim - 1, y1);
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                    counts[y * Dim + x]++;
+        }
+
+        for (int c = 0; c < Cells; c++)
+        {
+            int n = Math.Min(counts[c], Math.Max(0, GrassPass.MaskGridMaxEntries - cursor));
+            offsets[c] = cursor;
+            writePos[c] = cursor;
+            cursor += n;
+            grid[headerBase + c] = ((uint)offsets[c] << 10) | ((uint)n & 0x3FFu);
+        }
+
+        for (int zi = 0; zi < count; zi++)
+        {
+            var cbr = zones[zi].CenterAndBoundR;
+            var rel = new Vector3(cbr.X, cbr.Y, cbr.Z);
+            float u = Vector3.Dot(rel, tanU);
+            float v = Vector3.Dot(rel, tanV);
+            float r = cbr.W + 0.85f;
+
+            int x0 = (int)MathF.Floor(((u - r) * invSize + 0.5f) * Dim);
+            int x1 = (int)MathF.Floor(((u + r) * invSize + 0.5f) * Dim);
+            int y0 = (int)MathF.Floor(((v - r) * invSize + 0.5f) * Dim);
+            int y1 = (int)MathF.Floor(((v + r) * invSize + 0.5f) * Dim);
+            if (x1 < 0 || x0 >= Dim || y1 < 0 || y0 >= Dim) continue;
+
+            x0 = Math.Max(0, x0); x1 = Math.Min(Dim - 1, x1);
+            y0 = Math.Max(0, y0); y1 = Math.Min(Dim - 1, y1);
+            for (int y = y0; y <= y1; y++)
+            {
+                int row = y * Dim;
+                for (int x = x0; x <= x1; x++)
+                {
+                    int c = row + x;
+                    int cap = offsets[c] + (int)(grid[headerBase + c] & 0x3FFu);
+                    if (writePos[c] < cap)
+                        grid[GrassPass.MaskGridHeaderCount + writePos[c]++] = (uint)zi;
+                }
+            }
+        }
     }
 
     private static void BuildCascade(

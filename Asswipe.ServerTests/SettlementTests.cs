@@ -1,9 +1,12 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
+using Asswipe.Shared.Prototypes.Ground;
 using Asswipe.Shared.Prototypes.Maps;
+using Silk.NET.Maths;
 using Xunit;
 
 namespace Asswipe.ServerTests;
@@ -238,5 +241,43 @@ public sealed class SettlementTests
         Assert.Contains(plan.Hubs, h => h.Position.Length < 1.0 && h.Radius >= 5.5f);
         // All 4 spokes should record the central hub's radius for clean sidewalk trimming
         Assert.All(plan.Roads, r => Assert.True(r.StartHubRadius > 0f && r.EndHubRadius > 0f));
+    }
+
+    [Fact]
+    public void PlanetGround_TerrainGradePads_CutFlatPadAndBumpVersion()
+    {
+        var rules = new GroundRulesPrototype();
+        var ground = new PlanetGround(radius: 10000.0, relief: 400f, seaLevel: 0.25f, plates: 8, cells: 32, seed: 4242, rules: rules);
+
+        var dir = Vector3D.Normalize(new Vector3D<double>(0.42, 0.71, -0.56));
+        var axisX = Vector3D.Normalize(Vector3D.Cross(Vector3D<double>.UnitY, dir));
+        var axisZ = Vector3D.Cross(dir, axisX);
+
+        float rawCenter = ground.RawHeightOf(dir);
+        float targetHeight = rawCenter - 4.5f; // carve a 4.5 m flat terrace into the hillside
+        var center = dir * (ground.Radius + targetHeight);
+        var pad = TerrainGradePad.CreateLevel(center, axisX, axisZ, halfX: 10.0, halfZ: 8.0, blendMeters: 5.0, planetRadius: ground.Radius, priority: TerrainGradePad.PriorityBuilding);
+
+        int v0 = ground.GradeVersion;
+        ground.SetGradePads(ownerId: 12345, new[] { pad });
+        Assert.Equal(v0 + 1, ground.GradeVersion);
+
+        // RawHeightOf stays completely unaffected (prevents circular drift on re-seed/edit)
+        Assert.Equal(rawCenter, ground.RawHeightOf(dir), precision: 4);
+
+        // Inside the flat pad, radial height matches the exact 3D tangent plane within 1 mm
+        Assert.Equal(targetHeight, ground.HeightOf(dir), precision: 3);
+        var cornerDir = Vector3D.Normalize(center + axisX * 7.0 + axisZ * 5.0);
+        double expectedCornerH = (Vector3D.Dot(center, dir) / Vector3D.Dot(cornerDir, dir)) - ground.Radius;
+        Assert.Equal((float)expectedCornerH, ground.HeightOf(cornerDir), precision: 3);
+
+        // Far outside the blend skirt (25 m away), terrain equals natural RawHeightOf
+        var farDir = Vector3D.Normalize(center + axisX * 25.0);
+        Assert.Equal(ground.RawHeightOf(farDir), ground.HeightOf(farDir), precision: 4);
+
+        // Clearing pads restores exact original terrain and bumps GradeVersion again
+        ground.ClearGradePads(ownerId: 12345);
+        Assert.Equal(v0 + 2, ground.GradeVersion);
+        Assert.Equal(rawCenter, ground.HeightOf(dir), precision: 4);
     }
 }

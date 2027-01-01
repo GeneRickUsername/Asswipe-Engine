@@ -84,7 +84,10 @@ void main() {
                 + (gD.w != 0.0 ? length(normalize(gD.xyz) - nRaw) : 0.0);
 
     bool traced = u_View.ambient.w > 0.5;
-    if (!traced) {
+    // Fast-path flat, near-zero-refraction architectural window panes (curve ~ 0, IOR < 1.08) directly to the full lit
+    // deferred picture (preserving full Fresnel sky/scene reflections, glints, and glass tint in glass_shade.comp at 10x speed!),
+    // while keeping full bent hardware ray-tracing for curved lenses, scopes, bottles & thick glass!
+    if (!traced || (curve < 0.002 && abs(glass.w) < 1.08)) {
         vec3 pic = imageLoad(u_Picture, at).rgb;
         imageStore(u_BentRT0, at, vec4(pic, 0.0));
         imageStore(u_BentPos, at, vec4(p, 2.0));

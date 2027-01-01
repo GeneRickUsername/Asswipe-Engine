@@ -57,7 +57,7 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     private const double Near = 2.0;
     /// <summary>An eye that moved less than this (m) sees the same patches.</summary>
     private const double Still = 0.05;
-    private const int MostAtOnce = 3, UploadsPerFrame = 6;
+    private const int MostAtOnce = 6, UploadsPerFrame = 8;
     /// <summary>Patches that nobody looked at for so many frames go once there are more than <see cref="Kept"/>. Until then they stay, since one often
     /// looks back, as at a wormhole.</summary>
     private const int KeptFrames = 240, Kept = 800;
@@ -72,6 +72,7 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
         public bool Making;
         /// <summary>0 until it is made.</summary>
         public uint Mesh;
+        public int Version = -1;
         public (Vector3 Middle, float Radius) Ball;
         public int Used;
     }
@@ -81,9 +82,10 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     private readonly record struct Eye(Vector3D<double> Place, Vector3D<double> Level, double Over, GroundHorizon Horizon, GroundHorizon.Limit[] Limits);
 
     private readonly Node[] _sides = [.. Enumerable.Range(0, CubeSphere.Sides).Select(side => NodeOf(ground, new GroundPatch(side, 0, 0, 0)))];
-    private readonly ConcurrentQueue<(Node Node, GroundVertex[] Vertices, (Vector3 Middle, float Radius) Ball)> _done = new();
+    private readonly ConcurrentQueue<(Node Node, int Version, GroundVertex[] Vertices, (Vector3 Middle, float Radius) Ball)> _done = new();
     private readonly List<Eye> _eyes = [];
     private int _making, _frame, _made;
+    private int _gradeVersion = ground.GradeVersion;
 
     /// <summary>What to draw this frame.</summary>
     public List<GroundPiece> Visible { get; } = [];
@@ -99,13 +101,22 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     /// <param name="cmd">Where new patches are made ready for the rays, outside any rendering pass.</param>
     public void Look(IReadOnlyList<Vector3D<double>> eyes, CommandBuffer cmd)
     {
+        int gv = ground.GradeVersion;
+        if (gv != _gradeVersion)
+        {
+            _gradeVersion = gv;
+            Settled = false;
+        }
         if (Settled && _done.IsEmpty && Same(eyes)) return;
         _frame++;
         for (int i = 0; i < UploadsPerFrame && _done.TryDequeue(out var done); i++)
         {
             _making--;
+            done.Node.Making = false;
+            if (done.Version != _gradeVersion) continue;
+            if (done.Node.Mesh != 0) Unload(done.Node);
             _made++;
-            (done.Node.Mesh, done.Node.Ball, done.Node.Making) = (meshes.UploadPatch(done.Vertices, GroundMesher.Indices, cmd), done.Ball, false);
+            (done.Node.Mesh, done.Node.Version, done.Node.Ball) = (meshes.UploadPatch(done.Vertices, GroundMesher.Indices, cmd), done.Version, done.Ball);
         }
         Visible.Clear();
         Settled = true;
@@ -144,18 +155,18 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
 
     private bool Ready(Node node)
     {
-        if (node.Mesh == 0)
+        if (node.Mesh == 0 || node.Version != _gradeVersion)
         {
             Settled = false;
-            if (!node.Making)
+            if (!node.Making && _making < MostAtOnce)
             {
-                if (_making >= MostAtOnce) return false;
                 _making++;
                 node.Making = true;
+                int ver = _gradeVersion;
                 Task.Run(() =>
                 {
                     var vertices = GroundMesher.Build(ground, node.Patch, relief);
-                    _done.Enqueue((node, vertices, GroundMesher.Ball(vertices)));
+                    _done.Enqueue((node, ver, vertices, GroundMesher.Ball(vertices)));
                 });
             }
         }

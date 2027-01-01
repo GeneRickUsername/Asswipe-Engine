@@ -30,6 +30,38 @@ public sealed class PlanetGround
     private readonly (double Size, float Steep)[] _hills;
     private ConcurrentDictionary<long, float[]> _tiles = new(), _older = new();
 
+    private sealed class GradeGroup
+    {
+        public readonly Vector3D<double> Dir;
+        public readonly double MinDot;
+        public readonly TerrainGradePad[] Pads; // sorted by Priority ascending
+
+        public GradeGroup(TerrainGradePad[] pads, double planetRadius)
+        {
+            Pads = pads;
+            Array.Sort(Pads, (a, b) => a.Priority.CompareTo(b.Priority));
+            Vector3D<double> sum = default;
+            for (int i = 0; i < pads.Length; i++) sum += pads[i].CenterDir;
+            Dir = sum.LengthSquared > 1e-12 ? Vector3D.Normalize(sum) : Vector3D<double>.UnitY;
+            double maxAngle = 0.0;
+            for (int i = 0; i < pads.Length; i++)
+            {
+                double dot = Math.Clamp(Vector3D.Dot(Dir, pads[i].CenterDir), -1.0, 1.0);
+                double a = Math.Acos(dot) + (pads[i].OuterRadius + 6.0) / Math.Max(planetRadius, 10.0);
+                if (a > maxAngle) maxAngle = a;
+            }
+            MinDot = maxAngle >= Math.PI * 0.5 ? -1.0 : Math.Cos(maxAngle);
+        }
+    }
+
+    private readonly object _gradeLock = new();
+    private readonly Dictionary<int, TerrainGradePad[]> _gradeOwners = new();
+    private volatile GradeGroup[] _gradeGroups = Array.Empty<GradeGroup>();
+    private volatile int _gradeVersion;
+
+    /// <summary>Monotonic revision incremented whenever terrain grading pads are added, updated, or removed.</summary>
+    public int GradeVersion => _gradeVersion;
+
     public double Radius { get; }
 
     /// <summary>How many steps the ground that is stood on has along a side of the cube. It is a whole power of two times
@@ -96,10 +128,105 @@ public sealed class PlanetGround
         return new GroundPoint(height, Math.Clamp(rain, 0f, 1f), warmth);
     }
 
-    /// <summary>Only the height of <see cref="At"/> (m over the radius), which is quicker.</summary>
+    /// <summary>Replaces all terrain grading pads owned by <paramref name="ownerId"/> and invalidates cached ground tiles.</summary>
+    public void SetGradePads(int ownerId, IReadOnlyList<TerrainGradePad> pads)
+    {
+        if (pads == null || pads.Count == 0)
+        {
+            ClearGradePads(ownerId);
+            return;
+        }
+        var copy = new TerrainGradePad[pads.Count];
+        for (int i = 0; i < pads.Count; i++) copy[i] = pads[i];
+        lock (_gradeLock)
+        {
+            _gradeOwners[ownerId] = copy;
+            RebuildGradeSnapshotLocked();
+        }
+    }
+
+    /// <summary>Removes all terrain grading pads owned by <paramref name="ownerId"/> and invalidates cached ground tiles.</summary>
+    public void ClearGradePads(int ownerId)
+    {
+        lock (_gradeLock)
+        {
+            if (!_gradeOwners.Remove(ownerId)) return;
+            RebuildGradeSnapshotLocked();
+        }
+    }
+
+    private void RebuildGradeSnapshotLocked()
+    {
+        if (_gradeOwners.Count == 0)
+        {
+            _gradeGroups = Array.Empty<GradeGroup>();
+        }
+        else
+        {
+            var groups = new GradeGroup[_gradeOwners.Count];
+            int idx = 0;
+            foreach (var kv in _gradeOwners)
+                groups[idx++] = new GradeGroup(kv.Value, Radius);
+            _gradeGroups = groups;
+        }
+        // Clear cached tile heights atomically so Underfoot/HeightAt/Raycasts immediately reflect graded cuts
+        _tiles = new ConcurrentDictionary<long, float[]>();
+        _older = new ConcurrentDictionary<long, float[]>();
+        Interlocked.Increment(ref _gradeVersion);
+    }
+
+    /// <summary>Unmodified natural height of <see cref="At"/> (m over the radius), ignoring any settlement or stamp grading pads.</summary>
+    public float RawHeightOf(in Vector3D<double> direction) => RawHeightOf(direction, out _);
+
+    /// <summary>Only the height of <see cref="At"/> (m over the radius), including any cut-and-fill grading pads.</summary>
     public float HeightOf(in Vector3D<double> direction) => HeightOf(direction, out _);
 
     private float HeightOf(in Vector3D<double> direction, out float rugged, double smallest = 0)
+    {
+        float height = RawHeightOf(direction, out rugged, smallest);
+        var groups = _gradeGroups;
+        if (groups.Length > 0)
+            height = ApplyGradePads(direction, height, groups);
+        return height;
+    }
+
+    private float ApplyGradePads(in Vector3D<double> direction, float naturalHeight, GradeGroup[] groups)
+    {
+        double h = naturalHeight;
+        for (int gi = 0; gi < groups.Length; gi++)
+        {
+            var grp = groups[gi];
+            if (Vector3D.Dot(direction, grp.Dir) < grp.MinDot) continue;
+
+            var pads = grp.Pads;
+            int i = 0;
+            while (i < pads.Length)
+            {
+                byte prio = pads[i].Priority;
+                double sumW = 0.0;
+                double sumWH = 0.0;
+                double maxW = 0.0;
+                while (i < pads.Length && pads[i].Priority == prio)
+                {
+                    if (pads[i].TryEvaluate(direction, Radius, out double padH, out double w))
+                    {
+                        sumW += w;
+                        sumWH += w * padH;
+                        if (w > maxW) maxW = w;
+                    }
+                    i++;
+                }
+                if (sumW > 1e-6)
+                {
+                    double target = sumWH / sumW;
+                    h += (target - h) * maxW;
+                }
+            }
+        }
+        return (float)h;
+    }
+
+    private float RawHeightOf(in Vector3D<double> direction, out float rugged, double smallest = 0)
     {
         (float land, rugged) = Map(direction);
         var from = direction * Radius;

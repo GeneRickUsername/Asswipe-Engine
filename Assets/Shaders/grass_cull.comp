@@ -65,6 +65,12 @@ layout(std430, set = 0, binding = 9) readonly buffer MaskZoneBuffer {
     GpuGrassMaskZone zones[];
 } u_MaskZones;
 
+// 16x16 spatial tile grid per cascade: [0..255] Near (76 m), [256..511] Far (420 m), [512..] zone indices.
+// Header uint packs: count = hdr & 0x3FFu, offset = hdr >> 10u.
+layout(std430, set = 0, binding = 10) readonly buffer MaskGridBuffer {
+    uint data[];
+} u_MaskGrid;
+
 layout(set = 0, binding = 7) uniform sampler2D u_LocalWind;
 layout(std140, set = 0, binding = 8) uniform LocalFluidParams {
     vec4 seaAnchorAndSize;
@@ -229,49 +235,59 @@ void main() {
                 }
             }
 
-            // Blade-perfect (zero-texel-blur!) analytical 3D SDF masking against every house wall, road, town square & mud path!
+            // Blade-perfect (zero-texel-blur!) analytical 3D SDF masking against house walls, roads, town squares & mud paths,
+            // accelerated by O(1) 16x16 GPU spatial tile binning (empty cells do 0 zone reads, town edge cells check ~2-5 zones!).
             float zoneDensity = 1.0;
             float zoneScale = 1.0;
             uint maskCount = u.maskMeta.x;
             if (maskCount > 0u) {
-                vec3 pRel = hSample.xyz; // exact blade root in planet-local meters relative to patchOriginInPlanet!
-                for (uint zi = 0u; zi < maskCount; zi++) {
-                    vec4 cbr = u_MaskZones.zones[zi].centerAndBoundR;
-                    vec3 d = pRel - cbr.xyz;
-                    if (dot(d, d) >= cbr.w * cbr.w) continue;
+                vec2 maskUv = clamp(localMeters / patchSize + 0.5, 0.0, 0.9999);
+                uvec2 cell = uvec2(maskUv * 16.0);
+                uint gridBase = (ringMode == 0u) ? 0u : 256u;
+                uint hdr = u_MaskGrid.data[gridBase + cell.y * 16u + cell.x];
+                uint cellCount = hdr & 0x3FFu;
+                uint cellOffset = (hdr >> 10u) + 512u;
+                if (cellCount > 0u) {
+                    vec3 pRel = hSample.xyz; // exact blade root in planet-local meters relative to patchOriginInPlanet!
+                    for (uint k = 0u; k < cellCount; k++) {
+                        uint zi = u_MaskGrid.data[cellOffset + k];
+                        vec4 cbr = u_MaskZones.zones[zi].centerAndBoundR;
+                        vec3 d = pRel - cbr.xyz;
+                        if (dot(d, d) >= cbr.w * cbr.w) continue;
 
-                    vec4 hes = u_MaskZones.zones[zi].halfExtentsAndShape;
-                    vec4 prm = u_MaskZones.zones[zi].params;
-                    float signedDist;
-                    if (hes.w < 0.5) {
-                        signedDist = length(d) - prm.x;
-                    } else {
-                        vec3 rel = qrot(u_MaskZones.zones[zi].invRot, d);
-                        if (hes.w < 1.5) {
-                            float radial = length(rel.xz) - prm.x;
-                            float vertical = abs(rel.y) - hes.y;
-                            signedDist = length(max(vec2(radial, vertical), 0.0)) + min(max(radial, vertical), 0.0);
+                        vec4 hes = u_MaskZones.zones[zi].halfExtentsAndShape;
+                        vec4 prm = u_MaskZones.zones[zi].params;
+                        float signedDist;
+                        if (hes.w < 0.5) {
+                            signedDist = length(d) - prm.x;
                         } else {
-                            vec3 q = abs(rel) - hes.xyz;
-                            signedDist = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+                            vec3 rel = qrot(u_MaskZones.zones[zi].invRot, d);
+                            if (hes.w < 1.5) {
+                                float radial = length(rel.xz) - prm.x;
+                                float vertical = abs(rel.y) - hes.y;
+                                signedDist = length(max(vec2(radial, vertical), 0.0)) + min(max(radial, vertical), 0.0);
+                            } else {
+                                vec3 q = abs(rel) - hes.xyz;
+                                signedDist = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+                            }
+                        }
+
+                        if (signedDist <= 0.0) {
+                            zoneDensity = prm.z;
+                            zoneScale = prm.w;
+                            if (zoneDensity <= 0.005) { alive = false; break; }
+                        } else if (prm.y > 1e-4 && signedDist < prm.y) {
+                            float t = 1.0 - signedDist / prm.y;
+                            float w = t * t * (3.0 - 2.0 * t);
+                            zoneDensity = mix(zoneDensity, prm.z, w);
+                            // Naturally shorten grass blades right along stone walls & curbs so they nestle neatly without poking through!
+                            zoneScale = mix(zoneScale, prm.z < 0.5 ? 0.52 : prm.w, w);
                         }
                     }
-
-                    if (signedDist <= 0.0) {
-                        zoneDensity = prm.z;
-                        zoneScale = prm.w;
-                        if (zoneDensity <= 0.005) { alive = false; break; }
-                    } else if (prm.y > 1e-4 && signedDist < prm.y) {
-                        float t = 1.0 - signedDist / prm.y;
-                        float w = t * t * (3.0 - 2.0 * t);
-                        zoneDensity = mix(zoneDensity, prm.z, w);
-                        // Naturally shorten grass blades right along stone walls & curbs so they nestle neatly without poking through!
-                        zoneScale = mix(zoneScale, prm.z < 0.5 ? 0.52 : prm.w, w);
+                    if (alive && zoneDensity < 0.999) {
+                        float zRoll = float(((h >> 4u) ^ (h * 1597334677u)) & 0xFFFFu) / 65535.0;
+                        if (zRoll > zoneDensity) alive = false;
                     }
-                }
-                if (alive && zoneDensity < 0.999) {
-                    float zRoll = float(((h >> 4u) ^ (h * 1597334677u)) & 0xFFFFu) / 65535.0;
-                    if (zRoll > zoneDensity) alive = false;
                 }
             }
 
