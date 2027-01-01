@@ -430,6 +430,10 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     float minStart = u_Air.spomLight.w;
     float tStart = max(max(0.0, outerHit.x), minStart);
     float tEnd = (innerHit.x > 0.0) ? innerHit.x : outerHit.y;
+    // If a ray hits the inner planet sphere closer than minStart (e.g. near geometry clipped before minStart),
+    // pull tStart back so the spherical SPOM backend still catches the surface instead of punching a hole to sky!
+    if (innerHit.x > 0.0 && tStart >= innerHit.x)
+        tStart = max(max(0.0, outerHit.x), innerHit.x * 0.75);
     if (tEnd <= tStart) return false;
 
     // 24-step adaptive march through the elevation shell + 6-step binary refinement for crisp mountain silhouettes!
@@ -536,11 +540,20 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     vec3 albedo = mix(landAlbedo, oceanAlbedo, waterT);
 
     vec3 lit = albedo * sunRad * NdotL;
-    if (waterT > 0.02 && NdotL > 0.0) {
-        vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 140.0) * (148.0 / 25.1327);
+    if (waterT > 0.02) {
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-        lit += sunRad * spec * fres * NdotL * (0.45 * waterT);
+        if (NdotL > 0.0) {
+            vec3 H = normalize(L + V);
+            float spec = pow(max(dot(N, H), 0.0), 140.0) * (148.0 / 25.1327);
+            lit += sunRad * spec * fres * NdotL * (0.45 * waterT);
+        }
+        // Match sea.comp grazing horizon sky reflection so high-altitude ocean handoffs to SPOM are seamless
+        if (u_Air.sunLight.a > 0.5) {
+            vec3 reflDir = reflect(viewDir, N);
+            if (dot(reflDir, wUp) < 0.01) reflDir = normalize(reflDir - wUp * (dot(reflDir, wUp) - 0.01));
+            vec3 skyRefl = SkyRadiance(reflDir, 0.002);
+            lit = mix(lit, max(lit, skyRefl), clamp(fres * waterT * 0.55, 0.0, 0.72));
+        }
     }
 
     float dayFactor = smoothstep(-0.18, 0.28, dot(wUp, L));

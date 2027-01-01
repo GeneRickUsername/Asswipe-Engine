@@ -141,7 +141,8 @@ public sealed partial class SkySystem : EntitySystem
         Vector3 sunLight = light.Color * light.Intensity * MathF.PI;
 
         var pComp = Core.World.Get<PlanetComponent>(planet);
-        if (_ground.Soon(pComp) is { } pGround)
+        var pGround = _ground.Soon(pComp);
+        if (pGround != null)
         {
             var pFrame = GroundSystem.FrameOf(Core.World.Get<TransformComponent>(planet));
             Quaternion pTurn = Quaternion.Normalize(inward.TurnFloat * pFrame.TurnFloat);
@@ -156,7 +157,7 @@ public sealed partial class SkySystem : EntitySystem
         }
 
         if (!planet.Has<AtmosphereComponent>()) return;
-        var optics = AtmosphereOptics.Of(pComp, Core.World.Get<AtmosphereComponent>(planet));
+        var optics = AtmosphereOptics.Of(pComp, Core.World.Get<AtmosphereComponent>(planet), pGround);
         _atmosphere.View = new SkyView(optics, centre.ToFloat(), (camera - centre).ToFloat(), toSun, sunLight);
     }
 

@@ -130,7 +130,10 @@ public sealed class GroundDrawSystem : EntitySystem
                 }
                 else
                 {
-                    maxPatchRange = Math.Clamp(Math.Max(minAlt * 4.5, 24_000.0), 24_000.0, 110_000.0);
+                    double desiredRange = Math.Clamp(Math.Max(minAlt * 4.5, 24_000.0), 24_000.0, 110_000.0);
+                    double maxCamReach = Math.Max(RenderFrameContext.CameraFar * 0.85, 1_000.0);
+                    // Never build/draw patches past the active camera's FarClip; let the SPOM spherical backend kick in seamlessly right before it!
+                    maxPatchRange = Math.Min(desiredRange, maxCamReach);
                     _atmosphere.SpomMinStartMeters = (float)(maxPatchRange * 0.55);
                 }
             }

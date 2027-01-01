@@ -57,7 +57,7 @@ public sealed class EditorViewport
     /// <summary>What is up in the view: the turn from +Y to it. On the far side of a planet up isn't +Y.</summary>
     public Quaternion Upright = Quaternion.Identity;
 
-    private const float NearShare = 0.001f, FarShare = 50f, NearClip = 0.05f, FarClip = 250_000f;
+    private const float NearShare = 0.001f, FarShare = 20f, NearClip = 0.05f, FarClip = 25_000f;
     /// <summary>How many radii away a framed ball fits the editors' 45 degree view, with room for the panel.</summary>
     private const float FrameDistance = 3.4f;
     private const float OrbitSensitivity = 0.008f;

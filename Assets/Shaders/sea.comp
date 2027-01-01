@@ -208,6 +208,25 @@ void main() {
         if (contactFoam > 0.001) {
             waterCol = mix(waterCol, foamLit, contactFoam * foamClear);
         }
+        // Apply physical atmospheric transmittance + grazing horizon sky sheen on open-sea horizons (only when Murk > 0 & Air active)
+        if (u_ProbePlaces.seaTakes.w > 0.001 && u_Air.sunLight.a > 0.5) {
+            vec3 fromCam = p - u_View.camera.xyz;
+            float camDist = length(fromCam);
+            if (camDist > 120.0) {
+                float horizonVis = smoothstep(120.0, 2200.0, camDist);
+                vec3 reflDir = reflect(v, n);
+                if (dot(reflDir, up) < 0.01) reflDir = normalize(reflDir - up * (dot(reflDir, up) - 0.01));
+                vec3 skyRefl = SkyRadiance(reflDir, 0.002) * u_View.camera.w;
+                float graze = Mirrors(max(-dot(v, n), 0.0));
+                // Attenuate newly added distant underwater scatter by atmospheric extinction and blend toward luminous grazing horizon sky
+                vec3 ext = u_Air.rayleigh.xyz + vec3(u_Air.mie.y);
+                vec3 atmT = exp(-ext * min(camDist, 18000.0));
+                vec3 added = max(waterCol - before.rgb, vec3(0.0));
+                waterCol = before.rgb + added * atmT;
+                float horizonBlend = clamp(graze * horizonVis * 0.62, 0.0, 0.78);
+                waterCol = mix(waterCol, max(waterCol, skyRefl), horizonBlend);
+            }
+        }
     }
     imageStore(u_Picture, at, vec4(min(max(waterCol, vec3(0.0)), vec3(60000.0)), before.a));
 }

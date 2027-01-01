@@ -184,7 +184,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
                 if (!float.IsNaN(wl)) localLevel = settings.Radius + wl;
             }
             var grid = fine && Math.Abs(eye.Length - localLevel) < sea.Settings.WaveReach ? _fine! : _coarse!;
-            var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + sea.GroundLowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)), Core.NetworkMessageManager.Clock.Now.TotalSeconds);
+            var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + sea.GroundLowest, Math.Clamp((float)(SeaDepth.Apart(settings.Radius) * DryShare), LeastDry, 14f), Core.NetworkMessageManager.Clock.Now.TotalSeconds);
             (view.Rings, view.Spokes, view.Clear) = (grid.Rings, grid.Spokes, clear && planet == Clear ? 1u : 0u);
             uint at = (uint)(_region + _used++);
             _views!.GetMappedSpan<GpuSea>()[(int)at] = view;
