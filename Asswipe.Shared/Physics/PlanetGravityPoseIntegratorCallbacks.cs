@@ -19,8 +19,8 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
     /// <summary>What 1 g does to a loose thing (m/s²).</summary>
     public float Acceleration;
 
-    /// <summary>The place in the world that is zero in the simulation.</summary>
-    public Vector3D<double> Origin;
+    /// <summary>Where the simulation's places are in the world. Null while it counts from the middle of the world.</summary>
+    public PhysicsPlaces? Places;
 
     private Vector<float> _linearDampingDt;
     private Vector<float> _angularDampingDt;
@@ -64,7 +64,7 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
             if (integrationMask[lane] == 0) continue;
             Vector3Wide.ReadSlot(ref position, lane, out var at);
             Vector3Wide.ReadSlot(ref velocity.Linear, lane, out var moves);
-            var place = Origin + at.ToDouble();
+            var place = Places?.Out(at) ?? at.ToDouble();
             Vector3Wide.WriteSlot(Field.At(place, moves) * Acceleration + Field.DriftAt(place, moves), lane, ref accumulatedAccel);
         }
 

@@ -44,7 +44,7 @@ public static class BoardTerminals
         });
         world.Query(in Indicators, (Entity e, ref MachineIndicatorComponent i) =>
         {
-            if (i.Machine == machine && !string.IsNullOrEmpty(i.Net)) (e.Has<PowerCableComponent>() ? sources : sinks).Add(i.Net);
+            if (i.Machine == machine && !string.IsNullOrEmpty(i.Net)) (e.Has<PowerCableComponent>() || e.Has<BatterySlotComponent>() ? sources : sinks).Add(i.Net);
             if (i.Machine == machine && e.Has<CarPlugComponent>())
             {
                 var plug = e.Get<CarPlugComponent>();

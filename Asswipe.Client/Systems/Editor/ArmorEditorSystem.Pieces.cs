@@ -259,6 +259,7 @@ public sealed partial class ArmorEditorSystem
         _panel = authored.Panels.Count > 0 ? 0 : -1;
         _layer = 0;
         _pieceDirty = !isPiece;
+        Edits.Reset();
         _testPoint = null;
         RefreshPieceList(isPiece ? null : id);
         if (_pieceMode) FramePiece();

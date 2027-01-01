@@ -34,7 +34,12 @@ public sealed class ColliderSetTests
     private static (Core core, BepuPhysicsSystem bepu) Create()
     {
         var core = new Core();
-        var bepu = new BepuPhysicsSystem();
+        // Nothing pulls by itself. This is 1 g straight down everywhere.
+        core.PhysicsContext.GravityCallbacks.Field.Set([new Asswipe.Shared.Data.Gravity.GravityPlanet(new(0, -1e12, 0), 1f, double.PositiveInfinity, 0)], []);
+        // Only its physics is needed, not the systems it works with in the game.
+        Asswipe.Engine.InjectionContext.SuppressAutoInject = true;
+        var bepu = new BepuPhysicsSystem { Core = core };
+        Asswipe.Engine.InjectionContext.SuppressAutoInject = false;
         typeof(BepuPhysicsSystem).GetField("_physics", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .SetValue(bepu, core.PhysicsContext);
         return (core, bepu);

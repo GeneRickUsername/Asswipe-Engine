@@ -47,10 +47,16 @@ public sealed class SolarBodySystem : EntitySystem
         {
             if (!e.Has<PlanetComponent>()) return;
             float r = e.Get<PlanetComponent>().Radius;
-            _spaces.Map.Hold(_spaces.SlotOf(e), e.Get<TransformComponent>().Position, Math.Max(r + Shell, r * 1.15));
+            _spaces.Map.Hold(_spaces.SlotOf(e), e.Get<TransformComponent>().Position, Reach(r), r - Deepest(e.Get<PlanetComponent>().MaxElevationInMeters));
         });
         KeepTime();
     }
+
+    /// <summary>How far from the middle of a planet everything is part of it (m).</summary>
+    private static double Reach(float radius) => Math.Max(radius + Shell, radius * 1.15);
+
+    /// <summary>Deeper under its radius than this there is only rock (m). Its ground goes down about as far as it goes up (<see cref="Asswipe.Shared.Data.Ground.PlanetGround.Lowest"/>).</summary>
+    public static double Deepest(float relief) => relief * 1.3 + 200;
 
     /// <summary>The sky over a moon goes at the pace of the map's.</summary>
     private void KeepTime()
@@ -315,9 +321,11 @@ public sealed class SolarBodySystem : EntitySystem
         var marker = MarkerOf(body);
         if (marker == Entity.Null || !TrySky(out var system, out _, out _) || system.IndexOf(body) < 0) return -1;
         _spaces.Look();
-        int slot = _spaces.Map.Free();
+        string ground = marker.Get<SolarBodyComponent>().Ground;
+        float radius = Proto.TryGetEntityPrototype(ground) is { } bp && Radius(bp) is > 0f and var r ? r : 500f;
+        int slot = _spaces.Map.FreeFor(Reach(radius));
         if (slot < 0) { LogWarning($"There is no space left for {body}."); return -1; }
-        string ground = marker.Get<SolarBodyComponent>().Ground, mapId = marker.Has<MapEntityComponent>() ? marker.Get<MapEntityComponent>().MapId : string.Empty;
+        string mapId = marker.Has<MapEntityComponent>() ? marker.Get<MapEntityComponent>().MapId : string.Empty;
 
         var level = new MapDocument();
         level.Add(ground);
@@ -330,7 +338,6 @@ public sealed class SolarBodySystem : EntitySystem
             var sky = _solar.PlaceOf(0).Get<SkyPlaceComponent>();
             (sky.Body, sky.Latitude, sky.Longitude, sky.Height) = (body, 90.0, -90.0, 0.0);
             AddComponent(space, sky);
-            float radius = Proto.TryGetEntityPrototype(ground) is { } bp && Radius(bp) is > 0f and var r ? r : 500f;
             AddComponent(space, new ShipComponent { Around = 0, HullSize = new Vector3(radius * 2f * Hull) });
             AddComponent(space, new RailsComponent { Body = body });
         });

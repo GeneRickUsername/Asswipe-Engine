@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -56,6 +57,31 @@ public sealed class HandPoseEditorSystem : EntitySystem
 
     public TransformGizmo Gizmo { get; } = new() { ShowScale = false, Local = false, MoveSnap = 0.01f, RotateSnapDegrees = 5f };
 
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_catalog], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        _catalog.Clear();
+        _catalog.AddRange((List<HandPositionPrototype>)was[0]!);
+        _selectedIdx = Math.Min(_selectedIdx, _catalog.Count - 1);
+        if (_selectedIdx >= 0) _working = _catalog[_selectedIdx].Clone();
+        if (!_working.Pole.HasValue) _editingPole = false;
+        RegisterWorkingInProto();
+        _uiDirty = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(Edits.Changed)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
+    }
+
     public override void RegisterSystem()
     {
         _view = new EditorViewport(this, Proto, StageOrigin, "EditorOverlayDot") { MaxDistance = 8f };
@@ -87,13 +113,14 @@ public sealed class HandPoseEditorSystem : EntitySystem
         _view.UpdateCamera(blockMouse: Gizmo.Dragging);
         SyncPreviewComponent();
         HandleInput();
+        if (_root != Entity.Null && _catalog.Count > 0) Edits.Update(busy: Gizmo.Dragging);
         DrawOverlay();
         if (_uiDirty) RefreshUi();
     }
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _statusLabel = Proto.FindWidget(root, "StatusLabel");
         _idLabel = Proto.FindWidget(root, "PoseIdLabel");
@@ -120,6 +147,7 @@ public sealed class HandPoseEditorSystem : EntitySystem
 
         SpawnPreviewRig();
         ReloadCatalog();
+        Edits.Reset();
         if (_catalog.Count > 0) SelectPose(0);
         _uiDirty = true;
     }
@@ -219,13 +247,11 @@ public sealed class HandPoseEditorSystem : EntitySystem
     {
         if (!Input.IsKeyboardCapturedByUi)
         {
-            if (Input.IsKeyPressedRaw(Key.Escape)) { _screens.Show("EditorSelector"); return; }
+            if (Input.IsKeyPressedRaw(Key.Escape)) { _screens.Leave("EditorSelector"); return; }
             if (Input.IsKeyPressedRaw(Key.M)) HandleAction("handpose:mode");
             else if (Input.IsKeyPressedRaw(Key.R)) HandleAction("handpose:rule");
             else if (Input.IsKeyPressedRaw(Key.H)) HandleAction("handpose:hand");
             else if (Input.IsKeyPressedRaw(Key.P)) HandleAction("handpose:edit-pole");
-            else if (Input.IsKeyPressedRaw(Key.S) && (Input.IsKeyDown(Key.ControlLeft) || Input.IsKeyDown(Key.ControlRight)))
-                HandleAction("handpose:save");
         }
 
         if (!_preview.IsAlive() || !_view.Camera.IsAlive()) return;
@@ -380,7 +406,7 @@ public sealed class HandPoseEditorSystem : EntitySystem
                 SaveAllToYaml();
                 break;
             case "handpose:close":
-                _screens.Show("EditorSelector");
+                _screens.Leave("EditorSelector");
                 break;
         }
     }
@@ -394,6 +420,7 @@ public sealed class HandPoseEditorSystem : EntitySystem
         Directory.CreateDirectory(dir);
         string path = Path.Combine(dir, "HandPositions.yml");
         File.WriteAllText(path, HandPositionPrototype.SerializeList(_catalog));
+        Edits.Saved();
         SetStatus($"Saved {_catalog.Count} FABRIK hand positions -> Assets/Prototypes/Poses/HandPositions.yml");
     }
 

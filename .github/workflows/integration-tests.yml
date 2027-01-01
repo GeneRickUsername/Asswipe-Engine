@@ -41,6 +41,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
           cache: true
+          cache-dependency-path: '**/*.csproj' # there are no packages.lock.json files
 
       - name: Build and run server tests (Release)
         run: |
@@ -60,7 +61,6 @@ jobs:
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
       LP_PERF: no_rast_linear
       GALLIVM_PERF: no_aos_sampling
-      ASSWIPE_SHADER_CACHE: ${{ runner.temp }}/asswipe-shader-cache
       INTEGRATION_PARALLEL: '2'
       BALANCE_ONLY: ${{ github.event.inputs.only }}
       BALANCE_SET: ${{ github.event.inputs.set }}
@@ -72,6 +72,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
           cache: true
+          cache-dependency-path: '**/*.csproj' # there are no packages.lock.json files
+
+      # The runner context doesn't exist yet in a job's env, so this one is set from a step.
+      - name: Point the game at the shader cache
+        run: echo "ASSWIPE_SHADER_CACHE=$RUNNER_TEMP/asswipe-shader-cache" >> "$GITHUB_ENV"
 
       - name: Cache compiled SPIR-V shaders and Vulkan pipeline cache
         uses: actions/cache@v4

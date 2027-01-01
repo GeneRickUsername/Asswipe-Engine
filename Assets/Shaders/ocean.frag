@@ -159,9 +159,11 @@ void main() {
         windRoughBoost = clamp((gustTurb - 0.32) * 0.10, 0.0, 0.075) * lWindFade;
     }
 
-    float eyeOver = sea.up.w - textureLod(u_Depth, sea.up.xyz, 0.0).g;
+    vec2 eyeSea = textureLod(u_Depth, sea.up.xyz, 0.0).rg;
+    float eyeOver = sea.up.w - eyeSea.g;
+    bool eyeUnderwater = eyeOver < 0.0 && eyeSea.r > 0.0;
     vec3 normal = normalize(n - rise + n * dot(rise, n));
-    if (dot(normal, v_FromEye) > 0.0) normal = eyeOver < 0.0 ? -normal : normalize(normal - v_FromEye * dot(normal, v_FromEye) / (away * away) * 1.02);
+    if (dot(normal, v_FromEye) > 0.0) normal = eyeUnderwater ? -normal : normalize(normal - v_FromEye * dot(normal, v_FromEye) / (away * away) * 1.02);
 
     // Foam comes from real Jacobian breaking crests, exaggerated base waves crashing onto terrain (v_Crash),
     // local wake/splash churn (LocalFluidPass), and a thin waterline contact edge modulated by real wave impact.
@@ -173,10 +175,10 @@ void main() {
     float foam = LacyFoam(sea, n, weights, rawFoam, away);
 
     vec3 color = mix(sea.shallow.rgb, sea.deep.rgb, 1.0 - exp(-max(depth, 0.0) / sea.look.w));
-    float smooth_ = sea.look.z * sea.look.z, roughness = pow(smooth_ * smooth_ + lost, 0.25) + windRoughBoost;
+    float smooth_ = sea.look.z * sea.look.z, roughness = min(pow(smooth_ * smooth_ + lost, 0.25) + windRoughBoost, 0.34);
     bool clear = sea.grid.z == 1u;
     outAlbedo = vec4(mix(clear ? vec3(0.0) : color, FOAM, foam), 1.0);
     outNormal = vec4(Turn(sea.turn, normal) * 0.5 + 0.5, 0.0);
     // The last says that sea.comp adds what is behind it. From below that has what is mirrored, too.
-    outMaterial = vec4(clamp(mix(roughness, 0.9, foam), 0.04, 1.0), clear && eyeOver < 0.0 ? 0.0 : 0.5, WATER, clear ? 1.0 : 0.0);
+    outMaterial = vec4(clamp(mix(roughness, 0.9, foam), 0.04, 1.0), clear && eyeUnderwater ? 0.0 : 0.5, WATER, clear ? 1.0 : 0.0);
 }

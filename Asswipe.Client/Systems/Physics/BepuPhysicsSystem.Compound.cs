@@ -124,14 +124,17 @@ public sealed partial class BepuPhysicsSystem
     {
         var built = BuildCompound(set.Colliders, set.Mass, entityScale, dynamic: !kinematic);
         centerOfMass = built.Center;
-        var bodyPose = _physics.Places.In(pose with { Position = pose.Position + Vector3.Transform(built.Center, pose.Orientation).ToDouble() });
+        var place = pose with { Position = pose.Position + Vector3.Transform(built.Center, pose.Orientation).ToDouble() };
+        var bodyPose = _physics.Places.In(place);
         // Small and fast things look along their whole way, or they would pass through a thin wall in one step.
         var collidable = new CollidableDescription(built.Shape, 0f, speculativeMargin, ContinuousDetection.Continuous());
         var activity = new BodyActivityDescription(0.01f);
         var description = kinematic
             ? BodyDescription.CreateKinematic(bodyPose, collidable, activity)
             : BodyDescription.CreateDynamic(bodyPose, built.Inertia, collidable, activity);
-        return _physics.Simulation.Bodies.Add(description);
+        var handle = _physics.Simulation.Bodies.Add(description);
+        _physics.Places.Put(handle, place);
+        return handle;
     }
 
     /// <summary>A static collider made of the set's shapes (static meshes).</summary>

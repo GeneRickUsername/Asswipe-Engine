@@ -61,7 +61,7 @@ public static class SeaDepth
                     float wl = ground.WaterLevelAt(dir);
                     if (float.IsNaN(wl))
                     {
-                        depth = -20f;
+                        depth = -250f; // well below ocean.frag's dry discard margin even on Earth-scale planets!
                         offset = 0f;
                     }
                     else

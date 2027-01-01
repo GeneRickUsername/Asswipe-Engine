@@ -102,7 +102,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
         if (!_ragdolls.TryGetPoseFrames(e, out var physical, out var animated)) return;
         var instance = _ragdolls.InstanceOf(e);
         if (instance == null) return;
-        m.CountFrom(_bepu.Origin);
+        m.CountFrom(_bepu.OriginFor(e.Get<TransformComponent>().Position));
         Vector3 up = m.Up.LengthSquared() > 0.5f ? m.Up : Vector3.UnitY;
         Vector3 velG = m.CoMVelocity - up * Vector3.Dot(m.CoMVelocity, up);
         float pain = 0f;

@@ -205,26 +205,99 @@ public static class FactorySnapMath
             return;
         }
 
-        // Non-grid vehicle/ship part: find the child socket with matching opposite local normal (or bottom/back default)
+        // Any other part: turned as the user turned it, the socket that looks most towards the parent's is the one that
+        // joins, and the part tilts just enough for the two to meet face to face.
+        Quaternion turned = Quaternion.Normalize(parentRot * userRotOffset);
         float bestAlign = float.MaxValue;
         for (int i = 0; i < childSockets.Count; i++)
         {
-            Vector3 cNorm = Vector3.Normalize(Vector3.Transform(childSockets[i].LocalNormal, userRotOffset));
-            float d = Vector3.Dot(cNorm, parentSocket.LocalNormal);
-            if (d < bestAlign)
+            float d = Vector3.Dot(Vector3.Normalize(Vector3.Transform(childSockets[i].LocalNormal, turned)), snapWorldNormal);
+            if (d < bestAlign - 1e-4f)
             {
                 bestAlign = d;
                 bestChild = childSockets[i];
             }
         }
-        ComputeAlignedTransform(parentPos, parentRot, parentSocket, bestChild, rollDegrees: 0f, out childPos, out childRot);
-        // Apply user's extra rotation around the snapped socket pivot
-        if (Quaternion.Dot(userRotOffset, Quaternion.Identity) < 0.9999f)
+        Vector3 faces = Vector3.Normalize(Vector3.Transform(bestChild.LocalNormal, turned));
+        childRot = Quaternion.Normalize(Between(faces, -snapWorldNormal) * turned);
+        childPos = snapWorldPos - Vector3.Transform(bestChild.LocalPosition, childRot);
+    }
+
+    /// <summary>The shortest turn from one unit vector to another.</summary>
+    public static Quaternion Between(Vector3 from, Vector3 to)
+    {
+        float dot = Vector3.Dot(from, to);
+        if (dot > 0.9999f) return Quaternion.Identity;
+        if (dot < -0.9999f)
         {
-            Quaternion spun = Quaternion.Normalize(childRot * userRotOffset);
-            childRot = spun;
-            childPos = snapWorldPos - Vector3.Transform(bestChild.LocalPosition, childRot);
+            Vector3 side = MathF.Abs(from.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX;
+            return Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(from, side)), MathF.PI);
         }
+        Vector3 axis = Vector3.Cross(from, to);
+        return Quaternion.Normalize(new Quaternion(axis.X, axis.Y, axis.Z, 1f + dot));
+    }
+
+    /// <summary>A child's place relative to its parent, seen in the mirror of the craft's X = 0 plane.</summary>
+    public static (Vector3 Position, Quaternion Rotation) MirrorRelative(Vector3 position, Quaternion rotation) =>
+        (position with { X = -position.X }, MirrorQuaternionX(rotation));
+
+    /// <summary>
+    /// Nodes from a part's own list: each place is a fraction of the half size of its box.
+    /// </summary>
+    public static List<SnapSocketDef> FromAttachNodes(IReadOnlyList<Components.Craft.AttachNode> nodes, Vector3 center, Vector3 size, string tag)
+    {
+        var result = new List<SnapSocketDef>(nodes.Count);
+        foreach (var node in nodes)
+        {
+            Vector3 normal = node.Facing.LengthSquared() > 1e-6f ? Vector3.Normalize(node.Facing) : Vector3.UnitZ;
+            result.Add(new SnapSocketDef
+            {
+                Name = node.Name,
+                LocalPosition = center + node.At * size * 0.5f,
+                LocalNormal = normal,
+                LocalUp = MathF.Abs(normal.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitZ,
+                Tag = tag
+            });
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Moves each node straight into the part until it is on the model (triangles in the part's own axes), so that nothing
+    /// floats off a tapered or hollow side. A node with no model behind it is dropped, unless none would be left.
+    /// </summary>
+    public static List<SnapSocketDef> FitToSurface(List<SnapSocketDef> nodes, IReadOnlyList<(Vector3 A, Vector3 B, Vector3 C)> triangles)
+    {
+        if (triangles.Count == 0) return nodes;
+        var kept = new List<SnapSocketDef>(nodes.Count);
+        foreach (var node in nodes)
+        {
+            Vector3 from = node.LocalPosition + node.LocalNormal * 0.05f;
+            float nearest = float.MaxValue;
+            foreach (var (a, b, c) in triangles)
+                if (RayTriangle(from, -node.LocalNormal, a, b, c, out float t) && t < nearest) nearest = t;
+            if (nearest == float.MaxValue) continue;
+            node.LocalPosition = from - node.LocalNormal * nearest;
+            kept.Add(node);
+        }
+        return kept.Count > 0 ? kept : nodes;
+    }
+
+    private static bool RayTriangle(Vector3 origin, Vector3 dir, Vector3 a, Vector3 b, Vector3 c, out float t)
+    {
+        t = 0f;
+        Vector3 e1 = b - a, e2 = c - a, p = Vector3.Cross(dir, e2);
+        float det = Vector3.Dot(e1, p);
+        if (MathF.Abs(det) < 1e-9f) return false;
+        Vector3 s = origin - a;
+        float u = Vector3.Dot(s, p) / det;
+        // A hair of slack, so that a node over the edge between two triangles hits one of them.
+        if (u < -1e-4f || u > 1.0001f) return false;
+        Vector3 q = Vector3.Cross(s, e1);
+        float v = Vector3.Dot(dir, q) / det;
+        if (v < -1e-4f || u + v > 1.0001f) return false;
+        t = Vector3.Dot(e2, q) / det;
+        return t >= 0f;
     }
 
     public static void ComputeAlignedTransform(

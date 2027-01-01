@@ -129,7 +129,7 @@ public sealed class CapturePointStepSystem : EntitySystem
         if (rig.LegLength <= 0f) Measure(e, ref rig, animated);
 
         // ------------------------------------------------------------------ measures
-        m.CountFrom(_bepu.Origin);
+        m.CountFrom(_bepu.OriginFor(e.Get<TransformComponent>().Position));
         Vector3 gravity = _bepu.GravityAt(_bepu.Out(com));
         float g = gravity.Length();
         Vector3 up = g > 1e-3f ? -gravity / g : Vector3.UnitY;
