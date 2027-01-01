@@ -270,6 +270,86 @@ public sealed class LevelStampSystem : EntitySystem
         return true;
     }
 
+    /// <summary>
+    /// Detailed orbital preview for editors: computes the path points, periapsis/apoapsis positions in space <paramref name="slot"/>,
+    /// prograde velocity direction, inclination, eccentricity, and whether the orbit clears terrain — even when it impacts the body!
+    /// </summary>
+    public bool TryOrbitDetails(in LevelStampComponent what, in TransformComponent stands, int points, List<Vector3D<double>> path,
+        out int slot, out Vector3D<double> at, out Quaternion turn, out ShipHull hull,
+        out double lowOverRadius, out double highOverRadius, out double maxTerrainElev, out double period,
+        out double eccentricity, out double inclinationDeg,
+        out Vector3D<double> periPos, out Vector3D<double> apoPos, out Vector3D<double> velWorld, out bool crashes)
+    {
+        path.Clear();
+        (slot, at, turn, hull) = (0, default, Quaternion.Identity, default);
+        (lowOverRadius, highOverRadius, maxTerrainElev, period, eccentricity, inclinationDeg) = (0, 0, 0, 0, 0, 0);
+        (periPos, apoPos, velWorld, crashes) = (default, default, default, false);
+
+        if (!TryLevel(what.Level, out _, out hull, out _)) return false;
+        if (!TryStart(what, stands, hull, out slot, out at, out turn, out _)) return false;
+        if (!what.Moves || !_bodies.TrySky(out var system, out double now, out _) || !_bodies.TryPlanet(slot, out string home, out var frame)) return false;
+
+        int from = system.IndexOf(home);
+        int body = what.On.Length > 0 ? system.IndexOf(what.On) : from;
+        if (from < 0 || body < 0) return false;
+
+        double mu = system.Bodies[body].Mu * 1e9;
+        double radius = system.Bodies[body].Radius * 1000.0;
+        if (_bodies.PlanetOf(system.Bodies[body].Id) is var planet && planet != Entity.Null)
+            maxTerrainElev = _ground.Of(planet.Get<PlanetComponent>()).Highest;
+
+        Quaternion<double> toSystem;
+        Vector3D<double> place;
+        if (body == from)
+        {
+            toSystem = Quaternion<double>.Normalize(system.Turned(body, now) * Quaternion<double>.Conjugate(frame.Turn));
+            place = Vector3D.Transform(at - frame.Middle, toSystem);
+        }
+        else
+        {
+            var standing = system.Standing(body, what.Latitude, what.Longitude, now);
+            place = Vector3D.Transform(Vector3D<double>.UnitY * (radius + what.Height), standing);
+            var wasHere = Quaternion<double>.Normalize(frame.Turn * Quaternion<double>.Conjugate(system.Turned(from, now)));
+            toSystem = Quaternion<double>.Conjugate(wasHere);
+        }
+
+        var up = Vector3D.Normalize(place);
+        var north = Vector3D.Transform(Vector3D<double>.UnitY, system.Turned(body, now));
+        var east = Vector3D.Cross(north, up);
+        east = east.Length < 1e-9 ? Vector3D.Normalize(Vector3D.Cross(up, Vector3D<double>.UnitX)) : Vector3D.Normalize(east);
+        var localNorth = Vector3D.Cross(up, east);
+        var speed = east * what.Velocity.X + up * what.Velocity.Y + localNorth * what.Velocity.Z;
+
+        var orb = new Orbit(place, speed, mu, now);
+        var (low, high) = orb.Range;
+        lowOverRadius = low - radius;
+        highOverRadius = double.IsFinite(high) ? high - radius : double.PositiveInfinity;
+        period = orb.Period;
+        crashes = low < radius + maxTerrainElev;
+
+        double rLen = place.Length;
+        var eVec = (place * (speed.LengthSquared / mu - 1.0 / rLen)) - speed * (Vector3D.Dot(place, speed) / mu);
+        eccentricity = eVec.Length;
+        var hVec = Vector3D.Cross(place, speed);
+        inclinationDeg = hVec.Length > 1e-9
+            ? Math.Acos(Math.Clamp(Vector3D.Dot(Vector3D.Normalize(hVec), Vector3D.Normalize(north)), -1.0, 1.0)) * (180.0 / Math.PI)
+            : 0.0;
+
+        var rails = new RailsComponent { Body = system.Bodies[body].Id, Position = place, Velocity = speed, Mu = mu, Since = now, Turn = Quaternion<double>.Identity };
+        if (points > 0) _rails.Trace(rails, slot, points, path);
+
+        // Convert periapsis, apoapsis, and velocity back into space `slot`.
+        var fromSystem = Quaternion<double>.Conjugate(toSystem);
+        var bodyMiddle = body == from
+            ? frame.Middle
+            : frame.Middle + Vector3D.Transform(system.Between(from, body, now), fromSystem);
+        var periDir = eccentricity > 1e-5 ? Vector3D.Normalize(eVec) : Vector3D.Normalize(place);
+        periPos = bodyMiddle + Vector3D.Transform(periDir * low, fromSystem);
+        apoPos = double.IsFinite(high) ? bodyMiddle + Vector3D.Transform(-periDir * high, fromSystem) : default;
+        velWorld = Vector3D.Transform(speed, fromSystem);
+        return true;
+    }
+
     // ------------------------------------------------------------------ stamping
 
     /// <summary>Whether a stamp can go where it says, in the map as it is.</summary>

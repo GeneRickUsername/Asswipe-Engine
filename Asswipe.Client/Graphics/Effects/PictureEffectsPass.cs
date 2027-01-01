@@ -147,7 +147,8 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
             Run(cmd, DirtSet, "lens_dirt", _dirt!, default);
         }
         _fresh = false;
-        bool bloom = settings.Bloom || settings.LensFlares;
+        bool flares = settings.LensFlares && !Asswipe.Client.Context.RenderFrameContext.MapEditorView;
+        bool bloom = settings.Bloom || flares;
         if (!bloom && !_cleared) foreach (var image in _blooms.Append(_flare!)) image.Clear(cmd, fresh: false);
         _cleared = !bloom;
 
@@ -170,14 +171,14 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
                 _program.Run(cmd, GlareSet, Path("glare_sight"), how, 1);
                 Run(cmd, GlareSet, "glare", _blooms[1], how);
             }
-            if (settings.LensFlares) Run(cmd, FlareSet, "flare", _flare!, new Vector4(MathF.Max(rules.FlareFrom - rules.BloomFrom, 0f), rules.FlareMost, 0f, 0f));
+            if (flares) Run(cmd, FlareSet, "flare", _flare!, new Vector4(MathF.Max(rules.FlareFrom - rules.BloomFrom, 0f), rules.FlareMost, 0f, 0f));
             for (int i = Blooms - 2; i >= 0; i--) Run(cmd, UpSet + (uint)i, "bloom_up", _blooms[i], new Vector4(rules.BloomSpread, 0f, 0f, 0f));
         }
 
         var swapchain = _vulkan.PrimaryTarget.Swapchain;
         var screen = swapchain.SwapchainImages[swapchain.ImageIndex];
         _shown!.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
-        float lens = settings.LensFlares ? 1f : 0f;
+        float lens = flares ? 1f : 0f;
         Vector4* tones = stackalloc Vector4[7];
         (tones[0], tones[1], tones[2]) = (curve.A, curve.B, new Vector4(settings.Bloom ? rules.Bloom : 0f, rules.LensDirt * lens, rules.Flare * lens, rules.DarkCorners));
         tones[3] = new Vector4(Body.Eyes.Left, Body.Eyes.Right, rules.OneEyeReach, rules.OneEyeSoftness);

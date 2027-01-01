@@ -28,6 +28,9 @@ namespace Asswipe.Client.Systems.Editor;
 /// <summary>What the Map Editor treats a map entity as, from its components.</summary>
 public enum MapObjectKind : byte { Brush = 0, Lane, Zone, Spawn, Prop, Stamp }
 
+/// <summary>Interactive viewport click-to-place modes for planets and orbits.</summary>
+public enum MapPlaceTool : byte { None = 0, SurfaceStamp, OrbitStamp, PlanetSpawn }
+
 /// <summary>
 /// Drives the "MapEditor" screen (Editor Selector > Map Editor): builds and edits a <see cref="MapDocument"/> live in the
 /// world through <see cref="MapSystem"/> (without spawning characters), and saves it to <c>Assets/Maps/&lt;id&gt;.yml</c>.
@@ -83,7 +86,8 @@ public sealed class MapEditorSystem : EntitySystem
 
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
-    private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _gridLabel, _countLabel, _timeButton, _handsButton, _flyButton, _whereLabel, _gizmoSpaceButton;
+    private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _bodyLabel, _templateLabel, _gridLabel, _countLabel, _timeButton, _handsButton, _flyButton, _whereLabel, _gizmoSpaceButton, _orbitsButton;
+    private Entity _stampActionsPanel, _spawnActionsPanel, _placeSurfaceBtn, _placeOrbitBtn, _placeSpawnBtn;
     private readonly Stack<string> _undo = new();
     private readonly Stack<string> _redo = new();
     private string _lastSnapshot = string.Empty;
@@ -95,11 +99,18 @@ public sealed class MapEditorSystem : EntitySystem
     private string _mapId = NewMapId;
     private EditorDropdowns _drops = null!;
     private readonly List<int> _listed = new();
+    private readonly List<string> _bodyChoices = new();
+    private List<string> _stampTemplates = new();
+    private string _stampTemplate = "Station";
     private List<MapFiles.Entry> _files = new();
     private int _fileIndex;
     private MapObjectKind? _selKind;
     public string? SelectedBody { get; private set; }
-    internal bool ShowOrbits => _view.Distance > MapEditorOverlay.SkyFrom || SelectedBody != null;
+    public bool ShowAllOrbits { get; private set; } = true;
+    public MapPlaceTool ActivePlaceTool { get; private set; }
+    public string StampTemplate => _stampTemplate;
+    internal bool ShowOrbits => _view.Distance > MapEditorOverlay.SkyFrom || SelectedBody != null
+        || (ShowAllOrbits && _view.Distance > 250f && _bodies.TrySky(out _, out _, out _));
     private Vector3D<double>? _followBody;
     private int _selUid;
     private IReadOnlyList<PropertyTable.Row> _props => _rows.Rows;
@@ -111,6 +122,12 @@ public sealed class MapEditorSystem : EntitySystem
     private string _statusText = string.Empty;
     private bool _dragging;
     private bool _surfaceDrag;
+    private bool _spawnSurfaceDrag;
+    private bool _velHandleHover;
+    private bool _velHandleDrag;
+    private Vector3D<double> _velDragPlaneOrigin;
+    private Vector3 _velDragPlaneNormal;
+    private double _velDragScale;
     private Vector2 _stampDown;
     private bool _handedOff;
     private Vector3 _dragOffset;
@@ -119,6 +136,22 @@ public sealed class MapEditorSystem : EntitySystem
     private int _timeIndex;
     private readonly MapRuler _ruler = new();
     private readonly Stopwatch _sinceClick = Stopwatch.StartNew();
+
+    // Interactive placement preview state
+    private float _placeHeading;
+    private double _placeHeight;
+    private double _placeOrbitAlt;
+    private double _placeInclination;
+    private bool _placePreviewValid;
+    private bool _placePreviewClear;
+    private string _placePreviewError = string.Empty;
+    private LevelStampComponent _placeStampSpec;
+    private SpawnPointComponent _placeSpawnSpec;
+    private Vector3D<double> _placePreviewAt;
+    private Quaternion _placePreviewTurn = Quaternion.Identity;
+    private Asswipe.Shared.Data.Space.ShipHull _placePreviewHull;
+    private readonly List<Vector3D<double>> _placePreviewPath = new();
+    private Vector3D<double> _placePreviewPeri, _placePreviewApo, _placePreviewVelWorld;
 
     public MapDocument Document => _doc;
     public string MapId => _mapId;
@@ -170,14 +203,16 @@ public sealed class MapEditorSystem : EntitySystem
             _followBody = now.Focus;
         }
         Fly(deltaTime);
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _looking || _drops.IsOpen);
+        bool blockCamMouse = Gizmo.Dragging || _velHandleDrag || _looking || _drops.IsOpen
+            || (ActivePlaceTool != MapPlaceTool.None && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f);
+        _view.UpdateCamera(blockMouse: blockCamMouse);
         if (_telescopic.Update(_bodies, _rails, EyePosition, _view.Focus, _view.Distance, out string? switchedTo))
         {
             _uiDirty = true;
             if (switchedTo != null)
-                SetStatus($"Telescopic origin -> {switchedTo} ({_telescopic.Breadcrumb})");
+                SetStatus($"Origin -> {switchedTo}");
             else
-                SetStatus($"Telescopic origin -> System");
+                SetStatus("Origin -> System");
         }
         if (_telescopic.Breadcrumb != _lastBreadcrumb)
         {
@@ -185,7 +220,7 @@ public sealed class MapEditorSystem : EntitySystem
             _uiDirty = true;
         }
         HandleViewportInput();
-        if (_snapshotPending && !_dragging && !Gizmo.Dragging) CommitUndoSnapshot();
+        if (_snapshotPending && !_dragging && !Gizmo.Dragging && !_velHandleDrag) CommitUndoSnapshot();
         if (_handedOff || _root == Entity.Null) return;
         if (_ghost.Track(_doc, Rules.SettleSeconds, deltaTime)) TakenOrPut();
         if (_worldDirty) Rebuild();
@@ -208,13 +243,17 @@ public sealed class MapEditorSystem : EntitySystem
         _mapLabel = Proto.FindWidget(root, "MapLabel");
         _drops = new EditorDropdowns(Proto, _interaction, "map");
         _drops.Add("files", "MapLabel", ListFiles, () => _fileIndex, i => { _fileIndex = i; if (i >= 0 && i < _files.Count) LoadFile(_files[i].Id); _uiDirty = true; });
+        _drops.Add("body", "BodyLabel", ListBodies, () => _bodyChoices.IndexOf(ActiveBodyForTools() ?? "System"), PickBodyFromDropdown);
         _drops.Add("sel", "SelectionLabel", ListObjects, () => _listed.IndexOf(_selUid), i => Select(_listed[i]));
+        _drops.Add("template", "StampTemplateLabel", ListStampTemplates, () => _stampTemplates.IndexOf(_stampTemplate), i => { if (i >= 0 && i < _stampTemplates.Count) { _stampTemplate = _stampTemplates[i]; _uiDirty = true; } });
         _drops.Add("grid", "GridLabel", () => Rules.Grids.Select(GridText).ToList(), () => _gridIndex, i => _gridIndex = i);
-        _drops.Add("time", "TimeButton", () => Rules.TimeSpeeds.Select(s => TimeText(s)).ToList(), () => _timeIndex, i => _timeIndex = i);
+        _drops.Add("time", "TimeButton", () => Rules.TimeSpeeds.Select(s => TimeText(s)).ToList(), () => _timeIndex, i => { _timeIndex = i; _sky.Speed(Rules.TimeSpeeds[_timeIndex]); });
         _drops.Attach(root);
         _idInput = Proto.FindWidget(root, "MapIdInput");
         _nameInput = Proto.FindWidget(root, "MapNameInput");
         _selLabel = Proto.FindWidget(root, "SelectionLabel");
+        _bodyLabel = Proto.FindWidget(root, "BodyLabel");
+        _templateLabel = Proto.FindWidget(root, "StampTemplateLabel");
         _gridLabel = Proto.FindWidget(root, "GridLabel");
         _countLabel = Proto.FindWidget(root, "CountLabel");
         _propTable = Proto.FindWidget(root, "PropTable");
@@ -223,7 +262,13 @@ public sealed class MapEditorSystem : EntitySystem
         _flyButton = Proto.FindWidget(root, "FlyButton");
         _whereLabel = Proto.FindWidget(root, "WhereLabel");
         _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
-        (_table ??= new PropertyTable(Proto, _interaction, "map", visibleRows: 24)).Detach();
+        _orbitsButton = Proto.FindWidget(root, "OrbitsButton");
+        _stampActionsPanel = Proto.FindWidget(root, "StampActionsPanel");
+        _spawnActionsPanel = Proto.FindWidget(root, "SpawnActionsPanel");
+        _placeSurfaceBtn = Proto.FindWidget(root, "PlaceSurfaceButton");
+        _placeOrbitBtn = Proto.FindWidget(root, "PlaceOrbitButton");
+        _placeSpawnBtn = Proto.FindWidget(root, "PlaceSpawnButton");
+        (_table ??= new PropertyTable(Proto, _interaction, "map", visibleRows: 18)).Detach();
 
         // Boxes, lanes, spawn points and the like come from the spawn menu's own tab, and aren't picked as props.
         _rows.List(_spawn.MapOnly);
@@ -236,6 +281,7 @@ public sealed class MapEditorSystem : EntitySystem
         _ghost.Enter();
         _spawn.Enter(ScreenId, _target);
         (_looking, _bagWarned) = (false, false);
+        ActivePlaceTool = MapPlaceTool.None;
         _telescopic.Reset();
         _lastBreadcrumb = string.Empty;
         int frozenIdx = Array.FindIndex(Rules.TimeSpeeds, s => s == 0.0);
@@ -246,10 +292,12 @@ public sealed class MapEditorSystem : EntitySystem
         _view.FocusOffset = Vector3.Zero;
 
         RefreshFiles();
+        RefreshStampTemplates();
         if (_doc.Entities.Count == 0 && _mapId == NewMapId)
         {
-            int arena = _files.FindIndex(f => f.Id == "Arena" && f.Valid);
-            if (arena >= 0) LoadFile(_files[arena].Id);
+            // Load the first valid playable map (e.g. Sky.yml) instead of silently falling back to a flat NewMap arena!
+            var playable = MapFiles.List().FirstOrDefault(f => f.Valid);
+            if (playable != null) LoadFile(playable.Id);
             else NewMap();
         }
         _worldDirty = true;
@@ -258,10 +306,43 @@ public sealed class MapEditorSystem : EntitySystem
 
     private List<string> ListFiles()
     {
-        string current = _files.ElementAtOrDefault(_fileIndex)?.Id ?? _mapId;
         RefreshFiles();
-        if (_files.FindIndex(f => f.Id == current) is >= 0 and var selected) _fileIndex = selected;
         return _files.Select(f => f.FileName).ToList();
+    }
+
+    private List<string> ListBodies()
+    {
+        _bodyChoices.Clear();
+        _bodyChoices.Add("System");
+        foreach (var b in _bodies.AllBodies()) _bodyChoices.Add(b);
+        return _bodyChoices;
+    }
+
+    private void PickBodyFromDropdown(int index)
+    {
+        if (index < 0 || index >= _bodyChoices.Count) return;
+        string pick = _bodyChoices[index];
+        if (pick == "System") { Select(0); Handle("map:view-system"); return; }
+        SelectBody(pick);
+        FocusSelection();
+    }
+
+    private void RefreshStampTemplates()
+    {
+        _stampTemplates = MapFiles.ListStampables()
+            .Where(f => f.Valid && !f.Id.Equals(_mapId, StringComparison.OrdinalIgnoreCase))
+            .Select(f => f.Id)
+            .ToList();
+        if (!_stampTemplates.Contains(_stampTemplate))
+            _stampTemplate = _stampTemplates.FirstOrDefault(s => s.Equals("Station", StringComparison.OrdinalIgnoreCase))
+                ?? _stampTemplates.FirstOrDefault(s => s.Equals("Arena", StringComparison.OrdinalIgnoreCase))
+                ?? _stampTemplates.FirstOrDefault() ?? string.Empty;
+    }
+
+    private List<string> ListStampTemplates()
+    {
+        RefreshStampTemplates();
+        return _stampTemplates;
     }
 
     private List<string> ListObjects()
@@ -284,14 +365,25 @@ public sealed class MapEditorSystem : EntitySystem
         _drops.Detach();
         _view.Close();
         Free(false);
-        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = Entity.Null;
-        _dragging = false;
+        ActivePlaceTool = MapPlaceTool.None;
+        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _bodyLabel = _templateLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = _orbitsButton = _stampActionsPanel = _spawnActionsPanel = _placeSurfaceBtn = _placeOrbitBtn = _placeSpawnBtn = Entity.Null;
+        _dragging = _velHandleDrag = false;
     }
 
     private void RefreshFiles()
     {
-        _files = MapFiles.List();
-        _fileIndex = Math.Max(0, _files.FindIndex(f => f.Id == _mapId));
+        // Playable world maps first (Sky.yml, Solar.yml), then editable level modules (Arena.yml, Lanes.yml, Parkour.yml).
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _files = new List<MapFiles.Entry>();
+        foreach (var e in MapFiles.List())
+            if (seen.Add(e.Id)) _files.Add(e);
+        if (Directory.Exists(Path.GetFullPath(MapFiles.ModulesDirectory)))
+        {
+            foreach (var e in MapFiles.List(MapFiles.ModulesDirectory))
+                if (seen.Add(e.Id)) _files.Add(e);
+        }
+        int idx = _files.FindIndex(f => f.Id.Equals(_mapId, StringComparison.OrdinalIgnoreCase));
+        _fileIndex = idx >= 0 ? idx : 0;
     }
 
     public bool LoadFile(string id)
@@ -306,6 +398,8 @@ public sealed class MapEditorSystem : EntitySystem
         if (path == null) { SetStatus($"No map '{id}'."); return false; }
         if (!MapSerializer.TryLoad(path, out var doc, out string error)) { SetStatus(error); return false; }
         Open(doc, Path.GetFileNameWithoutExtension(path));
+        RefreshFiles();
+        RefreshStampTemplates();
         Select(0);
         _unsaved = false;
         _worldDirty = _uiDirty = true;
@@ -507,6 +601,31 @@ public sealed class MapEditorSystem : EntitySystem
             case "map:view-system": Look(_sky.System(), "The solar system."); break;
             case "map:view-planet": Look(_sky.Planet(), "The planet the map is on."); break;
             case "map:view-level": if (SelectedBody != null) Select(0); Look((Vector3D<double>.Zero, 28f), "The map."); break;
+            case "map:orbits-toggle":
+                ShowAllOrbits = !ShowAllOrbits;
+                SetStatus(ShowAllOrbits ? "Showing all stamp orbits & celestial markers." : "Orbits shown only when zoomed out / selected.");
+                break;
+            case "map:place-surface":
+                BeginPlaceTool(ActivePlaceTool == MapPlaceTool.SurfaceStamp ? MapPlaceTool.None : MapPlaceTool.SurfaceStamp);
+                break;
+            case "map:place-orbit":
+                BeginPlaceTool(ActivePlaceTool == MapPlaceTool.OrbitStamp ? MapPlaceTool.None : MapPlaceTool.OrbitStamp);
+                break;
+            case "map:place-spawn":
+                BeginPlaceTool(ActivePlaceTool == MapPlaceTool.PlanetSpawn ? MapPlaceTool.None : MapPlaceTool.PlanetSpawn);
+                break;
+            case "map:place-stop":
+                BeginPlaceTool(MapPlaceTool.None);
+                break;
+            case "map:stamp-ground": ApplyStampPreset(StampOrbitPreset.SnapGround); break;
+            case "map:stamp-circularize": ApplyStampPreset(StampOrbitPreset.Circularize); break;
+            case "map:stamp-equatorial": ApplyStampPreset(StampOrbitPreset.Equatorial); break;
+            case "map:stamp-polar": ApplyStampPreset(StampOrbitPreset.Polar); break;
+            case "map:stamp-retrograde": ApplyStampPreset(StampOrbitPreset.Retrograde); break;
+            case "map:stamp-boost": ApplyStampPreset(StampOrbitPreset.Boost10); break;
+            case "map:stamp-brake": ApplyStampPreset(StampOrbitPreset.Brake10); break;
+            case "map:spawn-ground": ApplySpawnGroundSnap(lockToPlanet: false); break;
+            case "map:spawn-lock-planet": ApplySpawnGroundSnap(lockToPlanet: true); break;
             case "map:into": Into(); break;
             case "map:out": Out(); break;
             case "map:close":
@@ -732,6 +851,12 @@ public sealed class MapEditorSystem : EntitySystem
             _view.Distance = MathF.Max(4f, hull.Half.Length() * 2.8f);
             return;
         }
+        if (_selKind == MapObjectKind.Spawn && TrySpawnPose(e, out var sAt, out _))
+        {
+            _view.PreciseFocus = sAt;
+            _view.Distance = 12f;
+            return;
+        }
         var transform = Proto.Get<TransformComponent>(e);
         _view.PreciseFocus = transform.Position;
         float radius = _selKind switch
@@ -788,12 +913,57 @@ public sealed class MapEditorSystem : EntitySystem
         SetStatus(said);
     }
 
-    internal Vector3 PositionOf(MapEntity e) => Proto.Has<LevelStampComponent>(e) && _stamps.TryWhere(e, out var at, out _, out _)
-        ? at.ToFloat() : Proto.Get<TransformComponent>(e).Position.ToFloat();
+    internal bool TrySpawnPose(MapEntity e, out Vector3D<double> at, out Quaternion turn)
+    {
+        (at, turn) = (default, Quaternion.Identity);
+        if (!Proto.Has<SpawnPointComponent>(e)) return false;
+        var sp = Proto.Get<SpawnPointComponent>(e);
+        if (string.IsNullOrWhiteSpace(sp.On)) return false;
+        if (!_bodies.TrySurfacePose(sp.On, sp.Latitude, sp.Longitude, sp.Height, sp.Heading, out int slot, out var localAt, out var localTurn, openIfNeeded: false))
+            return false;
+        var ships = Core.SystemRegistry.GetSystem<ShipSystem>();
+        if (slot != 0 && ships != null && ships.Between(slot, 0, out var pose))
+            (at, turn) = (pose.Of(localAt), Quaternion.Normalize(pose.TurnFloat * localTurn));
+        else
+            (at, turn) = (localAt, localTurn);
+        return true;
+    }
+
+    internal Vector3 PositionOf(MapEntity e)
+    {
+        if (Proto.Has<LevelStampComponent>(e) && _stamps.TryWhere(e, out var at, out _, out _)) return at.ToFloat();
+        if (Proto.Has<SpawnPointComponent>(e) && TrySpawnPose(e, out var sAt, out _)) return sAt.ToFloat();
+        return Proto.Get<TransformComponent>(e).Position.ToFloat();
+    }
 
     internal void SetPosition(MapEntity e, Vector3 p)
     {
         if (Proto.Has<LevelStampComponent>(e)) _stamps.Move(e, p.ToDouble());
+        else if (Proto.Has<SpawnPointComponent>(e) && !string.IsNullOrWhiteSpace(Proto.Get<SpawnPointComponent>(e).On))
+        {
+            var sp = Proto.Get<SpawnPointComponent>(e);
+            if (_bodies.TryBodyPoseInSpace0(sp.On, out var centre, out var rot, out double rBody, out _))
+            {
+                var local = Vector3D.Transform(p.ToDouble() - centre, Quaternion<double>.Conjugate(rot));
+                double r = local.Length;
+                if (r > 1.0)
+                {
+                    var (lat, lon) = Asswipe.Shared.Data.Space.SolarSystem.Coordinates(local / r);
+                    double baseR = rBody;
+                    if (_bodies.PlanetOf(sp.On) is var pl && pl != Entity.Null)
+                    {
+                        var gSys = Core.SystemRegistry.GetSystem<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                        if (gSys?.Soon(pl.Get<Asswipe.Shared.Components.Planet.PlanetComponent>()) is { } g)
+                            baseR = g.Radius + g.Underfoot(local / r);
+                    }
+                    double h = Math.Round(r - baseR, 3);
+                    Proto.Edit(e, (ref SpawnPointComponent s) =>
+                    {
+                        (s.Latitude, s.Longitude, s.Height) = (Math.Round(lat, 6), Math.Round(lon, 6), h);
+                    });
+                }
+            }
+        }
         else PutAt(e, p);
     }
 
@@ -812,6 +982,12 @@ public sealed class MapEditorSystem : EntitySystem
     {
         if (Selected is not { } e) return;
         if (_selKind == MapObjectKind.Stamp) { _stamps.Turn(e, degrees); Edited(); return; }
+        if (_selKind == MapObjectKind.Spawn && !string.IsNullOrWhiteSpace(Proto.Get<SpawnPointComponent>(e).On))
+        {
+            Proto.Edit(e, (ref SpawnPointComponent s) => s.Heading = (float)Math.IEEERemainder(s.Heading - degrees, 360.0));
+            Edited();
+            return;
+        }
         var r = Proto.GetEuler(e);
         Proto.SetEuler(e, r with { Y = Wrap(r.Y + degrees) });
         Edited();
@@ -834,7 +1010,7 @@ public sealed class MapEditorSystem : EntitySystem
             MapObjectKind.Brush => $"{Proto.Get<MapBrushComponent>(e).Tag} {name}",
             MapObjectKind.Lane => $"lane track {name}",
             MapObjectKind.Zone => $"free-roam zone {name}",
-            MapObjectKind.Spawn => $"{Proto.Get<SpawnPointComponent>(e).Kind} spawn {name}",
+            MapObjectKind.Spawn => $"{Proto.Get<SpawnPointComponent>(e).Kind} spawn {name}" + (Proto.Get<SpawnPointComponent>(e).On is { Length: > 0 } onB ? $" on {onB}" : ""),
             MapObjectKind.Stamp => EditorStampSystem.Describe(Proto.Get<LevelStampComponent>(e)) + (_stamps.Refused(e) ? " (can't be placed)" : string.Empty),
             _ => $"prop {name} ({e.Proto})"
         };
@@ -850,7 +1026,9 @@ public sealed class MapEditorSystem : EntitySystem
         foreach (var e in Objects())
         {
             if (KindOf(e) is MapObjectKind.Brush or MapObjectKind.Stamp) continue;
-            if (!EditorViewport.TryProject(Proto.Get<TransformComponent>(e).Position, out Vector2 screen)) continue;
+            var pos = KindOf(e) == MapObjectKind.Spawn && TrySpawnPose(e, out var sAt, out _)
+                ? sAt : Proto.Get<TransformComponent>(e).Position;
+            if (!EditorViewport.TryProject(pos, out Vector2 screen)) continue;
             float px = Vector2.Distance(screen, mouse);
             if (px < bestPx) { bestPx = px; uid = e.Uid; }
         }
@@ -933,7 +1111,8 @@ public sealed class MapEditorSystem : EntitySystem
         if (_spawn.IsOpen || _spawn.Placing || _spawn.Took) return;
         if (!Input.IsKeyboardCapturedByUi && Input.IsKeyPressedRaw(Key.Escape))
         {
-            if (_ruler.On) Handle("map:ruler");
+            if (ActivePlaceTool != MapPlaceTool.None) BeginPlaceTool(MapPlaceTool.None);
+            else if (_ruler.On) Handle("map:ruler");
             else if (_looking) Free(false);
             else if (!Out()) Handle("map:close");
             return;
@@ -984,7 +1163,14 @@ public sealed class MapEditorSystem : EntitySystem
             }
         }
 
-        if (Input.IsMouseCapturedByUi && !_dragging && !Gizmo.Dragging || Input.CursorMode == EngineCursorMode.Raw) return;
+        if (Input.IsMouseCapturedByUi && !_dragging && !Gizmo.Dragging && !_velHandleDrag || Input.CursorMode == EngineCursorMode.Raw) return;
+
+        // Interactive click-to-place planetary / orbital stamp & spawn modes win over normal selection.
+        if (ActivePlaceTool != MapPlaceTool.None)
+        {
+            UpdatePlacementTool();
+            return;
+        }
 
         if (_ruler.On)
         {
@@ -994,7 +1180,10 @@ public sealed class MapEditorSystem : EntitySystem
             return;
         }
 
-        // The selected brush or prop gets a move / rotate / scale gizmo; its handles win over picking and plane drags.
+        // Interactive 3D orbital velocity handle (KSP maneuver node style) wins over gizmo & picking when hovered/dragged.
+        if (!_dragging && !Gizmo.Dragging && UpdateVelHandle()) return;
+
+        // The selected brush, prop, or stamp gets a move / rotate / scale gizmo; its handles win over picking and plane drags.
         if (!_dragging && UpdateGizmo()) return;
 
         if (Input.IsMouseButtonPressed(MouseButton.Left) && EditorViewport.TryMouseRay(out var origin, out var dir))
@@ -1026,8 +1215,10 @@ public sealed class MapEditorSystem : EntitySystem
             {
                 if (twice && uid == _selUid && _selKind == MapObjectKind.Stamp) { Into(); return; }
                 Select(uid);
-                _surfaceDrag = stamp != null && Proto.Get<LevelStampComponent>(stamp).On.Length > 0;
-                if (_surfaceDrag)
+                var picked = _doc.Find(uid);
+                _surfaceDrag = picked != null && KindOf(picked) == MapObjectKind.Stamp && Proto.Get<LevelStampComponent>(picked).On.Length > 0;
+                _spawnSurfaceDrag = picked != null && KindOf(picked) == MapObjectKind.Spawn && !string.IsNullOrWhiteSpace(Proto.Get<SpawnPointComponent>(picked).On);
+                if (_surfaceDrag || _spawnSurfaceDrag)
                 {
                     _stampDown = Input.MousePosition;
                     _dragging = true;
@@ -1048,14 +1239,16 @@ public sealed class MapEditorSystem : EntitySystem
 
         if (_dragging)
         {
-            if (!Input.IsMouseButtonDown(MouseButton.Left) || _selKind == null) { _dragging = false; return; }
-            if (_surfaceDrag && Selected is { } level)
+            if (!Input.IsMouseButtonDown(MouseButton.Left) || _selKind == null) { _dragging = false; _surfaceDrag = _spawnSurfaceDrag = false; return; }
+            if ((_surfaceDrag || _spawnSurfaceDrag) && Selected is { } anchored)
             {
                 if (Vector2.DistanceSquared(Input.MousePosition, _stampDown) > 4f &&
-                    EditorViewport.TryMouseRay(out var eye, out var ray) && _stamps.DragSurface(level, eye, ray))
+                    EditorViewport.TryMouseRay(out var eye, out var ray) &&
+                    (_surfaceDrag ? _stamps.DragSurface(anchored, eye, ray) : _stamps.DragSpawnSurface(anchored, eye, ray)))
                 {
                     _stampDown = Input.MousePosition;
                     Edited();
+                    BuildProps();
                 }
                 return;
             }
@@ -1218,21 +1411,397 @@ public sealed class MapEditorSystem : EntitySystem
     {
         _uiDirty = false;
         SetText(_status, _statusText);
-        string file = _files.Count > 0 && _fileIndex < _files.Count ? _files[_fileIndex].FileName : "(no maps)";
+        string file = _files.FirstOrDefault(f => f.Id.Equals(_mapId, StringComparison.OrdinalIgnoreCase))?.FileName
+            ?? (_mapId.Length > 0 ? $"{_mapId}.yml" : "(no map)");
         SetText(_mapLabel, file);
-        SetText(_selLabel, SelectedBody is { } id ? $"{id} (initial orbit)" : _selKind == null ? "Nothing selected (click an object)" : Describe(_selUid));
+        string activeBody = ActiveBodyForTools() ?? "System";
+        SetText(_bodyLabel, $"Body: {activeBody}");
+        SetText(_templateLabel, $"Template: {(_stampTemplate.Length > 0 ? _stampTemplate : "(none)")}");
+        SetText(_selLabel, SelectedBody is { } id ? $"{id} (initial orbit)" : _selKind == null ? "Nothing selected (click)" : Describe(_selUid));
         SetText(_gridLabel, GridText(Grid) + " (G)");
+        SetText(_orbitsButton, ShowAllOrbits ? "Orbits: all" : "Orbits: auto");
         SetText(_timeButton, TimeText(Rules.TimeSpeeds[_timeIndex]));
-        SetText(_handsButton, _ghost.Grabbing ? "Hands grab: on" : "Hands grab: off");
-        SetText(_flyButton, _looking ? "Look: Alt for mouse" : "Look around (V)");
+        SetText(_handsButton, _ghost.Grabbing ? "Hands: on" : "Hands: off");
+        SetText(_flyButton, _looking ? "Look: Alt=mouse" : "Look (V)");
+        SetText(_placeSurfaceBtn, ActivePlaceTool == MapPlaceTool.SurfaceStamp ? "* Surface *" : "Place Surface");
+        SetText(_placeOrbitBtn, ActivePlaceTool == MapPlaceTool.OrbitStamp ? "* Orbit *" : "Place Orbit");
+        SetText(_placeSpawnBtn, ActivePlaceTool == MapPlaceTool.PlanetSpawn ? "* Spawn *" : "Planet Spawn");
+
+        if (_stampActionsPanel.IsAlive() && _stampActionsPanel.Has<WidgetComponent>())
+            _stampActionsPanel.Get<WidgetComponent>().Visible = _selKind == MapObjectKind.Stamp;
+        if (_spawnActionsPanel.IsAlive() && _spawnActionsPanel.Has<WidgetComponent>())
+            _spawnActionsPanel.Get<WidgetComponent>().Visible = _selKind == MapObjectKind.Spawn && _bodies.Landable().Any();
+
         string tele = _telescopic.Breadcrumb;
         string levelChain = string.Join(" > ", _levels.Names.Append(_mapId));
         SetText(_whereLabel, string.IsNullOrEmpty(tele) || tele == "Local Origin"
             ? string.Join(" > ", _sky.Names().Concat(_levels.Names).Append(_mapId))
-            : $"{tele}  |  {levelChain}");
+            : $"{tele} | {levelChain}");
         var counts = Objects().GroupBy(e => KindOf(e)!.Value).ToDictionary(k => k.Key, k => k.Count());
         int Count(MapObjectKind kind) => counts.GetValueOrDefault(kind);
-        SetText(_countLabel, $"{_mapId}{(_unsaved ? " *" : string.Empty)}: {Count(MapObjectKind.Brush)} boxes, {Count(MapObjectKind.Lane)} lanes, {Count(MapObjectKind.Zone)} zones, {Count(MapObjectKind.Spawn)} spawns, {Count(MapObjectKind.Prop)} props, {Count(MapObjectKind.Stamp)} levels");
+        SetText(_countLabel, $"{_mapId}{(_unsaved ? "*" : "")}: {Count(MapObjectKind.Stamp)} stp, {Count(MapObjectKind.Spawn)} spw, {Count(MapObjectKind.Brush)} box, {Count(MapObjectKind.Prop)} prp");
+    }
+
+    // =====================================================================================================
+    // Planetary & Orbital Placement Tools + 3D Velocity Maneuver Handle
+    // =====================================================================================================
+
+    /// <summary>The celestial body that planetary/orbital tools target right now.</summary>
+    internal string? ActiveBodyForTools()
+    {
+        if (SelectedBody is { Length: > 0 } selBody) return selBody;
+        if (Selected is { } e)
+        {
+            if (_selKind == MapObjectKind.Stamp && Proto.Get<LevelStampComponent>(e).On is { Length: > 0 } sOn) return sOn;
+            if (_selKind == MapObjectKind.Spawn && Proto.Get<SpawnPointComponent>(e).On is { Length: > 0 } spOn) return spOn;
+        }
+        if (_telescopic.ActiveBodyId is { Length: > 0 } tele) return tele;
+        if (_bodies.TryPlanet(0, out string home, out _)) return home;
+        return _bodies.AllBodies().FirstOrDefault();
+    }
+
+    private void BeginPlaceTool(MapPlaceTool tool)
+    {
+        ActivePlaceTool = tool;
+        _placePreviewValid = false;
+        _placePreviewPath.Clear();
+        _placeHeading = 0f;
+        _placeHeight = 0.0;
+        _placeInclination = 0.0;
+        if (tool == MapPlaceTool.OrbitStamp)
+        {
+            string? body = ActiveBodyForTools();
+            _placeOrbitAlt = body != null ? _stamps.SafeOrbitAltitude(body) : 300.0;
+            if (body != null && _view.Distance < 600f && _sky.Frame(body) is { } frame)
+                Look(frame, $"Place Orbit ({_stampTemplate}) round {body}: click orbit plane | Wheel: alt | Shift+Wheel: incl | RMB/Esc: stop.");
+            else
+                SetStatus($"Place Orbit ({_stampTemplate}) round {body ?? "planet"}: click orbit plane | Wheel: alt | Shift+Wheel: incl.");
+        }
+        else if (tool == MapPlaceTool.SurfaceStamp)
+        {
+            if (string.IsNullOrEmpty(_stampTemplate)) { ActivePlaceTool = MapPlaceTool.None; SetStatus("No stampable level templates available."); return; }
+            SetStatus($"Place Surface ({_stampTemplate}): click planet | Wheel: heading | Shift+Wheel: height | RMB/Esc: stop.");
+        }
+        else if (tool == MapPlaceTool.PlanetSpawn)
+        {
+            SetStatus("Planet Spawn: click any planet surface | Wheel: heading | RMB/Esc: stop.");
+        }
+        else
+        {
+            SetStatus("Placement tool stopped.");
+        }
+        _uiDirty = true;
+    }
+
+    private void ApplyStampPreset(StampOrbitPreset preset)
+    {
+        if (Selected is not { } e || _selKind != MapObjectKind.Stamp) { SetStatus("Select a stamp first."); return; }
+        if (!_stamps.ApplyPreset(e, preset, out string msg)) { SetStatus(msg); return; }
+        Edited();
+        BuildProps();
+        SetStatus(msg);
+    }
+
+    private void ApplySpawnGroundSnap(bool lockToPlanet)
+    {
+        if (Selected is not { } e || _selKind != MapObjectKind.Spawn) { SetStatus("Select a spawn point first."); return; }
+        var sp = Proto.Get<SpawnPointComponent>(e);
+        if (lockToPlanet || string.IsNullOrWhiteSpace(sp.On))
+        {
+            var landable = _bodies.Landable().ToList();
+            string? body = !string.IsNullOrWhiteSpace(sp.On) && landable.Contains(sp.On) ? sp.On
+                : ActiveBodyForTools() is { Length: > 0 } ab && landable.Contains(ab) ? ab
+                : _bodies.TryPlanet(0, out string home, out _) && landable.Contains(home) ? home
+                : landable.FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(body)) { SetStatus("No landable planet in this map."); return; }
+            var curPos = PositionOf(e).ToDouble();
+            if (_bodies.TryCoordinates(curPos, out string hitBody, out double lat, out double lon, out _) && hitBody == body)
+            {
+                Proto.Edit(e, (ref SpawnPointComponent s) => { s.On = body; s.Latitude = Math.Round(lat, 6); s.Longitude = Math.Round(lon, 6); s.Height = 0.0; });
+            }
+            else if (_bodies.TryBodyPoseInSpace0(body, out var centre, out var rot, out _, out _))
+            {
+                var local = Vector3D.Transform(curPos - centre, Quaternion<double>.Conjugate(rot));
+                if (local.Length > 1.0)
+                {
+                    var (cLat, cLon) = Asswipe.Shared.Data.Space.SolarSystem.Coordinates(Vector3D.Normalize(local));
+                    Proto.Edit(e, (ref SpawnPointComponent s) => { s.On = body; s.Latitude = Math.Round(cLat, 6); s.Longitude = Math.Round(cLon, 6); s.Height = 0.0; });
+                }
+                else
+                {
+                    Proto.Edit(e, (ref SpawnPointComponent s) => { s.On = body; s.Height = 0.0; });
+                }
+            }
+            Edited();
+            BuildProps();
+            SetStatus($"Locked {Describe(e.Uid)} to {body} surface (h=0).");
+            return;
+        }
+        Proto.Edit(e, (ref SpawnPointComponent s) => s.Height = 0.0);
+        Edited();
+        BuildProps();
+        SetStatus($"Snapped {Describe(e.Uid)} to ground (h=0).");
+    }
+
+    private void UpdatePlacementTool()
+    {
+        if (Input.IsMouseButtonPressed(MouseButton.Right)) { BeginPlaceTool(MapPlaceTool.None); return; }
+
+        bool shift = Input.IsKeyDownRaw(Key.ShiftLeft) || Input.IsKeyDownRaw(Key.ShiftRight);
+        float wheel = Input.ScrollDelta.Y;
+        if (MathF.Abs(wheel) > 0.0001f)
+        {
+            if (ActivePlaceTool == MapPlaceTool.SurfaceStamp)
+            {
+                if (shift) _placeHeight = Math.Round(_placeHeight + MathF.Sign(wheel) * MathF.Max(1f, Grid), 2);
+                else _placeHeading = (float)Math.IEEERemainder(_placeHeading + MathF.Sign(wheel) * 15.0, 360.0);
+            }
+            else if (ActivePlaceTool == MapPlaceTool.OrbitStamp)
+            {
+                if (shift) _placeInclination = Math.Clamp(_placeInclination + MathF.Sign(wheel) * 15.0, -90.0, 90.0);
+                else _placeOrbitAlt = Math.Clamp(Math.Round(_placeOrbitAlt * (wheel > 0 ? 1.12 : 0.89), 1), 10.0, 5_000_000.0);
+            }
+            else if (ActivePlaceTool == MapPlaceTool.PlanetSpawn)
+            {
+                _placeHeading = (float)Math.IEEERemainder(_placeHeading + MathF.Sign(wheel) * 15.0, 360.0);
+            }
+        }
+
+        _placePreviewValid = false;
+        _placePreviewPath.Clear();
+        if (!EditorViewport.TryMouseRay(out var origin, out var dir)) return;
+
+        if (ActivePlaceTool == MapPlaceTool.SurfaceStamp)
+        {
+            if (!_bodies.TryRayBody(origin, dir, out string body, out double lat, out double lon, out _, out _, landableOnly: true))
+                return;
+            var spec = new LevelStampComponent
+            {
+                Level = _stampTemplate,
+                On = body,
+                Latitude = Math.Round(lat, 6),
+                Longitude = Math.Round(lon, 6),
+                Height = _placeHeight,
+                Heading = _placeHeading
+            };
+            bool fine = _levelStamps.TryPreview(spec, new TransformComponent(), 0, _placePreviewPath, out int slot, out var at, out var turn, out var hull, out string err);
+            var ships = Core.SystemRegistry.GetSystem<ShipSystem>();
+            if (slot != 0 && ships != null && ships.Between(slot, 0, out var pose)) (at, turn) = (pose.Of(at), Quaternion.Normalize(pose.TurnFloat * turn));
+            (_placeStampSpec, _placePreviewAt, _placePreviewTurn, _placePreviewHull, _placePreviewValid, _placePreviewClear, _placePreviewError) =
+                (spec, at, turn, hull, at != default, fine, err);
+
+            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            {
+                if (!fine) { SetStatus(err); return; }
+                var entry = _doc.Add("LevelStamp");
+                SetName(entry, UniqueName(_stampTemplate.ToLowerInvariant()));
+                Proto.Edit(entry, (ref LevelStampComponent s) => s = spec);
+                Added(entry);
+                SetStatus($"Stamped {_stampTemplate} on {body} ({spec.Latitude:0.##}, {spec.Longitude:0.##}, h={spec.Height:0.#} m).");
+                if (!shift) BeginPlaceTool(MapPlaceTool.None);
+            }
+            return;
+        }
+
+        if (ActivePlaceTool == MapPlaceTool.OrbitStamp)
+        {
+            string? body = ActiveBodyForTools();
+            if (string.IsNullOrEmpty(body) || !_bodies.TryBodyPoseInSpace0(body, out var centre, out var bodyRot, out double rBody, out double maxElev))
+                return;
+            // Intersect mouse ray with the orbital plane passing through body centre, tilted by _placeInclination around body X axis.
+            var incRot = Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitX, _placeInclination * (Math.PI / 180.0));
+            var planeRot = Quaternion<double>.Normalize(bodyRot * incRot);
+            var planeNormal = Vector3D.Normalize(Vector3D.Transform(Vector3D<double>.UnitY, planeRot));
+            double denom = Vector3D.Dot(planeNormal, dir.ToDouble());
+            if (Math.Abs(denom) < 1e-4) return;
+            double t = Vector3D.Dot(centre - origin, planeNormal) / denom;
+            if (t <= 0.0) return;
+            var hit = origin + dir.ToDouble() * t;
+            var fromCentre = hit - centre;
+            double hitDist = fromCentre.Length;
+            if (hitDist < rBody * 0.25) return;
+
+            // Mouse radial distance drives altitude (unless overridden tightly), clamped above 10 m over radius.
+            double alt = Math.Max(10.0, Math.Round(hitDist - rBody, 1));
+            var localDir = Vector3D.Normalize(Vector3D.Transform(fromCentre, Quaternion<double>.Conjugate(bodyRot)));
+            var (lat, lon) = Asswipe.Shared.Data.Space.SolarSystem.Coordinates(localDir);
+            double round = _levelStamps.RoundSpeed(body, alt);
+            if (round <= 0.0) return;
+            // Compute local east & north velocity components tangent to the tilted orbital plane.
+            var localPlaneNorm = Vector3D.Transform(Vector3D<double>.UnitY, incRot);
+            var progradeLocal = Vector3D.Cross(localPlaneNorm, localDir);
+            progradeLocal = progradeLocal.Length > 1e-9 ? Vector3D.Normalize(progradeLocal) : Vector3D<double>.UnitX;
+            var eastLocal = Vector3D.Cross(Vector3D<double>.UnitY, localDir);
+            eastLocal = eastLocal.Length > 1e-9 ? Vector3D.Normalize(eastLocal) : Vector3D<double>.UnitX;
+            var northLocal = Vector3D.Cross(localDir, eastLocal);
+            var vel = new Vector3(
+                MathF.Round((float)(Vector3D.Dot(progradeLocal, eastLocal) * round), 3),
+                0f,
+                MathF.Round((float)(Vector3D.Dot(progradeLocal, northLocal) * round), 3));
+
+            var spec = new LevelStampComponent
+            {
+                Level = _stampTemplate,
+                On = body,
+                Latitude = Math.Round(lat, 6),
+                Longitude = Math.Round(lon, 6),
+                Height = alt,
+                Velocity = vel
+            };
+            bool hasDet = _levelStamps.TryOrbitDetails(spec, new TransformComponent(), 96, _placePreviewPath,
+                out int slot, out var at, out var turn, out var hull, out double low, out _, out _, out _, out _, out _, out var peri, out var apo, out var velW, out bool crashes);
+            var ships = Core.SystemRegistry.GetSystem<ShipSystem>();
+            if (slot != 0 && ships != null && ships.Between(slot, 0, out var pose))
+            {
+                (at, turn) = (pose.Of(at), Quaternion.Normalize(pose.TurnFloat * turn));
+                for (int i = 0; i < _placePreviewPath.Count; i++) _placePreviewPath[i] = pose.Of(_placePreviewPath[i]);
+                peri = pose.Of(peri);
+                apo = pose.Of(apo);
+                velW = Vector3D.Transform(velW, pose.Turn);
+            }
+            (_placeStampSpec, _placePreviewAt, _placePreviewTurn, _placePreviewHull, _placePreviewValid, _placePreviewClear, _placePreviewPeri, _placePreviewApo, _placePreviewVelWorld) =
+                (spec, at, turn, hull, hasDet, hasDet && !crashes, peri, apo, velW);
+            _placePreviewError = crashes ? $"Orbit hits {body} (Pe {StampForm.Metres(low)} < ground {StampForm.Metres(maxElev)})" : string.Empty;
+
+            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            {
+                if (!hasDet || crashes) { SetStatus(_placePreviewError.Length > 0 ? _placePreviewError : "Invalid orbit."); return; }
+                var entry = _doc.Add("LevelStamp");
+                SetName(entry, UniqueName(_stampTemplate.ToLowerInvariant()));
+                Proto.Edit(entry, (ref LevelStampComponent s) => s = spec);
+                Added(entry);
+                SetStatus($"Stamped {_stampTemplate} into orbit round {body} (h={alt:0.#} m, v={round:0.#} m/s).");
+                if (!shift) BeginPlaceTool(MapPlaceTool.None);
+            }
+            return;
+        }
+
+        if (ActivePlaceTool == MapPlaceTool.PlanetSpawn)
+        {
+            if (!_bodies.TryRayBody(origin, dir, out string body, out double lat, out double lon, out _, out _, landableOnly: true))
+                return;
+            var spec = new SpawnPointComponent
+            {
+                Kind = SpawnKind.Player,
+                On = body,
+                Latitude = Math.Round(lat, 6),
+                Longitude = Math.Round(lon, 6),
+                Height = 0.0,
+                Heading = _placeHeading
+            };
+            if (!_bodies.TrySurfacePose(body, spec.Latitude, spec.Longitude, 0.0, spec.Heading, out int slot, out var at, out var turn, openIfNeeded: false))
+                return;
+            var ships = Core.SystemRegistry.GetSystem<ShipSystem>();
+            if (slot != 0 && ships != null && ships.Between(slot, 0, out var pose)) (at, turn) = (pose.Of(at), Quaternion.Normalize(pose.TurnFloat * turn));
+            (_placeSpawnSpec, _placePreviewAt, _placePreviewTurn, _placePreviewValid, _placePreviewClear) = (spec, at, turn, true, true);
+
+            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            {
+                var entry = _doc.Add("PlayerSpawn");
+                SetName(entry, UniqueName("spawn"));
+                Proto.Edit(entry, (ref SpawnPointComponent s) => s = spec);
+                Added(entry);
+                SetStatus($"Placed PlayerSpawn on {body} ({spec.Latitude:0.##}, {spec.Longitude:0.##}, h=0 m).");
+                if (!shift) BeginPlaceTool(MapPlaceTool.None);
+            }
+        }
+    }
+
+    internal void DrawPlacementPreview(OverlayPen pen)
+    {
+        if (ActivePlaceTool == MapPlaceTool.None || !_placePreviewValid) return;
+        var good = new Vector4(0.35f, 1.0f, 0.55f, 0.95f);
+        var bad = new Vector4(1.0f, 0.32f, 0.28f, 0.95f);
+        var color = _placePreviewClear ? good : bad;
+
+        if (ActivePlaceTool == MapPlaceTool.PlanetSpawn)
+        {
+            Vector3 up = Vector3.Transform(Vector3.UnitY, _placePreviewTurn);
+            Vector3 fwd = Vector3.Transform(Vector3.UnitZ, _placePreviewTurn);
+            float s = MathF.Max(2f, _view.Distance * 0.02f);
+            pen.Line(_placePreviewAt, _placePreviewAt + (up * s).ToDouble(), good, 3f);
+            pen.Arrow(_placePreviewAt + (up * (s * 0.1f)).ToDouble(), _placePreviewAt + (up * (s * 0.1f) + fwd * (s * 0.8f)).ToDouble(), good, 2.5f, s * 0.2f);
+            pen.Point(_placePreviewAt, good, 12f);
+            return;
+        }
+
+        StampOutlineSystem.DrawBox(pen, _placePreviewAt, _placePreviewTurn, _placePreviewHull, color, 2.4f);
+        pen.Point(_placePreviewAt, color, 11f);
+        if (ActivePlaceTool == MapPlaceTool.OrbitStamp)
+        {
+            for (int i = 1; i < _placePreviewPath.Count; i++)
+                pen.Line(_placePreviewPath[i - 1], _placePreviewPath[i], color, 2.2f);
+            if (_placePreviewVelWorld.LengthSquared > 1e-6)
+            {
+                var velDir = Vector3D.Normalize(_placePreviewVelWorld);
+                double len = Math.Max(40.0, _view.Distance * 0.09);
+                pen.Arrow(_placePreviewAt, _placePreviewAt + velDir * len, new Vector4(1f, 0.8f, 0.2f, 0.95f), 2.5f, (float)(len * 0.2));
+            }
+        }
+    }
+
+    /// <summary>Computes the 3D velocity maneuver handle endpoints for the currently selected orbiting stamp.</summary>
+    internal bool TryOrbitVelocityHandle(out Vector3D<double> from, out Vector3D<double> tip, out bool hot)
+    {
+        (from, tip, hot) = (default, default, _velHandleHover || _velHandleDrag);
+        if (Selected is not { } e || _selKind != MapObjectKind.Stamp) return false;
+        if (!_stamps.TryWhere(e, out from, out _, out _) || !_stamps.TryTelemetry(e, out var tel) || !tel.Moves) return false;
+        if (tel.VelocityWorld.LengthSquared < 1e-6) return false;
+        double round = _levelStamps.RoundSpeed(tel.Body, Proto.Get<LevelStampComponent>(e).Height);
+        double refSpeed = round > 1.0 ? round : Math.Max(10.0, tel.SpeedMetersPerSec);
+        double baseLen = Math.Max(12.0, Gizmo.WorldSize(from, EyePosition) * 1.45);
+        double len = baseLen * Math.Clamp(tel.SpeedMetersPerSec / refSpeed, 0.35, 3.0);
+        tip = from + Vector3D.Normalize(tel.VelocityWorld) * len;
+        return true;
+    }
+
+    private bool UpdateVelHandle()
+    {
+        if (!_velHandleDrag)
+        {
+            _velHandleHover = false;
+            if (!TryOrbitVelocityHandle(out _, out var tip, out _)) return false;
+            if (!EditorViewport.TryProject(tip, out var screen)) return false;
+            _velHandleHover = Vector2.Distance(Input.MousePosition, screen) <= 14f;
+            if (_velHandleHover && Input.IsMouseButtonPressed(MouseButton.Left) && Selected is { } e && _stamps.TryWhere(e, out var at, out _, out _) && _stamps.TryTelemetry(e, out var tel))
+            {
+                _velHandleDrag = true;
+                _velDragPlaneOrigin = at;
+                _velDragPlaneNormal = Vector3.Normalize((EyePosition - at).ToFloat());
+                double round = _levelStamps.RoundSpeed(tel.Body, Proto.Get<LevelStampComponent>(e).Height);
+                double refSpeed = round > 1.0 ? round : Math.Max(10.0, tel.SpeedMetersPerSec);
+                double baseLen = Math.Max(12.0, Gizmo.WorldSize(at, EyePosition) * 1.45);
+                _velDragScale = refSpeed / baseLen;
+                return true;
+            }
+            return _velHandleHover;
+        }
+
+        if (!Input.IsMouseButtonDown(MouseButton.Left) || Selected is not { } sel || _selKind != MapObjectKind.Stamp)
+        {
+            _velHandleDrag = false;
+            return false;
+        }
+        if (EditorViewport.TryMouseRay(out var ro, out var rd))
+        {
+            double denom = Vector3.Dot(_velDragPlaneNormal, rd);
+            if (Math.Abs(denom) > 1e-5)
+            {
+                double t = Vector3D.Dot(_velDragPlaneOrigin - ro, _velDragPlaneNormal.ToDouble()) / denom;
+                if (t > 0.0)
+                {
+                    var hit = ro + rd.ToDouble() * t;
+                    var delta = hit - _velDragPlaneOrigin;
+                    var velWorld = delta * _velDragScale;
+                    if (_stamps.SetVelocityWorld(sel, velWorld))
+                    {
+                        Edited();
+                        BuildProps();
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     private void SetStatus(string text)

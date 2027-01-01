@@ -1,7 +1,7 @@
 # Map Editor — 3-Zone Studio Workbench layout:
-#   TopBar:    Map selector, File ops (New/Save/Play), Undo/Redo, Spawn, Grid, View presets, Editor Switcher, Exit
-#   LeftDock:  Scene metadata (ID/Name), Status/Count, Selection picker & actions, Viewport tools
-#   RightDock: Dedicated Properties inspector (never clips or crowds the left dock)
+#   TopBar:    Map selector, File ops (New/Save/Play), Undo/Redo, Spawn, Grid, View presets, Orbits toggle, Editor Switcher, Exit
+#   LeftDock:  Scene metadata (ID/Name), Celestial body switcher & Selection, Planetary/Orbital Stamp & Spawn Tools, Viewport tools
+#   RightDock: Dedicated Properties inspector + contextual Stamp/Spawn quick-action bar
 #   BottomBar: Compact hotkey bar
 - type: widget
   id: MapEditor
@@ -25,11 +25,11 @@
       anchorMin: [0, 0]
       anchorMax: [1, 0]
       position: [0, 0]
-      size: [0, 44]
+      size: [0, 42]
     - type: WidgetLayout
       direction: Horizontal
-      spacing: 6
-      padding: [12, 8, 12, 8]
+      spacing: 4
+      padding: [8, 7, 8, 7]
       crossAlignment: Center
     - type: WidgetPanel
       color: [0.06, 0.07, 0.09, 0.96]
@@ -41,25 +41,25 @@
     - widget: Label
       components:
       - type: WidgetRect
-        size: [126, 28]
+        size: [110, 28]
       - type: WidgetText
         text: MAP EDITOR
         font: stencil
-        fontSize: 20
+        fontSize: 18
         color: [1.0, 0.76, 0.24, 1.0]
     - widget: SmallButton
       name: MapLabel
       components:
       - type: WidgetRect
-        size: [176, 28]
+        size: [138, 28]
       - type: WidgetText
-        text: "Select map  v"
+        text: "Select map"
       - type: WidgetClickAction
         action: map:files-dropdown
     - widget: SmallButton
       components:
       - type: WidgetRect
-        size: [56, 28]
+        size: [52, 28]
       - type: WidgetText
         text: "Reload"
       - type: WidgetClickAction
@@ -67,7 +67,7 @@
     - widget: SmallButton
       components:
       - type: WidgetRect
-        size: [48, 28]
+        size: [42, 28]
       - type: WidgetText
         text: "New"
       - type: WidgetClickAction
@@ -75,7 +75,7 @@
     - widget: SmallButton
       components:
       - type: WidgetRect
-        size: [54, 28]
+        size: [46, 28]
       - type: WidgetText
         text: "Save"
       - type: WidgetClickAction
@@ -83,10 +83,10 @@
     - widget: PrimaryMenuButton
       components:
       - type: WidgetRect
-        size: [58, 28]
+        size: [50, 28]
       - type: WidgetText
         text: "Play"
-        fontSize: 14
+        fontSize: 13
         horizontalAlignment: Center
         padding: [4, 0, 4, 0]
       - type: WidgetClickAction
@@ -95,7 +95,7 @@
       name: UndoButton
       components:
       - type: WidgetRect
-        size: [52, 28]
+        size: [46, 28]
       - type: WidgetText
         text: "Undo"
       - type: WidgetClickAction
@@ -104,7 +104,7 @@
       name: RedoButton
       components:
       - type: WidgetRect
-        size: [52, 28]
+        size: [46, 28]
       - type: WidgetText
         text: "Redo"
       - type: WidgetClickAction
@@ -112,7 +112,7 @@
     - widget: SmallButton
       components:
       - type: WidgetRect
-        size: [92, 28]
+        size: [82, 28]
       - type: WidgetText
         text: "Spawn (F7)"
       - type: WidgetClickAction
@@ -121,7 +121,7 @@
       name: GridLabel
       components:
       - type: WidgetRect
-        size: [96, 28]
+        size: [92, 28]
       - type: WidgetText
         text: "Grid"
       - type: WidgetClickAction
@@ -130,7 +130,7 @@
       name: GizmoSpaceButton
       components:
       - type: WidgetRect
-        size: [84, 28]
+        size: [76, 28]
       - type: WidgetText
         text: "Local (X)"
       - type: WidgetClickAction
@@ -138,7 +138,7 @@
     - widget: SmallButton
       components:
       - type: WidgetRect
-        size: [62, 28]
+        size: [56, 28]
       - type: WidgetText
         text: "System"
       - type: WidgetClickAction
@@ -146,7 +146,7 @@
     - widget: SmallButton
       components:
       - type: WidgetRect
-        size: [58, 28]
+        size: [54, 28]
       - type: WidgetText
         text: "Planet"
       - type: WidgetClickAction
@@ -154,15 +154,24 @@
     - widget: SmallButton
       components:
       - type: WidgetRect
-        size: [48, 28]
+        size: [42, 28]
       - type: WidgetText
         text: "Map"
       - type: WidgetClickAction
         action: map:view-level
     - widget: SmallButton
+      name: OrbitsButton
       components:
       - type: WidgetRect
-        size: [66, 28]
+        size: [76, 28]
+      - type: WidgetText
+        text: "Orbits: all"
+      - type: WidgetClickAction
+        action: map:orbits-toggle
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [60, 28]
       - type: WidgetText
         text: "Editors"
       - type: WidgetClickAction
@@ -170,7 +179,7 @@
     - widget: DangerButton
       components:
       - type: WidgetRect
-        size: [54, 28]
+        size: [46, 28]
       - type: WidgetText
         text: "Exit"
       - type: WidgetClickAction
@@ -182,12 +191,12 @@
     - type: WidgetRect
       anchorMin: [0, 0]
       anchorMax: [0, 0]
-      position: [10, 54]
-      size: [272, 0]
+      position: [10, 50]
+      size: [276, 0]
     - type: WidgetLayout
       direction: Vertical
-      spacing: 6
-      padding: [12, 10, 12, 12]
+      spacing: 4
+      padding: [10, 8, 10, 10]
     - type: WidgetPanel
       color: [0.065, 0.075, 0.095, 0.94]
       cornerRadius: 8
@@ -203,26 +212,28 @@
       name: StatusLabel
       components:
       - type: WidgetRect
-        size: [248, 34]
+        size: [254, 30]
         clipChildren: true
       - type: WidgetText
         text: ""
+        fontSize: 11
     - widget: DimMonoLabel
       name: CountLabel
       components:
       - type: WidgetRect
-        size: [248, 28]
+        size: [254, 18]
         clipChildren: true
       - type: WidgetText
         text: ""
+        fontSize: 11
     - widget: TextField
       name: MapIdInput
       components:
       - type: WidgetRect
-        size: [248, 28]
+        size: [254, 24]
       - type: WidgetText
-        fontSize: 13
-        padding: [8, 4, 8, 4]
+        fontSize: 12
+        padding: [6, 3, 6, 3]
       - type: WidgetTextInput
         placeholder: file id (Enter saves)
         action: map:id
@@ -231,10 +242,10 @@
       name: MapNameInput
       components:
       - type: WidgetRect
-        size: [248, 28]
+        size: [254, 24]
       - type: WidgetText
-        fontSize: 13
-        padding: [8, 4, 8, 4]
+        fontSize: 12
+        padding: [6, 3, 6, 3]
       - type: WidgetTextInput
         placeholder: display name (Enter sets)
         action: map:name
@@ -243,19 +254,29 @@
       name: WhereLabel
       components:
       - type: WidgetRect
-        size: [248, 18]
+        size: [254, 16]
         clipChildren: true
       - type: WidgetText
         text: ""
+        fontSize: 11
     - widget: SectionHeader
       components:
       - type: WidgetText
-        text: "SELECTION & OUTLINER"
+        text: "CELESTIAL & SELECTION"
+    - widget: AnimEditorDropButton
+      name: BodyLabel
+      components:
+      - type: WidgetRect
+        size: [254, 26]
+      - type: WidgetText
+        text: "Body: System"
+      - type: WidgetClickAction
+        action: map:body-dropdown
     - widget: AnimEditorDropButton
       name: SelectionLabel
       components:
       - type: WidgetRect
-        size: [248, 28]
+        size: [254, 26]
       - type: WidgetClickAction
         action: map:sel-dropdown
     - widget: HRow
@@ -263,7 +284,7 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [76, 26]
+          size: [80, 24]
         - type: WidgetText
           text: "Frame (F)"
         - type: WidgetClickAction
@@ -271,7 +292,7 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [82, 26]
+          size: [84, 24]
         - type: WidgetText
           text: "Duplicate"
         - type: WidgetClickAction
@@ -279,7 +300,7 @@
       - widget: DangerButton
         components:
         - type: WidgetRect
-          size: [74, 26]
+          size: [78, 24]
         - type: WidgetText
           text: "Delete"
         - type: WidgetClickAction
@@ -289,7 +310,7 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [120, 26]
+          size: [124, 24]
         - type: WidgetText
           text: "Into level"
         - type: WidgetClickAction
@@ -297,11 +318,64 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [120, 26]
+          size: [124, 24]
         - type: WidgetText
           text: "Back out"
         - type: WidgetClickAction
           action: map:out
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
+        text: "STAMP & SPAWN TOOLS"
+    - widget: AnimEditorDropButton
+      name: StampTemplateLabel
+      components:
+      - type: WidgetRect
+        size: [254, 26]
+      - type: WidgetText
+        text: "Template: Station"
+      - type: WidgetClickAction
+        action: map:template-dropdown
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PlaceSurfaceButton
+        components:
+        - type: WidgetRect
+          size: [124, 26]
+        - type: WidgetText
+          text: "Place Surface"
+        - type: WidgetClickAction
+          action: map:place-surface
+      - widget: SmallButton
+        name: PlaceOrbitButton
+        components:
+        - type: WidgetRect
+          size: [124, 26]
+        - type: WidgetText
+          text: "Place Orbit"
+        - type: WidgetClickAction
+          action: map:place-orbit
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PlaceSpawnButton
+        components:
+        - type: WidgetRect
+          size: [124, 24]
+        - type: WidgetText
+          text: "Planet Spawn"
+        - type: WidgetClickAction
+          action: map:place-spawn
+      - widget: SmallButton
+        name: StopToolButton
+        components:
+        - type: WidgetRect
+          size: [124, 24]
+        - type: WidgetText
+          text: "Stop Tool"
+        - type: WidgetClickAction
+          action: map:place-stop
     - widget: SectionHeader
       components:
       - type: WidgetText
@@ -312,7 +386,7 @@
         name: HandsButton
         components:
         - type: WidgetRect
-          size: [120, 26]
+          size: [124, 24]
         - type: WidgetText
           text: "Hands: off"
         - type: WidgetClickAction
@@ -321,7 +395,7 @@
         name: FlyButton
         components:
         - type: WidgetRect
-          size: [120, 26]
+          size: [124, 24]
         - type: WidgetText
           text: "Look (V)"
         - type: WidgetClickAction
@@ -331,7 +405,7 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [120, 26]
+          size: [124, 24]
         - type: WidgetText
           text: "Ruler"
         - type: WidgetClickAction
@@ -340,7 +414,7 @@
         name: TimeButton
         components:
         - type: WidgetRect
-          size: [120, 26]
+          size: [124, 24]
         - type: WidgetText
           text: "Time x1"
         - type: WidgetClickAction
@@ -353,12 +427,12 @@
       anchorMin: [1, 0]
       anchorMax: [1, 0]
       pivot: [1, 0]
-      position: [-10, 54]
+      position: [-10, 50]
       size: [332, 0]
     - type: WidgetLayout
       direction: Vertical
       spacing: 6
-      padding: [10, 10, 10, 12]
+      padding: [10, 8, 10, 10]
     - type: WidgetPanel
       color: [0.065, 0.075, 0.095, 0.94]
       cornerRadius: 8
@@ -382,6 +456,108 @@
       - type: WidgetPanel
         color: [0.04, 0.048, 0.062, 1.0]
         cornerRadius: 5
+    - name: StampActionsPanel
+      components:
+      - type: WidgetRect
+        size: [312, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 4
+      children:
+      - widget: SectionHeader
+        components:
+        - type: WidgetText
+          text: "ORBIT & SURFACE PRESETS"
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Snap Ground"
+          - type: WidgetClickAction
+            action: map:stamp-ground
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Circularize"
+          - type: WidgetClickAction
+            action: map:stamp-circularize
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Equatorial"
+          - type: WidgetClickAction
+            action: map:stamp-equatorial
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [74, 25]
+          - type: WidgetText
+            text: "Polar"
+          - type: WidgetClickAction
+            action: map:stamp-polar
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [74, 25]
+          - type: WidgetText
+            text: "Retro"
+          - type: WidgetClickAction
+            action: map:stamp-retrograde
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [74, 25]
+          - type: WidgetText
+            text: "-10% v"
+          - type: WidgetClickAction
+            action: map:stamp-brake
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [74, 25]
+          - type: WidgetText
+            text: "+10% v"
+          - type: WidgetClickAction
+            action: map:stamp-boost
+    - name: SpawnActionsPanel
+      components:
+      - type: WidgetRect
+        size: [312, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 4
+      children:
+      - widget: SectionHeader
+        components:
+        - type: WidgetText
+          text: "PLANET SPAWN ACTIONS"
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [152, 25]
+          - type: WidgetText
+            text: "Snap Ground (h=0)"
+          - type: WidgetClickAction
+            action: map:spawn-ground
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [152, 25]
+          - type: WidgetText
+            text: "Lock to Planet"
+          - type: WidgetClickAction
+            action: map:spawn-lock-planet
 
   # --- BOTTOM HOTKEY BAR --------------------------------------------------------------------------------
   - widget: DimMonoLabel
@@ -391,11 +567,11 @@
       anchorMin: [0.5, 1]
       anchorMax: [0.5, 1]
       pivot: [0.5, 1]
-      position: [0, -8]
-      size: [860, 22]
+      position: [0, -6]
+      size: [940, 22]
     - type: WidgetPanel
-      color: [0.05, 0.06, 0.08, 0.85]
+      color: [0.05, 0.06, 0.08, 0.88]
       cornerRadius: 4
     - type: WidgetText
-      text: "Click select | Gizmo drag | X Local/World | Ctrl+Z/Y Undo/Redo | F7 Spawn | Tab next | F frame | Ctrl+D dup | Ctrl+S save | WASD+RMB fly"
+      text: "Click select | Drag globe/vel handle | X Local/World | Ctrl+Z/Y Undo | F7 Spawn | Tab next | F frame | Ctrl+S save | WASD+RMB fly"
       horizontalAlignment: Center

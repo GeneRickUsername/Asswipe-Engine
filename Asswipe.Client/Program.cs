@@ -67,6 +67,15 @@ public class Program
             app.ConfigureAnimCapture(suiteId, outDir);
         }
 
+        // Map Editor visual capture mode: --capture-editor <mapId> <outDir>
+        int edArg = Array.IndexOf(args, "--capture-editor");
+        if (edArg >= 0)
+        {
+            string mapId = edArg + 1 < args.Length ? args[edArg + 1] : "Solar";
+            string outDir = edArg + 2 < args.Length ? args[edArg + 2] : "editor_shots";
+            app.ConfigureEditorCapture(mapId, outDir);
+        }
+
         app.InitializeAndRun();
     }
 }

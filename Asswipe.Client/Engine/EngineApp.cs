@@ -11,6 +11,7 @@ using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Services;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Engine;
@@ -86,6 +87,11 @@ public abstract class EngineApp : EngineClass, IDisposable
     private bool _animCaptureOpened;
     private int _animCaptureStep;
     private int _animCaptureWaitFrames;
+
+    private string? _editorCaptureMap;
+    private string? _editorCaptureDir;
+    private int _editorCaptureStep;
+    private int _editorCaptureWaitFrames;
 
     private string? _benchMap;
     private string _benchProto = "BlueHeavyTrooper";
@@ -167,6 +173,14 @@ public abstract class EngineApp : EngineClass, IDisposable
         _animCaptureOpened = false;
         _animCaptureStep = 0;
         _animCaptureWaitFrames = 18;
+    }
+
+    public void ConfigureEditorCapture(string mapId, string outDir)
+    {
+        _editorCaptureMap = mapId;
+        _editorCaptureDir = outDir;
+        _editorCaptureStep = 0;
+        _editorCaptureWaitFrames = 12;
     }
 
     /// <summary>When false, skips the 60 FPS sleep cap (used by benchmarks and headless test scenarios).</summary>
@@ -691,6 +705,11 @@ public abstract class EngineApp : EngineClass, IDisposable
             StepAnimRefCapture(swapchain);
         }
 
+        if (_editorCaptureDir != null)
+        {
+            StepEditorCapture(swapchain);
+        }
+
         if (_benchMap != null)
         {
             if (!_benchMapLoaded)
@@ -1024,6 +1043,97 @@ public abstract class EngineApp : EngineClass, IDisposable
         Window.FramebufferResized -= OnFramebufferResized;
         Window.Dispose();
         IoCManager.Clear();
+    }
+
+    private void StepEditorCapture(VulkanSwapchain swapchain)
+    {
+        var screens = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.UiScreenSystem>();
+        var editor = IoCManager.Resolve<Asswipe.Client.Systems.Editor.MapEditorSystem>();
+        var spawn = IoCManager.Resolve<Asswipe.Client.Systems.UI.SpawnMenuSystem>();
+        var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
+
+        void Save(string name)
+        {
+            Directory.CreateDirectory(_editorCaptureDir!);
+            string path = Path.Combine(_editorCaptureDir!, name);
+            var img = swapchain.SwapchainImages[swapchain.ImageIndex];
+            TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, path);
+            Console.WriteLine($"[EditorCapture] Saved {Path.GetFullPath(path)}");
+        }
+
+        int FindStampUid(string level)
+        {
+            var e = editor.Document.Entities.FirstOrDefault(x =>
+                proto.Has<Asswipe.Shared.Components.Space.LevelStampComponent>(x) &&
+                string.Equals(proto.Get<Asswipe.Shared.Components.Space.LevelStampComponent>(x).Level, level, StringComparison.OrdinalIgnoreCase));
+            return e?.Uid ?? 0;
+        }
+
+        if (_editorCaptureStep == 0)
+        {
+            screens.Show(Asswipe.Client.Systems.Editor.MapEditorSystem.ScreenId);
+            _editorCaptureStep = 1;
+            _editorCaptureWaitFrames = 35;
+            return;
+        }
+        if (--_editorCaptureWaitFrames > 0) return;
+
+        switch (_editorCaptureStep)
+        {
+            case 1:
+                // Verify fresh startup loads Sky.yml (NOT a flat NewMap arena!).
+                Save("00_editor_startup_sky.png");
+                editor.LoadFile(_editorCaptureMap ?? "Solar");
+                _editorCaptureStep = 2;
+                _editorCaptureWaitFrames = 45;
+                break;
+            case 2:
+                Save("01_editor_solar_default.png");
+                int arenaUid = FindStampUid("Arena");
+                if (arenaUid != 0) editor.Select(arenaUid);
+                editor.Handle("map:view-planet");
+                _editorCaptureStep = 3;
+                _editorCaptureWaitFrames = 14;
+                break;
+            case 3:
+                Save("02_editor_planet_arena.png");
+                int stationUid = FindStampUid("Station");
+                if (stationUid != 0) editor.Select(stationUid);
+                _editorCaptureStep = 4;
+                _editorCaptureWaitFrames = 10;
+                break;
+            case 4:
+                Save("03_editor_planet_station.png");
+                editor.Handle("map:view-system");
+                _editorCaptureStep = 5;
+                _editorCaptureWaitFrames = 10;
+                break;
+            case 5:
+                Save("04_editor_system.png");
+                // Test planet-anchored PlayerSpawn + Inspector
+                editor.Handle("map:view-planet");
+                var spawnEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SpawnPointComponent>(x));
+                if (spawnEnt != null)
+                {
+                    editor.Select(spawnEnt.Uid);
+                    editor.Handle("map:spawn-lock-planet");
+                }
+                _editorCaptureStep = 6;
+                _editorCaptureWaitFrames = 12;
+                break;
+            case 6:
+                Save("05_editor_planet_spawn.png");
+                spawn.Open(Asswipe.Client.Systems.UI.SpawnTab.Levels);
+                _editorCaptureStep = 7;
+                _editorCaptureWaitFrames = 10;
+                break;
+            case 7:
+                Save("06_editor_spawn_levels.png");
+                spawn.Close();
+                _editorCaptureDir = null;
+                RequestClose();
+                break;
+        }
     }
 
     private void StepAnimRefCapture(VulkanSwapchain swapchain)

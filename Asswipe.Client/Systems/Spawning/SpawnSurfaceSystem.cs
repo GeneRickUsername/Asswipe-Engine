@@ -16,6 +16,7 @@ namespace Asswipe.Client.Systems.Spawning;
 public sealed class SpawnSurfaceSystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private SolarBodySystem _bodies = default!;
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
@@ -39,15 +40,22 @@ public sealed class SpawnSurfaceSystem : EntitySystem
     {
         spot = default;
         float reach = Rules.Reach;
-        double far;
-        if (Core.WorldQuery.RaycastWorld(origin, way, reach, out var hit)) far = hit.Distance;
-        else
+        if (Core.WorldQuery.RaycastWorld(origin, way, reach, out var hit))
         {
-            far = MathF.Abs(way.Y) > 1e-4f ? (floor - origin.Y) / way.Y : -1.0;
-            if (far <= 0.0 || far > reach) return false;
+            var at = origin + way.ToDouble() * hit.Distance;
+            spot = new SpawnSpot(at, Upright(at));
+            return true;
         }
-        var at = origin + way.ToDouble() * far;
-        spot = new SpawnSpot(at, Upright(at));
+        // Analytical planet/moon intersection works from Planet and System views too.
+        if (_bodies.TryRayBody(origin, way, out _, out _, out _, out var bodyHit, out var bodyUp, landableOnly: true))
+        {
+            spot = new SpawnSpot(bodyHit, bodyUp);
+            return true;
+        }
+        double far = MathF.Abs(way.Y) > 1e-4f ? (floor - origin.Y) / way.Y : -1.0;
+        if (far <= 0.0 || far > reach) return false;
+        var flat = origin + way.ToDouble() * far;
+        spot = new SpawnSpot(flat, Upright(flat));
         return true;
     }
 

@@ -50,9 +50,9 @@ public sealed class SpawnLevelsSystem : EntitySystem
         _pending.Clear();
         Fill(_levelRows, "LevelRows", LevelRows, "stamp:level");
         Fill(_stampRows, "StampRows", StampRows, "stamp:pick");
-        _levels = MapFiles.ListLevels().Where(f => f.Valid && !f.Id.Equals(_maps.CurrentMapId, StringComparison.OrdinalIgnoreCase)).Select(f => f.Id).ToList();
+        _levels = MapFiles.ListStampables().Where(f => f.Valid && !f.Id.Equals(_maps.CurrentMapId, StringComparison.OrdinalIgnoreCase)).Select(f => f.Id).ToList();
         if (!_levels.Contains(Form.What.Level)) Form.What.Level = _levels.FirstOrDefault() ?? string.Empty;
-        Form.Build(_bodies.Landable().ToList());
+        Form.Build(_bodies.AllBodies().ToList());
         _said = string.Empty;
     }
 
@@ -178,7 +178,7 @@ public sealed class SpawnLevelsSystem : EntitySystem
         {
             if (!_table.TryHandle(action, widget, text, Form.Rows, out int row, out bool changed)) return;
             _row = row;
-            if (changed) { Form.Build(_bodies.Landable().ToList()); _row = Math.Min(_row, Form.Rows.Count - 1); }
+            if (changed) { Form.Build(_bodies.AllBodies().ToList()); _row = Math.Min(_row, Form.Rows.Count - 1); }
             return;
         }
         int index = widget != Entity.Null && widget.IsAlive() && widget.Has<ListRowComponent>() ? widget.Get<ListRowComponent>().Index : -1;
@@ -187,10 +187,17 @@ public sealed class SpawnLevelsSystem : EntitySystem
             case "stamp:level" when index >= 0 && index < _levels.Count: Form.What.Level = _levels[index]; break;
             case "stamp:pick" when index >= 0 && index < _made.Count: _chosen = _made[index] == _chosen ? Entity.Null : _made[index]; _moving = Entity.Null; break;
             case "stamp:here":
-                // Where the view looks, as a place on the body below.
+                // Where the view looks, as a place on the body below (works from Planet/System views too).
+                if (Editor.EditorViewport.TryRay(new Vector2(Input.FramebufferSize.X, Input.FramebufferSize.Y) * 0.5f, out var rayO, out var rayD)
+                    && _bodies.TryRayBody(rayO, rayD, out string hitBody, out double hitLat, out double hitLon, out _, out _, landableOnly: false))
+                {
+                    (Form.What.On, Form.What.Latitude, Form.What.Longitude) = (hitBody, Math.Round(hitLat, 5), Math.Round(hitLon, 5));
+                    Form.Build(_bodies.AllBodies().ToList());
+                    break;
+                }
                 if (!_surface.TryAhead(target.Floor, out var ahead) || !_bodies.TryCoordinates(ahead.At, out string body, out double lat, out double lon, out _)) { Say("There is no planet where you look."); break; }
-                (Form.What.On, Form.What.Latitude, Form.What.Longitude) = (body, lat, lon);
-                Form.Build(_bodies.Landable().ToList());
+                (Form.What.On, Form.What.Latitude, Form.What.Longitude) = (body, Math.Round(lat, 5), Math.Round(lon, 5));
+                Form.Build(_bodies.AllBodies().ToList());
                 break;
             case "stamp:round": Round(); break;
             case "stamp:still": Form.What.Velocity = Vector3.Zero; break;
@@ -203,7 +210,7 @@ public sealed class SpawnLevelsSystem : EntitySystem
                 _moving = _chosen;
                 Form.Take(_chosen.Get<LevelStampComponent>());
                 if (Form.What.On.Length == 0) (Form.Spot, Form.What.Height) = (StampSpot.Mouse, 0.0);
-                Form.Build(_bodies.Landable().ToList());
+                Form.Build(_bodies.AllBodies().ToList());
                 Say("Change where it goes, then press Move it.");
                 break;
             case "stamp:go" when _chosen != Entity.Null: target.Go(_chosen, out _said); break;
