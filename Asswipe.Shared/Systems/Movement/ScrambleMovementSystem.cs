@@ -209,10 +209,10 @@ public sealed class ScrambleMovementSystem : EntitySystem
         // Only auto-engage non-ladder scramble when walking is actually blocked by an obstacle or when no floor is ahead.
         bool noFloorAhead = move.Grounded && wish.LengthSquared() > 0.09f && !HasWalkableFloorAhead(pos, up, Vector3.Normalize(wish));
         if (!blockedByWall && !noFloorAhead) return false;
-        // Stairs are walked up, not climbed.
-        if (IsStairAhead(pos, up, Vector3.Normalize(wish), move.StepHeight)) return false;
-
         Vector3 dir = wish.LengthSquared() > 0.01f ? Vector3.Normalize(wish) : forward;
+        // Stairs are walked up, not climbed.
+        if (IsStairAhead(pos, up, dir, move.StepHeight)) return false;
+
         Vector3 right = SafeCross(dir, up, Vector3.UnitX);
         Vector3D<double> torso = pos + (up * 0.85f).ToDouble();
 

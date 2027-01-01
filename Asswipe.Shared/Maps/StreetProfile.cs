@@ -26,7 +26,7 @@ public static class StreetProfile
         {
             var p = frame.In(world);
             double len = p.Length;
-            return (p / len, len - ground.Radius);
+            return len > 1e-6 ? (p / len, len - ground.Radius) : (Vector3D<double>.UnitY, 0.0);
         }
         Vector3D<double> World(Vector3D<double> dir, double height) => frame.Out(dir * (ground.Radius + height));
         double? OnSquare(Vector3D<double> dir)
@@ -112,6 +112,8 @@ public static class StreetProfile
     public static double[] Walkable(double[] at, double[] land, double start, double end, double startFlat, double endFlat, double smooth, double grade)
     {
         int count = at.Length;
+        if (count == 0) return [];
+        smooth = Math.Max(1e-3, smooth);
         double from = Math.Min(startFlat, at[^1] * 0.4), to = Math.Max(at[^1] - endFlat, at[^1] * 0.6);
         grade = Math.Max(grade, Math.Abs(end - start) / Math.Max(1.0, to - from));
 

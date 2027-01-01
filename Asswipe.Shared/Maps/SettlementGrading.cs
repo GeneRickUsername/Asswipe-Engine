@@ -56,6 +56,7 @@ public static class SettlementGrading
             var front = Vector3.Transform(Vector3.UnitZ, lot.Rotation).ToDouble();
             var street = frame.In(OnGround(ground, frame, lot.Position + front * (lot.Footprint.Y * 0.5 + StreetFromFront), 0.0));
             var own = frame.In(lot.Position);
+            if (own.Length < 1e-6) continue;
             plan.Buildings[i] = lot with { Position = frame.Out(own / own.Length * (street.Length - GroundOverOrigin)) };
         }
     }
@@ -72,6 +73,13 @@ public static class SettlementGrading
         // Least squares plane through the roads around the square.
         double xx = 0, xz = 0, zz = 0, xh = 0, zh = 0, mx = 0, mz = 0, mh = 0;
         int count = sq.RingOuter.Count;
+        if (count == 0)
+        {
+            double fallbackR = Math.Max(4.0, sq.Radius * 0.92);
+            return new TerrainGradePad(
+                middle - up * 0.10, up, axX, axZ, fallbackR, fallbackR,
+                blendMeters: 7.0, ground.Radius, TerrainGradePad.PrioritySquare, cornerRadius: fallbackR * 0.40);
+        }
         var ring = new (double X, double Z, double H)[count];
         for (int i = 0; i < count; i++)
         {
