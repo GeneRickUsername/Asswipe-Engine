@@ -44,6 +44,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private ParticleRenderPass _particles = default!;
     [Dependency] private PuddleRenderPass _puddles = default!;
     [Dependency] private FoliageRenderPass _foliage = default!;
+    [Dependency] private SurfaceInteractionPass _interaction = default!;
+    [Dependency] private GrassPass _grass = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private BounceLightPass _bounceLight = default!;
@@ -106,6 +108,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _bodyDamage.RecordUploads(cmd, frameIndex);
             // Blood running down the bodies (compute; the palettes above are this frame's).
             _bloodFlow.Record(cmd, frameIndex);
+            // CubeSphere Spatial-Hash SurfaceInteractionField (3D primitive stamping) -> GPU Compute Grass culling/compaction
+            _interaction.Record(cmd);
+            _grass.RecordCompute(cmd, frameIndex);
+            _timers.Mark(cmd, "Interaction + grass cull");
 
             // Clustered light culling (CPU binning for this camera) and the bounced light (compute, ray queries).
             // Both feed the lighting pass; that must record outside a rendering pass, so they go here.
@@ -185,6 +191,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             var fromEye = RenderFrameContext.ViewFromEye.ToFloat();
             _foliage.Record(cmd, frameIndex, fromEye, _seconds);
             _timers.Mark(cmd, "Foliage + impostors");
+            _grass.Draw(cmd, frameIndex, fromEye, _seconds);
+            _timers.Mark(cmd, "Grass blades (indirect)");
             bool seaClear = _ocean.ClearInSight && _seaThrough.Ready;
             if (seaClear)
             {

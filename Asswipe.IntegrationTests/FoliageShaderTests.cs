@@ -17,9 +17,15 @@ public sealed class FoliageShaderTests
     [InlineData("terrain.frag")]
     [InlineData("gbuffer.vert")]
     [InlineData("gbuffer.frag")]
+    [InlineData("interaction_stamp.comp")]
+    [InlineData("grass_cull.comp")]
+    [InlineData("grass.vert")]
+    [InlineData("grass.frag")]
     public void ShadersCompile(string file)
     {
-        var kind = file.EndsWith(".vert") ? ShaderKind.VertexShader : ShaderKind.FragmentShader;
+        var kind = file.EndsWith(".vert") ? ShaderKind.VertexShader
+                 : file.EndsWith(".comp") ? ShaderKind.ComputeShader
+                 : ShaderKind.FragmentShader;
         using var compiler = new RuntimeShaderCompiler();
         Assert.NotEmpty(compiler.LoadShaderFromFile(Path.Combine(AppContext.BaseDirectory, "Assets", "Shaders", file), kind));
     }

@@ -1,9 +1,9 @@
 - type: biome
   id: grassland
   ground: Grass
-  colorB: [0.45, 0.62, 0.22, 1.0]
-  colorC: [0.42, 0.32, 0.20, 1.0]
-  color: [0.30, 0.58, 0.25, 1.0]
+  color: [0.10, 0.21, 0.06, 1.0]
+  colorB: [0.16, 0.24, 0.07, 1.0]
+  colorC: [0.11, 0.08, 0.05, 1.0]
   precipitation: 0.50
   temperature: 30
   foliage:
@@ -17,11 +17,6 @@
       clusterScale: 85
       clusterThreshold: 0.40
       tint: [0.96, 1.02, 0.84, 1.0]
-    - species: MeadowGrass
-      densityPerHectare: 1100
-      clusterScale: 65
-      clusterThreshold: 0.10
-      tint: [0.95, 1.05, 0.82, 1.0]
     - species: RockBoulder
       densityPerHectare: 6
       clusterScale: 120

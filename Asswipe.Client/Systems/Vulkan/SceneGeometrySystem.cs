@@ -289,7 +289,10 @@ public sealed class SceneGeometrySystem : EntitySystem
                     Turn = new Vector4(turn.X, turn.Y, turn.Z, turn.W),
                     Up = Vector3.Normalize(at.ToFloat()),
                     BiomeBufferOffset = firstBiome,
-                    BiomeCount = _biomes - firstBiome
+                    BiomeCount = _biomes - firstBiome,
+                    PlanetRadius = settings.Radius,
+                    InteractionTilesPerSide = SurfaceInteractionPass.TilesPerSideFor(_ground.Trees[planet].Ground),
+                    PlanetSeedHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed)
                 };
                 scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));
             }

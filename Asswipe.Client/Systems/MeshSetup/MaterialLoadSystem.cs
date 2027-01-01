@@ -17,6 +17,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
     [Dependency] private VulkanTextureManager _texture = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
+    [Dependency] private SurfaceInteractionPass _interaction = default!;
     [Dependency] private VulkanMaterialManager _material = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
@@ -50,7 +51,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
             if (string.IsNullOrEmpty(path)) continue;
 
             // Built-in texture arrays are generated in memory, not loaded from a path
-            if (path is GroundDetailResource or GroundNormalHeightResource)
+            if (path is GroundDetailResource or GroundNormalHeightResource or SurfaceInteractionPass.AtlasTextureResource)
                 continue;
 
             // Skip disk checks for SSBOs or buffers since they are GPU memory objects, not files
@@ -146,6 +147,10 @@ public sealed partial class MaterialLoadSystem : EntitySystem
                         ? _material.GroundDetailArrayId
                         : _material.GroundNormalHeightArrayId)!;
                 }
+                else if (path == SurfaceInteractionPass.AtlasTextureResource)
+                {
+                    texAsset = _interaction.AtlasTexture;
+                }
                 else
                 {
                     texAsset = _texture.Get(_texture.GetOrLoad(path))!;
@@ -170,6 +175,10 @@ public sealed partial class MaterialLoadSystem : EntitySystem
                 else if (bindingConfig.Binding == 2)
                 {
                     targetBuffer = _gbuffer.GlobalBiomeSsbo;
+                }
+                else if (bindingConfig.Binding == 5)
+                {
+                    targetBuffer = _interaction.HashTableSsbo;
                 }
                 else
                 {

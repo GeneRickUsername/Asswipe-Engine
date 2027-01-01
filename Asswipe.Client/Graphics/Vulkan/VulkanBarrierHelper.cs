@@ -104,6 +104,38 @@ public static class VulkanBarrierHelper
             sourceStage = PipelineStageFlags.ComputeShaderBit;
             destinationStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         }
+        // 10. Shader Read -> General (For updating persistent storage images in compute shaders)
+        else if (oldLayout == ImageLayout.ShaderReadOnlyOptimal && newLayout == ImageLayout.General)
+        {
+            barrier.SrcAccessMask = AccessFlags.ShaderReadBit;
+            barrier.DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit;
+            sourceStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+            destinationStage = PipelineStageFlags.ComputeShaderBit;
+        }
+        // 11. Undefined -> Transfer Dst (For clearing or staging-buffer uploads)
+        else if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.TransferDstOptimal)
+        {
+            barrier.SrcAccessMask = AccessFlags.None;
+            barrier.DstAccessMask = AccessFlags.TransferWriteBit;
+            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            destinationStage = PipelineStageFlags.TransferBit;
+        }
+        // 12. Shader Read -> Transfer Dst (For re-uploading streaming snapshots)
+        else if (oldLayout == ImageLayout.ShaderReadOnlyOptimal && newLayout == ImageLayout.TransferDstOptimal)
+        {
+            barrier.SrcAccessMask = AccessFlags.ShaderReadBit;
+            barrier.DstAccessMask = AccessFlags.TransferWriteBit;
+            sourceStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+            destinationStage = PipelineStageFlags.TransferBit;
+        }
+        // 13. Transfer Dst -> Shader Read (After clearing or staging-buffer uploads)
+        else if (oldLayout == ImageLayout.TransferDstOptimal && newLayout == ImageLayout.ShaderReadOnlyOptimal)
+        {
+            barrier.SrcAccessMask = AccessFlags.TransferWriteBit;
+            barrier.DstAccessMask = AccessFlags.ShaderReadBit;
+            sourceStage = PipelineStageFlags.TransferBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+        }
         // PresentSrcKhr -> ColorAttachmentOptimal
         else if (oldLayout == ImageLayout.PresentSrcKhr && newLayout == ImageLayout.ColorAttachmentOptimal)
         {

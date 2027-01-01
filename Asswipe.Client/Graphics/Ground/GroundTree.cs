@@ -87,6 +87,7 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
 
     /// <summary>What to draw this frame.</summary>
     public List<GroundPiece> Visible { get; } = [];
+    public PlanetGround Ground => ground;
 
     /// <summary>Everything the camera should see is there.</summary>
     public bool Settled { get; private set; }

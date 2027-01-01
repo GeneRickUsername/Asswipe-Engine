@@ -1,0 +1,8 @@
+- type: descriptorSet
+  id: grass
+  bindings:
+    # Compacted surviving GPU grass blades written by grass_cull.comp
+    - binding: 0
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: VertexBit

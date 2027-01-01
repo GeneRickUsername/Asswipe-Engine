@@ -12,7 +12,9 @@ struct TerrainInstanceData {
     vec3 up;      // along the planet's axes
     uint biomeBufferOffset;
     uint biomeCount;
-    uint a, b, c;
+    float planetRadius;
+    uint interactionTilesPerSide;
+    uint planetSeedHash;
 };
 
 layout(std430, set = 0, binding = 1) readonly buffer TerrainInstanceBuffer {
@@ -33,6 +35,8 @@ layout(location = 6) flat out float fragSeaLevel;
 layout(location = 7) flat out vec4 fragTurn;
 layout(location = 8) flat out float fragSeaDrawn;
 layout(location = 9) out vec3 fragRelPos;
+layout(location = 10) out vec3 fragPlanetPos; // exact planet-local position (m) for spatial-hash interaction lookup
+layout(location = 11) flat out uvec2 fragInteractInfo; // x = tilesPerSide, y = planetSeedHash
 
 vec3 Turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
@@ -49,5 +53,7 @@ void main() {
     fragSeaDrawn = patch_.texture.w;
     vec3 relPos = patch_.middle.xyz + Turn(patch_.turn, inPosition);
     fragRelPos = relPos;
+    fragPlanetPos = patch_.up * max(patch_.planetRadius, 10.0) + inPosition;
+    fragInteractInfo = uvec2(patch_.interactionTilesPerSide, patch_.planetSeedHash);
     gl_Position = pc.viewProj * vec4(relPos, 1.0);
 }

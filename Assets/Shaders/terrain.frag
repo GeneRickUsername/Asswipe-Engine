@@ -10,11 +10,16 @@ layout(location = 6) flat in float fragSeaLevel;
 layout(location = 7) flat in vec4 fragTurn; // everything else is along the planet's axes
 layout(location = 8) flat in float fragSeaDrawn; // 0: below the sea the ground is painted as water
 layout(location = 9) in vec3 fragRelPos;
+layout(location = 10) in vec3 fragPlanetPos;
+layout(location = 11) flat in uvec2 fragInteractInfo;
 
 vec3 Turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec3 TurnInv(vec4 q, vec3 v) { return Turn(vec4(-q.xyz, q.w), v); }
 
 #include "pom.glsl"
+#define INTERACTION_HASH_BINDING 5
+#define INTERACTION_ATLAS_BINDING 6
+#include "interaction.glsl"
 
 struct BiomeData {
     vec4 color;
@@ -42,6 +47,7 @@ layout(location = 2) out vec4 outMaterial;
 const float TILE_METERS = 4.0;           // matches GroundTextureGenerator.TileMeters
 const uint SAND_LAYER   = 0u;
 const uint ROCK_LAYER   = 1u;            // GroundLayer.Rock
+const uint SOIL_LAYER   = 3u;            // GroundLayer.Soil
 const uint GRASS_LAYER  = 4u;
 const uint LITTER_LAYER = 5u;
 const uint SNOW_LAYER   = 6u;            // GroundLayer.Snow
@@ -75,6 +81,7 @@ struct Projection {
     vec3 dpdy;
     vec3 viewPlanet; // unit camera direction in planet space (for close-range height POM)
     float pomWeight; // 1 near camera, 0 beyond 26 m
+    float camDist;   // distance to camera (m)
     float far; // 0 near, 1 where one tile is too small on screen to show
     float mid; // 0 near, 1 at mid/macro distance
 };
@@ -184,9 +191,18 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
     vec3 tX = vec3(0.0, 0.0, 1.0), tY = vec3(0.0, 0.0, 1.0), tZ = vec3(0.0, 0.0, 1.0);
     vec4 d, nh;
 
+    // On GRASS_LAYER: up close (< 45 m) where GPU-driven 3D Bezier grass blades grow, show rich earthy soil/loam +
+    // mossy root-mat instead of flat painted 2D grass blades, then smoothly blend to meadow green in the distance!
+    uint sampleLayer = layer;
+    float nearSoilMask = 0.0;
+    if (layer == GRASS_LAYER) {
+        nearSoilMask = 1.0 - smoothstep(26.0, 62.0, proj.camDist);
+        if (nearSoilMask > 0.5) sampleLayer = SOIL_LAYER;
+    }
+
     if (proj.far < 0.99) {
         // Close-range heightfield POM depth per ground layer (in tile UV units; 4m tile -> 0.025 = ~10 cm micro relief)
-        float layerPom = (layer == ROCK_LAYER) ? 0.026 : (layer == LITTER_LAYER ? 0.020 : 0.016);
+        float layerPom = (sampleLayer == ROCK_LAYER) ? 0.026 : (sampleLayer == SOIL_LAYER || sampleLayer == LITTER_LAYER ? 0.022 : 0.018);
         float effPom = layerPom * proj.pomWeight;
         float hitD;
 
@@ -194,9 +210,9 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
             vec2 uv = proj.p.zy;
             if (effPom > 0.001 && proj.weights.x > 0.25) {
                 vec3 vTS = vec3(proj.viewPlanet.z * proj.signUp.x, proj.viewPlanet.y, abs(proj.viewPlanet.x));
-                uv = pomRaymarchArray(groundNormalHeight, float(layer), uv, proj.dpdx.zy, proj.dpdy.zy, normalize(vTS), effPom, 8, hitD);
+                uv = pomRaymarchArray(groundNormalHeight, float(sampleLayer), uv, proj.dpdx.zy, proj.dpdy.zy, normalize(vTS), effPom, 8, hitD);
             }
-            sampleHexPlane(layer, uv, proj.dpdx.zy, proj.dpdy.zy, d, nh);
+            sampleHexPlane(sampleLayer, uv, proj.dpdx.zy, proj.dpdy.zy, d, nh);
             detail += d * proj.weights.x;
             height += nh.a * proj.weights.x;
             tX = nh.xyz * 2.0 - 1.0;
@@ -205,9 +221,9 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
             vec2 uv = proj.p.xz;
             if (effPom > 0.001 && proj.weights.y > 0.25) {
                 vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.z * proj.signUp.y, abs(proj.viewPlanet.y));
-                uv = pomRaymarchArray(groundNormalHeight, float(layer), uv, proj.dpdx.xz, proj.dpdy.xz, normalize(vTS), effPom, 8, hitD);
+                uv = pomRaymarchArray(groundNormalHeight, float(sampleLayer), uv, proj.dpdx.xz, proj.dpdy.xz, normalize(vTS), effPom, 8, hitD);
             }
-            sampleHexPlane(layer, uv, proj.dpdx.xz, proj.dpdy.xz, d, nh);
+            sampleHexPlane(sampleLayer, uv, proj.dpdx.xz, proj.dpdy.xz, d, nh);
             detail += d * proj.weights.y;
             height += nh.a * proj.weights.y;
             tY = nh.xyz * 2.0 - 1.0;
@@ -216,9 +232,9 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
             vec2 uv = proj.p.xy;
             if (effPom > 0.001 && proj.weights.z > 0.25) {
                 vec3 vTS = vec3(proj.viewPlanet.x * proj.signUp.z, proj.viewPlanet.y, abs(proj.viewPlanet.z));
-                uv = pomRaymarchArray(groundNormalHeight, float(layer), uv, proj.dpdx.xy, proj.dpdy.xy, normalize(vTS), effPom, 8, hitD);
+                uv = pomRaymarchArray(groundNormalHeight, float(sampleLayer), uv, proj.dpdx.xy, proj.dpdy.xy, normalize(vTS), effPom, 8, hitD);
             }
-            sampleHexPlane(layer, uv, proj.dpdx.xy, proj.dpdy.xy, d, nh);
+            sampleHexPlane(sampleLayer, uv, proj.dpdx.xy, proj.dpdy.xy, d, nh);
             detail += d * proj.weights.z;
             height += nh.a * proj.weights.z;
             tZ = nh.xyz * 2.0 - 1.0;
@@ -228,8 +244,8 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
     // Mid-scale (28 m) tile breakup so medium hillsides never look flat or repetitive
     vec2 midUv = proj.weights.y >= max(proj.weights.x, proj.weights.z) ? proj.p.xz
                : (proj.weights.x >= proj.weights.z ? proj.p.zy : proj.p.xy);
-    vec4 midDetail = texture(groundDetail, vec3(midUv * (1.0 / 7.0), float(layer)));
-    vec4 avgDetail = textureLod(groundDetail, vec3(0.5, 0.5, float(layer)), 16.0);
+    vec4 midDetail = texture(groundDetail, vec3(midUv * (1.0 / 7.0), float(sampleLayer)));
+    vec4 avgDetail = textureLod(groundDetail, vec3(0.5, 0.5, float(sampleLayer)), 16.0);
 
     // At orbital distance, keep rich macro color breakup instead of washing out to one solid flat color
     vec4 farDetail = vec4(
@@ -241,7 +257,20 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
     detail = mix(detail, farDetail, proj.far);
 
     // Combine micro tint + 28m macro tonal variation + 250m geological variation
-    vec3 albedo = mix(mix(colorA, colorB, detail.r), colorC, detail.g);
+    vec3 effColorA = colorA;
+    vec3 effColorB = colorB;
+    vec3 effColorC = colorC;
+    if (nearSoilMask > 0.01) {
+        // Under 3D grass blades: rich dark earthy soil (colorC) + mossy root-mat (darkened colorA)
+        vec3 soilBase = colorC * 0.92;
+        vec3 mossMat  = mix(colorC * 0.78, colorA * 0.68, 0.55);
+        vec3 pebble   = colorC * 1.18 + vec3(0.025, 0.022, 0.018);
+        effColorA = mix(colorA, soilBase, nearSoilMask);
+        effColorB = mix(colorB, mossMat,  nearSoilMask);
+        effColorC = mix(colorC, pebble,   nearSoilMask);
+    }
+
+    vec3 albedo = mix(mix(effColorA, effColorB, detail.r), effColorC, detail.g);
     float microGrain = 0.52 + detail.b * 0.96;                        // centered around 1.0, carries baked cavity AO
     float midBreakup = 0.78 + midDetail.b * 0.44;                     // 28 m natural brightness patches
     float macroBreakup = 0.84 + macroMid * 0.22 + (macroFar - 0.5) * 0.20;
@@ -255,10 +284,11 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
         albedo = mix(albedo, canopyTint, proj.far * canopyPatch * 0.45);
     }
 
-    // Physical roughness directly from the authored texture A channel (no harsh 0.85 clamp!)
+    // Physical roughness directly from the authored texture A channel; only Snow gets ice-blue Terrain scatter!
     float roughness = clamp(mix(detail.a, avgDetail.a + (macroMid - 0.5) * 0.14, proj.far), 0.10, 0.98);
-    float specular = (layer == SNOW_LAYER) ? 0.52 : (layer == ROCK_LAYER ? 0.42 : 0.34);
-    float translucency = (layer == SNOW_LAYER) ? 0.45 : (layer == GRASS_LAYER ? 0.18 : 0.0);
+    if (nearSoilMask > 0.01) roughness = mix(roughness, 0.90, nearSoilMask * 0.65);
+    float specular = (layer == SNOW_LAYER) ? 0.52 : (layer == ROCK_LAYER ? 0.40 : 0.24);
+    float translucency = (layer == SNOW_LAYER) ? 0.45 : 0.0;
 
     vec3 blendedN = whiteoutTriplanar(geomN, tX, tY, tZ, proj.weights);
     Ground g;
@@ -347,6 +377,7 @@ void main() {
     proj.mid = smoothstep(0.03, 0.25, gradLen);
     proj.signUp = sign(geomN);
     float camDist = length(fragRelPos);
+    proj.camDist = camDist;
     proj.viewPlanet = camDist > 1e-4 ? normalize(TurnInv(fragTurn, -fragRelPos)) : planetUp;
     proj.pomWeight = 1.0 - smoothstep(14.0, 26.0, camDist);
 
@@ -391,6 +422,28 @@ void main() {
         ground.albedo *= mix(1.0, 0.52, wet);
         ground.roughness = mix(ground.roughness, 0.14, wet);
         ground.specular = mix(ground.specular, 0.78, wet);
+    }
+
+    // Persistent 3D footprints, body crawl trails, and tire ruts from the CubeSphere Spatial-Hash SurfaceInteractionField!
+    if (camDist < 42.0 && fragInteractInfo.x > 0u && steep < 0.75) {
+        float dep;
+        vec2 gUV;
+        uint fSide;
+        vec3 pDir = normalize(fragPlanetPos);
+        if (sampleInteractionFootprint(pDir, fragInteractInfo.x, fragInteractInfo.y, dep, gUV, fSide)) {
+            float fade = (1.0 - smoothstep(26.0, 42.0, camDist)) * (1.0 - steep);
+            vec3 axX, axY;
+            interactionCubeTangents(fSide, axX, axY);
+            vec3 tU = normalize(axX - pDir * dot(axX, pDir));
+            vec3 tV = normalize(axY - pDir * dot(axY, pDir));
+            // Recessed bowl normal perturbation: positive gradient tilts normal into the stamped footprint depression
+            float dentStrength = (a.groundLayer == SAND_LAYER || a.groundLayer == SNOW_LAYER) ? 0.55 : 0.34;
+            ground.normal = normalize(ground.normal + (tU * gUV.x + tV * gUV.y) * (dentStrength * fade));
+            // Compacted sand/snow/soil inside footprints is subtly shadowed and slightly smoother from compression
+            float packed = clamp(dep * fade, 0.0, 1.0);
+            ground.albedo *= mix(vec3(1.0), vec3(0.78, 0.74, 0.67), packed);
+            ground.roughness = mix(ground.roughness, max(0.38, ground.roughness - 0.14), packed);
+        }
     }
 
     outAlbedo = vec4(ground.albedo, 1.0);

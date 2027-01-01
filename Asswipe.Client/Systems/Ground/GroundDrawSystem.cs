@@ -140,7 +140,15 @@ public sealed class GroundDrawSystem : EntitySystem
         AddComponent(planet, new MaterialComponent
         {
             DescriptorSetPrototype = new ProtoId<DescriptorSetPrototype>("terrainMaterial"),
-            ResourcePaths = ["TerrainInstanceSSBO", "GlobalBiomeSSBO", MaterialLoadSystem.GroundDetailResource, MaterialLoadSystem.GroundNormalHeightResource]
+            ResourcePaths =
+            [
+                "TerrainInstanceSSBO",
+                "GlobalBiomeSSBO",
+                MaterialLoadSystem.GroundDetailResource,
+                MaterialLoadSystem.GroundNormalHeightResource,
+                SurfaceInteractionPass.HashBufferResource,
+                SurfaceInteractionPass.AtlasTextureResource
+            ]
         });
         // The textures are loaded when it is set.
         SetComponent(planet, planet.Get<MaterialComponent>());

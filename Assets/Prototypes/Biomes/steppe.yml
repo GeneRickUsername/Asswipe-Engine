@@ -1,17 +1,12 @@
 - type: biome
   id: steppe
   ground: Grass
-  colorB: [0.60, 0.50, 0.32, 1.0]
-  colorC: [0.45, 0.37, 0.27, 1.0]
-  color: [0.68, 0.62, 0.45, 1.0]
+  color: [0.22, 0.20, 0.12, 1.0]
+  colorB: [0.26, 0.21, 0.12, 1.0]
+  colorC: [0.15, 0.12, 0.08, 1.0]
   precipitation: 0.30
   temperature: 30
   foliage:
-    - species: MeadowGrass
-      densityPerHectare: 260
-      clusterScale: 55
-      clusterThreshold: 0.25
-      tint: [1.06, 0.96, 0.72, 1.0]
     - species: ForestBush
       densityPerHectare: 18
       clusterScale: 90

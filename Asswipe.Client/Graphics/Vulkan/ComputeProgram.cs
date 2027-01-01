@@ -98,7 +98,7 @@ public sealed unsafe class ComputeProgram : IDisposable
     }
 
     /// <summary>Runs a shader with what is bound in a set, after all that was written before.</summary>
-    public void Run<T>(CommandBuffer cmd, uint set, string path, T push, uint x, uint y = 1) where T : unmanaged
+    public void Run<T>(CommandBuffer cmd, uint set, string path, T push, uint x, uint y = 1, uint z = 1) where T : unmanaged
     {
         var vk = _vulkan.Vk;
         var bound = Sets[set];
@@ -111,7 +111,7 @@ public sealed unsafe class ComputeProgram : IDisposable
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, _layout, 0, 1, &bound, 0, null);
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, Load(path));
         vk.CmdPushConstants(cmd, _layout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(T), &push);
-        vk.CmdDispatch(cmd, x, y, 1);
+        vk.CmdDispatch(cmd, x, y, z);
     }
 
     private void Write(DescriptorSet set, WriteDescriptorSet write)

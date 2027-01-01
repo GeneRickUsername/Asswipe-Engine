@@ -1,0 +1,139 @@
+#version 450
+
+// Stamps 3D analytic capsule/sphere primitives directly into active CubeSphere tiles of the 1024x1024 RGBA16F
+// SurfaceInteractionField atlas. Evaluates true 3D signed distance & vertical clearance against each tile's actual
+// ground surface height so gaps (under vehicle chassis, between standing legs, bridges/overhangs) work accurately.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+struct GpuTileJob {
+    vec4 corner00;   // xyz = tile (u=0, v=0) surface pos relative to frame anchor, w = slotIndex (0..255)
+    vec4 corner10;   // xyz = tile (u=1, v=0) surface pos relative to frame anchor, w = clearFlag (1 = wipe tile first)
+    vec4 corner01;   // xyz = tile (u=0, v=1) surface pos relative to frame anchor, w = firstPrim
+    vec4 corner11;   // xyz = tile (u=1, v=1) surface pos relative to frame anchor, w = primCount
+    vec4 upAndTanU;  // xyz = tile surface unit up in planet space, w = tileWidthMeters
+    vec4 tanU;       // xyz = tile +U unit tangent in planet space, w = decayFactor (elastic RG & A decay)
+    vec4 tanV;       // xyz = tile +V unit tangent in planet space, w = unused
+};
+
+struct GpuInteractionPrimitive {
+    vec4 p0Radius;       // xyz = capsule point A relative to frame anchor (planet space), w = radius (m)
+    vec4 p1Strength;     // xyz = capsule point B relative to frame anchor (planet space), w = strength (0..1)
+    vec4 velGroundGap;   // xyz = linear velocity in planet space (m/s), w = max vertical gap for permanent ground footprint (m)
+    vec4 weights;        // x = footprintWeight (0..1), y = grassWeight (0..1), z = grassMaxHeight (m), w = unused
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer TileJobBuffer {
+    GpuTileJob jobs[];
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer PrimitiveBuffer {
+    GpuInteractionPrimitive prims[];
+};
+
+layout(rgba16f, set = 0, binding = 2) uniform image2D u_Atlas;
+
+layout(push_constant) uniform StampPush {
+    uint jobCount;
+    float dt;
+    float pad0;
+    float pad1;
+} pc;
+
+// Closest point on 3D line segment AB to point P
+vec3 closestPointOnSegment(vec3 p, vec3 a, vec3 b) {
+    vec3 ab = b - a;
+    float denom = dot(ab, ab);
+    float t = denom > 1e-6 ? clamp(dot(p - a, ab) / denom, 0.0, 1.0) : 0.0;
+    return a + ab * t;
+}
+
+void main() {
+    uint jobIdx = gl_WorkGroupID.z;
+    if (jobIdx >= pc.jobCount) return;
+
+    uvec2 localPx = gl_GlobalInvocationID.xy;
+    if (localPx.x >= 64u || localPx.y >= 64u) return;
+
+    GpuTileJob job = jobs[jobIdx];
+    uint slot = uint(job.corner00.w + 0.5);
+    ivec2 atlasOrigin = ivec2(int(slot % 16u) * 64, int(slot / 16u) * 64);
+    ivec2 px = atlasOrigin + ivec2(localPx);
+
+    vec4 state = job.corner10.w > 0.5 ? vec4(0.0) : imageLoad(u_Atlas, px);
+
+    // Elastic spring-back for horizontal grass bend (RG) and foliage crush/wake (A);
+    // permanent footprints/ruts in B NEVER decay!
+    float decay = job.tanU.w;
+    state.rg *= decay;
+    state.a  *= mix(decay, 1.0, 0.35);
+
+    uint primCount = uint(job.corner11.w + 0.5);
+    if (primCount > 0u) {
+        // Map 64x64 texel with 1-texel border inset matching interactionSlotUv()
+        vec2 uv = clamp((vec2(localPx) - vec2(1.0)) / 62.0, vec2(0.0), vec2(1.0));
+        vec3 p0 = mix(job.corner00.xyz, job.corner10.xyz, uv.x);
+        vec3 p1 = mix(job.corner01.xyz, job.corner11.xyz, uv.x);
+        vec3 surfPos = mix(p0, p1, uv.y);
+
+        vec3 up = normalize(job.upAndTanU.xyz);
+        vec3 tU = normalize(job.tanU.xyz);
+        vec3 tV = normalize(job.tanV.xyz);
+
+        uint firstPrim = uint(job.corner01.w + 0.5);
+        for (uint i = 0u; i < primCount; i++) {
+            GpuInteractionPrimitive pr = prims[firstPrim + i];
+            float rad = pr.p0Radius.w;
+            float str = pr.p1Strength.w;
+
+            // True 3D capsule SDF against actual surface position + vertical clearance check!
+            vec3 closest = closestPointOnSegment(surfPos, pr.p0Radius.xyz, pr.p1Strength.xyz);
+            vec3 toPrim = closest - surfPos;
+            float heightAboveGround = dot(toPrim, up) - rad; // < 0 means pressing into soil/sand!
+
+            // Lateral distance along the terrain tangent plane
+            vec3 lateral = toPrim - up * dot(toPrim, up);
+            float latDist = length(lateral);
+
+            // 1. PERMANENT GROUND FOOTPRINT / TIRE RUT (B channel) — ONLY when physically touching the ground!
+            float maxGroundGap = pr.velGroundGap.w;
+            if (pr.weights.x > 0.01 && heightAboveGround < maxGroundGap && heightAboveGround > -1.2) {
+                float contact = 1.0 - smoothstep(-0.04, maxGroundGap, heightAboveGround);
+                float footShape = 1.0 - smoothstep(rad * 0.45, rad * 1.15, latDist);
+                float imprint = contact * footShape * pr.weights.x * str;
+                if (imprint > 0.001) {
+                    state.b = max(state.b, clamp(imprint, 0.0, 1.0));
+                }
+            }
+
+            // 2. 3D GRASS PARTING & ELASTIC CRUSH (RG bend vector + A crush depth) — respects vertical gaps!
+            float grassMaxH = pr.weights.z;
+            if (pr.weights.y > 0.01 && heightAboveGround < grassMaxH && heightAboveGround > -1.5) {
+                float outerR = rad + 0.48;
+                if (latDist < outerR) {
+                    float hFactor = 1.0 - smoothstep(0.05, grassMaxH, max(heightAboveGround, 0.0));
+                    float radial = 1.0 - smoothstep(rad * 0.35, outerR, latDist);
+                    float influence = hFactor * radial * pr.weights.y * str;
+                    if (influence > 0.002) {
+                        // Push grass outward away from the limb/wheel + biased along its horizontal motion velocity
+                        vec3 radialOut = latDist > 1e-4 ? (-lateral / latDist) : vec3(0.0);
+                        vec3 vel = pr.velGroundGap.xyz;
+                        vec3 horizVel = vel - up * dot(vel, up);
+                        float speed = length(horizVel);
+                        vec3 pushDir = radialOut + (speed > 0.15 ? (horizVel / speed) * min(speed * 0.35, 1.2) : vec3(0.0));
+                        float pl = length(pushDir);
+                        if (pl > 1e-4) pushDir /= pl;
+
+                        vec2 pushUV = vec2(dot(pushDir, tU), dot(pushDir, tV)) * influence;
+                        state.rg = clamp(state.rg + pushUV * 0.85, vec2(-1.0), vec2(1.0));
+                        // Full crush directly underneath, softer bend at the outer skirt
+                        float crush = (1.0 - smoothstep(rad * 0.5, rad * 1.35, latDist)) * hFactor * pr.weights.y * str;
+                        state.a = max(state.a, clamp(crush, 0.0, 1.0));
+                    }
+                }
+            }
+        }
+    }
+
+    imageStore(u_Atlas, px, state);
+}

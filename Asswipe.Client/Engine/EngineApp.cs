@@ -31,6 +31,8 @@ public abstract class EngineApp : EngineClass, IDisposable
     public ParticleRenderPass ParticlePass { get; private set; } = null!;
     public PuddleRenderPass PuddlePass { get; private set; } = null!;
     public FoliageRenderPass FoliagePass { get; private set; } = null!;
+    public SurfaceInteractionPass SurfaceInteraction { get; private set; } = null!;
+    public GrassPass GrassPass { get; private set; } = null!;
     public WormholePass Wormholes { get; private set; } = null!;
     public BodyDamageTextures BodyDamage { get; private set; } = null!;
     public SurfaceLightingLut SurfaceLighting { get; private set; } = null!;
@@ -336,6 +338,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         PuddlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         FoliagePass = new FoliageRenderPass();
         FoliagePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        SurfaceInteraction = new SurfaceInteractionPass();
+        SurfaceInteraction.Initialize();
+        GrassPass = new GrassPass();
+        GrassPass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Wormholes = new WormholePass();
         Wormholes.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
 
@@ -473,7 +479,7 @@ public abstract class EngineApp : EngineClass, IDisposable
                         TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, _screenshotOutPath);
                         Console.WriteLine($"Saved screenshot to {Path.GetFullPath(_screenshotOutPath)}");
                         double gpuSum = 0;
-                        Console.WriteLine($"[Screenshot GPU] Foliage: LOD0={FoliagePass.Lod0Drawn}, Impostors={FoliagePass.ImpostorsDrawn}, TLAS_Foliage={SceneRayTracingManager.Foliage.Count}");
+                        Console.WriteLine($"[Screenshot GPU] Foliage: LOD0={FoliagePass.Lod0Drawn}, Impostors={FoliagePass.ImpostorsDrawn}, TLAS_Foliage={SceneRayTracingManager.Foliage.Count} | GrassBlades: Near={GrassPass.LastNearBladeCount}, Mid={GrassPass.LastMidBladeCount} | InteractTiles={SurfaceInteraction.ActiveTileCount}");
                         foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
                         {
                             gpuSum += ms;
