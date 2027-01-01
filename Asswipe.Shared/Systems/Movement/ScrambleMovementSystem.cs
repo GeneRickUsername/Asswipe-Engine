@@ -209,6 +209,8 @@ public sealed class ScrambleMovementSystem : EntitySystem
         // Only auto-engage non-ladder scramble when walking is actually blocked by an obstacle or when no floor is ahead.
         bool noFloorAhead = move.Grounded && wish.LengthSquared() > 0.09f && !HasWalkableFloorAhead(pos, up, Vector3.Normalize(wish));
         if (!blockedByWall && !noFloorAhead) return false;
+        // Stairs are walked up, not climbed.
+        if (IsStairAhead(pos, up, Vector3.Normalize(wish), move.StepHeight)) return false;
 
         Vector3 dir = wish.LengthSquared() > 0.01f ? Vector3.Normalize(wish) : forward;
         Vector3 right = SafeCross(dir, up, Vector3.UnitX);
@@ -705,6 +707,9 @@ public sealed class ScrambleMovementSystem : EntitySystem
         return false;
     }
 
+    /// <summary>Over the torso (m). The lintel of a door is lower than this.</summary>
+    private const float LintelHeight = 2.2f;
+
     private bool TryDetectChimney(Vector3D<double> torso, Vector3 right, Vector3 up, out ScrambleHold leftHold, out ScrambleHold rightHold)
     {
         leftHold = default;
@@ -712,6 +717,8 @@ public sealed class ScrambleMovementSystem : EntitySystem
         if (!Core.WorldQuery.RaycastWorld(torso, -right, 0.72f, out var hitL)) return false;
         if (!Core.WorldQuery.RaycastWorld(torso,  right, 0.72f, out var hitR)) return false;
         if (Vector3.Dot(hitL.Normal, hitR.Normal) > -0.60f) return false;
+        // A gap with something right over it is a doorway or a window, and there is nowhere to climb.
+        if (Core.WorldQuery.RaycastWorld(torso, up, LintelHeight, out _)) return false;
         leftHold = MakeHold(torso + (-right * hitL.Distance).ToDouble(), hitL.Normal, hitL.Surface, isLadder: false);
         rightHold = MakeHold(torso + (right * hitR.Distance).ToDouble(), hitR.Normal, hitR.Surface, isLadder: false);
         return true;
@@ -780,6 +787,22 @@ public sealed class ScrambleMovementSystem : EntitySystem
             move.Mode = MovementMode.Airborne;
             move.Grounded = false;
         }
+    }
+
+    /// <summary>The floor ahead rises in steps a character can take, one after the other.</summary>
+    private bool IsStairAhead(Vector3D<double> pos, Vector3 up, Vector3 dir, float stepHeight)
+    {
+        const float stride = 0.3f;
+        const int strides = 3;
+        float height = 0f;
+        for (int i = 1; i <= strides; i++)
+        {
+            float from = height + stepHeight + 0.1f;
+            var start = pos + (dir * (stride * i) + up * from).ToDouble();
+            if (!Core.WorldQuery.RaycastWorld(start, -up, stepHeight * 2f + 0.1f, out var hit) || Vector3.Dot(hit.Normal, up) < 0.7f) return false;
+            height = from - hit.Distance;
+        }
+        return height > stepHeight * 0.5f;
     }
 
     private bool HasWalkableFloorAhead(Vector3D<double> pos, Vector3 up, Vector3 dir)
