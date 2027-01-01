@@ -238,8 +238,10 @@ public sealed class PlanetGround
                 {
                     if (pads[i].TryEvaluate(direction, Radius, out double padH, out double w))
                     {
-                        sumW += w;
-                        sumWH += w * padH;
+                        // Full inside a pad, so the bank of a neighbor cannot tilt the flat ground of this one.
+                        double share = w / (1.0 - w + 1e-6);
+                        sumW += share;
+                        sumWH += share * padH;
                         if (w > maxW) maxW = w;
                     }
                     i++;

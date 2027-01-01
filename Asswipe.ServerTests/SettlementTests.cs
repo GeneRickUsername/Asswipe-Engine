@@ -1,7 +1,9 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Data.Ground;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Ground;
@@ -279,5 +281,62 @@ public sealed class SettlementTests
         ground.ClearGradePads(ownerId: 12345);
         Assert.Equal(v0 + 2, ground.GradeVersion);
         Assert.Equal(rawCenter, ground.HeightOf(dir), precision: 4);
+    }
+
+    [Theory]
+    [InlineData(0.20, 9.0)]
+    [InlineData(0.34, 3.5)]
+    public void StreetProfile_RoughLandGivesWalkableStreetBetweenLevelCrossroads(double grade, double smooth)
+    {
+        var at = Enumerable.Range(0, 51).Select(i => i * 1.0).ToArray();
+        // A pit 8 m deep and a wall 6 m high.
+        var land = at.Select(d => d is > 15 and < 20 ? -8.0 : d > 32 ? 6.0 : 0.0).ToArray();
+        var made = StreetProfile.Walkable(at, land, start: 0.0, end: 4.0, startFlat: 5.0, endFlat: 5.0, smooth, grade);
+
+        for (int i = 1; i < made.Length; i++)
+            Assert.True(Math.Abs(made[i] - made[i - 1]) <= grade + 1e-6, $"{made[i] - made[i - 1]:0.00} m up in one at {i}");
+        Assert.All(made[..6], h => Assert.Equal(0.0, h, precision: 6));
+        Assert.All(made[^6..], h => Assert.Equal(4.0, h, precision: 6));
+    }
+
+    [Fact]
+    public void SettlementGrading_DoorsAreLevelWithTheirStreet()
+    {
+        using var core = new Core(server: true);
+        core.Initialize(PrototypesPath());
+        var kit = core.PrototypeManager.EnumeratePrototypes<SettlementBuildingPrototype>().ToList();
+        var ground = new PlanetGround(radius: 10000.0, relief: 400f, seaLevel: 0f, plates: 8, cells: 32, seed: 4242, rules: new GroundRulesPrototype());
+        var frame = new PlanetFrame(default, Quaternion.Identity);
+        var found = false;
+        for (int latitude = -60; latitude <= 60; latitude += 20)
+        {
+            double Degrees(double meters) => meters / ground.Radius * 180.0 / Math.PI;
+            SettlementNode Node(int id, double x, double z) => new() { Id = id, Latitude = latitude + Degrees(z), Longitude = 30 + Degrees(x) / Math.Cos(latitude * Math.PI / 180.0) };
+            var comp = new SettlementComponent
+            {
+                On = "Home", Style = SettlementStyle.Town, RoadClass = SettlementRoadClass.Cobble, RoadWidth = 6.8f, Density = 0.82f, Seed = 4076, AutoRoute = true,
+                Nodes = [Node(1, 0, 0), Node(2, 48, 0), Node(3, 48, 40), Node(4, 0, 40), Node(5, -45, 0)],
+                Edges = [new() { A = 1, B = 2 }, new() { A = 2, B = 3 }, new() { A = 3, B = 4 }, new() { A = 4, B = 1 }, new() { A = 1, B = 5 }]
+            };
+            var plan = SettlementPlanner.Build(comp, new SettlementPlanner.SurfaceContext(ground, frame, -1000.0, IsPlanet: true), kit);
+            SettlementGrading.Grade(plan, pavedRoad: true, ground, frame, ownerId: 7);
+
+            double Over(Vector3D<double> world)
+            {
+                var p = frame.In(world);
+                return p.Length - ground.Radius - ground.HeightOf(Vector3D.Normalize(p));
+            }
+            foreach (var lot in plan.Buildings)
+            {
+                found = true;
+                var front = Vector3.Transform(Vector3.UnitZ, lot.Rotation).ToDouble();
+                for (double ahead = 0.5; ahead <= 3.0; ahead += 0.5)
+                    Assert.InRange(Over(lot.Position + front * (lot.Footprint.Y * 0.5 + ahead)), -1.0, 1.0);
+            }
+            foreach (var prop in plan.Props) Assert.InRange(Over(prop.Position), -0.3, 0.3);
+            foreach (var hub in plan.Hubs) Assert.InRange(Over(hub.Position), -0.4, 0.4);
+            ground.ClearGradePads(7);
+        }
+        Assert.True(found);
     }
 }

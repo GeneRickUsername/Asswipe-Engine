@@ -465,6 +465,8 @@ public static class SettlementPlanner
             plan.Alleyways.Add(alley);
         }
 
+        ClearHouseFronts(plan);
+
         // Village stone well near the first degree>=2 hub (offset slightly to roadside plaza)
         if (comp.Style == SettlementStyle.Village && plan.Hubs.Count > 0)
         {
@@ -809,7 +811,8 @@ public static class SettlementPlanner
     private static List<(Vector3D<double> Pos, Vector3 Up)> RouteAnisotropicOnPlanet(Vector3D<double> startPos, Vector3D<double> endPos, in SurfaceContext surface)
     {
         double chord = (endPos - startPos).Length;
-        if (chord < 18.0 || surface.Ground == null)
+        // A street of a town is straight; only a longer road looks for a way around the hills. The land is shaped to the street.
+        if (chord < 70.0 || surface.Ground == null)
             return SampleStraightGeodesic(startPos, endPos, surface, 2.8);
 
         // Build a compact local tangent grid around A->B (2D grid mapped onto the planet sphere)
@@ -1045,6 +1048,29 @@ public static class SettlementPlanner
         }
         return candidates[^1];
     }
+
+    /// <summary>Moves lamps and stalls that stand in front of a house to its corner, out of the way to its door.</summary>
+    private static void ClearHouseFronts(Plan plan)
+    {
+        const float frontDepth = 4.6f;
+        for (int i = 0; i < plan.Props.Count; i++)
+        {
+            var prop = plan.Props[i];
+            float halfWidth = prop.Archetype == "MarketStall" ? 1.7f : 0.35f;
+            foreach (var lot in plan.Buildings)
+            {
+                var local = Vector3.Transform((prop.Position - lot.Position).ToFloat(), Quaternion.Conjugate(lot.Rotation));
+                float half = lot.Footprint.X * 0.5f + halfWidth, ahead = local.Z - lot.Footprint.Y * 0.5f;
+                if (MathF.Abs(local.X) >= half || ahead < 0f || ahead > frontDepth) continue;
+                float shift = (local.X < 0f ? -half : half) - local.X;
+                plan.Props[i] = prop with { Position = prop.Position + Vector3.Transform(new Vector3(shift, 0f, 0f), lot.Rotation).ToDouble() };
+                break;
+            }
+        }
+    }
+
+    /// <summary>The same number for the same key in every run, unlike <see cref="string.GetHashCode()"/>.</summary>
+    public static int StableHash(string key) => (int)(HashUnit(0, key) * 16777216f);
 
     private static float HashUnit(int seed, string key)
     {
