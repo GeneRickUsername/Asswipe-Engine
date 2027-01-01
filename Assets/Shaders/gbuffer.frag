@@ -467,10 +467,34 @@ void main() {
         bool hasTrimNormal = textureSize(u_NormalMap, 0).x > 16;
         bool hasTrimMask = hasTrimNormal && textureSize(u_AlbedoMap, 0).x > 16;
         if (hasTrimNormal) {
-            float trimPomFade = 1.0 - smoothstep(14.0, 38.0, camDist);
-            mat3 tbnTrim = pomCotangentFrame(N, v_WorldPos, uv0);
+            float trimPomFade = 1.0 - smoothstep(18.0, 48.0, camDist);
+            vec2 uvPerMeter;
+            mat3 tbnTrim = pomCotangentFrameAniso(N, v_WorldPos, uv0, uvPerMeter);
             vec2 uv0Dx = dFdx(v_UV);
             vec2 uv0Dy = dFdy(v_UV);
+            // Determine exact V-strip bounds around the active trim band so deep 24-step 3D POM never bleeds across strips!
+            float vq = clamp(uv0.y, 0.0, 0.999);
+            float sUV = v_TriangleData.x;
+            vec2 vBounds = vec2(0.002, 0.998);
+            if (vq < 0.25) {
+                if (type == SURFACE_PLASTER) vBounds = vec2(0.191, 0.434);
+                else if (vq < 0.125 && sUV > 0.25) vBounds = vec2(0.003, 0.122);
+                else if (vq < 0.1875 && type == SURFACE_WOOD) vBounds = vec2(0.128, 0.184);
+                else vBounds = vec2(0.005, 0.245);
+            } else if (vq < 0.50) {
+                vBounds = (type == SURFACE_PLASTER) ? vec2(0.191, 0.434) : vec2(0.255, 0.495);
+            } else if (vq < 0.75) {
+                vBounds = (type == SURFACE_MUD) ? vec2(0.505, 0.745) : (vq < 0.5625 ? vec2(0.441, 0.559) : (vq < 0.6875 ? vec2(0.566, 0.684) : vec2(0.691, 0.747)));
+            } else if (sUV > 0.78) {
+                vBounds = vec2(0.880, 0.995);
+            } else if (type == SURFACE_METAL) {
+                vBounds = vec2(0.941, 0.997);
+            } else if (vq < 0.875 && uvPerMeter.y > 0.15) {
+                vBounds = vec2(0.755, 0.870);
+            } else {
+                vBounds = vec2(0.754, 0.934);
+            }
+
             // Apply deterministic per-tile U phase shift before POM so relief & stochastic normals stay 100% locked!
             float tileX = floor(uv0.x);
             float off0 = trimHash11(tileX * 1.37 + 0.13) * 0.83;
@@ -481,21 +505,27 @@ void main() {
                 viewTST.x *= flip0;
                 float hitT = 0.0;
                 float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
-                float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.18, 0.0, 0.55);
+                float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.22, 0.0, 0.60);
+                // True physical height volume in meters (12 cm sculpted cobbles/fieldstones/tiles, 5 cm planks, 2.5 cm plaster)!
+                float depthMeters = (type == SURFACE_PLASTER) ? 0.025
+                                  : (type == SURFACE_STONE)   ? 0.120
+                                  : (type == SURFACE_MUD)     ? 0.070
+                                                              : 0.048;
+                vec2 uvDepth = (depthMeters * trimPomFade) * uvPerMeter;
                 vec2 shiftedPomUV = pomBaseUV;
-                float pomScale = (type == SURFACE_PLASTER) ? 0.022 : 0.048;
-                if (curv > 0.12) {
-                    if (!spomCurved2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, pomScale * trimPomFade, curv, 12, shiftedPomUV, hitT)) {
+                if (curv > 0.10) {
+                    if (!spomCurvedTrim2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, uvDepth, vBounds, curv, 24, shiftedPomUV, hitT)) {
                         discard;
                     }
                 } else {
-                    shiftedPomUV = pomRaymarch2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, pomScale * trimPomFade, 12, hitT);
+                    shiftedPomUV = pomRaymarchTrim2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, uvDepth, vBounds, 24, hitT);
                 }
                 vec2 deltaUV = shiftedPomUV - pomBaseUV;
                 deltaUV.x *= flip0;
                 uv0 += deltaUV;
-                uv2 += deltaUV * 1.5;
-                pomCreviceAO *= mix(1.0, (type == SURFACE_PLASTER ? 0.86 : 0.64), hitT * trimPomFade);
+                uv2 += (deltaUV / max(uvPerMeter, vec2(0.02))) * 0.38;
+                // Self-occlusion darkening along deep 3D parallax cavities (makes raised stone volumes pop sharply!)
+                pomCreviceAO *= mix(1.0, (type == SURFACE_PLASTER ? 0.84 : 0.48), hitT * trimPomFade);
             }
             vec4 nhSample;
             sampleTrimPairStochastic(u_NormalMap, u_AlbedoMap, hasTrimMask, uv0, uv0Dx, uv0Dy, nhSample, trimMask, trimWinTileX);
@@ -505,6 +535,12 @@ void main() {
             if (mapNLen2 > 0.05) {
                 vec3 pertN = tbnTrim * (mapN * inversesqrt(mapNLen2));
                 if (dot(pertN, pertN) > 1e-6) N = normalize(pertN);
+            }
+            // Layer crisp close-range micro-detail normal (mineral rock pitting / sand plaster / wood pores) on top of 3D trim normal!
+            float microFade = 1.0 - smoothstep(6.0, 22.0, camDist);
+            if (microFade > 0.01) {
+                float microStr = (type == SURFACE_STONE) ? 0.011 : (type == SURFACE_PLASTER ? 0.006 : 0.007);
+                N = detailMicroNormal(N, type, uv2 * 2.2, microStr * microFade);
             }
             // Deep pitch-dark shadowed joints for cobbles/masonry/tiles vs gentle plaster trowel hollows!
             float minCavityAO = (type == SURFACE_PLASTER) ? 0.74 : (type == SURFACE_STONE ? 0.12 : 0.42);

@@ -2,6 +2,32 @@
 // Any material with a height/displacement map packed in the alpha channel of a sampler2DArray (normal.rgb + height.a)
 // can include this file for crisp close-range 3D micro-relief and silhouette-carving on sparse spherical meshes.
 
+// Orthonormal cotangent frame for anisotropic trim-sheet UVs:
+// Independently unit-normalizes T (+u) and B (+v) with true screen-derivative 1/det handedness (fixing Vulkan Y-down
+// inversion AND preventing 4x-8x Y-normal crushing on narrow horizontal trim bands!), and outputs exact physical
+// uvPerMeter = (du/dMeter, dv/dMeter) so POM/SPOM marches in true physical world meters in both X and Y!
+mat3 pomCotangentFrameAniso(vec3 N, vec3 p, vec2 uv, out vec2 uvPerMeter) {
+    vec3 dp1 = dFdx(p);
+    vec3 dp2 = dFdy(p);
+    vec2 duv1 = dFdx(uv);
+    vec2 duv2 = dFdy(uv);
+
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    float det = dot(dp1, dp2perp);
+    float invDet = (abs(det) > 1e-12) ? (1.0 / det) : 0.0;
+    vec3 gradU = (dp2perp * duv1.x + dp1perp * duv2.x) * invDet;
+    vec3 gradV = (dp2perp * duv1.y + dp1perp * duv2.y) * invDet;
+
+    float lenU = length(gradU);
+    float lenV = length(gradV);
+    uvPerMeter = clamp(vec2(lenU, lenV), vec2(0.01), vec2(2.5));
+
+    vec3 T = lenU > 1e-6 ? (gradU / lenU) : normalize(cross(abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N));
+    vec3 B = lenV > 1e-6 ? (gradV / lenV) : normalize(cross(N, T));
+    return mat3(T, B, N);
+}
+
 // Constructs an orthonormal tangent basis (T, B, N) from screen-space position and UV derivatives (Mikkelsen/Schueler).
 mat3 pomCotangentFrame(vec3 N, vec3 p, vec2 uv) {
     vec3 dp1 = dFdx(p);
@@ -386,6 +412,137 @@ bool spomCurved2D(
 
     if (!hit) {
         if (graze > 0.36 && curvature > 0.12) return false;
+        outUV = curUV;
+        hitDepth = clamp(curDepth, 0.0, 1.0);
+    }
+    return true;
+}
+
+// Physical-meter anisotropic Parallax Occlusion Mapping for horizontal trim sheets (24 steps + 5 binary refinements):
+// `uvDepth = heightMeters * uvPerMeter` ensures identical physical 3D relief depth along both U and V regardless of
+// trim-band height, while `vBounds` clamps V cleanly inside the active horizontal strip so adjacent bands never bleed!
+vec2 pomRaymarchTrim2D(
+    sampler2D normalHeightTex,
+    vec2 uv,
+    vec2 uvDx,
+    vec2 uvDy,
+    vec3 viewTS,
+    vec2 uvDepth,
+    vec2 vBounds,
+    int maxSteps,
+    out float hitDepth)
+{
+    hitDepth = 0.0;
+    float grazeFade = smoothstep(0.04, 0.22, viewTS.z);
+    uvDepth *= grazeFade;
+    if (max(uvDepth.x, uvDepth.y) <= 1e-5) return uv;
+
+    float h0 = textureGrad(normalHeightTex, uv, uvDx, uvDy).a;
+    if (h0 > 0.996) return uv;
+
+    float nz = max(viewTS.z, 0.20);
+    int steps = int(mix(float(maxSteps), max(8.0, float(maxSteps) * 0.50), clamp(viewTS.z, 0.0, 1.0)));
+    float layerStep = 1.0 / float(steps);
+    vec2 rayStep = (viewTS.xy / nz) * uvDepth * layerStep;
+
+    vec2 prevUV = uv, curUV = uv;
+    float prevLayer = 0.0, curLayer = 0.0;
+    float h = h0;
+
+    for (int i = 0; i < maxSteps; i++) {
+        if (i >= steps || curLayer >= (1.0 - h)) break;
+        prevUV = curUV; prevLayer = curLayer;
+        curUV -= rayStep;
+        curUV.y = clamp(curUV.y, vBounds.x, vBounds.y);
+        curLayer += layerStep;
+        h = textureGrad(normalHeightTex, curUV, uvDx, uvDy).a;
+    }
+
+    if (curLayer > prevLayer) {
+        vec2 loUV = prevUV, hiUV = curUV;
+        float loD = prevLayer, hiD = curLayer;
+        for (int b = 0; b < 5; b++) {
+            vec2 midUV = 0.5 * (loUV + hiUV);
+            midUV.y = clamp(midUV.y, vBounds.x, vBounds.y);
+            float midD = 0.5 * (loD + hiD);
+            float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
+            if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
+            else                 { loUV = midUV; loD = midD; }
+        }
+        curUV = hiUV; curLayer = hiD;
+    }
+
+    hitDepth = clamp(curLayer, 0.0, 1.0);
+    return curUV;
+}
+
+// Physical-meter anisotropic Curved-Surface Silhouette POM (SPOM) for curved trim-sheeted architecture (turrets, arches, columns).
+bool spomCurvedTrim2D(
+    sampler2D normalHeightTex,
+    vec2 uv,
+    vec2 uvDx,
+    vec2 uvDy,
+    vec3 viewTS,
+    vec2 uvDepth,
+    vec2 vBounds,
+    float curvature,
+    int maxSteps,
+    out vec2 outUV,
+    out float hitDepth)
+{
+    outUV = uv;
+    hitDepth = 0.0;
+    if (max(uvDepth.x, uvDepth.y) <= 1e-5) return true;
+
+    float h0 = textureGrad(normalHeightTex, uv, uvDx, uvDy).a;
+    if (h0 > 0.996) return true;
+
+    float vz = clamp(viewTS.z, 0.05, 1.0);
+    int steps = int(mix(float(maxSteps), max(8.0, float(maxSteps) * 0.50), vz));
+    float dt = 1.0 / float(steps);
+
+    vec2 rayDir = (viewTS.xy / max(vz, 0.22)) * uvDepth;
+    float graze = 1.0 - vz;
+    float curveDrop = curvature * graze * graze * 1.55;
+
+    float prevDepth = 0.0;
+    vec2 prevUV = uv;
+    float curDepth = 0.0;
+    vec2 curUV = uv;
+    bool hit = false;
+
+    for (int i = 0; i < maxSteps; i++) {
+        if (i >= steps) break;
+        float t = float(i + 1) * dt;
+        float rayDepth = t + curveDrop * (t * t);
+        if (rayDepth > 1.08) break;
+
+        vec2 testUV = uv - rayDir * t;
+        testUV.y = clamp(testUV.y, vBounds.x, vBounds.y);
+        float surfDepth = 1.0 - textureGrad(normalHeightTex, testUV, uvDx, uvDy).a;
+
+        if (rayDepth >= surfDepth) {
+            vec2 loUV = prevUV, hiUV = testUV;
+            float loD = prevDepth, hiD = rayDepth;
+            for (int b = 0; b < 5; b++) {
+                vec2 midUV = 0.5 * (loUV + hiUV);
+                midUV.y = clamp(midUV.y, vBounds.x, vBounds.y);
+                float midD = 0.5 * (loD + hiD);
+                float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
+                if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
+                else                 { loUV = midUV; loD = midD; }
+            }
+            outUV = hiUV;
+            hitDepth = clamp(hiD, 0.0, 1.0);
+            hit = true;
+            break;
+        }
+        prevUV = testUV; prevDepth = rayDepth;
+        curUV = testUV; curDepth = rayDepth;
+    }
+
+    if (!hit) {
+        if (graze > 0.34 && curvature > 0.12) return false;
         outUV = curUV;
         hitDepth = clamp(curDepth, 0.0, 1.0);
     }

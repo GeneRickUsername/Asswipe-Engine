@@ -292,11 +292,11 @@ public sealed class GrassSystem : EntitySystem
         double seaLevelMeters = seaLevelRatio * relief;
         double normalEps = Math.Max(0.85, size / N) / ground.Radius;
 
-        heights = new Vector4[N * N];
-        biomeBytes = new byte[N * N * 4];
+        var hArr = new Vector4[N * N];
+        var bArr = new byte[N * N * 4];
         bool anyZones = zones.AnyOverlapsSphere(anchor, size * 0.85 + 30.0);
 
-        for (int y = 0; y < N; y++)
+        Parallel.For(0, N, y =>
         {
             float vM = ((y + 0.5f) / N - 0.5f) * size;
             for (int x = 0; x < N; x++)
@@ -315,7 +315,7 @@ public sealed class GrassSystem : EntitySystem
                 float slopeDot = Vector3.Dot(sNorm, pUp);
 
                 int idx = y * N + x;
-                heights[idx] = new Vector4((surfPos - anchor).ToFloat(), slopeDot);
+                hArr[idx] = new Vector4((surfPos - anchor).ToFloat(), slopeDot);
 
                 float density = 0f, heightScale = 0.72f, dryness = 0f;
                 float altAboveSea = gp.Height - (float)seaLevelMeters;
@@ -370,12 +370,15 @@ public sealed class GrassSystem : EntitySystem
                     }
                 }
 
-                biomeBytes[idx * 4 + 0] = (byte)Math.Clamp((int)(density * 255f + 0.5f), 0, 255);
-                biomeBytes[idx * 4 + 1] = (byte)Math.Clamp((int)(heightScale * 255f + 0.5f), 0, 255);
-                biomeBytes[idx * 4 + 2] = (byte)Math.Clamp((int)(dryness * 255f + 0.5f), 0, 255);
-                biomeBytes[idx * 4 + 3] = 255;
+                bArr[idx * 4 + 0] = (byte)Math.Clamp((int)(density * 255f + 0.5f), 0, 255);
+                bArr[idx * 4 + 1] = (byte)Math.Clamp((int)(heightScale * 255f + 0.5f), 0, 255);
+                bArr[idx * 4 + 2] = (byte)Math.Clamp((int)(dryness * 255f + 0.5f), 0, 255);
+                bArr[idx * 4 + 3] = 255;
             }
-        }
+        });
+
+        heights = hArr;
+        biomeBytes = bArr;
     }
 
     private static BiomePrototype NearestBiome(in GroundPoint point, BiomePrototype[] biomes)

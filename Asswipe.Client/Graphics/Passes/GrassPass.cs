@@ -22,8 +22,8 @@ public sealed class GrassPass : EngineClass, IDisposable
     public const string PipelineId = "grass_blades";
     public const string DescriptorLayoutId = "grass";
 
-    public const int SnapshotSize = 128;
-    public const float NearPatchSizeMeters = 96f; // +-48 m gives 16 m walking margin beyond ReanchorDistance + 20 m Near ring!
+    public const int SnapshotSize = 256;
+    public const float NearPatchSizeMeters = 76f; // ~29.7 cm/texel crisp edge right up to house walls & curbs!
     public const float FarPatchSizeMeters = 420f;
 
     public const int MaxNearBlades = 163840;

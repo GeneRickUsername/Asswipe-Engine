@@ -209,10 +209,16 @@ void main() {
                 clumpMeters = worldMeters + tuftShift;
                 vec2 patchUv = localMeters / patchSize + 0.5;
                 if (patchUv.x > 0.01 && patchUv.x < 0.99 && patchUv.y > 0.01 && patchUv.y < 0.99) {
-                    vec4 h2 = textureLod(u_HeightTex, patchUv, 0.0);
-                    if (h2.w >= 0.70) {
-                        hSample = h2;
-                        surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+                    // Reject blades whose tuft shift nudged them across a house wall or road curb mask!
+                    vec4 bio2 = textureLod(u_BiomeTex, patchUv, 0.0);
+                    if (bio2.r <= 0.06) {
+                        alive = false;
+                    } else {
+                        vec4 h2 = textureLod(u_HeightTex, patchUv, 0.0);
+                        if (h2.w >= 0.70) {
+                            hSample = h2;
+                            surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+                        }
                     }
                 }
             }

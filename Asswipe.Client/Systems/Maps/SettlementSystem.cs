@@ -357,34 +357,126 @@ public sealed class SettlementSystem : EntitySystem
             }
         }
 
-        // 5. Spawn deduplicated FoliageZoneComponent clearings along roads & lots so trees/grass part cleanly!
-        var emittedClearings = new List<Vector3D<double>>(plan.Clearings.Count);
-        foreach (var pad in plan.Clearings)
-        {
-            bool tooClose = false;
-            for (int k = 0; k < emittedClearings.Count; k++)
-                if ((pad.Position - emittedClearings[k]).LengthSquared < 64.0) { tooClose = true; break; }
-            if (tooClose) continue;
-            emittedClearings.Add(pad.Position);
+        // 5. Two-tier foliage masking:
+        //    - Tier A (Macro trees/bushes/boulders ONLY): wide clearings from plan.Clearings so trees never clip roofs or roads,
+        //      while leaving biome grass 100% untouched around and between every house!
+        //    - Tier B (Exact tight footprint masks for ALL foliage including MeadowGrass): exact oriented boxes/cylinders hugging
+        //      building walls, road curbs, town squares, and mud/cobble alleyways so grass grows right up to walls & road edges!
+        static List<string> MacroTreeRockList() => new() { "OakTree", "PineTree", "PalmTree", "AcaciaTree", "ForestBush", "RockBoulder" };
 
+        void EmitZone(in Vector3D<double> pos, Quaternion rot, FoliageZoneShape shape, float radius, Vector3 halfExtents, float falloff, int priority, float densityMult, List<string>? excludeSpecies)
+        {
             var fz = SpawnEntity();
-            AddComponent(fz, new TransformComponent { Position = pad.Position, Rotation = Quaternion.Identity, Scale = Vector3.One });
+            AddComponent(fz, new TransformComponent { Position = pos, Rotation = rot, Scale = Vector3.One });
             AddComponent(fz, new TransformDirtyComponent());
             AddComponent(fz, new FoliageZoneComponent
             {
-                Shape = FoliageZoneShape.Sphere,
-                Radius = pad.Radius,
-                HalfExtents = new Vector3(pad.Radius, pad.Radius, pad.Radius),
-                Falloff = 3.5f,
-                Priority = 15,
-                DensityMultiplier = 0f,
-                ScaleMultiplier = 1f
+                Shape = shape,
+                Radius = radius,
+                HalfExtents = halfExtents,
+                Falloff = falloff,
+                Priority = priority,
+                DensityMultiplier = densityMult,
+                ScaleMultiplier = 1f,
+                ExcludeSpecies = excludeSpecies
             });
             _maps.Adopt(fz, owner);
             state.Children.Add(fz);
         }
 
-        LogInfo($"Built settlement ({comp.Style}, {comp.RoadClass}): {plan.Roads.Count} roads, {plan.Squares.Count} town squares, {plan.Alleyways.Count} alleyways, {plan.Buildings.Count} enterable buildings ({doorCount} doors, {glassCount} glass panes), {plan.Props.Count} props, {emittedClearings.Count} foliage clearings.");
+        // Tier A: Tree / Bush / Boulder clearance (leaves MeadowGrass completely free to grow right up to walls & roads!)
+        var emittedTreeClearings = new List<Vector3D<double>>(plan.Clearings.Count);
+        foreach (var pad in plan.Clearings)
+        {
+            bool tooClose = false;
+            for (int k = 0; k < emittedTreeClearings.Count; k++)
+                if ((pad.Position - emittedTreeClearings[k]).LengthSquared < 64.0) { tooClose = true; break; }
+            if (tooClose) continue;
+            emittedTreeClearings.Add(pad.Position);
+            EmitZone(pad.Position, Quaternion.Identity, FoliageZoneShape.Sphere, pad.Radius, new Vector3(pad.Radius), falloff: 2.5f, priority: 10, densityMult: 1f, excludeSpecies: MacroTreeRockList());
+        }
+
+        // Tier B1: Exact oriented boxes for every building footprint (grass grows right up to exterior stone walls!)
+        int tightMaskCount = 0;
+        foreach (var lot in plan.Buildings)
+        {
+            var half = new Vector3(MathF.Max(1.5f, lot.Footprint.X * 0.5f) + 0.12f, 14f, MathF.Max(1.5f, lot.Footprint.Y * 0.5f) + 0.12f);
+            EmitZone(lot.Position, lot.Rotation, FoliageZoneShape.Box, half.Length(), half, falloff: 0.25f, priority: 20, densityMult: 0f, excludeSpecies: null);
+            tightMaskCount++;
+        }
+
+        // Helper for exact oriented road & alleyway ribbon segments
+        void EmitRibbonMasks(IReadOnlyList<SettlementPlanner.RoadPoint> stations, float halfWidth)
+        {
+            for (int i = 0; i < stations.Count - 1; i++)
+            {
+                var a = stations[i];
+                var b = stations[i + 1];
+                var mid = (a.Position + b.Position) * 0.5;
+                var seg = (b.Position - a.Position).ToFloat();
+                float len = seg.Length();
+                if (len < 0.25f) continue;
+                var up = Vector3.Normalize(a.Up + b.Up);
+                var fwd = seg / len;
+                var right = Vector3.Normalize(Vector3.Cross(up, fwd));
+                fwd = Vector3.Normalize(Vector3.Cross(right, up));
+                var rot = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+                    right.X, right.Y, right.Z, 0, up.X, up.Y, up.Z, 0, fwd.X, fwd.Y, fwd.Z, 0, 0, 0, 0, 1)));
+                var half = new Vector3(halfWidth, 10f, len * 0.5f + 0.35f);
+                EmitZone(mid, rot, FoliageZoneShape.Box, half.Length(), half, falloff: 0.28f, priority: 20, densityMult: 0f, excludeSpecies: null);
+                tightMaskCount++;
+            }
+        }
+
+        // Tier B2: Exact main road + sidewalk curb footprints (grass grows right up to the outer sidewalk/road edge!)
+        bool pavedRoad = roadSurface is RoadSurfaceKind.Cobble or RoadSurfaceKind.Asphalt;
+        foreach (var ribbon in plan.Roads)
+        {
+            float halfW = ribbon.Width * 0.5f + (pavedRoad ? 1.42f : 0.25f);
+            EmitRibbonMasks(ribbon.Stations, halfW);
+        }
+
+        // Tier B3: Exact mud & cobble alleyway footprints (grass grows lushly between houses right up to the path!)
+        foreach (var alley in plan.Alleyways)
+            EmitRibbonMasks(alley.Stations, alley.Width * 0.5f + 0.15f);
+
+        // Tier B4: Exact intersection hubs & Town Squares (Marktplatz)
+        foreach (var hub in plan.Hubs)
+        {
+            EmitZone(hub.Position, hub.Rotation, FoliageZoneShape.Cylinder, hub.Radius + 0.20f, new Vector3(hub.Radius, 10f, hub.Radius), falloff: 0.28f, priority: 20, densityMult: 0f, excludeSpecies: null);
+            tightMaskCount++;
+        }
+        foreach (var sq in plan.Squares)
+        {
+            var sqRot = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, sq.Up);
+            // Cover interior plaza polygon tightly using wedge boxes from center to each perimeter edge (zero spillover outside ring!)
+            for (int i = 0; i < sq.RingOuter.Count; i++)
+            {
+                var p0 = sq.RingOuter[i];
+                var p1 = sq.RingOuter[(i + 1) % sq.RingOuter.Count];
+                var edgeMid = (p0 + p1) * 0.5;
+                var radial = (edgeMid - sq.Center).ToFloat();
+                radial -= sq.Up * Vector3.Dot(radial, sq.Up);
+                float rLen = radial.Length();
+                float edgeLen = (float)(p1 - p0).Length;
+                if (rLen < 0.5f) continue;
+                var fwd = radial / rLen;
+                var right = Vector3.Normalize(Vector3.Cross(sq.Up, fwd));
+                fwd = Vector3.Normalize(Vector3.Cross(right, sq.Up));
+                var rot = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+                    right.X, right.Y, right.Z, 0, sq.Up.X, sq.Up.Y, sq.Up.Z, 0, fwd.X, fwd.Y, fwd.Z, 0, 0, 0, 0, 1)));
+                var boxCenter = sq.Center + (fwd * (rLen * 0.5f)).ToDouble();
+                var half = new Vector3(MathF.Max(1.0f, edgeLen * 0.36f), 10f, rLen * 0.52f);
+                EmitZone(boxCenter, rot, FoliageZoneShape.Box, half.Length(), half, falloff: 0.28f, priority: 20, densityMult: 0f, excludeSpecies: null);
+                tightMaskCount++;
+            }
+            // Central disc fills the hub of the radial wedges cleanly
+            float coreR = MathF.Max(2.5f, sq.Radius * 0.45f);
+            EmitZone(sq.Center, sqRot, FoliageZoneShape.Cylinder, coreR, new Vector3(coreR, 10f, coreR), falloff: 0.28f, priority: 20, densityMult: 0f, excludeSpecies: null);
+            tightMaskCount++;
+        }
+
+        LogInfo($"Built settlement ({comp.Style}, {comp.RoadClass}): {plan.Roads.Count} roads, {plan.Squares.Count} town squares, {plan.Alleyways.Count} alleyways, {plan.Buildings.Count} enterable buildings ({doorCount} doors, {glassCount} glass panes), {plan.Props.Count} props, {emittedTreeClearings.Count} tree clearings, {tightMaskCount} exact grass masks.");
     }
 
     private Entity SpawnRenderChild(in Vector3D<double> pos, Quaternion rot, uint meshId, Silk.NET.Vulkan.DescriptorSet matSet, List<MaterialSlot> slots)
