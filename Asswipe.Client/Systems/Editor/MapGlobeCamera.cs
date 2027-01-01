@@ -249,6 +249,9 @@ public sealed class MapGlobeCamera(EditorViewport view, SolarBodySystem bodies, 
 
     private float HalfView() => MathF.Tan((view.Camera.IsAlive() ? view.Camera.Get<CameraComponent>().FieldOfView : 45f) * MathF.PI / 360f);
 
+    /// <summary>From how far a pixel is so many metres.</summary>
+    public double DistanceFor(double metresAPixel) => metresAPixel * Math.Max(1, Input.FramebufferSize.Y) / (2.0 * HalfView());
+
     /// <summary>How many metres a pixel is where the view looks.</summary>
     public double MetresAPixel => 2.0 * view.Distance * HalfView() / Math.Max(1, Input.FramebufferSize.Y);
 
@@ -278,6 +281,19 @@ public sealed class MapGlobeCamera(EditorViewport view, SolarBodySystem bodies, 
         if (near && !atOnce && rules().FlightSeconds > 0f) { _flight = (Now, to, 0f); return; }
         _flight = null;
         Put(to);
+    }
+
+    /// <summary>Flies to where a point is under a pixel, looked at from so far (m).</summary>
+    public void FlyUnder(Vector2 pixel, in Vector3D<double> at, float distance)
+    {
+        var was = Now;
+        Put(was with { Focus = at, Distance = distance, Pitch = rules().FlightPitch });
+        Stand();
+        Pin(pixel, at);
+        var to = Now;
+        Put(was);
+        Stand();
+        FlyTo(to);
     }
 
     /// <summary>The view before the last jump. False when there is none.</summary>

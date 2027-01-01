@@ -65,6 +65,23 @@ public static class SettlementPlacement
         Flat(ref town, node => (x + (node.X - x) * cos + (node.Z - z) * sin, z - (node.X - x) * sin + (node.Z - z) * cos));
     }
 
+    /// <summary>Puts one point of the roads somewhere else: at a direction on a planet, at X and Z on a flat map.</summary>
+    public static void MoveNode(ref SettlementComponent town, int id, in Vector3D<double> to)
+    {
+        if (town.Nodes == null) return;
+        bool planet = OnPlanet(town);
+        var (latitude, longitude) = planet ? SolarSystem.Coordinates(Vector3D.Normalize(to)) : default;
+        var (x, z) = (to.X, to.Z);
+        town.Nodes = town.Nodes.Select(node => node.Id != id ? node : new SettlementNode
+        {
+            Id = id,
+            Latitude = planet ? Math.Round(latitude, Digits) : node.Latitude,
+            Longitude = planet ? Math.Round(longitude, Digits) : node.Longitude,
+            X = planet ? node.X : (float)Math.Round(x, 2),
+            Z = planet ? node.Z : (float)Math.Round(z, 2)
+        }).ToList();
+    }
+
     private static void Carry(ref SettlementComponent town, Quaternion<double> turn) =>
         town.Nodes = town.Nodes.Select(node =>
         {

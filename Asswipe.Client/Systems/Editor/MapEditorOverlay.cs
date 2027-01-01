@@ -54,6 +54,7 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
         if (!canvas.IsAlive()) return;
         view.BeginDots(canvas);
 
+        editor.GroundView.Draw(view.Pen, editor.GlobeView, view, editor.EyePosition, editor.Sites.Wish);
         DrawSmartGrid(canvas);
         if (editor.ShowOrbits) DrawSky();
         if (ruler.From is { } from)
@@ -240,6 +241,7 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
     /// </summary>
     private void DrawSmartGrid(Entity canvas)
     {
+        if (editor.Work.On) { editor.Work.Draw(view.Pen, view, editor.Grid); return; }
         bool hasSky = _bodies.TrySky(out var system, out _, out _);
         if (!hasSky || (!editor.ShowOrbits && view.Distance < 500f))
         {

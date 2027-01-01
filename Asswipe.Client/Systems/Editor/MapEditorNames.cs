@@ -22,11 +22,13 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
     private readonly List<Entity> _labels = new();
     private readonly List<(Vector2 At, Vector2 Size, string Text, int More)> _shown = new();
     private Entity _root = Entity.Null, _readout, _scale, _scaleText;
-    private (Vector2 Mouse, Vector3D<double> Eye, bool Over) _read;
+    private (Vector2 Mouse, Vector3D<double> Eye, bool Over, MapGroundShow Show, Asswipe.Shared.Maps.SiteWish Wish) _read;
 
     /// <summary>The names on the view now (tests).</summary>
     public IEnumerable<string> Shown => _shown.Select(Text);
     public string Readout { get; private set; } = string.Empty;
+    /// <summary>Something to say at a place, such as why a thing can't go there.</summary>
+    public (Vector3D<double> At, string Text)? Note { get; set; }
 
     public void Attach(Entity root)
     {
@@ -60,6 +62,8 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
     private void Names(MapGlobeCamera camera, IEnumerable<(Vector3D<double> At, string Name)> places)
     {
         _shown.Clear();
+        if (Note is { } note && EditorViewport.TryProject(note.At, out var beside, 1f))
+            _shown.Add((beside + new Vector2(Beside, -Height * 0.5f), new Vector2((note.Text.Length + 4) * LetterWidth, Height), note.Text, 0));
         if (editor.View.Distance > editor.Rules.NamesFrom)
         {
             var eye = editor.EyePosition;
@@ -69,6 +73,7 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
                 var corner = screen + new Vector2(Beside, -Height * 0.5f);
                 var size = new Vector2((name.Length + 4) * LetterWidth, Height);
                 int over = _shown.FindIndex(s => corner.X < s.At.X + s.Size.X && s.At.X < corner.X + size.X && corner.Y < s.At.Y + s.Size.Y && s.At.Y < corner.Y + size.Y);
+                if (over == 0 && Note is { } said && _shown[0].Text == said.Text) continue;
                 if (over >= 0) _shown[over] = _shown[over] with { More = _shown[over].More + 1 };
                 else if (_shown.Count < editor.Rules.MostNames) _shown.Add((corner, size, name, 0));
             }
@@ -111,7 +116,7 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
     private void Read(MapGlobeCamera camera)
     {
         if (!_readout.IsAlive()) return;
-        var now = (Input.MousePosition, editor.EyePosition, camera.Over);
+        var now = (Input.MousePosition, editor.EyePosition, camera.Over, editor.GroundView.Show, editor.Sites.Wish);
         if (now == _read) return;
         _read = now;
         Readout = Ground(camera);
@@ -142,6 +147,6 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
         }
         // Counted from the sea where there is one.
         double high = ground.Climate.HasWater ? land - ground.SeaLevelMeters : land;
-        return where + string.Create(CultureInfo.InvariantCulture, $"   {high:0} m high   slope {slope:0} deg{cover}");
+        return where + string.Create(CultureInfo.InvariantCulture, $"   {high:0} m high   slope {slope:0} deg{cover}") + editor.GroundView.Of(globe, way, editor.Sites.Wish);
     }
 }

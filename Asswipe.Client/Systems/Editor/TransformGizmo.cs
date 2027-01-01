@@ -29,6 +29,8 @@ public sealed class TransformGizmo
     public float ScreenSize = 0.13f;
     /// <summary>Axes follow the edited rotation (true) or the world axes (false).</summary>
     public bool Local = true;
+    /// <summary>What "the world axes" are: on a planet, east, up and south where the thing is.</summary>
+    public Quaternion Frame = Quaternion.Identity;
     public bool ShowMove = true, ShowRotate = true;
     /// <summary>Scale handles (off by default: only editors that pass a scale to <see cref="Update(ref Vector3D{double}, ref Quaternion, ref Vector3, Vector3D{double}, bool)"/> show them).</summary>
     public bool ShowScale;
@@ -83,7 +85,7 @@ public sealed class TransformGizmo
     public Vector3 Axis(int i, Quaternion rot)
     {
         Vector3 unit = i == 0 ? Vector3.UnitX : i == 1 ? Vector3.UnitY : Vector3.UnitZ;
-        return Local ? Vector3.Normalize(Vector3.Transform(unit, rot)) : unit;
+        return Local ? Vector3.Normalize(Vector3.Transform(unit, rot)) : Vector3.Transform(unit, Frame);
     }
 
     /// <summary>
@@ -207,7 +209,11 @@ public sealed class TransformGizmo
                 if (!IntersectPlane(ro, rd, _startPos, _planeNormal, out var hit)) return false;
                 var p = hit + _planeOffset;
                 Vector3 d = (p - _startPos).ToFloat();
-                if (MoveSnap > 0f) d = new Vector3(MathF.Round(d.X / MoveSnap), MathF.Round(d.Y / MoveSnap), MathF.Round(d.Z / MoveSnap)) * MoveSnap;
+                if (MoveSnap > 0f)
+                {
+                    var flat = Vector3.Transform(d, Quaternion.Conjugate(Frame));
+                    d = Vector3.Transform(new Vector3(MathF.Round(flat.X / MoveSnap), MathF.Round(flat.Y / MoveSnap), MathF.Round(flat.Z / MoveSnap)) * MoveSnap, Frame);
+                }
                 DragDelta = d;
                 pos = _startPos + d.ToDouble();
                 return true;

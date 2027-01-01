@@ -414,6 +414,59 @@
     - widget: SectionHeader
       components:
       - type: WidgetText
+        text: "GROUND & SITES"
+    - widget: AnimEditorDropButton
+      name: GroundViewButton
+      components:
+      - type: WidgetRect
+        size: [254, 26]
+      - type: WidgetText
+        text: "Colour ground: nothing"
+      - type: WidgetClickAction
+        action: map:ground-dropdown
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: SiteSizeButton
+        components:
+        - type: WidgetRect
+          size: [124, 24]
+        - type: WidgetText
+          text: "Site 50 m"
+        - type: WidgetClickAction
+          action: map:site-size-dropdown
+      - widget: SmallButton
+        name: SiteSlopeButton
+        components:
+        - type: WidgetRect
+          size: [124, 24]
+        - type: WidgetText
+          text: "Up to 6 deg"
+        - type: WidgetClickAction
+          action: map:site-slope-dropdown
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: SiteCoastButton
+        components:
+        - type: WidgetRect
+          size: [124, 24]
+        - type: WidgetText
+          text: "Anywhere"
+        - type: WidgetClickAction
+          action: map:site-coast
+      - widget: SmallButton
+        name: SitesButton
+        components:
+        - type: WidgetRect
+          size: [124, 24]
+        - type: WidgetText
+          text: "Find a site"
+        - type: WidgetClickAction
+          action: map:sites-dropdown
+    - widget: SectionHeader
+      components:
+      - type: WidgetText
         text: "VIEWPORT TOOLS"
     - widget: HRow
       children:
