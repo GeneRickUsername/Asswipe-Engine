@@ -144,7 +144,8 @@ public sealed class SettlementTests
 
         Assert.Equal(6, planA.Roads.Count);
         Assert.Equal(6, planA.Hubs.Count);
-        Assert.True(planA.Buildings.Count >= 12, $"Expected at least 12 buildings on crossroads, got {planA.Buildings.Count}");
+        Assert.True(planA.Squares.Count >= 1, $"Expected closed road loop [1-2-6-4-1] to form a Town Square, got {planA.Squares.Count}");
+        Assert.True(planA.Buildings.Count >= 10, $"Expected at least 10 buildings around crossroads + square, got {planA.Buildings.Count}");
         Assert.NotEmpty(planA.Props);
         Assert.NotEmpty(planA.Clearings);
 

@@ -36,7 +36,10 @@ const uint SURFACE_LEATHER = 2u;
 const uint SURFACE_WOOD    = 3u;
 const uint SURFACE_PLASTIC = 4u;
 const uint SURFACE_GLASS   = 5u; // drawn by glass.frag instead
-const uint SURFACE_COUNT   = 6u;
+const uint SURFACE_PLASTER = 6u; // hand-troweled adobe / lime stucco (Kalkputz)
+const uint SURFACE_STONE   = 7u; // quarry stone, cobbles, flagstones & clay tiles
+const uint SURFACE_MUD     = 8u; // heavily trodden village mud & wet alley ruts
+const uint SURFACE_COUNT   = 9u;
 
 layout(location = 0) in vec3 v_WorldPos;
 layout(location = 1) in vec3 v_Normal;
@@ -217,10 +220,32 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2) {
         r.roughness = mix(r.roughness, 0.95, damageMask);
     } else if (type == SURFACE_WOOD) {
         base *= mix(1.0, grain, 0.9);
-        r.roughness = 0.75 + roughVar * 0.25;
+        r.roughness = 0.72 + roughVar * 0.26;
         // Gouges and splinters: raw, pale wood.
         base = mix(base, vec3(0.78, 0.63, 0.44) * mix(1.0, grain, 0.5), damageMask);
         r.roughness = mix(r.roughness, 0.95, damageMask);
+    } else if (type == SURFACE_PLASTER) {
+        // Hand-troweled adobe / lime stucco: soft chalky mineral matte; damage flakes off to reveal raw clay-straw daub!
+        base *= mix(1.0, grain, 0.72);
+        r.roughness = 0.88 + roughVar * 0.14;
+        r.specular = 0.18;
+        vec3 rawAdobe = vec3(0.34, 0.17, 0.08) * mix(0.8, 1.15, detail.b);
+        base = mix(base, rawAdobe, damageMask * 0.82);
+        r.roughness = mix(r.roughness, 0.97, damageMask);
+    } else if (type == SURFACE_STONE) {
+        // Quarry masonry, cobbles & fired clay tiles: mineral speckle with chipped lighter rock edges under damage.
+        base *= mix(1.0, grain, 0.82);
+        r.roughness = 0.68 + roughVar * 0.28;
+        vec3 chip = mix(base * 1.25 + 0.06, vec3(0.55, 0.51, 0.45), 0.35);
+        base = mix(base, chip, damageMask * 0.65);
+        r.roughness = mix(r.roughness, 0.92, damageMask);
+    } else if (type == SURFACE_MUD) {
+        // Heavily trodden damp village mud: wet puddle tracks become dark & glossy while churned clods stay rough!
+        base *= mix(1.0, grain, 0.85);
+        float wetPuddle = clamp(1.0 - detail.a * 1.15, 0.0, 1.0);
+        base *= mix(1.0, 0.48, wetPuddle);
+        r.roughness = clamp(detail.a, 0.12, 0.96);
+        r.specular = mix(0.22, 0.88, wetPuddle);
     } else { // SURFACE_PLASTIC
         base *= mix(1.0, grain, 0.2);
         r.roughness = 0.4 + roughVar * 0.1;
@@ -471,34 +496,68 @@ void main() {
         vec4 bd = bodyDamageAt(uv0);
         SurfaceResult s = resolveSurface(m, bd, uv0, uv2);
 
-        // Non-repeating anti-tiling breakup for trim-sheeted architecture & roads (Insomniac macro variation + per-stone hue/value/moss!):
+        // Non-repeating anti-tiling breakup for trim-sheeted architecture & roads (Insomniac macro variation + per-stone hue/moss + road-edge dirt wear!):
         if (hasTrimNormal && type != SURFACE_METAL) {
             // Irrational-frequency continuous UV coordinates never repeat on integer 1.0 tile boundaries!
             float macroA = trimValueNoise(uv0 * vec2(0.31, 0.73));
             float macroB = trimValueNoise(uv0 * vec2(0.89, 2.17) + vec2(17.3, 9.1));
             float macroPatch = macroA * 0.65 + macroB * 0.35;
 
-            // Per-stone / per-tile cellular hue, value & worn-polish roughness variation
-            // Modulated by local normal/crevice relief so cobbles, fieldstones & clay roof tiles vary stone-by-stone,
-            // while smooth stucco walls get soft painterly macro weathering without hard cell boundaries!
-            vec2 cellRand = trimCellJitter(uv0 * vec2(11.5, 34.0));
-            float reliefMask = smoothstep(0.08, 0.32, length(trimMapN.xy) + smoothstep(0.45, 0.15, trimHeight) * 0.5);
-            float stoneHue = mix(0.0, (cellRand.x - 0.5) * 0.34, reliefMask);
-            float stoneVal = mix(1.0, mix(0.72, 1.28, cellRand.y), reliefMask);
-            float hueAngle = stoneHue + (macroA - 0.5) * 0.20;
-            float valVar   = stoneVal * mix(0.80, 1.18, macroPatch);
-            s.albedo = clamp(trimHueShift(s.albedo, hueAngle) * valVar, 0.0, 1.0);
+            if (type == SURFACE_PLASTER) {
+                // Adobe / lime-stucco walls: soft painterly limewash mottling + warm ochre/terracotta plaster shifts (no polygonal cells!)
+                float wash = trimValueNoise(uv0 * vec2(1.45, 3.10) + vec2(5.2, 2.7));
+                float hueAngle = (macroA - 0.5) * 0.14 + (wash - 0.5) * 0.08;
+                float valVar   = mix(0.82, 1.16, macroPatch) * mix(0.92, 1.08, wash);
+                s.albedo = clamp(trimHueShift(s.albedo, hueAngle) * valVar, 0.0, 1.0);
+                // Subtle weathered water stains & adobe earthiness in trowel hollows
+                float hollow = smoothstep(0.42, 0.14, trimHeight);
+                s.albedo = mix(s.albedo, s.albedo * vec3(0.78, 0.68, 0.56), hollow * 0.35);
+            } else if (type == SURFACE_WOOD) {
+                // Gnarled alternating timber & oak planks: per-plank tone/warmth shift so planks never look uniform
+                vec2 plankCell = trimCellJitter(uv0 * vec2(2.4, 16.0));
+                float hueAngle = (plankCell.x - 0.5) * 0.16 + (macroA - 0.5) * 0.10;
+                float valVar   = mix(0.76, 1.20, plankCell.y) * mix(0.88, 1.12, macroPatch);
+                s.albedo = clamp(trimHueShift(s.albedo, hueAngle) * valVar, 0.0, 1.0);
+            } else if (type == SURFACE_MUD) {
+                // Trodden muddy alleyways: patchy wet mud puddles vs trampled earth tracks
+                float puddle = smoothstep(0.48, 0.76, macroB * 0.6 + (1.0 - trimHeight) * 0.4);
+                s.albedo *= mix(0.88, 0.52, puddle) * mix(0.86, 1.14, macroA);
+                s.roughness = mix(s.roughness, 0.14, puddle * 0.75);
+                s.specular  = mix(s.specular, 0.85, puddle * 0.75);
+            } else {
+                // Dense Bogenmuster cobbles, fractured fieldstone, flagstones & clay roof tiles (Photos 1-4!):
+                // Crisp per-stone basalt/granite/rust-ochre color variation + worn-top polish + mossy gravel crevices!
+                vec2 cellRand = trimCellJitter(uv0 * vec2(26.0, 68.0));
+                float reliefMask = smoothstep(0.04, 0.24, length(trimMapN.xy) + smoothstep(0.45, 0.15, trimHeight) * 0.5);
+                // Mix individual stones across cool blue-grey basalt, silver granite, and warm iron-oxide ochre!
+                vec3 stoneTint = mix(vec3(0.84, 0.90, 1.04), vec3(1.18, 0.98, 0.76), cellRand.x);
+                float stoneVal = mix(0.62, 1.32, cellRand.y);
+                float hueAngle = (cellRand.x - 0.5) * 0.28 * reliefMask + (macroA - 0.5) * 0.16;
+                s.albedo = clamp(trimHueShift(s.albedo * mix(vec3(1.0), stoneTint, reliefMask * 0.75), hueAngle)
+                                 * mix(1.0, stoneVal, reliefMask * 0.85) * mix(0.80, 1.18, macroPatch), 0.0, 1.0);
 
-            // Worn stone/tile tops get slightly smoother/glossier while porous/weathered patches stay rougher
-            s.roughness = clamp(s.roughness + (cellRand.x - 0.5) * 0.26 * reliefMask - smoothstep(0.60, 0.92, trimHeight) * 0.14, 0.18, 0.98);
+                // Worn stone/tile tops get slightly smoother/glossier while fractured rough stones stay matte
+                s.roughness = clamp(s.roughness + (cellRand.x - 0.5) * 0.28 * reliefMask - smoothstep(0.62, 0.92, trimHeight) * 0.18, 0.20, 0.98);
+            }
 
-            // Deep crevices (cobble grout, stone mortar, roof tile troughs) collect dark earthy dirt & patchy olive moss!
+            // Deep crevices (cobble grout, stone mortar, roof tile troughs, plank joints) collect dark earthy dirt & patchy olive moss!
             float crevice = smoothstep(0.40, 0.10, trimHeight);
-            if (crevice > 0.01) {
-                float mossPatch = smoothstep(0.56, 0.78, macroA * 0.7 + macroB * 0.3);
-                vec3 groutCol = mix(vec3(0.065, 0.055, 0.042), vec3(0.065, 0.115, 0.032), mossPatch * 0.80);
-                s.albedo = mix(s.albedo, groutCol, crevice * 0.78);
+            if (crevice > 0.01 && type != SURFACE_PLASTER) {
+                float mossPatch = smoothstep(0.54, 0.76, macroA * 0.7 + macroB * 0.3);
+                vec3 groutCol = mix(vec3(0.065, 0.052, 0.036), vec3(0.062, 0.118, 0.030), mossPatch * 0.80);
+                s.albedo = mix(s.albedo, groutCol, crevice * 0.80);
                 s.roughness = mix(s.roughness, 0.96, crevice * 0.85);
+            }
+
+            // Road-edge organic dirt/mud encroachment (encoded in v_Color.a < 0.98 by SettlementMeshBuilder):
+            // Feathers cobbles and worn village lanes unevenly into packed earth & mud below so edges never look robot-laid!
+            if (v_Color.a < 0.98) {
+                float edgeFactor = clamp(1.0 - v_Color.a, 0.0, 1.0);
+                float dirtBreak = smoothstep(0.22, 0.78, edgeFactor * 1.15 + (macroB - 0.45) * 0.70 - trimHeight * 0.48);
+                vec3 vergeEarth = mix(vec3(0.14, 0.095, 0.048), vec3(0.095, 0.12, 0.042), smoothstep(0.55, 0.82, macroA));
+                s.albedo = mix(s.albedo, vergeEarth, dirtBreak * 0.92);
+                s.roughness = mix(s.roughness, 0.95, dirtBreak * 0.88);
+                tint = vec3(1.0); // don't also multiply vertex color as flat tint when using alpha as dirt mask!
             }
         }
 

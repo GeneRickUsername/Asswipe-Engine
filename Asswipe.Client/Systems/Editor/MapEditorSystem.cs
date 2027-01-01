@@ -2082,7 +2082,7 @@ public sealed class MapEditorSystem : EntitySystem
     {
         var live = _patch.EntityOf(e.Uid);
         if (live != Entity.Null && _settlements.TryGetPlan(live, out var plan))
-            return $"{plan.Buildings.Count} bldgs, {plan.Props.Count} props";
+            return $"{plan.Buildings.Count} bldgs, {plan.Squares.Count} sq, {plan.Alleyways.Count} alleys";
         return "building...";
     }
 

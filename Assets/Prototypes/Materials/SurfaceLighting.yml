@@ -64,6 +64,33 @@
   fresnel: 1.0
   specular: 0.5                   # 4% reflectance
 
+# Hand-troweled adobe / lime stucco plaster (Kalkputz): breathable chalky mineral matte with soft diffuse wrap.
+- type: surfaceLighting
+  id: Plaster
+  materialId: 7
+  specularTint: [0.95, 0.92, 0.86]
+  fresnel: 0.28
+  specular: 0.18
+  viewRoughness: 0.15
+
+# Hand-dressed stone, cobbles, flagstones & terracotta tiles: crisp mineral dielectric sheen on worn crowns.
+- type: surfaceLighting
+  id: Stone
+  materialId: 8
+  specularTint: [0.96, 0.95, 0.92]
+  fresnel: 0.55
+  specular: 0.36
+  viewRoughness: 0.25
+
+# Heavily trodden damp mud & village alleyways: glossy water-logged ruts beside rough earthy clods.
+- type: surfaceLighting
+  id: Mud
+  materialId: 9
+  specularTint: [0.85, 0.82, 0.78]
+  fresnel: 0.82
+  specular: 0.55
+  viewRoughness: 0.10
+
 # Planet terrain (terrain.frag): dielectric fresnel for wet shorelines, rocky facets, and crystalline snow,
 # plus soft sub-surface wrap for snow / grassy ground when translucency > 0.
 - type: surfaceLighting

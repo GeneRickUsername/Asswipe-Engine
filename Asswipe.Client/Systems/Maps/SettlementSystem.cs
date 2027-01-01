@@ -225,6 +225,41 @@ public sealed class SettlementSystem : EntitySystem
             state.Children.Add(SpawnRenderChild(hub.Position, hub.Rotation, meshId, roadMat, roadSlots));
         }
 
+        // 2b. Spawn paved Town Squares (Marktplatz) detected from closed road loops!
+        var squareSurface = comp.RoadClass == SettlementRoadClass.Dirt ? RoadSurfaceKind.Cobble : roadSurface;
+        var squareSlots = BuildRoadSlots(squareSurface);
+        foreach (var sq in plan.Squares)
+        {
+            var innerLocal = sq.RingInner.Select(p => (p - sq.Center).ToFloat()).ToList();
+            var outerLocal = sq.RingOuter.Select(p => (p - sq.Center).ToFloat()).ToList();
+            var (verts, inds) = SettlementMeshBuilder.BuildTownSquare(Vector3.Zero, sq.Up, innerLocal, outerLocal, squareSurface);
+            if (verts.Length == 0) continue;
+            uint meshId = _meshes.UploadDynamicMesh(verts, inds);
+            _meshes.GetMesh(meshId)?.AddRef();
+            state.DynamicMeshes.Add(meshId);
+            state.Children.Add(SpawnRenderChild(sq.Center, Quaternion.Identity, meshId, roadMat, squareSlots));
+            var sqRot = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, sq.Up);
+            state.Statics.Add(_bepu.AddStaticBox(sq.Center - (sq.Up * 0.10f).ToDouble(), sqRot, new Vector3(sq.Radius * 1.45f, 0.40f, sq.Radius * 1.45f)));
+        }
+
+        // 2c. Spawn narrow worn alleyways (Gassen: uneven cobbles or trodden muddy dirt) between houses!
+        var cobbleAlleySlots = BuildRoadSlots(RoadSurfaceKind.Cobble);
+        var mudAlleySlots = BuildRoadSlots(RoadSurfaceKind.Mud);
+        foreach (var alley in plan.Alleyways)
+        {
+            if (alley.Stations.Count < 2) continue;
+            var localStations = alley.Stations
+                .Select(st => new SettlementMeshBuilder.RoadStation((st.Position - plan.Anchor).ToFloat(), st.Up, st.Right, st.DistanceMeters))
+                .ToList();
+            var surf = alley.IsMud ? RoadSurfaceKind.Mud : RoadSurfaceKind.Cobble;
+            var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(localStations, alley.Width, surf, isAlley: true);
+            if (verts.Length == 0) continue;
+            uint meshId = _meshes.UploadDynamicMesh(verts, inds);
+            _meshes.GetMesh(meshId)?.AddRef();
+            state.DynamicMeshes.Add(meshId);
+            state.Children.Add(SpawnRenderChild(plan.Anchor, Quaternion.Identity, meshId, roadMat, alley.IsMud ? mudAlleySlots : cobbleAlleySlots));
+        }
+
         // 3. Spawn hollow enterable modular buildings, compound wall colliders, real hinged doors, and breakable refractive glass windows!
         int doorCount = 0, glassCount = 0;
         var glassSlotList = new List<MaterialSlot>
@@ -349,7 +384,7 @@ public sealed class SettlementSystem : EntitySystem
             state.Children.Add(fz);
         }
 
-        LogInfo($"Built settlement ({comp.Style}, {comp.RoadClass}): {plan.Roads.Count} roads, {plan.Buildings.Count} enterable buildings ({doorCount} doors, {glassCount} glass panes), {plan.Props.Count} props, {emittedClearings.Count} foliage clearings.");
+        LogInfo($"Built settlement ({comp.Style}, {comp.RoadClass}): {plan.Roads.Count} roads, {plan.Squares.Count} town squares, {plan.Alleyways.Count} alleyways, {plan.Buildings.Count} enterable buildings ({doorCount} doors, {glassCount} glass panes), {plan.Props.Count} props, {emittedClearings.Count} foliage clearings.");
     }
 
     private Entity SpawnRenderChild(in Vector3D<double> pos, Quaternion rot, uint meshId, Silk.NET.Vulkan.DescriptorSet matSet, List<MaterialSlot> slots)
@@ -392,34 +427,35 @@ public sealed class SettlementSystem : EntitySystem
 
         return new List<MaterialSlot>(7)
         {
-            // 0: Exterior Stucco Plaster (matte troweled leather-grain)
-            new(SurfaceMaterial.Leather, wallA, wallB, wallC, dirty: grime, damage: 0.12f, dirt: 0.04f),
-            // 1: Dark Walnut Structural Timber (corbels, frames, corner posts, half-timber beams)
+            // 0: Exterior Adobe / Lime Stucco Plaster (genuine matte Kalkputz, never plywood streaks!)
+            new(SurfaceMaterial.Plaster, wallA, wallB, wallC, dirty: grime, damage: 0.14f, dirt: 0.04f),
+            // 1: Dark Walnut Structural Timber (alternating gnarled wood grain on corbels, frames, corner posts & beams!)
             new(SurfaceMaterial.Wood, new Vector3(0.06f, 0.025f, 0.008f), new Vector3(0.12f, 0.055f, 0.020f), new Vector3(0.03f, 0.014f, 0.006f), dirty: grime * 0.7f, damage: 0.14f),
-            // 2: Scalloped Clay Barrel Roof Tiles
-            new(SurfaceMaterial.Leather, roofA, roofB, roofC, dirty: grime + 0.06f, damage: 0.10f),
-            // 3: Honey-Sandstone Foundation Plinth, Sills & Stepped Chimneys
-            new(SurfaceMaterial.Leather, new Vector3(0.24f, 0.17f, 0.10f), new Vector3(0.36f, 0.26f, 0.16f), new Vector3(0.11f, 0.12f, 0.06f), dirty: grime + 0.12f, damage: 0.16f, dirt: 0.10f),
+            // 2: Scalloped Fired-Clay Barrel Roof Tiles (Stone mineral matte)
+            new(SurfaceMaterial.Stone, roofA, roofB, roofC, dirty: grime + 0.06f, damage: 0.10f),
+            // 3: Fractured Fieldstone & Honey-Sandstone Foundation Plinth, Sills & Stepped Chimneys
+            new(SurfaceMaterial.Stone, new Vector3(0.24f, 0.17f, 0.10f), new Vector3(0.36f, 0.26f, 0.16f), new Vector3(0.11f, 0.12f, 0.06f), dirty: grime + 0.12f, damage: 0.16f, dirt: 0.10f),
             // 4: Forged Black Wrought Iron (real PBR Metal: sign brackets, hinges, mullions, lantern arms, finials!)
             new(SurfaceMaterial.Metal, new Vector3(0.05f, 0.055f, 0.065f), new Vector3(0.11f, 0.12f, 0.13f), new Vector3(0.16f, 0.07f, 0.03f), dirty: 0.22f, damage: 0.15f),
-            // 5: Warm Honey-Oak Planks (arched doors, interior floors, stairs, shop signboards)
+            // 5: Warm Honey-Oak Alternating Planks (gnarled arched doors, interior floors, stairs, shop signboards)
             new(SurfaceMaterial.Wood, new Vector3(0.38f, 0.12f, 0.028f), new Vector3(0.56f, 0.22f, 0.052f), new Vector3(0.18f, 0.06f, 0.015f), dirty: grime * 0.5f, damage: 0.10f),
-            // 6: Cozy Candlelit Interior Plaster & Wainscoting (warm when seen through glass or walking inside!)
-            new(SurfaceMaterial.Leather, new Vector3(0.58f, 0.40f, 0.20f), new Vector3(0.74f, 0.54f, 0.30f), new Vector3(0.32f, 0.21f, 0.10f), dirty: 0.06f)
+            // 6: Cozy Candlelit Interior Adobe Lime Plaster (warm when seen through glass or walking inside!)
+            new(SurfaceMaterial.Plaster, new Vector3(0.58f, 0.40f, 0.20f), new Vector3(0.74f, 0.54f, 0.30f), new Vector3(0.32f, 0.21f, 0.10f), dirty: 0.06f)
         };
     }
 
-    /// <summary>Builds 3-slot G-Buffer mega-material parameters for roads in linear RGB (0: Deck, 1: Curb, 2: Sidewalk Flagstones).</summary>
+    /// <summary>Builds 3-slot G-Buffer mega-material parameters for roads, plazas & muddy alleys in linear RGB (0: Deck, 1: Curb, 2: Sidewalk Flagstones).</summary>
     private static List<MaterialSlot> BuildRoadSlots(RoadSurfaceKind surface)
     {
         var deck = surface switch
         {
-            RoadSurfaceKind.Asphalt => new MaterialSlot(SurfaceMaterial.Leather, new Vector3(0.045f, 0.048f, 0.055f), new Vector3(0.08f, 0.085f, 0.095f), new Vector3(0.03f, 0.032f, 0.036f), dirty: 0.26f, damage: 0.18f),
-            RoadSurfaceKind.Cobble  => new MaterialSlot(SurfaceMaterial.Leather, new Vector3(0.14f, 0.125f, 0.11f), new Vector3(0.24f, 0.205f, 0.165f), new Vector3(0.085f, 0.082f, 0.072f), dirty: 0.18f, damage: 0.14f, dirt: 0.07f),
-            _                       => new MaterialSlot(SurfaceMaterial.Leather, new Vector3(0.19f, 0.11f, 0.05f), new Vector3(0.29f, 0.18f, 0.085f), new Vector3(0.11f, 0.065f, 0.03f), dirty: 0.22f, dirt: 0.24f)
+            RoadSurfaceKind.Asphalt => new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.045f, 0.048f, 0.055f), new Vector3(0.08f, 0.085f, 0.095f), new Vector3(0.03f, 0.032f, 0.036f), dirty: 0.26f, damage: 0.18f),
+            RoadSurfaceKind.Cobble  => new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.13f, 0.13f, 0.135f), new Vector3(0.25f, 0.21f, 0.165f), new Vector3(0.065f, 0.072f, 0.078f), dirty: 0.18f, damage: 0.16f, dirt: 0.08f),
+            RoadSurfaceKind.Mud     => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.095f, 0.055f, 0.025f), new Vector3(0.16f, 0.098f, 0.045f), new Vector3(0.045f, 0.032f, 0.016f), dirty: 0.30f, dirt: 0.32f),
+            _                       => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.18f, 0.105f, 0.048f), new Vector3(0.28f, 0.175f, 0.082f), new Vector3(0.105f, 0.065f, 0.030f), dirty: 0.22f, dirt: 0.22f)
         };
-        var curb = new MaterialSlot(SurfaceMaterial.Leather, new Vector3(0.24f, 0.21f, 0.17f), new Vector3(0.34f, 0.30f, 0.24f), new Vector3(0.14f, 0.13f, 0.10f), dirty: 0.20f, damage: 0.12f);
-        var sidewalk = new MaterialSlot(SurfaceMaterial.Leather, new Vector3(0.30f, 0.25f, 0.19f), new Vector3(0.42f, 0.36f, 0.27f), new Vector3(0.19f, 0.16f, 0.12f), dirty: 0.15f, damage: 0.08f);
+        var curb = new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.22f, 0.20f, 0.17f), new Vector3(0.34f, 0.30f, 0.24f), new Vector3(0.13f, 0.12f, 0.10f), dirty: 0.22f, damage: 0.14f);
+        var sidewalk = new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.28f, 0.24f, 0.19f), new Vector3(0.42f, 0.35f, 0.27f), new Vector3(0.17f, 0.15f, 0.12f), dirty: 0.16f, damage: 0.10f);
         return new List<MaterialSlot>(3) { deck, curb, sidewalk };
     }
 

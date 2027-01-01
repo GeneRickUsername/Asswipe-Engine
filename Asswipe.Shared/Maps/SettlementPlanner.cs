@@ -47,11 +47,32 @@ public static class SettlementPlanner
 
     public readonly record struct ClearingPad(Vector3D<double> Position, float Radius);
 
+    public sealed class TownSquarePlan
+    {
+        public Vector3D<double> Center;
+        public Vector3 Up;
+        public float Radius;
+        public readonly List<Vector3D<double>> RingInner = new();
+        public readonly List<Vector3D<double>> RingOuter = new();
+        // Local 2D tangent polygon used to keep the plaza clear of inward buildings
+        public Vector3 TangentU, TangentV;
+        public readonly List<Vector2> Poly2D = new();
+    }
+
+    public sealed class AlleywayPlan
+    {
+        public float Width;
+        public bool IsMud;
+        public readonly List<RoadPoint> Stations = new();
+    }
+
     public sealed class Plan
     {
         public Vector3D<double> Anchor;
         public readonly List<RoadRibbonPlan> Roads = new();
         public readonly List<HubPlan> Hubs = new();
+        public readonly List<TownSquarePlan> Squares = new();
+        public readonly List<AlleywayPlan> Alleyways = new();
         public readonly List<BuildingLot> Buildings = new();
         public readonly List<PropPlacement> Props = new();
         public readonly List<ClearingPad> Clearings = new();
@@ -121,6 +142,10 @@ public static class SettlementPlanner
                 ? RouteAnisotropicOnPlanet(pA.Pos, pB.Pos, surface)
                 : SampleStraightGeodesic(pA.Pos, pB.Pos, surface, 3.0);
 
+            // Organic medieval road meandering: gently curves every road between nodes (zero at endpoints!)
+            // so village & town streets feel walked-in and organic rather than robotically straight.
+            rawPts = ApplyOrganicRoadMeander(rawPts, surface, comp.Seed, ei);
+
             if (rawPts.Count < 2) continue;
 
             var ribbon = new RoadRibbonPlan { EdgeIndex = ei, Width = w };
@@ -145,6 +170,9 @@ public static class SettlementPlanner
             }
             plan.Roads.Add(ribbon);
         }
+
+        // 2b. Detect closed road loops (3..6 nodes) and automatically turn them into paved Town Squares (Marktplatz)!
+        BuildClosedLoopTownSquares(comp, surface, nodePos, plan);
 
         // 3. Build override lookup (Lipp et al. 2011 anchored assignments)
         var overrides = new Dictionary<string, SettlementLotOverride>(StringComparer.OrdinalIgnoreCase);
@@ -208,6 +236,7 @@ public static class SettlementPlanner
                 float cursor = endMargin;
                 int slotIdx = 0;
                 string lastBuildingId = string.Empty;
+                var sidePlaced = new List<(float StartD, float EndD, float MidD)>(8);
 
                 while (cursor < totalLen - endMargin)
                 {
@@ -256,6 +285,9 @@ public static class SettlementPlanner
                         if (surface.IsPlanet && hSurf < surface.SeaLevelMeters + 0.5) valid = false;
                         if (slopeDeg > picked.MaxSlopeDeg) valid = false;
                     }
+                    // Reject lots falling inside a closed-loop Town Square (keep the Marktplatz open while houses ring it!)
+                    if (valid && !anchored && IsInsideAnyTownSquare(candPos, plan.Squares))
+                        valid = false;
                     // Reject overlap with any intersection hub (never block a crossroads!)
                     if (valid)
                     {
@@ -302,6 +334,7 @@ public static class SettlementPlanner
                         placedBounds.Add((candPos, lotRadius));
                         plan.Clearings.Add(new ClearingPad(candPos, lotRadius + 3.0f));
                         lastBuildingId = picked.ID;
+                        sidePlaced.Add((cursor - lotW * 0.5f, cursor + lotW * 0.5f, cursor));
 
                         // Occasional market stall next to corner shops / village roads
                         if (isCorner && HashUnit(comp.Seed, lotKey + "_stall") > 0.58f)
@@ -317,6 +350,46 @@ public static class SettlementPlanner
                     {
                         cursor += 4.5f;
                     }
+                }
+
+                // Emit worn medieval alleyways (Gassen: uneven cobbles or heavily trodden muddy dirt!) between neighboring houses!
+                for (int ai = 0; ai < sidePlaced.Count - 1; ai++)
+                {
+                    float gap = sidePlaced[ai + 1].StartD - sidePlaced[ai].EndD;
+                    if (gap < 1.6f || gap > 9.0f) continue;
+                    float alleyD = (sidePlaced[ai].EndD + sidePlaced[ai + 1].StartD) * 0.5f;
+                    var stA = InterpolateStation(ribbon.Stations, alleyD);
+                    var alleyDir = Vector3.Normalize(stA.Right * side);
+                    float alleyStart = ribbon.Width * 0.5f + (paved ? 0.5f : 0.2f);
+                    float alleyLen = 11.5f;
+                    var alleyMidWorld = stA.Position + (alleyDir * (alleyStart + alleyLen * 0.5f)).ToDouble();
+                    if (IsInsideAnyTownSquare(alleyMidWorld, plan.Squares)) continue;
+
+                    float alleyWidth = Math.Clamp(gap * 0.65f, 1.55f, 2.35f);
+                    float mudChance = comp.Style == SettlementStyle.Village ? 0.72f : 0.48f;
+                    bool isMud = HashUnit(comp.Seed, $"alley_{ri}_{side}_{ai}") < mudChance;
+                    float wiggleSign = HashUnit(comp.Seed, $"awig_{ri}_{side}_{ai}") > 0.5f ? 1f : -1f;
+
+                    var alley = new AlleywayPlan { Width = alleyWidth, IsMud = isMud };
+                    const int aSteps = 5;
+                    float cum = 0f;
+                    Vector3D<double> prevP = default;
+                    Vector3 sideAxis = Vector3.Normalize(Vector3.Cross(stA.Up, alleyDir));
+                    for (int s = 0; s <= aSteps; s++)
+                    {
+                        float t = (float)s / aSteps;
+                        float dist = alleyStart + alleyLen * t;
+                        float wig = MathF.Sin(t * MathF.PI) * 0.45f * wiggleSign;
+                        var p = ProjectSurface(stA.Position + (alleyDir * dist + sideAxis * wig).ToDouble(), surface, out var aUp, out double aH, out _);
+                        if (surface.IsPlanet && aH < surface.SeaLevelMeters + 0.3) { alley.Stations.Clear(); break; }
+                        if (s > 0) cum += (float)(p - prevP).Length;
+                        var aRight = Vector3.Normalize(Vector3.Cross(alleyDir, aUp));
+                        alley.Stations.Add(new RoadPoint(p, aUp, aRight, cum));
+                        if ((s & 1) == 0) plan.Clearings.Add(new ClearingPad(p, alleyWidth + 1.8f));
+                        prevP = p;
+                    }
+                    if (alley.Stations.Count >= 2)
+                        plan.Alleyways.Add(alley);
                 }
             }
         }
@@ -336,6 +409,199 @@ public static class SettlementPlanner
         }
 
         return plan;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Organic Medieval Road Meandering & Closed-Loop Town Square (Marktplatz) Detection
+    // ---------------------------------------------------------------------------------------------------------
+
+    private static List<(Vector3D<double> Pos, Vector3 Up)> ApplyOrganicRoadMeander(
+        List<(Vector3D<double> Pos, Vector3 Up)> pts, in SurfaceContext surface, int seed, int edgeIdx)
+    {
+        if (pts.Count < 4) return pts;
+        double chord = (pts[^1].Pos - pts[0].Pos).Length;
+        if (chord < 14.0) return pts;
+
+        // Deterministic organic lateral bend (up to +-2.6 m on ~45 m streets, tapering smoothly to 0 at node junctions!)
+        float r1 = HashUnit(seed, $"meander1_{edgeIdx}") * 2f - 1f;
+        float r2 = HashUnit(seed, $"meander2_{edgeIdx}") * 2f - 1f;
+        double amp1 = Math.Clamp(chord * 0.055, 0.7, 2.6) * (r1 >= 0f ? Math.Max(0.45f, r1) : Math.Min(-0.45f, r1));
+        double amp2 = Math.Clamp(chord * 0.022, 0.25, 1.1) * r2;
+
+        var outPts = new List<(Vector3D<double> Pos, Vector3 Up)>(pts.Count) { pts[0] };
+        for (int i = 1; i < pts.Count - 1; i++)
+        {
+            double t = (double)i / (pts.Count - 1);
+            var seg = (pts[i + 1].Pos - pts[i - 1].Pos).ToFloat();
+            var up = pts[i].Up;
+            seg -= up * Vector3.Dot(seg, up);
+            if (seg.LengthSquared() < 1e-5f) { outPts.Add(pts[i]); continue; }
+            var right = Vector3.Normalize(Vector3.Cross(Vector3.Normalize(seg), up));
+            // Envelope vanishes with zero derivative at both endpoints so hubs fuse seamlessly
+            double env = Math.Sin(t * Math.PI);
+            double offset = env * amp1 + Math.Sin(t * Math.Tau) * env * amp2;
+            var bent = ProjectSurface(pts[i].Pos + (right * (float)offset).ToDouble(), surface, out var bUp, out double bh, out _);
+            if (surface.IsPlanet && bh < surface.SeaLevelMeters + 0.4)
+                outPts.Add(pts[i]);
+            else
+                outPts.Add((bent, bUp));
+        }
+        outPts.Add(pts[^1]);
+        return outPts;
+    }
+
+    private static void BuildClosedLoopTownSquares(
+        in SettlementComponent comp,
+        in SurfaceContext surface,
+        Dictionary<int, (Vector3D<double> Pos, Vector3 Up)> nodePos,
+        Plan plan)
+    {
+        if (comp.Edges == null || comp.Edges.Count < 3 || comp.Nodes == null || comp.Nodes.Count < 3) return;
+
+        // Build adjacency list & edge->ribbon lookup so the plaza hugs the exact meandering road loop!
+        var adj = new Dictionary<int, List<(int Neighbor, int EdgeIdx)>>();
+        var edgeByPair = new Dictionary<(int, int), (int EdgeIdx, bool Reversed)>();
+        for (int ei = 0; ei < comp.Edges.Count; ei++)
+        {
+            var e = comp.Edges[ei];
+            if (!nodePos.ContainsKey(e.A) || !nodePos.ContainsKey(e.B) || e.A == e.B) continue;
+            if (!adj.TryGetValue(e.A, out var la)) adj[e.A] = la = new();
+            if (!adj.TryGetValue(e.B, out var lb)) adj[e.B] = lb = new();
+            la.Add((e.B, ei));
+            lb.Add((e.A, ei));
+            edgeByPair[(e.A, e.B)] = (ei, false);
+            edgeByPair[(e.B, e.A)] = (ei, true);
+        }
+
+        // Find minimal simple cycles of 3..6 nodes (deduplicated by canonical sorted node set)
+        var seenCycles = new HashSet<string>();
+        var cycles = new List<List<int>>();
+        var path = new List<int>(8);
+
+        void DfsCycle(int start, int cur)
+        {
+            if (!adj.TryGetValue(cur, out var nbrs)) return;
+            foreach (var (next, _) in nbrs)
+            {
+                if (next == start && path.Count >= 3)
+                {
+                    var key = string.Join(",", path.OrderBy(x => x));
+                    if (seenCycles.Add(key)) cycles.Add(new List<int>(path));
+                    continue;
+                }
+                if (next <= start || path.Count >= 6 || path.Contains(next)) continue;
+                path.Add(next);
+                DfsCycle(start, next);
+                path.RemoveAt(path.Count - 1);
+            }
+        }
+
+        foreach (int nid in adj.Keys.OrderBy(x => x))
+        {
+            path.Clear();
+            path.Add(nid);
+            DfsCycle(nid, nid);
+        }
+
+        var ribbonByEdge = plan.Roads.ToDictionary(r => r.EdgeIndex);
+
+        foreach (var cyc in cycles)
+        {
+            // Collect dense perimeter points along the loop's routed roads
+            var perim = new List<Vector3D<double>>(cyc.Count * 6);
+            Vector3D<double> sum = default;
+            for (int i = 0; i < cyc.Count; i++)
+            {
+                int a = cyc[i], b = cyc[(i + 1) % cyc.Count];
+                if (edgeByPair.TryGetValue((a, b), out var er) && ribbonByEdge.TryGetValue(er.EdgeIdx, out var rib) && rib.Stations.Count >= 2)
+                {
+                    int step = Math.Max(1, rib.Stations.Count / 5);
+                    if (!er.Reversed)
+                    {
+                        for (int s = 0; s < rib.Stations.Count - 1; s += step)
+                        { perim.Add(rib.Stations[s].Position); sum += rib.Stations[s].Position; }
+                    }
+                    else
+                    {
+                        for (int s = rib.Stations.Count - 1; s > 0; s -= step)
+                        { perim.Add(rib.Stations[s].Position); sum += rib.Stations[s].Position; }
+                    }
+                }
+                else if (nodePos.TryGetValue(a, out var np))
+                {
+                    perim.Add(np.Pos);
+                    sum += np.Pos;
+                }
+            }
+            if (perim.Count < 3) continue;
+
+            var centerRaw = sum / perim.Count;
+            var centerPos = ProjectSurface(centerRaw, surface, out var up, out double cH, out _);
+            if (surface.IsPlanet && cH < surface.SeaLevelMeters + 0.5) continue;
+
+            double maxR = 0.0;
+            foreach (var p in perim) maxR = Math.Max(maxR, (p - centerPos).Length);
+            if (maxR < 7.0 || maxR > 58.0) continue; // too tiny or giant ring highway
+
+            var sq = new TownSquarePlan { Center = centerPos, Up = up, Radius = (float)maxR };
+            var refAx = MathF.Abs(up.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX;
+            sq.TangentU = Vector3.Normalize(Vector3.Cross(refAx, up));
+            sq.TangentV = Vector3.Cross(up, sq.TangentU);
+
+            foreach (var p in perim)
+            {
+                sq.RingOuter.Add(p);
+                var mid = ProjectSurface(centerPos + (p - centerPos) * 0.5, surface, out _, out _, out _);
+                sq.RingInner.Add(mid);
+                var rel = (p - centerPos).ToFloat();
+                sq.Poly2D.Add(new Vector2(Vector3.Dot(rel, sq.TangentU), Vector3.Dot(rel, sq.TangentV)));
+            }
+            plan.Squares.Add(sq);
+
+            // Clear all foliage across the Town Square and place classic European Marktplatz props (well + market stalls + lamps)!
+            plan.Clearings.Add(new ClearingPad(centerPos, (float)maxR + 4.0f));
+            string trim = comp.Style == SettlementStyle.Village ? "ArchVillage" : "ArchTown";
+            plan.Props.Add(new PropPlacement("StoneWell", trim, centerPos, UprightFacing(up, sq.TangentU)));
+
+            float stallDist = Math.Clamp((float)maxR * 0.34f, 4.5f, 9.5f);
+            for (int k = 0; k < 3; k++)
+            {
+                float ang = k * (MathF.Tau / 3f) + 0.45f;
+                var dir = sq.TangentU * MathF.Cos(ang) + sq.TangentV * MathF.Sin(ang);
+                var sp = ProjectSurface(centerPos + (dir * stallDist).ToDouble(), surface, out var sUp, out double sH, out _);
+                if (!surface.IsPlanet || sH > surface.SeaLevelMeters + 0.4)
+                    plan.Props.Add(new PropPlacement("MarketStall", trim, sp, UprightFacing(sUp, -dir)));
+            }
+            for (int k = 0; k < 4; k++)
+            {
+                float ang = k * (MathF.PI * 0.5f) + 0.35f;
+                var dir = sq.TangentU * MathF.Cos(ang) + sq.TangentV * MathF.Sin(ang);
+                var lp = ProjectSurface(centerPos + (dir * (float)(maxR * 0.58)).ToDouble(), surface, out var lUp, out double lH, out _);
+                if (!surface.IsPlanet || lH > surface.SeaLevelMeters + 0.4)
+                    plan.Props.Add(new PropPlacement("StreetLamp", trim, lp, UprightFacing(lUp, -dir)));
+            }
+        }
+    }
+
+    private static bool IsInsideAnyTownSquare(in Vector3D<double> worldPos, List<TownSquarePlan> squares)
+    {
+        for (int s = 0; s < squares.Count; s++)
+        {
+            var sq = squares[s];
+            var rel = (worldPos - sq.Center).ToFloat();
+            if (rel.LengthSquared() > sq.Radius * sq.Radius * 1.1f) continue;
+            var pt = new Vector2(Vector3.Dot(rel, sq.TangentU), Vector3.Dot(rel, sq.TangentV));
+            bool inside = false;
+            var poly = sq.Poly2D;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            {
+                if (((poly[i].Y > pt.Y) != (poly[j].Y > pt.Y)) &&
+                    (pt.X < (poly[j].X - poly[i].X) * (pt.Y - poly[i].Y) / (poly[j].Y - poly[i].Y + 1e-6f) + poly[i].X))
+                    inside = !inside;
+            }
+            if (inside) return true;
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------------------------------------------------

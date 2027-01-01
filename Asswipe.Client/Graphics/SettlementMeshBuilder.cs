@@ -23,7 +23,8 @@ public enum RoadSurfaceKind : byte
 {
     Dirt = 0,
     Cobble = 1,
-    Asphalt = 2
+    Asphalt = 2,
+    Mud = 3
 }
 
 /// <summary>
@@ -436,27 +437,225 @@ public static class SettlementMeshBuilder
             Box(cx, yBase + height + 0.35f, cz, 0.24f, 0.22f, 0.24f, Accent, Accent);
         }
 
-        /// <summary>Storybook gable roof dormer with real small leaded glass window popping out of the main roof.</summary>
-        public void RoofDormer(float cx, float yBase, float zFront, float dw, float dh, float depth)
+        public readonly record struct DormerCut(float CenterX, float Width);
+
+        /// <summary>
+        /// Builds a hollow gable roof dormer protruding cleanly through a real cut opening in a sloped roof,
+        /// with open attic plank floor, double-sided cheeks, real breakable glass window, and gable rooflet!
+        /// </summary>
+        private void EmitDormerInOpening(float cx, float dw, float ySill, float zSill, float yTop, float zBack)
         {
             float hw = dw * 0.5f;
-            // Side cheeks
-            Box(cx - hw + 0.08f, yBase, zFront - depth * 0.5f, 0.16f, dh, depth, Wall);
-            Box(cx + hw - 0.08f, yBase, zFront - depth * 0.5f, 0.16f, dh, depth, Wall);
-            // Frame & sill around real dormer glass
-            Box(cx, yBase, zFront, dw + 0.14f, 0.14f, 0.22f, Belt);
-            Box(cx, yBase + dh - 0.12f, zFront, dw + 0.14f, 0.14f, 0.20f, Belt);
-            Box(cx, yBase + dh * 0.5f, zFront - 0.02f, 0.05f, dh - 0.24f, 0.06f, Accent);
-            Windows.Add(new WindowOpening(new(cx, yBase + dh * 0.5f, zFront - 0.05f), dw - 0.34f, dh - 0.28f, 0f));
-            // Little pitched gable rooflet on dormer
-            float yPeak = yBase + dh + 0.72f;
-            float rhw = hw + 0.26f;
-            Quad(new(cx - rhw, yBase + dh - 0.06f, zFront + 0.22f), new(cx - rhw, yBase + dh - 0.06f, zFront - depth - 0.35f),
-                new(cx, yPeak, zFront - depth - 0.35f), new(cx, yPeak, zFront + 0.22f), 0f, (depth + 0.5f) / TileMeters, Roof);
-            Quad(new(cx + rhw, yBase + dh - 0.06f, zFront - depth - 0.35f), new(cx + rhw, yBase + dh - 0.06f, zFront + 0.22f),
-                new(cx, yPeak, zFront + 0.22f), new(cx, yPeak, zFront - depth - 0.35f), 0f, (depth + 0.5f) / TileMeters, Roof);
-            Tri(new(cx - hw, yBase + dh, zFront), new(cx + hw, yBase + dh, zFront), new(cx, yPeak, zFront),
+            float dh = MathF.Max(1.05f, yTop - ySill);
+            float zFront = zSill + 0.14f;
+            float depth = MathF.Max(0.85f, zFront - zBack);
+
+            // Hollow open attic floor extending back into the attic behind the dormer
+            Box(cx, ySill - 0.12f, zBack - 0.35f, dw + 0.45f, 0.12f, depth + 0.85f, Door, Door, bottom: true);
+            // Hollow double-sided left & right dormer cheek walls (exterior adobe Wall + interior cream Window!)
+            float cheekT = 0.14f;
+            Box(cx - hw + cheekT * 0.5f, ySill, zFront - depth * 0.5f, cheekT, dh, depth, Wall, Belt);
+            Box(cx + hw - cheekT * 0.5f, ySill, zFront - depth * 0.5f, cheekT, dh, depth, Wall, Belt);
+            // Carved stone sill, dark oak header & side posts framing the real cutout glass window
+            Box(cx, ySill, zFront + 0.04f, dw + 0.18f, 0.13f, 0.22f, Foundation);
+            Box(cx, ySill + dh - 0.12f, zFront + 0.03f, dw + 0.18f, 0.13f, 0.20f, Belt);
+            Box(cx - hw + 0.09f, ySill + 0.12f, zFront + 0.02f, 0.10f, dh - 0.24f, 0.12f, Belt);
+            Box(cx + hw - 0.09f, ySill + 0.12f, zFront + 0.02f, 0.10f, dh - 0.24f, 0.12f, Belt);
+            // Thin wrought-iron mullions + real GlassPass pane looking straight into the hollow attic!
+            float winW = dw - 0.32f;
+            float winH = dh - 0.28f;
+            float winY = ySill + 0.13f + winH * 0.5f;
+            Box(cx, winY - winH * 0.5f, zFront - 0.01f, 0.045f, winH, 0.055f, Accent);
+            Box(cx, winY - 0.02f, zFront - 0.01f, winW, 0.045f, 0.055f, Accent);
+            Windows.Add(new WindowOpening(new(cx, winY, zFront - 0.02f), winW, winH, 0f));
+
+            // Pitched dormer gable rooflet extending back cleanly to meet the main roof valley
+            float yPeak = ySill + dh + 0.68f;
+            float rhw = hw + 0.24f;
+            float zValley = zBack - 0.35f;
+            Quad(new(cx - rhw, ySill + dh - 0.05f, zFront + 0.20f), new(cx - rhw, ySill + dh - 0.05f, zValley),
+                new(cx, yPeak, zValley), new(cx, yPeak, zFront + 0.20f), 0f, (depth + 0.55f) / TileMeters, Roof);
+            Quad(new(cx + rhw, ySill + dh - 0.05f, zValley), new(cx + rhw, ySill + dh - 0.05f, zFront + 0.20f),
+                new(cx, yPeak, zFront + 0.20f), new(cx, yPeak, zValley), 0f, (depth + 0.55f) / TileMeters, Roof);
+            // Underside ceiling inside dormer
+            Quad(new(cx - rhw, ySill + dh - 0.05f, zValley), new(cx - rhw, ySill + dh - 0.05f, zFront + 0.20f),
+                new(cx, yPeak - 0.10f, zFront + 0.20f), new(cx, yPeak - 0.10f, zValley), 0f, (depth + 0.55f) / TileMeters, Door);
+            Quad(new(cx + rhw, ySill + dh - 0.05f, zFront + 0.20f), new(cx + rhw, ySill + dh - 0.05f, zValley),
+                new(cx, yPeak - 0.10f, zValley), new(cx, yPeak - 0.10f, zFront + 0.20f), 0f, (depth + 0.55f) / TileMeters, Door);
+            // Front gable pediment triangle above dormer window
+            Tri(new(cx - hw, ySill + dh, zFront), new(cx + hw, ySill + dh, zFront), new(cx, yPeak, zFront),
                 new(0f, Wall.V1), new(dw / TileMeters, Wall.V1), new(dw * 0.5f / TileMeters, Wall.V0));
+            // Dormer ridge cap
+            Box(cx, yPeak - 0.06f, (zFront + 0.20f + zValley) * 0.5f, 0.16f, 0.14f, (zFront + 0.20f - zValley), Accent, Accent);
+        }
+
+        /// <summary>
+        /// Pitched gable roof with real cut-out attic dormer openings (zero roof plane clipping through dormer glass!),
+        /// open timber-raftered hollow attic, eaves, gable triangles, and dark ridge beam.
+        /// </summary>
+        public void GableRoof(float w, float d, float yBase, float ridgeH, float overhang, DormerCut[]? dormers = null)
+        {
+            float hw = w * 0.5f + overhang;
+            float hd = d * 0.5f + overhang;
+            float yPeak = yBase + ridgeH;
+            float uLen = (hw * 2f) / TileMeters;
+
+            // Helper to sample a point on the front (+Z) roof slope at normalized height t in [0..1]
+            Vector3 SlopePt(float x, float t, float yOff = 0f) =>
+                new(x, yBase + ridgeH * t + yOff, hd * (1f - t));
+
+            void FrontSlopePatch(float x0, float x1, float t0, float t1)
+            {
+                if (x1 - x0 < 0.04f || t1 - t0 < 0.02f) return;
+                float u0 = (x0 + hw) / TileMeters;
+                float u1 = (x1 + hw) / TileMeters;
+                float vSpan = Roof.V1 - Roof.V0;
+                var sub = new Strip(Roof.V1 - vSpan * t1, Roof.V1 - vSpan * t0);
+                // Outer barrel-tile roof face
+                Quad(SlopePt(x0, t0), SlopePt(x1, t0), SlopePt(x1, t1), SlopePt(x0, t1), u0, u1, sub);
+                // Inner timber attic ceiling slope
+                Quad(SlopePt(x1, t0, -0.14f), SlopePt(x0, t0, -0.14f), SlopePt(x0, t1, -0.14f), SlopePt(x1, t1, -0.14f), u0, u1, Door);
+            }
+
+            if (dormers == null || dormers.Length == 0)
+            {
+                FrontSlopePatch(-hw, hw, 0f, 1f);
+            }
+            else
+            {
+                // Cut real rectangular holes out of the front (+Z) roof slope for every attic dormer!
+                const float tBot = 0.24f;
+                const float tTop = 0.78f;
+                var sorted = dormers.OrderBy(dm => dm.CenterX).ToArray();
+                float cursorX = -hw;
+                foreach (var dm in sorted)
+                {
+                    float dx0 = Math.Clamp(dm.CenterX - dm.Width * 0.5f, cursorX + 0.2f, hw - 0.5f);
+                    float dx1 = Math.Clamp(dm.CenterX + dm.Width * 0.5f, dx0 + 0.6f, hw - 0.2f);
+                    // Full-slope strip to the left of the dormer opening
+                    FrontSlopePatch(cursorX, dx0, 0f, 1f);
+                    // Lower eave strip below the dormer sill & upper ridge strip above the dormer roof
+                    FrontSlopePatch(dx0, dx1, 0f, tBot);
+                    FrontSlopePatch(dx0, dx1, tTop, 1f);
+
+                    // Emit the hollow attic dormer protruding cleanly out of the real cut opening!
+                    float ySill = yBase + ridgeH * tBot;
+                    float zSill = hd * (1f - tBot);
+                    float yTop  = yBase + ridgeH * (tTop - 0.08f);
+                    float zBack = hd * (1f - tTop);
+                    EmitDormerInOpening((dx0 + dx1) * 0.5f, dx1 - dx0, ySill, zSill, yTop, zBack);
+                    cursorX = dx1;
+                }
+                FrontSlopePatch(cursorX, hw, 0f, 1f);
+            }
+
+            // Back (-Z) roof slope (outer + inner attic ceiling)
+            Quad(new(hw, yBase, -hd), new(-hw, yBase, -hd), new(-hw, yPeak, 0f), new(hw, yPeak, 0f), 0f, uLen, Roof);
+            Quad(new(-hw, yBase, -hd), new(hw, yBase, -hd), new(hw, yPeak - 0.14f, 0f), new(-hw, yPeak - 0.14f, 0f), 0f, uLen, Door);
+
+            // Gable end triangles (exterior adobe & interior warm plaster)
+            float gW = w * 0.5f, gD = d * 0.5f;
+            Tri(new(gW, yBase, gD), new(gW, yBase, -gD), new(gW, yPeak, 0f),
+                new(0f, Wall.V1), new(d / TileMeters, Wall.V1), new(d * 0.5f / TileMeters, Wall.V0));
+            Tri(new(-gW, yBase, -gD), new(-gW, yBase, gD), new(-gW, yPeak, 0f),
+                new(0f, Wall.V1), new(d / TileMeters, Wall.V1), new(d * 0.5f / TileMeters, Wall.V0));
+            Tri(new(gW - WallThick, yBase, -gD), new(gW - WallThick, yBase, gD), new(gW - WallThick, yPeak - 0.1f, 0f),
+                new(0f, Window.V1), new(d / TileMeters, Window.V1), new(d * 0.5f / TileMeters, Window.V0));
+            Tri(new(-gW + WallThick, yBase, gD), new(-gW + WallThick, yBase, -gD), new(-gW + WallThick, yPeak - 0.1f, 0f),
+                new(0f, Window.V1), new(d / TileMeters, Window.V1), new(d * 0.5f / TileMeters, Window.V0));
+
+            // Bold timber/iron ridge cap
+            Box(0f, yPeak - 0.08f, 0f, hw * 2.04f, 0.24f, 0.30f, Accent, Accent);
+            // High ridge collider cap (keeps upper attic open while preventing walking through roof peak)
+            Colliders.Add(new ColliderBox(new(0f, yBase + ridgeH * 0.72f, 0f), new(w + overhang, MathF.Max(0.4f, ridgeH * 0.45f), d * 0.75f)));
+        }
+
+        /// <summary>4-sided steep hipped terracotta roof with real cut-out front dormer holes & hollow attic.</summary>
+        public void HipRoof(float w, float d, float yBase, float ridgeH, float overhang, DormerCut[]? dormers = null)
+        {
+            float hw = w * 0.5f + overhang;
+            float hd = d * 0.5f + overhang;
+            float rw = MathF.Max(0.5f, hw - hd * 0.55f);
+            float yPeak = yBase + ridgeH;
+            float uW = (hw * 2f) / TileMeters, uD = (hd * 2f) / TileMeters;
+
+            // Front (+Z) hip trapezoid: linear interpolation across t in [0..1] from [-hw..hw] at z=+hd to [-rw..rw] at z=0
+            Vector3 HipPt(float xFrac, float t, float yOff = 0f)
+            {
+                float halfSpan = hw + (rw - hw) * t;
+                return new(xFrac * halfSpan, yBase + ridgeH * t + yOff, hd * (1f - t));
+            }
+            Vector3 HipWorldPt(float x, float t, float yOff = 0f) =>
+                new(x, yBase + ridgeH * t + yOff, hd * (1f - t));
+
+            void FrontHipPatch(float xL0, float xR0, float xL1, float xR1, float t0, float t1)
+            {
+                float vSpan = Roof.V1 - Roof.V0;
+                var sub = new Strip(Roof.V1 - vSpan * t1, Roof.V1 - vSpan * t0);
+                Quad(HipWorldPt(xL0, t0), HipWorldPt(xR0, t0), HipWorldPt(xR1, t1), HipWorldPt(xL1, t1),
+                    (xL0 + hw) / TileMeters, (xR0 + hw) / TileMeters, sub);
+                Quad(HipWorldPt(xR0, t0, -0.14f), HipWorldPt(xL0, t0, -0.14f), HipWorldPt(xL1, t1, -0.14f), HipWorldPt(xR1, t1, -0.14f),
+                    (xL0 + hw) / TileMeters, (xR0 + hw) / TileMeters, Door);
+            }
+
+            if (dormers == null || dormers.Length == 0)
+            {
+                FrontHipPatch(-hw, hw, -rw, rw, 0f, 1f);
+            }
+            else
+            {
+                const float tBot = 0.22f;
+                const float tTop = 0.76f;
+                float edgeL(float t) => -(hw + (rw - hw) * t);
+                float edgeR(float t) =>  (hw + (rw - hw) * t);
+                var sorted = dormers.OrderBy(dm => dm.CenterX).ToArray();
+                // Lower full-width eave strip below tBot, upper ridge strip above tTop
+                FrontHipPatch(edgeL(0f), edgeR(0f), edgeL(tBot), edgeR(tBot), 0f, tBot);
+                FrontHipPatch(edgeL(tTop), edgeR(tTop), edgeL(1f), edgeR(1f), tTop, 1f);
+
+                // Middle band [tBot..tTop] pierced around every dormer opening!
+                float curL0 = edgeL(tBot), curL1 = edgeL(tTop);
+                foreach (var dm in sorted)
+                {
+                    float dx0 = Math.Clamp(dm.CenterX - dm.Width * 0.5f, MathF.Max(curL0, curL1) + 0.15f, edgeR(tTop) - 0.8f);
+                    float dx1 = Math.Clamp(dm.CenterX + dm.Width * 0.5f, dx0 + 0.6f, edgeR(tTop) - 0.15f);
+                    FrontHipPatch(curL0, dx0, curL1, dx0, tBot, tTop);
+                    float ySill = yBase + ridgeH * tBot;
+                    float zSill = hd * (1f - tBot);
+                    float yTop  = yBase + ridgeH * (tTop - 0.08f);
+                    float zBack = hd * (1f - tTop);
+                    EmitDormerInOpening((dx0 + dx1) * 0.5f, dx1 - dx0, ySill, zSill, yTop, zBack);
+                    curL0 = dx1; curL1 = dx1;
+                }
+                FrontHipPatch(curL0, edgeR(tBot), curL1, edgeR(tTop), tBot, tTop);
+            }
+
+            Quad(new(hw, yBase, -hd), new(-hw, yBase, -hd), new(-rw, yPeak, 0f), new(rw, yPeak, 0f), 0f, uW, Roof);
+            Tri(new(hw, yBase, hd), new(hw, yBase, -hd), new(rw, yPeak, 0f), new(0f, Roof.V1), new(uD, Roof.V1), new(uD * 0.5f, Roof.V0));
+            Tri(new(-hw, yBase, -hd), new(-hw, yBase, hd), new(-rw, yPeak, 0f), new(0f, Roof.V1), new(uD, Roof.V1), new(uD * 0.5f, Roof.V0));
+            Box(0f, yPeak - 0.06f, 0f, rw * 2.08f, 0.22f, 0.28f, Accent, Accent);
+            Colliders.Add(new ColliderBox(new(0f, yBase + ridgeH * 0.72f, 0f), new(w + overhang, MathF.Max(0.4f, ridgeH * 0.45f), d * 0.75f)));
+        }
+
+        /// <summary>Quad with per-edge vertex alpha (used by roads & plazas so outer edges feather organically into dirt/mud!).</summary>
+        public void QuadFeathered(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u0, float u1, Strip strip, float alphaAB, float alphaCD, bool flipV = false)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            float len = n.Length();
+            if (len < 1e-6f) return;
+            n /= len;
+            uint s = (uint)Verts.Count;
+            float va = flipV ? strip.V0 : strip.V1;
+            float vb = flipV ? strip.V1 : strip.V0;
+            var uv1 = SlotUV1((strip.V0 + strip.V1) * 0.5f);
+            var colAB = new Vector4(1f, 1f, 1f, alphaAB);
+            var colCD = new Vector4(1f, 1f, 1f, alphaCD);
+            Verts.Add(new Vertex { Position = a, Normal = n, UV = new(u0, va), UV1 = uv1, UV2 = new(u0 * 4f, va * 4f), Color = colAB });
+            Verts.Add(new Vertex { Position = b, Normal = n, UV = new(u1, va), UV1 = uv1, UV2 = new(u1 * 4f, va * 4f), Color = colAB });
+            Verts.Add(new Vertex { Position = c, Normal = n, UV = new(u1, vb), UV1 = uv1, UV2 = new(u1 * 4f, vb * 4f), Color = colCD });
+            Verts.Add(new Vertex { Position = d, Normal = n, UV = new(u0, vb), UV1 = uv1, UV2 = new(u0 * 4f, vb * 4f), Color = colCD });
+            Indices.Add(s); Indices.Add(s + 1); Indices.Add(s + 2);
+            Indices.Add(s); Indices.Add(s + 2); Indices.Add(s + 3);
         }
 
         /// <summary>Hanging wrought-iron tavern/apothecary shop sign projecting over the street (left side of reference!).</summary>
@@ -464,15 +663,12 @@ public static class SettlementMeshBuilder
         {
             Vector3 rightV = Vector3.Cross(Vector3.UnitY, outNormal);
             Vector3 basePt = new(x, y, zWallOut);
-            // Horizontal wrought-iron arm + diagonal brace + wall plate
             OrientedBox(basePt + outNormal * 0.04f, rightV, outNormal, 0.14f, 0.42f, 0.08f, Accent);
             OrientedBox(basePt + outNormal * 0.55f + Vector3.UnitY * 0.14f, rightV, outNormal, 0.06f, 0.06f, 1.05f, Accent);
             OrientedBox(basePt + outNormal * 0.30f - Vector3.UnitY * 0.06f, rightV, outNormal, 0.05f, 0.05f, 0.62f, Accent);
-            // Two iron hanger rings + wooden signboard swinging cleanly perpendicular to wall
             OrientedBox(basePt + outNormal * 0.42f + Vector3.UnitY * 0.04f, rightV, outNormal, 0.04f, 0.16f, 0.04f, Accent);
             OrientedBox(basePt + outNormal * 0.86f + Vector3.UnitY * 0.04f, rightV, outNormal, 0.04f, 0.16f, 0.04f, Accent);
             OrientedBox(basePt + outNormal * 0.64f - Vector3.UnitY * 0.28f, rightV, outNormal, 0.08f, 0.52f, 0.68f, Door);
-            // Iron trim frame around signboard
             OrientedBox(basePt + outNormal * 0.64f - Vector3.UnitY * 0.02f, rightV, outNormal, 0.11f, 0.06f, 0.72f, Accent);
             OrientedBox(basePt + outNormal * 0.64f - Vector3.UnitY * 0.54f, rightV, outNormal, 0.11f, 0.06f, 0.72f, Accent);
         }
@@ -484,53 +680,6 @@ public static class SettlementMeshBuilder
             Box(cx, yBase + h * 0.55f, cz, 0.74f, h * 0.45f, 0.74f, Foundation, Cornice);
             Box(cx, yBase + h, cz, 0.90f, 0.16f, 0.90f, Cornice, Accent);
             Box(cx, yBase + h + 0.16f, cz, 0.34f, 0.38f, 0.34f, Roof, Accent);
-        }
-
-        /// <summary>Pitched gable roof with eaves, gable triangles, dark ridge beam, and roof collider slab.</summary>
-        public void GableRoof(float w, float d, float yBase, float ridgeH, float overhang)
-        {
-            float hw = w * 0.5f + overhang;
-            float hd = d * 0.5f + overhang;
-            float yPeak = yBase + ridgeH;
-            float uLen = (hw * 2f) / TileMeters;
-            // Front (+Z) & back (-Z) roof slopes (outer + inner ceiling)
-            Quad(new(-hw, yBase, hd), new(hw, yBase, hd), new(hw, yPeak, 0f), new(-hw, yPeak, 0f), 0f, uLen, Roof);
-            Quad(new(hw, yBase, -hd), new(-hw, yBase, -hd), new(-hw, yPeak, 0f), new(hw, yPeak, 0f), 0f, uLen, Roof);
-            // Underside ceiling slopes (warm timber)
-            Quad(new(hw, yBase, hd), new(-hw, yBase, hd), new(-hw, yPeak - 0.14f, 0f), new(hw, yPeak - 0.14f, 0f), 0f, uLen, Door);
-            Quad(new(-hw, yBase, -hd), new(hw, yBase, -hd), new(hw, yPeak - 0.14f, 0f), new(-hw, yPeak - 0.14f, 0f), 0f, uLen, Door);
-            // Gable end triangles (exterior & interior)
-            float gW = w * 0.5f, gD = d * 0.5f;
-            Tri(new(gW, yBase, gD), new(gW, yBase, -gD), new(gW, yPeak, 0f),
-                new(0f, Wall.V1), new(d / TileMeters, Wall.V1), new(d * 0.5f / TileMeters, Wall.V0));
-            Tri(new(-gW, yBase, -gD), new(-gW, yBase, gD), new(-gW, yPeak, 0f),
-                new(0f, Wall.V1), new(d / TileMeters, Wall.V1), new(d * 0.5f / TileMeters, Wall.V0));
-            Tri(new(gW - WallThick, yBase, -gD), new(gW - WallThick, yBase, gD), new(gW - WallThick, yPeak - 0.1f, 0f),
-                new(0f, Window.V1), new(d / TileMeters, Window.V1), new(d * 0.5f / TileMeters, Window.V0));
-            Tri(new(-gW + WallThick, yBase, gD), new(-gW + WallThick, yBase, -gD), new(-gW + WallThick, yPeak - 0.1f, 0f),
-                new(0f, Window.V1), new(d / TileMeters, Window.V1), new(d * 0.5f / TileMeters, Window.V0));
-            // Bold timber/iron ridge cap
-            Box(0f, yPeak - 0.08f, 0f, hw * 2.04f, 0.24f, 0.30f, Accent, Accent);
-            // Protective roof cap collider above ceiling height (never blocks interior rooms!)
-            Colliders.Add(new ColliderBox(new(0f, yBase + ridgeH * 0.55f, 0f), new(w + overhang, MathF.Max(0.4f, ridgeH * 0.7f), d + overhang)));
-        }
-
-        /// <summary>4-sided steep hipped terracotta roof for corner shops and grand guild buildings.</summary>
-        public void HipRoof(float w, float d, float yBase, float ridgeH, float overhang)
-        {
-            float hw = w * 0.5f + overhang;
-            float hd = d * 0.5f + overhang;
-            float rw = MathF.Max(0.5f, hw - hd * 0.55f);
-            float yPeak = yBase + ridgeH;
-            float uW = (hw * 2f) / TileMeters, uD = (hd * 2f) / TileMeters;
-            Quad(new(-hw, yBase, hd), new(hw, yBase, hd), new(rw, yPeak, 0f), new(-rw, yPeak, 0f), 0f, uW, Roof);
-            Quad(new(hw, yBase, -hd), new(-hw, yBase, -hd), new(-rw, yPeak, 0f), new(rw, yPeak, 0f), 0f, uW, Roof);
-            Tri(new(hw, yBase, hd), new(hw, yBase, -hd), new(rw, yPeak, 0f), new(0f, Roof.V1), new(uD, Roof.V1), new(uD * 0.5f, Roof.V0));
-            Tri(new(-hw, yBase, -hd), new(-hw, yBase, hd), new(-rw, yPeak, 0f), new(0f, Roof.V1), new(uD, Roof.V1), new(uD * 0.5f, Roof.V0));
-            // Flat interior ceiling soffit
-            Quad(new(-hw, yBase, -hd), new(hw, yBase, -hd), new(hw, yBase, hd), new(-hw, yBase, hd), 0f, uW, Door);
-            Box(0f, yPeak - 0.06f, 0f, rw * 2.08f, 0.22f, 0.28f, Accent, Accent);
-            Colliders.Add(new ColliderBox(new(0f, yBase + ridgeH * 0.55f, 0f), new(w + overhang, MathF.Max(0.4f, ridgeH * 0.7f), d + overhang)));
         }
 
         /// <summary>Walkable interior wooden staircase connecting ground floor to a second-floor gallery.</summary>
@@ -572,8 +721,7 @@ public static class SettlementMeshBuilder
                 acc.ArchedPorchHood(-1.25f, FloorY + 2.65f, d * 0.5f, 1.95f, 0.75f);
                 acc.HangingShopSign(-2.45f, FloorY + 2.55f, d * 0.5f, Vector3.UnitZ);
                 acc.Box(0f, FloorY + 2.92f, 0f, w + 0.38f, 0.24f, d + 0.38f, Cornice, Cornice);
-                acc.GableRoof(w, d, FloorY + 3.12f, 2.55f, 0.52f);
-                acc.RoofDormer(1.15f, FloorY + 3.65f, d * 0.5f - 0.55f, 1.45f, 1.15f, 1.35f);
+                acc.GableRoof(w, d, FloorY + 3.12f, 2.55f, 0.52f, new[] { new MeshAcc.DormerCut(1.15f, 1.50f) });
                 acc.SteppedChimney(w * 0.30f, FloorY + 3.70f, -d * 0.16f, 2.55f);
                 break;
             }
@@ -608,8 +756,7 @@ public static class SettlementMeshBuilder
                 // Jettied eaves + steep terracotta gable roof + dormer + crooked chimney
                 acc.CorbelRow(w, d, FloorY + 3.15f, 6, 4);
                 acc.Box(0f, FloorY + 3.15f, 0f, w + 0.44f, 0.26f, d + 0.44f, Cornice, Cornice);
-                acc.GableRoof(w, d, FloorY + 3.38f, 3.05f, 0.58f);
-                acc.RoofDormer(-1.60f, FloorY + 3.95f, d * 0.5f - 0.60f, 1.60f, 1.25f, 1.45f);
+                acc.GableRoof(w, d, FloorY + 3.38f, 3.05f, 0.58f, new[] { new MeshAcc.DormerCut(-1.60f, 1.65f) });
                 acc.SteppedChimney(-w * 0.36f, FloorY + 4.10f, -d * 0.14f, 2.75f);
                 break;
             }
@@ -707,8 +854,7 @@ public static class SettlementMeshBuilder
                 acc.ConicalTurret(tx, y2 + h2 + 0.18f, tz, 1.72f, 3.65f);
 
                 acc.Box(0f, y2 + h2 + 0.06f, 0f, w2 + 0.48f, 0.30f, d2 + 0.48f, Cornice, Cornice);
-                acc.HipRoof(w2, d2, y2 + h2 + 0.34f, 2.95f, 0.56f);
-                acc.RoofDormer(-1.60f, y2 + h2 + 0.85f, d2 * 0.5f - 0.65f, 1.65f, 1.25f, 1.50f);
+                acc.HipRoof(w2, d2, y2 + h2 + 0.34f, 2.95f, 0.56f, new[] { new MeshAcc.DormerCut(-1.55f, 1.65f) });
                 acc.SteppedChimney(-w2 * 0.28f, y2 + h2 + 1.00f, -d2 * 0.22f, 2.80f);
                 break;
             }
@@ -743,9 +889,7 @@ public static class SettlementMeshBuilder
                 acc.HangingShopSign(-2.15f, FloorY + 3.20f, d * 0.5f, Vector3.UnitZ);
                 acc.CorbelRow(w, d, FloorY + h, 7, 5);
                 acc.Box(0f, FloorY + h - 0.04f, 0f, w + 0.46f, 0.30f, d + 0.46f, Cornice, Cornice);
-                acc.GableRoof(w, d, FloorY + h + 0.24f, 3.05f, 0.56f);
-                acc.RoofDormer(-2.4f, FloorY + h + 0.85f, d * 0.5f - 0.70f, 1.65f, 1.25f, 1.50f);
-                acc.RoofDormer( 2.4f, FloorY + h + 0.85f, d * 0.5f - 0.70f, 1.65f, 1.25f, 1.50f);
+                acc.GableRoof(w, d, FloorY + h + 0.24f, 3.05f, 0.56f, new[] { new MeshAcc.DormerCut(-2.4f, 1.65f), new MeshAcc.DormerCut(2.4f, 1.65f) });
                 break;
             }
             case BuildingArchetype.CityMidrise:
@@ -822,9 +966,7 @@ public static class SettlementMeshBuilder
 
                 acc.BayWindowOriel(0f, y3 + 0.14f, d2 * 0.5f, 2.55f, 2.15f, 0.78f);
                 acc.Box(0f, y3 + h3 + 0.08f, 0f, w2 + 0.52f, 0.34f, d2 + 0.52f, Cornice, Cornice);
-                acc.HipRoof(w2, d2, y3 + h3 + 0.40f, 3.25f, 0.60f);
-                acc.RoofDormer(-2.55f, y3 + h3 + 0.95f, d2 * 0.5f - 0.70f, 1.65f, 1.25f, 1.50f);
-                acc.RoofDormer( 2.55f, y3 + h3 + 0.95f, d2 * 0.5f - 0.70f, 1.65f, 1.25f, 1.50f);
+                acc.HipRoof(w2, d2, y3 + h3 + 0.40f, 3.25f, 0.60f, new[] { new MeshAcc.DormerCut(-2.25f, 1.60f), new MeshAcc.DormerCut(2.25f, 1.60f) });
                 acc.SteppedChimney(-w2 * 0.30f, y3 + h3 + 1.15f, -d2 * 0.18f, 2.95f);
                 break;
             }
@@ -943,7 +1085,7 @@ public static class SettlementMeshBuilder
     /// and sloped ground-hugging verges (-0.55 m skirt) so the road never floats on curved or sloped planet ground.
     /// U runs seamlessly along X (<c>distance / 4.0 m</c>).
     /// </summary>
-    public static (Vertex[] Vertices, uint[] Indices) BuildRoadRibbon(IReadOnlyList<RoadStation> stations, float width, RoadSurfaceKind surface)
+    public static (Vertex[] Vertices, uint[] Indices) BuildRoadRibbon(IReadOnlyList<RoadStation> stations, float width, RoadSurfaceKind surface, bool isAlley = false)
     {
         if (stations.Count < 2) return (Array.Empty<Vertex>(), Array.Empty<uint>());
         var acc = new MeshAcc { IsRoad = true };
@@ -953,13 +1095,13 @@ public static class SettlementMeshBuilder
             RoadSurfaceKind.Cobble => RoadCobble,
             _ => RoadDirt
         };
-        bool paved = surface != RoadSurfaceKind.Dirt;
-        float halfRoad = MathF.Max(1.5f, width * 0.5f);
-        float sidewalkW = paved ? 1.35f : 0f;
-        float skirtW = 0.85f;
-        float crownH = paved ? 0.24f : 0.16f;
-        float edgeH = paved ? 0.18f : 0.11f;
-        float swH = 0.31f;
+        bool paved = !isAlley && surface is RoadSurfaceKind.Cobble or RoadSurfaceKind.Asphalt;
+        float baseHalf = MathF.Max(0.75f, width * 0.5f);
+        float sidewalkW = paved ? 1.25f : 0f;
+        float skirtW = isAlley ? 0.65f : 1.05f;
+        float crownH = paved ? 0.22f : (isAlley ? 0.10f : 0.15f);
+        float edgeH = paved ? 0.16f : (isAlley ? 0.06f : 0.09f);
+        float swH = 0.27f;
         float skirtDrop = -0.55f;
 
         for (int i = 0; i < stations.Count - 1; i++)
@@ -969,54 +1111,129 @@ public static class SettlementMeshBuilder
             float u0 = a.DistanceMeters / TileMeters;
             float u1 = b.DistanceMeters / TileMeters;
 
-            // Main crowned road surface (right->left winding produces +Up outward normals!)
-            Vector3 aL = a.Position - a.Right * halfRoad + a.Up * edgeH;
+            // Subtle hand-laid medieval road width irregularity (breaks robotic straight edges!)
+            float wA = baseHalf + MathF.Sin(a.DistanceMeters * 0.23f + 0.7f) * (isAlley ? 0.14f : 0.28f);
+            float wB = baseHalf + MathF.Sin(b.DistanceMeters * 0.23f + 0.7f) * (isAlley ? 0.14f : 0.28f);
+
+            // Main crowned road surface (vertex alpha feathers outer shoulders organically into dirt/mud below!)
+            Vector3 aL = a.Position - a.Right * wA + a.Up * edgeH;
             Vector3 aC = a.Position + a.Up * crownH;
-            Vector3 aR = a.Position + a.Right * halfRoad + a.Up * edgeH;
-            Vector3 bL = b.Position - b.Right * halfRoad + b.Up * edgeH;
+            Vector3 aR = a.Position + a.Right * wA + a.Up * edgeH;
+            Vector3 bL = b.Position - b.Right * wB + b.Up * edgeH;
             Vector3 bC = b.Position + b.Up * crownH;
-            Vector3 bR = b.Position + b.Right * halfRoad + b.Up * edgeH;
+            Vector3 bR = b.Position + b.Right * wB + b.Up * edgeH;
 
             float vMid = (roadStrip.V0 + roadStrip.V1) * 0.5f;
-            acc.Quad(aC, bC, bL, aL, u0, u1, new Strip(vMid, roadStrip.V1), flipV: true);
-            acc.Quad(aR, bR, bC, aC, u0, u1, new Strip(roadStrip.V0, vMid), flipV: true);
+            float shoulderAlpha = paved ? 0.80f : 0.52f;
+            acc.QuadFeathered(aC, bC, bL, aL, u0, u1, new Strip(vMid, roadStrip.V1), 1.0f, shoulderAlpha, flipV: true);
+            acc.QuadFeathered(aR, bR, bC, aC, u0, u1, new Strip(roadStrip.V0, vMid), shoulderAlpha, 1.0f, flipV: true);
 
             if (paved)
             {
-                Vector3 aLCurbTop = a.Position - a.Right * (halfRoad + 0.18f) + a.Up * swH;
-                Vector3 bLCurbTop = b.Position - b.Right * (halfRoad + 0.18f) + b.Up * swH;
-                Vector3 aLSwOut   = a.Position - a.Right * (halfRoad + 0.18f + sidewalkW) + a.Up * swH;
-                Vector3 bLSwOut   = b.Position - b.Right * (halfRoad + 0.18f + sidewalkW) + b.Up * swH;
-                Vector3 aLSkirt   = a.Position - a.Right * (halfRoad + 0.18f + sidewalkW + skirtW) + a.Up * skirtDrop;
-                Vector3 bLSkirt   = b.Position - b.Right * (halfRoad + 0.18f + sidewalkW + skirtW) + b.Up * skirtDrop;
+                Vector3 aLCurbTop = a.Position - a.Right * (wA + 0.18f) + a.Up * swH;
+                Vector3 bLCurbTop = b.Position - b.Right * (wB + 0.18f) + b.Up * swH;
+                Vector3 aLSwOut   = a.Position - a.Right * (wA + 0.18f + sidewalkW) + a.Up * swH;
+                Vector3 bLSwOut   = b.Position - b.Right * (wB + 0.18f + sidewalkW) + b.Up * swH;
+                Vector3 aLSkirt   = a.Position - a.Right * (wA + 0.18f + sidewalkW + skirtW) + a.Up * skirtDrop;
+                Vector3 bLSkirt   = b.Position - b.Right * (wB + 0.18f + sidewalkW + skirtW) + b.Up * skirtDrop;
 
-                acc.Quad(aL, bL, bLCurbTop, aLCurbTop, u0, u1, RoadCurb);
-                acc.Quad(aLCurbTop, bLCurbTop, bLSwOut, aLSwOut, u0, u1, RoadSidewalk);
-                acc.Quad(aLSwOut, bLSwOut, bLSkirt, aLSkirt, u0, u1, RoadCurb);
+                acc.QuadFeathered(aL, bL, bLCurbTop, aLCurbTop, u0, u1, RoadCurb, 0.72f, 0.90f);
+                acc.QuadFeathered(aLCurbTop, bLCurbTop, bLSwOut, aLSwOut, u0, u1, RoadSidewalk, 0.92f, 0.52f);
+                acc.QuadFeathered(aLSwOut, bLSwOut, bLSkirt, aLSkirt, u0, u1, RoadCurb, 0.45f, 0.05f);
 
-                Vector3 aRCurbTop = a.Position + a.Right * (halfRoad + 0.18f) + a.Up * swH;
-                Vector3 bRCurbTop = b.Position + b.Right * (halfRoad + 0.18f) + b.Up * swH;
-                Vector3 aRSwOut   = a.Position + a.Right * (halfRoad + 0.18f + sidewalkW) + a.Up * swH;
-                Vector3 bRSwOut   = b.Position + b.Right * (halfRoad + 0.18f + sidewalkW) + b.Up * swH;
-                Vector3 aRSkirt   = a.Position + a.Right * (halfRoad + 0.18f + sidewalkW + skirtW) + a.Up * skirtDrop;
-                Vector3 bRSkirt   = b.Position + b.Right * (halfRoad + 0.18f + sidewalkW + skirtW) + b.Up * skirtDrop;
+                Vector3 aRCurbTop = a.Position + a.Right * (wA + 0.18f) + a.Up * swH;
+                Vector3 bRCurbTop = b.Position + b.Right * (wB + 0.18f) + b.Up * swH;
+                Vector3 aRSwOut   = a.Position + a.Right * (wA + 0.18f + sidewalkW) + a.Up * swH;
+                Vector3 bRSwOut   = b.Position + b.Right * (wB + 0.18f + sidewalkW) + b.Up * swH;
+                Vector3 aRSkirt   = a.Position + a.Right * (wA + 0.18f + sidewalkW + skirtW) + a.Up * skirtDrop;
+                Vector3 bRSkirt   = b.Position + b.Right * (wB + 0.18f + sidewalkW + skirtW) + b.Up * skirtDrop;
 
-                acc.Quad(aRCurbTop, bRCurbTop, bR, aR, u0, u1, RoadCurb);
-                acc.Quad(aRSwOut, bRSwOut, bRCurbTop, aRCurbTop, u0, u1, RoadSidewalk);
-                acc.Quad(aRSkirt, bRSkirt, bRSwOut, aRSwOut, u0, u1, RoadCurb);
+                acc.QuadFeathered(aRCurbTop, bRCurbTop, bR, aR, u0, u1, RoadCurb, 0.90f, 0.72f);
+                acc.QuadFeathered(aRSwOut, bRSwOut, bRCurbTop, aRCurbTop, u0, u1, RoadSidewalk, 0.52f, 0.92f);
+                acc.QuadFeathered(aRSkirt, bRSkirt, bRSwOut, aRSwOut, u0, u1, RoadCurb, 0.05f, 0.45f);
             }
             else
             {
-                Vector3 aLSkirt = a.Position - a.Right * (halfRoad + skirtW) + a.Up * skirtDrop;
-                Vector3 bLSkirt = b.Position - b.Right * (halfRoad + skirtW) + b.Up * skirtDrop;
-                Vector3 aRSkirt = a.Position + a.Right * (halfRoad + skirtW) + a.Up * skirtDrop;
-                Vector3 bRSkirt = b.Position + b.Right * (halfRoad + skirtW) + b.Up * skirtDrop;
+                // Soft dirt/mud verge skirts feathering seamlessly into planet earth below!
+                Vector3 aLSkirt = a.Position - a.Right * (wA + skirtW) + a.Up * skirtDrop;
+                Vector3 bLSkirt = b.Position - b.Right * (wB + skirtW) + b.Up * skirtDrop;
+                Vector3 aRSkirt = a.Position + a.Right * (wA + skirtW) + a.Up * skirtDrop;
+                Vector3 bRSkirt = b.Position + b.Right * (wB + skirtW) + b.Up * skirtDrop;
 
-                acc.Quad(aL, bL, bLSkirt, aLSkirt, u0, u1, RoadDirt);
-                acc.Quad(aRSkirt, bRSkirt, bR, aR, u0, u1, RoadDirt);
+                acc.QuadFeathered(aL, bL, bLSkirt, aLSkirt, u0, u1, roadStrip, 0.50f, 0.05f);
+                acc.QuadFeathered(aRSkirt, bRSkirt, bR, aR, u0, u1, roadStrip, 0.05f, 0.50f);
             }
         }
 
+        return (acc.Verts.ToArray(), acc.Indices.ToArray());
+    }
+
+    /// <summary>
+    /// Builds a terrain-conforming medieval Town Square (Marktplatz) paving mesh filling a closed road loop,
+    /// subdivided radially onto planet surface points so it hugs curved/hilly ground cleanly with Bogenmuster cobbles!
+    /// </summary>
+    public static (Vertex[] Vertices, uint[] Indices) BuildTownSquare(
+        Vector3 centerLocal,
+        Vector3 upLocal,
+        IReadOnlyList<Vector3> ringInnerLocal,
+        IReadOnlyList<Vector3> ringOuterLocal,
+        RoadSurfaceKind surface)
+    {
+        if (ringOuterLocal.Count < 3 || ringInnerLocal.Count != ringOuterLocal.Count)
+            return (Array.Empty<Vertex>(), Array.Empty<uint>());
+        var acc = new MeshAcc { IsRoad = true };
+        var strip = surface switch
+        {
+            RoadSurfaceKind.Asphalt => RoadAsphalt,
+            RoadSurfaceKind.Cobble => RoadCobble,
+            _ => RoadDirt
+        };
+        float liftC = surface == RoadSurfaceKind.Dirt ? 0.16f : 0.23f;
+        float liftM = surface == RoadSurfaceKind.Dirt ? 0.14f : 0.20f;
+        float liftO = surface == RoadSurfaceKind.Dirt ? 0.10f : 0.17f;
+
+        Vector3 cPt = centerLocal + upLocal * liftC;
+        int n = ringOuterLocal.Count;
+        float vMid = (strip.V0 + strip.V1) * 0.5f;
+
+        // Build right-handed tangent basis for consistent UV scale across the whole plaza
+        Vector3 refAx = MathF.Abs(upLocal.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX;
+        Vector3 tU = Vector3.Normalize(Vector3.Cross(refAx, upLocal));
+        Vector3 tV = Vector3.Cross(upLocal, tU);
+        Vector2 PlazaUV(Vector3 p, bool outerBand)
+        {
+            Vector3 d = p - centerLocal;
+            float u = Vector3.Dot(d, tU) / TileMeters;
+            float vRaw = (Vector3.Dot(d, tV) / TileMeters);
+            // Smoothly fold v inside the chosen strip [V0..V1] using triangle wave so plaza stays inside the cobble strip!
+            float ping = MathF.Abs((vRaw - MathF.Floor(vRaw)) * 2f - 1f);
+            float v = outerBand
+                ? RoadSidewalk.V0 + (RoadSidewalk.V1 - RoadSidewalk.V0) * ping
+                : strip.V0 + (strip.V1 - strip.V0) * ping;
+            return new Vector2(u, v);
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            int next = (i + 1) % n;
+            Vector3 i0 = ringInnerLocal[i] + upLocal * liftM;
+            Vector3 i1 = ringInnerLocal[next] + upLocal * liftM;
+            Vector3 o0 = ringOuterLocal[i] + upLocal * liftO;
+            Vector3 o1 = ringOuterLocal[next] + upLocal * liftO;
+
+            // Ensure upward-facing (+upLocal) winding regardless of loop clockwise/CCW order!
+            bool ccw = Vector3.Dot(Vector3.Cross(i0 - cPt, i1 - cPt), upLocal) >= 0f;
+            if (ccw)
+            {
+                acc.Tri(cPt, i0, i1, PlazaUV(cPt, false), PlazaUV(i0, false), PlazaUV(i1, false));
+                acc.QuadUV(i0, o0, o1, i1, PlazaUV(i0, false), PlazaUV(o0, false), PlazaUV(o1, false), PlazaUV(i1, false));
+            }
+            else
+            {
+                acc.Tri(cPt, i1, i0, PlazaUV(cPt, false), PlazaUV(i1, false), PlazaUV(i0, false));
+                acc.QuadUV(i1, o1, o0, i0, PlazaUV(i1, false), PlazaUV(o1, false), PlazaUV(o0, false), PlazaUV(i0, false));
+            }
+        }
         return (acc.Verts.ToArray(), acc.Indices.ToArray());
     }
 
