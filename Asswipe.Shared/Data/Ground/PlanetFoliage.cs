@@ -212,7 +212,11 @@ public static class PlanetFoliage
                         effectiveDensityHa *= groveBoost;
                     }
 
-                    // Acceptance probability against stratified grid capacity
+                    // Boost candidate density for rocky coastal talus boulders near sea level (flat beaches filtered after slope check)
+                    bool coastalRockCandidate = species.Category == FoliageCategory.Rock && altAboveSea < 6.0f;
+                    if (coastalRockCandidate) effectiveDensityHa *= 2.4f;
+
+                    // Acceptance probability against stratified grid capacity (reject before expensive normal probes!)
                     float prob = (float)Math.Clamp((effectiveDensityHa * cellAreaHectares) / maxGridCount, 0.0, 1.0);
                     float roll = Rand01(h0 >> 42);
                     if (roll > prob) continue;
@@ -231,6 +235,15 @@ public static class PlanetFoliage
 
                     float slopeDot = Vector3.Dot(surfNormal, up);
                     if (slopeDot < species.MinSlopeDot) continue;
+
+                    // Coastal geomorphology scatter rules:
+                    //  - Keep non-palm trees & bushes off gentle sandy beaches (< 3.0 m above sea level)
+                    //  - Keep flat sandy swash beaches clean of boulders while clustering talus boulders at steep cliff bases
+                    if (altAboveSea < 3.0f && slopeDot > 0.91f && species.Category is FoliageCategory.Tree or FoliageCategory.Shrub &&
+                        !string.Equals(species.ID, "PalmTree", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (coastalRockCandidate && slopeDot > 0.92f && (altAboveSea < 1.5f || roll > prob / 2.4f))
+                        continue;
 
                     var id = FoliageId.Create(planetSeed, key.Tier, key.Side, key.X, key.Y, slot);
                     if (overrides != null && overrides.IsSuppressed(id)) continue;
@@ -253,6 +266,8 @@ public static class PlanetFoliage
 
                     // Per-instance natural hue/brightness variation (semi-realistic forest variety)
                     float brightVar = 0.86f + 0.28f * Rand01(Mix64(h1, 17u, 31u, 53u, 71u, 97u));
+                    if (species.Category == FoliageCategory.Rock && altAboveSea < 2.2f)
+                        brightVar *= 0.62f + 0.38f * Math.Clamp((altAboveSea + 0.4f) / 2.6f, 0f, 1f); // wet darkened sea-stack / surf boulders
                     float warmVar = 0.94f + 0.12f * Rand01(Mix64(h1, 13u, 29u, 47u, 67u, 89u));
                     Vector4 biomeTint = entry?.Tint ?? Vector4.One;
                     var tint = new Vector4(

@@ -32,6 +32,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public PuddleRenderPass PuddlePass { get; private set; } = null!;
     public FoliageRenderPass FoliagePass { get; private set; } = null!;
     public SurfaceInteractionPass SurfaceInteraction { get; private set; } = null!;
+    public LocalFluidPass LocalFluid { get; private set; } = null!;
     public GrassPass GrassPass { get; private set; } = null!;
     public WormholePass Wormholes { get; private set; } = null!;
     public BodyDamageTextures BodyDamage { get; private set; } = null!;
@@ -75,6 +76,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private bool _screenshotMapLoaded;
     private bool _screenshotWormholeExit;
     private bool _screenshotForest;
+    private bool _screenshotCoast;
     private bool _screenshotOverlayColliders;
     private bool _screenshotTeleported;
     private uint _screenshotDebugGround;
@@ -144,7 +146,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     }
 
     /// <summary>Configures CLI screenshot mode: loads <paramref name="mapId"/>, renders <paramref name="frames"/> frames, saves PNG to <paramref name="outPath"/>, and exits.</summary>
-    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false, bool overlayColliders = false)
+    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false, bool overlayColliders = false, bool coast = false)
     {
         _screenshotMap = mapId;
         _screenshotOutPath = outPath;
@@ -152,6 +154,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         _screenshotMapLoaded = false;
         _screenshotWormholeExit = wormholeExit;
         _screenshotForest = forest;
+        _screenshotCoast = coast;
         _screenshotOverlayColliders = overlayColliders;
         _screenshotTeleported = false;
         _screenshotDebugGround = debugGroundMode;
@@ -346,6 +349,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         FoliagePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         SurfaceInteraction = new SurfaceInteractionPass();
         SurfaceInteraction.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        LocalFluid = new LocalFluidPass();
+        LocalFluid.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         GrassPass = new GrassPass();
         GrassPass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Wormholes = new WormholePass();
@@ -443,7 +448,7 @@ public abstract class EngineApp : EngineClass, IDisposable
             }
             else
             {
-                if ((_screenshotWormholeExit || _screenshotForest) && !_screenshotTeleported && _screenshotRemainingFrames > 10)
+                if ((_screenshotWormholeExit || _screenshotForest || _screenshotCoast) && !_screenshotTeleported && _screenshotRemainingFrames > 10)
                 {
                     bool didTeleport = false;
                     Silk.NET.Maths.Vector3D<double> targetPos = default;
@@ -541,6 +546,80 @@ public abstract class EngineApp : EngineClass, IDisposable
                                     targetRot = System.Numerics.Quaternion.CreateFromRotationMatrix(new System.Numerics.Matrix4x4(
                                         rightW.X, rightW.Y, rightW.Z, 0, upW.X, upW.Y, upW.Z, 0, fwdW.X, fwdW.Y, fwdW.Z, 0, 0, 0, 0, 1));
                                     label = $"closest forest '{bestBiomeId}'";
+                                    didTeleport = true;
+                                }
+                            }
+                        }
+                    }
+                    else if (_screenshotCoast)
+                    {
+                        var gSys = IoCManager.Resolve<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                        var eyeNow = Asswipe.Client.Context.RenderFrameContext.Eye;
+                        var planet = gSys.Nearest(eyeNow, out var pFrame);
+                        if (planet != Arch.Core.Entity.Null)
+                        {
+                            var pComp = Core.World.Get<Asswipe.Shared.Components.Planet.PlanetComponent>(planet);
+                            var g = gSys.Soon(pComp);
+                            if (g != null)
+                            {
+                                double seaM = pComp.WaterLevelRatio * pComp.MaxElevationInMeters;
+                                var startDir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(eyeNow));
+                                var refAx = Math.Abs(startDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
+                                var tU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(refAx, startDir));
+                                var tV = Silk.NET.Maths.Vector3D.Cross(startDir, tU);
+
+                                // Find a scenic shoreline spot (+1.8..+4.5 m above sea) facing directly out over open sea + adjacent coastline!
+                                bool foundCoast = false;
+                                Silk.NET.Maths.Vector3D<double> bestDir = startDir, bestLookDir = tU;
+                                double bestH = seaM + 2.0;
+                                for (int ring = 1; ring <= 40 && !foundCoast; ring++)
+                                {
+                                    double angDist = (ring * 18.0) / g.Radius;
+                                    int steps = Math.Max(24, ring * 8);
+                                    for (int s = 0; s < steps; s++)
+                                    {
+                                        double a = s * (Math.PI * 2.0) / steps;
+                                        var candDir = Silk.NET.Maths.Vector3D.Normalize(startDir + (tU * Math.Cos(a) + tV * Math.Sin(a)) * angDist);
+                                        double h = g.HeightOf(candDir);
+                                        if (h < seaM + 1.4 || h > seaM + 4.5) continue;
+                                        // Check 8 compass directions at 35 m & 90 m to find open sea + adjacent shore
+                                        var cRef = Math.Abs(candDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
+                                        var cU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(cRef, candDir));
+                                        var cV = Silk.NET.Maths.Vector3D.Cross(candDir, cU);
+                                        for (int d = 0; d < 8; d++)
+                                        {
+                                            double da = d * (Math.PI * 0.25);
+                                            var dirOut = cU * Math.Cos(da) + cV * Math.Sin(da);
+                                            var dirRight = cU * Math.Cos(da + 0.55) + cV * Math.Sin(da + 0.55);
+                                            double h35 = g.HeightOf(Silk.NET.Maths.Vector3D.Normalize(candDir + dirOut * (35.0 / g.Radius)));
+                                            double h90 = g.HeightOf(Silk.NET.Maths.Vector3D.Normalize(candDir + dirOut * (90.0 / g.Radius)));
+                                            double hSide = g.HeightOf(Silk.NET.Maths.Vector3D.Normalize(candDir + dirRight * (45.0 / g.Radius)));
+                                            if (h35 < seaM - 1.5 && h90 < seaM - 4.0 && hSide > seaM + 2.5)
+                                            {
+                                                bestDir = candDir;
+                                                bestH = h;
+                                                // Look diagonally along the beach & out toward open ocean + adjacent headland!
+                                                bestLookDir = Silk.NET.Maths.Vector3D.Normalize(dirOut * 0.72 + dirRight * 0.69);
+                                                foundCoast = true;
+                                                break;
+                                            }
+                                        }
+                                        if (foundCoast) break;
+                                    }
+                                }
+                                if (foundCoast)
+                                {
+                                    var surfLocal = bestDir * (g.Radius + bestH + 1.2);
+                                    targetPos = pFrame.Out(surfLocal);
+                                    var upD = pFrame.OutWay(bestDir);
+                                    var lookD = pFrame.OutWay(bestLookDir);
+                                    var upW = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)upD.X, (float)upD.Y, (float)upD.Z));
+                                    var fwdW = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)lookD.X, (float)lookD.Y, (float)lookD.Z));
+                                    fwdW = System.Numerics.Vector3.Normalize(fwdW - upW * System.Numerics.Vector3.Dot(fwdW, upW));
+                                    var rightW = System.Numerics.Vector3.Cross(upW, fwdW);
+                                    targetRot = System.Numerics.Quaternion.CreateFromRotationMatrix(new System.Numerics.Matrix4x4(
+                                        rightW.X, rightW.Y, rightW.Z, 0, upW.X, upW.Y, upW.Z, 0, fwdW.X, fwdW.Y, fwdW.Z, 0, 0, 0, 0, 1));
+                                    label = $"scenic coast (+{bestH - seaM:F1}m)";
                                     didTeleport = true;
                                 }
                             }

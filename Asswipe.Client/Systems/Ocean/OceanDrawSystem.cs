@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Ocean;
+using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.Ground;
@@ -34,6 +35,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private VulkanBufferManager _buffers = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
+    [Dependency] private LocalFluidPass _localFluid = default!;
 
     private const string Pipeline = "ocean";
     /// <summary>Seas times points they are seen from in one frame.</summary>
@@ -92,7 +94,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
             var currents = _sea.CurrentsOf(planet);
             if (currents == null && sea.Settings.CurrentSpeed > 0f) continue;
             Prepare();
-            sea.Surface = new SeaSurface(_vulkan, _buffers, sea.Spectrum, sea.Depths.GetAwaiter().GetResult(), currents, _views!, layout, _sampler);
+            sea.Surface = new SeaSurface(_vulkan, _buffers, sea.Spectrum, sea.Depths.GetAwaiter().GetResult(), currents, _views!, _localFluid, layout, _sampler);
         }
     }
 

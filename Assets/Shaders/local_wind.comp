@@ -1,0 +1,184 @@
+#version 450
+
+// Performant 128x128 Local 2D Semi-Lagrangian Advected Wind, Terrain Deflection & Vortex Gust Compute Sim.
+// Covers 160 m x 160 m around the camera (1.25 m/texel). Runs 2 tiny passes (Ping -> Pong -> Ping):
+//   Substep 0: Semi-Lagrangian advection + terrain slope deflection/shelter + rolling coastal gust fronts + dynamic slipstream wakes
+//   Substep 1: Smooth lateral diffusion + curl-vorticity turbulence energy -> leaves WindPing[0] permanently in ShaderReadOnlyOptimal!
+//
+// Channels (RGBA16F):
+//   R = local wind velocity along +tanU (m/s)
+//   G = local wind velocity along +tanV (m/s)
+//   B = gust turbulence / curl energy [0..1] (drives leaf flutter, grass rustling, and ocean cat's-paws!)
+//   A = terrain shelter factor [0..1] (0 = fully sheltered behind cliff/hill, 1 = exposed ridge/coast)
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_PrevWind;
+layout(set = 0, binding = 1, rgba16f) writeonly uniform image2D u_NextWind;
+layout(set = 0, binding = 2) uniform sampler2D u_TerrainHeight; // R = height above sea level (m), G = slope [0..1]
+
+struct FluidImpulse {
+    vec4 posRadius;  // xy = tangent offset from anchor (m), z = radius (m), w = height above sea (m)
+    vec4 velMeta;    // xy = tangent velocity (m/s), z = vertical speed / radial blast, w = strength (abs used for wind)
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer ImpulseBuffer {
+    FluidImpulse impulses[];
+};
+
+layout(std140, set = 0, binding = 4) uniform LocalFluidParams {
+    vec4 seaAnchorAndSize;
+    vec4 windAnchorAndSize;  // xyz = anchor planet-local, w = windSpanMeters (160.0)
+    vec4 tanU;               // xyz, w = seaLevelMeters
+    vec4 tanV;               // xyz, w = timeSeconds
+    vec4 upAndActive;        // xyz, w = activeFlag
+    vec4 baseWind;           // xy = prevailing wind (u, v) m/s, z = windSpeed, w = dt
+    vec4 scrollAndSubstep;   // xy = sea scroll, zw = wind scroll (texels)
+    vec4 planetInfo;         // x = planetRadius, y = relief, z = seaLevelRatio, w = impulseCount
+} u;
+
+layout(push_constant) uniform SimPush {
+    uint substep;
+    float subDt;
+    float clearFlag;
+    uint impulseCount;
+} pc;
+
+const int GRID = 128;
+
+float Hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float ValueNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(Hash21(i), Hash21(i + vec2(1.0, 0.0)), f.x),
+        mix(Hash21(i + vec2(0.0, 1.0)), Hash21(i + vec2(1.0, 1.0)), f.x),
+        f.y);
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= GRID || gid.y >= GRID) return;
+
+    vec2 baseW = u.baseWind.xy;
+    if (pc.clearFlag > 0.5 || u.upAndActive.w < 0.5) {
+        imageStore(u_NextWind, gid, vec4(baseW, 0.25, 1.0));
+        return;
+    }
+
+    vec2 invGrid = vec2(1.0 / float(GRID));
+    vec2 uv = (vec2(gid) + 0.5) * invGrid;
+    float span = u.windAnchorAndSize.w;
+    float dx = span / float(GRID); // 1.25 m/texel
+    float dt = clamp(pc.subDt, 0.002, 0.035);
+
+    if (pc.substep == 0u) {
+        // 1. Integer texel scroll + Semi-Lagrangian backtrace advection (unconditionally stable!)
+        vec2 scrollUv = u.scrollAndSubstep.zw * invGrid;
+        vec2 baseUv = uv + scrollUv;
+        bool outside = baseUv.x < 0.004 || baseUv.x > 0.996 || baseUv.y < 0.004 || baseUv.y > 0.996;
+        vec4 cur = outside ? vec4(baseW, 0.25, 1.0) : textureLod(u_PrevWind, baseUv, 0.0);
+
+        vec2 vel = cur.xy;
+        vec2 backUv = baseUv - (vel * dt) / span;
+        bool backOut = backUv.x < 0.004 || backUv.x > 0.996 || backUv.y < 0.004 || backUv.y > 0.996;
+        vec4 adv = backOut ? vec4(baseW, 0.25, 1.0) : textureLod(u_PrevWind, backUv, 0.0);
+        vel = adv.xy;
+        float turb = adv.z;
+
+        // 2. Terrain height gradient -> wind deflects around steep cliffs & slows in leeward hollows while accelerating over exposed ridges!
+        vec2 oX = vec2(invGrid.x, 0.0);
+        vec2 oY = vec2(0.0, invGrid.y);
+        float hC = textureLod(u_TerrainHeight, uv, 0.0).r;
+        float hL = textureLod(u_TerrainHeight, clamp(uv - oX, 0.0, 1.0), 0.0).r;
+        float hR = textureLod(u_TerrainHeight, clamp(uv + oX, 0.0, 1.0), 0.0).r;
+        float hD = textureLod(u_TerrainHeight, clamp(uv - oY, 0.0, 1.0), 0.0).r;
+        float hU = textureLod(u_TerrainHeight, clamp(uv + oY, 0.0, 1.0), 0.0).r;
+        vec2 gradH = vec2(hR - hL, hU - hD) / (2.0 * dx);
+
+        // Check upwind elevation 8 m upstream to model real leeward wind shadow behind hills/sea cliffs
+        float baseSpd = max(length(baseW), 0.5);
+        vec2 windDir = baseW / baseSpd;
+        vec2 upwindUv = clamp(uv - windDir * (10.0 / span), 0.0, 1.0);
+        float hUpwind = textureLod(u_TerrainHeight, upwindUv, 0.0).r;
+        float ridgeDiff = hC - hUpwind; // negative = sheltered behind higher cliff/hill, positive = exposed crest!
+        float shelter = clamp(0.75 + ridgeDiff * 0.06, 0.22, 1.28);
+
+        // Coherent rolling coastal gust fronts (world-anchored phase via anchor dot product -> zero camera-relative swimming!)
+        float t = u.tanV.w;
+        vec2 worldMeters = vec2(dot(u.windAnchorAndSize.xyz, u.tanU.xyz), dot(u.windAnchorAndSize.xyz, u.tanV.xyz)) + (uv - 0.5) * span;
+        vec2 gustCoord = worldMeters * 0.032 - windDir * (t * 0.34);
+        float g1 = ValueNoise(gustCoord);
+        float g2 = ValueNoise(gustCoord * 2.35 + vec2(17.1, -9.4) - windDir * (t * 0.22));
+        float gustWave = (g1 * 0.65 + g2 * 0.35);
+        // Lateral cross-meander so grass waves sweep in organic sinuous ribbons instead of rigid parallel stripes
+        vec2 perpDir = vec2(-windDir.y, windDir.x);
+        vec2 targetWind = (baseW * (0.62 + gustWave * 0.78) + perpDir * ((g2 - 0.5) * baseSpd * 0.48)) * shelter;
+
+        // Deflect wind tangentially around steep slopes/cliff faces
+        float slopeLen2 = dot(gradH, gradH);
+        if (slopeLen2 > 0.02) {
+            vec2 slopeDir = gradH * inversesqrt(slopeLen2);
+            float intoWall = max(dot(targetWind, slopeDir), 0.0);
+            float wallFactor = smoothstep(0.15, 0.65, sqrt(slopeLen2));
+            targetWind -= slopeDir * (intoWall * wallFactor * 0.65);
+            turb = max(turb, wallFactor * clamp(intoWall / max(baseSpd, 1.0), 0.0, 1.0) * 0.75);
+        }
+
+        // Gently relax toward advected + gusted target wind (faster near outer boundary for clean inflow)
+        float edgeDist = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+        float relax = mix(3.2, 0.72, smoothstep(0.0, 0.12, edgeDist));
+        vel = mix(vel, targetWind, 1.0 - exp(-relax * dt));
+
+        // 3. Inject dynamic wakes & slipstreams from sprinting players, moving ships/cars, and wormhole air drafts!
+        vec2 cellPos = (uv - 0.5) * span;
+        uint count = min(pc.impulseCount, 64u);
+        for (uint i = 0u; i < count; i++) {
+            FluidImpulse imp = impulses[i];
+            float str = abs(imp.velMeta.w);
+            if (str <= 0.01) continue;
+            float rad = max(imp.posRadius.z * 2.2, 1.6);
+            vec2 delta = cellPos - imp.posRadius.xy;
+            float dist2 = dot(delta, delta);
+            float cut = rad * 2.4;
+            if (dist2 > cut * cut) continue;
+            float rNorm = sqrt(dist2) / rad;
+            float fall = exp(-rNorm * rNorm * 1.4);
+            // Directional slipstream drag + outward radial parting push (grass parts cleanly around moving bodies/ships!)
+            vec2 outward = dist2 > 1e-4 ? (delta * inversesqrt(dist2)) : vec2(0.0);
+            float speedH = length(imp.velMeta.xy);
+            vec2 wakePush = imp.velMeta.xy * (0.65 * str) + outward * ((speedH * 0.35 + abs(imp.velMeta.z) * 0.5) * str);
+            vel += wakePush * fall * clamp(dt * 8.0, 0.0, 1.0);
+            turb = max(turb, fall * clamp((speedH * 0.12 + abs(imp.velMeta.z) * 0.2) * str, 0.0, 1.0));
+        }
+
+        // Clamp wind speed safely
+        float spd = length(vel);
+        if (spd > 32.0) vel *= 32.0 / spd;
+        turb = clamp(max(turb * exp(-1.2 * dt), gustWave * 0.55 * clamp(shelter, 0.3, 1.1)), 0.0, 1.0);
+
+        imageStore(u_NextWind, gid, vec4(vel, turb, clamp(shelter, 0.0, 1.5)));
+    } else {
+        // Substep 1 (Pong -> Ping): smooth lateral viscosity + vorticity/curl boost so wind eddies swirl organically!
+        vec2 oX = vec2(invGrid.x, 0.0);
+        vec2 oY = vec2(0.0, invGrid.y);
+        vec4 c  = textureLod(u_PrevWind, uv, 0.0);
+        vec4 cL = textureLod(u_PrevWind, clamp(uv - oX, 0.0, 1.0), 0.0);
+        vec4 cR = textureLod(u_PrevWind, clamp(uv + oX, 0.0, 1.0), 0.0);
+        vec4 cD = textureLod(u_PrevWind, clamp(uv - oY, 0.0, 1.0), 0.0);
+        vec4 cU = textureLod(u_PrevWind, clamp(uv + oY, 0.0, 1.0), 0.0);
+
+        vec2 avgVel = (cL.xy + cR.xy + cD.xy + cU.xy) * 0.25;
+        vec2 smoothVel = mix(c.xy, avgVel, 0.18);
+        // 2D curl (dVy/dx - dVx/dy) adds natural turbulence energy where gusts shear past cliffs or wakes!
+        float curl = abs((cR.y - cL.y) - (cU.x - cD.x)) / (2.0 * dx);
+        float turb = clamp(mix(c.z, (cL.z + cR.z + cD.z + cU.z) * 0.25, 0.15) + curl * 0.08, 0.0, 1.0);
+
+        imageStore(u_NextWind, gid, vec4(smoothVel, turb, c.a));
+    }
+}

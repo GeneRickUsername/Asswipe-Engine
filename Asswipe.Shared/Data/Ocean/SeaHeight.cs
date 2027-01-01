@@ -47,14 +47,19 @@ public static class SeaHeight
                 double x = Vector3D.Dot(place, u) + 0.37 * side * wide, y = Vector3D.Dot(place, v) + 0.61 * side * wide;
                 var (went, goes) = waves.At(cascade, new Vector2((float)(x - Math.Floor(x / wide) * wide), (float)(y - Math.Floor(y / wide) * wide)));
                 double kept = weights[side] * Math.Tanh(waves.Spectrum.MainWave[cascade] * depth);
+                // Shallow-water surf surge (0.2..5.5 m depth): waves push shoreward/seaward stronger in the surf zone while preserving deep-water height.
+                double shoal = cascade < 2 && depth < 5.5f
+                    ? Math.Clamp((depth - 0.15) / 1.1, 0.0, 1.0) * (1.0 - Math.Clamp((depth - 2.2) / 3.3, 0.0, 1.0))
+                    : 0.0;
+                double surfSpeed = weights[side] * Math.Min(depth / Breaks, 1.0) * (1.0 + 0.12 * shoal);
                 Vector3D<double> OnBall(Vector3 wave, double level)
                 {
                     var along = (u * wave.X + v * wave.Z) * choppiness;
                     return (along - away * Vector3D.Dot(along, away)) * level + away * (wave.Y * kept);
                 }
                 shift += OnBall(went, kept);
-                // Shallow water goes to and fro as far as deep water does, though it hardly rises.
-                speed += OnBall(goes, weights[side] * Math.Min(depth / Breaks, 1.0));
+                // Shallow water goes to and fro faster as waves shoal into surf bores, then draws back as undertow.
+                speed += OnBall(goes, surfSpeed);
             }
         }
         return (shift, speed);

@@ -18,6 +18,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
     [Dependency] private SurfaceInteractionPass _interaction = default!;
+    [Dependency] private LocalFluidPass _localFluid = default!;
     [Dependency] private VulkanMaterialManager _material = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
@@ -51,7 +52,8 @@ public sealed partial class MaterialLoadSystem : EntitySystem
             if (string.IsNullOrEmpty(path)) continue;
 
             // Built-in texture arrays are generated in memory, not loaded from a path
-            if (path is GroundDetailResource or GroundNormalHeightResource or SurfaceInteractionPass.AtlasTextureResource)
+            if (path is GroundDetailResource or GroundNormalHeightResource or SurfaceInteractionPass.AtlasTextureResource
+                or LocalFluidPass.SeaTextureResource or LocalFluidPass.WindTextureResource or LocalFluidPass.ParamsBufferResource)
                 continue;
 
             // Skip disk checks for SSBOs or buffers since they are GPU memory objects, not files
@@ -151,6 +153,14 @@ public sealed partial class MaterialLoadSystem : EntitySystem
                 {
                     texAsset = _interaction.AtlasTexture;
                 }
+                else if (path == LocalFluidPass.SeaTextureResource)
+                {
+                    texAsset = _localFluid.SeaTexture;
+                }
+                else if (path == LocalFluidPass.WindTextureResource)
+                {
+                    texAsset = _localFluid.WindTexture;
+                }
                 else
                 {
                     texAsset = _texture.Get(_texture.GetOrLoad(path))!;
@@ -163,6 +173,17 @@ public sealed partial class MaterialLoadSystem : EntitySystem
                     ImageLayout = ImageLayout.ShaderReadOnlyOptimal
                 };
                 writes[validWrites].PImageInfo = &imageInfos[validWrites];
+                validWrites++;
+            }
+            else if (vkType == DescriptorType.UniformBuffer && path == LocalFluidPass.ParamsBufferResource)
+            {
+                bufferInfos[validWrites] = new DescriptorBufferInfo
+                {
+                    Buffer = _localFluid.ParamsUbo.Handle,
+                    Offset = 0,
+                    Range = _localFluid.ParamsUbo.Size
+                };
+                writes[validWrites].PBufferInfo = &bufferInfos[validWrites];
                 validWrites++;
             }
             else if (vkType == DescriptorType.StorageBuffer || vkType == DescriptorType.StorageBufferDynamic)

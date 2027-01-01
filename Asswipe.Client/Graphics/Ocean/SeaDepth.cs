@@ -9,8 +9,8 @@ namespace Asswipe.Client.Graphics.Ocean;
 /// <summary>How deep the water is all round a planet, on the six sides of a cube. Below 0 there is land.</summary>
 public static class SeaDepth
 {
-    /// <summary>Points along a side.</summary>
-    public const int Size = 512;
+    /// <summary>Points along a side (1024 -> ~4.6 m texel spacing on R=3000 m planets; computed once off-thread, 0 ms GPU frame cost).</summary>
+    public const int Size = 1024;
 
     /// <summary>How wide a point is on the ground (m).</summary>
     public static double Apart(double radius) => radius * Math.PI / 2 / Size;

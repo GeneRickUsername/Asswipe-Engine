@@ -147,7 +147,9 @@ public sealed class GroundDrawSystem : EntitySystem
                 MaterialLoadSystem.GroundDetailResource,
                 MaterialLoadSystem.GroundNormalHeightResource,
                 SurfaceInteractionPass.HashBufferResource,
-                SurfaceInteractionPass.AtlasTextureResource
+                SurfaceInteractionPass.AtlasTextureResource,
+                LocalFluidPass.SeaTextureResource,
+                LocalFluidPass.ParamsBufferResource
             ]
         });
         // The textures are loaded when it is set.

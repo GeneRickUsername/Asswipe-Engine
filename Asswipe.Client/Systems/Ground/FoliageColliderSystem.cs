@@ -120,13 +120,9 @@ public sealed class FoliageColliderSystem : EntitySystem
             var cell = _cells[key];
             for (int h = 0; h < cell.Handles.Count; h++)
             {
+                // _bepu.RemoveStatic already calls Simulation.Shapes.RemoveAndDispose on the static's shape!
                 _bepu.RemoveStatic(cell.Handles[h]);
                 SolidCount--;
-            }
-            for (int s = 0; s < cell.Shapes.Count; s++)
-            {
-                if (cell.Shapes[s].Exists)
-                    _physics.Simulation.Shapes.RemoveAndDispose(cell.Shapes[s], _physics.BufferPool);
             }
             _cells.Remove(key);
         }

@@ -194,7 +194,7 @@
   minScale: 0.55
   maxScale: 1.85
   minSlopeDot: 0.45
-  minAltitude: 0.2
+  minAltitude: -0.9
   maxAltitude: 1600
   sinkMeters: 0.45
   alignToSlope: 0.65

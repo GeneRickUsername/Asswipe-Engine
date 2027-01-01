@@ -135,20 +135,44 @@ void main() {
         }
     } else squeezed = 1.0;
 
+    // Local 2D shallow-water wake ripples, wake churn foam, and local wind cat's-paws!
+    float localChurn = 0.0;
+    float windRoughBoost = 0.0;
+    vec2 lSeaUv, lWindUv;
+    float lSeaFade, lWindFade;
+    if (away < 42.0 && LocalSeaUv(n, sea.east.w, lSeaUv, lSeaFade)) {
+        const float invG = 1.0 / 128.0;
+        float dxM = max(u_Fluid.seaAnchorAndSize.w * invG, 0.1);
+        vec4 sC = textureLod(u_LocalSea, lSeaUv, 0.0);
+        float hL = textureLod(u_LocalSea, lSeaUv - vec2(invG, 0.0), 0.0).r;
+        float hR = textureLod(u_LocalSea, lSeaUv + vec2(invG, 0.0), 0.0).r;
+        float hD = textureLod(u_LocalSea, lSeaUv - vec2(0.0, invG), 0.0).r;
+        float hU = textureLod(u_LocalSea, lSeaUv + vec2(0.0, invG), 0.0).r;
+        float dHu = (hR - hL) / (2.0 * dxM);
+        float dHv = (hU - hD) / (2.0 * dxM);
+        rise += (u_Fluid.tanU.xyz * dHu + u_Fluid.tanV.xyz * dHv) * (1.85 * lSeaFade);
+        localChurn = clamp(sC.b * lSeaFade, 0.0, 0.90);
+    }
+    if (away < 110.0 && LocalWindUv(n, sea.east.w, lWindUv, lWindFade)) {
+        float gustTurb = textureLod(u_LocalWind, lWindUv, 0.0).b;
+        // Visible wind cat's-paws: gusty patches subtly roughen capillary ripples across bays
+        windRoughBoost = clamp((gustTurb - 0.32) * 0.10, 0.0, 0.075) * lWindFade;
+    }
+
     vec3 normal = normalize(n - rise + n * dot(rise, n));
     if (dot(normal, v_FromEye) > 0.0) normal = sea.up.w < 0.0 ? -normal : normalize(normal - v_FromEye * dot(normal, v_FromEye) / (away * away) * 1.02);
 
     // Foam comes from real Jacobian breaking crests, exaggerated base waves crashing onto terrain (v_Crash),
-    // and a thin waterline contact edge modulated by real wave impact (no synthetic outward-pulsing rings).
+    // local wake/splash churn (LocalFluidPass), and a thin waterline contact edge modulated by real wave impact.
     float crestRaw = smoothstep(sea.deep.w, sea.shallow.w, squeezed);
     float crashFoam = smoothstep(0.12, 0.78, v_Crash) * 0.92;
     float contactEdge = (1.0 - smoothstep(0.0, 0.45, max(depth, 0.0))) * smoothstep(-0.35, 0.04, depth) * (0.18 + 0.72 * v_Crash);
-    float baseFoam = max(crestRaw, max(crashFoam, contactEdge));
+    float baseFoam = max(max(crestRaw, max(crashFoam, contactEdge)), localChurn);
     float rawFoam = clamp(baseFoam > 0.78 ? baseFoam : max(baseFoam, Streaks(sea, n, weights, away)), 0.0, 1.0);
     float foam = LacyFoam(sea, n, weights, rawFoam, away);
 
     vec3 color = mix(sea.shallow.rgb, sea.deep.rgb, 1.0 - exp(-max(depth, 0.0) / sea.look.w));
-    float smooth_ = sea.look.z * sea.look.z, roughness = pow(smooth_ * smooth_ + lost, 0.25);
+    float smooth_ = sea.look.z * sea.look.z, roughness = pow(smooth_ * smooth_ + lost, 0.25) + windRoughBoost;
     bool clear = sea.grid.z == 1u;
     outAlbedo = vec4(mix(clear ? vec3(0.0) : color, FOAM, foam), 1.0);
     outNormal = vec4(Turn(sea.turn, normal) * 0.5 + 0.5, 0.0);

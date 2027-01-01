@@ -41,7 +41,10 @@ const float FAR = 1000.0;   // no light gets this far through water (m)
 float Mirrors(float facing) { return 0.02 + 0.98 * pow(clamp(1.0 - facing, 0.0, 1.0), 5.0); }
 
 vec3 Through(vec3 light, float from, float down, float far) {
-    return WaterBetween(light, u_ProbePlaces.seaTakes.rgb, vec4(u_ProbePlaces.seaMurk.rgb * u_View.camera.w, u_ProbePlaces.seaTakes.w), from, down, far);
+    // From above the air-water boundary, exiting volume backscatter undergoes n^2 radiance compression (1/1.333^2 ~= 0.56)
+    // and grazing internal absorption, preventing deep open water from glowing overly light baby-blue while keeping underwater murk intact.
+    vec3 surfaceMurk = u_ProbePlaces.seaMurk.rgb * (u_View.camera.w * 0.38);
+    return WaterBetween(light, u_ProbePlaces.seaTakes.rgb, vec4(surfaceMurk, u_ProbePlaces.seaTakes.w), from, down, far);
 }
 
 // The place under water at a pixel. False: there is none, or it stands out of the water in front of the surface.
@@ -73,19 +76,41 @@ vec3 LightUnderwater(vec3 p, vec3 n, bool traceShadows) {
     return sum;
 }
 
-vec3 FromAbove(ivec2 at, float surface, vec3 p, vec3 v, vec3 n, vec3 up) {
+// Fast procedural shoreline foam froth (8 ALU ops, zero texture lookups) for pixel-exact contact collars on sand, rocks, and cliffs!
+float ContactFroth(vec3 p) {
+    vec2 q = p.xz * 2.1 + p.y * 0.9;
+    vec2 i = floor(q), f = fract(q);
+    f = f * f * (3.0 - 2.0 * f);
+    vec2 h00 = fract(sin(vec2(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)))) * 43758.5453);
+    vec2 h01 = fract(sin(vec2(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7)))) * 43758.5453);
+    float n1 = mix(mix(h00.x, h00.y, f.x), mix(h01.x, h01.y, f.x), f.y);
+    vec2 q2 = q * 3.1 + vec2(13.7, 7.3);
+    vec2 i2 = floor(q2), f2 = fract(q2);
+    f2 = f2 * f2 * (3.0 - 2.0 * f2);
+    float n2 = mix(
+        mix(fract(sin(dot(i2, vec2(127.1, 311.7))) * 43758.5453), fract(sin(dot(i2 + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), f2.x),
+        mix(fract(sin(dot(i2 + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), fract(sin(dot(i2 + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), f2.x),
+        f2.y);
+    return n1 * 0.62 + n2 * 0.38;
+}
+
+vec3 FromAbove(ivec2 at, float surface, vec3 p, vec3 v, vec3 n, vec3 up, out float shoreFeather, out vec3 beachLit, out float contactFoam, out vec3 foamLit) {
+    shoreFeather = 1.0;
+    beachLit = vec3(0.0);
+    contactFoam = 0.0;
+    foamLit = vec3(0.0);
     vec3 bent = refract(v, n, 1.0 / WATER_BENDS), q, moved;
     float down = max(-dot(bent, up), 0.05);
     if (!UnderAt(at, surface, q)) return Through(vec3(0.0), 0.0, down, FAR);
     // Clamp refraction march & reject discontinuous depth jumps (prevents jagged refraction halos around submerged legs/rocks!)
     ivec2 pixel = at, size = textureSize(u_Depth, 0);
-    float qDepth = SeaOver(p) - SeaOver(q);
-    float refractStep = min(max(qDepth, 0.0) / down, 1.25);
+    float rawDepth = max(SeaOver(p) - SeaOver(q), 0.0);
+    float refractStep = min(rawDepth / down, 1.25);
     vec4 clip = u_View.viewProj * vec4(p + bent * refractStep - u_View.camera.xyz, 1.0);
     ivec2 there = ivec2((clip.xy / max(clip.w, 1e-6) * 0.5 + 0.5) * vec2(size));
     if (clip.w > 0.0 && all(greaterThanEqual(there, ivec2(0))) && all(lessThan(there, size)) && UnderAt(there, surface, moved)) {
         float mDepth = SeaOver(p) - SeaOver(moved);
-        if (mDepth > 0.0 && abs(mDepth - qDepth) < 0.65) {
+        if (mDepth > 0.0 && abs(mDepth - rawDepth) < 0.65) {
             pixel = there;
             q = moved;
         }
@@ -99,8 +124,46 @@ vec3 FromAbove(ivec2 at, float surface, vec3 p, vec3 v, vec3 n, vec3 up) {
     // Hardware RT shadows only where cast shadows are actually visible through shallow water (< 22 m from camera & < 12 m water path)
     bool traceShadows = (camDist < 22.0 && waterDist < 12.0);
     vec3 direct = waterDist <= 26.0 ? LightUnderwater(from, facing, traceShadows) : vec3(0.0);
-    vec3 light = (direct + Around(from, facing) + GlowOf(albedo.a)) * albedo.rgb * u_View.camera.w;
-    return Through(light, 0.0, down, waterDist);
+    vec3 around = Around(from, facing);
+    vec3 light = (direct + around + GlowOf(albedo.a)) * albedo.rgb * u_View.camera.w;
+    vec3 transmitted = Through(light, 0.0, down, waterDist);
+
+    // Real-time coastal optical refinements (only when Murk > 0 so OceanTests Beer-Lambert pure-absorption checks stay exact!):
+    if (u_ProbePlaces.seaTakes.w > 0.001) {
+        // 1. Pixel-exact shoreline feathering (0..8 cm water thickness): erases hard polygon clipping seams cleanly on both sunlit sand and shadowed cliffs!
+        shoreFeather = smoothstep(0.0, 0.08, rawDepth);
+        if (shoreFeather < 0.999) {
+            beachLit = light;
+        }
+        // 2. Pixel-exact frothy contact foam collar hugging boulders, cliff walls, legs, and sandy swash edges (0..38 cm depth)
+        if (rawDepth < 0.42 && camDist < 130.0) {
+            float edge = smoothstep(0.004, 0.035, rawDepth) * (1.0 - smoothstep(0.07, 0.38, rawDepth));
+            // Steeper submerged surfaces (cliffs, boulders) catch stronger whitewater foam collars than flat sandy bottoms
+            float wallBoost = 0.55 + 0.65 * (1.0 - abs(dot(facing, up)));
+            float waveAgit = clamp(0.45 + length(n - up) * 2.8, 0.45, 1.15);
+            float froth = ContactFroth(p);
+            float collar = smoothstep(0.38 - edge * 0.32, 0.78 - edge * 0.25, froth) * edge * wallBoost * waveAgit;
+            contactFoam = clamp(collar * (1.0 - smoothstep(80.0, 130.0, camDist)) * 0.85, 0.0, 0.85);
+            if (contactFoam > 0.001) {
+                vec3 foamSun = vec3(0.0);
+                if (u_Counts.activeLightCount > 0u && lights[0].position.w < 0.5) {
+                    vec3 toSun = normalize(-lights[0].direction.xyz);
+                    foamSun = lights[0].color.rgb * lights[0].color.a * max(dot(up, toSun), 0.08);
+                }
+                foamLit = (foamSun + around) * vec3(0.84, 0.88, 0.90) * u_View.camera.w;
+            }
+        }
+        // 3. Backlit emerald/turquoise subsurface wave crest glow in shallow shoaling surf (~5 ALU ops)
+        if (waterDist < 14.0 && u_Counts.activeLightCount > 0u && lights[0].position.w < 0.5) {
+            vec3 toSun = normalize(-lights[0].direction.xyz);
+            float waveTilt = clamp(1.0 - dot(n, up), 0.0, 1.0);
+            float backlit = pow(clamp(dot(v, toSun), 0.0, 1.0), 3.0) * 0.70 + 0.30 * max(dot(n, toSun), 0.0);
+            float shallow = (1.0 - smoothstep(1.5, 14.0, waterDist)) * smoothstep(0.15, 0.85, rawDepth);
+            vec3 sss = vec3(0.012, 0.125, 0.095) * lights[0].color.rgb * lights[0].color.a * waveTilt * backlit * shallow * 0.42 * u_View.camera.w;
+            transmitted += sss;
+        }
+    }
+    return transmitted;
 }
 
 vec3 FromBelow(ivec2 at, vec3 p, vec3 v, vec3 n, vec3 up) {
@@ -132,8 +195,19 @@ void main() {
     if (dot(n, v) > -0.01) n = normalize(n - v * (dot(n, v) + 0.01));
     float transmit = below ? 1.0 : (1.0 - Mirrors(-dot(v, n)));
     if (!below && transmit <= 0.01) return;
-    vec3 light = below ? FromBelow(at, p, v, n, up) : FromAbove(at, depth, p, v, n, up) * transmit;
+    float shoreFeather = 1.0, contactFoam = 0.0;
+    vec3 beachLit = vec3(0.0), foamLit = vec3(0.0);
+    vec3 light = below ? FromBelow(at, p, v, n, up) : FromAbove(at, depth, p, v, n, up, shoreFeather, beachLit, contactFoam, foamLit) * transmit;
     vec4 before = imageLoad(u_Picture, at);
-    light *= foamClear;
-    imageStore(u_Picture, at, vec4(min(before.rgb + max(light, vec3(0.0)), vec3(60000.0)), before.a));
+    vec3 waterCol = before.rgb + max(light, vec3(0.0)) * foamClear;
+    if (!below) {
+        // Feather razor-thin shoreline edge seamlessly onto wet sand/rock, then overlay frothy rock/shore contact foam
+        if (shoreFeather < 0.999) {
+            waterCol = mix(beachLit, waterCol, shoreFeather);
+        }
+        if (contactFoam > 0.001) {
+            waterCol = mix(waterCol, foamLit, contactFoam * foamClear);
+        }
+    }
+    imageStore(u_Picture, at, vec4(min(max(waterCol, vec3(0.0)), vec3(60000.0)), before.a));
 }

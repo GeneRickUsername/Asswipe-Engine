@@ -39,6 +39,17 @@ layout(std430, set = 0, binding = 2) readonly buffer GlobalBiomeBuffer {
 // Generated ground textures, one layer per GroundLayer (see GroundTextureGenerator.cs)
 layout(set = 0, binding = 3) uniform sampler2DArray groundDetail;       // R colorB mask, G colorC mask, B grain*AO, A roughness
 layout(set = 0, binding = 4) uniform sampler2DArray groundNormalHeight; // RGB tangent normal, A height
+layout(set = 0, binding = 7) uniform sampler2D u_LocalSea;              // A = dynamic wet-sand hysteresis (LocalFluidPass)
+layout(std140, set = 0, binding = 8) uniform LocalFluidParams {
+    vec4 seaAnchorAndSize;
+    vec4 windAnchorAndSize;
+    vec4 tanU;
+    vec4 tanV;
+    vec4 upAndActive;
+    vec4 baseWind;
+    vec4 scrollAndSubstep;
+    vec4 planetInfo;
+} u_Fluid;
 
 layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
@@ -60,8 +71,12 @@ const vec3 SNOW_COLOR   = vec3(0.92, 0.94, 0.97);
 const vec3 SNOW_COLOR_B = vec3(0.80, 0.87, 0.96);
 const vec3 SNOW_COLOR_C = vec3(0.62, 0.72, 0.84);
 
-const float SHORE = 0.022;               // share of the height range over which the ground turns to rock below the sea
-const float WET_BAND = 0.014;            // wet glossy shoreline band above sea level
+const vec3 BEACH_SAND_A = vec3(0.45, 0.38, 0.27); // warm quartz beach sand
+const vec3 BEACH_SAND_B = vec3(0.56, 0.49, 0.37); // sun-bleached dry backshore sand
+const vec3 BEACH_SAND_C = vec3(0.30, 0.25, 0.18); // damp coarse shore sand & shell grit
+
+const float SHORE = 0.022;               // share of the height range over which steep/deep sea floor turns to rock
+const float WET_BAND = 0.015;            // wet glossy swash band above sea level on flat beaches
 const float TERRAIN_MATERIAL_ID = 12.0 / 255.0; // SurfaceLighting.yml: Terrain
 
 struct Ground {
@@ -370,9 +385,25 @@ void main() {
     float macroMid = fbm2(fragTexturePos * 0.022); // ~45 m patches
     float macroFar = fbm2(fragTexturePos * 0.0035 + vec3(41.7, 17.3, 9.1)); // ~285 m geological bands
 
-    // Bare stratified rock on steep slopes and sea floor (evaluated BEFORE biomes so full-rock seabed/cliffs skip biomes!)
+    // Coastal geomorphology masks (evaluated BEFORE biomes so pure seabed, sheer cliffs, and wide beaches skip biomes!)
+    float aboveSea = height - seaLevel;
     float slope = 1.0 - clamp(dot(geomN, planetUp), 0.0, 1.0);
-    float steep = max(smoothstep(0.11, 0.30, slope), smoothstep(0.0, SHORE, seaLevel - height));
+    // Near sea level, steeper headlands expose stratified sea-cliff bedrock earlier than inland hills
+    float coastProx = 1.0 - smoothstep(0.06, 0.16, abs(aboveSea));
+    float rockFromSlope = smoothstep(mix(0.11, 0.048, coastProx), mix(0.30, 0.155, coastProx), slope);
+
+    // Depositional sandy beach & sunlit shallow sandy seabed on gentle, non-polar shores:
+    // stretches from ~6 m underwater (creates natural emerald-turquoise bays!) up to ~2.5-4 m dry berm
+    float beachTop = 0.032 + (macroMid - 0.5) * 0.016 + (macroFar - 0.5) * 0.010;
+    float beachBot = -0.055 + (macroMid - 0.5) * 0.018;
+    float beachAlt = smoothstep(beachBot - 0.022, beachBot + 0.012, aboveSea) * (1.0 - smoothstep(beachTop - 0.012, beachTop + 0.010, aboveSea));
+    float beachGentle = 1.0 - smoothstep(0.032, 0.088, slope);
+    float beachWarm = smoothstep(0.16, 0.30, temperature);
+    float beachMask = beachAlt * beachGentle * beachWarm;
+
+    // Deep seabed & rocky headlands turn to bare rock; shallow sandy bays stay bright sunlit sand!
+    float seabedRock = smoothstep(0.0, SHORE, seaLevel - height) * (1.0 - beachMask);
+    float steep = max(rockFromSlope, seabedRock);
 
     Projection proj;
     proj.p = fragTexturePos / TILE_METERS;
@@ -396,9 +427,13 @@ void main() {
     uint primaryLayer = ROCK_LAYER;
     Ground ground;
     if (steep >= 0.999) {
-        // Pure seabed or sheer cliff: skip biome search & biomeA/biomeB sampling entirely (3x faster underwater!)
-        float strataBand = 0.88 + 0.22 * sin(height * 220.0 + macroMid * 4.5);
+        // Pure deep seabed or sheer coastal cliff: skip biome search & biomeA/biomeB sampling entirely!
+        float strataBand = 0.85 + 0.26 * sin(height * 240.0 + macroMid * 4.5);
         ground = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar, !underwater, underwater);
+    } else if (beachMask >= 0.99 && steep <= 0.01) {
+        // Pure sandy beach or sunlit shallow sandy bay: skip biome search (fast single-layer sand!)
+        primaryLayer = SAND_LAYER;
+        ground = sampleGround(SAND_LAYER, BEACH_SAND_A, BEACH_SAND_B, BEACH_SAND_C, proj, geomN, macroMid, macroFar, !underwater, underwater);
     } else {
         // Noise-warped climate lookup breaks straight geometric biome lines into natural interlocking transitions
         vec2 climateWarp = vec2(macroMid - 0.5, macroFar - 0.5) * 0.045;
@@ -426,7 +461,7 @@ void main() {
         }
 
         BiomeData a = globalBiomes[fragBiomeOffset + nearest];
-        primaryLayer = a.groundLayer;
+        primaryLayer = beachMask > 0.5 ? SAND_LAYER : a.groundLayer;
         ground = sampleGround(a.groundLayer, a.color.rgb, a.colorB.rgb, a.colorC.rgb, proj, geomN, macroMid, macroFar, true, underwater);
 
         // Wider organic height-blended biome border (0.085 climate span)
@@ -436,8 +471,13 @@ void main() {
             ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj, geomN, macroMid, macroFar, false, underwater), border);
         }
 
+        if (beachMask > 0.01) {
+            Ground sand = sampleGround(SAND_LAYER, BEACH_SAND_A, BEACH_SAND_B, BEACH_SAND_C, proj, geomN, macroMid, macroFar, false, underwater);
+            ground = heightBlend(ground, sand, beachMask);
+        }
+
         if (steep > 0.01) {
-            float strataBand = 0.88 + 0.22 * sin(height * 220.0 + macroMid * 4.5);
+            float strataBand = 0.85 + 0.26 * sin(height * 240.0 + macroMid * 4.5);
             Ground rock = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar, false, underwater);
             ground = heightBlend(ground, rock, steep);
         }
@@ -452,13 +492,36 @@ void main() {
         }
     }
 
-    // Wet shoreline band right above sea level: darkens porous sand/rock and adds glossy dielectric sheen
-    float aboveSea = height - seaLevel;
-    float wet = (1.0 - smoothstep(-0.002, WET_BAND + (macroMid - 0.5) * 0.004, aboveSea)) * step(-SHORE * 0.5, aboveSea);
-    if (wet > 0.0) {
-        ground.albedo *= mix(1.0, 0.52, wet);
-        ground.roughness = mix(ground.roughness, 0.14, wet);
-        ground.specular = mix(ground.specular, 0.78, wet);
+    // Slope-aware coastal wetness + dynamic local wave/wake wet-sand hysteresis (LocalFluidPass):
+    //  - Gentle beaches: dark mirror-glossy wet swash sand (reflects sky & headlands!) + receding slow-drying trails
+    //  - Steep cliffs: tall wet spray/splash zone (~3.5 m) + dark olive intertidal kelp/algae waterline band
+    float wetTop = mix(WET_BAND, 0.036, rockFromSlope) + (macroMid - 0.5) * mix(0.005, 0.010, rockFromSlope);
+    float wet = (1.0 - smoothstep(-0.003, wetTop, aboveSea)) * smoothstep(-SHORE * 0.6, -0.001, aboveSea);
+    if (camDist < 42.0 && u_Fluid.upAndActive.w > 0.5 && u_Fluid.seaAnchorAndSize.w > 1.0 && aboveSea > -0.015 && aboveSea < 0.045) {
+        vec3 relF = fragPlanetPos - u_Fluid.seaAnchorAndSize.xyz;
+        vec2 fUv = vec2(dot(relF, u_Fluid.tanU.xyz), dot(relF, u_Fluid.tanV.xyz)) / u_Fluid.seaAnchorAndSize.w + 0.5;
+        if (fUv.x > 0.01 && fUv.x < 0.99 && fUv.y > 0.01 && fUv.y < 0.99) {
+            float edge = min(min(fUv.x, 1.0 - fUv.x), min(fUv.y, 1.0 - fUv.y));
+            float dynWet = textureLod(u_LocalSea, fUv, 0.0).a * smoothstep(0.01, 0.14, edge);
+            wet = max(wet, dynWet * 0.94);
+        }
+    }
+    if (wet > 0.001) {
+        // Intertidal marine algae/barnacle band on rocky cliffs right at the waterline
+        float algaeBand = rockFromSlope * smoothstep(-0.012, -0.002, aboveSea) * (1.0 - smoothstep(0.003, 0.012, aboveSea)) * (0.45 + 0.55 * macroMid);
+        ground.albedo = mix(ground.albedo, vec3(0.09, 0.11, 0.05), algaeBand * 0.72);
+        // Wet porous sand gets a mirror-like thin water film (roughness ~0.06); wet cliff rock stays slightly rougher (~0.17)
+        float wetRough = mix(0.06, 0.17, rockFromSlope);
+        float wetSpec  = mix(0.86, 0.72, rockFromSlope);
+        float wetDark  = mix(0.44, 0.42, rockFromSlope);
+        ground.albedo *= mix(1.0, wetDark, wet);
+        ground.roughness = mix(ground.roughness, wetRough, wet);
+        ground.specular = mix(ground.specular, wetSpec, wet);
+    }
+    // Subtle organic high-tide wrack/damp-transition edge on sandy beaches
+    if (beachMask > 0.25 && aboveSea > 0.010 && aboveSea < 0.028) {
+        float wrack = exp(-pow((aboveSea - (wetTop + 0.003)) / 0.0035, 2.0)) * beachMask * (0.4 + 0.6 * macroMid);
+        ground.albedo *= mix(1.0, 0.78, wrack * 0.45);
     }
 
     // Unpack interaction tile count (low 28 bits) and F9 ground debug visualization mode (top 4 bits)

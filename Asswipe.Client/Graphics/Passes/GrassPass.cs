@@ -41,6 +41,7 @@ public sealed class GrassPass : EngineClass, IDisposable
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private VulkanTextureManager _textures = default!;
     [Dependency] private SurfaceInteractionPass _interaction = default!;
+    [Dependency] private LocalFluidPass _localFluid = default!;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct GpuGrassBlade
@@ -49,6 +50,7 @@ public sealed class GrassPass : EngineClass, IDisposable
         public Vector4 DirWidth;
         public Vector4 UpAndBend;
         public Vector4 PushPhase;
+        public Vector4 WindAndGust;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -182,13 +184,15 @@ public sealed class GrassPass : EngineClass, IDisposable
             DescriptorType.CombinedImageSampler, // 3: u_BiomeTex
             DescriptorType.StorageBuffer,        // 4: InteractionHashTable
             DescriptorType.CombinedImageSampler, // 5: InteractionAtlas
-            DescriptorType.UniformBuffer);       // 6: GrassCullParams
+            DescriptorType.UniformBuffer,        // 6: GrassCullParams
+            DescriptorType.CombinedImageSampler, // 7: u_LocalWind
+            DescriptorType.UniformBuffer);       // 8: LocalFluidParams
 
         ulong frameBladeBytes = (ulong)(MaxTotalBlades * Marshal.SizeOf<GpuGrassBlade>());
         ulong frameIndBytes = RingCount * (ulong)Marshal.SizeOf<DrawIndirectCmd>();
 
         var vk = _vulkan.Vk;
-        var writes = stackalloc WriteDescriptorSet[7];
+        var writes = stackalloc WriteDescriptorSet[9];
         for (uint f = 0; f < _framesInFlight; f++)
         {
             for (uint r = 0; r < RingCount; r++)
@@ -207,6 +211,8 @@ public sealed class GrassPass : EngineClass, IDisposable
                 DescriptorBufferInfo hashInfo = new() { Buffer = _interaction.HashTableSsbo.Handle, Offset = 0, Range = _interaction.HashTableSsbo.Size };
                 DescriptorImageInfo atlasInfo = new() { Sampler = _interaction.AtlasTexture.Sampler, ImageView = _interaction.AtlasTexture.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
                 DescriptorBufferInfo uInfo = new() { Buffer = uBuf.Handle, Offset = f * uboSize, Range = uboSize };
+                DescriptorImageInfo windInfo = new() { Sampler = _localFluid.WindTexture.Sampler, ImageView = _localFluid.WindTexture.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+                DescriptorBufferInfo fluidInfo = new() { Buffer = _localFluid.ParamsUbo.Handle, Offset = 0, Range = _localFluid.ParamsUbo.Size };
 
                 writes[0] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &bInfo };
                 writes[1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &iInfo };
@@ -215,7 +221,9 @@ public sealed class GrassPass : EngineClass, IDisposable
                 writes[4] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 4, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &hashInfo };
                 writes[5] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 5, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &atlasInfo };
                 writes[6] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 6, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &uInfo };
-                vk.UpdateDescriptorSets(_vulkan.Device, 7, writes, 0, null);
+                writes[7] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 7, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &windInfo };
+                writes[8] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 8, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &fluidInfo };
+                vk.UpdateDescriptorSets(_vulkan.Device, 9, writes, 0, null);
             }
         }
 

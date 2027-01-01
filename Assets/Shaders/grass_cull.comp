@@ -15,6 +15,7 @@ struct GpuGrassBlade {
     vec4 dirWidth;     // xy = facing cos,sin; z = width (m); w = packed (dryness + clumpShade)
     vec4 upAndBend;    // xyz = world up normal, w = crush [0..1] from SurfaceInteractionField
     vec4 pushPhase;    // xyz = world-space horizontal trampling push vector, w = world-anchored wind wave phase (rad)
+    vec4 windAndGust;  // xyz = world-space local wind vector (m/s) from LocalFluidPass, w = gust turbulence [0..1]
 };
 
 struct DrawIndirectCmd {
@@ -51,6 +52,18 @@ layout(std140, set = 0, binding = 6) uniform GrassCullParams {
     uvec4 interactMeta;      // x = interactionTilesPerSide, y = planetSeedHash, z = maxInstances, w = baseInstanceOffset
     ivec4 dispatchMeta;      // x = gridCountX, y = gridCountY, z = worldHashOffsetX, w = worldHashOffsetY
 } u;
+
+layout(set = 0, binding = 7) uniform sampler2D u_LocalWind;
+layout(std140, set = 0, binding = 8) uniform LocalFluidParams {
+    vec4 seaAnchorAndSize;
+    vec4 windAnchorAndSize;
+    vec4 tanU;
+    vec4 tanV;
+    vec4 upAndActive;
+    vec4 baseWind;
+    vec4 scrollAndSubstep;
+    vec4 planetInfo;
+} u_Fluid;
 
 shared uint s_wgCount;
 shared uint s_wgBase;
@@ -252,13 +265,31 @@ void main() {
             float shade = clamp(0.78 + 0.22 * (clumpRand * 0.65 + tuftRand * 0.35), 0.5, 1.0);
             float packedColor = floor(dry * 255.0) + shade * 0.5;
 
+            // Sample Local 2D Advected Wind Sim (1 bilinear fetch per surviving blade -> 0 fetches in grass.vert!)
+            vec3 localWindWorld = vec3(0.0);
+            float localGust = -1.0; // negative signals grass.vert to fall back to procedural breeze outside 160m box
+            if (u_Fluid.upAndActive.w > 0.5 && u_Fluid.windAnchorAndSize.w > 1.0) {
+                vec3 relW = planetPos - u_Fluid.windAnchorAndSize.xyz;
+                vec2 wUv = vec2(dot(relW, u_Fluid.tanU.xyz), dot(relW, u_Fluid.tanV.xyz)) / u_Fluid.windAnchorAndSize.w + 0.5;
+                if (wUv.x > 0.01 && wUv.x < 0.99 && wUv.y > 0.01 && wUv.y < 0.99) {
+                    float wEdge = smoothstep(0.01, 0.14, min(min(wUv.x, 1.0 - wUv.x), min(wUv.y, 1.0 - wUv.y)));
+                    vec4 ws = textureLod(u_LocalWind, wUv, 0.0);
+                    vec3 windPlanet = u_Fluid.tanU.xyz * ws.x + u_Fluid.tanV.xyz * ws.y;
+                    vec3 basePlanet = u_Fluid.tanU.xyz * u_Fluid.baseWind.x + u_Fluid.tanV.xyz * u_Fluid.baseWind.y;
+                    vec3 effWindPlanet = mix(basePlanet, windPlanet, wEdge);
+                    localWindWorld = qrot(u.planetToWorldQuat, effWindPlanet);
+                    localGust = mix(0.25, ws.z, wEdge);
+                }
+            }
+
             // World-anchored wind wave phase (zero swimming when camera moves!)
             float worldWavePhase = dot(planetPos, u.patchTanU.xyz) * 0.14 + dot(planetPos, u.patchTanV.xyz) * 0.09 + randA * 1.1;
 
-            outBlade.posHeight = vec4(surfRelWorld - worldUp * 0.035, baseHeight);
-            outBlade.dirWidth  = vec4(cos(angle), sin(angle), width, packedColor);
-            outBlade.upAndBend = vec4(worldUp, crush);
-            outBlade.pushPhase = vec4(pushWorld, worldWavePhase);
+            outBlade.posHeight   = vec4(surfRelWorld - worldUp * 0.035, baseHeight);
+            outBlade.dirWidth    = vec4(cos(angle), sin(angle), width, packedColor);
+            outBlade.upAndBend   = vec4(worldUp, crush);
+            outBlade.pushPhase   = vec4(pushWorld, worldWavePhase);
+            outBlade.windAndGust = vec4(localWindWorld, localGust);
         }
     }
 

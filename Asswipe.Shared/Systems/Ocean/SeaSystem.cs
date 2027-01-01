@@ -179,7 +179,10 @@ public sealed class SeaSystem : EntitySystem
             var facing = sea.Frame.OutWay(up).ToFloat();
             var grid = WavesOf(sea.Planet);
             if (over > 0f && !Wavy(grid, over)) return new SeaPoint(sea.Planet, facing, over, Vector3.Zero);
-            return NearOf(sea, grid, up, over, waves && Wavy(grid, over))?.At(at, waves);
+            var near = NearOf(sea, grid, up, over, waves && Wavy(grid, over));
+            if (near != null) return near.Value.At(at, waves);
+            // Standing on dry shore/beach above still sea level still sees the planet's sea (only underground below sea level is suppressed).
+            return over >= 0f ? new SeaPoint(sea.Planet, facing, over, Vector3.Zero) : null;
         }
         return null;
     }

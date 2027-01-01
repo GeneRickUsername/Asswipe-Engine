@@ -319,7 +319,11 @@ public sealed class GrassSystem : EntitySystem
 
                 float density = 0f, heightScale = 0.72f, dryness = 0f;
                 float altAboveSea = gp.Height - (float)seaLevelMeters;
-                if (altAboveSea > 0.65f && slopeDot > 0.74f && biomes.Length > 0)
+                // Gentle sandy beaches stay bare sand up to ~2.4-3.6 m (transitioning via dry coastal dune grass),
+                // while steep rocky headlands keep turf growing closer to the cliff rim.
+                float gentleBeach = Math.Clamp((slopeDot - 0.90f) / 0.06f, 0f, 1f);
+                float minGrassAlt = 1.35f + gentleBeach * 1.35f;
+                if (altAboveSea > minGrassAlt && slopeDot > 0.74f && biomes.Length > 0)
                 {
                     var biome = NearestBiome(gp, biomes);
                     switch (biome.Ground)
@@ -343,6 +347,16 @@ public sealed class GrassSystem : EntitySystem
                         default:
                             density = 0f;
                             break;
+                    }
+
+                    // Smooth coastal dune-grass fringe: sparser and sun-bleached right above the beach berm
+                    float shoreFade = Math.Clamp((altAboveSea - minGrassAlt) / (1.25f + gentleBeach * 1.1f), 0f, 1f);
+                    density *= shoreFade;
+                    if (gentleBeach > 0.1f && altAboveSea < minGrassAlt + 3.2f)
+                    {
+                        float duneT = (1f - Math.Clamp((altAboveSea - minGrassAlt) / 3.2f, 0f, 1f)) * gentleBeach;
+                        dryness = Math.Clamp(dryness + duneT * 0.45f, 0f, 0.98f);
+                        heightScale *= 1f - duneT * 0.25f;
                     }
 
                     density *= 1f - Math.Clamp((altAboveSea - 420f) / 140f, 0f, 1f);

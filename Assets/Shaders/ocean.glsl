@@ -17,6 +17,43 @@ layout(set = 0, binding = 1) uniform sampler2DArray u_Shift; // ocean_fft.comp
 layout(set = 0, binding = 2) uniform sampler2DArray u_Slope;
 layout(set = 0, binding = 3) uniform samplerCube u_Depth;    // of the water (m), below 0 on land
 layout(set = 0, binding = 4) uniform samplerCube u_Flow;     // where currents go (m/s, SeaFlow.cs)
+layout(set = 0, binding = 5) uniform sampler2D u_LocalSea;   // local 128x128 shallow-water wake/churn/wetness (LocalFluidPass)
+layout(set = 0, binding = 6) uniform sampler2D u_LocalWind;  // local 128x128 advected wind & gusts (LocalFluidPass)
+layout(std140, set = 0, binding = 7) uniform LocalFluidParams {
+    vec4 seaAnchorAndSize;   // xyz = anchor planet-local, w = seaSpanMeters (64.0)
+    vec4 windAnchorAndSize;  // xyz = anchor planet-local, w = windSpanMeters (160.0)
+    vec4 tanU;               // xyz = +U tangent, w = seaLevelRadius
+    vec4 tanV;               // xyz = +V tangent, w = timeSeconds
+    vec4 upAndActive;        // xyz = anchor unit up, w = activeFlag
+    vec4 baseWind;           // xy = prevailing wind (u, v), z = windSpeed, w = dt
+    vec4 scrollAndSubstep;
+    vec4 planetInfo;         // x = planetRadius, y = relief, z = seaLevelRatio, w = impulseCount
+} u_Fluid;
+
+// Curved-planet UV lookup into the camera-centered local sea/wind grid (millimetre-exact on any planet radius!).
+bool LocalSeaUv(vec3 n, float seaRadius, out vec2 uv, out float fade) {
+    uv = vec2(0.0);
+    fade = 0.0;
+    if (u_Fluid.upAndActive.w < 0.5 || u_Fluid.seaAnchorAndSize.w < 1.0) return false;
+    vec3 rel = n * seaRadius - u_Fluid.seaAnchorAndSize.xyz;
+    uv = vec2(dot(rel, u_Fluid.tanU.xyz), dot(rel, u_Fluid.tanV.xyz)) / u_Fluid.seaAnchorAndSize.w + 0.5;
+    if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99) return false;
+    float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    fade = smoothstep(0.01, 0.14, edge);
+    return fade > 0.001;
+}
+
+bool LocalWindUv(vec3 n, float seaRadius, out vec2 uv, out float fade) {
+    uv = vec2(0.0);
+    fade = 0.0;
+    if (u_Fluid.upAndActive.w < 0.5 || u_Fluid.windAnchorAndSize.w < 1.0) return false;
+    vec3 rel = n * seaRadius - u_Fluid.windAnchorAndSize.xyz;
+    uv = vec2(dot(rel, u_Fluid.tanU.xyz), dot(rel, u_Fluid.tanV.xyz)) / u_Fluid.windAnchorAndSize.w + 0.5;
+    if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99) return false;
+    float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    fade = smoothstep(0.01, 0.14, edge);
+    return fade > 0.001;
+}
 
 const float POINTS = 256.0; // of a tile
 

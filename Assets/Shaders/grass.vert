@@ -9,6 +9,7 @@ struct GpuGrassBlade {
     vec4 dirWidth;     // xy = facing cos,sin; z = width (m); w = packed (dryness + shade)
     vec4 upAndBend;    // xyz = world up normal, w = crush [0..1]
     vec4 pushPhase;    // xyz = world horizontal trampling push, w = world-anchored wind wave phase
+    vec4 windAndGust;  // xyz = world-space local wind vector (m/s), w = gust turbulence (<0 = fallback)
 };
 
 layout(std430, set = 0, binding = 0) readonly buffer BladeBuffer {
@@ -88,12 +89,24 @@ void main() {
     float h = max(b.posHeight.w, 0.01);
     float w = max(b.dirWidth.z, 0.002) * (1.0 - t * t * 0.82); // graceful tapered ribbon
 
-    // Rolling 2-octave world-anchored wind waves sweeping across the 200 m meadow
+    // Local 2D advected wind sim (LocalFluidPass) with high-frequency blade flutter, falling back beyond 160 m!
     float time = pc.windParams.x;
     float wavePhase = b.pushPhase.w;
-    float gust = 0.35 + sin(time * 1.85 - wavePhase) * 0.55 + sin(time * 3.6 - wavePhase * 1.85) * 0.28;
-    vec3 windDir = safeNormalize(basisX * 0.84 + basisZ * 0.54, basisX);
-    vec3 windVec = windDir * (gust * pc.windParams.y * h);
+    vec3 windVec;
+    if (b.windAndGust.w >= 0.0) {
+        vec3 simW = b.windAndGust.xyz;
+        simW -= up * dot(simW, up);
+        float simSpd = length(simW);
+        vec3 simDir = simSpd > 0.05 ? (simW / simSpd) : safeNormalize(basisX * 0.84 + basisZ * 0.54, basisX);
+        float flutter = sin(time * 4.2 - wavePhase * 2.1) * (0.14 + 0.32 * b.windAndGust.w);
+        // Scale bend nonlinearly so gentle breezes sway softly and strong gusts/slipstreams lay grass smoothly flat
+        float bendMag = clamp(simSpd * 0.075 + flutter * 0.22, -0.15, 0.95) * h;
+        windVec = simDir * bendMag;
+    } else {
+        float gust = 0.35 + sin(time * 1.85 - wavePhase) * 0.55 + sin(time * 3.6 - wavePhase * 1.85) * 0.28;
+        vec3 windDir = safeNormalize(basisX * 0.84 + basisZ * 0.54, basisX);
+        windVec = windDir * (gust * pc.windParams.y * h);
+    }
 
     // Trampling push + crush from CubeSphere SurfaceInteractionField (skeleton limbs & wheels)
     float crush = clamp(b.upAndBend.w, 0.0, 1.0);

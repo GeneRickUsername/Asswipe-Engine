@@ -77,7 +77,8 @@ public sealed class PlanetGround
         _hills = hills.ToArray();
         float most = 0f;
         foreach (var (size, steep) in _hills) most += MathF.Min((float)size * MathF.Max(steep, rules.Rugged), relief * rules.HillShare);
-        (Highest, Lowest) = (highest * 1.1f + most, -most - relief * 0.1f);
+        float coastPad = seaLevel > 0f ? MathF.Min(8f, relief * 0.08f) : 0f;
+        (Highest, Lowest) = (highest * 1.1f + most + coastPad, -most - relief * 0.1f - coastPad);
     }
 
     /// <summary>The ground in a direction from the middle of the planet, a unit vector. <paramref name="smallest"/> leaves out hills
@@ -118,6 +119,41 @@ public sealed class PlanetGround
             float shape = bump + (crest - bump) * rugged * (own > 0f ? 0f : 0.7f);
             slope += rise * (float)(high / size);
             height += shape * high / (1f + slope.LengthSquared() * _rules.Erosion * 10f);
+        }
+
+        // Geomorphic coastline shaping (O(1), C-infinity, exact zero-crossing at sea level, fine/medium LOD only):
+        // sheltered/low-ruggedness bays form gentle sandy beach foreshores & nearshore shelves,
+        // while exposed/rugged headlands form wave-cut submerged benches below steep coastal cliffs.
+        if (_sea > 0f && smallest <= 16.0)
+        {
+            float seaM = _sea * _relief;
+            float rel = height - seaM;
+            float band = MathF.Min(13.5f, _relief * 0.18f);
+            if (MathF.Abs(rel) < band)
+            {
+                float u = rel / band;
+                float env = (1f - u * u);
+                env *= env;
+
+                // Regional coastline character (LOD-independent: ~65% sandy bays/beaches, ~35% dramatic rocky headlands/cliffs)
+                float headNoise = GroundNoise.At(direction * 22.0, _seed ^ 0xC0A5u) * 0.5f + 0.5f;
+                float cliffRaw = Math.Clamp(rugged * 0.65f + (headNoise - 0.55f) * 1.65f, 0f, 1f);
+                float cliff = cliffRaw * cliffRaw * (3f - 2f * cliffRaw);
+
+                // Depositional sandy beach: gentler foreshore slope right around waterline (-4.5m..+4.5m)
+                float beachScale = MathF.Min(4.5f, band * 0.36f);
+                float beachDelta = -0.32f * rel * MathF.Exp(-(rel * rel) / (beachScale * beachScale));
+
+                // Erosional rocky headland: submerged wave-cut shelf below 0m, steep coastal bluff rising above 0m
+                float shelfScale = MathF.Min(3.2f, band * 0.26f);
+                float cliffScale = MathF.Min(7.2f, band * 0.55f);
+                float wAbove = 0.5f + 0.5f * MathF.Tanh(rel * 1.4f);
+                float shelfDelta = -0.30f * rel * MathF.Exp(-(rel * rel) / (shelfScale * shelfScale));
+                float bluffDelta = 0.72f * rel * MathF.Exp(-(rel * rel) / (cliffScale * cliffScale));
+                float cliffDelta = shelfDelta + (bluffDelta - shelfDelta) * wAbove;
+
+                height += env * (beachDelta + (cliffDelta - beachDelta) * cliff);
+            }
         }
         return height;
     }
