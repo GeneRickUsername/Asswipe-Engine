@@ -33,6 +33,7 @@ public sealed class MachineBoardSystem : EntitySystem
     private readonly List<BoardPart> _fired = new();
     private static readonly QueryDescription Slots = new QueryDescription().WithAll<MachineControlComponent, MachineSlotComponent>();
     private static readonly QueryDescription Cables = new QueryDescription().WithAll<PowerCableComponent, MachineIndicatorComponent>();
+    private static readonly QueryDescription Batteries = new QueryDescription().WithAll<BatterySlotComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Keyboards = new QueryDescription().WithAll<KeyboardComponent, MachineControlComponent>();
     private static readonly QueryDescription Coins = new QueryDescription().WithAll<CoinHolderComponent, MachineControlComponent>();
@@ -95,6 +96,14 @@ public sealed class MachineBoardSystem : EntitySystem
             if (fitted.Machine == Entity.Null || string.IsNullOrEmpty(fitted.Net)) return;
             if (!_inputs.TryGetValue(fitted.Machine, out var levels)) _inputs[fitted.Machine] = levels = new();
             levels[fitted.Net] = MathF.Max(levels.GetValueOrDefault(fitted.Net), cable.Gives);
+        });
+
+        // So does a battery bay, while its battery holds charge.
+        Core.World.Query(in Batteries, (ref BatterySlotComponent battery, ref MachineIndicatorComponent fitted) =>
+        {
+            if (fitted.Machine == Entity.Null || string.IsNullOrEmpty(fitted.Net) || battery.Gives <= 0f) return;
+            if (!_inputs.TryGetValue(fitted.Machine, out var levels)) _inputs[fitted.Machine] = levels = new();
+            levels[fitted.Net] = MathF.Max(levels.GetValueOrDefault(fitted.Net), battery.Gives);
         });
 
         // A touch screen sends which button is touched and what is typed.

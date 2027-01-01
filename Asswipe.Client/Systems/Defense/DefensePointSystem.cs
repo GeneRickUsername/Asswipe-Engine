@@ -39,7 +39,8 @@ public sealed class DefensePointSystem : EntitySystem
     {
         if (!_strikeCache.TryGetValue(attacker, out var cached))
         {
-            bool hp = _aim.PredictStrike(attacker, atk, out var r, out var t);
+            bool hp = CombatRules.HasPoses(atk) ? _aim.PredictStrike(attacker, atk, out var r, out var t)
+                : PredictTechnique(attacker, atk, out r, out t);
             cached = (hp, r, t);
             _strikeCache[attacker] = cached;
         }
@@ -97,13 +98,26 @@ public sealed class DefensePointSystem : EntitySystem
                     tip = liveTip + (bladeVel * ahead0).ToDouble();
                 }
             }
-            else if (SkeletonHierarchy.BoneMap(attacker).TryGetValue(AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb)), out var liveBone) && SkeletonHierarchy.IsAlive(liveBone))
+            else if (CombatRules.HasPoses(atk) && SkeletonHierarchy.BoneMap(attacker).TryGetValue(AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb)), out var liveBone) && SkeletonHierarchy.IsAlive(liveBone))
             {
                 var liveHand = liveBone.Get<TransformComponent>().WorldMatrix.GetTranslation();
                 tip = Vector3D.Lerp(liveHand, tip, Math.Clamp(cfg.InterceptMid, 0f, 1f));
             }
         }
         return (havePath, root, tip, travelDir);
+    }
+
+    /// <summary>A style technique's limb at full strike: from its live shoulder or hip out to the height it strikes at, an
+    /// arm's length ahead of the attacker.</summary>
+    private static bool PredictTechnique(Entity attacker, AttackDefinition atk, out Vector3D<double> root, out Vector3D<double> tip)
+    {
+        var limb = CombatRules.PhysicalLimb(attacker, atk.Limb);
+        if (!CombatRules.LiveLimb(attacker, AttackAnimationSystem.RootBone(limb), AttackAnimationSystem.EffectorBone(limb), out root, out tip)) return false;
+        var t = attacker.Get<TransformComponent>();
+        float arm = WeaponReachSystem.ArmLengthOf(attacker);
+        if (arm <= 0f) arm = WeaponReachSystem.Config(attacker).DefaultArmLength;
+        tip = t.Position + (CombatRules.Up(t) * CombatRules.HeightOf(atk.Height) + CombatRules.Facing(t) * arm).ToDouble();
+        return true;
     }
 
     /// <summary>
