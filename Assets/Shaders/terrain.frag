@@ -9,8 +9,12 @@ layout(location = 5) flat in uint fragBiomeCount;
 layout(location = 6) flat in float fragSeaLevel;
 layout(location = 7) flat in vec4 fragTurn; // everything else is along the planet's axes
 layout(location = 8) flat in float fragSeaDrawn; // 0: below the sea the ground is painted as water
+layout(location = 9) in vec3 fragRelPos;
 
 vec3 Turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec3 TurnInv(vec4 q, vec3 v) { return Turn(vec4(-q.xyz, q.w), v); }
+
+#include "pom.glsl"
 
 struct BiomeData {
     vec4 color;
@@ -69,6 +73,8 @@ struct Projection {
     vec3 p;    // position in tiles
     vec3 dpdx;
     vec3 dpdy;
+    vec3 viewPlanet; // unit camera direction in planet space (for close-range height POM)
+    float pomWeight; // 1 near camera, 0 beyond 26 m
     float far; // 0 near, 1 where one tile is too small on screen to show
     float mid; // 0 near, 1 at mid/macro distance
 };
@@ -179,20 +185,40 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
     vec4 d, nh;
 
     if (proj.far < 0.99) {
+        // Close-range heightfield POM depth per ground layer (in tile UV units; 4m tile -> 0.025 = ~10 cm micro relief)
+        float layerPom = (layer == ROCK_LAYER) ? 0.026 : (layer == LITTER_LAYER ? 0.020 : 0.016);
+        float effPom = layerPom * proj.pomWeight;
+        float hitD;
+
         if (proj.weights.x > 0.0) {
-            sampleHexPlane(layer, proj.p.zy, proj.dpdx.zy, proj.dpdy.zy, d, nh);
+            vec2 uv = proj.p.zy;
+            if (effPom > 0.001 && proj.weights.x > 0.25) {
+                vec3 vTS = vec3(proj.viewPlanet.z * proj.signUp.x, proj.viewPlanet.y, abs(proj.viewPlanet.x));
+                uv = pomRaymarchArray(groundNormalHeight, float(layer), uv, proj.dpdx.zy, proj.dpdy.zy, normalize(vTS), effPom, 8, hitD);
+            }
+            sampleHexPlane(layer, uv, proj.dpdx.zy, proj.dpdy.zy, d, nh);
             detail += d * proj.weights.x;
             height += nh.a * proj.weights.x;
             tX = nh.xyz * 2.0 - 1.0;
         }
         if (proj.weights.y > 0.0) {
-            sampleHexPlane(layer, proj.p.xz, proj.dpdx.xz, proj.dpdy.xz, d, nh);
+            vec2 uv = proj.p.xz;
+            if (effPom > 0.001 && proj.weights.y > 0.25) {
+                vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.z * proj.signUp.y, abs(proj.viewPlanet.y));
+                uv = pomRaymarchArray(groundNormalHeight, float(layer), uv, proj.dpdx.xz, proj.dpdy.xz, normalize(vTS), effPom, 8, hitD);
+            }
+            sampleHexPlane(layer, uv, proj.dpdx.xz, proj.dpdy.xz, d, nh);
             detail += d * proj.weights.y;
             height += nh.a * proj.weights.y;
             tY = nh.xyz * 2.0 - 1.0;
         }
         if (proj.weights.z > 0.0) {
-            sampleHexPlane(layer, proj.p.xy, proj.dpdx.xy, proj.dpdy.xy, d, nh);
+            vec2 uv = proj.p.xy;
+            if (effPom > 0.001 && proj.weights.z > 0.25) {
+                vec3 vTS = vec3(proj.viewPlanet.x * proj.signUp.z, proj.viewPlanet.y, abs(proj.viewPlanet.z));
+                uv = pomRaymarchArray(groundNormalHeight, float(layer), uv, proj.dpdx.xy, proj.dpdy.xy, normalize(vTS), effPom, 8, hitD);
+            }
+            sampleHexPlane(layer, uv, proj.dpdx.xy, proj.dpdy.xy, d, nh);
             detail += d * proj.weights.z;
             height += nh.a * proj.weights.z;
             tZ = nh.xyz * 2.0 - 1.0;
@@ -320,6 +346,9 @@ void main() {
     proj.far = smoothstep(0.18, 0.72, gradLen);
     proj.mid = smoothstep(0.03, 0.25, gradLen);
     proj.signUp = sign(geomN);
+    float camDist = length(fragRelPos);
+    proj.viewPlanet = camDist > 1e-4 ? normalize(TurnInv(fragTurn, -fragRelPos)) : planetUp;
+    proj.pomWeight = 1.0 - smoothstep(14.0, 26.0, camDist);
 
     vec3 weights = pow(abs(geomN), vec3(7.0));
     weights /= max(weights.x + weights.y + weights.z, 1e-5);

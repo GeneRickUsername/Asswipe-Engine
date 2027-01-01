@@ -6,3 +6,19 @@
   color: [0.22, 0.42, 0.32, 1.0]
   precipitation: 0.45
   temperature: -30
+  foliage:
+    - species: PineTree
+      densityPerHectare: 82
+      clusterScale: 185
+      clusterThreshold: 0.20
+      tint: [0.82, 0.94, 0.90, 1.0]
+    - species: ForestBush
+      densityPerHectare: 48
+      clusterScale: 80
+      clusterThreshold: 0.35
+      tint: [0.80, 0.88, 0.76, 1.0]
+    - species: RockBoulder
+      densityPerHectare: 14
+      clusterScale: 95
+      clusterThreshold: 0.38
+      tint: [0.86, 0.88, 0.90, 1.0]

@@ -2,7 +2,9 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Ground;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -23,8 +25,11 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
     [Dependency] private SpaceSystem _spaces = default!;
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
+    private static readonly QueryDescription FoliageZonesQuery = new QueryDescription().WithAll<FoliageZoneComponent, TransformComponent>();
+    private static readonly QueryDescription StampsQuery = new QueryDescription().WithAll<LevelStampComponent, LevelStampStateComponent>();
 
     private readonly Dictionary<Shape, Task<PlanetGround>> _grounds = new();
+    private readonly Dictionary<int, FoliageOverrideStore> _foliageOverrides = new();
     private readonly List<CachedPlanet> _cachedPlanets = new(4);
     private bool _planetsCached;
 
@@ -173,5 +178,74 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
         var from = frame.In(at);
         double far = from.Length;
         return far < 1 ? -ground.Radius : far - ground.Radius - ground.Underfoot(from / far);
+    }
+
+    /// <summary>Sparse store of felled/removed/modified foliage instances for the planet identified by <paramref name="planetSeed"/>.</summary>
+    public FoliageOverrideStore FoliageOverridesOf(int planetSeed)
+    {
+        if (!_foliageOverrides.TryGetValue(planetSeed, out var store))
+            _foliageOverrides[planetSeed] = store = new FoliageOverrideStore();
+        return store;
+    }
+
+    /// <summary>
+    /// Builds an immutable snapshot of all authorable <see cref="FoliageZoneComponent"/> entities and active
+    /// <see cref="LevelStampStateComponent"/> clearing hulls in <paramref name="planet"/>'s local coordinate frame.
+    /// </summary>
+    public FoliageZoneSnapshot BuildFoliageZones(Entity planet, in PlanetFrame frame)
+    {
+        var planetFrame = frame;
+        int planetSlot = _spaces.SlotOf(planet);
+        var entries = new List<FoliageZoneSnapshot.ZoneEntry>();
+        var hash = new HashCode();
+
+        Core.World.Query(in FoliageZonesQuery, (Entity e, ref FoliageZoneComponent zone, ref TransformComponent t) =>
+        {
+            if (_spaces.SlotOf(e) != planetSlot) return;
+            var localCenter = planetFrame.In(t.Position);
+            var localRot = Quaternion.Normalize(Quaternion.Inverse(planetFrame.TurnFloat) * t.Rotation);
+            var promote = zone.PromoteSpecies is { Count: > 0 } ? zone.PromoteSpecies.ToArray() : null;
+            var exclude = zone.ExcludeSpecies is { Count: > 0 } ? zone.ExcludeSpecies.ToArray() : null;
+            entries.Add(new FoliageZoneSnapshot.ZoneEntry(
+                zone.Shape, localCenter, localRot, zone.Radius, zone.HalfExtents, zone.Falloff,
+                zone.Priority, zone.DensityMultiplier, zone.ScaleMultiplier, promote,
+                zone.PromotedDensityPerHectare, exclude, zone.SeedOffset, zone.TintOverride));
+            hash.Add(zone.Shape);
+            hash.Add((int)Math.Round(localCenter.X * 2.0));
+            hash.Add((int)Math.Round(localCenter.Y * 2.0));
+            hash.Add((int)Math.Round(localCenter.Z * 2.0));
+            hash.Add(zone.Radius);
+            hash.Add(zone.HalfExtents);
+            hash.Add(zone.Falloff);
+            hash.Add(zone.Priority);
+            hash.Add(zone.DensityMultiplier);
+            hash.Add(zone.ScaleMultiplier);
+            hash.Add(zone.SeedOffset);
+            if (promote != null) foreach (var s in promote) hash.Add(s);
+            if (exclude != null) foreach (var s in exclude) hash.Add(s);
+        });
+
+        // Automatic oriented-box clearings around stamped maps/buildings so trees never poke through bases or runways.
+        Core.World.Query(in StampsQuery, (Entity _, ref LevelStampComponent stamp, ref LevelStampStateComponent state) =>
+        {
+            if (!state.Loaded || state.Slot != planetSlot || stamp.Moves) return;
+            var worldCenter = state.At + Vector3.Transform(state.Hull.Center, state.Turn).ToDouble();
+            var localCenter = planetFrame.In(worldCenter);
+            var localRot = Quaternion.Normalize(Quaternion.Inverse(planetFrame.TurnFloat) * state.Turn);
+            var half = Vector3.Max(state.Hull.Half + new Vector3(4f, 12f, 4f), new Vector3(12f));
+            entries.Add(new FoliageZoneSnapshot.ZoneEntry(
+                FoliageZoneShape.Box, localCenter, localRot, half.Length(), half,
+                falloff: 6f, priority: 1000, densityMultiplier: 0f, scaleMultiplier: 1f,
+                promoteSpecies: null, promotedDensityPerHectare: 0f, excludeSpecies: null,
+                seedOffset: 0, tintOverride: Vector4.Zero));
+            hash.Add(state.Id);
+            hash.Add((int)Math.Round(localCenter.X));
+            hash.Add((int)Math.Round(localCenter.Y));
+            hash.Add((int)Math.Round(localCenter.Z));
+            hash.Add(half);
+        });
+
+        if (entries.Count == 0) return FoliageZoneSnapshot.Empty;
+        return new FoliageZoneSnapshot(entries.ToArray(), hash.ToHashCode());
     }
 }

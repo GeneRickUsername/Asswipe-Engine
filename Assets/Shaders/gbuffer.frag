@@ -49,6 +49,7 @@ layout(location = 7) flat in uint v_DamageLayer;     // 0 = no damage texture
 layout(location = 8) flat in float v_Glow;           // of the whole thing
 
 #include "glow.glsl"
+#include "pom.glsl"
 
 // RT Outputs
 // MGSV / Fox Engine layout (see Assets/Prototypes/Materials/SurfaceLighting.yml). Specular colour, metalness, fresnel and
@@ -82,13 +83,13 @@ float effectMask(float mask, float amount) {
 // This body's damage texture at this pixel (all zero when it has none), unpacked to R damage, G dirt, B water, A blood.
 // The fluid type can't be filtered (between blood = 2 and none = 0 lies water = 1), so the 2x2 texels a bilinear read
 // would blend are gathered, and each fluid's amount is filtered on its own from the texels that hold it.
-vec4 bodyDamage() {
+vec4 bodyDamageAt(vec2 uv) {
     if (v_DamageLayer == 0u) return vec4(0.0);
-    vec3 at = vec3(v_UV, float(v_DamageLayer));
+    vec3 at = vec3(uv, float(v_DamageLayer));
     vec2 rg = texture(u_BodyDamage, at).rg;
     vec4 amount = textureGather(u_BodyDamage, at, 2);
     uvec4 type = uvec4(textureGather(u_BodyDamage, at, 3) * 255.0 + 0.5);
-    vec2 f = fract(v_UV * vec2(textureSize(u_BodyDamage, 0).xy) - 0.5);
+    vec2 f = fract(uv * vec2(textureSize(u_BodyDamage, 0).xy) - 0.5);
     // Gather order: (0,1), (1,1), (1,0), (0,0) of the footprint.
     vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
     vec4 a = amount * w;
@@ -103,14 +104,14 @@ const float DAMAGE_DEPTH_M = 0.02;
 // The normal pushed in where the damage texture is deep: the surface's height is -R * DAMAGE_DEPTH_M, and its slope
 // comes from neighbouring texels, carried into world space by the screen-space derivatives of the position and UV
 // (no tangents needed; Mikkelsen's surface gradient).
-vec3 dentNormal(vec3 N) {
+vec3 dentNormal(vec3 N, vec2 uv) {
     if (v_DamageLayer == 0u) return N; // flat: the same for the whole triangle, so derivatives below stay defined
     vec3 dp1 = dFdx(v_WorldPos), dp2 = dFdy(v_WorldPos);
     vec2 duv1 = dFdx(v_UV), duv2 = dFdy(v_UV);
     float layer = float(v_DamageLayer);
     vec2 texel = 1.0 / vec2(textureSize(u_BodyDamage, 0).xy);
-    float hu = (texture(u_BodyDamage, vec3(v_UV + vec2(texel.x, 0.0), layer)).r - texture(u_BodyDamage, vec3(v_UV - vec2(texel.x, 0.0), layer)).r) / (2.0 * texel.x);
-    float hv = (texture(u_BodyDamage, vec3(v_UV + vec2(0.0, texel.y), layer)).r - texture(u_BodyDamage, vec3(v_UV - vec2(0.0, texel.y), layer)).r) / (2.0 * texel.y);
+    float hu = (texture(u_BodyDamage, vec3(uv + vec2(texel.x, 0.0), layer)).r - texture(u_BodyDamage, vec3(uv - vec2(texel.x, 0.0), layer)).r) / (2.0 * texel.x);
+    float hv = (texture(u_BodyDamage, vec3(uv + vec2(0.0, texel.y), layer)).r - texture(u_BodyDamage, vec3(uv - vec2(0.0, texel.y), layer)).r) / (2.0 * texel.y);
     if (abs(hu) + abs(hv) < 1e-4) return N;
 
     vec3 r1 = cross(dp2, N), r2 = cross(N, dp1);
@@ -122,6 +123,28 @@ vec3 dentNormal(vec3 N) {
     vec3 surfGrad = -DAMAGE_DEPTH_M * (hu * gradU + hv * gradV);
     float g = length(surfGrad);
     if (g > 2.0) surfGrad *= 2.0 / g;
+    return normalize(N - surfGrad);
+}
+
+// Micro-relief normal from u_SurfaceDetail.b height map (skin pores, leather pebble, wood grain, metal grooves).
+vec3 detailMicroNormal(vec3 N, uint surfaceType, vec2 uv2, float strength) {
+    if (strength <= 1e-4) return N;
+    vec3 dp1 = dFdx(v_WorldPos), dp2 = dFdy(v_WorldPos);
+    vec2 duv1 = dFdx(v_UV2), duv2 = dFdy(v_UV2);
+    float layer = float(surfaceType);
+    vec2 texel = 1.0 / vec2(textureSize(u_SurfaceDetail, 0).xy);
+    float hu = (texture(u_SurfaceDetail, vec3(uv2 + vec2(texel.x, 0.0), layer)).b - texture(u_SurfaceDetail, vec3(uv2 - vec2(texel.x, 0.0), layer)).b) / (2.0 * texel.x);
+    float hv = (texture(u_SurfaceDetail, vec3(uv2 + vec2(0.0, texel.y), layer)).b - texture(u_SurfaceDetail, vec3(uv2 - vec2(0.0, texel.y), layer)).b) / (2.0 * texel.y);
+    if (abs(hu) + abs(hv) < 1e-4) return N;
+
+    vec3 r1 = cross(dp2, N), r2 = cross(N, dp1);
+    float det = dot(dp1, r1);
+    if (abs(det) < 1e-12) return N;
+    vec3 gradU = (r1 * duv1.x + r2 * duv2.x) / det;
+    vec3 gradV = (r1 * duv1.y + r2 * duv2.y) / det;
+    vec3 surfGrad = strength * (hu * gradU + hv * gradV);
+    float g = length(surfGrad);
+    if (g > 0.75) surfGrad *= 0.75 / g;
     return normalize(N - surfGrad);
 }
 
@@ -144,13 +167,13 @@ void applyWetAndBlood(inout vec3 base, inout float roughness, inout float metall
     }
 }
 
-SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
+SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2) {
     uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
     float dirty = m.params.x;
     float damage = m.params.y;
     float dirt = m.params.z;
 
-    vec4 detail = texture(u_SurfaceDetail, vec3(v_UV2, float(type)));
+    vec4 detail = texture(u_SurfaceDetail, vec3(uv2, float(type)));
 
     // Three colours, blended through the detail texture's masks; grain modulates brightness around 1.
     vec3 base = mix(mix(m.colorA.rgb, m.colorB.rgb, detail.r), m.colorC.rgb, detail.g);
@@ -162,7 +185,7 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     float baseSpecular = m.colorA.a; // the surface's specular from the lighting LUT (SurfaceLighting.yml)
     r.specular = baseSpecular;
 
-    float worn = effectMask(texture(u_EffectMasks, vec3(v_UV, 1.0)).r, damage);
+    float worn = effectMask(texture(u_EffectMasks, vec3(uv0, 1.0)).r, damage);
     // Hits painted into this body's damage texture (R) cut / scratch / dent exactly where they landed.
     float damageMask = max(worn, smoothstep(0.05, 0.5, bd.r));
 
@@ -208,7 +231,7 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
 
     // Dirty: grime over the whole surface, darker and duller. A stretched read of the dirt layer makes it patchy.
     if (dirty > 0.0) {
-        float grimePatch = texture(u_EffectMasks, vec3(v_UV * 0.37, 0.0)).r;
+        float grimePatch = texture(u_EffectMasks, vec3(uv0 * 0.37, 0.0)).r;
         float g = dirty * (0.55 + 0.45 * grimePatch);
         vec3 grimed = mix(vec3(luminance(base)), base, 0.6) * vec3(0.55, 0.5, 0.44);
         base = mix(base, grimed, g);
@@ -217,7 +240,7 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     }
 
     // Dirt: caked mud wherever the dirt mask passes the amount. Fully covers the surface (no metal shine underneath).
-    float mud = texture(u_EffectMasks, vec3(v_UV, 0.0)).r;
+    float mud = texture(u_EffectMasks, vec3(uv0, 0.0)).r;
     float dirtMask = max(effectMask(mud, dirt), smoothstep(0.05, 0.6, bd.g)); // + dirt painted on this body (G)
     vec3 mudColour = vec3(0.24, 0.18, 0.12) * (0.75 + 0.5 * mud);
     base = mix(base, mudColour, dirtMask);
@@ -265,22 +288,58 @@ void main() {
     ivec2 screenCoord = ivec2(gl_FragCoord.xy) % 8;
     float bayerValue = texelFetch(u_BayerMatrixMap, screenCoord, 0).r;
 
-    vec3 N = dentNormal(normalize(v_Normal));
+    vec3 baseN = normalize(v_Normal);
+    float camDist = length(v_WorldPos);
+    vec3 V = camDist > 1e-4 ? (-v_WorldPos / camDist) : vec3(0.0, 0.0, 1.0);
     vec3 tint = v_Color.a > 0.001 ? clamp(v_Color.rgb, 0.0, 1.0) : vec3(1.0);
+
+    // Close-range POM on body wounds (u_BodyDamage.r) so cuts & gashes have genuine recessed 3D depth on the human body!
+    vec2 uv0 = v_UV;
+    float woundPomFade = 1.0 - smoothstep(5.0, 12.0, camDist);
+    if (v_DamageLayer != 0u && woundPomFade > 0.01) {
+        mat3 tbn0 = pomCotangentFrame(baseN, v_WorldPos, uv0);
+        vec3 viewTS0 = normalize(transpose(tbn0) * V);
+        float wHit = 0.0;
+        uv0 = pomRaymarchWoundR(u_BodyDamage, float(v_DamageLayer), uv0, dFdx(v_UV), dFdy(v_UV), viewTS0, 0.018 * woundPomFade, 8, wHit);
+    }
+
+    vec3 N = dentNormal(baseN, uv0);
 
     if (v_MaterialSlot > 0u) {
         // Surface material path: the vertex shader picked the slot, the slot's type picks how it is shaded.
         MaterialSlot m = materialSlots[v_MaterialSlot - 1u];
-        if (uint(m.params.w + 0.5) == SURFACE_GLASS) discard; // what is behind it belongs here
+        uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
+        if (type == SURFACE_GLASS) discard; // what is behind it belongs here
         if (v_TriangleData.y >= 8388608.0) { // bit 23: a painted creature
             paintSkin(m);
             tint = vec3(1.0);
         }
-        vec4 bd = bodyDamage();
-        SurfaceResult s = resolveSurface(m, bd);
-        uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
 
-        out_RT0 = vec4(s.albedo * tint, GlowCode(max(v_Glow, m.extra.x)));
+        // Close-range POM + micro-relief normal from u_SurfaceDetail.b height map (skin pores, leather pebble, wood grain)
+        vec2 uv2 = v_UV2;
+        float detailPomFade = 1.0 - smoothstep(5.5, 14.0, camDist);
+        float pomCreviceAO = 1.0;
+        if (detailPomFade > 0.01) {
+            float pomScale = (type == SURFACE_WOOD) ? 0.016
+                           : (type == SURFACE_LEATHER) ? 0.014
+                           : (type == SURFACE_FLESH) ? 0.008
+                           : (type == SURFACE_METAL ? 0.006 : 0.004);
+            float normalStr = (type == SURFACE_WOOD) ? 0.0038
+                            : (type == SURFACE_LEATHER) ? 0.0034
+                            : (type == SURFACE_FLESH) ? 0.0018
+                            : 0.0012;
+            mat3 tbn2 = pomCotangentFrame(N, v_WorldPos, uv2);
+            vec3 viewTS2 = normalize(transpose(tbn2) * V);
+            float hitD = 0.0;
+            uv2 = pomRaymarchDetailB(u_SurfaceDetail, float(type), uv2, dFdx(v_UV2), dFdy(v_UV2), viewTS2, pomScale * detailPomFade, 8, hitD);
+            N = detailMicroNormal(N, type, uv2, normalStr * detailPomFade);
+            pomCreviceAO = mix(1.0, 0.88, hitD * detailPomFade);
+        }
+
+        vec4 bd = bodyDamageAt(uv0);
+        SurfaceResult s = resolveSurface(m, bd, uv0, uv2);
+
+        out_RT0 = vec4(s.albedo * tint * pomCreviceAO, GlowCode(max(v_Glow, m.extra.x)));
         out_RT1 = vec4(N * 0.5 + 0.5, clamp(m.colorC.a, 0.0, 1.0)); // view-dependent roughness of the surface
         // B: surface type + 1 (0 stays "no surface material" so the lighting pass leaves those pixels as before).
         // SSS translucency of the surface; blood and mud on top stop light from scattering through.
@@ -289,16 +348,26 @@ void main() {
         return;
     }
 
-    // Legacy path: no MaterialComponent slots on this instance.
-    vec4 albedoSample = texture(u_AlbedoMap, v_UV);
+    // Legacy path: no MaterialComponent slots on this instance (supports height packed in u_NormalMap.a via POM!)
+    float legacyPomFade = 1.0 - smoothstep(8.0, 20.0, camDist);
+    float legacyAO = 1.0;
+    if (legacyPomFade > 0.01) {
+        mat3 tbnL = pomCotangentFrame(N, v_WorldPos, uv0);
+        vec3 viewTSL = normalize(transpose(tbnL) * V);
+        float hitL = 0.0;
+        uv0 = pomRaymarch2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTSL, 0.03 * legacyPomFade, 10, hitL);
+        legacyAO = mix(1.0, 0.82, hitL * legacyPomFade);
+    }
+
+    vec4 albedoSample = texture(u_AlbedoMap, uv0);
     if (albedoSample.a - u_Material.alphaCutoff < bayerValue) {
         discard;
     }
 
     // A damage texture on a mesh without surface materials still shows its dirt, water and blood on the albedo.
-    vec3 albedo = albedoSample.rgb * tint;
+    vec3 albedo = albedoSample.rgb * tint * legacyAO;
     if (v_DamageLayer != 0u) {
-        vec4 bd = bodyDamage();
+        vec4 bd = bodyDamageAt(uv0);
         float legacyRoughness = u_Material.roughness, legacyMetallic = 0.0, legacySpecular = 1.0;
         albedo = mix(albedo, vec3(0.24, 0.18, 0.12), smoothstep(0.05, 0.6, bd.g));
         applyWetAndBlood(albedo, legacyRoughness, legacyMetallic, legacySpecular, bd);

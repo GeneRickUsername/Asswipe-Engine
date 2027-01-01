@@ -32,6 +32,7 @@ layout(location = 5) flat out uint fragBiomeCount;
 layout(location = 6) flat out float fragSeaLevel;
 layout(location = 7) flat out vec4 fragTurn;
 layout(location = 8) flat out float fragSeaDrawn;
+layout(location = 9) out vec3 fragRelPos;
 
 vec3 Turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
@@ -46,5 +47,7 @@ void main() {
     fragBiomeCount = patch_.biomeCount;
     fragSeaLevel = patch_.middle.w;
     fragSeaDrawn = patch_.texture.w;
-    gl_Position = pc.viewProj * vec4(patch_.middle.xyz + Turn(patch_.turn, inPosition), 1.0);
+    vec3 relPos = patch_.middle.xyz + Turn(patch_.turn, inPosition);
+    fragRelPos = relPos;
+    gl_Position = pc.viewProj * vec4(relPos, 1.0);
 }

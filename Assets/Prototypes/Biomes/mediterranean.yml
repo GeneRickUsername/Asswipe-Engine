@@ -6,3 +6,24 @@
   color: [0.58, 0.55, 0.35, 1.0]
   precipitation: 0.40
   temperature: 75
+  foliage:
+    - species: OakTree
+      densityPerHectare: 22
+      clusterScale: 150
+      clusterThreshold: 0.38
+      tint: [0.96, 0.94, 0.78, 1.0]
+    - species: ForestBush
+      densityPerHectare: 68
+      clusterScale: 70
+      clusterThreshold: 0.28
+      tint: [0.94, 0.94, 0.74, 1.0]
+    - species: MeadowGrass
+      densityPerHectare: 210
+      clusterScale: 45
+      clusterThreshold: 0.30
+      tint: [1.05, 0.96, 0.70, 1.0]
+    - species: RockBoulder
+      densityPerHectare: 14
+      clusterScale: 100
+      clusterThreshold: 0.36
+      tint: [1.02, 0.96, 0.86, 1.0]

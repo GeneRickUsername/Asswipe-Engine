@@ -6,3 +6,19 @@
   color: [0.70, 0.68, 0.38, 1.0]
   precipitation: 0.50
   temperature: 105
+  foliage:
+    - species: AcaciaTree
+      densityPerHectare: 18
+      clusterScale: 165
+      clusterThreshold: 0.38
+      tint: [1.02, 0.96, 0.76, 1.0]
+    - species: MeadowGrass
+      densityPerHectare: 340
+      clusterScale: 50
+      clusterThreshold: 0.22
+      tint: [1.12, 0.98, 0.66, 1.0]
+    - species: RockBoulder
+      densityPerHectare: 9
+      clusterScale: 115
+      clusterThreshold: 0.44
+      tint: [1.00, 0.88, 0.74, 1.0]

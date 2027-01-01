@@ -6,3 +6,14 @@
   color: [0.90, 0.82, 0.58, 1.0]
   precipitation: 0.05
   temperature: 105
+  foliage:
+    - species: RockBoulder
+      densityPerHectare: 10
+      clusterScale: 130
+      clusterThreshold: 0.45
+      tint: [1.08, 0.94, 0.76, 1.0]
+    - species: ForestBush
+      densityPerHectare: 5
+      clusterScale: 120
+      clusterThreshold: 0.55
+      tint: [0.95, 0.86, 0.62, 1.0]

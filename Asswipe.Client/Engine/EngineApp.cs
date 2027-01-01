@@ -30,6 +30,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public SpringRenderPass SpringPass { get; private set; } = null!;
     public ParticleRenderPass ParticlePass { get; private set; } = null!;
     public PuddleRenderPass PuddlePass { get; private set; } = null!;
+    public FoliageRenderPass FoliagePass { get; private set; } = null!;
     public WormholePass Wormholes { get; private set; } = null!;
     public BodyDamageTextures BodyDamage { get; private set; } = null!;
     public SurfaceLightingLut SurfaceLighting { get; private set; } = null!;
@@ -329,6 +330,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         SpringPass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         PuddlePass = new PuddleRenderPass();
         PuddlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        FoliagePass = new FoliageRenderPass();
+        FoliagePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Wormholes = new WormholePass();
         Wormholes.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
 

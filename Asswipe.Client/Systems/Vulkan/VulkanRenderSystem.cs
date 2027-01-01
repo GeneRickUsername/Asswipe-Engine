@@ -43,6 +43,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private SpringRenderPass _springs = default!;
     [Dependency] private ParticleRenderPass _particles = default!;
     [Dependency] private PuddleRenderPass _puddles = default!;
+    [Dependency] private FoliageRenderPass _foliage = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private BounceLightPass _bounceLight = default!;
@@ -177,9 +178,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdBeginRendering(cmd, &gbufferPassInfo);
 
             // =========================================================================
-            // 3. SOLID THINGS AND THE GROUND OF PLANETS
+            // 3. SOLID THINGS, PLANET GROUND, AND GPU-INSTANCED FOLIAGE / IMPOSTORS
             // =========================================================================
             _geometry.Draw(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye);
+            var fromEye = RenderFrameContext.ViewFromEye.ToFloat();
+            _foliage.Record(cmd, frameIndex, fromEye, _seconds);
             bool seaClear = _ocean.ClearInSight && _seaThrough.Ready;
             if (seaClear)
             {
@@ -195,7 +198,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
             // =========================================================================
             // Puddles on the ground first, so drops in flight and fresh stains draw over them.
-            var fromEye = RenderFrameContext.ViewFromEye.ToFloat();
             _springs.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
             _puddles.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
             _particles.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);

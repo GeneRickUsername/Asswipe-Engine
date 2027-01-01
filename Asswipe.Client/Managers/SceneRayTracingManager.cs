@@ -27,6 +27,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     private const byte Everything = 0xFF;
     /// <summary>The patches of planet ground drawn this frame: the mesh, where it is, and what it looks like.</summary>
     public List<(uint Mesh, Matrix4x4 Place, GroundLook Look)> Ground { get; } = [];
+    /// <summary>Nearby LOD0 trees and boulders submitted this frame for hardware ray-traced shadows and GI.</summary>
+    public List<(uint Mesh, Matrix4x4 Place, Vector3 Color)> Foliage { get; } = [];
     /// <summary>What there is to know about what a ray hits.</summary>
     public SceneHitTable Hits { get; private set; } = null!;
     private VulkanTextureManager? _textures;
@@ -222,6 +224,21 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             {
                 Transform = ConvertToVulkanMatrix(place),
                 InstanceCustomIndex = Hits.AddGround(mesh, look),
+                Mask = Everything,
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                AccelerationStructureReference = mesh.BlasDeviceAddress
+            });
+        }
+
+        // 3. Nearby LOD0 planetary trees & boulders for hardware ray-traced shadows and reflections
+        foreach (var (meshId, place, color) in Foliage)
+        {
+            VulkanMeshAsset? mesh = MeshManager.GetMesh(meshId);
+            if (mesh == null || mesh.BlasDeviceAddress == 0) continue;
+            _instances.Add(new AccelerationStructureInstanceKHR
+            {
+                Transform = ConvertToVulkanMatrix(place),
+                InstanceCustomIndex = Hits.Add(mesh, 0, null, color, 0f),
                 Mask = Everything,
                 Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
                 AccelerationStructureReference = mesh.BlasDeviceAddress

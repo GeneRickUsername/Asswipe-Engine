@@ -1,0 +1,16 @@
+- type: entity
+  id: FoliageZone
+  name: Foliage Zone
+  description: Authorable area that clears, suppresses, or promotes planetary foliage scatter with custom falloff and priority.
+  components:
+    - type: Transform
+      position: [0, 0, 0]
+      rotation: [0, 0, 0, 1]
+    - type: FoliageZone
+      shape: Cylinder
+      radius: 30
+      halfExtents: [30, 50, 30]
+      falloff: 8
+      priority: 10
+      densityMultiplier: 0
+      scaleMultiplier: 1

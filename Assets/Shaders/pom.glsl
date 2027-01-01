@@ -1,0 +1,295 @@
+// Shared Parallax Occlusion Mapping (POM) & Curved-Surface Silhouette POM (SPOM) library.
+// Any material with a height/displacement map packed in the alpha channel of a sampler2DArray (normal.rgb + height.a)
+// can include this file for crisp close-range 3D micro-relief and silhouette-carving on sparse spherical meshes.
+
+// Constructs an orthonormal tangent basis (T, B, N) from screen-space position and UV derivatives (Mikkelsen/Schueler).
+mat3 pomCotangentFrame(vec3 N, vec3 p, vec2 uv) {
+    vec3 dp1 = dFdx(p);
+    vec3 dp2 = dFdy(p);
+    vec2 duv1 = dFdx(uv);
+    vec2 duv2 = dFdy(uv);
+
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+
+    float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
+    return mat3(T * invmax, B * invmax, N);
+}
+
+// Standard Parallax Occlusion Mapping (linear march + 4 binary refinement steps) for planar/terrain/bark height maps.
+// `viewTS` points from surface toward the camera in tangent space (normalized, viewTS.z > 0).
+vec2 pomRaymarchArray(
+    sampler2DArray normalHeightTex,
+    float layer,
+    vec2 uv,
+    vec2 uvDx,
+    vec2 uvDy,
+    vec3 viewTS,
+    float depthScale,
+    int maxSteps,
+    out float hitDepth)
+{
+    hitDepth = 0.0;
+    if (depthScale <= 1e-4 || viewTS.z <= 0.05) return uv;
+
+    float nz = max(viewTS.z, 0.22);
+    int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.45), clamp(viewTS.z, 0.0, 1.0)));
+    float layerStep = 1.0 / float(steps);
+    vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
+
+    vec2 curUV = uv;
+    float curLayer = 0.0;
+    float h = textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
+
+    // Linear search until ray drops below heightfield (1.0 - h is depth from top crest)
+    for (int i = 0; i < maxSteps; i++) {
+        if (i >= steps || curLayer >= (1.0 - h)) break;
+        curUV -= deltaUV;
+        curLayer += layerStep;
+        h = textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
+    }
+
+    // 4-step binary refinement for crisp non-staircased edges
+    vec2 stepUV = deltaUV * 0.5;
+    float stepD = layerStep * 0.5;
+    for (int b = 0; b < 4; b++) {
+        if (curLayer < (1.0 - h)) {
+            curUV -= stepUV;
+            curLayer += stepD;
+        } else {
+            curUV += stepUV;
+            curLayer -= stepD;
+        }
+        h = textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
+        stepUV *= 0.5;
+        stepD *= 0.5;
+    }
+
+    hitDepth = clamp(curLayer, 0.0, 1.0);
+    return curUV;
+}
+
+// Curved-Surface Silhouette Parallax Occlusion Mapping (SPOM) for sparse convex/spherical meshes (e.g. boulders):
+// Bends the ray relative to the local convex curvature so grazing silhouettes genuinely carve jagged rock outlines.
+// Returns true if the ray hits displaced rock; returns false if the ray exits the convex shell (caller should `discard`).
+bool spomCurvedArray(
+    sampler2DArray normalHeightTex,
+    float layer,
+    vec2 uv,
+    vec2 uvDx,
+    vec2 uvDy,
+    vec3 viewTS,
+    float depthScale,
+    float curvature,
+    int maxSteps,
+    out vec2 outUV,
+    out float hitDepth)
+{
+    outUV = uv;
+    hitDepth = 0.0;
+    if (depthScale <= 1e-4) return true;
+
+    float vz = clamp(viewTS.z, 0.04, 1.0);
+    // At grazing angles (small vz), take more steps and allow the curved silhouette ray to miss the rock shell.
+    int steps = int(mix(float(maxSteps), max(6.0, float(maxSteps) * 0.5), vz));
+    float dt = 1.0 / float(steps);
+
+    // Clamp lateral step softly so extreme grazing rays march cleanly across the rock without stretching infinitely
+    vec2 rayDir = viewTS.xy / max(vz, 0.24);
+    // Convex silhouette curvature term: rises quadratically along the ray when grazing a convex hull!
+    float graze = 1.0 - vz;
+    float curveDrop = curvature * graze * graze * 1.65;
+
+    float prevDepth = 0.0;
+    vec2 prevUV = uv;
+    float curDepth = 0.0;
+    vec2 curUV = uv;
+    bool hit = false;
+
+    for (int i = 0; i < maxSteps; i++) {
+        if (i >= steps) break;
+        float t = float(i + 1) * dt;
+        // Ray bends deeper into the heightfield as the convex sphere curves away underneath it
+        float rayDepth = t + curveDrop * (t * t);
+        if (rayDepth > 1.08) {
+            break; // Exited the convex displacement shell without hitting rock -> carve silhouette!
+        }
+
+        vec2 testUV = uv - rayDir * (depthScale * t);
+        float surfDepth = 1.0 - textureGrad(normalHeightTex, vec3(testUV, layer), uvDx, uvDy).a;
+
+        if (rayDepth >= surfDepth) {
+            // Binary refine between [prev, current]
+            vec2 loUV = prevUV, hiUV = testUV;
+            float loD = prevDepth, hiD = rayDepth;
+            for (int b = 0; b < 4; b++) {
+                vec2 midUV = 0.5 * (loUV + hiUV);
+                float midD = 0.5 * (loD + hiD);
+                float midSurf = 1.0 - textureGrad(normalHeightTex, vec3(midUV, layer), uvDx, uvDy).a;
+                if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
+                else { loUV = midUV; loD = midD; }
+            }
+            outUV = hiUV;
+            hitDepth = clamp(hiD, 0.0, 1.0);
+            hit = true;
+            break;
+        }
+        prevUV = testUV;
+        prevDepth = rayDepth;
+        curUV = testUV;
+        curDepth = rayDepth;
+    }
+
+    // Only discard at genuinely convex grazing silhouettes (so front-facing rock interiors never get holes)
+    if (!hit) {
+        if (graze > 0.32 && curvature > 0.05) return false;
+        outUV = curUV;
+        hitDepth = clamp(curDepth, 0.0, 1.0);
+    }
+    return true;
+}
+
+// Parallax Occlusion Mapping reading micro-height from channel B of a detail sampler2DArray (e.g. u_SurfaceDetail:
+// human skin pores, leather pebble grain, wood grain, brushed metal).
+vec2 pomRaymarchDetailB(
+    sampler2DArray detailTex,
+    float layer,
+    vec2 uv,
+    vec2 uvDx,
+    vec2 uvDy,
+    vec3 viewTS,
+    float depthScale,
+    int maxSteps,
+    out float hitDepth)
+{
+    hitDepth = 0.0;
+    if (depthScale <= 1e-5 || viewTS.z <= 0.08) return uv;
+
+    float nz = max(viewTS.z, 0.28);
+    int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.5), clamp(viewTS.z, 0.0, 1.0)));
+    float layerStep = 1.0 / float(steps);
+    vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
+
+    vec2 curUV = uv;
+    float curLayer = 0.0;
+    float h = textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
+
+    for (int i = 0; i < maxSteps; i++) {
+        if (i >= steps || curLayer >= (1.0 - h)) break;
+        curUV -= deltaUV;
+        curLayer += layerStep;
+        h = textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
+    }
+
+    vec2 stepUV = deltaUV * 0.5;
+    float stepD = layerStep * 0.5;
+    for (int b = 0; b < 3; b++) {
+        if (curLayer < (1.0 - h)) { curUV -= stepUV; curLayer += stepD; }
+        else { curUV += stepUV; curLayer -= stepD; }
+        h = textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
+        stepUV *= 0.5;
+        stepD *= 0.5;
+    }
+
+    hitDepth = clamp(curLayer, 0.0, 1.0);
+    return curUV;
+}
+
+// Parallax Occlusion Mapping for recessed body wounds/cuts stored in u_BodyDamage.r (0 = intact skin, 1 = deep wound).
+vec2 pomRaymarchWoundR(
+    sampler2DArray damageTex,
+    float layer,
+    vec2 uv,
+    vec2 uvDx,
+    vec2 uvDy,
+    vec3 viewTS,
+    float depthScale,
+    int maxSteps,
+    out float hitDepth)
+{
+    hitDepth = 0.0;
+    if (depthScale <= 1e-5 || viewTS.z <= 0.08) return uv;
+
+    // Quick reject on undamaged skin (zero extra taps across 99% of body pixels!)
+    float d0 = textureGrad(damageTex, vec3(uv, layer), uvDx, uvDy).r;
+    if (d0 < 0.02) return uv;
+
+    float nz = max(viewTS.z, 0.25);
+    int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.5), clamp(viewTS.z, 0.0, 1.0)));
+    float layerStep = 1.0 / float(steps);
+    vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
+
+    vec2 curUV = uv;
+    float curLayer = 0.0;
+    float woundDepth = d0; // depth below intact skin surface (0 = top, 1 = deepest cavity)
+
+    for (int i = 0; i < maxSteps; i++) {
+        if (i >= steps || curLayer >= woundDepth) break;
+        curUV -= deltaUV;
+        curLayer += layerStep;
+        woundDepth = textureGrad(damageTex, vec3(curUV, layer), uvDx, uvDy).r;
+    }
+
+    vec2 stepUV = deltaUV * 0.5;
+    float stepD = layerStep * 0.5;
+    for (int b = 0; b < 3; b++) {
+        if (curLayer < woundDepth) { curUV -= stepUV; curLayer += stepD; }
+        else { curUV += stepUV; curLayer -= stepD; }
+        woundDepth = textureGrad(damageTex, vec3(curUV, layer), uvDx, uvDy).r;
+        stepUV *= 0.5;
+        stepD *= 0.5;
+    }
+
+    hitDepth = clamp(curLayer, 0.0, 1.0);
+    return curUV;
+}
+
+// Parallax Occlusion Mapping for standard 2D normal+height maps (height packed in normal.a).
+vec2 pomRaymarch2D(
+    sampler2D normalHeightTex,
+    vec2 uv,
+    vec2 uvDx,
+    vec2 uvDy,
+    vec3 viewTS,
+    float depthScale,
+    int maxSteps,
+    out float hitDepth)
+{
+    hitDepth = 0.0;
+    if (depthScale <= 1e-5 || viewTS.z <= 0.08) return uv;
+
+    float h0 = textureGrad(normalHeightTex, uv, uvDx, uvDy).a;
+    // Fast bypass for opaque 1.0 alpha normal maps that do not carry height data
+    if (h0 > 0.996) return uv;
+
+    float nz = max(viewTS.z, 0.25);
+    int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.5), clamp(viewTS.z, 0.0, 1.0)));
+    float layerStep = 1.0 / float(steps);
+    vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
+
+    vec2 curUV = uv;
+    float curLayer = 0.0;
+    float h = h0;
+
+    for (int i = 0; i < maxSteps; i++) {
+        if (i >= steps || curLayer >= (1.0 - h)) break;
+        curUV -= deltaUV;
+        curLayer += layerStep;
+        h = textureGrad(normalHeightTex, curUV, uvDx, uvDy).a;
+    }
+
+    vec2 stepUV = deltaUV * 0.5;
+    float stepD = layerStep * 0.5;
+    for (int b = 0; b < 3; b++) {
+        if (curLayer < (1.0 - h)) { curUV -= stepUV; curLayer += stepD; }
+        else { curUV += stepUV; curLayer -= stepD; }
+        h = textureGrad(normalHeightTex, curUV, uvDx, uvDy).a;
+        stepUV *= 0.5;
+        stepD *= 0.5;
+    }
+
+    hitDepth = clamp(curLayer, 0.0, 1.0);
+    return curUV;
+}
