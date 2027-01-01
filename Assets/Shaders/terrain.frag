@@ -113,6 +113,10 @@ float valueNoise3(vec3 p) {
         f.z);
 }
 
+float fbm2(vec3 p) {
+    return valueNoise3(p) * 0.6667 + valueNoise3(p * 2.07 + vec3(13.1, 7.7, 19.3)) * 0.3333;
+}
+
 float fbm3(vec3 p) {
     float s = 0.0, a = 0.5;
     for (int i = 0; i < 3; i++) {
@@ -158,7 +162,7 @@ void sampleHexPlane(uint layer, vec2 uv, vec2 dx, vec2 dy, vec3 viewTS, float po
         vec2 oDom = (w.x >= w.y && w.x >= w.z) ? o0 : (w.y >= w.z ? o1 : o2);
         vec2 domUV = uv + oDom;
         float hitD;
-        vec2 marched = pomRaymarchArray(groundNormalHeight, fl, domUV, dx, dy, normalize(viewTS), pomDepth, 10, hitD);
+        vec2 marched = pomRaymarchArray(groundNormalHeight, fl, domUV, dx, dy, normalize(viewTS), pomDepth, 6, hitD);
         pomDelta = marched - domUV;
     }
 
@@ -197,7 +201,8 @@ vec3 whiteoutTriplanar(vec3 geomN, vec3 tX, vec3 tY, vec3 tZ, vec3 w) {
 }
 
 // Triplanar sample of one ground layer with 3-scale macro breakup (4m micro -> 28m mid -> 250m+ orbital).
-Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projection proj, vec3 geomN, float macroMid, float macroFar) {
+// Only runs POM on the primary surface's single dominant triplanar plane and skips 3-tap hex on weak/underwater planes!
+Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projection proj, vec3 geomN, float macroMid, float macroFar, bool allowPom, bool simpleHex) {
     vec4 detail = vec4(0.0);
     float height = 0.0;
     vec3 tX = vec3(0.0, 0.0, 1.0), tY = vec3(0.0, 0.0, 1.0), tZ = vec3(0.0, 0.0, 1.0);
@@ -213,30 +218,49 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
     }
 
     if (proj.far < 0.99) {
-        // Close-range heightfield POM depth per ground layer (in tile UV units; 4m tile -> 0.025 = ~10 cm micro relief)
-        float layerPom = (sampleLayer == ROCK_LAYER) ? 0.026 : (sampleLayer == SOIL_LAYER || sampleLayer == LITTER_LAYER ? 0.022 : 0.018);
-        float effPom = layerPom * proj.pomWeight;
+        // Close-range heightfield POM depth per ground layer (only on dominant triplanar axis of primary layer!)
+        float layerPom = (sampleLayer == ROCK_LAYER) ? 0.024 : (sampleLayer == SOIL_LAYER || sampleLayer == LITTER_LAYER ? 0.020 : 0.016);
+        float effPom = allowPom ? (layerPom * proj.pomWeight) : 0.0;
+        float fl = float(sampleLayer);
+        bool domX = proj.weights.x >= proj.weights.y && proj.weights.x >= proj.weights.z;
+        bool domY = !domX && proj.weights.y >= proj.weights.z;
+        bool domZ = !domX && !domY;
 
         if (proj.weights.x > 0.0) {
-            vec3 vTS = vec3(proj.viewPlanet.z, proj.viewPlanet.y, abs(proj.viewPlanet.x));
-            float planePom = effPom * smoothstep(0.12, 0.45, proj.weights.x);
-            sampleHexPlane(sampleLayer, proj.p.zy, proj.dpdx.zy, proj.dpdy.zy, vTS, planePom, d, nh);
+            if (simpleHex || proj.weights.x < 0.14) {
+                nh = textureGrad(groundNormalHeight, vec3(proj.p.zy, fl), proj.dpdx.zy, proj.dpdy.zy);
+                d  = textureGrad(groundDetail,       vec3(proj.p.zy, fl), proj.dpdx.zy, proj.dpdy.zy);
+            } else {
+                vec3 vTS = vec3(proj.viewPlanet.z, proj.viewPlanet.y, abs(proj.viewPlanet.x));
+                float planePom = domX ? effPom * smoothstep(0.25, 0.55, proj.weights.x) : 0.0;
+                sampleHexPlane(sampleLayer, proj.p.zy, proj.dpdx.zy, proj.dpdy.zy, vTS, planePom, d, nh);
+            }
             detail += d * proj.weights.x;
             height += nh.a * proj.weights.x;
             tX = nh.xyz * 2.0 - 1.0;
         }
         if (proj.weights.y > 0.0) {
-            vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.z, abs(proj.viewPlanet.y));
-            float planePom = effPom * smoothstep(0.12, 0.45, proj.weights.y);
-            sampleHexPlane(sampleLayer, proj.p.xz, proj.dpdx.xz, proj.dpdy.xz, vTS, planePom, d, nh);
+            if (simpleHex || proj.weights.y < 0.14) {
+                nh = textureGrad(groundNormalHeight, vec3(proj.p.xz, fl), proj.dpdx.xz, proj.dpdy.xz);
+                d  = textureGrad(groundDetail,       vec3(proj.p.xz, fl), proj.dpdx.xz, proj.dpdy.xz);
+            } else {
+                vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.z, abs(proj.viewPlanet.y));
+                float planePom = domY ? effPom * smoothstep(0.25, 0.55, proj.weights.y) : 0.0;
+                sampleHexPlane(sampleLayer, proj.p.xz, proj.dpdx.xz, proj.dpdy.xz, vTS, planePom, d, nh);
+            }
             detail += d * proj.weights.y;
             height += nh.a * proj.weights.y;
             tY = nh.xyz * 2.0 - 1.0;
         }
         if (proj.weights.z > 0.0) {
-            vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.y, abs(proj.viewPlanet.z));
-            float planePom = effPom * smoothstep(0.12, 0.45, proj.weights.z);
-            sampleHexPlane(sampleLayer, proj.p.xy, proj.dpdx.xy, proj.dpdy.xy, vTS, planePom, d, nh);
+            if (simpleHex || proj.weights.z < 0.14) {
+                nh = textureGrad(groundNormalHeight, vec3(proj.p.xy, fl), proj.dpdx.xy, proj.dpdy.xy);
+                d  = textureGrad(groundDetail,       vec3(proj.p.xy, fl), proj.dpdx.xy, proj.dpdy.xy);
+            } else {
+                vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.y, abs(proj.viewPlanet.z));
+                float planePom = domZ ? effPom * smoothstep(0.25, 0.55, proj.weights.z) : 0.0;
+                sampleHexPlane(sampleLayer, proj.p.xy, proj.dpdx.xy, proj.dpdy.xy, vTS, planePom, d, nh);
+            }
             detail += d * proj.weights.z;
             height += nh.a * proj.weights.z;
             tZ = nh.xyz * 2.0 - 1.0;
@@ -342,33 +366,13 @@ void main() {
     vec3 posDy = dFdy(fragTexturePos);
 
     // Multi-scale 3D planet-space noise for organic biome borders, macro variation, and orbital detail
-    float macroMid = fbm3(fragTexturePos * 0.022); // ~45 m patches
-    float macroFar = fbm3(fragTexturePos * 0.0035 + vec3(41.7, 17.3, 9.1)); // ~285 m geological bands
+    bool underwater = height < seaLevel;
+    float macroMid = fbm2(fragTexturePos * 0.022); // ~45 m patches
+    float macroFar = fbm2(fragTexturePos * 0.0035 + vec3(41.7, 17.3, 9.1)); // ~285 m geological bands
 
-    // Noise-warped climate lookup breaks straight geometric biome lines into natural interlocking transitions
-    vec2 climateWarp = vec2(macroMid - 0.5, macroFar - 0.5) * 0.045;
-    vec2 climateCoords = clamp(vec2(precipitation, temperature) + climateWarp, 0.0, 1.0);
-
-    uint nearest = 0u, second = 0u;
-    float nearestDistance = 1e10, secondDistance = 1e10;
-
-    uint count = min(fragBiomeCount, 50u);
-    for (uint i = 0u; i < count; i++) {
-        BiomeData biome = globalBiomes[fragBiomeOffset + i];
-        float normalizedTemp = clamp((biome.temperature + 150.0) / 300.0, 0.0, 1.0);
-        vec2 biomeClimate = vec2(biome.precipitation, normalizedTemp);
-
-        float dist = distance(climateCoords, biomeClimate);
-        if (dist < nearestDistance) {
-            second = nearest;
-            secondDistance = nearestDistance;
-            nearest = i;
-            nearestDistance = dist;
-        } else if (dist < secondDistance) {
-            second = i;
-            secondDistance = dist;
-        }
-    }
+    // Bare stratified rock on steep slopes and sea floor (evaluated BEFORE biomes so full-rock seabed/cliffs skip biomes!)
+    float slope = 1.0 - clamp(dot(geomN, planetUp), 0.0, 1.0);
+    float steep = max(smoothstep(0.11, 0.30, slope), smoothstep(0.0, SHORE, seaLevel - height));
 
     Projection proj;
     proj.p = fragTexturePos / TILE_METERS;
@@ -381,40 +385,71 @@ void main() {
     float camDist = length(fragRelPos);
     proj.camDist = camDist;
     proj.viewPlanet = camDist > 1e-4 ? normalize(TurnInv(fragTurn, -fragRelPos)) : planetUp;
-    proj.pomWeight = 1.0 - smoothstep(14.0, 26.0, camDist);
+    // Disable micro-POM underwater (invisible through wavy refracting sea) & beyond 20 m
+    proj.pomWeight = underwater ? 0.0 : (1.0 - smoothstep(10.0, 20.0, camDist));
 
     vec3 weights = pow(abs(geomN), vec3(7.0));
     weights /= max(weights.x + weights.y + weights.z, 1e-5);
     weights = max(weights - 0.02, 0.0);
     proj.weights = weights / max(weights.x + weights.y + weights.z, 1e-5);
 
-    BiomeData a = globalBiomes[fragBiomeOffset + nearest];
-    Ground ground = sampleGround(a.groundLayer, a.color.rgb, a.colorB.rgb, a.colorC.rgb, proj, geomN, macroMid, macroFar);
-
-    // Wider organic height-blended biome border (0.085 climate span)
-    float border = clamp(0.5 - (secondDistance - nearestDistance) / 0.085, 0.0, 1.0);
-    if (count > 1u && border > 0.0) {
-        BiomeData b = globalBiomes[fragBiomeOffset + second];
-        ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj, geomN, macroMid, macroFar), border);
-    }
-
-    // Bare stratified rock on steep slopes and sea floor
-    float slope = 1.0 - clamp(dot(geomN, planetUp), 0.0, 1.0);
-    float steep = max(smoothstep(0.11, 0.30, slope), smoothstep(0.0, SHORE, seaLevel - height));
-    if (steep > 0.0) {
-        // Horizontal sedimentary strata band variation by altitude on cliff faces
+    uint primaryLayer = ROCK_LAYER;
+    Ground ground;
+    if (steep >= 0.999) {
+        // Pure seabed or sheer cliff: skip biome search & biomeA/biomeB sampling entirely (3x faster underwater!)
         float strataBand = 0.88 + 0.22 * sin(height * 220.0 + macroMid * 4.5);
-        Ground rock = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar);
-        ground = heightBlend(ground, rock, steep);
-    }
+        ground = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar, !underwater, underwater);
+    } else {
+        // Noise-warped climate lookup breaks straight geometric biome lines into natural interlocking transitions
+        vec2 climateWarp = vec2(macroMid - 0.5, macroFar - 0.5) * 0.045;
+        vec2 climateCoords = clamp(vec2(precipitation, temperature) + climateWarp, 0.0, 1.0);
 
-    // Alpine altitude snowline on high cold peaks (collects on flatter ledges, slides off sheer vertical cliffs)
-    float snowAlt = smoothstep(0.68, 0.86, height + (0.45 - temperature) * 0.35 + (macroFar - 0.5) * 0.08);
-    float snowSlope = 1.0 - smoothstep(0.24, 0.48, slope);
-    float snowMask = snowAlt * snowSlope;
-    if (snowMask > 0.01 && a.groundLayer != SNOW_LAYER) {
-        Ground snow = sampleGround(SNOW_LAYER, SNOW_COLOR, SNOW_COLOR_B, SNOW_COLOR_C, proj, geomN, macroMid, macroFar);
-        ground = heightBlend(ground, snow, snowMask);
+        uint nearest = 0u, second = 0u;
+        float nearestDistance = 1e10, secondDistance = 1e10;
+
+        uint count = min(fragBiomeCount, 50u);
+        for (uint i = 0u; i < count; i++) {
+            BiomeData biome = globalBiomes[fragBiomeOffset + i];
+            float normalizedTemp = clamp((biome.temperature + 150.0) / 300.0, 0.0, 1.0);
+            vec2 biomeClimate = vec2(biome.precipitation, normalizedTemp);
+
+            float dist = distance(climateCoords, biomeClimate);
+            if (dist < nearestDistance) {
+                second = nearest;
+                secondDistance = nearestDistance;
+                nearest = i;
+                nearestDistance = dist;
+            } else if (dist < secondDistance) {
+                second = i;
+                secondDistance = dist;
+            }
+        }
+
+        BiomeData a = globalBiomes[fragBiomeOffset + nearest];
+        primaryLayer = a.groundLayer;
+        ground = sampleGround(a.groundLayer, a.color.rgb, a.colorB.rgb, a.colorC.rgb, proj, geomN, macroMid, macroFar, true, underwater);
+
+        // Wider organic height-blended biome border (0.085 climate span)
+        float border = clamp(0.5 - (secondDistance - nearestDistance) / 0.085, 0.0, 1.0);
+        if (count > 1u && border > 0.01) {
+            BiomeData b = globalBiomes[fragBiomeOffset + second];
+            ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj, geomN, macroMid, macroFar, false, underwater), border);
+        }
+
+        if (steep > 0.01) {
+            float strataBand = 0.88 + 0.22 * sin(height * 220.0 + macroMid * 4.5);
+            Ground rock = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar, false, underwater);
+            ground = heightBlend(ground, rock, steep);
+        }
+
+        // Alpine altitude snowline on high cold peaks (collects on flatter ledges, slides off sheer vertical cliffs)
+        float snowAlt = smoothstep(0.68, 0.86, height + (0.45 - temperature) * 0.35 + (macroFar - 0.5) * 0.08);
+        float snowSlope = 1.0 - smoothstep(0.24, 0.48, slope);
+        float snowMask = snowAlt * snowSlope;
+        if (snowMask > 0.01 && a.groundLayer != SNOW_LAYER) {
+            Ground snow = sampleGround(SNOW_LAYER, SNOW_COLOR, SNOW_COLOR_B, SNOW_COLOR_C, proj, geomN, macroMid, macroFar, false, false);
+            ground = heightBlend(ground, snow, snowMask);
+        }
     }
 
     // Wet shoreline band right above sea level: darkens porous sand/rock and adds glossy dielectric sheen
@@ -443,7 +478,7 @@ void main() {
             vec3 tU = normalize(axX - pDir * dot(axX, pDir));
             vec3 tV = normalize(axY - pDir * dot(axY, pDir));
             // Signed surface normal perturbation: sculpts BOTH recessed bowls (dep > 0) AND velocity-pushed raised lips (dep < 0)!
-            float dentStrength = (a.groundLayer == SAND_LAYER || a.groundLayer == SNOW_LAYER) ? 0.65 : 0.38;
+            float dentStrength = (primaryLayer == SAND_LAYER || primaryLayer == SNOW_LAYER) ? 0.65 : 0.38;
             ground.normal = normalize(ground.normal + (tU * gUV.x + tV * gUV.y) * (dentStrength * fade));
             // Compacted interior (dep > 0) is subtly shadowed & smoother; displaced raised lip (dep < 0) is looser & slightly brighter
             float pit = clamp(dep * fade, 0.0, 1.0);

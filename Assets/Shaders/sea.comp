@@ -53,25 +53,52 @@ bool UnderAt(ivec2 pixel, float surface, out vec3 q) {
     return true;
 }
 
+// Direct sunlight + lamps under water: traces hardware RT shadows only within close range where cast shadows
+// (characters, boats, shore rocks) are visible through the water; uses fast analytic sun on distant/deep seafloors!
+vec3 LightUnderwater(vec3 p, vec3 n, bool traceShadows) {
+    vec3 sum = vec3(0.0);
+    uint count = min(u_Counts.activeLightCount, 64u);
+    for (uint i = 0u; i < count; i++) {
+        DirectLight light = lights[i];
+        bool sun = light.position.w < 0.5;
+        if (!sun && !traceShadows) continue;
+        vec3 way = sun ? -light.direction.xyz : light.position.xyz - p;
+        float far = sun ? 10000.0 : max(length(way) - 0.1, 0.0);
+        way = normalize(way);
+        vec3 gives = sun ? light.color.rgb * light.color.a * SunShare(p, way) * max(dot(n, way), 0.0) : LampOn(light, p, n);
+        if (max(gives.r, max(gives.g, gives.b)) > 1e-4) {
+            sum += traceShadows ? (gives * LightThrough(p + n * 0.05, 0.001, way, far)) : gives;
+        }
+    }
+    return sum;
+}
+
 vec3 FromAbove(ivec2 at, float surface, vec3 p, vec3 v, vec3 n, vec3 up) {
     vec3 bent = refract(v, n, 1.0 / WATER_BENDS), q, moved;
     float down = max(-dot(bent, up), 0.05);
     if (!UnderAt(at, surface, q)) return Through(vec3(0.0), 0.0, down, FAR);
-    // The bent ray gets to about the same depth as the straight one, elsewhere.
+    // Clamp refraction march & reject discontinuous depth jumps (prevents jagged refraction halos around submerged legs/rocks!)
     ivec2 pixel = at, size = textureSize(u_Depth, 0);
-    vec4 clip = u_View.viewProj * vec4(p + bent * max(SeaOver(p) - SeaOver(q), 0.0) / down - u_View.camera.xyz, 1.0);
+    float qDepth = SeaOver(p) - SeaOver(q);
+    float refractStep = min(max(qDepth, 0.0) / down, 1.25);
+    vec4 clip = u_View.viewProj * vec4(p + bent * refractStep - u_View.camera.xyz, 1.0);
     ivec2 there = ivec2((clip.xy / max(clip.w, 1e-6) * 0.5 + 0.5) * vec2(size));
-    if (clip.w > 0.0 && all(greaterThanEqual(there, ivec2(0))) && all(lessThan(there, size)) && UnderAt(there, surface, moved) && SeaOver(moved) < SeaOver(p)) {
-        pixel = there;
-        q = moved;
+    if (clip.w > 0.0 && all(greaterThanEqual(there, ivec2(0))) && all(lessThan(there, size)) && UnderAt(there, surface, moved)) {
+        float mDepth = SeaOver(p) - SeaOver(moved);
+        if (mDepth > 0.0 && abs(mDepth - qDepth) < 0.65) {
+            pixel = there;
+            q = moved;
+        }
     }
     float waterDist = distance(p, q);
-    // Deep open ocean (> 38 m water path): seabed light is >99% absorbed by WaterBetween -> skip RT shadow & probe lookups!
-    if (waterDist > 38.0) return Through(vec3(0.0), 0.0, down, waterDist);
+    // Deep open ocean (> 34 m water path): seabed light is >99% absorbed by WaterBetween -> skip RT shadow & probe lookups!
+    if (waterDist > 34.0) return Through(vec3(0.0), 0.0, down, waterDist);
     vec4 albedo = texelFetch(u_UnderColor, pixel, 0);
-    vec3 facing = normalize(texelFetch(u_UnderNormal, pixel, 0).rgb * 2.0 - 1.0), from = q + facing * distance(q, u_View.camera.xyz) * 0.002;
-    // Skip hardware RT shadow rays on deep submerged seafloor (> 26 m) while keeping full exact RT lighting on shallows & beaches!
-    vec3 direct = waterDist <= 26.0 ? LightOf(from, facing) : vec3(0.0);
+    float camDist = distance(q, u_View.camera.xyz);
+    vec3 facing = normalize(texelFetch(u_UnderNormal, pixel, 0).rgb * 2.0 - 1.0), from = q + facing * camDist * 0.002;
+    // Hardware RT shadows only where cast shadows are actually visible through shallow water (< 22 m from camera & < 12 m water path)
+    bool traceShadows = (camDist < 22.0 && waterDist < 12.0);
+    vec3 direct = waterDist <= 26.0 ? LightUnderwater(from, facing, traceShadows) : vec3(0.0);
     vec3 light = (direct + Around(from, facing) + GlowOf(albedo.a)) * albedo.rgb * u_View.camera.w;
     return Through(light, 0.0, down, waterDist);
 }

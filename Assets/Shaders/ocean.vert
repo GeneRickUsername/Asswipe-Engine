@@ -61,36 +61,36 @@ void main() {
             }
         }
 
-        // Shallow-water shoaling & terrain crash driven strictly by the real incoming FFT base waves (no synthetic shore rings).
+        // Shallow-water shoaling & terrain crash driven strictly by the real incoming FFT base waves (clamped so triangles never fold!).
         if (shoalBand > 0.001) {
-            float eps = 2.0 / max(radius, 1.0);
+            // Smooth central-difference depth gradient spanning cubemap texels -> zero blocky shoreDir jumps!
+            float eps = max(8.0, radius * 0.004) / max(radius, 1.0);
             vec3 t1 = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
             vec3 t2 = cross(n, t1);
-            float d1 = textureLod(u_Depth, normalize(n + t1 * eps), 0.0).r;
-            float d2 = textureLod(u_Depth, normalize(n + t2 * eps), 0.0).r;
-            vec3 gradD = t1 * (d1 - depth) + t2 * (d2 - depth);
+            float d1p = textureLod(u_Depth, normalize(n + t1 * eps), 0.0).r;
+            float d1m = textureLod(u_Depth, normalize(n - t1 * eps), 0.0).r;
+            float d2p = textureLod(u_Depth, normalize(n + t2 * eps), 0.0).r;
+            float d2m = textureLod(u_Depth, normalize(n - t2 * eps), 0.0).r;
+            vec3 gradD = t1 * (d1p - d1m) + t2 * (d2p - d2m);
             float gLen = length(gradD);
             vec3 shoreDir = gLen > 1e-4 ? -gradD / gLen : vec3(0.0);
 
-            // Positive crest of the real incoming base wave.
-            float crest = max(swellH, 0.0);
-            float steepCrest = pow(clamp(crest * 1.35, 0.0, 1.8), 1.55);
-            // Boost waves whose horizontal displacement is pushing toward the terrain.
-            float shorePush = max(dot(swellHoriz, shoreDir), 0.0);
+            // Positive crest of the real incoming base wave (smoothly capped so coarse rings never fold/self-intersect).
+            float crest = clamp(swellH, 0.0, 1.0);
+            float steepCrest = pow(crest, 1.45);
+            float shorePush = clamp(dot(swellHoriz, shoreDir), 0.0, 1.0);
 
-            // Mid-shallow breaker (0.3..5.5 m): real wave crests rear up sharply and pitch forward toward the shore.
-            float breakerZone = smoothstep(0.15, 1.1, depth) * (1.0 - smoothstep(2.0, 5.5, depth));
-            float rearUp = steepCrest * 1.15 * breakerZone;
-            float pitchFwd = (steepCrest * 0.95 + shorePush * 0.65) * breakerZone;
+            float breakerZone = smoothstep(0.25, 1.3, depth) * (1.0 - smoothstep(2.2, 5.5, depth));
+            float runupZone = smoothstep(-0.25, 0.15, depth) * (1.0 - smoothstep(0.7, 1.8, depth));
 
-            // Waterline run-up (-0.30..1.4 m): when a real wave crest hits the terrain, it surges up the slope; troughs recede.
-            float runupZone = smoothstep(-0.32, 0.12, depth) * (1.0 - smoothstep(0.6, 1.8, depth));
-            float surge = (crest * 0.55 + shorePush * 0.35) * runupZone;
+            // Keep horizontal/vertical shoaling displacement safely below grid spacing so triangles stay smooth & non-overlapping!
+            float maxHoriz = min(0.38, apart * 0.30);
+            float vertPush = min(0.42, (steepCrest * 0.38 * breakerZone + crest * 0.16 * runupZone));
+            float horizPush = min(maxHoriz, (steepCrest * 0.30 + shorePush * 0.25) * breakerZone + (crest * 0.20 + shorePush * 0.18) * runupZone);
+            shift += n * vertPush + shoreDir * horizPush;
 
-            shift += n * (rearUp + surge * 0.28) + shoreDir * (pitchFwd + surge * 0.85);
-
-            // Crash energy for whitewater foam: strongest where a tall, steep base wave crest pitches into shallow terrain.
-            crash = clamp((steepCrest * 1.25 + shorePush * 0.85) * (breakerZone * 0.95 + runupZone * 1.1), 0.0, 1.0);
+            // Organic crash foam energy (avoids saturating whole coarse triangles to solid white snow!)
+            crash = clamp((steepCrest * 0.65 + shorePush * 0.45) * (breakerZone * 0.75 + runupZone * 0.85), 0.0, 0.82);
         }
     }
     v_Offset = offset;

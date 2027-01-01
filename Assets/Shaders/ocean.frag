@@ -14,7 +14,7 @@ layout(location = 1) out vec4 outNormal;
 layout(location = 2) out vec4 outMaterial;
 
 const float WATER = 14.0 / 255.0;         // SurfaceLighting.yml
-const vec3 FOAM = vec3(0.92, 0.95, 0.97);
+const vec3 FOAM = vec3(0.84, 0.88, 0.90);
 const float SHORE = 1.6, SHORE_FOAM = 0.85; // how deep the surf/swash foam at the shore goes (m), and how thick it is
 const float LEVELS = 6.0;                 // mips after which hardly any slope is left
 
@@ -65,11 +65,11 @@ float LacyFoam(Sea sea, vec3 n, vec3 weights, float rawMask, float away) {
     // Cheap micro-bubble modulation up close (avoids a second 9-tap Voronoi loop!)
     float micro = 0.5 + 0.5 * Hash22(floor(p * 3.5)).x;
     float pattern = clamp(c1 * 0.78 + micro * 0.34, 0.0, 1.0);
-    // Thin foam (rawMask ~0.2..0.5) shows crisp lacy webs; heavy breaking crests (rawMask > 0.7) fuse into solid froth.
+    // Thin foam (rawMask ~0.2..0.5) shows crisp lacy webs; heavy breaking crests stay frothy without clipping to flat white.
     float lacy = smoothstep(1.0 - rawMask * 1.15, 1.0 - rawMask * 0.45 + 0.12, pattern);
-    float solidCore = smoothstep(0.62, 0.95, rawMask);
-    float shaped = max(lacy * clamp(rawMask * 1.35, 0.0, 1.0), solidCore);
-    return mix(rawMask * 0.85, shaped, detailFade);
+    float solidCore = smoothstep(0.74, 1.0, rawMask) * 0.78;
+    float shaped = max(lacy * clamp(rawMask * 1.25, 0.0, 0.92), solidCore);
+    return mix(rawMask * 0.80, shaped, detailFade);
 }
 
 float FlowHash(vec2 cell) {
