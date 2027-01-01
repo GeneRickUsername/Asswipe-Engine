@@ -155,16 +155,6 @@
           text: "Mirror: on"
         - type: WidgetClickAction
           action: cre:mirror
-    - name: PropTable              # every number as a row (PropertyTable.cs)
-      components:
-      - type: WidgetRect
-        size: [300, 0]
-        clipChildren: true
-      - type: WidgetLayout
-        direction: Vertical
-        spacing: 1
-      - type: WidgetInteractable
-        blocksInput: true
     - widget: AnimEditorSection
       components:
       - type: WidgetText
@@ -239,12 +229,48 @@
           pressed: [0.10, 0.24, 0.13, 1.0]
         - type: WidgetClickAction
           action: cre:save
+        - type: WidgetShortcut
+          key: S
     - widget: BackButton
       components:
       - type: WidgetRect
         size: [0, 30]
       - type: WidgetClickAction
         action: screen:EditorSelector
+  - name: PropPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Selected organ"
+    - name: PropTable              # every number as a row (PropertyTable.cs)
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+      - type: WidgetInteractable
+        blocksInput: true
+
   - name: AimLabel
     widget: DimMonoLabel
     components:
@@ -265,5 +291,5 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick an organ, drag arrows / rings / cubes   red = clips"
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   LMB: pick an organ, drag arrows / rings / cubes   red = clips"
 

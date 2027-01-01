@@ -188,6 +188,23 @@
           pressed: [0.10, 0.24, 0.13, 1.0]
         - type: WidgetClickAction
           action: proc:apply-world
+    - widget: Button
+      name: SaveButton
+      components:
+      - type: WidgetRect
+        size: [300, 28]
+      - type: WidgetText
+        text: "Save to the character's file (Ctrl+S)"
+        fontSize: 14
+        padding: [6, 4, 6, 4]
+      - type: WidgetStateColors
+        normal: [0.14, 0.32, 0.18, 1.0]
+        hovered: [0.18, 0.42, 0.23, 1.0]
+        pressed: [0.10, 0.24, 0.13, 1.0]
+      - type: WidgetClickAction
+        action: proc:save
+      - type: WidgetShortcut
+        key: S
     - widget: BackButton
       components:
       - type: WidgetRect
@@ -198,9 +215,10 @@
   - name: PropPanel
     components:
     - type: WidgetRect
-      anchorMin: [0, 0]
-      anchorMax: [0, 0]
-      position: [344, 12]
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
       size: [348, 0]
     - type: WidgetLayout
       direction: Vertical
@@ -221,7 +239,7 @@
         - type: WidgetRect
           size: [324, 24]
         - type: WidgetText
-          text: "Live Procedural Variables (Enter to apply)"
+          text: "Live Procedural Variables"
     - name: PropTable
       components:
       - type: WidgetRect

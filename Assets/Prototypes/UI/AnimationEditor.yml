@@ -216,21 +216,6 @@
         - type: WidgetClickAction
           action: anim:proto-load
 
-    # --- Weapon -------------------------------------------------------------------------------------
-    - widget: AnimEditorSection
-      components:
-      - type: WidgetText
-        text: Weapon in hand
-    - widget: HRow
-      children:
-      - widget: AnimEditorDropButton
-        name: WeaponLabel
-        components:
-        - type: WidgetRect
-          size: [300, 26]
-        - type: WidgetClickAction
-          action: anim:weapon-dropdown
-
     # --- Effectors ----------------------------------------------------------------------------------
     - widget: AnimEditorSection
       components:
@@ -377,57 +362,6 @@
           action: anim:pose-rest
     - widget: HRow
       children:
-      - widget: SmallButton
-        name: StrikeToggle
-        components:
-        - type: WidgetRect
-          size: [148, 26]
-        - type: WidgetText
-          text: "Strike: off"
-        - type: WidgetClickAction
-          action: anim:strike-toggle
-      - widget: SmallButton
-        name: StrikeMove
-        components:
-        - type: WidgetRect
-          size: [148, 26]
-        - type: WidgetText
-          text: "Move point"
-        - type: WidgetClickAction
-          action: anim:strike-move
-    - widget: DimMonoLabel
-      name: StrikeMeasures
-      components:
-      - type: WidgetText
-        text: "Height / reach (m)"
-    - widget: HRow
-      children:
-      - widget: DimMonoLabel
-        components:
-        - type: WidgetRect
-          size: [96, 26]
-        - type: WidgetText
-          text: "Radius (m)"
-      - widget: TextField
-        name: StrikeRadiusInput
-        components:
-        - type: WidgetRect
-          size: [188, 26]
-        - type: WidgetText
-          fontSize: 13
-          padding: [8, 4, 8, 4]
-        - type: WidgetTextInput
-          placeholder: "metres"
-          action: anim:strike-radius
-          commitOnBlur: true
-          maxLength: 8
-    - widget: DimMonoLabel
-      name: StrikeLabel
-      components:
-      - type: WidgetText
-        text: "Strike off"
-    - widget: HRow
-      children:
       - widget: TextField
         name: PoseIdInput
         components:
@@ -454,6 +388,8 @@
           pressed: [0.10, 0.24, 0.13, 1.0]
         - type: WidgetClickAction
           action: anim:pose-save
+        - type: WidgetShortcut
+          key: S
     - widget: BackButton
       components:
       - type: WidgetRect
@@ -503,6 +439,71 @@
         cornerRadius: 3
       - type: WidgetInteractable
         blocksInput: true
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: Weapon in hand and strike
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: WeaponLabel
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetClickAction
+          action: anim:weapon-dropdown
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: StrikeToggle
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Strike: off"
+        - type: WidgetClickAction
+          action: anim:strike-toggle
+      - widget: SmallButton
+        name: StrikeMove
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Move point"
+        - type: WidgetClickAction
+          action: anim:strike-move
+    - widget: DimMonoLabel
+      name: StrikeMeasures
+      components:
+      - type: WidgetText
+        text: "Height / reach (m)"
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Radius (m)"
+      - widget: TextField
+        name: StrikeRadiusInput
+        components:
+        - type: WidgetRect
+          size: [188, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: "metres"
+          action: anim:strike-radius
+          commitOnBlur: true
+          maxLength: 8
+    - widget: DimMonoLabel
+      name: StrikeLabel
+      components:
+      - type: WidgetText
+        text: "Strike off"
+
   # Bone overrides: the bones this pose sets directly (local rotations). Saving writes only these and the effector chains.
   - name: OverridePanel
     components:
@@ -644,4 +645,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB drag a marker: move effector   LMB a joint: pick bone   arrows/rings: move/rotate   Esc: back"
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   LMB drag a marker: move effector   LMB a joint: pick bone   arrows/rings: move/rotate   Esc: back"

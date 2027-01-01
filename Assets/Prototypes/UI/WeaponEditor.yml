@@ -422,6 +422,8 @@
             pressed: [0.10, 0.24, 0.13, 1.0]
           - type: WidgetClickAction
             action: wpn:save
+          - type: WidgetShortcut
+            key: S
       - widget: BackButton
         components:
         - type: WidgetRect
@@ -437,5 +439,5 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick socket/part, drag gizmo   red = muzzle line   cyan = off-hand path   yellow = sockets   Works tab: drag a green point to move a part or the string"
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   LMB: pick, drag   red = muzzle line   cyan = off-hand path   yellow = sockets   green = works points (drag)"
 

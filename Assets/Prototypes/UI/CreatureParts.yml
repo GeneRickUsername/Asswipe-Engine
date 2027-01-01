@@ -230,6 +230,8 @@
           pressed: [0.10, 0.24, 0.13, 1.0]
         - type: WidgetClickAction
           action: part:save
+        - type: WidgetShortcut
+          key: S
     - widget: BackButton
       components:
       - type: WidgetRect
@@ -518,5 +520,5 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick a part or the body, drag arrows / rings / dots   wheel on a dot: thickness   red = not joined"
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   LMB: pick a part or the body, drag arrows / rings / dots   wheel on a dot: thickness   red = not joined"
 

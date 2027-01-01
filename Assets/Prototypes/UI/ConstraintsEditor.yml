@@ -199,6 +199,8 @@
           pressed: [0.10, 0.24, 0.13, 1.0]
         - type: WidgetClickAction
           action: ik:save
+        - type: WidgetShortcut
+          key: S
     - widget: BackButton
       components:
       - type: WidgetRect
@@ -211,9 +213,10 @@
   - name: PropPanel
     components:
     - type: WidgetRect
-      anchorMin: [0, 0]
-      anchorMax: [0, 0]
-      position: [344, 12]
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
       size: [324, 0]
     - type: WidgetLayout
       direction: Vertical
@@ -257,4 +260,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: drag the target gizmo   green arc = allowed bend, red = at limit"
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   LMB: drag the target gizmo   green arc = allowed bend, red = at limit"

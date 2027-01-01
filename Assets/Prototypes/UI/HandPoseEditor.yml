@@ -329,6 +329,8 @@
         text: "Save All to YAML (Ctrl+S)"
       - type: WidgetClickAction
         action: handpose:save
+      - type: WidgetShortcut
+        key: S
     - widget: Label
       name: StatusLabel
       components:

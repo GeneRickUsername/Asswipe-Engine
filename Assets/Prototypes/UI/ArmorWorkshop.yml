@@ -232,6 +232,8 @@
           fontSize: 10
         - type: WidgetClickAction
           action: aw:save
+        - type: WidgetShortcut
+          key: S
       - widget: MenuButton
         components:
         - type: WidgetRect

@@ -211,13 +211,6 @@
         size: [300, 26]
       - type: WidgetClickAction
         action: col:body-dropdown
-    - name: PropTable                # rows are pooled in here (PropertyTable)
-      components:
-      - type: WidgetRect
-        size: [0, 0]
-      - type: WidgetLayout
-        direction: Vertical
-        spacing: 1
     - widget: DimMonoLabel
       name: SelectedLabel
       components:
@@ -305,12 +298,45 @@
           pressed: [0.10, 0.24, 0.13, 1.0]
         - type: WidgetClickAction
           action: col:save
+        - type: WidgetShortcut
+          key: S
     - widget: BackButton
       components:
       - type: WidgetRect
         size: [0, 30]
       - type: WidgetClickAction
         action: screen:EditorSelector
+
+  - name: PropPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Selected shape"
+    - name: PropTable                # rows are pooled in here (PropertyTable)
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
 
   - widget: DimMonoLabel
     name: HelpLabel
@@ -321,4 +347,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick what is under the cursor / click a joint dot   red = under cursor"
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   LMB: pick what is under the cursor / click a joint dot   red = under cursor"
