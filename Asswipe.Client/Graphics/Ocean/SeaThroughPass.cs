@@ -31,28 +31,56 @@ public sealed unsafe class SeaThroughPass : EngineClass, IDisposable
 
     public void Initialize(uint framesInFlight) => _frames = Math.Max(1u, framesInFlight);
 
-    /// <summary>Copies the g-buffer, which is being drawn to. Outside any rendering pass.</summary>
+    /// <summary>Copies the g-buffer, which is being drawn to. Outside any rendering pass (batched into 2 pipeline barriers instead of 12).</summary>
     public void Keep(CommandBuffer cmd)
     {
         Prepare();
-        const ImageLayout drawn = ImageLayout.ColorAttachmentOptimal, from = ImageLayout.TransferSrcOptimal, to = ImageLayout.TransferDstOptimal, read = ImageLayout.ShaderReadOnlyOptimal;
-        const ImageLayout depthDrawn = ImageLayout.DepthStencilAttachmentOptimal;
         var aspect = FoxPipelineFactory.GetDepthAspectFlags(_depth!.Format);
-        (VulkanRenderTarget From, VulkanRenderTarget To)[] colors = [(_deferred.GBufferRT0, _color!), (_deferred.GBufferRT1, _normal!)];
-        foreach (var (source, copy) in colors)
-        {
-            Move(cmd, source, drawn, from, ImageAspectFlags.ColorBit);
-            Move(cmd, copy, ImageLayout.Undefined, to, ImageAspectFlags.ColorBit);
-            Copy(cmd, source, copy, ImageAspectFlags.ColorBit);
-            Move(cmd, copy, to, read, ImageAspectFlags.ColorBit);
-            Move(cmd, source, from, drawn, ImageAspectFlags.ColorBit);
-        }
-        Move(cmd, _deferred.DepthTarget, depthDrawn, from, aspect);
-        Move(cmd, _depth, ImageLayout.Undefined, to, aspect);
+        var colorRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+        var depthRange = new ImageSubresourceRange(aspect, 0, 1, 0, 1);
+
+        // 1. Single batched pre-copy barrier for all 3 source targets + 3 copy targets (waits on prior frame's sea.comp reads!)
+        ImageMemoryBarrier* pre = stackalloc ImageMemoryBarrier[6];
+        pre[0] = Barrier(_deferred.GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal, AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit, colorRange);
+        pre[1] = Barrier(_deferred.GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal, AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit, colorRange);
+        pre[2] = Barrier(_deferred.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.TransferSrcOptimal, AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.TransferReadBit, depthRange);
+        pre[3] = Barrier(_color!.Image, ImageLayout.Undefined, ImageLayout.TransferDstOptimal, AccessFlags.ShaderReadBit, AccessFlags.TransferWriteBit, colorRange);
+        pre[4] = Barrier(_normal!.Image, ImageLayout.Undefined, ImageLayout.TransferDstOptimal, AccessFlags.ShaderReadBit, AccessFlags.TransferWriteBit, colorRange);
+        pre[5] = Barrier(_depth.Image, ImageLayout.Undefined, ImageLayout.TransferDstOptimal, AccessFlags.ShaderReadBit, AccessFlags.TransferWriteBit, depthRange);
+        _vulkan.Vk.CmdPipelineBarrier(cmd,
+            PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.ComputeShaderBit,
+            PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 6, pre);
+
+        Copy(cmd, _deferred.GBufferRT0, _color, ImageAspectFlags.ColorBit);
+        Copy(cmd, _deferred.GBufferRT1, _normal, ImageAspectFlags.ColorBit);
         Copy(cmd, _deferred.DepthTarget, _depth, ImageAspectFlags.DepthBit);
-        Move(cmd, _depth, to, read, aspect);
-        Move(cmd, _deferred.DepthTarget, from, depthDrawn, aspect);
+
+        // 2. Single batched post-copy barrier: copies -> ShaderReadOnly, sources -> back to Color/DepthAttachment
+        ImageMemoryBarrier* post = stackalloc ImageMemoryBarrier[6];
+        post[0] = Barrier(_color.Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit, colorRange);
+        post[1] = Barrier(_normal.Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit, colorRange);
+        post[2] = Barrier(_depth.Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit, depthRange);
+        post[3] = Barrier(_deferred.GBufferRT0.Image, ImageLayout.TransferSrcOptimal, ImageLayout.ColorAttachmentOptimal, AccessFlags.TransferReadBit, AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit, colorRange);
+        post[4] = Barrier(_deferred.GBufferRT1.Image, ImageLayout.TransferSrcOptimal, ImageLayout.ColorAttachmentOptimal, AccessFlags.TransferReadBit, AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit, colorRange);
+        post[5] = Barrier(_deferred.DepthTarget.Image, ImageLayout.TransferSrcOptimal, ImageLayout.DepthStencilAttachmentOptimal, AccessFlags.TransferReadBit, AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit, depthRange);
+        _vulkan.Vk.CmdPipelineBarrier(cmd,
+            PipelineStageFlags.TransferBit,
+            PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit,
+            0, 0, null, 0, null, 6, post);
     }
+
+    private static ImageMemoryBarrier Barrier(Image img, ImageLayout oldLayout, ImageLayout newLayout, AccessFlags srcAccess, AccessFlags dstAccess, ImageSubresourceRange range) => new()
+    {
+        SType = StructureType.ImageMemoryBarrier,
+        OldLayout = oldLayout,
+        NewLayout = newLayout,
+        SrcAccessMask = srcAccess,
+        DstAccessMask = dstAccess,
+        SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+        DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+        Image = img,
+        SubresourceRange = range
+    };
 
     /// <summary>Adds what is behind the sea to the lit picture, which has to be in the General layout, while the g-buffer can be read. After <see cref="Keep"/>,
     /// outside any rendering pass.</summary>

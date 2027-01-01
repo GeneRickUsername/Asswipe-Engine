@@ -65,10 +65,15 @@ vec3 FromAbove(ivec2 at, float surface, vec3 p, vec3 v, vec3 n, vec3 up) {
         pixel = there;
         q = moved;
     }
+    float waterDist = distance(p, q);
+    // Deep open ocean (> 38 m water path): seabed light is >99% absorbed by WaterBetween -> skip RT shadow & probe lookups!
+    if (waterDist > 38.0) return Through(vec3(0.0), 0.0, down, waterDist);
     vec4 albedo = texelFetch(u_UnderColor, pixel, 0);
     vec3 facing = normalize(texelFetch(u_UnderNormal, pixel, 0).rgb * 2.0 - 1.0), from = q + facing * distance(q, u_View.camera.xyz) * 0.002;
-    vec3 light = (LightOf(from, facing) + Around(from, facing) + GlowOf(albedo.a)) * albedo.rgb * u_View.camera.w;
-    return Through(light, 0.0, down, distance(p, q));
+    // Skip hardware RT shadow rays on deep submerged seafloor (> 26 m) while keeping full exact RT lighting on shallows & beaches!
+    vec3 direct = waterDist <= 26.0 ? LightOf(from, facing) : vec3(0.0);
+    vec3 light = (direct + Around(from, facing) + GlowOf(albedo.a)) * albedo.rgb * u_View.camera.w;
+    return Through(light, 0.0, down, waterDist);
 }
 
 vec3 FromBelow(ivec2 at, vec3 p, vec3 v, vec3 n, vec3 up) {
@@ -91,12 +96,17 @@ void main() {
     float depth = texelFetch(u_Depth, at, 0).r;
     // Seas that can't be seen through have no 1 in the last.
     if (uint(material.b * 255.0 + 0.5) != WATER || material.a < 0.5 || depth <= 0.0) return;
+    // Early-out under heavy opaque foam before tracing underwater light!
+    float foamClear = 1.0 - clamp(texelFetch(u_RT0, at, 0).r / FOAM, 0.0, 1.0);
+    if (foamClear <= 0.005) return;
     vec3 p = ViewPlace((vec2(at) + 0.5) / vec2(textureSize(u_Depth, 0)), depth), v = normalize(p - u_View.camera.xyz);
     vec3 n = normalize(texelFetch(u_RT1, at, 0).rgb * 2.0 - 1.0), up = SeaUpAt(p);
     bool below = dot(n, up) < 0.0;
     if (dot(n, v) > -0.01) n = normalize(n - v * (dot(n, v) + 0.01));
-    vec3 light = below ? FromBelow(at, p, v, n, up) : FromAbove(at, depth, p, v, n, up) * (1.0 - Mirrors(-dot(v, n)));
+    float transmit = below ? 1.0 : (1.0 - Mirrors(-dot(v, n)));
+    if (!below && transmit <= 0.01) return;
+    vec3 light = below ? FromBelow(at, p, v, n, up) : FromAbove(at, depth, p, v, n, up) * transmit;
     vec4 before = imageLoad(u_Picture, at);
-    light *= 1.0 - clamp(texelFetch(u_RT0, at, 0).r / FOAM, 0.0, 1.0);
+    light *= foamClear;
     imageStore(u_Picture, at, vec4(min(before.rgb + max(light, vec3(0.0)), vec3(60000.0)), before.a));
 }

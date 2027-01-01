@@ -68,7 +68,7 @@ public sealed unsafe class LayeredImage : IDisposable
     {
         static (PipelineStageFlags Stage, AccessFlags Access) MaskFor(ImageLayout layout, bool isSrc) => layout switch
         {
-            ImageLayout.Undefined             => (PipelineStageFlags.TopOfPipeBit, AccessFlags.None),
+            ImageLayout.Undefined             => (PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit),
             ImageLayout.General               => (PipelineStageFlags.ComputeShaderBit, isSrc ? AccessFlags.ShaderWriteBit : AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit),
             ImageLayout.TransferSrcOptimal    => (PipelineStageFlags.TransferBit, AccessFlags.TransferReadBit),
             ImageLayout.TransferDstOptimal    => (PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit),

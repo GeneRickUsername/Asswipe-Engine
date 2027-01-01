@@ -115,8 +115,8 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 
     /// <summary>Plays a sound that stays where it was made. Null when it can't be heard, or there is nothing to play it on.</summary>
     /// <param name="throughSolid">The listener's own ship or ground carries it, so it needs no air.</param>
-    public ActiveSound? PlayAt(Vector3D<double> position, ProtoId<SoundPrototype> sound, float volume = 1f, float pitch = 1f, float level = 1f, bool throughSolid = false) =>
-        Play(sound, position, Entity.Null, Vector3.Zero, volume, pitch, level, throughSolid);
+    public ActiveSound? PlayAt(Vector3D<double> position, ProtoId<SoundPrototype> sound, float volume = 1f, float pitch = 1f, float level = 1f, bool throughSolid = false, bool lightAcoustics = false) =>
+        Play(sound, position, Entity.Null, Vector3.Zero, volume, pitch, level, throughSolid, lightAcoustics);
 
     /// <summary>Plays a sound whose speed can be changed while it goes on (<see cref="ActiveSound.Rate"/>).</summary>
     public ActiveSound? PlayRevving(Vector3D<double> position, SoundPrototype sound, float rate, float level, bool throughSolid)
@@ -144,7 +144,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 
     public static Vector3D<double> PositionOf(Entity entity) => SkeletonHierarchy.ComputeWorldMatrix(entity).GetTranslation();
 
-    private ActiveSound? Play(ProtoId<SoundPrototype> id, Vector3D<double> position, Entity follow, Vector3 offset, float volume, float pitch, float level = 1f, bool throughSolid = false)
+    private ActiveSound? Play(ProtoId<SoundPrototype> id, Vector3D<double> position, Entity follow, Vector3 offset, float volume, float pitch, float level = 1f, bool throughSolid = false, bool lightAcoustics = false)
     {
         if (!Running || !id.IsValid || volume <= 0f) return null;
         var sound = Proto.TryIndex<SoundPrototype>(id.Id!);
@@ -156,7 +156,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         if (!InRange(position, sound)) return null;
         foreach (var other in _active)
             if (other.Sound == sound && _time - other.StartedAt < sound.MinInterval && (other.Position - position).Length < SameSpot) return null;
-        return _factory.Build(sound, volume, pitch) is { } generator ? Start(generator, sound, position, follow, offset, volume, level: level, throughSolid: throughSolid) : null;
+        return _factory.Build(sound, volume, pitch) is { } generator ? Start(generator, sound, position, follow, offset, volume, level: level, throughSolid: throughSolid, lightAcoustics: lightAcoustics) : null;
     }
 
     /// <summary>Plays a signal made elsewhere (a player's voice) as a sound in the world, moving with <paramref name="follow"/> if that is alive.</summary>
@@ -176,13 +176,14 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         return Mixer.Play(generator, uiMix, gain, sound.Priority);
     }
 
-    private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3D<double> position, Entity follow, Vector3 offset, float volume, bool speech = false, float level = 1f, bool throughSolid = false)
+    private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3D<double> position, Entity follow, Vector3 offset, float volume, bool speech = false, float level = 1f, bool throughSolid = false, bool lightAcoustics = false)
     {
         var active = new ActiveSound
         {
             IsSpeech = speech,
             Bus = speech ? AudioBus.Voice : AudioBus.Sfx,
             ThroughSolid = throughSolid,
+            LightAcoustics = lightAcoustics,
             Sound = sound,
             Position = position,
             Follow = follow,
@@ -246,7 +247,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         if (_active.Count <= FullAcousticVoiceBudget)
         {
             for (int i = 0; i < _active.Count; i++)
-                _active[i].FullAcoustics = (_active[i].Position - _listener).LengthSquared <= FullAcousticMaxDistSq;
+                _active[i].FullAcoustics = !_active[i].LightAcoustics && (_active[i].Position - _listener).LengthSquared <= FullAcousticMaxDistSq;
             return;
         }
         for (int i = 0; i < _active.Count; i++) _active[i].FullAcoustics = false;
@@ -258,7 +259,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
             for (int i = 0; i < _active.Count; i++)
             {
                 var s = _active[i];
-                if (s.FullAcoustics) continue;
+                if (s.FullAcoustics || s.LightAcoustics) continue;
                 double dSq = (s.Position - _listener).LengthSquared;
                 if (dSq > FullAcousticMaxDistSq) continue;
                 double score = (s.Sound.Priority + (s.IsSpeech ? 2.0 : 0.0)) / (1.0 + Math.Sqrt(dSq));
@@ -350,9 +351,9 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 
     private void Solve(AcousticSolver solver, ActiveSound sound)
     {
-        if (!sound.FullAcoustics && sound.SolvedAt >= 0.0)
+        if (sound.LightAcoustics || (!sound.FullAcoustics && sound.SolvedAt >= 0.0))
         {
-            // Lightweight 1-ray Acoustic LOD for distant / crowd voices (scales cleanly to 300 players).
+            // Lightweight 1-ray Acoustic LOD for distant/crowd/surf voices (avoids multi-bounce PlanetGround ray spikes).
             SolveLightLod(sound);
             sound.SolvedAt = _time;
             return;
