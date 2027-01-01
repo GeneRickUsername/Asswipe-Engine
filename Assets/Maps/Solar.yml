@@ -12,7 +12,7 @@ entities:
   entities:
   - uid: 2
     components:
-    - { type: Transform, position: [0, -3025.877, 0], rotation: [-120, 0, 0] }
+    - { type: Transform, position: [0, -60820, 0], rotation: [-120, 0, 0] }
 - proto: LightSun
   entities:
   - uid: 3
@@ -28,6 +28,7 @@ entities:
   - uid: 5
     components:
     - { type: Transform, position: [42, -20, 500], rotation: [0, 180, 0] }
+    - { type: SpawnPoint, kind: Player, on: Home, latitude: -39.075, longitude: -87.625, height: 1.5, heading: 180 }
 - proto: Moon
   entities:
   - uid: 6
@@ -49,11 +50,11 @@ entities:
   - uid: 10
     components:
     - { type: MapName, name: station }
-    - { type: LevelStamp, level: Station, on: Home, latitude: -29.9977, longitude: -109.99763, height: 324.968, velocity: [165.8, 0, 0] }
+    - { type: LevelStamp, level: Station, on: Home, latitude: -29.9977, longitude: -109.99763, height: 6500, velocity: [728.7, 0, 0] }
   - uid: 11
     components:
     - { type: MapName, name: ring }
-    - { type: LevelStamp, level: Ring, on: NearMoon, latitude: 0, longitude: 0, height: 200, velocity: [32.4, 0, 0] }
+    - { type: LevelStamp, level: Ring, on: NearMoon, latitude: 0, longitude: 0, height: 2500, velocity: [153.4, 0, 0] }
   - uid: 13
     components:
     - { type: MapName, name: parkour }
@@ -76,4 +77,4 @@ entities:
   - uid: 16
     components:
     - { type: MapName, name: town1 }
-    - { type: Settlement, on: Home, roadWidth: 6.8, density: 0.82, seed: 4076, nodes: [{ id: 1, latitude: -39.07099, longitude: -87.62087, x: 98.4, z: 482.37 }, { id: 2, latitude: -39.07099, longitude: -86.44007, x: 146.4, z: 482.37 }, { id: 3, latitude: -39.07099, longitude: -88.70327, x: 54.4, z: 482.37 }, { id: 4, latitude: -38.30705, longitude: -87.47327, x: 104.4, z: 522.37 }, { id: 5, latitude: -39.75854, longitude: -87.71927, x: 94.4, z: 446.37 }, { id: 6, latitude: -38.34524, longitude: -86.48927, x: 144.4, z: 520.37 }], edges: [{ a: 1, b: 2, width: 0 }, { a: 1, b: 3, width: 0 }, { a: 1, b: 4, width: 0 }, { a: 1, b: 5, width: 0 }, { a: 2, b: 6, width: 0 }, { a: 4, b: 6, width: 0 }] }
+    - { type: Settlement, on: Home, roadWidth: 6.8, density: 0.82, seed: 4076, nodes: [{ id: 1, latitude: -39.07099, longitude: -87.62087, x: 98.4, z: 482.37 }, { id: 2, latitude: -39.07099, longitude: -87.56183, x: 146.4, z: 482.37 }, { id: 3, latitude: -39.07099, longitude: -87.67499, x: 54.4, z: 482.37 }, { id: 4, latitude: -39.03279, longitude: -87.61349, x: 104.4, z: 522.37 }, { id: 5, latitude: -39.10537, longitude: -87.62579, x: 94.4, z: 446.37 }, { id: 6, latitude: -39.03470, longitude: -87.56429, x: 144.4, z: 520.37 }], edges: [{ a: 1, b: 2, width: 0 }, { a: 1, b: 3, width: 0 }, { a: 1, b: 4, width: 0 }, { a: 1, b: 5, width: 0 }, { a: 2, b: 6, width: 0 }, { a: 4, b: 6, width: 0 }] }

@@ -216,6 +216,11 @@ public sealed class SettlementSystem : EntitySystem
             };
         }
 
+        // Suppress raised sidewalks on whichever side of a perimeter road faces into a Town Square (no curbs slicing plazas!)
+        Func<Vector3, bool>? suppressSwAnchorLocal = plan.Squares.Count > 0
+            ? localPt => SettlementPlanner.IsInsideAnyTownSquare(plan.Anchor + localPt.ToDouble(), plan.Squares)
+            : null;
+
         // 1. Spawn conforming road ribbon meshes + exact walkable colliders (Normal+SPOM trim + Mega-Material Slots!)
         bool pavedRoadMesh = roadSurface is RoadSurfaceKind.Cobble or RoadSurfaceKind.Asphalt;
         foreach (var ribbon in plan.Roads)
@@ -228,7 +233,8 @@ public sealed class SettlementSystem : EntitySystem
             var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(
                 localStations, ribbon.Width, roadSurface, isAlley: false,
                 startHubRadius: ribbon.StartHubRadius, endHubRadius: ribbon.EndHubRadius,
-                pathSeed: ribbon.EdgeIndex + comp.Seed, snapToGround: snapAnchorLocal);
+                pathSeed: ribbon.EdgeIndex + comp.Seed, snapToGround: snapAnchorLocal,
+                suppressSidewalkAt: suppressSwAnchorLocal);
             if (verts.Length == 0) continue;
 
             uint meshId = _meshes.UploadDynamicMesh(verts, inds);
@@ -479,12 +485,22 @@ public sealed class SettlementSystem : EntitySystem
             EmitZone(pad.Position, Quaternion.Identity, FoliageZoneShape.Sphere, pad.Radius, new Vector3(pad.Radius), falloff: 2.5f, priority: 10, densityMult: 1f, excludeSpecies: MacroTreeRockList());
         }
 
-        // Tier B1: Exact oriented boxes for every building footprint (blade-perfect GPU SDF right up to exterior stone walls!)
+        // Tier B1: Exact oriented boxes for every building footprint + foundation plinth (+0.42 m) + front doorstep (+0.95 m)
+        // so ZERO grass blades can ever poke out of stone foundations, doorsteps, or walls!
         int tightMaskCount = 0;
         foreach (var lot in plan.Buildings)
         {
-            var half = new Vector3(MathF.Max(1.5f, lot.Footprint.X * 0.5f) + 0.04f, 14f, MathF.Max(1.5f, lot.Footprint.Y * 0.5f) + 0.04f);
-            EmitZone(lot.Position, lot.Rotation, FoliageZoneShape.Box, half.Length(), half, falloff: 0.20f, priority: 20, densityMult: 0f, excludeSpecies: null);
+            var fwd = Vector3.Transform(Vector3.UnitZ, lot.Rotation);
+            var maskPos = lot.Position + (fwd * 0.26f).ToDouble();
+            var half = new Vector3(MathF.Max(1.6f, lot.Footprint.X * 0.5f) + 0.44f, 14f, MathF.Max(1.6f, lot.Footprint.Y * 0.5f) + 0.72f);
+            EmitZone(maskPos, lot.Rotation, FoliageZoneShape.Box, half.Length(), half, falloff: 0.45f, priority: 20, densityMult: 0f, excludeSpecies: null);
+            tightMaskCount++;
+        }
+        // Clear grass immediately inside stone wells & market stalls so blades don't stab through masonry bases
+        foreach (var prop in plan.Props)
+        {
+            float pr = string.Equals(prop.Archetype, "StreetLamp", StringComparison.OrdinalIgnoreCase) ? 0.55f : 1.75f;
+            EmitZone(prop.Position, prop.Rotation, FoliageZoneShape.Cylinder, pr, new Vector3(pr, 8f, pr), falloff: 0.35f, priority: 20, densityMult: 0f, excludeSpecies: null);
             tightMaskCount++;
         }
 

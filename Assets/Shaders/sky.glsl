@@ -218,3 +218,148 @@ vec3 SkyRadiance(vec3 viewDir, float pixel) {
     }
     return sky + beyond * through;
 }
+
+// =============================================================================
+// AERIAL PERSPECTIVE, GLOBAL PLANETARY CLOUD DECK & CLOUD SHADOWS
+// =============================================================================
+// Planet-local unit direction for latitude-aligned weather belts (uses the home body's rotation when available).
+vec3 PlanetLocalDir(vec3 worldUnitDir) {
+    int count = int(u_Air.space.x);
+    for (int i = 0; i < count; i++) {
+        if (u_Air.bodies[i].color.w > 1.5) {
+            vec4 q = u_Air.bodies[i].turned;
+            return normalize(Turn(vec4(-q.xyz, q.w), worldUnitDir));
+        }
+    }
+    return worldUnitDir;
+}
+
+// Climate-aligned procedural planetary cloud density [0..1] on unit sphere:
+// equatorial ITCZ band, subtropical clear desert belts, and domain-warped mid-latitude cyclonic storm swirls!
+float PlanetCloudDensity(vec3 worldUnitDir) {
+    vec3 d = PlanetLocalDir(worldUnitDir);
+    float absLat = abs(d.y);
+    // Zonal climate moisture modulation: lush ITCZ & mid-latitude storms, clearer subtropical desert belts
+    float itcz   = exp(-pow(absLat / 0.17, 2.0)) * 0.22;
+    float drySub = exp(-pow((absLat - 0.36) / 0.14, 2.0)) * 0.18;
+    float storms = exp(-pow((absLat - 0.68) / 0.22, 2.0)) * 0.24;
+    float latBias = itcz + storms - drySub;
+
+    // Coriolis trade-wind & cyclone swirl warp (cheap domain warp + wispy high-freq erosion!)
+    float swirlAngle = sin(d.y * 9.5) * 0.34 + (Patches(d * 3.1 + vec3(4.2, 1.7, 8.9)) - 0.5) * 0.58;
+    vec3 zonal = vec3(-d.z, 0.0, d.x);
+    vec3 p = normalize(d + zonal * swirlAngle + vec3(0.0, (Patches(d * 2.4 + vec3(9.1, 2.3, 1.5)) - 0.5) * 0.18, 0.0));
+
+    float n1 = Patches(p * 3.6 + vec3(11.3, 5.7, 2.1));
+    float n2 = Patches(p * 9.8 + vec3(3.1, 14.2, 7.9));
+    float n3 = Patches(p * 23.0 + vec3(19.4, 2.8, 12.6));
+    float n4 = Patches(p * 52.0 + vec3(6.7, 21.3, 4.4));
+    float fbm = n1 * 0.48 + n2 * 0.27 + n3 * 0.15 + n4 * 0.10 + latBias;
+    // Crisper wispy cloud edges so continents & mountain chains read vividly between dramatic storm bands
+    return smoothstep(0.555, 0.805, fbm);
+}
+
+// Ray-sphere intersection from origin `o` along unit `d` against sphere radius `R`; returns (tNear, tFar), tFar < 0 if miss.
+vec2 SphereHit(vec3 o, vec3 d, float R) {
+    float b = dot(o, d);
+    float c = dot(o, o) - R * R;
+    float h = b * b - c;
+    if (h < 0.0) return vec2(-1.0);
+    h = sqrt(h);
+    return vec2(-b - h, -b + h);
+}
+
+// Applies physical Rayleigh/Mie aerial perspective (transmittance + in-scattering) and a high-altitude planetary cloud
+// deck with soft cloud shadows onto every lit surface pixel (0 extra passes; seamless from ground -> aircraft -> orbit!).
+vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float distToCam) {
+    if (u_Air.sunLight.a <= 0.5 || distToCam <= 1.0) return surfColor;
+
+    float seaR   = u_Air.camera.w;
+    float topR   = u_Air.sun.w;
+    float scaleR = max(u_Air.rayleigh.w, 1.0);
+    float scaleM = max(u_Air.mie.z, 1.0);
+    vec3 camP    = u_Air.camera.xyz;
+    vec3 rayDir  = fromCamera / distToCam;
+    vec3 sunDir  = u_Air.sun.xyz;
+    vec3 surfP   = camP + fromCamera;
+    float surfR  = length(surfP);
+    vec3 surfDir = surfP / max(surfR, 1.0);
+
+    // 1. Soft global cloud shadows on sunlit terrain/ocean (visible from aircraft & orbit; gently fades in past 120 m)
+    float rCloud = seaR + scaleR * 0.42;
+    float camR = length(camP);
+    float shadowVis = smoothstep(120.0, 900.0, distToCam);
+    if (shadowVis > 0.005 && surfR < rCloud) {
+        float sunMuSurf = dot(surfDir, sunDir);
+        if (sunMuSurf > 0.02) {
+            vec2 shHit = SphereHit(surfP, sunDir, rCloud);
+            if (shHit.y > 0.0) {
+                vec3 shDir = normalize(surfP + sunDir * shHit.y);
+                float shCov = PlanetCloudDensity(shDir);
+                surfColor *= mix(1.0, 0.56, shCov * shadowVis * smoothstep(0.02, 0.22, sunMuSurf));
+            }
+        }
+    }
+
+    // 2. Planetary cloud deck composite when ray crosses the cloud shell between camera and surface (aerial / orbital views)
+    vec3 col = surfColor;
+    float cloudVis = smoothstep(180.0, 1200.0, distToCam) * smoothstep(0.0, scaleR * 0.14, abs(camR - rCloud));
+    if (cloudVis > 0.005) {
+        vec2 cHit = SphereHit(camP, rayDir, rCloud);
+        float tCloud = (cHit.x > 0.0 && cHit.x < distToCam) ? cHit.x : ((cHit.y > 0.0 && cHit.y < distToCam) ? cHit.y : -1.0);
+        if (tCloud > 0.0) {
+            vec3 cPos = camP + rayDir * tCloud;
+            vec3 cDir = cPos / rCloud;
+            float cov = PlanetCloudDensity(cDir) * cloudVis;
+            if (cov > 0.005) {
+                float sunMuC = dot(cDir, sunDir);
+                vec3 sunTransC = SunThroughAir(rCloud, sunMuC);
+                // Crisp sunlit silver-white cloud tops + subtle limb/forward sheen + soft blue sky-fill on shadowed cloud backs
+                float wrapNdl = clamp((sunMuC + 0.14) / 1.14, 0.0, 1.0);
+                float fwdSheen = pow(max(dot(rayDir, sunDir), 0.0), 6.0) * 0.28;
+                vec3 cloudLit = (u_Air.sunLight.rgb / PI) * sunTransC * (wrapNdl * 0.88 + fwdSheen) * 0.92
+                              + vec3(0.025, 0.048, 0.095) * (0.25 + 0.75 * smoothstep(-0.18, 0.25, sunMuC));
+                // Attenuate surface below clouds, then composite opaque billowing cloud tops cleanly
+                col = mix(col, cloudLit, clamp(cov * 0.92, 0.0, 0.94));
+            }
+        }
+    }
+
+    // 3. Fast 3-tap Hillaire physical aerial perspective (transmittance + Rayleigh & Mie in-scattering)
+    vec2 atmHit = SphereHit(camP, rayDir, topR);
+    if (atmHit.y <= 0.0) return col;
+    float t0 = max(atmHit.x, 0.0);
+    float t1 = min(atmHit.y, distToCam);
+    if (t1 <= t0 + 1.0) return col;
+
+    float cosSun = dot(rayDir, sunDir);
+    float phaseR = 3.0 / (16.0 * PI) * (1.0 + cosSun * cosSun);
+    float g = u_Air.mie.w;
+    float phaseM = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + cosSun * cosSun)
+        / ((2.0 + g * g) * pow(max(1.0 + g * g - 2.0 * g * cosSun, 1e-4), 1.5));
+
+    const int STEPS = 3;
+    float dt = (t1 - t0) / float(STEPS);
+    vec3 through = vec3(1.0);
+    vec3 inScatter = vec3(0.0);
+    for (int i = 0; i < STEPS; i++) {
+        float t = t0 + (float(i) + 0.5) * dt;
+        vec3 pos = camP + rayDir * t;
+        float pr = length(pos);
+        float h = max(pr - seaR, 0.0);
+        vec3 rayleigh = u_Air.rayleigh.xyz * exp(-h / scaleR);
+        float mieDens = exp(-h / scaleM);
+        float mieS = u_Air.mie.x * mieDens;
+        vec3 ext = rayleigh + vec3(u_Air.mie.y * mieDens);
+        float localSunMu = dot(pos / max(pr, 1.0), sunDir);
+        vec3 sunT = SunThroughAir(pr, localSunMu);
+        // Single scatter + gentle isotropic multi-scatter fill so shaded horizons & limbs glow realistically
+        vec3 multiFill = vec3(0.055) * smoothstep(-0.22, 0.35, localSunMu);
+        vec3 source = (rayleigh * phaseR + vec3(mieS * phaseM)) * sunT + (rayleigh + vec3(mieS)) * multiFill;
+        vec3 stepT = exp(-ext * dt);
+        inScatter += through * source * (vec3(1.0) - stepT) / max(ext, vec3(1e-20));
+        through *= stepT;
+    }
+
+    return col * through + inScatter * u_Air.sunLight.rgb;
+}

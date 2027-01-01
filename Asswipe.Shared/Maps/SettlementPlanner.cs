@@ -304,8 +304,8 @@ public static class SettlementPlanner
                         if (surface.IsPlanet && hSurf < surface.SeaLevelMeters + 0.5) valid = false;
                         if (slopeDeg > picked.MaxSlopeDeg) valid = false;
                     }
-                    // Reject lots falling inside a closed-loop Town Square (keep the Marktplatz open while houses ring it!)
-                    if (valid && !anchored && IsInsideAnyTownSquare(candPos, plan.Squares))
+                    // Reject lots whose footprint falls inside or encroaches on a closed-loop Town Square (keep Marktplatz crisp & open!)
+                    if (valid && !anchored && IsInsideOrNearAnyTownSquare(candPos, plan.Squares, lotRadius * 0.72f))
                         valid = false;
                     // Reject overlap with any intersection hub (never block a crossroads!)
                     if (valid)
@@ -758,13 +758,13 @@ public static class SettlementPlanner
         }
     }
 
-    private static bool IsInsideAnyTownSquare(in Vector3D<double> worldPos, List<TownSquarePlan> squares)
+    public static bool IsInsideAnyTownSquare(in Vector3D<double> worldPos, List<TownSquarePlan> squares)
     {
         for (int s = 0; s < squares.Count; s++)
         {
             var sq = squares[s];
             var rel = (worldPos - sq.Center).ToFloat();
-            if (rel.LengthSquared() > sq.Radius * sq.Radius * 1.1f) continue;
+            if (rel.LengthSquared() > sq.Radius * sq.Radius * 1.15f) continue;
             var pt = new Vector2(Vector3.Dot(rel, sq.TangentU), Vector3.Dot(rel, sq.TangentV));
             bool inside = false;
             var poly = sq.Poly2D;
@@ -775,6 +775,29 @@ public static class SettlementPlanner
                     inside = !inside;
             }
             if (inside) return true;
+        }
+        return false;
+    }
+
+    private static bool IsInsideOrNearAnyTownSquare(in Vector3D<double> worldPos, List<TownSquarePlan> squares, float margin)
+    {
+        if (IsInsideAnyTownSquare(worldPos, squares)) return true;
+        float m2 = margin * margin;
+        for (int s = 0; s < squares.Count; s++)
+        {
+            var sq = squares[s];
+            var rel = (worldPos - sq.Center).ToFloat();
+            float maxR = sq.Radius + margin + 1.0f;
+            if (rel.LengthSquared() > maxR * maxR) continue;
+            var pt = new Vector2(Vector3.Dot(rel, sq.TangentU), Vector3.Dot(rel, sq.TangentV));
+            var poly = sq.Poly2D;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            {
+                Vector2 a = poly[j], b = poly[i], ab = b - a;
+                float ab2 = ab.LengthSquared();
+                float t = ab2 > 1e-5f ? Math.Clamp(Vector2.Dot(pt - a, ab) / ab2, 0f, 1f) : 0f;
+                if (Vector2.DistanceSquared(pt, a + ab * t) < m2) return true;
+            }
         }
         return false;
     }
@@ -890,8 +913,8 @@ public static class SettlementPlanner
             return SampleStraightGeodesic(startPos, endPos, surface, 2.8);
         }
 
-        // Two Chaikin corner-cutting passes for organic road curves, then resample evenly onto planet surface!
-        for (int pass = 0; pass < 2 && coarse.Count >= 3; pass++)
+        // Three Chaikin corner-cutting passes eliminate A* diagonal stair-stepping into silky-smooth hillside curves!
+        for (int pass = 0; pass < 3 && coarse.Count >= 3; pass++)
         {
             var smooth = new List<Vector3D<double>>(coarse.Count * 2) { coarse[0] };
             for (int i = 0; i < coarse.Count - 1; i++)

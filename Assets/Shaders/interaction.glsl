@@ -50,12 +50,16 @@ void interactionCubeTangents(uint side, out vec3 right, out vec3 up) {
     else                 { right = vec3(-1, 0, 0); up = vec3(0, 1, 0); }
 }
 
-uint interactionPackKey(uint side, uint tx, uint ty) {
-    return (side << 28u) | ((tx & 0x3FFFu) << 14u) | (ty & 0x3FFFu);
+uint interactionPackKeyLo(uint side, uint tx) {
+    return ((side & 7u) << 28u) | (tx & 0x0FFFFFFFu);
 }
 
-uint interactionHash(uint key, uint planetHash) {
-    uint h = key ^ (planetHash * 0x9E3779B9u);
+uint interactionPackKeyHi(uint ty) {
+    return ty & 0x0FFFFFFFu;
+}
+
+uint interactionHash(uint keyLo, uint keyHi, uint planetHash) {
+    uint h = (keyLo ^ (keyHi * 0x85EBCA6Bu)) ^ (planetHash * 0x9E3779B9u);
     h ^= h >> 16u;
     h *= 0x7FEB352Du;
     h ^= h >> 15u;
@@ -65,12 +69,13 @@ uint interactionHash(uint key, uint planetHash) {
 }
 
 int interactionFindSlot(uint side, uint tx, uint ty, uint planetHash) {
-    uint key = interactionPackKey(side, tx, ty);
-    uint idx = interactionHash(key, planetHash);
+    uint keyLo = interactionPackKeyLo(side, tx);
+    uint keyHi = interactionPackKeyHi(ty);
+    uint idx = interactionHash(keyLo, keyHi, planetHash);
     for (uint probe = 0u; probe < 12u; probe++) {
         uvec4 e = u_InteractionHash.entries[(idx + probe) & INTERACTION_HASH_MASK];
         if (e.x == INTERACTION_EMPTY_KEY) return -1;
-        if (e.x == key && e.y == planetHash) return int(e.z);
+        if (e.x == keyLo && e.w == keyHi && e.y == planetHash) return int(e.z);
     }
     return -1;
 }

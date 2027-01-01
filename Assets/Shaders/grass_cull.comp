@@ -150,14 +150,29 @@ void main() {
 
         vec4 bio = vec4(0.0);
         uint h = 0u;
-        float densityRoll = 1.0;
+        float randA = 0.5, randB = 0.5;
+        float tuftRand = 0.5;
+        vec2 toTuft = vec2(0.0);
+        vec2 localMeters = rawMeters;
+        vec2 clumpMeters = worldMeters;
         if (alive) {
             bio = textureLod(u_BiomeTex, rawUv, 0.0);
-            if (bio.r <= 0.01) alive = false;
+            if (bio.r <= 0.015) alive = false;
             else {
                 h = hash2u(worldCellId ^ ivec2(733, 911));
-                densityRoll = float(h & 0xFFFFu) / 65535.0;
-                if (densityRoll > bio.r) alive = false;
+                randA = float((h >> 16u) & 0xFFu) / 255.0;
+                randB = float((h >> 24u) & 0xFFu) / 255.0;
+                // Compute clod/tuft membership FIRST so biome & mask thinning kills/keeps ENTIRE dense grass clods
+                // instead of leaving sparse lonely 1-2 strand blades!
+                if (ringMode < 2u) {
+                    voronoiClump(worldMeters, 3.0, tuftRand, toTuft); // ~33 cm dense natural grass clods (~18-25 blades/clod)
+                    // Clump-level survival with tiny per-blade jitter: sparse zones show full lush clods, zero stray strands!
+                    float clodKeep = fract(tuftRand * 1.6180339 + 0.13) + (randA - 0.5) * 0.09;
+                    if (clodKeep > bio.r) alive = false;
+                } else {
+                    float densityRoll = float(h & 0xFFFFu) / 65535.0;
+                    if (densityRoll > bio.r) alive = false;
+                }
             }
         }
 
@@ -215,14 +230,14 @@ void main() {
         }
 
         if (alive) {
-            // Dual-scale Voronoi clumping on surviving visible blades only (evaluated in worldMeters so clumps never shift!)
-            float tuftRand = 0.5;
-            vec2 toTuft = vec2(0.0);
-            vec2 localMeters = rawMeters;
-            vec2 clumpMeters = worldMeters;
+            // Adaptive clod pull: lush dense meadows overlap softly (no bare polka-dot gaps) while sparse/border edges
+            // pull tightly into distinct bushy multi-blade clods!
             if (ringMode < 2u) {
-                voronoiClump(worldMeters, 2.2, tuftRand, toTuft); // ~45 cm lush natural tufts
-                vec2 tuftShift = toTuft * (ringMode == 0u ? 0.30 : 0.18);
+                float sparseEdge = 1.0 - smoothstep(0.55, 0.90, bio.r);
+                float nearPull = mix(mix(0.36, 0.62, randA), mix(0.64, 0.84, randA), sparseEdge);
+                float midPull  = mix(mix(0.28, 0.48, randA), mix(0.52, 0.70, randA), sparseEdge);
+                float pull = (ringMode == 0u) ? nearPull : midPull;
+                vec2 tuftShift = toTuft * pull;
                 localMeters = rawMeters + tuftShift;
                 clumpMeters = worldMeters + tuftShift;
                 vec2 patchUv = localMeters / patchSize + 0.5;
@@ -285,7 +300,10 @@ void main() {
                         }
                     }
                     if (alive && zoneDensity < 0.999) {
-                        float zRoll = float(((h >> 4u) ^ (h * 1597334677u)) & 0xFFFFu) / 65535.0;
+                        // Clump-coherent mask edge: whole dense clods step right up to house walls & curbs (zero stray single strands!)
+                        float zRoll = (ringMode < 2u)
+                            ? clamp(fract(tuftRand * 2.7182818 + 0.37) + (randB - 0.5) * 0.10, 0.0, 1.0)
+                            : float(((h >> 4u) ^ (h * 1597334677u)) & 0xFFFFu) / 65535.0;
                         if (zRoll > zoneDensity) alive = false;
                     }
                 }
@@ -295,18 +313,16 @@ void main() {
             vec2 toClump;
             voronoiClump(clumpMeters, 0.38, clumpRand, toClump); // ~2.6 m sweeping meadow patches
 
-            float randA = float((h >> 16u) & 0xFFu) / 255.0;
-            float randB = float((h >> 24u) & 0xFFu) / 255.0;
-
-            // Waist-high Ghost of Tsushima wild meadow proportions (0.44..0.88 m layered understory + sweeping crests!)
-            float heightMix = clumpRand * 0.42 + tuftRand * 0.28 + randA * 0.30;
-            float baseHeight = mix(0.42, 0.76, bio.g) * mix(0.62, 1.32, heightMix) * zoneScale;
+            // Waist-high Ghost of Tsushima wild meadow clods: tall inner tuft crown + arching outer blades!
+            float clodCore = 1.0 - clamp(length(toTuft) * 4.5, 0.0, 1.0);
+            float heightMix = clumpRand * 0.36 + tuftRand * 0.28 + clodCore * 0.18 + randA * 0.18;
+            float baseHeight = mix(0.42, 0.76, bio.g) * mix(0.64, 1.32, heightMix) * zoneScale;
             baseHeight *= farFade;
 
-            // Width compensated cleanly across the 3 rings so density reads unbroken all the way to 195 m
-            float baseW = (ringMode == 0u) ? mix(0.022, 0.036, randB)
-                        : (ringMode == 1u) ? mix(0.052, 0.088, randB)
-                                           : mix(0.145, 0.245, randB);
+            // Width compensated cleanly across the 3 rings so clods read lush and full all the way to 195 m
+            float baseW = (ringMode == 0u) ? mix(0.028, 0.046, randB)
+                        : (ringMode == 1u) ? mix(0.060, 0.100, randB)
+                                           : mix(0.155, 0.265, randB);
             float width = baseW * widthComp * mix(0.88, 1.18, bio.g);
 
             vec3 planetPos = u.patchOriginInPlanet.xyz + hSample.xyz;
@@ -330,9 +346,9 @@ void main() {
             }
 
             vec3 worldUp = normalize(qrot(u.planetToWorldQuat, planetDir));
-            // Blades fan naturally outward from tufts mixed with sweeping wind-aligned meadow flow
+            // Blades fan radially outward from each clod root like real bunchgrass tussocks!
             float splayAngle = (ringMode < 2u) ? atan(-toTuft.y, -toTuft.x) : (clumpRand * 6.2831853);
-            float angle = splayAngle + (randB - 0.5) * 2.8;
+            float angle = splayAngle + (randB - 0.5) * (ringMode == 0u ? 1.35 : 2.1);
 
             // Pack dryness (0..1) and clump shade (0..1) cleanly into a single float
             float dry = clamp(bio.b + (clumpRand - 0.5) * 0.26 + (randA - 0.5) * 0.14, 0.0, 0.99);

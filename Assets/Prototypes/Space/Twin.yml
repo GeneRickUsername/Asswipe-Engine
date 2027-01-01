@@ -1,10 +1,11 @@
-# A small system that ships can cross (Assets/Maps/Solar.yml). Two suns, a planet to live on and two moons to land on.
+# A realistic planetary system that ships can explore (Assets/Maps/Solar.yml). Two suns, a large 60 km-radius living world
+# (45,239 km^2 surface, 1.8 km alpine peaks, 18 km sky) and two moons to land on.
 # The first sun looks as big from Home as ours does from Earth. The pull at each surface is 1, 0.3 and 0.2 g.
 - type: solarSystem
   id: Twin
   bodies:
-  - { id: FirstSun, radius: 23, mu: 3807.8, color: [1.0, 0.96, 0.90], star: true, turn: 20 }
-  - { id: SecondSun, around: FirstSun, radius: 12, mu: 300, distance: 1500, color: [1.0, 0.62, 0.38], star: true, turn: 12, meanAnomaly: 60 }
-  - { id: Home, around: FirstSun, radius: 3, mu: 0.08829, distance: 5000, turn: 3, tilt: 12, color: [0.22, 0.32, 0.48] }
-  - { id: NearMoon, around: Home, radius: 0.5, mu: 0.00073575, distance: 20, inclination: 5, meanAnomaly: 40, color: [0.136, 0.130, 0.120] }
-  - { id: FarMoon, around: Home, radius: 0.3, mu: 0.00017658, distance: 40, inclination: 11, meanAnomaly: 200, color: [0.18, 0.14, 0.12] }
+  - { id: FirstSun, radius: 460, mu: 30462400, color: [1.0, 0.96, 0.90], star: true, turn: 20 }
+  - { id: SecondSun, around: FirstSun, radius: 240, mu: 2400000, distance: 30000, color: [1.0, 0.62, 0.38], star: true, turn: 12, meanAnomaly: 60 }
+  - { id: Home, around: FirstSun, radius: 60, mu: 35.316, distance: 100000, turn: 3, tilt: 12, color: [0.22, 0.32, 0.48] }
+  - { id: NearMoon, around: Home, radius: 10, mu: 0.2943, distance: 400, inclination: 5, meanAnomaly: 40, color: [0.136, 0.130, 0.120] }
+  - { id: FarMoon, around: Home, radius: 6, mu: 0.070632, distance: 800, inclination: 11, meanAnomaly: 200, color: [0.18, 0.14, 0.12] }

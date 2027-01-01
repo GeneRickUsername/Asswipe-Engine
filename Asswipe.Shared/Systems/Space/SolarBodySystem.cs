@@ -46,7 +46,8 @@ public sealed class SolarBodySystem : EntitySystem
         Core.World.Query(in Bodies, (Entity e, ref SolarBodyComponent _) =>
         {
             if (!e.Has<PlanetComponent>()) return;
-            _spaces.Map.Hold(_spaces.SlotOf(e), e.Get<TransformComponent>().Position, e.Get<PlanetComponent>().Radius + Shell);
+            float r = e.Get<PlanetComponent>().Radius;
+            _spaces.Map.Hold(_spaces.SlotOf(e), e.Get<TransformComponent>().Position, Math.Max(r + Shell, r * 1.15));
         });
         KeepTime();
     }

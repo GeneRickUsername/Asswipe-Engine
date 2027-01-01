@@ -298,10 +298,11 @@ void main() {
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
         // Sunlight comes through the planet's air: redder and weaker when low, gone once the planet is in the way.
+        // Uses camera-relative (u_Air.camera.xyz + fromCamera) to stay exact even on 6,371 km Earth-scale planets!
         if (lightType == 0 && u_Air.sunLight.a > 0.5) {
-            vec3 fromCentre = worldPos - u_Air.centre.xyz;
+            vec3 fromCentre = u_Air.camera.xyz + fromCamera;
             float r = length(fromCentre);
-            radiance *= SunThroughAir(r, dot(fromCentre / r, L));
+            radiance *= SunThroughAir(r, dot(fromCentre / max(r, 1.0), L));
         }
         if (lightType == 0 && materialId != WATER) radiance *= SeaLeavesSun(worldPos, L);
         // Diffuse, plus the scattered light past the plain N.L, tinted by the LUT's scatter colour.
@@ -365,6 +366,8 @@ void main() {
     // debugColor = directAccumulation;
     // debugColor = indirectLighting;
     debugColor = directAccumulation + indirectLighting + albedo * GlowOf(texelFetch(u_RT0, pixelCoord, 0).a);
+    // Physical aerial perspective, planetary cloud layer, and cloud shadows (0 extra passes; crisp up close, rich from air & orbit!)
+    debugColor = ApplyAerialPerspectiveAndClouds(debugColor, fromCamera, distToCam);
     // Guard against any NaN/Inf pixel from G-buffer geometry poisoning the 7-mip bloom pyramid & blacking out the frame!
     if (any(isnan(debugColor)) || any(isinf(debugColor))) debugColor = vec3(0.0);
     // Linear HDR, pre-exposed (Fox Engine style: fp16 keeps precision where the image lives); tonemap.frag resolves it.

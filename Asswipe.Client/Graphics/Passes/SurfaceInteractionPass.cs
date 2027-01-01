@@ -115,7 +115,8 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
     public static uint TilesPerSideFor(PlanetGround ground)
     {
         double faceArc = ground.Radius * (Math.PI * 0.5);
-        int n = Math.Clamp((int)Math.Round(faceArc / TargetTileMeters), 16, 16383);
+        // 24-bit tile coords support up to 16.7M tiles/side -> exact 4 m footprint tiles even on a 1:1 Earth (R = 6,371 km)!
+        int n = Math.Clamp((int)Math.Round(faceArc / TargetTileMeters), 16, 4_000_000);
         return (uint)n;
     }
 
@@ -126,11 +127,12 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
         return x == 0 ? 1u : x;
     }
 
-    public static uint PackKey(uint side, uint tx, uint ty) => (side << 28) | ((tx & 0x3FFFu) << 14) | (ty & 0x3FFFu);
+    public static uint PackKeyLo(uint side, uint tx) => ((side & 7u) << 28) | (tx & 0x0FFFFFFFu);
+    public static uint PackKeyHi(uint ty) => ty & 0x0FFFFFFFu;
 
-    public static uint HashSlot(uint key, uint planetHash)
+    public static uint HashSlot(uint keyLo, uint keyHi, uint planetHash)
     {
-        uint h = key ^ (planetHash * 0x9E3779B9u);
+        uint h = (keyLo ^ (keyHi * 0x85EBCA6Bu)) ^ (planetHash * 0x9E3779B9u);
         h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
         return h & HashMask;
     }
@@ -289,14 +291,15 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
 
         foreach (var (key, slot) in _keyToSlot)
         {
-            uint packed = PackKey(key.Side, key.TileX, key.TileY);
-            uint idx = HashSlot(packed, key.PlanetHash);
+            uint keyLo = PackKeyLo(key.Side, key.TileX);
+            uint keyHi = PackKeyHi(key.TileY);
+            uint idx = HashSlot(keyLo, keyHi, key.PlanetHash);
             for (uint probe = 0; probe < 12; probe++)
             {
                 uint at = (idx + probe) & HashMask;
                 if (_cpuHash[at].PackedKey == EmptyKey)
                 {
-                    _cpuHash[at] = new HashEntry { PackedKey = packed, PlanetHash = key.PlanetHash, TileSlot = (uint)slot, Flags = 1u };
+                    _cpuHash[at] = new HashEntry { PackedKey = keyLo, PlanetHash = key.PlanetHash, TileSlot = (uint)slot, Flags = keyHi };
                     break;
                 }
             }

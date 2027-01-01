@@ -1897,8 +1897,10 @@ public sealed class MapEditorSystem : EntitySystem
                 var g = gSys.Soon(pComp);
                 var pTr = planet.Get<TransformComponent>();
                 var frame = new Asswipe.Shared.Data.Ground.PlanetFrame(pTr.Position, pTr.Rotation);
-                double sea = pComp.WaterLevelRatio * pComp.MaxElevationInMeters;
-                double maxOkElev = Math.Max(sea + 18.0, pComp.MaxElevationInMeters * 0.68);
+                double sea = g != null && g.Climate.HasWater ? g.SeaLevelMeters : -1000.0;
+                double maxOkElev = g != null
+                    ? Math.Max(sea + Math.Max(24.0, pComp.MaxElevationInMeters * 0.14), pComp.MaxElevationInMeters * 0.68)
+                    : pComp.MaxElevationInMeters * 0.68;
 
                 bool IsGoodTownSite(Vector3D<double> dir)
                 {
@@ -1925,6 +1927,7 @@ public sealed class MapEditorSystem : EntitySystem
                     var localZenith = Vector3D.Normalize(frame.In(Vector3D<double>.Zero));
                     var searchSeeds = new[] { localZenith, baseDir };
                     bool foundDry = false;
+                    double outerStep = Math.Max(85.0, g.Radius * 0.008);
                     foreach (var seedDir in searchSeeds)
                     {
                         if (IsGoodTownSite(seedDir)) { baseDir = seedDir; foundDry = true; break; }
@@ -1933,7 +1936,7 @@ public sealed class MapEditorSystem : EntitySystem
                         var tV = Vector3D.Cross(seedDir, tU);
                         for (int ring = 1; ring <= 70 && !foundDry; ring++)
                         {
-                            double distM = ring <= 25 ? ring * 25.0 : 625.0 + (ring - 25) * 85.0;
+                            double distM = ring <= 20 ? ring * 30.0 : 600.0 + (ring - 20) * outerStep;
                             double ang = distM / g.Radius;
                             if (ang > Math.PI * 0.65) break;
                             for (int s = 0; s < 24; s++)

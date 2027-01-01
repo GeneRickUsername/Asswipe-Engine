@@ -22,10 +22,10 @@ namespace Asswipe.Client.Systems.Ground;
 /// </summary>
 public sealed class GrassSystem : EntitySystem
 {
-    private const float NearSpacing = 0.052f; // ~370 blades/m^2 ultra-dense Ghost of Tsushima near carpet
-    private const float MidSpacing  = 0.165f; // graduated mid carpet with dynamic width compensation (zero cap truncation)
-    private const float FarSpacing  = 0.52f;  // wide 3-vert horizon ocean out to 195 m (zero cap truncation)
-    private const float AnchorQuantum = 4.16f; // exact multiple: 80*NearSpacing = 8*FarSpacing -> zero re-anchor blade pop!
+    private const float NearSpacing = 0.048f; // ~434 blades/m^2 ultra-dense clumped meadow clods
+    private const float MidSpacing  = 0.160f; // graduated mid carpet with dynamic width compensation (zero cap truncation)
+    private const float FarSpacing  = 0.480f; // wide 3-vert horizon ocean out to 195 m (zero cap truncation)
+    private const float AnchorQuantum = 3.84f; // exact multiple: 80*NearSpacing = 24*MidSpacing = 8*FarSpacing -> zero re-anchor pop!
     private const double ReanchorDistance = 12.0;
 
     [Dependency] private GroundSystem _ground = default!;

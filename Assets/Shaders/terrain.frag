@@ -314,15 +314,15 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
     vec3 albedo = mix(mix(effColorA, effColorB, detail.r), effColorC, detail.g);
     float microGrain = 0.52 + detail.b * 0.96;                        // centered around 1.0, carries baked cavity AO
     float midBreakup = 0.78 + midDetail.b * 0.44;                     // 28 m natural brightness patches
-    float macroBreakup = 0.84 + macroMid * 0.22 + (macroFar - 0.5) * 0.20;
+    float macroBreakup = 0.76 + macroMid * 0.30 + (macroFar - 0.5) * 0.32;
     albedo *= mix(microGrain * midBreakup, macroBreakup, proj.far * 0.85);
     albedo *= mix(1.0, macroBreakup, 0.45);
 
-    // Tier-3 orbital forest canopy coloration for LeafLitter biomes so forests read richly from space
+    // Tier-3 orbital forest canopy coloration for LeafLitter biomes so forests read richly from space & air
     if (layer == LITTER_LAYER && proj.far > 0.05) {
-        float canopyPatch = smoothstep(0.32, 0.72, macroMid * 0.65 + macroFar * 0.35);
-        vec3 canopyTint = mix(colorA * 0.62, colorC * 0.72, macroMid);
-        albedo = mix(albedo, canopyTint, proj.far * canopyPatch * 0.45);
+        float canopyPatch = smoothstep(0.28, 0.74, macroMid * 0.62 + macroFar * 0.38);
+        vec3 canopyTint = mix(colorA * 0.58, colorC * 0.72, macroMid);
+        albedo = mix(albedo, canopyTint, proj.far * canopyPatch * 0.52);
     }
 
     // Physical roughness directly from the authored texture A channel; only Snow gets ice-blue Terrain scatter!
@@ -366,24 +366,48 @@ void main() {
     float precipitation = fragClimate.y;
     float temperature = fragClimate.z;
 
-    float seaLevel = fragSeaLevel;
-    if (height < seaLevel && fragSeaDrawn == 0.0) {
-        vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), clamp(height / max(seaLevel, 1e-5), 0.0, 1.0));
-        outAlbedo = vec4(waterColor, 1.0);
-        outNormal = vec4(Turn(fragTurn, normalize(fragUp)) * 0.5 + 0.5, 0.0);
-        outMaterial = vec4(0.05, 0.5, 14.0 / 255.0, 0.0); // Water LUT row
-        return;
-    }
-
     vec3 geomN = normalize(fragNormal);
     vec3 planetUp = normalize(fragUp);
+    vec3 sphereDir = normalize(fragPlanetPos);
     vec3 posDx = dFdx(fragTexturePos);
     vec3 posDy = dFdy(fragTexturePos);
 
-    // Multi-scale 3D planet-space noise for organic biome borders, macro variation, and orbital detail
+    float seaLevel = fragSeaLevel;
+    float camDist = length(fragRelPos);
+    if (height < seaLevel && fragSeaDrawn == 0.0) {
+        // Rich orbital ocean bathymetry: turquoise continental shelves transitioning into deep abyssal sapphire blue!
+        float shelf = clamp((height - (seaLevel - 0.14)) / 0.14, 0.0, 1.0);
+        float bathyVar = fbm2(sphereDir * 24.0);
+        vec3 deepSea  = vec3(0.015, 0.055, 0.175);
+        vec3 midSea   = vec3(0.032, 0.145, 0.320);
+        vec3 shelfSea = vec3(0.085, 0.385, 0.465);
+        vec3 waterColor = mix(deepSea, midSea, smoothstep(0.0, 0.68, clamp(height / max(seaLevel, 1e-5), 0.0, 1.0)));
+        waterColor = mix(waterColor, shelfSea, shelf * shelf * (0.65 + 0.35 * bathyVar));
+        outAlbedo = vec4(waterColor, 1.0);
+        outNormal = vec4(Turn(fragTurn, sphereDir) * 0.5 + 0.5, 0.0);
+        outMaterial = vec4(0.14, 0.55, 14.0 / 255.0, 0.0); // Water LUT row
+        return;
+    }
+
+    // Scale-invariant macro breakup: blends crisp meter-scale breakup near ground into unit-sphere continental/regional
+    // detail at aerial & orbital altitudes so planets look detailed from 3 km to 6,371 km Earth scale!
     bool underwater = height < seaLevel;
-    float macroMid = fbm2(fragTexturePos * 0.022); // ~45 m patches
-    float macroFar = fbm2(fragTexturePos * 0.0035 + vec3(41.7, 17.3, 9.1)); // ~285 m geological bands
+    float orbBlend = smoothstep(350.0, 2400.0, camDist);
+    float macroMid = mix(fbm2(fragTexturePos * 0.022), fbm2(sphereDir * 48.0 + vec3(7.3, 19.1, 3.7)), orbBlend);
+    float macroFar = mix(fbm2(fragTexturePos * 0.0035 + vec3(41.7, 17.3, 9.1)), fbm2(sphereDir * 15.0 + vec3(2.1, 5.4, 11.8)), orbBlend);
+
+    // Subtle aerial/orbital mountain-ridge macro normal relief so continents & ranges catch crisp raking sunlight from the air!
+    if (orbBlend > 0.05 && !underwater) {
+        vec3 refAx = abs(sphereDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 tU = normalize(cross(refAx, sphereDir));
+        vec3 tV = cross(sphereDir, tU);
+        const float eps = 0.0022;
+        float hC = fbm2(sphereDir * 95.0);
+        float hU = fbm2(normalize(sphereDir + tU * eps) * 95.0);
+        float hV = fbm2(normalize(sphereDir + tV * eps) * 95.0);
+        float reliefAmp = orbBlend * (0.14 + 0.32 * smoothstep(0.04, 0.28, 1.0 - clamp(dot(geomN, planetUp), 0.0, 1.0)));
+        geomN = normalize(geomN - (tU * (hU - hC) + tV * (hV - hC)) * (reliefAmp / eps * 0.0045));
+    }
 
     // Coastal geomorphology masks (evaluated BEFORE biomes so pure seabed, sheer cliffs, and wide beaches skip biomes!)
     float aboveSea = height - seaLevel;
@@ -413,7 +437,6 @@ void main() {
     proj.far = smoothstep(0.18, 0.72, gradLen);
     proj.mid = smoothstep(0.03, 0.25, gradLen);
     proj.signUp = sign(geomN);
-    float camDist = length(fragRelPos);
     proj.camDist = camDist;
     proj.viewPlanet = camDist > 1e-4 ? normalize(TurnInv(fragTurn, -fragRelPos)) : planetUp;
     // Disable micro-POM underwater (invisible through wavy refracting sea) & beyond 20 m
