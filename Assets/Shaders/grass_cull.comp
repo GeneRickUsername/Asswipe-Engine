@@ -51,7 +51,19 @@ layout(std140, set = 0, binding = 6) uniform GrassCullParams {
     vec4 gridSnappedOrigin;  // xy = world-snapped integer grid start (cell coords), zw = innerRadius, outerRadius
     uvec4 interactMeta;      // x = interactionTilesPerSide, y = planetSeedHash, z = maxInstances, w = baseInstanceOffset
     ivec4 dispatchMeta;      // x = gridCountX, y = gridCountY, z = worldHashOffsetX, w = worldHashOffsetY
+    uvec4 maskMeta;          // x = maskZoneCount
 } u;
+
+struct GpuGrassMaskZone {
+    vec4 centerAndBoundR;     // xyz = zone center relative to patchOriginInPlanet (m), w = boundingRadius
+    vec4 invRot;              // xyzw = inverse local rotation quaternion
+    vec4 halfExtentsAndShape; // xyz = halfExtents (m), w = shape (0=Sphere, 1=Cylinder, 2=Box)
+    vec4 params;              // x = radius, y = falloff, z = densityMultiplier, w = scaleMultiplier
+};
+
+layout(std430, set = 0, binding = 9) readonly buffer MaskZoneBuffer {
+    GpuGrassMaskZone zones[];
+} u_MaskZones;
 
 layout(set = 0, binding = 7) uniform sampler2D u_LocalWind;
 layout(std140, set = 0, binding = 8) uniform LocalFluidParams {
@@ -209,17 +221,57 @@ void main() {
                 clumpMeters = worldMeters + tuftShift;
                 vec2 patchUv = localMeters / patchSize + 0.5;
                 if (patchUv.x > 0.01 && patchUv.x < 0.99 && patchUv.y > 0.01 && patchUv.y < 0.99) {
-                    // Reject blades whose tuft shift nudged them across a house wall or road curb mask!
-                    vec4 bio2 = textureLod(u_BiomeTex, patchUv, 0.0);
-                    if (bio2.r <= 0.06) {
-                        alive = false;
+                    vec4 h2 = textureLod(u_HeightTex, patchUv, 0.0);
+                    if (h2.w >= 0.70) {
+                        hSample = h2;
+                        surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+                    }
+                }
+            }
+
+            // Blade-perfect (zero-texel-blur!) analytical 3D SDF masking against every house wall, road, town square & mud path!
+            float zoneDensity = 1.0;
+            float zoneScale = 1.0;
+            uint maskCount = u.maskMeta.x;
+            if (maskCount > 0u) {
+                vec3 pRel = hSample.xyz; // exact blade root in planet-local meters relative to patchOriginInPlanet!
+                for (uint zi = 0u; zi < maskCount; zi++) {
+                    vec4 cbr = u_MaskZones.zones[zi].centerAndBoundR;
+                    vec3 d = pRel - cbr.xyz;
+                    if (dot(d, d) >= cbr.w * cbr.w) continue;
+
+                    vec4 hes = u_MaskZones.zones[zi].halfExtentsAndShape;
+                    vec4 prm = u_MaskZones.zones[zi].params;
+                    float signedDist;
+                    if (hes.w < 0.5) {
+                        signedDist = length(d) - prm.x;
                     } else {
-                        vec4 h2 = textureLod(u_HeightTex, patchUv, 0.0);
-                        if (h2.w >= 0.70) {
-                            hSample = h2;
-                            surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+                        vec3 rel = qrot(u_MaskZones.zones[zi].invRot, d);
+                        if (hes.w < 1.5) {
+                            float radial = length(rel.xz) - prm.x;
+                            float vertical = abs(rel.y) - hes.y;
+                            signedDist = length(max(vec2(radial, vertical), 0.0)) + min(max(radial, vertical), 0.0);
+                        } else {
+                            vec3 q = abs(rel) - hes.xyz;
+                            signedDist = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
                         }
                     }
+
+                    if (signedDist <= 0.0) {
+                        zoneDensity = prm.z;
+                        zoneScale = prm.w;
+                        if (zoneDensity <= 0.005) { alive = false; break; }
+                    } else if (prm.y > 1e-4 && signedDist < prm.y) {
+                        float t = 1.0 - signedDist / prm.y;
+                        float w = t * t * (3.0 - 2.0 * t);
+                        zoneDensity = mix(zoneDensity, prm.z, w);
+                        // Naturally shorten grass blades right along stone walls & curbs so they nestle neatly without poking through!
+                        zoneScale = mix(zoneScale, prm.z < 0.5 ? 0.52 : prm.w, w);
+                    }
+                }
+                if (alive && zoneDensity < 0.999) {
+                    float zRoll = float(((h >> 4u) ^ (h * 1597334677u)) & 0xFFFFu) / 65535.0;
+                    if (zRoll > zoneDensity) alive = false;
                 }
             }
 
@@ -232,7 +284,7 @@ void main() {
 
             // Waist-high Ghost of Tsushima wild meadow proportions (0.44..0.88 m layered understory + sweeping crests!)
             float heightMix = clumpRand * 0.42 + tuftRand * 0.28 + randA * 0.30;
-            float baseHeight = mix(0.42, 0.76, bio.g) * mix(0.62, 1.32, heightMix);
+            float baseHeight = mix(0.42, 0.76, bio.g) * mix(0.62, 1.32, heightMix) * zoneScale;
             baseHeight *= farFade;
 
             // Width compensated cleanly across the 3 rings so density reads unbroken all the way to 195 m

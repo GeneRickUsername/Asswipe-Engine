@@ -186,7 +186,9 @@ public sealed class SettlementSystem : EntitySystem
             foreach (var st in ribbon.Stations)
                 localStations.Add(new SettlementMeshBuilder.RoadStation((st.Position - plan.Anchor).ToFloat(), st.Up, st.Right, st.DistanceMeters));
 
-            var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(localStations, ribbon.Width, roadSurface);
+            var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(
+                localStations, ribbon.Width, roadSurface, isAlley: false,
+                startHubRadius: ribbon.StartHubRadius, endHubRadius: ribbon.EndHubRadius, pathSeed: ribbon.EdgeIndex + comp.Seed);
             if (verts.Length == 0) continue;
 
             uint meshId = _meshes.UploadDynamicMesh(verts, inds);
@@ -245,6 +247,7 @@ public sealed class SettlementSystem : EntitySystem
         // 2c. Spawn narrow worn alleyways (Gassen: uneven cobbles or trodden muddy dirt) between houses!
         var cobbleAlleySlots = BuildRoadSlots(RoadSurfaceKind.Cobble);
         var mudAlleySlots = BuildRoadSlots(RoadSurfaceKind.Mud);
+        int alleyIdx = 0;
         foreach (var alley in plan.Alleyways)
         {
             if (alley.Stations.Count < 2) continue;
@@ -252,7 +255,8 @@ public sealed class SettlementSystem : EntitySystem
                 .Select(st => new SettlementMeshBuilder.RoadStation((st.Position - plan.Anchor).ToFloat(), st.Up, st.Right, st.DistanceMeters))
                 .ToList();
             var surf = alley.IsMud ? RoadSurfaceKind.Mud : RoadSurfaceKind.Cobble;
-            var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(localStations, alley.Width, surf, isAlley: true);
+            var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(localStations, alley.Width, surf, isAlley: true, pathSeed: alleyIdx * 17 + comp.Seed);
+            alleyIdx++;
             if (verts.Length == 0) continue;
             uint meshId = _meshes.UploadDynamicMesh(verts, inds);
             _meshes.GetMesh(meshId)?.AddRef();
@@ -396,12 +400,12 @@ public sealed class SettlementSystem : EntitySystem
             EmitZone(pad.Position, Quaternion.Identity, FoliageZoneShape.Sphere, pad.Radius, new Vector3(pad.Radius), falloff: 2.5f, priority: 10, densityMult: 1f, excludeSpecies: MacroTreeRockList());
         }
 
-        // Tier B1: Exact oriented boxes for every building footprint (grass grows right up to exterior stone walls!)
+        // Tier B1: Exact oriented boxes for every building footprint (blade-perfect GPU SDF right up to exterior stone walls!)
         int tightMaskCount = 0;
         foreach (var lot in plan.Buildings)
         {
-            var half = new Vector3(MathF.Max(1.5f, lot.Footprint.X * 0.5f) + 0.12f, 14f, MathF.Max(1.5f, lot.Footprint.Y * 0.5f) + 0.12f);
-            EmitZone(lot.Position, lot.Rotation, FoliageZoneShape.Box, half.Length(), half, falloff: 0.25f, priority: 20, densityMult: 0f, excludeSpecies: null);
+            var half = new Vector3(MathF.Max(1.5f, lot.Footprint.X * 0.5f) + 0.04f, 14f, MathF.Max(1.5f, lot.Footprint.Y * 0.5f) + 0.04f);
+            EmitZone(lot.Position, lot.Rotation, FoliageZoneShape.Box, half.Length(), half, falloff: 0.20f, priority: 20, densityMult: 0f, excludeSpecies: null);
             tightMaskCount++;
         }
 
@@ -436,9 +440,9 @@ public sealed class SettlementSystem : EntitySystem
             EmitRibbonMasks(ribbon.Stations, halfW);
         }
 
-        // Tier B3: Exact mud & cobble alleyway footprints (grass grows lushly between houses right up to the path!)
+        // Tier B3: Exact mud & cobble alleyway footprints (grass grows right up onto pushed-aside mud berms while keeping trough clear!)
         foreach (var alley in plan.Alleyways)
-            EmitRibbonMasks(alley.Stations, alley.Width * 0.5f + 0.15f);
+            EmitRibbonMasks(alley.Stations, alley.IsMud ? (alley.Width * 0.44f) : (alley.Width * 0.5f + 0.08f));
 
         // Tier B4: Exact intersection hubs & Town Squares (Marktplatz)
         foreach (var hub in plan.Hubs)

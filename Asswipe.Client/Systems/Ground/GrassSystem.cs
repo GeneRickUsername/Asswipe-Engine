@@ -45,7 +45,9 @@ public sealed class GrassSystem : EntitySystem
         Vector4[] NearHeights,
         byte[] NearBiomes,
         Vector4[] FarHeights,
-        byte[] FarBiomes);
+        byte[] FarBiomes,
+        GrassPass.GpuGrassMaskZone[] MaskZones,
+        int MaskZoneCount);
 
     private readonly ConcurrentQueue<SnapshotResult> _ready = new();
     private SnapshotResult? _active;
@@ -74,7 +76,7 @@ public sealed class GrassSystem : EntitySystem
         {
             _building = false;
             _active = done;
-            _pass.QueueSnapshotUpload(done.NearHeights, done.NearBiomes, done.FarHeights, done.FarBiomes);
+            _pass.QueueSnapshotUpload(done.NearHeights, done.NearBiomes, done.FarHeights, done.FarBiomes, done.MaskZones, done.MaskZoneCount);
         }
 
         var eye = RenderFrameContext.Eye;
@@ -159,9 +161,10 @@ public sealed class GrassSystem : EntitySystem
 
             Task.Run(() =>
             {
-                BuildCascade(ground, relief, seaLevel, biomes, zones, anchor, tanU, tanV, GrassPass.NearPatchSizeMeters, out var nh, out var nb);
-                BuildCascade(ground, relief, seaLevel, biomes, zones, anchor, tanU, tanV, GrassPass.FarPatchSizeMeters,  out var fh, out var fb);
-                _ready.Enqueue(new SnapshotResult(planet, anchor, tanU, tanV, up, originStepsU, originStepsV, zones.Fingerprint, nh, nb, fh, fb));
+                BuildCascade(ground, relief, seaLevel, biomes, anchor, tanU, tanV, GrassPass.NearPatchSizeMeters, out var nh, out var nb);
+                BuildCascade(ground, relief, seaLevel, biomes, anchor, tanU, tanV, GrassPass.FarPatchSizeMeters,  out var fh, out var fb);
+                var masks = PackGrassMaskZones(zones, anchor, GrassPass.FarPatchSizeMeters * 0.65 + 45.0, out int maskCount);
+                _ready.Enqueue(new SnapshotResult(planet, anchor, tanU, tanV, up, originStepsU, originStepsV, zones.Fingerprint, nh, nb, fh, fb, masks, maskCount));
             });
         }
 
@@ -264,7 +267,8 @@ public sealed class GrassSystem : EntitySystem
                 GridCountX = gx,
                 GridCountY = gy,
                 HashOffsetX = activeStepsU * (int)MathF.Round(AnchorQuantum / spacing),
-                HashOffsetY = activeStepsV * (int)MathF.Round(AnchorQuantum / spacing)
+                HashOffsetY = activeStepsV * (int)MathF.Round(AnchorQuantum / spacing),
+                MaskZoneCount = (uint)_active.MaskZoneCount
             };
             return (ubo, gx, gy);
         }
@@ -275,12 +279,43 @@ public sealed class GrassSystem : EntitySystem
         _pass.StageFrame(nearUbo, nGx, nGy, midUbo, mGx, mGy, farUbo, fGx, fGy);
     }
 
+    private static GrassPass.GpuGrassMaskZone[] PackGrassMaskZones(FoliageZoneSnapshot zones, in Vector3D<double> anchor, double patchRadius, out int count)
+    {
+        count = 0;
+        var entries = zones.Entries;
+        if (entries.Length == 0) return Array.Empty<GrassPass.GpuGrassMaskZone>();
+
+        var packed = new GrassPass.GpuGrassMaskZone[Math.Min(entries.Length, GrassPass.MaxMaskZones)];
+        for (int i = 0; i < entries.Length && count < packed.Length; i++)
+        {
+            ref readonly var z = ref entries[i];
+            bool affectsGrass = z.Excludes("MeadowGrass")
+                || z.Promotes("MeadowGrass")
+                || ((z.PromoteSpecies == null || z.PromoteSpecies.Length == 0) && (z.ExcludeSpecies == null || z.ExcludeSpecies.Length == 0))
+                || z.DensityMultiplier < 0.999f;
+            if (!affectsGrass) continue;
+
+            var rel = (z.LocalCenter - anchor).ToFloat();
+            double maxR = patchRadius + z.BoundingRadius;
+            if ((double)rel.LengthSquared() > maxR * maxR) continue;
+
+            float effDensity = z.Excludes("MeadowGrass") ? 0f : z.DensityMultiplier;
+            packed[count++] = new GrassPass.GpuGrassMaskZone
+            {
+                CenterAndBoundR = new Vector4(rel, z.BoundingRadius),
+                InvRot = new Vector4(z.InverseLocalRotation.X, z.InverseLocalRotation.Y, z.InverseLocalRotation.Z, z.InverseLocalRotation.W),
+                HalfExtentsAndShape = new Vector4(z.HalfExtents, (float)z.Shape),
+                Params = new Vector4(z.Radius, z.Falloff, effDensity, z.ScaleMultiplier)
+            };
+        }
+        return packed;
+    }
+
     private static void BuildCascade(
         PlanetGround ground,
         float relief,
         float seaLevelRatio,
         BiomePrototype[] biomes,
-        FoliageZoneSnapshot zones,
         Vector3D<double> anchor,
         Vector3 tanU,
         Vector3 tanV,
@@ -294,7 +329,6 @@ public sealed class GrassSystem : EntitySystem
 
         var hArr = new Vector4[N * N];
         var bArr = new byte[N * N * 4];
-        bool anyZones = zones.AnyOverlapsSphere(anchor, size * 0.85 + 30.0);
 
         Parallel.For(0, N, y =>
         {
@@ -361,13 +395,6 @@ public sealed class GrassSystem : EntitySystem
 
                     density *= 1f - Math.Clamp((altAboveSea - 420f) / 140f, 0f, 1f);
                     density *= Math.Clamp((slopeDot - 0.74f) / 0.12f, 0f, 1f);
-
-                    if (anyZones && density > 0f)
-                    {
-                        var eval = zones.Evaluate(surfPos, "MeadowGrass");
-                        density = Math.Clamp(density * eval.DensityMultiplier, 0f, 1f);
-                        heightScale = Math.Clamp(heightScale * eval.ScaleMultiplier, 0.2f, 1f);
-                    }
                 }
 
                 bArr[idx * 4 + 0] = (byte)Math.Clamp((int)(density * 255f + 0.5f), 0, 255);

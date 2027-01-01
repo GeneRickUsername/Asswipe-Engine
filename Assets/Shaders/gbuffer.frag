@@ -612,15 +612,23 @@ void main() {
                 s.albedo = mix(plankCol * 0.34, plankCol, smoothstep(0.08, 0.55, solidMask));
                 s.roughness = clamp(0.70 + (microRgh - 0.5) * 0.24 + (1.0 - solidMask) * 0.25, 0.35, 0.97);
             } else if (type == SURFACE_MUD) {
-                // Trodden muddy alleyways & country tracks: Perlin height-blended wet ruts vs dry clods!
-                float puddleH = (1.0 - trimHeight) * 0.72 + macroPerlin * 0.48;
-                float clodH   = trimHeight * 0.75 + midPerlin * 0.25;
+                // Trodden muddy alleyways & country tracks:
+                // Break straight polygon borders with Perlin + height-driven Bayer alpha dither so mud dissolves organically into ground & grass!
+                if (v_Color.a < 0.84) {
+                    float mudEdge = clamp((v_Color.a / 0.84) * 1.12 + (midPerlin - 0.5) * 0.92 + (finePerlin - 0.5) * 0.45 + (trimHeight - 0.45) * 0.32 - 0.10, 0.0, 1.0);
+                    if (mudEdge < bayerValue) discard;
+                }
+                // Center trodden trough (v_Color.a > 0.88) holds wet reflective mud puddles; raised pushed-aside side berms are drier churned earth!
+                float bermMask = smoothstep(0.94, 0.66, v_Color.a);
+                float puddleH = (1.0 - trimHeight) * 0.72 + macroPerlin * 0.48 - bermMask * 0.52;
+                float clodH   = trimHeight * 0.75 + midPerlin * 0.25 + bermMask * 0.35;
                 float puddleW = trimHeightBlend(puddleH, clodH, 0.12);
-                vec3 dryEarth = mix(m.colorA.rgb, m.colorB.rgb, midPerlin) * mix(0.82, 1.18, finePerlin);
-                vec3 wetMud   = m.colorC.rgb * mix(0.70, 1.05, finePerlin);
-                s.albedo = mix(dryEarth, wetMud, puddleW * 0.85);
-                s.roughness = mix(0.94, 0.13, puddleW * 0.80);
-                s.specular  = mix(0.18, 0.88, puddleW * 0.80);
+                vec3 dryEarth = mix(m.colorA.rgb, m.colorB.rgb, clamp(midPerlin + bermMask * 0.35, 0.0, 1.0)) * mix(0.82, 1.18, finePerlin);
+                vec3 wetMud   = m.colorC.rgb * mix(0.68, 1.02, finePerlin);
+                s.albedo = mix(dryEarth, wetMud, puddleW * 0.88);
+                s.roughness = mix(0.95, 0.13, puddleW * 0.80);
+                s.specular  = mix(0.16, 0.88, puddleW * 0.80);
+                tint = vec3(1.0); // vertex alpha drives berm & organic edge dissolve, not flat tint
             } else {
                 // Cobblestones, Flagstones, Fractured Fieldstone & Clay Barrel Roofs (matching Reference Photos 1-4!):
                 // 1) Pixel-exact per-stone geological rock identity (dark basalt / silver granite / warm iron-oxide ochre!)
@@ -664,7 +672,7 @@ void main() {
             }
 
             // Road-edge organic dirt/mud encroachment via Perlin Height-Blend (individual stones poke cleanly out of verge earth!):
-            if (v_Color.a < 0.98) {
+            if (v_Color.a < 0.98 && type != SURFACE_MUD) {
                 float edgeFactor = clamp(1.0 - v_Color.a, 0.0, 1.0);
                 float vergeH = edgeFactor * 0.95 + midPerlin * 0.40 + finePerlin * 0.16 - 0.14;
                 float dirtBreak = trimHeightBlend(vergeH, trimHeight * 0.90 + 0.06, 0.10);

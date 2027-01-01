@@ -23,8 +23,9 @@ public sealed class GrassPass : EngineClass, IDisposable
     public const string DescriptorLayoutId = "grass";
 
     public const int SnapshotSize = 256;
-    public const float NearPatchSizeMeters = 76f; // ~29.7 cm/texel crisp edge right up to house walls & curbs!
+    public const float NearPatchSizeMeters = 76f;
     public const float FarPatchSizeMeters = 420f;
+    public const int MaxMaskZones = 512;
 
     public const int MaxNearBlades = 163840;
     public const int MaxMidBlades = 98304;
@@ -63,6 +64,15 @@ public sealed class GrassPass : EngineClass, IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct GpuGrassMaskZone
+    {
+        public Vector4 CenterAndBoundR;     // xyz = localCenter - patchOriginInPlanet (m), w = boundingRadius
+        public Vector4 InvRot;              // xyzw = inverse local rotation quaternion
+        public Vector4 HalfExtentsAndShape; // xyz = halfExtents (m), w = shape (0=Sphere, 1=Cylinder, 2=Box)
+        public Vector4 Params;              // x = radius, y = falloff, z = densityMultiplier, w = scaleMultiplier
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public unsafe struct GrassCullUbo
     {
         public Vector4 Frustum0, Frustum1, Frustum2, Frustum3, Frustum4, Frustum5;
@@ -81,6 +91,8 @@ public sealed class GrassPass : EngineClass, IDisposable
         public uint GridCountY;
         public int HashOffsetX;
         public int HashOffsetY;
+        public uint MaskZoneCount;
+        public uint _pad0, _pad1, _pad2;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -94,6 +106,7 @@ public sealed class GrassPass : EngineClass, IDisposable
 
     private VulkanBuffer _bladeSsbo = null!;
     private VulkanBuffer _indirectBuf = null!;
+    private VulkanBuffer _maskZonesSsbo = null!;
     private VulkanBuffer _cullUboNear = null!;
     private VulkanBuffer _cullUboMid = null!;
     private VulkanBuffer _cullUboFar = null!;
@@ -123,6 +136,8 @@ public sealed class GrassPass : EngineClass, IDisposable
     private byte[]? _pendingNearBiomes;
     private Vector4[]? _pendingFarHeights;
     private byte[]? _pendingFarBiomes;
+    private GpuGrassMaskZone[]? _pendingMaskZones;
+    private int _pendingMaskZoneCount;
 
     private GrassCullUbo _stagedNear, _stagedMid, _stagedFar;
     private uint _stagedNearGx, _stagedNearGy;
@@ -146,6 +161,12 @@ public sealed class GrassPass : EngineClass, IDisposable
         _indirectBuf = _buffer.CreateBuffer(
             size: _framesInFlight * RingCount * (ulong)Marshal.SizeOf<DrawIndirectCmd>(),
             usage: BufferUsageFlags.IndirectBufferBit | BufferUsageFlags.StorageBufferBit,
+            properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+
+        ulong frameMaskBytes = (ulong)(MaxMaskZones * Marshal.SizeOf<GpuGrassMaskZone>());
+        _maskZonesSsbo = _buffer.CreateBuffer(
+            size: _framesInFlight * frameMaskBytes,
+            usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         ulong uboSize = (ulong)Marshal.SizeOf<GrassCullUbo>();
@@ -186,13 +207,14 @@ public sealed class GrassPass : EngineClass, IDisposable
             DescriptorType.CombinedImageSampler, // 5: InteractionAtlas
             DescriptorType.UniformBuffer,        // 6: GrassCullParams
             DescriptorType.CombinedImageSampler, // 7: u_LocalWind
-            DescriptorType.UniformBuffer);       // 8: LocalFluidParams
+            DescriptorType.UniformBuffer,        // 8: LocalFluidParams
+            DescriptorType.StorageBuffer);       // 9: Analytical MaskZoneBuffer (blade-perfect house/road/alley SDFs!)
 
         ulong frameBladeBytes = (ulong)(MaxTotalBlades * Marshal.SizeOf<GpuGrassBlade>());
         ulong frameIndBytes = RingCount * (ulong)Marshal.SizeOf<DrawIndirectCmd>();
 
         var vk = _vulkan.Vk;
-        var writes = stackalloc WriteDescriptorSet[9];
+        var writes = stackalloc WriteDescriptorSet[10];
         for (uint f = 0; f < _framesInFlight; f++)
         {
             for (uint r = 0; r < RingCount; r++)
@@ -213,6 +235,7 @@ public sealed class GrassPass : EngineClass, IDisposable
                 DescriptorBufferInfo uInfo = new() { Buffer = uBuf.Handle, Offset = f * uboSize, Range = uboSize };
                 DescriptorImageInfo windInfo = new() { Sampler = _localFluid.WindTexture.Sampler, ImageView = _localFluid.WindTexture.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
                 DescriptorBufferInfo fluidInfo = new() { Buffer = _localFluid.ParamsUbo.Handle, Offset = 0, Range = _localFluid.ParamsUbo.Size };
+                DescriptorBufferInfo maskInfo = new() { Buffer = _maskZonesSsbo.Handle, Offset = f * frameMaskBytes, Range = frameMaskBytes };
 
                 writes[0] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &bInfo };
                 writes[1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &iInfo };
@@ -223,7 +246,8 @@ public sealed class GrassPass : EngineClass, IDisposable
                 writes[6] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 6, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &uInfo };
                 writes[7] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 7, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &windInfo };
                 writes[8] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 8, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &fluidInfo };
-                vk.UpdateDescriptorSets(_vulkan.Device, 9, writes, 0, null);
+                writes[9] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 9, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &maskInfo };
+                vk.UpdateDescriptorSets(_vulkan.Device, 10, writes, 0, null);
             }
         }
 
@@ -241,12 +265,17 @@ public sealed class GrassPass : EngineClass, IDisposable
         _drawSets = new DescriptorSet[_framesInFlight];
     }
 
-    public void QueueSnapshotUpload(Vector4[] nearHeights, byte[] nearBiomes, Vector4[] farHeights, byte[] farBiomes)
+    public void QueueSnapshotUpload(
+        Vector4[] nearHeights, byte[] nearBiomes,
+        Vector4[] farHeights, byte[] farBiomes,
+        GpuGrassMaskZone[] maskZones, int maskZoneCount)
     {
         _pendingNearHeights = nearHeights;
         _pendingNearBiomes  = nearBiomes;
         _pendingFarHeights  = farHeights;
         _pendingFarBiomes   = farBiomes;
+        _pendingMaskZones   = maskZones;
+        _pendingMaskZoneCount = Math.Clamp(maskZoneCount, 0, MaxMaskZones);
         _pendingUploadMask = (1u << (int)_framesInFlight) - 1u;
     }
 
@@ -285,6 +314,11 @@ public sealed class GrassPass : EngineClass, IDisposable
             _pendingNearBiomes.AsSpan().CopyTo(_nearBiomeStaging[f].GetMappedSpan<byte>());
             _pendingFarHeights.AsSpan().CopyTo(_farHeightStaging[f].GetMappedSpan<Vector4>());
             _pendingFarBiomes.AsSpan().CopyTo(_farBiomeStaging[f].GetMappedSpan<byte>());
+            if (_pendingMaskZones != null && _pendingMaskZoneCount > 0)
+            {
+                var dstMask = _maskZonesSsbo.GetMappedSpan<GpuGrassMaskZone>().Slice((int)(f * MaxMaskZones), MaxMaskZones);
+                _pendingMaskZones.AsSpan(0, _pendingMaskZoneCount).CopyTo(dstMask);
+            }
 
             var prevLayout = (_texturesInitializedMask & fBit) != 0u ? ImageLayout.ShaderReadOnlyOptimal : ImageLayout.Undefined;
             _texturesInitializedMask |= fBit;
@@ -426,6 +460,7 @@ public sealed class GrassPass : EngineClass, IDisposable
         _compute?.Dispose();
         _bladeSsbo?.Dispose();
         _indirectBuf?.Dispose();
+        _maskZonesSsbo?.Dispose();
         _cullUboNear?.Dispose();
         _cullUboMid?.Dispose();
         _cullUboFar?.Dispose();

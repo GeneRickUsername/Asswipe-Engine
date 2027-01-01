@@ -26,6 +26,8 @@ public static class SettlementPlanner
     {
         public int EdgeIndex;
         public float Width;
+        public float StartHubRadius;
+        public float EndHubRadius;
         public List<RoadPoint> Stations = new();
     }
 
@@ -88,20 +90,10 @@ public static class SettlementPlanner
             return plan;
 
         var nodeById = new Dictionary<int, SettlementNode>(comp.Nodes.Count);
-        var degree = new Dictionary<int, int>(comp.Nodes.Count);
         foreach (var n in comp.Nodes)
-        {
             nodeById[n.Id] = n;
-            degree[n.Id] = 0;
-        }
-        foreach (var e in comp.Edges)
-        {
-            if (!nodeById.ContainsKey(e.A) || !nodeById.ContainsKey(e.B) || e.A == e.B) continue;
-            degree[e.A]++;
-            degree[e.B]++;
-        }
 
-        // Compute world surface position & up vector for every node
+        // Compute world surface position & up vector for every input node
         var nodePos = new Dictionary<int, (Vector3D<double> Pos, Vector3 Up)>(comp.Nodes.Count);
         Vector3D<double> sumPos = default;
         int posCount = 0;
@@ -114,27 +106,47 @@ public static class SettlementPlanner
         }
         plan.Anchor = posCount > 0 ? sumPos / posCount : Vector3D<double>.Zero;
 
+        // Automatically detect crisscrossing road edges and split them into clean X / + junctions!
+        var workEdges = new List<SettlementEdge>(comp.Edges.Count + 8);
+        foreach (var e in comp.Edges)
+            if (nodeById.ContainsKey(e.A) && nodeById.ContainsKey(e.B) && e.A != e.B)
+                workEdges.Add(new SettlementEdge { A = e.A, B = e.B, Width = e.Width });
+
+        SplitCrossingRoads(nodePos, workEdges, plan.Anchor, surface);
+
+        var degree = new Dictionary<int, int>(nodePos.Count);
+        foreach (int id in nodePos.Keys) degree[id] = 0;
+        foreach (var e in workEdges)
+        {
+            if (!nodePos.ContainsKey(e.A) || !nodePos.ContainsKey(e.B) || e.A == e.B) continue;
+            degree[e.A]++;
+            degree[e.B]++;
+        }
+
         float baseWidth = Math.Clamp(comp.RoadWidth, 3.0f, 18.0f);
         bool paved = comp.RoadClass != SettlementRoadClass.Dirt;
         float sidewalkW = paved ? 1.55f : 0.25f;
 
-        // 1. Build road hubs at nodes with degree >= 2 (or single endpoints if helpful)
-        foreach (var n in comp.Nodes)
+        // 1. Build road hubs at nodes with degree >= 1 and record per-node hub radius so road ribbons trim cleanly to the rim!
+        var hubRadiusByNode = new Dictionary<int, float>(nodePos.Count);
+        foreach (var kv in nodePos)
         {
-            int deg = degree.GetValueOrDefault(n.Id);
+            int nid = kv.Key;
+            int deg = degree.GetValueOrDefault(nid);
             if (deg < 1) continue;
-            var (pos, up) = nodePos[n.Id];
+            var (pos, up) = kv.Value;
             var rot = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up);
             float r = deg >= 3 ? baseWidth * 0.68f + sidewalkW : baseWidth * 0.56f + sidewalkW * 0.5f;
-            plan.Hubs.Add(new HubPlan(n.Id, pos, rot, r));
+            hubRadiusByNode[nid] = r;
+            plan.Hubs.Add(new HubPlan(nid, pos, rot, r));
             plan.Clearings.Add(new ClearingPad(pos, r + 4.5f));
         }
 
-        // 2. Route & sample every road edge
+        // 2. Route & sample every road edge (using post-crossing-split edges!)
         var roadSamplesForClearance = new List<(Vector3D<double> Pos, float HalfClear, int EdgeIndex)>(512);
-        for (int ei = 0; ei < comp.Edges.Count; ei++)
+        for (int ei = 0; ei < workEdges.Count; ei++)
         {
-            var edge = comp.Edges[ei];
+            var edge = workEdges[ei];
             if (!nodePos.TryGetValue(edge.A, out var pA) || !nodePos.TryGetValue(edge.B, out var pB)) continue;
             float w = edge.Width > 0.5f ? Math.Clamp(edge.Width, 3.0f, 18.0f) : baseWidth;
 
@@ -148,7 +160,13 @@ public static class SettlementPlanner
 
             if (rawPts.Count < 2) continue;
 
-            var ribbon = new RoadRibbonPlan { EdgeIndex = ei, Width = w };
+            var ribbon = new RoadRibbonPlan
+            {
+                EdgeIndex = ei,
+                Width = w,
+                StartHubRadius = hubRadiusByNode.GetValueOrDefault(edge.A, 0f),
+                EndHubRadius = hubRadiusByNode.GetValueOrDefault(edge.B, 0f)
+            };
             float cumDist = 0f;
             for (int i = 0; i < rawPts.Count; i++)
             {
@@ -172,7 +190,7 @@ public static class SettlementPlanner
         }
 
         // 2b. Detect closed road loops (3..6 nodes) and automatically turn them into paved Town Squares (Marktplatz)!
-        BuildClosedLoopTownSquares(comp, surface, nodePos, plan);
+        BuildClosedLoopTownSquares(comp, workEdges, surface, nodePos, plan);
 
         // 3. Build override lookup (Lipp et al. 2011 anchored assignments)
         var overrides = new Dictionary<string, SettlementLotOverride>(StringComparer.OrdinalIgnoreCase);
@@ -371,22 +389,41 @@ public static class SettlementPlanner
                     float wiggleSign = HashUnit(comp.Seed, $"awig_{ri}_{side}_{ai}") > 0.5f ? 1f : -1f;
 
                     var alley = new AlleywayPlan { Width = alleyWidth, IsMud = isMud };
-                    const int aSteps = 5;
+                    // Fine 12-station organic meandering so mud & cobble footpaths curve naturally instead of straight ruler lines!
+                    const int aSteps = 12;
                     float cum = 0f;
+                    float wigPhase = HashUnit(comp.Seed, $"awigp_{ri}_{side}_{ai}") * MathF.Tau;
                     Vector3D<double> prevP = default;
                     Vector3 sideAxis = Vector3.Normalize(Vector3.Cross(stA.Up, alleyDir));
                     for (int s = 0; s <= aSteps; s++)
                     {
                         float t = (float)s / aSteps;
                         float dist = alleyStart + alleyLen * t;
-                        float wig = MathF.Sin(t * MathF.PI) * 0.45f * wiggleSign;
+                        float env = MathF.Sin(t * MathF.PI);
+                        float wig = env * (0.55f * wiggleSign + MathF.Sin(t * MathF.Tau + wigPhase) * 0.28f);
                         var p = ProjectSurface(stA.Position + (alleyDir * dist + sideAxis * wig).ToDouble(), surface, out var aUp, out double aH, out _);
                         if (surface.IsPlanet && aH < surface.SeaLevelMeters + 0.3) { alley.Stations.Clear(); break; }
                         if (s > 0) cum += (float)(p - prevP).Length;
                         var aRight = Vector3.Normalize(Vector3.Cross(alleyDir, aUp));
                         alley.Stations.Add(new RoadPoint(p, aUp, aRight, cum));
-                        if ((s & 1) == 0) plan.Clearings.Add(new ClearingPad(p, alleyWidth + 1.8f));
+                        if ((s % 3) == 0) plan.Clearings.Add(new ClearingPad(p, alleyWidth + 1.8f));
                         prevP = p;
+                    }
+                    // Recompute smooth tangent-aligned Right vectors along the curved alley path
+                    for (int s = 0; s < alley.Stations.Count; s++)
+                    {
+                        var cur = alley.Stations[s];
+                        Vector3 fwd = s == 0
+                            ? (alley.Stations[1].Position - cur.Position).ToFloat()
+                            : (s == alley.Stations.Count - 1
+                                ? (cur.Position - alley.Stations[s - 1].Position).ToFloat()
+                                : (alley.Stations[s + 1].Position - alley.Stations[s - 1].Position).ToFloat());
+                        fwd -= cur.Up * Vector3.Dot(fwd, cur.Up);
+                        if (fwd.LengthSquared() > 1e-6f)
+                        {
+                            var rVec = Vector3.Normalize(Vector3.Cross(Vector3.Normalize(fwd), cur.Up));
+                            alley.Stations[s] = cur with { Right = rVec };
+                        }
                     }
                     if (alley.Stations.Count >= 2)
                         plan.Alleyways.Add(alley);
@@ -450,20 +487,124 @@ public static class SettlementPlanner
         return outPts;
     }
 
+    // ---------------------------------------------------------------------------------------------------------
+    // Automatic X / + Crossing Road Detection & Splitting
+    // ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Detects any two non-adjacent road segments that crisscross in the settlement's local tangent plane and splits
+    /// both edges at a shared junction node (sampled onto the planet surface), turning crossing roads into a clean
+    /// degree-4 <c>+</c> or <c>X</c> intersection hub with proper corner lots and zero overlapping roads!
+    /// </summary>
+    private static void SplitCrossingRoads(
+        Dictionary<int, (Vector3D<double> Pos, Vector3 Up)> nodePos,
+        List<SettlementEdge> edges,
+        in Vector3D<double> anchor,
+        in SurfaceContext surface)
+    {
+        if (edges.Count < 2 || nodePos.Count < 4) return;
+        Vector3 anchorUp = Vector3.UnitY;
+        foreach (var kv in nodePos) { anchorUp = kv.Value.Up; break; }
+        Vector3 refAx = MathF.Abs(anchorUp.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX;
+        Vector3 tU = Vector3.Normalize(Vector3.Cross(refAx, anchorUp));
+        Vector3 tV = Vector3.Cross(anchorUp, tU);
+
+        var anchorPt = anchor;
+        Vector2 Proj(in Vector3D<double> p)
+        {
+            var rel = (p - anchorPt).ToFloat();
+            return new Vector2(Vector3.Dot(rel, tU), Vector3.Dot(rel, tV));
+        }
+
+        int nextId = 1;
+        foreach (int id in nodePos.Keys)
+            if (id >= nextId) nextId = id + 1;
+
+        const int maxSplits = 24;
+        for (int split = 0; split < maxSplits; split++)
+        {
+            bool didSplit = false;
+            for (int i = 0; i < edges.Count && !didSplit; i++)
+            {
+                var e1 = edges[i];
+                if (!nodePos.TryGetValue(e1.A, out var nA) || !nodePos.TryGetValue(e1.B, out var nB)) continue;
+                Vector2 a = Proj(nA.Pos), b = Proj(nB.Pos);
+                Vector2 r = b - a;
+
+                for (int j = i + 1; j < edges.Count; j++)
+                {
+                    var e2 = edges[j];
+                    // Skip edges that already share an endpoint
+                    if (e1.A == e2.A || e1.A == e2.B || e1.B == e2.A || e1.B == e2.B) continue;
+                    if (!nodePos.TryGetValue(e2.A, out var nC) || !nodePos.TryGetValue(e2.B, out var nD)) continue;
+                    Vector2 c = Proj(nC.Pos), d = Proj(nD.Pos);
+                    Vector2 s = d - c;
+
+                    float denom = r.X * s.Y - r.Y * s.X;
+                    if (MathF.Abs(denom) < 1e-4f) continue; // parallel or collinear
+
+                    Vector2 ca = c - a;
+                    float t = (ca.X * s.Y - ca.Y * s.X) / denom;
+                    float u = (ca.X * r.Y - ca.Y * r.X) / denom;
+                    if (t <= 0.04f || t >= 0.96f || u <= 0.04f || u >= 0.96f) continue;
+
+                    // Crossing found! Project exact crossing point onto surface (snap to nearby node within 2.5 m if one exists)
+                    var crossRaw = nA.Pos + (nB.Pos - nA.Pos) * t;
+                    var crossSurf = ProjectSurface(crossRaw, surface, out var crossUp, out _, out _);
+
+                    int crossId = -1;
+                    foreach (var kv in nodePos)
+                    {
+                        if ((kv.Value.Pos - crossSurf).Length < 2.5)
+                        {
+                            crossId = kv.Key;
+                            break;
+                        }
+                    }
+                    if (crossId < 0)
+                    {
+                        crossId = nextId++;
+                        nodePos[crossId] = (crossSurf, crossUp);
+                    }
+
+                    // Split both crossing edges into 4 clean spokes meeting at crossId (forming a true X / + junction!)
+                    edges.RemoveAt(j);
+                    edges.RemoveAt(i);
+                    void AddUnique(int uId, int vId, float w)
+                    {
+                        if (uId == vId) return;
+                        for (int k = 0; k < edges.Count; k++)
+                            if ((edges[k].A == uId && edges[k].B == vId) || (edges[k].A == vId && edges[k].B == uId))
+                                return;
+                        edges.Add(new SettlementEdge { A = uId, B = vId, Width = w });
+                    }
+                    AddUnique(e1.A, crossId, e1.Width);
+                    AddUnique(crossId, e1.B, e1.Width);
+                    AddUnique(e2.A, crossId, e2.Width);
+                    AddUnique(crossId, e2.B, e2.Width);
+                    didSplit = true;
+                    break;
+                }
+            }
+            if (!didSplit) break;
+        }
+    }
+
     private static void BuildClosedLoopTownSquares(
         in SettlementComponent comp,
+        List<SettlementEdge> workEdges,
         in SurfaceContext surface,
         Dictionary<int, (Vector3D<double> Pos, Vector3 Up)> nodePos,
         Plan plan)
     {
-        if (comp.Edges == null || comp.Edges.Count < 3 || comp.Nodes == null || comp.Nodes.Count < 3) return;
+        if (workEdges.Count < 3 || nodePos.Count < 3) return;
 
         // Build adjacency list & edge->ribbon lookup so the plaza hugs the exact meandering road loop!
         var adj = new Dictionary<int, List<(int Neighbor, int EdgeIdx)>>();
         var edgeByPair = new Dictionary<(int, int), (int EdgeIdx, bool Reversed)>();
-        for (int ei = 0; ei < comp.Edges.Count; ei++)
+        for (int ei = 0; ei < workEdges.Count; ei++)
         {
-            var e = comp.Edges[ei];
+            var e = workEdges[ei];
             if (!nodePos.ContainsKey(e.A) || !nodePos.ContainsKey(e.B) || e.A == e.B) continue;
             if (!adj.TryGetValue(e.A, out var la)) adj[e.A] = la = new();
             if (!adj.TryGetValue(e.B, out var lb)) adj[e.B] = lb = new();

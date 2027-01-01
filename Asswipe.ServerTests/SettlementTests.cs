@@ -198,4 +198,45 @@ public sealed class SettlementTests
         Assert.True(swapped.Anchored);
         Assert.DoesNotContain(editedPlan.Buildings, b => b.LotKey == clearKey);
     }
+
+    [Fact]
+    public void SettlementPlanner_SplitsCrossingRoadsIntoXIntersection()
+    {
+        using var core = new Core(server: true);
+        core.Initialize(PrototypesPath());
+        var kit = core.PrototypeManager.EnumeratePrototypes<SettlementBuildingPrototype>().ToList();
+        var flat = new SettlementPlanner.SurfaceContext(null, default, -1000.0, IsPlanet: false);
+
+        // Two crossing roads with NO shared center node: (-40,0)-(40,0) and (0,-40)-(0,40)
+        var crossing = new SettlementComponent
+        {
+            On = string.Empty,
+            Style = SettlementStyle.Town,
+            RoadClass = SettlementRoadClass.Cobble,
+            RoadWidth = 6.5f,
+            Density = 0.85f,
+            Seed = 5151,
+            AutoRoute = false,
+            Nodes = new List<SettlementNode>
+            {
+                new() { Id = 1, X = -40, Z = 0 },
+                new() { Id = 2, X =  40, Z = 0 },
+                new() { Id = 3, X =   0, Z = -40 },
+                new() { Id = 4, X =   0, Z =  40 }
+            },
+            Edges = new List<SettlementEdge>
+            {
+                new() { A = 1, B = 2 },
+                new() { A = 3, B = 4 }
+            }
+        };
+
+        var plan = SettlementPlanner.Build(crossing, flat, kit);
+        // Should automatically split into 4 spoke roads + 5 hubs (4 ends + 1 central '+' junction near origin)!
+        Assert.Equal(4, plan.Roads.Count);
+        Assert.Equal(5, plan.Hubs.Count);
+        Assert.Contains(plan.Hubs, h => h.Position.Length < 1.0 && h.Radius >= 5.5f);
+        // All 4 spokes should record the central hub's radius for clean sidewalk trimming
+        Assert.All(plan.Roads, r => Assert.True(r.StartHubRadius > 0f && r.EndHubRadius > 0f));
+    }
 }

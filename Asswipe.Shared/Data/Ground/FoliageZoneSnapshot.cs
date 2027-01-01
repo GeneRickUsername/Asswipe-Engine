@@ -150,6 +150,7 @@ public sealed class FoliageZoneSnapshot
 
     public int Fingerprint { get; }
     public int Count => _zones.Length;
+    public ReadOnlySpan<ZoneEntry> Entries => _zones;
 
     public FoliageZoneSnapshot(ZoneEntry[] zones, int fingerprint)
     {
