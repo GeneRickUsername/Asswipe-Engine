@@ -54,6 +54,7 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
         if (!canvas.IsAlive()) return;
         view.BeginDots(canvas);
 
+        editor.GroundView.Draw(view.Pen, editor.GlobeView, view, editor.EyePosition, editor.Sites.Wish);
         DrawSmartGrid(canvas);
         if (editor.ShowOrbits) DrawSky();
         if (ruler.From is { } from)
@@ -108,6 +109,7 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
                     Vector3 up = Vector3.Transform(Vector3.UnitY, spawnRot);
                     Vector3 f = Vector3.Transform(Vector3.UnitZ, spawnRot);
                     float scale = editor.ShowOrbits ? MathF.Max(1.8f, view.Distance * 0.015f) : 1.8f;
+                    if (editor.GlobeView.Over && editor.GlobeView.Globe.Hides(editor.EyePosition, spawnPos)) break;
                     view.Line(canvas, spawnPos, spawnPos + (up * scale).ToDouble(), color, 1, sel ? 3.2f : 2.4f);
                     view.Line(canvas, spawnPos + (up * (scale * 0.08f)).ToDouble(), spawnPos + (up * (scale * 0.08f) + f * (scale * 0.7f)).ToDouble(), color, 1, 2.2f);
                     view.Pen.Point(spawnPos, color, sel ? 13f : 9f);
@@ -175,7 +177,7 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
 
         editor.DrawPlacementPreview(view.Pen);
 
-        if (editor.ActivePlaceTool == MapPlaceTool.None && editor.TryGizmoTarget(out var gp, out var gr, out _))
+        if (editor.ActivePlaceTool == MapPlaceTool.None && editor.Handles && editor.TryGizmoTarget(out var gp, out var gr, out _))
             editor.Gizmo.Draw(view.Pen, gp.ToDouble(), gr, editor.EyePosition);
 
         view.EndDots();
@@ -239,6 +241,7 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
     /// </summary>
     private void DrawSmartGrid(Entity canvas)
     {
+        if (editor.Work.On) { editor.Work.Draw(view.Pen, view, editor.Grid); return; }
         bool hasSky = _bodies.TrySky(out var system, out _, out _);
         if (!hasSky || (!editor.ShowOrbits && view.Distance < 500f))
         {
