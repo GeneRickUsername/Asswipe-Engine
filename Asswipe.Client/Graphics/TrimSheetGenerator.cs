@@ -52,7 +52,7 @@ public static class TrimSheetGenerator
 {
     public const int Size = 2048;
     public const string Folder = "Assets/Textures/Trims";
-    public const int RecipeVersion = 8;
+    public const int RecipeVersion = 11;
 
     // Shared normalized V ranges (inclusive inner bounds with 2 px padding to prevent mip bleeding across strips).
     public readonly record struct Strip(float V0, float V1);
@@ -68,7 +68,8 @@ public static class TrimSheetGenerator
 
     public static readonly Strip RoadAsphalt  = new(0.005f, 0.245f);
     public static readonly Strip RoadCobble   = new(0.255f, 0.495f);
-    public static readonly Strip RoadDirt     = new(0.505f, 0.745f);
+    public static readonly Strip RoadDirt     = new(0.504f, 0.621f); // Dry packed country dirt & gravel footpath (Photos 1 & 2)
+    public static readonly Strip RoadMud      = new(0.629f, 0.746f); // Churned wet mud track with ruts & puddles (Photos 3 & 4)
     public static readonly Strip RoadCurb     = new(0.755f, 0.870f);
     public static readonly Strip RoadSidewalk = new(0.880f, 0.995f);
 
@@ -165,7 +166,8 @@ public static class TrimSheetGenerator
                 metersX = 3.2f;
                 if (v < 0.25f)       { metersY = 6.4f; bandFrac = 0.25f;  reliefM = 0.035f; } // Asphalt
                 else if (v < 0.50f)  { metersY = 3.2f; bandFrac = 0.25f;  reliefM = 0.145f; } // Chunky 3D Cobbles
-                else if (v < 0.75f)  { metersY = 6.4f; bandFrac = 0.25f;  reliefM = 0.085f; } // Dirt / Mud
+                else if (v < 0.625f) { metersY = 3.6f; bandFrac = 0.125f; reliefM = 0.095f; } // Dry Packed Dirt & Gravel Path
+                else if (v < 0.75f)  { metersY = 3.0f; bandFrac = 0.125f; reliefM = 0.165f; } // Churned Wet Mud & Standing Puddles
                 else if (v < 0.875f) { metersY = 0.9f; bandFrac = 0.125f; reliefM = 0.095f; } // Granite Curb
                 else                 { metersY = 1.6f; bandFrac = 0.125f; reliefM = 0.130f; } // Flagstone Sidewalk
             }
@@ -205,10 +207,12 @@ public static class TrimSheetGenerator
 
                 var normal = Vector3.Normalize(new Vector3(-gx, -gy, 1f));
 
-                // Curvature-based chipped edge highlight (G) strictly on solid stone shoulders (never noisy inside mortar!)
+                // Curvature-based chipped edge highlight (G) strictly on solid stone shoulders; on RoadDirt preserve explicit pebble/gravel mask!
                 float hAvg = (hTL + hT + hTR + hL + hR + hBL + hB + hBR) * 0.125f;
                 float solidHere = colB[y * Size + x];
-                float edgeChip = Math.Clamp(MathF.Max(0f, (hC - hAvg) * 9.5f) * SmoothStep(0.45f, 0.85f, solidHere), 0f, 1f);
+                float edgeChip = (kind == TrimSheetKind.Road && v >= 0.50f && v < 0.625f)
+                    ? colG[y * Size + x]
+                    : Math.Clamp(MathF.Max(0f, (hC - hAvg) * 9.5f) * SmoothStep(0.45f, 0.85f, solidHere), 0f, 1f);
 
                 int i = (y * Size + x) * 4;
                 int idx = y * Size + x;
@@ -591,14 +595,96 @@ public static class TrimSheetGenerator
                     // X = PIXEL-EXACT per-stone ID, Y = rock cleavage grit, Z = tight solid-stone vs dark-joint mask!
                     mask = new Vector3(stoneId, Math.Clamp(0.5f + rockCleavage * 0.8f, 0f, 1f), solidStone * (1f - soilWeight));
                 }
-                else if (v < 0.75f) // Packed Dirt / Trodden Muddy Village Country Road
+                else if (v < 0.625f) // Packed Country Dirt Road & Gritty Gravel Footpath (matching Reference Photos 1 & 2!)
                 {
-                    float lv = (v - 0.50f) / 0.25f;
-                    float dirt = PeriodicPerlinFbm(u, lv, 12, 10, 263) + 0.5f;
-                    float pebbles = PeriodicPerlinFbm(u, lv, 48, 36, 271) + 0.5f;
-                    float ruts = MathF.Exp(-MathF.Pow((lv - 0.32f) * 6.5f, 2f)) + MathF.Exp(-MathF.Pow((lv - 0.68f) * 6.5f, 2f));
-                    elev = 0.54f - ruts * 0.22f + (pebbles - 0.5f) * 0.22f + (dirt - 0.5f) * 0.14f;
-                    mask = new Vector3(Math.Clamp(dirt, 0f, 1f), Math.Clamp(pebbles, 0f, 1f), Math.Clamp(0.35f + pebbles * 0.45f - ruts * 0.30f, 0f, 1f));
+                    float lv = (v - 0.50f) / 0.125f;
+                    // Gentle organic meander of two worn wheel/foot tracks across the flat packed dirt path
+                    float trackWarp = PeriodicPerlinFbm(u, lv, 3, 2, 263) * 0.09f;
+                    float wlv = Math.Clamp(lv + trackWarp, 0f, 1f);
+                    float rutL = MathF.Exp(-MathF.Pow((wlv - 0.30f) * 6.8f, 2f));
+                    float rutR = MathF.Exp(-MathF.Pow((wlv - 0.70f) * 6.8f, 2f));
+                    float rutSum = MathF.Min(1f, rutL + rutR);
+                    // Subtle displaced dust shoulders beside compacted tracks (inside heightmap, zero geometric donut!)
+                    float centerCrest = MathF.Exp(-MathF.Pow((wlv - 0.50f) * 7.5f, 2f)) * 0.12f;
+
+                    float macroSoil = PeriodicPerlinFbm(u, lv, 6, 4, 265);
+                    float soilClumps = PeriodicPerlinFbm(u, lv, 26, 16, 269);
+                    float fineDust = PeriodicPerlinFbm(u, lv, 84, 52, 271);
+
+                    // Embedded scattered gravel pebbles & small field stones pressed into the packed dirt (Photo 2!)
+                    var pebA = PeriodicVoronoi(u, lv, nx: 26, ny: 16, jitter: 0.85f, weightVar: 0.55f, seed: 277);
+                    var pebB = PeriodicVoronoi(u, lv, nx: 52, ny: 32, jitter: 0.85f, weightVar: 0.50f, seed: 281);
+                    float hasPebA = pebA.CellRand > 0.74f ? SmoothStep(0.16f, 0.32f, pebA.EdgeDist) : 0f;
+                    float hasPebB = pebB.CellRand > 0.66f ? SmoothStep(0.14f, 0.30f, pebB.EdgeDist) : 0f;
+                    float pebbleMask = MathF.Max(hasPebA, hasPebB * 0.75f);
+                    // Tiny scattered dry twigs / root marks pressed into dirt
+                    float twigField = 1f - MathF.Abs(PeriodicPerlin(u * 1.4f, lv * 2.2f, 28, 16, 285) * 2.4f);
+                    float twigMask = SmoothStep(0.88f, 0.99f, twigField) * SmoothStep(0.25f, 0.65f, macroSoil + 0.5f);
+
+                    float baseDirtH = 0.56f - rutSum * 0.16f + centerCrest + macroSoil * 0.14f + soilClumps * 0.13f + fineDust * 0.06f;
+                    elev = baseDirtH + pebbleMask * 0.22f + twigMask * 0.05f;
+                    // X = compacted track vs soil tone (0 = loose earthy soil, 1 = sunlit pale compacted track),
+                    // Y = gravel/pebble mask (0 = dirt, 1 = embedded stone!), Z = dry-vs-damp trough mask (1 = dry, 0.35 = shallow rut)
+                    float trackTone = Math.Clamp(0.45f + rutSum * 0.42f + macroSoil * 0.28f - centerCrest * 1.4f, 0f, 1f);
+                    mask = new Vector3(trackTone, Math.Clamp(pebbleMask + twigMask * 0.35f, 0f, 1f), Math.Clamp(0.92f - rutSum * 0.42f + pebbleMask * 0.15f, 0.25f, 1f));
+                }
+                else if (v < 0.75f) // Deeply Churned Wet Mud Track with Bootprints, Squeezed Ridges & Narrow Standing Water Puddles (Photos 3 & 4!)
+                {
+                    float lv = (v - 0.625f) / 0.125f;
+                    // Substance Designer Mud Pipeline (78% sculpted 3D churned mud clods & ridges, 22% narrow winding water puddles!):
+                    // 1) Organic meandering longitudinal ruts + secondary hoof/boot channels
+                    float warpA = PeriodicPerlinFbm(u, lv, 3, 2, 317) * 0.14f;
+                    float warpB = PeriodicPerlinFbm(u, lv, 5, 3, 323) * 0.09f;
+                    float wlv = Math.Clamp(lv + warpA, 0f, 1f);
+                    float dRut1 = MathF.Abs(wlv - 0.31f);
+                    float dRut2 = MathF.Abs(wlv - 0.69f);
+                    float dRutMid = MathF.Abs(Math.Clamp(lv + warpB, 0f, 1f) - 0.50f);
+                    float rut1 = MathF.Exp(-dRut1 * dRut1 * 95f);
+                    float rut2 = MathF.Exp(-dRut2 * dRut2 * 88f);
+                    float rutMid = MathF.Exp(-dRutMid * dRutMid * 120f) * 0.45f;
+                    float rutDepth = MathF.Min(1f, rut1 + rut2 + rutMid);
+
+                    // 2) Prominent squeezed mud ridges pushed up RIGHT ALONG the rims of every rut (Photo 4!)
+                    float rim1 = MathF.Exp(-MathF.Pow((dRut1 - 0.12f) * 15f, 2f));
+                    float rim2 = MathF.Exp(-MathF.Pow((dRut2 - 0.12f) * 15f, 2f));
+                    float squeezedRim = MathF.Min(1f, (rim1 + rim2) * 0.90f);
+
+                    // 3) High-relief churned Voronoi mud clods, squished boot/hoof craters & raised squeezed crater lips (Photo 3!)
+                    float clodWarpU = PeriodicPerlinFbm(u, lv, 14, 10, 331) * 0.032f;
+                    float clodWarpV = PeriodicPerlinFbm(u, lv, 14, 10, 337) * 0.052f;
+                    var clod = PeriodicVoronoi((u + clodWarpU + 1f) % 1f, Math.Clamp(lv + clodWarpV, 0f, 1f),
+                        nx: 20, ny: 12, jitter: 0.88f, weightVar: 0.62f, seed: 341);
+                    var print = PeriodicVoronoi((u + clodWarpU * 0.6f + 1f) % 1f, Math.Clamp(lv + clodWarpV * 0.6f, 0f, 1f),
+                        nx: 42, ny: 22, jitter: 0.86f, weightVar: 0.55f, seed: 347);
+
+                    // Sunken squished boot/hoof craters with tall squeezed mud rims + chunky jagged mud lumps!
+                    bool isBootHollow = clod.CellRand < 0.28f;
+                    float clodDome = SmoothStep(0.02f, 0.24f, clod.EdgeDist);
+                    float clodLip = SmoothStep(0.01f, 0.09f, clod.EdgeDist) * (1f - SmoothStep(0.09f, 0.22f, clod.EdgeDist));
+                    float clodShape = isBootHollow
+                        ? (-0.24f * clodDome + 0.26f * clodLip)
+                        : (0.28f * clodDome * (0.55f + 0.65f * clod.CellRand));
+
+                    float subClods = (print.CellRand - 0.42f) * 0.24f * SmoothStep(0.03f, 0.22f, print.EdgeDist);
+                    // Longitudinal tire/hoof drag ridges + crisp high-frequency mud texture
+                    float mudStreaks = PeriodicPerlinFbm(u * 0.65f, lv * 2.6f, 22, 18, 353) * 0.20f;
+                    float fineSludge = PeriodicPerlinFbm(u, lv, 110, 64, 359) * 0.085f;
+
+                    // Keep mud ridges high (0.52..0.95) so ONLY deep rut bottoms & boot craters drop below puddle water table!
+                    float rawMudH = 0.60f - rutDepth * 0.44f + squeezedRim * 0.24f + clodShape + subClods + mudStreaks + fineSludge;
+
+                    // 4) Narrow height-driven Standing Water Puddle Mask (strictly ~18-22% in deepest rut channels & boot hollows!)
+                    float puddleNoise = PeriodicPerlinFbm(u, lv, 4, 2, 367);
+                    float puddleLevel = 0.28f + puddleNoise * 0.065f;
+                    float puddleMask = 1f - SmoothStep(puddleLevel - 0.025f, puddleLevel + 0.025f, rawMudH);
+                    // Flatten water surface cleanly inside standing puddles so normals reflect bright sky!
+                    elev = rawMudH * (1f - puddleMask) + puddleLevel * puddleMask;
+
+                    // X = clod tonal variety (drier grey-brown vs dark wet mud), Y = fine mud lumpiness/grit,
+                    // Z = dry/solid-vs-water mask (0.0 = mirror standing water puddle, 0.35 = glossy wet mud film, 0.78..1.0 = drier clod crest!)
+                    float wetZone = 1f - SmoothStep(puddleLevel + 0.01f, puddleLevel + 0.28f, rawMudH);
+                    float solidDry = (1f - puddleMask) * (1f - wetZone * 0.52f);
+                    mask = new Vector3(Math.Clamp(clod.CellRand * 0.65f + (mudStreaks + 0.22f), 0f, 1f), Math.Clamp(0.5f + fineSludge * 5f, 0f, 1f), Math.Clamp(solidDry, 0f, 1f));
                 }
                 else if (v < 0.875f) // 45° Beveled Weathered Granite Curb & Gutter
                 {

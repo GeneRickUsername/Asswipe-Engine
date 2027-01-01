@@ -484,7 +484,9 @@ void main() {
             } else if (vq < 0.50) {
                 vBounds = (type == SURFACE_PLASTER) ? vec2(0.191, 0.434) : vec2(0.255, 0.495);
             } else if (vq < 0.75) {
-                vBounds = (type == SURFACE_MUD) ? vec2(0.505, 0.745) : (vq < 0.5625 ? vec2(0.441, 0.559) : (vq < 0.6875 ? vec2(0.566, 0.684) : vec2(0.691, 0.747)));
+                vBounds = (type == SURFACE_MUD)
+                    ? (vq < 0.625 ? vec2(0.504, 0.621) : vec2(0.629, 0.746))
+                    : (vq < 0.5625 ? vec2(0.441, 0.559) : (vq < 0.6875 ? vec2(0.566, 0.684) : vec2(0.691, 0.747)));
             } else if (sUV > 0.78) {
                 vBounds = vec2(0.880, 0.995);
             } else if (type == SURFACE_METAL) {
@@ -506,10 +508,10 @@ void main() {
                 float hitT = 0.0;
                 float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
                 float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.22, 0.0, 0.60);
-                // True physical height volume in meters (12 cm sculpted cobbles/fieldstones/tiles, 5 cm planks, 2.5 cm plaster)!
+                // True physical height volume in meters (12 cm sculpted cobbles/fieldstones/tiles, 13.5 cm churned mud ruts, 6 cm dirt pebbles, 2.5 cm plaster)!
                 float depthMeters = (type == SURFACE_PLASTER) ? 0.025
                                   : (type == SURFACE_STONE)   ? 0.120
-                                  : (type == SURFACE_MUD)     ? 0.070
+                                  : (type == SURFACE_MUD)     ? (vq >= 0.625 ? 0.135 : 0.062)
                                                               : 0.048;
                 vec2 uvDepth = (depthMeters * trimPomFade) * uvPerMeter;
                 vec2 shiftedPomUV = pomBaseUV;
@@ -612,23 +614,58 @@ void main() {
                 s.albedo = mix(plankCol * 0.34, plankCol, smoothstep(0.08, 0.55, solidMask));
                 s.roughness = clamp(0.70 + (microRgh - 0.5) * 0.24 + (1.0 - solidMask) * 0.25, 0.35, 0.97);
             } else if (type == SURFACE_MUD) {
-                // Trodden muddy alleyways & country tracks:
-                // Break straight polygon borders with Perlin + height-driven Bayer alpha dither so mud dissolves organically into ground & grass!
-                if (v_Color.a < 0.84) {
-                    float mudEdge = clamp((v_Color.a / 0.84) * 1.12 + (midPerlin - 0.5) * 0.92 + (finePerlin - 0.5) * 0.45 + (trimHeight - 0.45) * 0.32 - 0.10, 0.0, 1.0);
+                // Flush dirt roads (v = 0.504..0.621, Photos 1 & 2) & deeply churned wet mud + standing puddles (v = 0.629..0.746, Photos 3 & 4)!
+                // Organic Perlin + height-driven Bayer alpha dither dissolves the flush outer edge seamlessly into grass & terrain!
+                if (v_Color.a < 0.88) {
+                    float edgeT = clamp(v_Color.a / 0.88, 0.0, 1.0);
+                    float mudEdge = clamp(edgeT * 1.18 + (midPerlin - 0.5) * 0.95 + (finePerlin - 0.5) * 0.45 + (trimHeight - 0.48) * 0.35 - 0.14, 0.0, 1.0);
                     if (mudEdge < bayerValue) discard;
                 }
-                // Center trodden trough (v_Color.a > 0.88) holds wet reflective mud puddles; raised pushed-aside side berms are drier churned earth!
-                float bermMask = smoothstep(0.94, 0.66, v_Color.a);
-                float puddleH = (1.0 - trimHeight) * 0.72 + macroPerlin * 0.48 - bermMask * 0.52;
-                float clodH   = trimHeight * 0.75 + midPerlin * 0.25 + bermMask * 0.35;
-                float puddleW = trimHeightBlend(puddleH, clodH, 0.12);
-                vec3 dryEarth = mix(m.colorA.rgb, m.colorB.rgb, clamp(midPerlin + bermMask * 0.35, 0.0, 1.0)) * mix(0.82, 1.18, finePerlin);
-                vec3 wetMud   = m.colorC.rgb * mix(0.68, 1.02, finePerlin);
-                s.albedo = mix(dryEarth, wetMud, puddleW * 0.88);
-                s.roughness = mix(0.95, 0.13, puddleW * 0.80);
-                s.specular  = mix(0.16, 0.88, puddleW * 0.80);
-                tint = vec3(1.0); // vertex alpha drives berm & organic edge dissolve, not flat tint
+
+                bool isWetMudTrack = v_UV.y >= 0.625;
+                if (!isWetMudTrack) {
+                    // DRY PACKED COUNTRY DIRT & GRAVEL FOOTPATH (Photos 1 & 2):
+                    // stoneId = compacted track tone, edgeChip = embedded gravel pebble mask, solidMask = dry vs shallow rut
+                    float trackMix = clamp(stoneId * 0.72 + midPerlin * 0.28, 0.0, 1.0);
+                    vec3 dirtCol = mix(m.colorB.rgb, m.colorA.rgb, trackMix);
+                    dirtCol *= mix(0.82, 1.18, finePerlin) * mix(0.88, 1.12, macroPerlin);
+                    // Embedded pale crushed gravel pebbles & scattered stones (Photo 2!)
+                    float pebMask = smoothstep(0.18, 0.65, trimMask.g);
+                    vec3 pebCol = m.colorC.rgb * mix(0.75, 1.25, finePerlin);
+                    dirtCol = mix(dirtCol, pebCol, pebMask * 0.82);
+                    // Slight darkening in deeper footprints/ruts & organic grass-verge soil tint near edges
+                    dirtCol *= mix(0.72, 1.0, smoothstep(0.25, 0.85, solidMask));
+                    s.albedo = clamp(dirtCol, 0.0, 1.0);
+                    s.roughness = clamp(0.92 + (microRgh - 0.5) * 0.10 - pebMask * 0.12, 0.72, 0.98);
+                    s.specular  = mix(0.16, 0.28, pebMask);
+                } else {
+                    // CHURNED WET MUD TRACK WITH BOOTPRINTS, SQUEEZED RIDGES & STANDING WATER PUDDLES (Photos 3 & 4!):
+                    // solidMask: 0.0 = mirror standing water puddle, 0.25..0.68 = glistening wet squished mud, 0.72..1.0 = drier clod crests!
+                    float puddlePool = smoothstep(0.18, 0.02, solidMask) * smoothstep(0.18, 0.48, macroPerlin + 0.16);
+                    float wetFilm    = smoothstep(0.76, 0.16, solidMask);
+
+                    vec3 dryClod = mix(m.colorB.rgb, m.colorA.rgb, clamp(stoneId * 0.65 + midPerlin * 0.35, 0.0, 1.0));
+                    dryClod *= mix(0.76, 1.24, finePerlin) * mix(0.86, 1.14, macroPerlin);
+                    // Subtle pale dusty ridge catch on highest squished mud lips (Photo 3!)
+                    dryClod = mix(dryClod, dryClod * 1.38 + vec3(0.022), edgeChip * smoothstep(0.45, 0.85, solidMask) * 0.45);
+                    vec3 wetMud = m.colorC.rgb * mix(0.78, 1.18, finePerlin);
+                    vec3 mudCol = mix(dryClod, wetMud, wetFilm * 0.82);
+
+                    // Standing muddy water puddles reflect grazing silvery-blue sky cleanly (Photo 4!)
+                    float ndotv = clamp(dot(baseN, V), 0.0, 1.0);
+                    float fresnel = 0.05 + 0.95 * pow(1.0 - ndotv, 4.0);
+                    vec3 skyReflect = mix(vec3(0.08, 0.11, 0.14), vec3(0.32, 0.42, 0.50), fresnel);
+                    vec3 puddleWater = mix(vec3(0.024, 0.019, 0.014), skyReflect, clamp(0.18 + fresnel * 0.78, 0.0, 0.92));
+
+                    s.albedo = mix(mudCol, puddleWater, puddlePool * 0.94);
+                    s.roughness = mix(mix(0.88, 0.16, wetFilm * 0.90), 0.03, puddlePool);
+                    s.specular  = mix(mix(0.20, 0.82, wetFilm * 0.90), 1.00, puddlePool);
+                    // Flatten normal to dead-flat water plane inside standing puddles while keeping full 3D mud clods outside!
+                    N = normalize(mix(N, baseN, puddlePool * 0.96));
+                    // Don't darken bright sky-reflecting water puddles with cavity AO!
+                    pomCreviceAO = mix(pomCreviceAO, 1.0, puddlePool * 0.92);
+                }
+                tint = vec3(1.0); // vertex alpha drives Perlin edge dissolve, not flat tint
             } else {
                 // Cobblestones, Flagstones, Fractured Fieldstone & Clay Barrel Roofs (matching Reference Photos 1-4!):
                 // 1) Pixel-exact per-stone geological rock identity (dark basalt / silver granite / warm iron-oxide ochre!)

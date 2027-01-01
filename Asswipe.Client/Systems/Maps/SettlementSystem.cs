@@ -549,8 +549,10 @@ public sealed class SettlementSystem : EntitySystem
             RoadSurfaceKind.Asphalt => new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.042f, 0.045f, 0.052f), new Vector3(0.075f, 0.080f, 0.088f), new Vector3(0.028f, 0.030f, 0.034f), dirty: 0.26f, damage: 0.18f),
             // High-contrast European cobblestones matching Reference Photos 1-4: dark charcoal basalt (A), weathered mid-grey granite (B), warm iron-oxide ochre/sandstone (C)!
             RoadSurfaceKind.Cobble  => new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.030f, 0.033f, 0.040f), new Vector3(0.125f, 0.128f, 0.130f), new Vector3(0.175f, 0.118f, 0.068f), dirty: 0.14f, damage: 0.12f, dirt: 0.05f),
-            RoadSurfaceKind.Mud     => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.088f, 0.052f, 0.024f), new Vector3(0.155f, 0.095f, 0.044f), new Vector3(0.038f, 0.026f, 0.013f), dirty: 0.28f, dirt: 0.30f),
-            _                       => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.165f, 0.098f, 0.046f), new Vector3(0.265f, 0.165f, 0.078f), new Vector3(0.092f, 0.058f, 0.028f), dirty: 0.20f, dirt: 0.20f)
+            // Deeply churned wet mud + standing puddles (Reference Photos 3 & 4: grey-brown clod crests A, rich dark brown mud B, saturated wet mud C!)
+            RoadSurfaceKind.Mud     => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.105f, 0.082f, 0.058f), new Vector3(0.062f, 0.042f, 0.024f), new Vector3(0.030f, 0.022f, 0.014f), dirty: 0.24f, dirt: 0.16f),
+            // Dry packed country dirt & gravel footpath (Reference Photos 1 & 2: sunlit dusty clay track A, earthy trail brown B, embedded pale gravel pebbles C!)
+            _                       => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.255f, 0.155f, 0.080f), new Vector3(0.140f, 0.092f, 0.050f), new Vector3(0.235f, 0.210f, 0.172f), dirty: 0.16f, dirt: 0.12f)
         };
         var curb = new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.065f, 0.066f, 0.070f), new Vector3(0.175f, 0.168f, 0.152f), new Vector3(0.170f, 0.115f, 0.068f), dirty: 0.18f, damage: 0.12f);
         var sidewalk = new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.068f, 0.068f, 0.070f), new Vector3(0.185f, 0.172f, 0.150f), new Vector3(0.175f, 0.118f, 0.068f), dirty: 0.14f, damage: 0.10f);
