@@ -1,15 +1,20 @@
 #version 450
 
-// Ghost of Tsushima-inspired GPU-driven grass placement, Voronoi clumping, frustum/biome/zone culling,
-// CubeSphere Spatial-Hash trampling lookup, and atomic stream compaction into VkDrawIndirectCommand buffers.
+// Ghost of Tsushima / LabLeakInteractive-inspired 3-ring GPU-driven procedural grass compute shader.
+// Features:
+//  - Tight CPU-bounded camera frustum dispatch + 6-plane per-blade frustum culling
+//  - Graduated distance thinning + dynamic blade width compensation across Near (0-20m), Mid (17-68m), Far (60-195m)
+//  - Dual-scale Voronoi clumping (micro-tufts + macro meadow waves)
+//  - CubeSphere Spatial-Hash SurfaceInteractionField trampling (feet, shins, thighs, prone bodies, wheels)
+//  - Workgroup shared-memory stream compaction (1 global atomicAdd per 256 threads instead of 256!)
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 struct GpuGrassBlade {
     vec4 posHeight;    // xyz = blade base relative to camera (m), w = height (m)
-    vec4 dirWidth;     // xy = packed facing/lean cos,sin; z = width (m); w = packed (hueDry [0..1] + clumpShade)
-    vec4 upAndBend;    // xyz = surface up normal (world space), w = crush [0..1] from SurfaceInteractionField
-    vec4 pushPhase;    // xyz = world-space horizontal trampling push vector, w = random wind phase (rad)
+    vec4 dirWidth;     // xy = facing cos,sin; z = width (m); w = packed (dryness + clumpShade)
+    vec4 upAndBend;    // xyz = world up normal, w = crush [0..1] from SurfaceInteractionField
+    vec4 pushPhase;    // xyz = world-space horizontal trampling push vector, w = world-anchored wind wave phase (rad)
 };
 
 struct DrawIndirectCmd {
@@ -24,7 +29,7 @@ layout(std430, set = 0, binding = 0) writeonly buffer BladeBuffer {
 };
 
 layout(std430, set = 0, binding = 1) buffer IndirectBuffer {
-    DrawIndirectCmd cmds[2]; // [0] = Near 21-vert blades, [1] = Mid 9-vert blades
+    DrawIndirectCmd cmds[3]; // [0] = Near 15v, [1] = Mid 9v, [2] = Far 3v
 };
 
 layout(set = 0, binding = 2) uniform sampler2D u_HeightTex; // RGB = planet-local pos rel to patch anchor, A = slopeDot
@@ -36,15 +41,19 @@ layout(set = 0, binding = 3) uniform sampler2D u_BiomeTex;  // R = density (0..1
 
 layout(std140, set = 0, binding = 6) uniform GrassCullParams {
     vec4 frustumPlanes[6];   // camera-relative world-space frustum planes (xyz = inward normal, w = d)
-    vec4 patchAnchorRelCam;  // xyz = patchAnchorWorld - eyeWorld, w = patchSizeMeters (112 m)
+    vec4 patchAnchorRelCam;  // xyz = patchAnchorWorld - eyeWorld, w = snapshotSizeMeters (64m Near / 420m Far)
     vec4 patchOriginInPlanet;// xyz = patchAnchor in planet-local space (m), w = planetRadius (m)
-    vec4 patchTanU;          // xyz = planet-space +U tangent of patch, w = ringMode (0 = Near, 1 = Mid)
+    vec4 patchTanU;          // xyz = planet-space +U tangent of patch, w = ringMode (0 = Near, 1 = Mid, 2 = Far)
     vec4 patchTanV;          // xyz = planet-space +V tangent of patch, w = spacingMeters
-    vec4 patchUp;            // xyz = planet-space unit up of patch, w = gridCount
+    vec4 patchUp;            // xyz = planet-space unit up of patch, w = gridCountX
     vec4 planetToWorldQuat;  // xyzw = quaternion turning planet axes -> camera world axes
     vec4 gridSnappedOrigin;  // xy = world-snapped integer grid start (cell coords), zw = innerRadius, outerRadius
     uvec4 interactMeta;      // x = interactionTilesPerSide, y = planetSeedHash, z = maxInstances, w = baseInstanceOffset
+    uvec4 dispatchMeta;      // x = gridCountX, y = gridCountY, z = unused, w = unused
 } u;
+
+shared uint s_wgCount;
+shared uint s_wgBase;
 
 vec3 qrot(vec4 q, vec3 v) {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
@@ -62,7 +71,6 @@ vec2 hash22(ivec2 p) {
     return vec2(float(h1 & 0xFFFFu), float(h2 & 0xFFFFu)) / 65535.0;
 }
 
-// Fast 2D Voronoi clump evaluation at arbitrary scale (returns clump hash + vector toward clump center)
 void voronoiClump(vec2 posM, float scale, out float clumpRand, out vec2 toClump) {
     vec2 scaled = posM * scale;
     ivec2 base = ivec2(floor(scaled));
@@ -87,114 +95,190 @@ void voronoiClump(vec2 posM, float scale, out float clumpRand, out vec2 toClump)
 }
 
 void main() {
-    uint gridN = uint(u.patchUp.w + 0.5);
-    if (gl_GlobalInvocationID.x >= gridN || gl_GlobalInvocationID.y >= gridN) return;
-
-    ivec2 cellId = ivec2(floor(u.gridSnappedOrigin.xy)) + ivec2(gl_GlobalInvocationID.xy);
-    vec2 jitter = hash22(cellId);
-    float spacing = u.patchTanV.w;
-
-    // Raw position in patch-anchor tangent plane (metres) — early-out BEFORE Voronoi loops to skip ~92% of culled threads!
-    vec2 rawMeters = (vec2(cellId) + jitter) * spacing;
-    float patchSize = u.patchAnchorRelCam.w;
-    vec2 rawUv = rawMeters / patchSize + 0.5;
-    if (rawUv.x <= 0.01 || rawUv.x >= 0.99 || rawUv.y <= 0.01 || rawUv.y >= 0.99) return;
-
-    // 1. Fast biome clearing/density check
-    vec4 bio = textureLod(u_BiomeTex, rawUv, 0.0);
-    if (bio.r <= 0.01) return;
-
-    uint h = hash2u(cellId ^ ivec2(733, 911));
-    float densityRoll = float(h & 0xFFFFu) / 65535.0;
-    if (densityRoll > bio.r) return;
-
-    // 2. Fast height, distance-ring, and 6-plane frustum cull (generous 1.1 m margin covers tuft offset + sway)
-    vec4 hSample = textureLod(u_HeightTex, rawUv, 0.0);
-    if (hSample.w < 0.70) return;
-
-    vec3 surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
-    float dist = length(surfRelWorld);
-    float innerR = u.gridSnappedOrigin.z;
-    float outerR = u.gridSnappedOrigin.w;
-    if (dist < innerR || dist > outerR) return;
-
-    for (int i = 0; i < 6; i++) {
-        if (dot(u.frustumPlanes[i].xyz, surfRelWorld) + u.frustumPlanes[i].w < -1.1) return;
+    if (gl_LocalInvocationIndex == 0u) {
+        s_wgCount = 0u;
+        s_wgBase = 0u;
     }
+    barrier();
 
     uint ringMode = uint(u.patchTanU.w + 0.5);
-    float farFade = (ringMode == 1u)
-        ? (1.0 - smoothstep(outerR - 14.0, outerR, dist)) * smoothstep(innerR, innerR + 2.5, dist)
-        : (1.0 - smoothstep(outerR - 2.5, outerR, dist) * 0.25);
-    if (farFade <= 0.03) return;
+    bool alive = (gl_GlobalInvocationID.x < u.dispatchMeta.x) && (gl_GlobalInvocationID.y < u.dispatchMeta.y);
+    GpuGrassBlade outBlade;
 
-    // 3. Only surviving visible blades (~8% of grid) run micro-tuft + macro-clump Voronoi!
-    float tuftRand;
-    vec2 toTuft;
-    voronoiClump(rawMeters, 2.4, tuftRand, toTuft); // ~42 cm natural grass tufts
-    if (densityRoll > bio.r * mix(0.74, 1.0, tuftRand)) return;
+    if (alive) {
+        ivec2 cellId = ivec2(floor(u.gridSnappedOrigin.xy)) + ivec2(gl_GlobalInvocationID.xy);
+        vec2 jitter = hash22(cellId);
+        float spacing = u.patchTanV.w;
 
-    vec2 localMeters = rawMeters + toTuft * 0.34;
-    vec2 patchUv = localMeters / patchSize + 0.5;
-    if (patchUv.x <= 0.01 || patchUv.x >= 0.99 || patchUv.y <= 0.01 || patchUv.y >= 0.99) return;
-    hSample = textureLod(u_HeightTex, patchUv, 0.0);
-    if (hSample.w < 0.70) return;
-    surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+        vec2 rawMeters = (vec2(cellId) + jitter) * spacing;
+        float patchSize = u.patchAnchorRelCam.w;
+        vec2 rawUv = rawMeters / patchSize + 0.5;
+        if (rawUv.x <= 0.01 || rawUv.x >= 0.99 || rawUv.y <= 0.01 || rawUv.y >= 0.99) alive = false;
 
-    // 4. Macro Voronoi meadow patches (~1.7 m) for organic height & color waves
-    float clumpRand;
-    vec2 toClump;
-    voronoiClump(localMeters, 0.58, clumpRand, toClump);
+        vec4 bio = vec4(0.0);
+        uint h = 0u;
+        float densityRoll = 1.0;
+        if (alive) {
+            bio = textureLod(u_BiomeTex, rawUv, 0.0);
+            if (bio.r <= 0.01) alive = false;
+            else {
+                h = hash2u(cellId ^ ivec2(733, 911));
+                densityRoll = float(h & 0xFFFFu) / 65535.0;
+                if (densityRoll > bio.r) alive = false;
+            }
+        }
 
-    float randA = float((h >> 16u) & 0xFFu) / 255.0;
-    float randB = float((h >> 24u) & 0xFFu) / 255.0;
+        vec4 hSample = vec4(0.0);
+        vec3 surfRelWorld = vec3(0.0);
+        float dist = 0.0;
+        float innerR = u.gridSnappedOrigin.z;
+        float outerR = u.gridSnappedOrigin.w;
+        if (alive) {
+            hSample = textureLod(u_HeightTex, rawUv, 0.0);
+            if (hSample.w < 0.70) alive = false;
+            else {
+                surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+                dist = length(surfRelWorld);
+                if (dist < innerR || dist > outerR) alive = false;
+            }
+        }
 
-    // Natural meadow proportions: lush 14..38 cm understory with 42..52 cm arching tuft crests
-    float heightMix = clumpRand * 0.45 + tuftRand * 0.30 + randA * 0.25;
-    float baseHeight = mix(0.15, 0.36, bio.g) * mix(0.55, 1.48, heightMix);
-    baseHeight *= farFade;
-    // Fine natural blade widths (1.6..2.8 cm Near, 3.6..6.0 cm Mid to fill distant horizon seamlessly)
-    float width = (ringMode == 0u ? mix(0.016, 0.028, randB) : mix(0.036, 0.060, randB)) * mix(0.88, 1.18, bio.g);
+        // 6-plane camera frustum cull (generous 1.4 m margin covers waist-high swaying arc + tuft offset)
+        if (alive) {
+            for (int i = 0; i < 6; i++) {
+                if (dot(u.frustumPlanes[i].xyz, surfRelWorld) + u.frustumPlanes[i].w < -1.4) {
+                    alive = false;
+                    break;
+                }
+            }
+        }
 
-    // 5. Query CubeSphere Spatial-Hash SurfaceInteractionField for live + persistent foot/body/wheel trampling!
-    vec3 planetPos = u.patchOriginInPlanet.xyz + hSample.xyz;
-    vec3 planetDir = normalize(planetPos);
-    uint interactSide;
-    vec4 interact = sampleInteractionField(planetDir, u.interactMeta.x, u.interactMeta.y, interactSide);
-    float crush = clamp(max(interact.b, interact.a), 0.0, 1.0);
+        // Graduated distance thinning + smooth cross-ring handoff (Ghost of Tsushima / UE5 trick!)
+        float farFade = 1.0;
+        float widthComp = 1.0;
+        if (alive) {
+            float keepProb = 1.0;
+            if (ringMode == 0u) {
+                // Near (0..20 m): 100% ultra-dense up to 11 m, smoothly thins across 11..20 m as Mid ramps in
+                float tNear = smoothstep(11.0, outerR, dist);
+                keepProb = mix(1.0, 0.30, tNear);
+                widthComp = mix(1.0, 1.42, tNear);
+                farFade = 1.0 - smoothstep(outerR - 2.2, outerR, dist) * 0.15;
+            } else if (ringMode == 1u) {
+                // Mid (16..68 m): smoothly fades in across 16..20 m, thins gradually to 68 m while widening blades
+                float tMid = smoothstep(22.0, outerR, dist);
+                keepProb = mix(1.0, 0.34, tMid);
+                widthComp = mix(1.0, 1.95, tMid);
+                farFade = smoothstep(innerR, innerR + 3.0, dist) * (1.0 - smoothstep(outerR - 6.0, outerR, dist) * 0.22);
+            } else {
+                // Far (60..195 m): wide 3-vert horizon ocean tapering smoothly into color-matched distant hills
+                float tFar = smoothstep(75.0, outerR, dist);
+                keepProb = mix(1.0, 0.26, tFar);
+                widthComp = mix(1.0, 2.25, tFar);
+                farFade = smoothstep(innerR, innerR + 8.0, dist) * (1.0 - smoothstep(outerR - 40.0, outerR, dist));
+            }
+            float gradRoll = float(((h >> 8u) ^ (h * 2654435761u)) & 0xFFFFu) / 65535.0;
+            if (gradRoll > keepProb || farFade <= 0.03) alive = false;
+        }
 
-    vec3 pushWorld = vec3(0.0);
-    if (dot(interact.rg, interact.rg) > 1e-4) {
-        vec3 axX, axY;
-        interactionCubeTangents(interactSide, axX, axY);
-        vec3 tU = normalize(axX - planetDir * dot(axX, planetDir));
-        vec3 tV = normalize(axY - planetDir * dot(axY, planetDir));
-        vec3 pushPlanet = tU * interact.r + tV * interact.g;
-        pushWorld = qrot(u.planetToWorldQuat, pushPlanet);
+        if (alive) {
+            // Dual-scale Voronoi clumping on surviving visible blades only
+            float tuftRand = 0.5;
+            vec2 toTuft = vec2(0.0);
+            vec2 localMeters = rawMeters;
+            if (ringMode < 2u) {
+                voronoiClump(rawMeters, 2.2, tuftRand, toTuft); // ~45 cm lush natural tufts
+                localMeters = rawMeters + toTuft * (ringMode == 0u ? 0.30 : 0.18);
+                vec2 patchUv = localMeters / patchSize + 0.5;
+                if (patchUv.x > 0.01 && patchUv.x < 0.99 && patchUv.y > 0.01 && patchUv.y < 0.99) {
+                    vec4 h2 = textureLod(u_HeightTex, patchUv, 0.0);
+                    if (h2.w >= 0.70) {
+                        hSample = h2;
+                        surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+                    }
+                }
+            }
+
+            float clumpRand;
+            vec2 toClump;
+            voronoiClump(localMeters, 0.38, clumpRand, toClump); // ~2.6 m sweeping meadow patches
+
+            float randA = float((h >> 16u) & 0xFFu) / 255.0;
+            float randB = float((h >> 24u) & 0xFFu) / 255.0;
+
+            // Waist-high Ghost of Tsushima wild meadow proportions (0.44..0.88 m layered understory + sweeping crests!)
+            float heightMix = clumpRand * 0.42 + tuftRand * 0.28 + randA * 0.30;
+            float baseHeight = mix(0.42, 0.76, bio.g) * mix(0.62, 1.32, heightMix);
+            baseHeight *= farFade;
+
+            // Width compensated cleanly across the 3 rings so density reads unbroken all the way to 195 m
+            float baseW = (ringMode == 0u) ? mix(0.022, 0.036, randB)
+                        : (ringMode == 1u) ? mix(0.052, 0.088, randB)
+                                           : mix(0.145, 0.245, randB);
+            float width = baseW * widthComp * mix(0.88, 1.18, bio.g);
+
+            vec3 planetPos = u.patchOriginInPlanet.xyz + hSample.xyz;
+            vec3 planetDir = normalize(planetPos);
+
+            // Query CubeSphere Spatial-Hash SurfaceInteractionField (Near + inner Mid rings where characters/vehicles exist)
+            float crush = 0.0;
+            vec3 pushWorld = vec3(0.0);
+            if (ringMode < 2u && dist < 48.0 && u.interactMeta.x > 0u) {
+                uint interactSide;
+                vec4 interact = sampleInteractionField(planetDir, u.interactMeta.x, u.interactMeta.y, interactSide);
+                crush = clamp(max(interact.b, interact.a), 0.0, 1.0);
+                if (dot(interact.rg, interact.rg) > 1e-4) {
+                    vec3 axX, axY;
+                    interactionCubeTangents(interactSide, axX, axY);
+                    vec3 tU = normalize(axX - planetDir * dot(axX, planetDir));
+                    vec3 tV = normalize(axY - planetDir * dot(axY, planetDir));
+                    vec3 pushPlanet = tU * interact.r + tV * interact.g;
+                    pushWorld = qrot(u.planetToWorldQuat, pushPlanet);
+                }
+            }
+
+            vec3 worldUp = normalize(qrot(u.planetToWorldQuat, planetDir));
+            // Blades fan naturally outward from tufts mixed with sweeping wind-aligned meadow flow
+            float splayAngle = (ringMode < 2u) ? atan(-toTuft.y, -toTuft.x) : (clumpRand * 6.2831853);
+            float angle = splayAngle + (randB - 0.5) * 2.8;
+
+            // Pack dryness (0..1) and clump shade (0..1) cleanly into a single float
+            float dry = clamp(bio.b + (clumpRand - 0.5) * 0.26 + (randA - 0.5) * 0.14, 0.0, 0.99);
+            float shade = clamp(0.78 + 0.22 * (clumpRand * 0.65 + tuftRand * 0.35), 0.5, 1.0);
+            float packedColor = floor(dry * 255.0) + shade * 0.5;
+
+            // World-anchored wind wave phase (zero swimming when camera moves!)
+            float worldWavePhase = dot(planetPos, u.patchTanU.xyz) * 0.14 + dot(planetPos, u.patchTanV.xyz) * 0.09 + randA * 1.1;
+
+            outBlade.posHeight = vec4(surfRelWorld - worldUp * 0.035, baseHeight);
+            outBlade.dirWidth  = vec4(cos(angle), sin(angle), width, packedColor);
+            outBlade.upAndBend = vec4(worldUp, crush);
+            outBlade.pushPhase = vec4(pushWorld, worldWavePhase);
+        }
     }
 
-    vec3 worldUp = normalize(qrot(u.planetToWorldQuat, planetDir));
-    // Tuft blades splay subtly outward from their tuft center mixed with organic randomness
-    float splayAngle = atan(-toTuft.y, -toTuft.x);
-    float angle = splayAngle + (randB - 0.5) * 2.4;
-
-    // Pack dryness (0..1) and clump shade (0..1) cleanly into a single float
-    float dry = clamp(bio.b + (clumpRand - 0.5) * 0.28 + (tuftRand - 0.5) * 0.12, 0.0, 0.99);
-    float shade = clamp(0.72 + 0.28 * (clumpRand * 0.65 + tuftRand * 0.35), 0.5, 1.0);
-    float packedColor = floor(dry * 255.0) + shade * 0.5;
-
-    // 6. Atomic compaction into Near (cmd 0) or Mid (cmd 1) indirect draw slot
-    uint slot = atomicAdd(cmds[ringMode].instanceCount, 1u);
-    if (slot >= u.interactMeta.z) {
-        atomicAdd(cmds[ringMode].instanceCount, -1u);
-        return;
+    // Workgroup shared-memory compaction: 1 global atomicAdd per 256 threads!
+    uint localSlot = 0u;
+    if (alive) {
+        localSlot = atomicAdd(s_wgCount, 1u);
     }
+    barrier();
 
-    uint dstIdx = u.interactMeta.w + slot;
-    GpuGrassBlade b;
-    b.posHeight = vec4(surfRelWorld - worldUp * 0.03, baseHeight);
-    b.dirWidth  = vec4(cos(angle), sin(angle), width, packedColor);
-    b.upAndBend = vec4(worldUp, crush);
-    b.pushPhase = vec4(pushWorld, randA * 6.2831853 + clumpRand * 3.14159);
-    blades[dstIdx] = b;
+    if (gl_LocalInvocationIndex == 0u && s_wgCount > 0u) {
+        uint prev = atomicAdd(cmds[ringMode].instanceCount, s_wgCount);
+        s_wgBase = prev;
+        if (prev >= u.interactMeta.z) {
+            atomicMin(cmds[ringMode].instanceCount, u.interactMeta.z);
+        } else if (prev + s_wgCount > u.interactMeta.z) {
+            atomicMin(cmds[ringMode].instanceCount, u.interactMeta.z);
+        }
+    }
+    barrier();
+
+    if (alive) {
+        uint globalSlot = s_wgBase + localSlot;
+        if (globalSlot < u.interactMeta.z) {
+            blades[u.interactMeta.w + globalSlot] = outBlade;
+        }
+    }
 }

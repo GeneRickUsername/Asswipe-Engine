@@ -44,6 +44,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     [Dependency] private GBufferRenderPass _gbuffer = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
+    [Dependency] private SurfaceInteractionPass _interaction = default!;
 
     private const int MaxInstancesPerBatch = 512;
     private const string MeshPipeline = "gbuffer", GlassPipeline = "glass", GroundPipeline = "terrain";
@@ -291,7 +292,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                     BiomeBufferOffset = firstBiome,
                     BiomeCount = _biomes - firstBiome,
                     PlanetRadius = settings.Radius,
-                    InteractionTilesPerSide = SurfaceInteractionPass.TilesPerSideFor(_ground.Trees[planet].Ground),
+                    InteractionTilesPerSide = _interaction.PackTilesAndDebug(_ground.Trees[planet].Ground),
                     PlanetSeedHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed)
                 };
                 scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));

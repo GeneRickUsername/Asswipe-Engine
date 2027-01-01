@@ -4,18 +4,17 @@ using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Silk.NET.Vulkan;
-using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Client.Graphics.Passes;
 
 /// <summary>
-/// Ghost of Tsushima–style GPU-driven opaque 3D Cubic-Bezier grass pass.
+/// Ghost of Tsushima / LabLeakInteractive–style 3-ring GPU-driven opaque 3D Cubic-Bezier grass pass.
 /// <list type="number">
-/// <item>Uploads updated 128×128 local curved-planet height + biome/zone snapshots asynchronously via staging copy.</item>
-/// <item>Dispatches <c>grass_cull.comp</c> twice (Near 21-vert blades 0–22 m + Mid 9-vert blades 20–54 m), culling
-/// frustum, slopes, water, <c>FoliageZone</c>/stamp clearings, reading the CubeSphere Spatial-Hash
-/// <see cref="SurfaceInteractionPass"/> trampling atlas, and compacting survivors into indirect draw buffers.</item>
-/// <item>Draws up to 131,072 live opaque curved 3D blades in two <c>vkCmdDrawIndirect</c> calls (zero discard, full Early-Z).</item>
+/// <item>Uploads dual-cascade 128×128 curved-planet height + biome/zone snapshots asynchronously (Near 64 m + Far 420 m).</item>
+/// <item>Dispatches <c>grass_cull.comp</c> 3 times (Near 15v 0–20 m, Mid 9v 16–68 m, Far 3v 60–195 m) using tight
+/// frustum-wedge grids, graduated distance thinning + dynamic width compensation, CubeSphere Spatial-Hash
+/// <see cref="SurfaceInteractionPass"/> trampling, and workgroup shared-memory compaction (1 global atomicAdd / 256 threads).</item>
+/// <item>Draws up to 327,680 live opaque curved 3D blades in 3 <c>vkCmdDrawIndirect</c> calls (zero discard, full Early-Z).</item>
 /// </list>
 /// </summary>
 public sealed class GrassPass : EngineClass, IDisposable
@@ -24,12 +23,18 @@ public sealed class GrassPass : EngineClass, IDisposable
     public const string DescriptorLayoutId = "grass";
 
     public const int SnapshotSize = 128;
-    public const float PatchSizeMeters = 112f;
-    public const int MaxNearBlades = 65536;
-    public const int MaxMidBlades = 65536;
-    public const int MaxTotalBlades = MaxNearBlades + MaxMidBlades; // 131,072 live blades/frame
-    public const uint NearVertexCount = 21u;
+    public const float NearPatchSizeMeters = 64f;
+    public const float FarPatchSizeMeters = 420f;
+
+    public const int MaxNearBlades = 163840;
+    public const int MaxMidBlades = 98304;
+    public const int MaxFarBlades = 65536;
+    public const int MaxTotalBlades = MaxNearBlades + MaxMidBlades + MaxFarBlades; // 327,680 live blades/frame
+
+    public const uint NearVertexCount = 15u;
     public const uint MidVertexCount = 9u;
+    public const uint FarVertexCount = 3u;
+    private const uint RingCount = 3u;
 
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private VulkanBufferManager _buffer = default!;
@@ -59,24 +64,28 @@ public sealed class GrassPass : EngineClass, IDisposable
     public unsafe struct GrassCullUbo
     {
         public Vector4 Frustum0, Frustum1, Frustum2, Frustum3, Frustum4, Frustum5;
-        public Vector4 PatchAnchorRelCam;    // xyz, w = patchSizeMeters
+        public Vector4 PatchAnchorRelCam;    // xyz, w = snapshotSizeMeters
         public Vector4 PatchOriginInPlanet;  // xyz, w = planetRadius
-        public Vector4 PatchTanU;            // xyz, w = ringMode (0 = Near, 1 = Mid)
+        public Vector4 PatchTanU;            // xyz, w = ringMode (0 = Near, 1 = Mid, 2 = Far)
         public Vector4 PatchTanV;            // xyz, w = spacingMeters
-        public Vector4 PatchUp;              // xyz, w = gridCount
+        public Vector4 PatchUp;              // xyz, w = gridCountX
         public Vector4 PlanetToWorldQuat;    // xyzw
         public Vector4 GridSnappedOrigin;    // xy = snapped cell origin, z = innerR, w = outerR
         public uint InteractTilesPerSide;
         public uint PlanetSeedHash;
         public uint MaxInstances;
         public uint BaseInstanceOffset;
+        public uint GridCountX;
+        public uint GridCountY;
+        public uint Pad0;
+        public uint Pad1;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct GrassPushConstants
     {
         public Matrix4x4 ViewProj;
-        public Vector4 WindParams; // x = time, y = windStrength, z = lodMode (0=Near, 1=Mid), w = 0
+        public Vector4 WindParams; // x = time, y = windStrength, z = lodMode (0=Near, 1=Mid, 2=Far), w = 0
         public Vector4 BaseColorA; // lush linear grass base
         public Vector4 TipColorA;  // sunlit linear grass tip
     }
@@ -85,11 +94,16 @@ public sealed class GrassPass : EngineClass, IDisposable
     private VulkanBuffer _indirectBuf = null!;
     private VulkanBuffer _cullUboNear = null!;
     private VulkanBuffer _cullUboMid = null!;
-    private VulkanBuffer _heightStaging = null!;
-    private VulkanBuffer _biomeStaging = null!;
+    private VulkanBuffer _cullUboFar = null!;
+    private VulkanBuffer _nearHeightStaging = null!;
+    private VulkanBuffer _nearBiomeStaging = null!;
+    private VulkanBuffer _farHeightStaging = null!;
+    private VulkanBuffer _farBiomeStaging = null!;
 
-    private VulkanTextureAsset _heightTex = null!;
-    private VulkanTextureAsset _biomeTex = null!;
+    private VulkanTextureAsset _nearHeightTex = null!;
+    private VulkanTextureAsset _nearBiomeTex = null!;
+    private VulkanTextureAsset _farHeightTex = null!;
+    private VulkanTextureAsset _farBiomeTex = null!;
 
     private ComputeProgram _compute = null!;
     private DescriptorPool _drawPool;
@@ -103,16 +117,20 @@ public sealed class GrassPass : EngineClass, IDisposable
     private bool _cullRecordedThisFrame;
     private bool _missingPipelineWarned;
 
-    private Vector4[]? _pendingHeights;
-    private byte[]? _pendingBiomes;
-    private GrassCullUbo _stagedNear;
-    private GrassCullUbo _stagedMid;
-    private uint _stagedNearGrid;
-    private uint _stagedMidGrid;
+    private Vector4[]? _pendingNearHeights;
+    private byte[]? _pendingNearBiomes;
+    private Vector4[]? _pendingFarHeights;
+    private byte[]? _pendingFarBiomes;
+
+    private GrassCullUbo _stagedNear, _stagedMid, _stagedFar;
+    private uint _stagedNearGx, _stagedNearGy;
+    private uint _stagedMidGx, _stagedMidGy;
+    private uint _stagedFarGx, _stagedFarGy;
 
     /// <summary>Live blade counts read back from the previous completed frame's indirect buffer (zero GPU stall).</summary>
     public uint LastNearBladeCount { get; private set; }
     public uint LastMidBladeCount { get; private set; }
+    public uint LastFarBladeCount { get; private set; }
 
     public unsafe void Initialize(uint framesInFlight = 2)
     {
@@ -124,24 +142,31 @@ public sealed class GrassPass : EngineClass, IDisposable
             properties: MemoryPropertyFlags.DeviceLocalBit);
 
         _indirectBuf = _buffer.CreateBuffer(
-            size: _framesInFlight * 2ul * (ulong)Marshal.SizeOf<DrawIndirectCmd>(),
+            size: _framesInFlight * RingCount * (ulong)Marshal.SizeOf<DrawIndirectCmd>(),
             usage: BufferUsageFlags.IndirectBufferBit | BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         ulong uboSize = (ulong)Marshal.SizeOf<GrassCullUbo>();
         _cullUboNear = _buffer.CreateBuffer(_framesInFlight * uboSize, BufferUsageFlags.UniformBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
         _cullUboMid  = _buffer.CreateBuffer(_framesInFlight * uboSize, BufferUsageFlags.UniformBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        _cullUboFar  = _buffer.CreateBuffer(_framesInFlight * uboSize, BufferUsageFlags.UniformBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
-        _heightStaging = _buffer.CreateBuffer((ulong)(SnapshotSize * SnapshotSize * 16), BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
-        _biomeStaging  = _buffer.CreateBuffer((ulong)(SnapshotSize * SnapshotSize * 4),  BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        ulong hBytes = (ulong)(SnapshotSize * SnapshotSize * 16);
+        ulong bBytes = (ulong)(SnapshotSize * SnapshotSize * 4);
+        _nearHeightStaging = _buffer.CreateBuffer(hBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        _nearBiomeStaging  = _buffer.CreateBuffer(bBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        _farHeightStaging  = _buffer.CreateBuffer(hBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        _farBiomeStaging   = _buffer.CreateBuffer(bBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
-        _heightTex = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R32G32B32A32Sfloat, Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
-        _biomeTex  = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R8G8B8A8Unorm,      Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+        _nearHeightTex = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R32G32B32A32Sfloat, Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+        _nearBiomeTex  = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R8G8B8A8Unorm,      Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+        _farHeightTex  = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R32G32B32A32Sfloat, Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+        _farBiomeTex   = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R8G8B8A8Unorm,      Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
 
-        // Two descriptor sets per frame in flight: set (f*2 + 0) = Near ring, set (f*2 + 1) = Mid ring
-        _compute = new ComputeProgram(_vulkan, sets: _framesInFlight * 2u, pushSize: 16,
+        // 3 descriptor sets per frame in flight: (f*3 + 0)=Near (Near cascade), (f*3 + 1)=Mid (Far cascade), (f*3 + 2)=Far (Far cascade)
+        _compute = new ComputeProgram(_vulkan, sets: _framesInFlight * RingCount, pushSize: 16,
             DescriptorType.StorageBuffer,        // 0: BladeBuffer
-            DescriptorType.StorageBuffer,        // 1: IndirectBuffer (this frame's 2 commands)
+            DescriptorType.StorageBuffer,        // 1: IndirectBuffer (this frame's 3 commands)
             DescriptorType.CombinedImageSampler, // 2: u_HeightTex
             DescriptorType.CombinedImageSampler, // 3: u_BiomeTex
             DescriptorType.StorageBuffer,        // 4: InteractionHashTable
@@ -149,24 +174,28 @@ public sealed class GrassPass : EngineClass, IDisposable
             DescriptorType.UniformBuffer);       // 6: GrassCullParams
 
         ulong frameBladeBytes = (ulong)(MaxTotalBlades * Marshal.SizeOf<GpuGrassBlade>());
-        ulong frameIndBytes = 2ul * (ulong)Marshal.SizeOf<DrawIndirectCmd>();
+        ulong frameIndBytes = RingCount * (ulong)Marshal.SizeOf<DrawIndirectCmd>();
 
         var vk = _vulkan.Vk;
         var writes = stackalloc WriteDescriptorSet[7];
         for (uint f = 0; f < _framesInFlight; f++)
         {
-            for (uint r = 0; r < 2; r++)
+            for (uint r = 0; r < RingCount; r++)
             {
-                uint setIdx = f * 2u + r;
+                uint setIdx = f * RingCount + r;
                 DescriptorSet set = _compute.Sets[setIdx];
+
+                var hTex = r == 0u ? _nearHeightTex : _farHeightTex;
+                var bTex = r == 0u ? _nearBiomeTex  : _farBiomeTex;
+                var uBuf = r == 0u ? _cullUboNear : (r == 1u ? _cullUboMid : _cullUboFar);
 
                 DescriptorBufferInfo bInfo = new() { Buffer = _bladeSsbo.Handle, Offset = f * frameBladeBytes, Range = frameBladeBytes };
                 DescriptorBufferInfo iInfo = new() { Buffer = _indirectBuf.Handle, Offset = f * frameIndBytes, Range = frameIndBytes };
-                DescriptorImageInfo hInfo = new() { Sampler = _heightTex.Sampler, ImageView = _heightTex.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
-                DescriptorImageInfo bioInfo = new() { Sampler = _biomeTex.Sampler, ImageView = _biomeTex.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+                DescriptorImageInfo hInfo = new() { Sampler = hTex.Sampler, ImageView = hTex.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+                DescriptorImageInfo bioInfo = new() { Sampler = bTex.Sampler, ImageView = bTex.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
                 DescriptorBufferInfo hashInfo = new() { Buffer = _interaction.HashTableSsbo.Handle, Offset = 0, Range = _interaction.HashTableSsbo.Size };
                 DescriptorImageInfo atlasInfo = new() { Sampler = _interaction.AtlasTexture.Sampler, ImageView = _interaction.AtlasTexture.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
-                DescriptorBufferInfo uInfo = new() { Buffer = (r == 0 ? _cullUboNear : _cullUboMid).Handle, Offset = f * uboSize, Range = uboSize };
+                DescriptorBufferInfo uInfo = new() { Buffer = uBuf.Handle, Offset = f * uboSize, Range = uboSize };
 
                 writes[0] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &bInfo };
                 writes[1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &iInfo };
@@ -193,19 +222,23 @@ public sealed class GrassPass : EngineClass, IDisposable
         _drawSets = new DescriptorSet[_framesInFlight];
     }
 
-    public void QueueSnapshotUpload(Vector4[] heights, byte[] biomes)
+    public void QueueSnapshotUpload(Vector4[] nearHeights, byte[] nearBiomes, Vector4[] farHeights, byte[] farBiomes)
     {
-        _pendingHeights = heights;
-        _pendingBiomes = biomes;
+        _pendingNearHeights = nearHeights;
+        _pendingNearBiomes  = nearBiomes;
+        _pendingFarHeights  = farHeights;
+        _pendingFarBiomes   = farBiomes;
         _pendingUpload = true;
     }
 
-    public void StageFrame(in GrassCullUbo nearUbo, uint nearGrid, in GrassCullUbo midUbo, uint midGrid)
+    public void StageFrame(
+        in GrassCullUbo nearUbo, uint nearGx, uint nearGy,
+        in GrassCullUbo midUbo,  uint midGx,  uint midGy,
+        in GrassCullUbo farUbo,  uint farGx,  uint farGy)
     {
-        _stagedNear = nearUbo;
-        _stagedNearGrid = nearGrid;
-        _stagedMid = midUbo;
-        _stagedMidGrid = midGrid;
+        _stagedNear = nearUbo; _stagedNearGx = nearGx; _stagedNearGy = nearGy;
+        _stagedMid  = midUbo;  _stagedMidGx  = midGx;  _stagedMidGy  = midGy;
+        _stagedFar  = farUbo;  _stagedFarGx  = farGx;  _stagedFarGy  = farGy;
         _cullStaged = true;
     }
 
@@ -217,52 +250,65 @@ public sealed class GrassPass : EngineClass, IDisposable
         _cullRecordedThisFrame = false;
         uint f = frameIndex % _framesInFlight;
 
-        // Read back the completed counts from this frame slot before resetting them (fence already waited!)
+        // Read back completed counts from this frame slot before resetting them (fence already waited!)
         var indSpan = _indirectBuf.GetMappedSpan<DrawIndirectCmd>();
-        LastNearBladeCount = indSpan[(int)(f * 2u + 0u)].InstanceCount;
-        LastMidBladeCount  = indSpan[(int)(f * 2u + 1u)].InstanceCount;
+        int baseCmd = (int)(f * RingCount);
+        LastNearBladeCount = indSpan[baseCmd + 0].InstanceCount;
+        LastMidBladeCount  = indSpan[baseCmd + 1].InstanceCount;
+        LastFarBladeCount  = indSpan[baseCmd + 2].InstanceCount;
 
-        // Upload new 128x128 curved-planet height + biome snapshot if ready
-        if (_pendingUpload && _pendingHeights != null && _pendingBiomes != null)
+        // Upload new dual-cascade 128x128 curved-planet height + biome snapshots if ready
+        if (_pendingUpload && _pendingNearHeights != null && _pendingNearBiomes != null && _pendingFarHeights != null && _pendingFarBiomes != null)
         {
             _pendingUpload = false;
-            _pendingHeights.AsSpan().CopyTo(_heightStaging.GetMappedSpan<Vector4>());
-            _pendingBiomes.AsSpan().CopyTo(_biomeStaging.GetMappedSpan<byte>());
+            _pendingNearHeights.AsSpan().CopyTo(_nearHeightStaging.GetMappedSpan<Vector4>());
+            _pendingNearBiomes.AsSpan().CopyTo(_nearBiomeStaging.GetMappedSpan<byte>());
+            _pendingFarHeights.AsSpan().CopyTo(_farHeightStaging.GetMappedSpan<Vector4>());
+            _pendingFarBiomes.AsSpan().CopyTo(_farBiomeStaging.GetMappedSpan<byte>());
 
             var prevLayout = _texturesInitialized ? ImageLayout.ShaderReadOnlyOptimal : ImageLayout.Undefined;
             _texturesInitialized = true;
 
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _heightTex.Image, prevLayout, ImageLayout.TransferDstOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _biomeTex.Image,  prevLayout, ImageLayout.TransferDstOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearHeightTex.Image, prevLayout, ImageLayout.TransferDstOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearBiomeTex.Image,  prevLayout, ImageLayout.TransferDstOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farHeightTex.Image,  prevLayout, ImageLayout.TransferDstOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farBiomeTex.Image,   prevLayout, ImageLayout.TransferDstOptimal);
 
             BufferImageCopy region = new()
             {
                 ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
                 ImageExtent = new Extent3D(SnapshotSize, SnapshotSize, 1)
             };
-            _vulkan.Vk.CmdCopyBufferToImage(cmd, _heightStaging.Handle, _heightTex.Image, ImageLayout.TransferDstOptimal, 1, &region);
-            _vulkan.Vk.CmdCopyBufferToImage(cmd, _biomeStaging.Handle,  _biomeTex.Image,  ImageLayout.TransferDstOptimal, 1, &region);
+            _vulkan.Vk.CmdCopyBufferToImage(cmd, _nearHeightStaging.Handle, _nearHeightTex.Image, ImageLayout.TransferDstOptimal, 1, &region);
+            _vulkan.Vk.CmdCopyBufferToImage(cmd, _nearBiomeStaging.Handle,  _nearBiomeTex.Image,  ImageLayout.TransferDstOptimal, 1, &region);
+            _vulkan.Vk.CmdCopyBufferToImage(cmd, _farHeightStaging.Handle,  _farHeightTex.Image,  ImageLayout.TransferDstOptimal, 1, &region);
+            _vulkan.Vk.CmdCopyBufferToImage(cmd, _farBiomeStaging.Handle,   _farBiomeTex.Image,   ImageLayout.TransferDstOptimal, 1, &region);
 
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _heightTex.Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _biomeTex.Image,  ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearHeightTex.Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearBiomeTex.Image,  ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farHeightTex.Image,  ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farBiomeTex.Image,   ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
             _hasSnapshot = true;
         }
 
         if (!_hasSnapshot || !_cullStaged) return;
 
         // Reset indirect commands for this frame slot
-        indSpan[(int)(f * 2u + 0u)] = new DrawIndirectCmd { VertexCount = NearVertexCount, InstanceCount = 0u, FirstVertex = 0u, FirstInstance = 0u };
-        indSpan[(int)(f * 2u + 1u)] = new DrawIndirectCmd { VertexCount = MidVertexCount,  InstanceCount = 0u, FirstVertex = 0u, FirstInstance = (uint)MaxNearBlades };
+        indSpan[baseCmd + 0] = new DrawIndirectCmd { VertexCount = NearVertexCount, InstanceCount = 0u, FirstVertex = 0u, FirstInstance = 0u };
+        indSpan[baseCmd + 1] = new DrawIndirectCmd { VertexCount = MidVertexCount,  InstanceCount = 0u, FirstVertex = 0u, FirstInstance = (uint)MaxNearBlades };
+        indSpan[baseCmd + 2] = new DrawIndirectCmd { VertexCount = FarVertexCount,  InstanceCount = 0u, FirstVertex = 0u, FirstInstance = (uint)(MaxNearBlades + MaxMidBlades) };
 
         _cullUboNear.GetMappedSpan<GrassCullUbo>()[(int)f] = _stagedNear;
         _cullUboMid.GetMappedSpan<GrassCullUbo>()[(int)f]  = _stagedMid;
+        _cullUboFar.GetMappedSpan<GrassCullUbo>()[(int)f]  = _stagedFar;
 
         Vector4 dummyPush = Vector4.Zero;
-        uint nearGroups = (_stagedNearGrid + 15u) / 16u;
-        uint midGroups  = (_stagedMidGrid + 15u) / 16u;
-
-        _compute.Run(cmd, f * 2u + 0u, "Assets/Shaders/grass_cull.comp", dummyPush, nearGroups, nearGroups);
-        _compute.Run(cmd, f * 2u + 1u, "Assets/Shaders/grass_cull.comp", dummyPush, midGroups,  midGroups);
+        if (_stagedNearGx > 0 && _stagedNearGy > 0)
+            _compute.Run(cmd, f * RingCount + 0u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedNearGx + 15u) / 16u, (_stagedNearGy + 15u) / 16u);
+        if (_stagedMidGx > 0 && _stagedMidGy > 0)
+            _compute.Run(cmd, f * RingCount + 1u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedMidGx + 15u) / 16u, (_stagedMidGy + 15u) / 16u);
+        if (_stagedFarGx > 0 && _stagedFarGy > 0)
+            _compute.Run(cmd, f * RingCount + 2u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedFarGx + 15u) / 16u, (_stagedFarGy + 15u) / 16u);
 
         // Barrier: Compute shader writes -> DrawIndirect command read & Vertex shader SSBO read
         MemoryBarrier barrier = new()
@@ -279,7 +325,7 @@ public sealed class GrassPass : EngineClass, IDisposable
         _cullRecordedThisFrame = true;
     }
 
-    /// <summary>Draws all surviving Near + Mid opaque 3D Bezier blades in 2 vkCmdDrawIndirect calls inside the G-buffer pass.</summary>
+    /// <summary>Draws all surviving Near + Mid + Far opaque 3D Bezier blades in 3 vkCmdDrawIndirect calls inside the G-buffer pass.</summary>
     public unsafe void Draw(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewFromEye, float timeSeconds)
     {
         if (!_cullRecordedThisFrame) return;
@@ -299,24 +345,28 @@ public sealed class GrassPass : EngineClass, IDisposable
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipe.PipelineLayout, 0, 1, &set, 0, null);
 
         ulong cmdSize = (ulong)Marshal.SizeOf<DrawIndirectCmd>();
-        ulong baseOffset = f * 2ul * cmdSize;
+        ulong baseOffset = f * RingCount * cmdSize;
 
-        // Near LOD: 21-vert curved Bezier blades (0..21 m)
-        var pushNear = new GrassPushConstants
+        // Near LOD: 15-vert sweeping Cubic-Bezier blades (0..20 m)
+        var push = new GrassPushConstants
         {
             ViewProj = viewFromEye,
-            WindParams = new Vector4(timeSeconds, 0.24f, 0f, 0f),
-            BaseColorA = new Vector4(0.048f, 0.108f, 0.024f, 1f),
-            TipColorA  = new Vector4(0.142f, 0.215f, 0.048f, 1f)
+            WindParams = new Vector4(timeSeconds, 0.28f, 0f, 0f),
+            BaseColorA = new Vector4(0.078f, 0.158f, 0.040f, 1f),
+            TipColorA  = new Vector4(0.205f, 0.285f, 0.078f, 1f)
         };
-        vk.CmdPushConstants(cmd, pipe.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(GrassPushConstants), &pushNear);
+        vk.CmdPushConstants(cmd, pipe.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(GrassPushConstants), &push);
         vk.CmdDrawIndirect(cmd, _indirectBuf.Handle, baseOffset, 1, (uint)cmdSize);
 
-        // Mid LOD: 9-vert curved Bezier blades (20..54 m)
-        var pushMid = pushNear;
-        pushMid.WindParams.Z = 1f;
-        vk.CmdPushConstants(cmd, pipe.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(GrassPushConstants), &pushMid);
+        // Mid LOD: 9-vert curved blades (16..68 m)
+        push.WindParams.Z = 1f;
+        vk.CmdPushConstants(cmd, pipe.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(GrassPushConstants), &push);
         vk.CmdDrawIndirect(cmd, _indirectBuf.Handle, baseOffset + cmdSize, 1, (uint)cmdSize);
+
+        // Far LOD: 3-vert wide horizon blades (60..195 m)
+        push.WindParams.Z = 2f;
+        vk.CmdPushConstants(cmd, pipe.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(GrassPushConstants), &push);
+        vk.CmdDrawIndirect(cmd, _indirectBuf.Handle, baseOffset + 2ul * cmdSize, 1, (uint)cmdSize);
     }
 
     private unsafe void EnsureDrawSets()
@@ -358,9 +408,14 @@ public sealed class GrassPass : EngineClass, IDisposable
         _indirectBuf?.Dispose();
         _cullUboNear?.Dispose();
         _cullUboMid?.Dispose();
-        _heightStaging?.Dispose();
-        _biomeStaging?.Dispose();
-        _heightTex?.Dispose();
-        _biomeTex?.Dispose();
+        _cullUboFar?.Dispose();
+        _nearHeightStaging?.Dispose();
+        _nearBiomeStaging?.Dispose();
+        _farHeightStaging?.Dispose();
+        _farBiomeStaging?.Dispose();
+        _nearHeightTex?.Dispose();
+        _nearBiomeTex?.Dispose();
+        _farHeightTex?.Dispose();
+        _farBiomeTex?.Dispose();
     }
 }

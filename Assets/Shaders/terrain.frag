@@ -191,12 +191,12 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
     vec3 tX = vec3(0.0, 0.0, 1.0), tY = vec3(0.0, 0.0, 1.0), tZ = vec3(0.0, 0.0, 1.0);
     vec4 d, nh;
 
-    // On GRASS_LAYER: up close (< 45 m) where GPU-driven 3D Bezier grass blades grow, show rich earthy soil/loam +
-    // mossy root-mat instead of flat painted 2D grass blades, then smoothly blend to meadow green in the distance!
+    // On GRASS_LAYER: up close (< 165 m) where 3-ring GPU Bezier grass blades grow, show rich earthy soil/loam +
+    // mossy root-mat, then smoothly transition into color-matched meadow turf where Far 3D blades taper out (155..195 m)!
     uint sampleLayer = layer;
     float nearSoilMask = 0.0;
     if (layer == GRASS_LAYER) {
-        nearSoilMask = 1.0 - smoothstep(26.0, 62.0, proj.camDist);
+        nearSoilMask = 1.0 - smoothstep(65.0, 165.0, proj.camDist);
         if (nearSoilMask > 0.5) sampleLayer = SOIL_LAYER;
     }
 
@@ -424,26 +424,65 @@ void main() {
         ground.specular = mix(ground.specular, 0.78, wet);
     }
 
+    // Unpack interaction tile count (low 28 bits) and F9 ground debug visualization mode (top 4 bits)
+    uint interactTiles = fragInteractInfo.x & 0x0FFFFFFFu;
+    uint debugMode     = (fragInteractInfo.x >> 28u) & 0xFu;
+
     // Persistent 3D footprints, body crawl trails, and tire ruts from the CubeSphere Spatial-Hash SurfaceInteractionField!
-    if (camDist < 42.0 && fragInteractInfo.x > 0u && steep < 0.75) {
+    if (camDist < 48.0 && interactTiles > 0u && steep < 0.75) {
         float dep;
         vec2 gUV;
         uint fSide;
         vec3 pDir = normalize(fragPlanetPos);
-        if (sampleInteractionFootprint(pDir, fragInteractInfo.x, fragInteractInfo.y, dep, gUV, fSide)) {
-            float fade = (1.0 - smoothstep(26.0, 42.0, camDist)) * (1.0 - steep);
+        if (sampleInteractionFootprint(pDir, interactTiles, fragInteractInfo.y, dep, gUV, fSide)) {
+            float fade = (1.0 - smoothstep(30.0, 48.0, camDist)) * (1.0 - steep);
             vec3 axX, axY;
             interactionCubeTangents(fSide, axX, axY);
             vec3 tU = normalize(axX - pDir * dot(axX, pDir));
             vec3 tV = normalize(axY - pDir * dot(axY, pDir));
             // Recessed bowl normal perturbation: positive gradient tilts normal into the stamped footprint depression
-            float dentStrength = (a.groundLayer == SAND_LAYER || a.groundLayer == SNOW_LAYER) ? 0.55 : 0.34;
+            float dentStrength = (a.groundLayer == SAND_LAYER || a.groundLayer == SNOW_LAYER) ? 0.65 : 0.38;
             ground.normal = normalize(ground.normal + (tU * gUV.x + tV * gUV.y) * (dentStrength * fade));
             // Compacted sand/snow/soil inside footprints is subtly shadowed and slightly smoother from compression
             float packed = clamp(dep * fade, 0.0, 1.0);
-            ground.albedo *= mix(vec3(1.0), vec3(0.78, 0.74, 0.67), packed);
-            ground.roughness = mix(ground.roughness, max(0.38, ground.roughness - 0.14), packed);
+            ground.albedo *= mix(vec3(1.0), vec3(0.76, 0.72, 0.65), packed);
+            ground.roughness = mix(ground.roughness, max(0.36, ground.roughness - 0.14), packed);
         }
+    }
+
+    // F9 On-Ground 2D Debug Visualizer:
+    //   Mode 1 = Live CubeSphere SurfaceInteractionField (Cyan/White = permanent B footprints/ruts,
+    //            Red/Green = live RG grass push vector, Magenta = elastic A crush, Green grid = active 4m tiles)
+    //   Mode 2 = Terrain POM Displacement Heightmap (deep purple cavities -> teal mid -> gold/white peaks)
+    if (debugMode == 1u && interactTiles > 0u) {
+        vec4 dbgField;
+        vec2 dbgUv;
+        bool hasTile;
+        sampleInteractionDebug(normalize(fragPlanetPos), interactTiles, fragInteractInfo.y, dbgField, dbgUv, hasTile);
+        vec3 vis = ground.albedo * 0.38;
+        if (hasTile) {
+            float edge = max(step(dbgUv.x, 0.015), max(step(0.985, dbgUv.x), max(step(dbgUv.y, 0.015), step(0.985, dbgUv.y))));
+            float subGrid = max(step(fract(dbgUv.x * 8.0), 0.03), step(fract(dbgUv.y * 8.0), 0.03));
+            vis += vec3(0.01, 0.04, 0.02) + vec3(0.02, 0.12, 0.05) * subGrid + vec3(0.10, 0.75, 0.25) * edge;
+
+            // RG horizontal push vector around each skeleton limb
+            float pushMag = clamp(length(dbgField.rg), 0.0, 1.0);
+            vec3 pushCol = vec3(0.5 + 0.5 * dbgField.r, 0.5 + 0.5 * dbgField.g, 0.05);
+            vis = mix(vis, pushCol * 0.90, clamp(pushMag * 0.85, 0.0, 0.85));
+
+            // A elastic grass crush halo (magenta)
+            vis = mix(vis, vec3(0.85, 0.12, 0.75), clamp(dbgField.a * 0.55, 0.0, 0.55));
+
+            // B permanent ground depression (bright electric cyan -> white core for crisp left/right feet & body!)
+            float foot = clamp(dbgField.b, 0.0, 1.0);
+            vis = mix(vis, mix(vec3(0.05, 0.75, 1.0), vec3(1.0, 1.0, 1.0), foot), smoothstep(0.02, 0.35, foot));
+        }
+        ground.albedo = clamp(vis, 0.0, 1.0);
+    } else if (debugMode == 2u) {
+        float h = clamp(ground.height, 0.0, 1.0);
+        vec3 hCol = mix(vec3(0.06, 0.03, 0.14), vec3(0.05, 0.45, 0.55), smoothstep(0.0, 0.5, h));
+        hCol = mix(hCol, vec3(0.95, 0.88, 0.45), smoothstep(0.5, 1.0, h));
+        ground.albedo = hCol;
     }
 
     outAlbedo = vec4(ground.albedo, 1.0);

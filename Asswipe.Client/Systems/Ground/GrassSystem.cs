@@ -16,21 +16,21 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Ground;
 
 /// <summary>
-/// Maintains a smooth camera-anchored 128×128 curved-planet height + biome/FoliageZone snapshot on a background thread
-/// and feeds camera frustum planes + world-snapped grid coordinates into <see cref="GrassPass"/> for GPU Compute +
-/// Indirect opaque 3D Bezier grass rendering.
+/// Maintains a dual-cascade camera-anchored curved-planet height + biome/FoliageZone snapshot (Near 64 m + Far 420 m)
+/// on a background thread and computes tight frustum-wedge world-snapped dispatch rectangles for all 3 grass LOD rings
+/// (Near 0–20 m, Mid 16–68 m, Far 60–195 m) in <see cref="GrassPass"/>.
 /// </summary>
 public sealed class GrassSystem : EntitySystem
 {
-    private const float NearSpacing = 0.095f;
-    private const uint NearGrid = 448u; // ~42.5 m box covering 0..21 m radius
-    private const float MidSpacing = 0.21f;
-    private const uint MidGrid = 496u;  // ~104 m box covering 18.5..52 m radius
-    private const double ReanchorDistance = 14.0;
+    private const float NearSpacing = 0.052f; // ~370 blades/m^2 ultra-dense Ghost of Tsushima near carpet
+    private const float MidSpacing  = 0.165f; // graduated mid carpet with dynamic width compensation (zero cap truncation)
+    private const float FarSpacing  = 0.52f;  // wide 3-vert horizon ocean out to 195 m (zero cap truncation)
+    private const double ReanchorDistance = 12.0;
 
     [Dependency] private GroundSystem _ground = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private GrassPass _pass = default!;
+    [Dependency] private SurfaceInteractionPass _interaction = default!;
 
     private sealed record SnapshotResult(
         Entity Planet,
@@ -39,8 +39,10 @@ public sealed class GrassSystem : EntitySystem
         Vector3 TanV,
         Vector3 Up,
         int ZoneFingerprint,
-        Vector4[] Heights,
-        byte[] Biomes);
+        Vector4[] NearHeights,
+        byte[] NearBiomes,
+        Vector4[] FarHeights,
+        byte[] FarBiomes);
 
     private readonly ConcurrentQueue<SnapshotResult> _ready = new();
     private SnapshotResult? _active;
@@ -58,13 +60,18 @@ public sealed class GrassSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _frame++;
-        if (!Enabled) { _pass.StageEmpty(); return; }
+        // Automatically hide 3D grass when F9 ground debug visualizer is active so the 2D map is unobstructed
+        if (!Enabled || _interaction.DebugVisualizeMode != 0u)
+        {
+            _pass.StageEmpty();
+            return;
+        }
 
         while (_ready.TryDequeue(out var done))
         {
             _building = false;
             _active = done;
-            _pass.QueueSnapshotUpload(done.Heights, done.Biomes);
+            _pass.QueueSnapshotUpload(done.NearHeights, done.NearBiomes, done.FarHeights, done.FarBiomes);
         }
 
         var eye = RenderFrameContext.Eye;
@@ -91,7 +98,7 @@ public sealed class GrassSystem : EntitySystem
         var eyeInPlanet = frame.In(eye);
         if (eyeInPlanet.Length < 1.0) { _pass.StageEmpty(); return; }
         double alt = eyeInPlanet.Length - ground.Radius;
-        if (alt > ground.Highest + 85.0)
+        if (alt > ground.Highest + 185.0)
         {
             _pass.StageEmpty();
             return;
@@ -121,15 +128,15 @@ public sealed class GrassSystem : EntitySystem
             var anchor = surfUnderEye;
             var up = eyeDir.ToFloat();
 
-            // Stable tangent basis from planet axes so re-anchoring preserves world-aligned grid smoothly
             Vector3 refAxis = MathF.Abs(up.Y) < 0.92f ? Vector3.UnitY : Vector3.UnitX;
             Vector3 tanU = Vector3.Normalize(Vector3.Cross(refAxis, up));
             Vector3 tanV = Vector3.Cross(up, tanU);
 
             Task.Run(() =>
             {
-                var res = BuildSnapshot(planet, ground, relief, seaLevel, biomes, zones, anchor, tanU, tanV, up);
-                _ready.Enqueue(res);
+                BuildCascade(ground, relief, seaLevel, biomes, zones, anchor, tanU, tanV, GrassPass.NearPatchSizeMeters, out var nh, out var nb);
+                BuildCascade(ground, relief, seaLevel, biomes, zones, anchor, tanU, tanV, GrassPass.FarPatchSizeMeters,  out var fh, out var fb);
+                _ready.Enqueue(new SnapshotResult(planet, anchor, tanU, tanV, up, zones.Fingerprint, nh, nb, fh, fb));
             });
         }
 
@@ -139,29 +146,76 @@ public sealed class GrassSystem : EntitySystem
             return;
         }
 
-        // Compute camera offset in the active patch tangent plane for world-snapped grid origins (zero grass swimming!)
         var anchorWorld = frame.Out(_active.AnchorInPlanet);
         var anchorRelCam = (anchorWorld - eye).ToFloat();
         var eyeRelAnchor = (eyeInPlanet - _active.AnchorInPlanet).ToFloat();
         float camU = Vector3.Dot(eyeRelAnchor, _active.TanU);
         float camV = Vector3.Dot(eyeRelAnchor, _active.TanV);
 
-        // Extract 6 frustum planes from camera-relative ViewProjection matrix
+        // Project camera forward into patch tangent plane for tight frustum-wedge dispatch bounds (skips ~70% behind camera!)
+        var q = frame.TurnFloat;
+        var camFwdPlanet = Vector3.Transform(RenderFrameContext.CameraForward, Quaternion.Inverse(q));
+        float fu = Vector3.Dot(camFwdPlanet, _active.TanU);
+        float fv = Vector3.Dot(camFwdPlanet, _active.TanV);
+        float horizLen = MathF.Sqrt(fu * fu + fv * fv);
+
         var vp = RenderFrameContext.ViewFromEye.ToFloat();
         Span<Vector4> planes = stackalloc Vector4[6];
         ExtractFrustumPlanes(vp, planes);
-
-        var q = frame.TurnFloat;
-        uint interactTiles = SurfaceInteractionPass.TilesPerSideFor(ground);
-        uint planetHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed);
         Vector4 p0 = planes[0], p1 = planes[1], p2 = planes[2], p3 = planes[3], p4 = planes[4], p5 = planes[5];
 
-        GrassPass.GrassCullUbo MakeUbo(uint ringMode, float spacing, uint gridN, float innerR, float outerR, uint maxInst, uint baseOffset)
+        uint interactTiles = SurfaceInteractionPass.TilesPerSideFor(ground);
+        uint planetHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed);
+        var anchorInPlanetF = _active.AnchorInPlanet.ToFloat();
+        var activeTanU = _active.TanU;
+        var activeTanV = _active.TanV;
+        var activeUp = _active.Up;
+
+        (GrassPass.GrassCullUbo ubo, uint gx, uint gy) MakeRing(
+            uint ringMode, float spacing, float patchSize, float innerR, float outerR, uint maxInst, uint baseOffset)
         {
-            float halfSpan = gridN * 0.5f;
-            float snapX = MathF.Floor(camU / spacing - halfSpan);
-            float snapY = MathF.Floor(camV / spacing - halfSpan);
-            return new GrassPass.GrassCullUbo
+            float halfPatch = patchSize * 0.49f;
+            float minU, maxU, minV, maxV;
+
+            if (horizLen < 0.25f)
+            {
+                // Looking nearly straight down/up: dispatch symmetric circle around camera
+                minU = camU - outerR; maxU = camU + outerR;
+                minV = camV - outerR; maxV = camV + outerR;
+            }
+            else
+            {
+                float dfu = fu / horizLen, dfv = fv / horizLen;
+                float ru = -dfv, rv = dfu;
+                float backPad = MathF.Min(outerR, 4.5f);
+                float sideHalf = outerR * 1.42f; // generous >108 deg cone margin
+
+                float u0 = camU - dfu * backPad - ru * backPad;
+                float v0 = camV - dfv * backPad - rv * backPad;
+                float u1 = camU - dfu * backPad + ru * backPad;
+                float v1 = camV - dfv * backPad + rv * backPad;
+                float u2 = camU + dfu * outerR - ru * sideHalf;
+                float v2 = camV + dfv * outerR - rv * sideHalf;
+                float u3 = camU + dfu * outerR + ru * sideHalf;
+                float v3 = camV + dfv * outerR + rv * sideHalf;
+
+                minU = MathF.Max(camU - outerR, MathF.Min(MathF.Min(u0, u1), MathF.Min(u2, u3)));
+                maxU = MathF.Min(camU + outerR, MathF.Max(MathF.Max(u0, u1), MathF.Max(u2, u3)));
+                minV = MathF.Max(camV - outerR, MathF.Min(MathF.Min(v0, v1), MathF.Min(v2, v3)));
+                maxV = MathF.Min(camV + outerR, MathF.Max(MathF.Max(v0, v1), MathF.Max(v2, v3)));
+            }
+
+            minU = Math.Clamp(minU, -halfPatch, halfPatch);
+            maxU = Math.Clamp(maxU, -halfPatch, halfPatch);
+            minV = Math.Clamp(minV, -halfPatch, halfPatch);
+            maxV = Math.Clamp(maxV, -halfPatch, halfPatch);
+
+            float snapX = MathF.Floor(minU / spacing);
+            float snapY = MathF.Floor(minV / spacing);
+            uint gx = maxU > minU ? (uint)Math.Clamp((int)(MathF.Ceiling(maxU / spacing) - snapX) + 1, 0, 1024) : 0u;
+            uint gy = maxV > minV ? (uint)Math.Clamp((int)(MathF.Ceiling(maxV / spacing) - snapY) + 1, 0, 1024) : 0u;
+
+            var ubo = new GrassPass.GrassCullUbo
             {
                 Frustum0 = p0,
                 Frustum1 = p1,
@@ -169,27 +223,30 @@ public sealed class GrassSystem : EntitySystem
                 Frustum3 = p3,
                 Frustum4 = p4,
                 Frustum5 = p5,
-                PatchAnchorRelCam = new Vector4(anchorRelCam, GrassPass.PatchSizeMeters),
-                PatchOriginInPlanet = new Vector4(_active.AnchorInPlanet.ToFloat(), settings.Radius),
-                PatchTanU = new Vector4(_active.TanU, ringMode),
-                PatchTanV = new Vector4(_active.TanV, spacing),
-                PatchUp = new Vector4(_active.Up, gridN),
+                PatchAnchorRelCam = new Vector4(anchorRelCam, patchSize),
+                PatchOriginInPlanet = new Vector4(anchorInPlanetF, settings.Radius),
+                PatchTanU = new Vector4(activeTanU, ringMode),
+                PatchTanV = new Vector4(activeTanV, spacing),
+                PatchUp = new Vector4(activeUp, gx),
                 PlanetToWorldQuat = new Vector4(q.X, q.Y, q.Z, q.W),
                 GridSnappedOrigin = new Vector4(snapX, snapY, innerR, outerR),
                 InteractTilesPerSide = interactTiles,
                 PlanetSeedHash = planetHash,
                 MaxInstances = maxInst,
-                BaseInstanceOffset = baseOffset
+                BaseInstanceOffset = baseOffset,
+                GridCountX = gx,
+                GridCountY = gy
             };
+            return (ubo, gx, gy);
         }
 
-        var nearUbo = MakeUbo(0u, NearSpacing, NearGrid, 0f, 21f, (uint)GrassPass.MaxNearBlades, 0u);
-        var midUbo  = MakeUbo(1u, MidSpacing,  MidGrid, 18.5f, 52f, (uint)GrassPass.MaxMidBlades, (uint)GrassPass.MaxNearBlades);
-        _pass.StageFrame(nearUbo, NearGrid, midUbo, MidGrid);
+        var (nearUbo, nGx, nGy) = MakeRing(0u, NearSpacing, GrassPass.NearPatchSizeMeters, 0f,    20f,  (uint)GrassPass.MaxNearBlades, 0u);
+        var (midUbo,  mGx, mGy) = MakeRing(1u, MidSpacing,  GrassPass.FarPatchSizeMeters,  16f,   68f,  (uint)GrassPass.MaxMidBlades,  (uint)GrassPass.MaxNearBlades);
+        var (farUbo,  fGx, fGy) = MakeRing(2u, FarSpacing,  GrassPass.FarPatchSizeMeters,  60f,   195f, (uint)GrassPass.MaxFarBlades,  (uint)(GrassPass.MaxNearBlades + GrassPass.MaxMidBlades));
+        _pass.StageFrame(nearUbo, nGx, nGy, midUbo, mGx, mGy, farUbo, fGx, fGy);
     }
 
-    private static SnapshotResult BuildSnapshot(
-        Entity planet,
+    private static void BuildCascade(
         PlanetGround ground,
         float relief,
         float seaLevelRatio,
@@ -198,15 +255,16 @@ public sealed class GrassSystem : EntitySystem
         Vector3D<double> anchor,
         Vector3 tanU,
         Vector3 tanV,
-        Vector3 up)
+        float size,
+        out Vector4[] heights,
+        out byte[] biomeBytes)
     {
         const int N = GrassPass.SnapshotSize;
-        float size = GrassPass.PatchSizeMeters;
         double seaLevelMeters = seaLevelRatio * relief;
-        double normalEps = 0.85 / ground.Radius;
+        double normalEps = Math.Max(0.85, size / N) / ground.Radius;
 
-        var heights = new Vector4[N * N];
-        var biomeBytes = new byte[N * N * 4];
+        heights = new Vector4[N * N];
+        biomeBytes = new byte[N * N * 4];
         bool anyZones = zones.AnyOverlapsSphere(anchor, size * 0.85 + 30.0);
 
         for (int y = 0; y < N; y++)
@@ -220,7 +278,6 @@ public sealed class GrassSystem : EntitySystem
                 var gp = ground.At(dir);
                 var surfPos = dir * (ground.Radius + gp.Height);
 
-                // Slope dot product from 2 orthogonal tangent probes
                 double hA = ground.HeightOf(Vector3D.Normalize(dir + tanU.ToDouble() * normalEps));
                 double hB = ground.HeightOf(Vector3D.Normalize(dir + tanV.ToDouble() * normalEps));
                 float stepM = (float)(normalEps * ground.Radius);
@@ -231,28 +288,27 @@ public sealed class GrassSystem : EntitySystem
                 int idx = y * N + x;
                 heights[idx] = new Vector4((surfPos - anchor).ToFloat(), slopeDot);
 
-                // Evaluate biome grass density, height, dryness, and FoliageZone / LevelStamp clearings!
-                float density = 0f, heightScale = 0.6f, dryness = 0f;
+                float density = 0f, heightScale = 0.72f, dryness = 0f;
                 float altAboveSea = gp.Height - (float)seaLevelMeters;
-                if (altAboveSea > 0.65f && slopeDot > 0.76f && biomes.Length > 0)
+                if (altAboveSea > 0.65f && slopeDot > 0.74f && biomes.Length > 0)
                 {
                     var biome = NearestBiome(gp, biomes);
                     switch (biome.Ground)
                     {
                         case GroundLayer.Grass:
                             bool isWarmDry = biome.Temperature > 70f || biome.Precipitation < 0.35f;
-                            density = isWarmDry ? 0.68f : 0.96f;
-                            heightScale = isWarmDry ? 0.78f : 0.85f;
+                            density = isWarmDry ? 0.76f : 0.98f;
+                            heightScale = isWarmDry ? 0.80f : 0.92f;
                             dryness = biome.Temperature > 70f ? 0.78f : (biome.Precipitation < 0.35f ? 0.55f : 0.08f);
                             break;
                         case GroundLayer.LeafLitter:
-                            density = 0.42f;
-                            heightScale = 0.55f;
+                            density = 0.48f;
+                            heightScale = 0.60f;
                             dryness = 0.14f;
                             break;
                         case GroundLayer.Soil:
-                            density = 0.35f;
-                            heightScale = 0.48f;
+                            density = 0.38f;
+                            heightScale = 0.52f;
                             dryness = 0.48f;
                             break;
                         default:
@@ -260,12 +316,9 @@ public sealed class GrassSystem : EntitySystem
                             break;
                     }
 
-                    // Smooth altitude alpine grassline fade
                     density *= 1f - Math.Clamp((altAboveSea - 420f) / 140f, 0f, 1f);
-                    // Natural slope thinning near rocky cliffs
-                    density *= Math.Clamp((slopeDot - 0.76f) / 0.12f, 0f, 1f);
+                    density *= Math.Clamp((slopeDot - 0.74f) / 0.12f, 0f, 1f);
 
-                    // Respect authorable FoliageZones AND automatic LevelStamp building clearings!
                     if (anyZones && density > 0f)
                     {
                         var eval = zones.Evaluate(surfPos, "MeadowGrass");
@@ -280,8 +333,6 @@ public sealed class GrassSystem : EntitySystem
                 biomeBytes[idx * 4 + 3] = 255;
             }
         }
-
-        return new SnapshotResult(planet, anchor, tanU, tanV, up, zones.Fingerprint, heights, biomeBytes);
     }
 
     private static BiomePrototype NearestBiome(in GroundPoint point, BiomePrototype[] biomes)
@@ -303,13 +354,12 @@ public sealed class GrassSystem : EntitySystem
 
     private static void ExtractFrustumPlanes(in Matrix4x4 m, Span<Vector4> p)
     {
-        // Row-vector clip space (v * M): x in [-w,w], y in [-w,w], z in [0,w] (Vulkan reversed-Z)
-        p[0] = NormalizePlane(new Vector4(m.M14 + m.M11, m.M24 + m.M21, m.M34 + m.M31, m.M44 + m.M41)); // Left
-        p[1] = NormalizePlane(new Vector4(m.M14 - m.M11, m.M24 - m.M21, m.M34 - m.M31, m.M44 - m.M41)); // Right
-        p[2] = NormalizePlane(new Vector4(m.M14 + m.M12, m.M24 + m.M22, m.M34 + m.M32, m.M44 + m.M42)); // Bottom
-        p[3] = NormalizePlane(new Vector4(m.M14 - m.M12, m.M24 - m.M22, m.M34 - m.M32, m.M44 - m.M42)); // Top
-        p[4] = NormalizePlane(new Vector4(m.M13,         m.M23,         m.M33,         m.M43));         // Far (z >= 0)
-        p[5] = NormalizePlane(new Vector4(m.M14 - m.M13, m.M24 - m.M23, m.M34 - m.M33, m.M44 - m.M43)); // Near (z <= w)
+        p[0] = NormalizePlane(new Vector4(m.M14 + m.M11, m.M24 + m.M21, m.M34 + m.M31, m.M44 + m.M41));
+        p[1] = NormalizePlane(new Vector4(m.M14 - m.M11, m.M24 - m.M21, m.M34 - m.M31, m.M44 - m.M41));
+        p[2] = NormalizePlane(new Vector4(m.M14 + m.M12, m.M24 + m.M22, m.M34 + m.M32, m.M44 + m.M42));
+        p[3] = NormalizePlane(new Vector4(m.M14 - m.M12, m.M24 - m.M22, m.M34 - m.M32, m.M44 - m.M42));
+        p[4] = NormalizePlane(new Vector4(m.M13,         m.M23,         m.M33,         m.M43));
+        p[5] = NormalizePlane(new Vector4(m.M14 - m.M13, m.M24 - m.M23, m.M34 - m.M33, m.M44 - m.M43));
     }
 
     private static Vector4 NormalizePlane(Vector4 pl)

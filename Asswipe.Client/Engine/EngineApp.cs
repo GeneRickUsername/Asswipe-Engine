@@ -75,6 +75,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private bool _screenshotMapLoaded;
     private bool _screenshotWormholeExit;
     private bool _screenshotTeleported;
+    private uint _screenshotDebugGround;
 
     private string? _animCaptureDir;
     private string? _animCaptureSuiteId;
@@ -141,7 +142,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     }
 
     /// <summary>Configures CLI screenshot mode: loads <paramref name="mapId"/>, renders <paramref name="frames"/> frames, saves PNG to <paramref name="outPath"/>, and exits.</summary>
-    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false)
+    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0)
     {
         _screenshotMap = mapId;
         _screenshotOutPath = outPath;
@@ -149,6 +150,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         _screenshotMapLoaded = false;
         _screenshotWormholeExit = wormholeExit;
         _screenshotTeleported = false;
+        _screenshotDebugGround = debugGroundMode;
     }
 
     public void ConfigureAnimCapture(string suiteId, string outDir)
@@ -428,6 +430,7 @@ public abstract class EngineApp : EngineClass, IDisposable
             if (!_screenshotMapLoaded && !string.IsNullOrEmpty(_screenshotMap))
             {
                 _screenshotMapLoaded = true;
+                SurfaceInteraction.DebugVisualizeMode = _screenshotDebugGround;
                 var sp = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.SinglePlayerSystem>();
                 if (!sp.Play(_screenshotMap))
                     LogError($"[Screenshot] Failed to load map '{_screenshotMap}': {sp.LastError}");
@@ -479,7 +482,7 @@ public abstract class EngineApp : EngineClass, IDisposable
                         TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, _screenshotOutPath);
                         Console.WriteLine($"Saved screenshot to {Path.GetFullPath(_screenshotOutPath)}");
                         double gpuSum = 0;
-                        Console.WriteLine($"[Screenshot GPU] Foliage: LOD0={FoliagePass.Lod0Drawn}, Impostors={FoliagePass.ImpostorsDrawn}, TLAS_Foliage={SceneRayTracingManager.Foliage.Count} | GrassBlades: Near={GrassPass.LastNearBladeCount}, Mid={GrassPass.LastMidBladeCount} | InteractTiles={SurfaceInteraction.ActiveTileCount}");
+                        Console.WriteLine($"[Screenshot GPU] Foliage: LOD0={FoliagePass.Lod0Drawn}, Impostors={FoliagePass.ImpostorsDrawn}, TLAS_Foliage={SceneRayTracingManager.Foliage.Count} | GrassBlades: Near={GrassPass.LastNearBladeCount}, Mid={GrassPass.LastMidBladeCount}, Far={GrassPass.LastFarBladeCount} | InteractTiles={SurfaceInteraction.ActiveTileCount}");
                         foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
                         {
                             gpuSum += ms;

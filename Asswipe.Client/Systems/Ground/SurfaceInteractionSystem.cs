@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
+using Asswipe.Client.Engine;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -12,14 +13,18 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
+using Silk.NET.Input;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Ground;
 
 /// <summary>
-/// Collects 3D analytic capsule/sphere primitives (character feet, knees/hips/torso when low/crawling, and nearby
-/// dynamic physics bodies/wheels) and stages active CubeSphere spatial-hash tiles for <see cref="SurfaceInteractionPass"/>.
-/// Respects true 3D clearance so standing legs, floating chassis, and bridges never stamp fake footprints underneath.
+/// Collects 3D analytic capsule/sphere primitives from articulated skeleton limbs (feet, toes, shins, thighs,
+/// torso, forearms, hands — using <see cref="SkeletonHierarchy.BoneMap"/> so every creature's live rig works!)
+/// and non-character dynamic rigid bodies (wheels, vehicles, crates, debris).
+/// Stages active CubeSphere spatial-hash tiles for <see cref="SurfaceInteractionPass"/> with true 3D vertical
+/// clearance checks so standing legs, floating chassis, and bridges never stamp fake footprints underneath.
+/// Also handles the <c>F9</c> on-ground debug overlay toggle (0 = Off, 1 = Interaction Field, 2 = Terrain Heightmap).
 /// </summary>
 public sealed class SurfaceInteractionSystem : EntitySystem
 {
@@ -30,13 +35,17 @@ public sealed class SurfaceInteractionSystem : EntitySystem
     [Dependency] private PhysicsContext _physics = default!;
     [Dependency] private SurfaceInteractionPass _pass = default!;
 
-    private static readonly QueryDescription CharactersQuery = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
+    private static readonly QueryDescription SkeletonsQuery = new QueryDescription().WithAll<SkeletonComponent, TransformComponent>();
+    private static readonly QueryDescription DynamicPropsQuery = new QueryDescription()
+        .WithAll<RigidBodyComponent, TransformComponent>()
+        .WithNone<CombatMovementComponent, SkeletonComponent>();
 
     private readonly List<SurfaceInteractionPass.GpuInteractionPrimitive> _prims = new(128);
     private readonly List<(Vector3D<double> Center, float Radius)> _primBounds = new(128);
     private readonly Dictionary<SurfaceInteractionPass.TileKey, List<int>> _touchedTiles = new(32);
-    private readonly Dictionary<Entity, Vector3D<double>> _prevCharPos = new(64);
+    private readonly Dictionary<Entity, Vector3D<double>> _prevPos = new(64);
     private readonly HashSet<SurfaceInteractionPass.TileKey> _activeDecaySet = new(64);
+    private readonly List<Entity> _genericBones = new(32);
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Runs before GrassPass and VulkanRenderSystem.</summary>
@@ -44,6 +53,18 @@ public sealed class SurfaceInteractionSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        if (Input.IsKeyPressedRaw(Key.F9) && !Input.IsKeyboardCapturedByUi)
+        {
+            _pass.DebugVisualizeMode = (_pass.DebugVisualizeMode + 1u) % 3u;
+            string label = _pass.DebugVisualizeMode switch
+            {
+                1u => "Interaction Field (Cyan=Footprints/Ruts, RG=Grass Push, Magenta=Crush, Grid=Tiles)",
+                2u => "Terrain POM Heightmap",
+                _ => "Off"
+            };
+            LogInfo($"[GroundDebug] F9 overlay -> Mode {_pass.DebugVisualizeMode}: {label}");
+        }
+
         float dt = Math.Clamp(deltaTime, 0.001f, 0.05f);
         _pass.BeginStage(dt);
 
@@ -63,74 +84,97 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         uint tilesPerSide = SurfaceInteractionPass.TilesPerSideFor(ground);
         uint planetHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed);
         double tileWidth = ground.Radius * (Math.PI * 0.5) / tilesPerSide;
-        float elasticDecay = MathF.Exp(-dt * 0.22f);
+        float elasticDecay = MathF.Exp(-dt * 0.24f);
 
         _prims.Clear();
         _primBounds.Clear();
         _touchedTiles.Clear();
 
-        // 1. Gather 3D limb primitives from characters near the camera
-        Core.World.Query(in CharactersQuery, (Entity e, ref CombatMovementComponent mov, ref TransformComponent t) =>
+        // 1. Gather exact 3D limb capsules from every articulated skeleton (players, NPCs, ragdolls, creatures)
+        Core.World.Query(in SkeletonsQuery, (Entity e, ref SkeletonComponent skel, ref TransformComponent t) =>
         {
             if (_spaces.SlotOf(e) != camSlot) return;
             if ((t.Position - eye).LengthSquared > GatherRadius * GatherRadius) return;
 
             Vector3 worldVel = Vector3.Zero;
-            if (_prevCharPos.TryGetValue(e, out var prevPos))
+            if (_prevPos.TryGetValue(e, out var prevPos))
                 worldVel = ((t.Position - prevPos) / dt).ToFloat();
-            _prevCharPos[e] = t.Position;
+            _prevPos[e] = t.Position;
             Vector3 velInPlanet = frame.InWay(worldVel.ToDouble()).ToFloat();
 
-            bool addedFromSkeleton = false;
-            if (e.Has<SkeletonComponent>())
-            {
-                ref var skel = ref e.Get<SkeletonComponent>();
-                if (skel.BoneEntities != null && skel.BoneEntities.Length > 0)
-                {
-                    addedFromSkeleton = true;
-                    // Feet & ankles: crisp left/right footprints (with real gap between legs!) + strong grass parting
-                    AddBonePrimitive(skel, "LeftFoot", "LeftToeBase", 0.14f, 0.24f, 1.0f, 1.0f, 0.85f, velInPlanet, frame, eyeInPlanet);
-                    AddBonePrimitive(skel, "RightFoot", "RightToeBase", 0.14f, 0.24f, 1.0f, 1.0f, 0.85f, velInPlanet, frame, eyeInPlanet);
-                    // Shins & knees: part tall grass smoothly, and stamp snow/sand when kneeling/crawling!
-                    AddBonePrimitive(skel, "LeftLeg", "LeftFoot", 0.14f, 0.18f, 0.75f, 0.90f, 0.90f, velInPlanet, frame, eyeInPlanet);
-                    AddBonePrimitive(skel, "RightLeg", "RightFoot", 0.14f, 0.18f, 0.75f, 0.90f, 0.90f, velInPlanet, frame, eyeInPlanet);
-                    // Hips, spine, forearms: zero ground footprints when standing (fails 3D height check!), carves body trail when prone/ragdolled!
-                    AddBonePrimitive(skel, "Hips", "Spine2", 0.24f, 0.22f, 0.85f, 1.0f, 0.95f, velInPlanet, frame, eyeInPlanet);
-                    AddBonePrimitive(skel, "LeftForeArm", "LeftHand", 0.11f, 0.18f, 0.65f, 0.75f, 0.85f, velInPlanet, frame, eyeInPlanet);
-                    AddBonePrimitive(skel, "RightForeArm", "RightHand", 0.11f, 0.18f, 0.65f, 0.75f, 0.85f, velInPlanet, frame, eyeInPlanet);
-                }
-            }
+            var bones = SkeletonHierarchy.BoneMap(e);
+            if (bones.Count == 0) return;
 
-            if (!addedFromSkeleton)
+            bool isHumanoid = bones.ContainsKey("foot.L") || bones.ContainsKey("foot.R") || bones.ContainsKey("hips");
+            if (isHumanoid)
             {
-                // Fallback: two foot capsules offset by stance width + body capsule
-                var pInPlanet = frame.In(t.Position);
-                var up = Vector3D.Normalize(pInPlanet).ToFloat();
-                var pRel = (pInPlanet - eyeInPlanet).ToFloat();
-                AddPrimitive(pRel - up * 0.85f, pRel - up * 0.65f, 0.22f, 0.9f, velInPlanet, 0.22f, 0.9f, 1.0f, 0.9f, pInPlanet);
+                // Feet & toes: crisp anatomically-sized left/right footprints (real gap between standing feet!)
+                AddBoneSegment(bones, "foot.L", "toe.L", 0.068f, 0.16f, 1.0f, 1.0f, 0.90f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "foot.R", "toe.R", 0.068f, 0.16f, 1.0f, 1.0f, 0.90f, velInPlanet, frame, eyeInPlanet);
+
+                // Shins: part waist-high grass cleanly while standing; stamp knee/shin prints ONLY when kneeling/prone!
+                AddBoneSegment(bones, "shin.L", "foot.L", 0.062f, 0.12f, 0.85f, 0.95f, 0.95f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "shin.R", "foot.R", 0.062f, 0.12f, 0.85f, 0.95f, 0.95f, velInPlanet, frame, eyeInPlanet);
+
+                // Thighs: part tall grass smoothly around upper legs; stamp thighs ONLY when prone/sitting!
+                AddBoneSegment(bones, "thigh.L", "shin.L", 0.082f, 0.12f, 0.80f, 0.90f, 1.05f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "thigh.R", "shin.R", 0.082f, 0.12f, 0.80f, 0.90f, 1.05f, velInPlanet, frame, eyeInPlanet);
+
+                // Pelvis, torso, and head: zero ground footprints when upright (fails 3D gap check!), full body outline when prone/ragdolled!
+                AddBoneSegment(bones, "hips", "chest", 0.135f, 0.16f, 0.95f, 0.95f, 1.15f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "chest", "head", 0.095f, 0.16f, 0.80f, 0.70f, 1.05f, velInPlanet, frame, eyeInPlanet);
+
+                // Arms & forearms: sweep waist-high grass and carve crawl hand/elbow prints when prone!
+                AddBoneSegment(bones, "upper_arm.L", "forearm.L", 0.055f, 0.12f, 0.70f, 0.80f, 1.00f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "forearm.L", "hand.L",      0.052f, 0.12f, 0.75f, 0.85f, 0.95f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "upper_arm.R", "forearm.R", 0.055f, 0.12f, 0.70f, 0.80f, 1.00f, velInPlanet, frame, eyeInPlanet);
+                AddBoneSegment(bones, "forearm.R", "hand.R",      0.052f, 0.12f, 0.75f, 0.85f, 0.95f, velInPlanet, frame, eyeInPlanet);
+            }
+            else
+            {
+                // Generic articulated creature fallback (bugs, quadrupeds, custom rigs): stamp parent->child bone capsules
+                _genericBones.Clear();
+                SkeletonHierarchy.CollectSubtree(e, _genericBones, includeRoot: false, bonesOnly: true);
+                int maxBones = Math.Min(_genericBones.Count, 24);
+                for (int i = 0; i < maxBones && _prims.Count < SurfaceInteractionPass.MaxPrimitivesPerFrame; i++)
+                {
+                    var b = _genericBones[i];
+                    if (!Core.World.Has<TransformComponent>(b)) continue;
+                    var wB = Core.World.Get<TransformComponent>(b).WorldMatrix.GetTranslation();
+                    var wA = wB;
+                    if (Core.World.Has<ParentComponent>(b))
+                    {
+                        var parent = Core.World.Get<ParentComponent>(b).Parent;
+                        if (Core.World.IsAlive(parent) && Core.World.Has<BoneComponent>(parent) && Core.World.Has<TransformComponent>(parent))
+                            wA = Core.World.Get<TransformComponent>(parent).WorldMatrix.GetTranslation();
+                    }
+                    var pA = frame.In(wA);
+                    var pB = frame.In(wB);
+                    AddPrimitive((pA - eyeInPlanet).ToFloat(), (pB - eyeInPlanet).ToFloat(), 0.075f, 1f, velInPlanet, 0.14f, 0.85f, 0.90f, 0.95f, (pA + pB) * 0.5);
+                }
             }
         });
 
-        // 2. Gather awake dynamic Bepu rigid bodies (wheels, vehicles, crates, debris) near the surface
-        var sets = _physics.Simulation.Bodies.Sets;
-        if (sets.Length > 0 && sets[0].Allocated)
+        // 2. Gather NON-character dynamic physics bodies (wheels, vehicles, crates, debris — never player capsules!)
+        Core.World.Query(in DynamicPropsQuery, (Entity e, ref RigidBodyComponent rb, ref TransformComponent t) =>
         {
-            ref var awake = ref sets[0];
-            int count = Math.Min(awake.Count, 256);
-            for (int i = 0; i < count && _prims.Count < SurfaceInteractionPass.MaxPrimitivesPerFrame - 4; i++)
-            {
-                var worldPos = _physics.Places.Out(awake.SolverStates[i].Motion.Pose.Position);
-                if ((worldPos - eye).LengthSquared > GatherRadius * GatherRadius) continue;
-                var localPos = frame.In(worldPos);
-                double alt = localPos.Length - ground.Radius;
-                if (alt > ground.Highest + 3.0 || alt < ground.Lowest - 2.0) continue;
+            if (_prims.Count >= SurfaceInteractionPass.MaxPrimitivesPerFrame - 4) return;
+            if (_spaces.SlotOf(e) != camSlot) return;
+            if ((t.Position - eye).LengthSquared > GatherRadius * GatherRadius) return;
+            if (!_physics.Simulation.Bodies.BodyExists(rb.Handle)) return;
 
-                var vel = frame.InWay(awake.SolverStates[i].Motion.Velocity.Linear.ToDouble()).ToFloat();
-                var rel = (localPos - eyeInPlanet).ToFloat();
-                // Compact sphere/wheel stamper (true 3D vertical gap check ensures floating chassis don't stamp fake ground ruts!)
-                AddPrimitive(rel, rel, 0.32f, 0.85f, vel, 0.20f, 0.85f, 0.95f, 0.95f, localPos);
-            }
-        }
+            var bRef = _physics.Simulation.Bodies.GetBodyReference(rb.Handle);
+            if (!bRef.Awake) return;
+
+            var localPos = frame.In(t.Position);
+            double alt = localPos.Length - ground.Radius;
+            if (alt > ground.Highest + 3.0 || alt < ground.Lowest - 2.0) return;
+
+            var vel = frame.InWay(bRef.Velocity.Linear.ToDouble()).ToFloat();
+            var rel = (localPos - eyeInPlanet).ToFloat();
+            // Compact sphere/wheel stamper (true 3D vertical gap check ensures floating chassis don't stamp fake ruts!)
+            AddPrimitive(rel, rel, 0.28f, 0.90f, vel, 0.18f, 0.85f, 0.95f, 1.00f, localPos);
+        });
 
         // Bin primitives into touched CubeSphere tiles
         for (int pIdx = 0; pIdx < _primBounds.Count; pIdx++)
@@ -142,7 +186,7 @@ public sealed class SurfaceInteractionSystem : EntitySystem
             var (side, fx, fy) = CubeSphere.Place(dir);
             double tx = (fx + 1.0) * 0.5 * tilesPerSide;
             double ty = (fy + 1.0) * 0.5 * tilesPerSide;
-            int pad = Math.Max(1, (int)Math.Ceiling((rad + 0.8) / tileWidth));
+            int pad = Math.Max(1, (int)Math.Ceiling((rad + 0.65) / tileWidth));
 
             for (int dy = -pad; dy <= pad; dy++)
             for (int dx = -pad; dx <= pad; dx++)
@@ -167,8 +211,8 @@ public sealed class SurfaceInteractionSystem : EntitySystem
             }
         }
 
-        // Also decay nearby previously-touched tiles so grass springs back smoothly even after the player walks away
-        var scratchPrims = new List<SurfaceInteractionPass.GpuInteractionPrimitive>(32);
+        // Decay nearby previously-touched tiles so grass springs back smoothly after characters move away
+        var scratchPrims = new List<SurfaceInteractionPass.GpuInteractionPrimitive>(40);
         var decayRemove = new List<SurfaceInteractionPass.TileKey>();
 
         foreach (var (key, indices) in _touchedTiles)
@@ -195,8 +239,8 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         for (int i = 0; i < decayRemove.Count; i++) _activeDecaySet.Remove(decayRemove[i]);
     }
 
-    private void AddBonePrimitive(
-        in SkeletonComponent skel,
+    private void AddBoneSegment(
+        Dictionary<string, Entity> bones,
         string boneA,
         string boneB,
         float radius,
@@ -209,8 +253,8 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         in Vector3D<double> anchor)
     {
         if (_prims.Count >= SurfaceInteractionPass.MaxPrimitivesPerFrame) return;
-        if (!TryGetBoneWorldPos(skel, boneA, out var wA)) return;
-        if (!TryGetBoneWorldPos(skel, boneB, out var wB)) wB = wA;
+        if (!TryBoneWorldPos(bones, boneA, out var wA)) return;
+        if (!TryBoneWorldPos(bones, boneB, out var wB)) wB = wA;
 
         var pA = frame.In(wA);
         var pB = frame.In(wB);
@@ -218,26 +262,13 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         AddPrimitive((pA - anchor).ToFloat(), (pB - anchor).ToFloat(), radius, 1f, velInPlanet, maxGroundGap, footprintWeight, grassWeight, grassMaxH, mid);
     }
 
-    private bool TryGetBoneWorldPos(in SkeletonComponent skel, string name, out Vector3D<double> pos)
+    private bool TryBoneWorldPos(Dictionary<string, Entity> bones, string name, out Vector3D<double> pos)
     {
         pos = default;
-        var bones = skel.BoneEntities;
-        if (bones == null) return false;
-        for (int i = 0; i < bones.Length; i++)
-        {
-            var b = bones[i];
-            if (b == Entity.Null || !Core.World.IsAlive(b) || !Core.World.Has<BoneComponent>(b)) continue;
-            string? bName = Core.World.Get<BoneComponent>(b).BoneName;
-            if (bName != null && bName.Contains(name, StringComparison.OrdinalIgnoreCase))
-            {
-                if (Core.World.Has<TransformComponent>(b))
-                {
-                    pos = Core.World.Get<TransformComponent>(b).WorldMatrix.GetTranslation();
-                    return true;
-                }
-            }
-        }
-        return false;
+        if (!bones.TryGetValue(name, out var b)) return false;
+        if (!Core.World.IsAlive(b) || !Core.World.Has<TransformComponent>(b)) return false;
+        pos = Core.World.Get<TransformComponent>(b).WorldMatrix.GetTranslation();
+        return true;
     }
 
     private void AddPrimitive(

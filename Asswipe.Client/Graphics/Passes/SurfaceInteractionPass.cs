@@ -25,7 +25,7 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
     public const int TilePx = 64;
     public const int AtlasPx = AtlasGrid * TilePx; // 1024x1024
     public const uint EmptyKey = 0xFFFFFFFFu;
-    public const double TargetTileMeters = 8.0; // ~12.5 cm per texel
+    public const double TargetTileMeters = 4.0; // ~6.25 cm per texel for crisp footprints & limb silhouettes
     public const int MaxTileJobsPerFrame = 64;
     public const int MaxPrimitivesPerFrame = 512;
 
@@ -105,6 +105,11 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
 
     public int ActiveTileCount => _keyToSlot.Count;
     public int LastJobsDispatched { get; private set; }
+    /// <summary>On-ground debug overlay (toggled with F9 or --debug-ground): 0 = Off, 1 = Interaction Field (footprints/wake/tiles), 2 = Terrain POM Heightmap.</summary>
+    public uint DebugVisualizeMode { get; set; }
+
+    public uint PackTilesAndDebug(PlanetGround ground)
+        => (TilesPerSideFor(ground) & 0x0FFFFFFFu) | ((DebugVisualizeMode & 0xFu) << 28);
 
     public static uint TilesPerSideFor(PlanetGround ground)
     {

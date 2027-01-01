@@ -119,6 +119,25 @@ bool sampleInteractionFootprint(vec3 planetDir, uint tilesPerSide, uint planetHa
     float bx1 = textureLod(u_InteractionAtlas, interactionSlotUv(slot, clamp(localUv + vec2(1.0 / 62.0, 0.0), 0.0, 1.0)), 0.0).b;
     float by0 = textureLod(u_InteractionAtlas, interactionSlotUv(slot, clamp(localUv - vec2(0.0, 1.0 / 62.0), 0.0, 1.0)), 0.0).b;
     float by1 = textureLod(u_InteractionAtlas, interactionSlotUv(slot, clamp(localUv + vec2(0.0, 1.0 / 62.0), 0.0, 1.0)), 0.0).b;
-    gradUV = vec2(bx1 - bx0, by1 - by0) * 31.0; // scaled derivative across tile
+    // Bounded slope derivative matching natural ~30 deg angle of repose for sand/snow/soil depressions
+    gradUV = clamp(vec2(bx1 - bx0, by1 - by0) * 1.4, vec2(-1.2), vec2(1.2));
     return depression > 0.003 || dot(gradUV, gradUV) > 1e-5;
+}
+
+// Debug helper for F9 on-ground visualization: returns raw 4-channel interaction sample, tile local UV, and whether tile is allocated.
+void sampleInteractionDebug(vec3 planetDir, uint tilesPerSide, uint planetHash, out vec4 field, out vec2 localUv, out bool hasTile) {
+    field = vec4(0.0);
+    localUv = vec2(0.0);
+    hasTile = false;
+    if (tilesPerSide == 0u) return;
+    uint side;
+    vec2 cuv;
+    interactionCubePlace(planetDir, side, cuv);
+    vec2 scaled = clamp((cuv * 0.5 + 0.5) * float(tilesPerSide), vec2(0.0), vec2(float(tilesPerSide) - 0.0001));
+    uvec2 tile = uvec2(floor(scaled));
+    localUv = fract(scaled);
+    int slot = interactionFindSlot(side, tile.x, tile.y, planetHash);
+    if (slot < 0) return;
+    hasTile = true;
+    field = textureLod(u_InteractionAtlas, interactionSlotUv(slot, localUv), 0.0);
 }
