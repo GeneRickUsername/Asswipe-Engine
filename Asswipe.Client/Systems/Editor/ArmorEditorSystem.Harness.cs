@@ -138,6 +138,7 @@ public sealed partial class ArmorEditorSystem
         _nextSymmetryGroup = _workingHarness.Parts.Count > 0 ? _workingHarness.Parts.Max(p => p.SymmetryGroup) + 1 : 1;
         _harnessPartIndex = _workingHarness.Parts.Count > 0 ? 0 : -1;
         _harnessDirty = false;
+        Edits.Reset();
         SetText(_harnessIdInput, id);
         if (SkeletonHierarchy.IsAlive(_view.Preview)) RebuildHarnessEntities();
         SetStatus(saved != null ? $"Loaded harness '{id}' ({_workingHarness.Parts.Count} parts)." : $"Started new harness '{id}'.");

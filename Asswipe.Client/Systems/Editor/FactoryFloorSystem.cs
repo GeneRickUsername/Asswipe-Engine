@@ -473,7 +473,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _categoryRail = Proto.FindWidget(root, "CategoryRail");
         _partPalette = Proto.FindWidget(root, "PartPalette");

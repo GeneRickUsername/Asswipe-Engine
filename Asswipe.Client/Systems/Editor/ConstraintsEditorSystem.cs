@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -213,6 +214,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             UpdateTarget(deltaTime);
             WriteChain();
         }
+        Edits.Update(busy: Gizmo.Dragging);
         DrawOverlay();
 
         _uiDirty |= _rigReady; // readouts follow the live solve
@@ -227,7 +229,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _protoLabel = Proto.FindWidget(root, "ProtoLabel");
@@ -330,6 +332,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         _chain = 0;
         _joint = 1;
         _dirty = false;
+        Edits.Reset();
         _mode = TargetMode.Free;
         _sweepT = 0f;
         RebuildProps();
@@ -391,6 +394,35 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     }
 
     private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_chains, _chainOrigins, _constraints], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        _chains = (List<FabrikChainSpec>)was[0]!;
+        _chainOrigins.Clear();
+        _chainOrigins.AddRange((List<string?>)was[1]!);
+        _constraints = (List<IKBoneConstraint>)was[2]!;
+        var preview = _view.Preview;
+        _chain = Math.Clamp(_chain, 0, Math.Max(0, _chains.Count - 1));
+        if (SkeletonHierarchy.IsAlive(preview) && preview.Has<FabrikChainSourceComponent>())
+        {
+            ref var source = ref preview.Get<FabrikChainSourceComponent>();
+            source.Constraints = _constraints;
+            source.Chains = _chain < _chains.Count ? new List<FabrikChainSpec> { _chains[_chain] } : new List<FabrikChainSpec>();
+        }
+        _chainInfo.Clear();
+        if (_rigReady)
+        {
+            var frame = PoseAuthoring.GetRigFrame(preview);
+            foreach (var spec in _chains) _chainInfo.Add(ResolveRest(spec, frame));
+        }
+        _joint = Math.Clamp(_joint, 0, Math.Max(0, JointCount - 1));
+        RebuildProps();
+        _dirty = _uiDirty = true;
+    }
 
     [Event]
     public void OnLeaving(ref UiScreenLeavingEvent ev)

@@ -51,6 +51,7 @@ public sealed partial class ColliderEditorSystem
         var saved = Proto.TryIndex<ColliderSetPrototype>(id);
         _set = saved != null ? ColliderSetAuthoring.Clone(saved) : new ColliderSetPrototype { ID = id, Entity = _view.PreviewPrototype };
         _dirty = false;
+        Edits.Reset();
         SetText(_profileInput, id);
         SelectShape(_set.Colliders.Count > 0 ? 0 : -1);
         SetStatus(saved != null ? $"Collider set '{id}': {_set.Colliders.Count} shapes."

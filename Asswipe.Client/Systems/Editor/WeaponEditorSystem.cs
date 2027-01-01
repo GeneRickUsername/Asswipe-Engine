@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -170,6 +171,7 @@ public sealed class WeaponEditorSystem : EntitySystem
             UpdateGizmoAndPicking();
             PoseWeapon();
         }
+        Edits.Update(busy: Gizmo.Dragging || Bench.Dragging);
         DrawOverlay();
         if (_uiDirty) RefreshUi();
         _drops.Sync();
@@ -182,7 +184,7 @@ public sealed class WeaponEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         Entity W(string name) => Proto.FindWidget(root, name);
         _status = W("StatusLabel"); _weaponLabel = W("WeaponLabel"); _skeletonLabel = W("SkeletonLabel"); _holdButton = W("HoldButton");
@@ -241,6 +243,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         _def = saved != null ? WeaponActions.Clone(saved) : WeaponActions.Template(id, combat?.Kind ?? WeaponKind.Firearm);
         _weaponIndex = Math.Max(0, _weaponIds.IndexOf(id));
         _dirty = saved == null;
+        Edits.Reset();
         _socket = _def.Sockets.Count > 0 ? 0 : -1;
         _part = _def.Parts.Count > 0 ? 0 : -1;
         Sim.Reset(_def);
@@ -371,6 +374,23 @@ public sealed class WeaponEditorSystem : EntitySystem
     }
 
     private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_def], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        string skeleton = _def.Preview;
+        _def = (WeaponDefinitionPrototype)was[0]!;
+        _socket = Math.Min(_socket, _def.Sockets.Count - 1);
+        _part = Math.Min(_part, _def.Parts.Count - 1);
+        Sim.Reset(_def);
+        Reseat();
+        if (_def.Preview != skeleton) LoadSkeleton(_def.Preview);
+        RebuildProps();
+        _dirty = _uiDirty = true;
+    }
 
     [Event]
     public void OnLeaving(ref UiScreenLeavingEvent ev)

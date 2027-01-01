@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -20,6 +21,7 @@ using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
+using Asswipe.Shared.YAML;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Systems.Movement;
 using Silk.NET.Maths;
@@ -210,8 +212,6 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private bool _jumpHighDropLaunched;
     private string _statusText = string.Empty;
     private bool _uiDirty = true;
-    /// <summary>Values were changed that the live world doesn't have yet.</summary>
-    private bool _edited;
 
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
@@ -447,6 +447,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 _modeTimer = _forcedActionTime;
         }
 
+        Edits.Update(busy: !_rigReady);
         if (!_captureHideUi) DrawOverlay();
 
         _uiDirty |= _rigReady;
@@ -461,7 +462,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _protoLabel = Proto.FindWidget(root, "ProtoLabel");
@@ -573,6 +574,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
         _preview = e;
         _previewProto = id;
+        Edits.Reset();
         _rigReady = false;
         _modeTimer = 0f;
         _treadmillScroll = 0f;
@@ -2312,12 +2314,71 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     private readonly UnsavedGuard _leaveGuard = new();
 
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_rigReady ? _preview.Get<ProceduralMotionConfigComponent>() : null, _rigReady ? MoveFields.ToDictionary(f => f.Name, f => (float)f.GetValue(_preview.Get<CombatMovementComponent>())!) : null], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        if (!_rigReady || was[0] is not ProceduralMotionConfigComponent config || was[1] is not Dictionary<string, float> move) return;
+        _preview.Get<ProceduralMotionConfigComponent>() = config;
+        object moving = _preview.Get<CombatMovementComponent>();
+        foreach (var field in MoveFields) field.SetValue(moving, move[field.Name]);
+        _preview.Get<CombatMovementComponent>() = (CombatMovementComponent)moving;
+        _uiDirty = true;
+    }
+
+    private static readonly System.Reflection.FieldInfo[] MoveFields = new[]
+    {
+        nameof(CombatMovementComponent.WalkSpeed), nameof(CombatMovementComponent.RunSpeed), nameof(CombatMovementComponent.RollMinSpeed),
+        nameof(CombatMovementComponent.RollMaxSpeed), nameof(CombatMovementComponent.RollFriction), nameof(CombatMovementComponent.RollRadius),
+        nameof(CombatMovementComponent.RollRunSpeed), nameof(CombatMovementComponent.CrouchFrequency), nameof(CombatMovementComponent.CrouchDamping),
+        nameof(CombatMovementComponent.PushAccel), nameof(CombatMovementComponent.BrakeAccel),
+    }.Select(name => typeof(CombatMovementComponent).GetField(name)!).ToArray();
+
+    /// <summary>Writes the values that were changed into the character's file.</summary>
+    public bool Save()
+    {
+        if (!_rigReady) { SetStatus("The character isn't ready yet."); return false; }
+        var fresh = Proto.SpawnFromPrototype(_previewProto);
+        var config = fresh.Has<ProceduralMotionConfigComponent>() ? fresh.Get<ProceduralMotionConfigComponent>() : ProceduralMotionConfigComponent.Default;
+        var move = fresh.Has<CombatMovementComponent>() ? fresh.Get<CombatMovementComponent>() : new CombatMovementComponent();
+        DespawnEntity(fresh);
+        try
+        {
+            string path = string.Empty;
+            int count = SaveChanges("ProceduralMotionConfig", typeof(ProceduralMotionConfigComponent).GetFields(), config, _preview.Get<ProceduralMotionConfigComponent>(), ref path)
+                + SaveChanges("CombatMovement", MoveFields, move, _preview.Get<CombatMovementComponent>(), ref path);
+            Edits.Saved();
+            SetStatus(count == 0 ? "Nothing was changed." : $"Saved {count} values of '{_previewProto}' to {Path.GetFileName(path)}. The next one that appears has them.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogError($"Saving the motion of '{_previewProto}' failed: {ex.Message}");
+            SetStatus($"Save failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private int SaveChanges(string component, IEnumerable<System.Reflection.FieldInfo> fields, object saved, object now, ref string path)
+    {
+        var changed = fields.Where(f => f is { IsStatic: false, IsLiteral: false } && f.FieldType == typeof(float) && !f.GetValue(saved)!.Equals(f.GetValue(now)))
+            .ToDictionary(f => YamlDotNet.Serialization.NamingConventions.CamelCaseNamingConvention.Instance.Apply(f.Name), f => PrototypeFileWriter.F((float)f.GetValue(now)!));
+        if (changed.Count == 0) return 0;
+        // A component of its own stands in for the parent's, so it starts with what the parent's has.
+        var inherited = Proto.TryGetEntityPrototype(_previewProto)?.Components.FirstOrDefault(c => string.Equals(c.Key, component, StringComparison.OrdinalIgnoreCase)).Value;
+        path = EntityFieldAuthoring.Save(_previewProto, component, changed, inherited, out string text);
+        Proto.ReloadEntityComponent(_previewProto, component, text);
+        return changed.Count;
+    }
+
     [Event]
     public void OnLeaving(ref UiScreenLeavingEvent ev)
     {
-        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_edited)) return;
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(Edits.Changed)) return;
         ev.Cancelled = true;
-        SetStatus("Your changes are not in the world yet. Apply them, or do that again to leave without them.");
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]
@@ -2335,7 +2396,6 @@ public sealed class ProceduralEditorSystem : EntitySystem
         {
             _propIndex = row;
             if (!changed) return;
-            _edited = true;
             SetStatus($"Updated {_props[row].Name} -> {_props[row].Show()}");
             return;
         }
@@ -2379,9 +2439,11 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 if (SkeletonHierarchy.IsAlive(_preview))
                 {
                     _preview.Get<ProceduralMotionConfigComponent>() = ProceduralMotionConfigComponent.Default;
-                    _edited = false;
                     SetStatus("Reset ProceduralMotionConfig to defaults.");
                 }
+                break;
+            case "proc:save":
+                Save();
                 break;
             case "proc:apply-world":
                 ApplyConfigToLiveWorld();
@@ -2392,7 +2454,6 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private void ApplyConfigToLiveWorld()
     {
         if (!SkeletonHierarchy.IsAlive(_preview) || !_preview.Has<ProceduralMotionConfigComponent>()) return;
-        _edited = false;
         var cfg = _preview.Get<ProceduralMotionConfigComponent>();
         var pmv = _preview.Get<CombatMovementComponent>();
         int count = 0;

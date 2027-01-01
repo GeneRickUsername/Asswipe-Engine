@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -136,6 +137,7 @@ public sealed class InventoryEditorSystem : EntitySystem
 
         _view.UpdateCamera(blockMouse: Gizmo.Dragging);
         if (_rigReady) UpdateHover();
+        Edits.Update(busy: Gizmo.Dragging);
         DrawOverlay();
         if (_uiDirty) RefreshUi();
         _drops?.Sync();
@@ -149,7 +151,7 @@ public sealed class InventoryEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         Entity W(string name) => Proto.FindWidget(root, name);
         _overlay = W("Overlay"); _status = W("StatusLabel"); _protoLabel = W("ProtoLabel"); _invLabel = W("InvLabel");
         _socketLabel = W("SocketLabel"); _armorLabel = W("ArmorLabel"); _containerLabel = W("ContainerLabel"); _slotLabel = W("SlotLabel");
@@ -235,6 +237,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         _containers.Clear();
         _containerDirty.Clear();
         _dirty = false;
+        Edits.Reset();
         _armor = _working.Armor.Count > 0 ? 0 : -1;
         _slot = -1;
         SetText(_invInput, id);
@@ -308,6 +311,29 @@ public sealed class InventoryEditorSystem : EntitySystem
     }
 
     private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_working, _sockets, _containers.Where(c => _containerDirty.Contains(c.Key)).ToDictionary(c => c.Key, c => c.Value.Slots)], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        _dirty |= !StateCopy.Same(_working, was[0]);
+        _socketsDirty |= !StateCopy.Same(_sockets, was[1]);
+        (_working, _sockets) = ((InventoryPrototype)was[0]!, (List<ArmorSocket>)was[1]!);
+        // One that wasn't touched then is read from its prototype again.
+        foreach (string piece in _containerDirty) _containers.Remove(piece);
+        foreach (var (piece, slots) in (Dictionary<string, List<ContainerSlot>>)was[2]!)
+        {
+            _containers[piece] = new ContainerComponent { Slots = slots };
+            _containerDirty.Add(piece);
+        }
+        _armor = Math.Min(_armor, _working.Armor.Count - 1);
+        _socket = Math.Min(_socket, _sockets.Count - 1);
+        _slot = Math.Min(_slot, (CurrentContainer?.Slots.Count ?? 0) - 1);
+        RebuildRows();
+        _applyPending = _uiDirty = true;
+    }
 
     [Event]
     public void OnLeaving(ref UiScreenLeavingEvent ev)

@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -54,6 +55,13 @@ public sealed class ArmorWorkshopSystem : EntitySystem
         public Vector4 Color = new(0.32f, 0.36f, 0.42f, 1f);
         public Entity LivePiece = Entity.Null;
         public int MirrorPartner = -1;
+
+        public StuckArmorPiece WithoutLive()
+        {
+            var copy = (StuckArmorPiece)MemberwiseClone();
+            copy.LivePiece = Entity.Null;
+            return copy;
+        }
     }
 
     private static readonly (string Name, string Shape, string Bone, ArmorZoneFlags Zones, Vector3 BoneOffset, Vector3 HalfExtents, float Mm, Vector4 Color)[] ArmorPalette =
@@ -111,6 +119,25 @@ public sealed class ArmorWorkshopSystem : EntitySystem
 
     private readonly UnsavedGuard _leaveGuard = new();
 
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_armorPieces.Select(p => p.WithoutLive()).ToList()], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        int at = _selectedArmor;
+        DespawnArmorPieces();
+        foreach (var p in (List<StuckArmorPiece>)was[0]!)
+        {
+            int made = SpawnArmorPieceOnMannequin(p.Name, p.Shape, p.Bone, p.Zones, p.BoneOffset, p.BaseHalfExtents, p.ThicknessMm, p.Color);
+            p.LivePiece = _armorPieces[made].LivePiece;
+            _armorPieces[made] = p;
+            SyncStuckPieceToComponent(p);
+        }
+        _selectedArmor = Math.Min(at, _armorPieces.Count - 1);
+        _uiDirty = true;
+    }
+
     [Event]
     public void OnLeaving(ref UiScreenLeavingEvent ev)
     {
@@ -164,6 +191,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
 
         _view.UpdateCamera(blockMouse: Gizmo.Dragging);
         HandleInput();
+        Edits.Update(busy: Gizmo.Dragging);
         ApplyMannequinPose();
         DrawOverlay();
         if (_uiDirty) RefreshUi();
@@ -171,7 +199,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _nameInput = Proto.FindWidget(root, "ArmorNameInput");
         _scaleInput = Proto.FindWidget(root, "ArmorScaleInput");
@@ -223,6 +251,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
     {
         DespawnArmorPieces();
         _savedPieces = string.Empty;
+        Edits.Reset();
         if (_pedestalEntity.IsAlive()) DespawnEntity(_pedestalEntity);
         _pedestalEntity = Entity.Null;
 
