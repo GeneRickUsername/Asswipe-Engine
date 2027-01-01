@@ -72,8 +72,12 @@ public sealed class FoliageModelLoader : IDisposable
 
         var submeshes = new List<FoliageSubmesh>((int)scene->MNumMeshes);
         var bakerInputs = new List<ImpostorBaker.CpuSubmeshInput>((int)scene->MNumMeshes);
-        var allShadowVerts = new List<Vertex>();
-        var allShadowIndices = new List<uint>();
+        var solidShadowVerts = new List<Vertex>();
+        var solidShadowIndices = new List<uint>();
+        var canopyShadowVerts = new List<Vertex>();
+        var canopyShadowIndices = new List<uint>();
+        int solidSubCount = 0, canopySubCount = 0;
+        uint singleSolidMeshId = 0, singleCanopyMeshId = 0;
 
         Vector3 minP = new(float.MaxValue), maxP = new(float.MinValue);
         Vector3 avgColorSum = Vector3.Zero;
@@ -199,7 +203,7 @@ public sealed class FoliageModelLoader : IDisposable
                 uint meshId = _meshes.UploadDynamicMesh(verts, indexArr);
 
                 Vector4 tint = isLeafCard ? species.LeafTint : species.BarkTint;
-                float roughness = isLeafCard ? 0.68f : 0.88f;
+                float roughness = isLeafCard ? 0.82f : 0.88f;
 
                 submeshes.Add(new FoliageSubmesh
                 {
@@ -224,11 +228,25 @@ public sealed class FoliageModelLoader : IDisposable
                 avgColorSum += new Vector3(meanRgb.X * tint.X, meanRgb.Y * tint.Y, meanRgb.Z * tint.Z);
                 avgColorCount++;
 
-                // Accumulate merged mesh for nearby TLAS shadows (bark + canopy)
-                uint baseVert = (uint)allShadowVerts.Count;
-                allShadowVerts.AddRange(verts);
-                for (int i = 0; i < indexArr.Length; i++)
-                    allShadowIndices.Add(baseVert + indexArr[i]);
+                // Split solid (trunk/bark/rock) vs leaf-card canopy shadow BLASes (reusing existing MeshId when count == 1)
+                if (isLeafCard)
+                {
+                    canopySubCount++;
+                    singleCanopyMeshId = meshId;
+                    uint baseVert = (uint)canopyShadowVerts.Count;
+                    canopyShadowVerts.AddRange(verts);
+                    for (int i = 0; i < indexArr.Length; i++)
+                        canopyShadowIndices.Add(baseVert + indexArr[i]);
+                }
+                else
+                {
+                    solidSubCount++;
+                    singleSolidMeshId = meshId;
+                    uint baseVert = (uint)solidShadowVerts.Count;
+                    solidShadowVerts.AddRange(verts);
+                    for (int i = 0; i < indexArr.Length; i++)
+                        solidShadowIndices.Add(baseVert + indexArr[i]);
+                }
             }
         }
         finally
@@ -239,12 +257,15 @@ public sealed class FoliageModelLoader : IDisposable
         if (minP.X > maxP.X) { minP = Vector3.Zero; maxP = Vector3.One; }
         Vector3 boundsCenter = (minP + maxP) * 0.5f;
         float boundsRadius = 0.5f * (maxP - minP).Length();
-        float boundsHeight = MathF.Max(0.2f, maxP.Y - MathF.Min(0f, minP.Y));
+        float boundsHeight = MathF.Max(0.2f, maxP.Y - Math.Min(0f, minP.Y));
 
-        // Upload merged shadow BLAS mesh (or reuse single submesh when there's only 1)
-        uint shadowMeshId = submeshes.Count == 1
-            ? submeshes[0].MeshId
-            : (allShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(allShadowVerts.ToArray(), allShadowIndices.ToArray()) : 0u);
+        // Reuse existing submesh BLAS directly when there's only 1 submesh of that kind (zero extra GPU memory / BLAS builds!)
+        uint shadowMeshId = solidSubCount == 1
+            ? singleSolidMeshId
+            : (solidShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(solidShadowVerts.ToArray(), solidShadowIndices.ToArray()) : 0u);
+        uint shadowCanopyMeshId = canopySubCount == 1
+            ? singleCanopyMeshId
+            : (canopyShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(canopyShadowVerts.ToArray(), canopyShadowIndices.ToArray()) : 0u);
 
         // Auto-bake (or disk-cache load) 8×8 hemi-octahedral impostors whenever ImpostorDistance > 0
         uint impAlbedoId = 0, impNormalId = 0;
@@ -267,6 +288,7 @@ public sealed class FoliageModelLoader : IDisposable
             Species = species,
             Submeshes = submeshes.ToArray(),
             ShadowMeshId = shadowMeshId,
+            ShadowCanopyMeshId = shadowCanopyMeshId,
             ShadowColor = avgColorCount > 0 ? avgColorSum / avgColorCount : new Vector3(0.24f, 0.34f, 0.16f),
             BoundsCenter = boundsCenter,
             BoundsRadius = boundsRadius,

@@ -112,6 +112,6 @@ void main() {
     vec3 worldN = normalize(qrot(v_Rot, objN));
 
     out_RT0 = vec4(clamp(albedo, 0.0, 1.0), 1.0);
-    out_RT1 = vec4(worldN * 0.5 + 0.5, 0.0);
+    out_RT1 = vec4(worldN * 0.5 + 0.5, pc.windTime.z > 0.01 ? 0.35 : 0.0);
     out_RT2 = vec4(pc.gridParams.z, pc.windTime.w, pc.gridParams.y, pc.windTime.z);
 }

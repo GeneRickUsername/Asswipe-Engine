@@ -66,10 +66,10 @@ void main() {
     vec3 relPos = inst.posScale.xyz + qrot(inst.rotation, localPos);
     vec3 localN = inNormal;
     if ((uint(pc.matParams.z + 0.5) & 1u) != 0u) {
-        // Volumetric spherical-canopy normal in tree-local space: works on every side of curved planets and
-        // eliminates pitch-black leaf card undersides so LOD0 trees match impostors seamlessly!
-        vec3 canopyDir = normalize(vec3(inPosition.x, max(inPosition.y * 0.35, 0.45), inPosition.z) + vec3(0.0, 0.65, 0.0));
-        localN = normalize(mix(localN, canopyDir, 0.68));
+        // Volumetric spherical-canopy normal in tree-local space: eliminates harsh flat-card faceting across curved
+        // planets so LOD0 canopies shade smoothly from sunlit crown to shaded core and match impostors seamlessly!
+        vec3 canopyDir = normalize(vec3(inPosition.x, max(inPosition.y * 0.45, 0.25), inPosition.z) + vec3(0.0, 0.45, 0.0));
+        localN = normalize(mix(localN, canopyDir, 0.78));
     }
     vec3 worldN = normalize(qrot(inst.rotation, localN));
 
@@ -78,7 +78,7 @@ void main() {
     v_Normal = worldN;
     v_UV = inUV;
 
-    float canopyAO = clamp(inColor.b, 0.35, 1.15);
+    float canopyAO = clamp(inColor.b, 0.48, 1.08);
     v_TintAO = vec4(inst.tintPhase.rgb * pc.tintCurv.rgb * canopyAO, inst.fadeParams.x);
     v_FadeDist = vec2(inst.fadeParams.y, inst.fadeParams.z);
 }

@@ -131,7 +131,7 @@ uint FindCluster(uint base, vec3 worldPos) {
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
 // How much of the light arrives, by colour.
-vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam, uint materialId) {
+vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam, uint materialId, uint cullMask) {
     // No scene in the TLAS this frame (it may still reference freed BLASes): unshadowed.
     if (pc.clusterParams.w < 0.5) return vec3(1.0);
     // Surface normal facing relative to camera view
@@ -155,7 +155,7 @@ vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistanc
     vec3 rayOrigin = worldPos + (N * normalCoeff) + (rayDir * dirCoeff);
 
     // The start is small since rayOrigin was already moved, and the end moves with it.
-    return LightThrough(rayOrigin, 0.001, rayDir, maxDistance - (dirCoeff * 2.0));
+    return LightThroughMasked(rayOrigin, 0.001, rayDir, maxDistance - (dirCoeff * 2.0), cullMask);
 }
 
 // =============================================================================
@@ -225,6 +225,12 @@ void main() {
     bool hasSpecular = dot(F0, vec3(1.0)) > 1e-4;
     float shininess = clamp(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0, 2048.0);
 
+    // Tree/bush canopy leaves write viewRoughness > 0.2 (grass writes 0.0) so hardware RT skips MaskCanopy (0x02) on
+    // canopy pixels — eliminating opaque leaf-card self-shadow cutouts AND speeding up forest shadow ray traversal
+    // while preserving full tree shadows cast onto grass, ground, trunks, and characters!
+    bool isCanopyLeaf = (materialId == 13u && viewRoughness > 0.2);
+    uint shadowMask = isCanopyLeaf ? 0xFDu : 0xFFu;
+
     // Sub-surface scattering: light wraps past the terminator, tinted by the LUT's scatter colour.
     float wrap = translucency * lut.scatter.a;
 
@@ -285,9 +291,9 @@ void main() {
         float wrapped = wrap > 0.0 ? max((NdotLRaw + wrap) / (1.0 + wrap), 0.0) : NdotL;
         vec3 shadowFactor = vec3(0.0);
 
-        if (wrapped > 0.0) {
+        if (wrapped > 0.0 || isCanopyLeaf) {
             bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
-            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam, materialId) : vec3(1.0);
+            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam, materialId, shadowMask) : vec3(1.0);
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
@@ -300,7 +306,13 @@ void main() {
         if (lightType == 0 && materialId != WATER) radiance *= SeaLeavesSun(worldPos, L);
         // Diffuse, plus the scattered light past the plain N.L, tinted by the LUT's scatter colour.
         vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
-        directAccumulation += albedo * radiance * diffuse * shadowFactor * diffuseWeight;
+        vec3 directShade = diffuse * shadowFactor;
+        if (isCanopyLeaf && translucency > 0.01) {
+            // Fast backlit canopy translucency + soft dappled transmission through shadowed leaves (tree/bush canopies only)
+            float backLit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.42 + 0.14;
+            directShade += lut.scatter.rgb * (translucency * backLit) * mix(vec3(0.28), vec3(1.0), shadowFactor);
+        }
+        directAccumulation += albedo * radiance * directShade * diffuseWeight;
 
         if (hasSpecular && NdotL > 0.0 && any(greaterThan(shadowFactor, vec3(0.0)))) {
             // Normalised Blinn-Phong highlight with Schlick fresnel; F0 already carries the pixel's specular.
@@ -321,9 +333,9 @@ void main() {
             if (!MouthShine(mouthSet, mouth, i, worldPos, shine)) continue;
             float facing = dot(N, shine.way), NdotL = max(facing, 0.0), wrapped = max((facing + wrap) / (1.0 + wrap), 0.0);
             if (wrapped <= 0.0) continue;
-            vec3 arrives = shine.light * TraceShadowRay(worldPos, N, V, shine.way, shine.far, distToCam, materialId);
+            vec3 arrives = shine.light * TraceShadowRay(worldPos, N, V, shine.way, shine.far, distToCam, materialId, shadowMask);
             if (arrives == vec3(0.0)) continue;
-            arrives *= TraceShadowRay(shine.from, shine.back, shine.back, shine.back, shine.farBack, 0.0, 0u);
+            arrives *= TraceShadowRay(shine.from, shine.back, shine.back, shine.back, shine.farBack, 0.0, 0u, 0xFFu);
             directAccumulation += albedo * arrives * (vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb) * diffuseWeight;
             if (hasSpecular && NdotL > 0.0) {
                 vec3 H = normalize(shine.way + V);

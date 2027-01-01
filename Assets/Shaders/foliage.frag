@@ -98,10 +98,11 @@ void main() {
 
     vec3 albedo = clamp(tex.rgb * v_TintAO.rgb * pomCreviceAO, 0.0, 1.0);
     float roughness = clamp(pc.matParams.x, 0.15, 0.98);
-    float specular = isLeaf ? 0.36 : 0.40;
-    float sss = isLeaf ? 0.58 : 0.0; // Drives green subsurface backlighting via SurfaceLighting.yml row 13
+    float specular = isLeaf ? 0.18 : 0.36;
+    float viewRoughness = isLeaf ? 0.35 : 0.0; // Velvet grazing roughness + signals canopy leaf to deferred RT mask
+    float sss = isLeaf ? 0.62 : 0.0; // Drives warm-green subsurface backlighting via SurfaceLighting.yml row 13
 
     out_RT0 = vec4(albedo, 1.0);
-    out_RT1 = vec4(N * 0.5 + 0.5, 0.0);
+    out_RT1 = vec4(N * 0.5 + 0.5, viewRoughness);
     out_RT2 = vec4(roughness, specular, pc.matParams.y, sss);
 }

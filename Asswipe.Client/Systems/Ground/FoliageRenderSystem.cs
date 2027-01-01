@@ -103,7 +103,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     private readonly GpuFoliageInstance[] _staging = new GpuFoliageInstance[FoliageRenderPass.MaxInstancesPerFrame];
     private readonly List<FoliageRenderPass.Batch> _lod0Batches = new(16);
     private readonly List<FoliageRenderPass.Batch> _impBatches = new(16);
-    private readonly List<(uint MeshId, Matrix4x4 Place, Vector3 Color, float DistSq)> _shadowCandidates = new(128);
+    private readonly List<(uint SolidMeshId, uint CanopyMeshId, Matrix4x4 Place, Vector3 Color, float DistSq)> _shadowCandidates = new(128);
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Runs right after GroundDrawSystem (-15) and before VulkanRenderSystem (0).</summary>
@@ -230,6 +230,8 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         _pass.Stage(_staging, cursor, _lod0Batches, _impBatches);
 
         // Submit nearest shadow-casting LOD0 trees/boulders into SceneRayTracingManager.Foliage for hardware RT shadows
+        // Solid trunks/rocks use mask 0xFF (cast shadows everywhere); leaf canopies use MaskCanopy (cast shadows onto ground/grass/player
+        // while canopy leaf pixels skip opaque leaf-card self-shadowing in hardware via cullMask 0xFD!).
         if (_shadowCandidates.Count > 0)
         {
             if (_shadowCandidates.Count > MaxShadowCasters)
@@ -238,7 +240,10 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             for (int i = 0; i < n; i++)
             {
                 var c = _shadowCandidates[i];
-                _rays.Foliage.Add((c.MeshId, c.Place, c.Color));
+                if (c.SolidMeshId != 0)
+                    _rays.Foliage.Add((c.SolidMeshId, c.Place, c.Color, 0xFF));
+                if (c.CanopyMeshId != 0)
+                    _rays.Foliage.Add((c.CanopyMeshId, c.Place, c.Color, SceneRayTracingManager.MaskCanopy));
             }
         }
     }
@@ -259,7 +264,8 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             float impDist = sp.ImpostorDistance;
             float maxDist = impDist > 0f ? impDist : lod0;
             bool hasImpostor = impDist > lod0 && model.ImpostorAlbedoTexId != 0;
-            byte flags = (byte)((hasImpostor ? 1 : 0) | ((sp.CastShadows && model.ShadowMeshId != 0) ? 2 : 0));
+            bool hasShadowMesh = model.ShadowMeshId != 0 || model.ShadowCanopyMeshId != 0;
+            byte flags = (byte)((hasImpostor ? 1 : 0) | ((sp.CastShadows && hasShadowMesh) ? 2 : 0));
 
             list.Add(new ResolvedInstance
             {
@@ -448,7 +454,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
                             var mWorld = Matrix4x4.CreateScale(inst.Scale)
                                        * Matrix4x4.CreateFromQuaternion(worldRot)
                                        * Matrix4x4.CreateTranslation(eyeWorldF + rel);
-                            _shadowCandidates.Add((model.ShadowMeshId, mWorld, model.ShadowColor * new Vector3(inst.TintPhase.X, inst.TintPhase.Y, inst.TintPhase.Z), distSq));
+                            _shadowCandidates.Add((model.ShadowMeshId, model.ShadowCanopyMeshId, mWorld, model.ShadowColor * new Vector3(inst.TintPhase.X, inst.TintPhase.Y, inst.TintPhase.Z), distSq));
                         }
                     }
                 }

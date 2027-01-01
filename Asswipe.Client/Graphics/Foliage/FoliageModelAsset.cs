@@ -35,8 +35,11 @@ public sealed class FoliageModelAsset
     public required FoliageSpeciesPrototype Species { get; init; }
     public required FoliageSubmesh[] Submeshes { get; init; }
 
-    /// <summary>Combined static mesh ID (all submeshes merged) used for nearby hardware ray-traced shadows in TLAS.</summary>
+    /// <summary>Solid static mesh ID (trunks/branches/boulders) used for nearby hardware ray-traced shadows in TLAS (mask 0xFF).</summary>
     public uint ShadowMeshId { get; init; }
+
+    /// <summary>Leaf-card canopy static mesh ID used for ground/player shadows in TLAS with <see cref="Asswipe.Client.Managers.SceneRayTracingManager.MaskCanopy"/> so canopy pixels skip opaque quad self-shadowing in hardware.</summary>
+    public uint ShadowCanopyMeshId { get; init; }
 
     /// <summary>Average color for ray-traced GI/reflections on the shadow BLAS.</summary>
     public Vector3 ShadowColor { get; init; } = new(0.24f, 0.34f, 0.16f);

@@ -25,10 +25,12 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     private readonly SkinnedBlasCache _skinnedBlas;
     public VulkanMeshManager MeshManager;
     private const byte Everything = 0xFF;
+    /// <summary>TLAS mask bit reserved for tree leaf-card canopies so canopy pixels can skip opaque self-shadowing in hardware while still casting shadows onto ground, grass, trunks, and characters.</summary>
+    public const byte MaskCanopy = 0x02;
     /// <summary>The patches of planet ground drawn this frame: the mesh, where it is, and what it looks like.</summary>
     public List<(uint Mesh, Matrix4x4 Place, GroundLook Look)> Ground { get; } = [];
     /// <summary>Nearby LOD0 trees and boulders submitted this frame for hardware ray-traced shadows and GI.</summary>
-    public List<(uint Mesh, Matrix4x4 Place, Vector3 Color)> Foliage { get; } = [];
+    public List<(uint Mesh, Matrix4x4 Place, Vector3 Color, byte Mask)> Foliage { get; } = [];
     /// <summary>What there is to know about what a ray hits.</summary>
     public SceneHitTable Hits { get; private set; } = null!;
     private VulkanTextureManager? _textures;
@@ -231,7 +233,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         }
 
         // 3. Nearby LOD0 planetary trees & boulders for hardware ray-traced shadows and reflections
-        foreach (var (meshId, place, color) in Foliage)
+        foreach (var (meshId, place, color, mask) in Foliage)
         {
             VulkanMeshAsset? mesh = MeshManager.GetMesh(meshId);
             if (mesh == null || mesh.BlasDeviceAddress == 0) continue;
@@ -239,7 +241,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             {
                 Transform = ConvertToVulkanMatrix(place),
                 InstanceCustomIndex = Hits.Add(mesh, 0, null, color, 0f),
-                Mask = Everything,
+                Mask = mask,
                 Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
                 AccelerationStructureReference = mesh.BlasDeviceAddress
             });
