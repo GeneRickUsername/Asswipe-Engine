@@ -12,7 +12,7 @@ namespace Asswipe.Shared.Data.Space;
 public sealed class SpaceMap(double apart)
 {
     /// <summary>One more step out than this and floats get too coarse.</summary>
-    private const int Steps = 2;
+    private const int Steps = 3;
 
     // Every place on a lattice, the nearest to the origin first.
     private static readonly Vector3D<double>[] Lattice = (
@@ -22,28 +22,67 @@ public sealed class SpaceMap(double apart)
         orderby x * x + y * y + z * z, Math.Abs(y), y, x, z
         select new Vector3D<double>(x, y, z)).ToArray();
 
+    /// <summary>How big the worlds are that fit the nearest of the wide places (m), how much bigger those of each next ring, and how many rings there are.</summary>
+    private const double WideRoom = 20_000, WideGrowth = 8;
+    private const int WideRings = 5;
+
+    // Where worlds lie that are too big for the lattice. Each ring is four times as far out as what fits in it.
+    private static readonly (Vector3D<double> Middle, double Room)[] Wide = (
+        from ring in Enumerable.Range(0, WideRings)
+        let room = WideRoom * Math.Pow(WideGrowth, ring)
+        from way in (Vector3D<double>[])[new(0, 1, 0), new(1, 0, 0), new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1), new(0, -1, 0)]
+        select (way * (room * 4), room)).ToArray();
+
     private readonly SortedSet<int> _open = [0];
     // SlotAt runs for each physics and audio ray. Enumerating a SortedSet allocates a stack.
     private int[] _slots = [0];
     private readonly Dictionary<int, TurningFrame> _moving = new();
 
     /// <summary>Whole planets, which reach further than halfway to the next space.</summary>
-    private readonly Dictionary<int, (Vector3D<double> Center, double Radius)> _worlds = new();
+    private readonly Dictionary<int, (Vector3D<double> Center, double Radius, double Solid)> _worlds = new();
 
+    /// <summary>The open spaces that lie deep in the rock of a planet, where nothing of the planet itself ever is.</summary>
+    private int[] _buried = [];
+
+    /// <summary>How many small places there are, the map's with them.</summary>
     public static int Most => Lattice.Length;
 
+    /// <summary>All small places lie less than this from the origin along each axis (m).</summary>
+    public double Extent => (Steps + 0.5) * apart;
+
+    /// <summary>A small place, and not the map or one for a big world.</summary>
+    public static bool IsSmall(int slot) => slot > 0 && slot < Most;
+
     /// <summary>Everything in a ball belongs to a space, and no other opens where it would be in the way. A radius of 0 ends that.</summary>
-    public void Hold(int slot, in Vector3D<double> center, double radius)
+    /// <param name="solid">Less than this from its middle there is only rock (m). Small spaces may lie there, so that a planet doesn't take the room of them all.</param>
+    public void Hold(int slot, in Vector3D<double> center, double radius, double solid = 0)
     {
-        if (radius > 0.0) _worlds[slot] = (center, radius); else _worlds.Remove(slot);
+        if (radius > 0.0)
+        {
+            var world = (center, radius, solid);
+            if (_worlds.TryGetValue(slot, out var known) && known == world) return;
+            _worlds[slot] = world;
+        }
+        else if (!_worlds.Remove(slot)) return;
+        Dig();
     }
 
     /// <summary>No planet is there any more.</summary>
-    public void LetGo() => _worlds.Clear();
-
-    private bool Taken(int slot)
+    public void LetGo()
     {
-        foreach (var (other, world) in _worlds) if (other != slot && (Middle(slot) - world.Center).Length < world.Radius + apart * 0.5) return true;
+        _worlds.Clear();
+        Dig();
+    }
+
+    private void Dig() => _buried = _worlds.Count == 0 ? [] : _open.Where(slot => IsSmall(slot) && _worlds.Any(w => w.Key != slot && Under(Middle(slot), w.Value.Center, w.Value.Solid))).ToArray();
+
+    private bool Under(in Vector3D<double> middle, in Vector3D<double> center, double solid) => (middle - center).Length + apart * 0.5 <= solid;
+
+    private bool Taken(int slot, double reach)
+    {
+        var middle = Middle(slot);
+        foreach (var (other, world) in _worlds)
+            if (other != slot && (middle - world.Center).Length < world.Radius + reach && !(IsSmall(slot) && Under(middle, world.Center, world.Solid))) return true;
         return false;
     }
 
@@ -52,24 +91,36 @@ public sealed class SpaceMap(double apart)
 
     public IEnumerable<int> Open => _open;
 
-    public Vector3D<double> Middle(int slot) => slot > 0 && slot < Most ? Lattice[slot] * apart : default;
+    public Vector3D<double> Middle(int slot) => IsSmall(slot) ? Lattice[slot] * apart : slot >= Most && slot < Most + Wide.Length ? Wide[slot - Most].Middle : default;
 
     /// <summary>The lowest slot nobody has. -1 when all are taken.</summary>
     public int Free()
     {
-        for (int slot = 1; slot < Most; slot++) if (!_open.Contains(slot) && !Taken(slot)) return slot;
+        for (int slot = 1; slot < Most; slot++) if (!_open.Contains(slot) && !Taken(slot, apart * 0.5)) return slot;
+        return -1;
+    }
+
+    /// <summary>The lowest slot nobody has with room for a world that reaches this far from its middle (m). -1 when there is none.</summary>
+    public int FreeFor(double reach)
+    {
+        if (reach <= apart * 0.5) return Free();
+        for (int i = 0; i < Wide.Length; i++)
+            if (Wide[i].Room >= reach && !_open.Contains(Most + i) && !Taken(Most + i, reach)) return Most + i;
         return -1;
     }
 
     public void Add(int slot)
     {
-        if (slot > 0 && slot < Most && _open.Add(slot)) _slots = [.. _open];
+        if (slot <= 0 || slot >= Most + Wide.Length || !_open.Add(slot)) return;
+        _slots = [.. _open];
+        Dig();
     }
 
     public void Close(int slot)
     {
         _worlds.Remove(slot);
         if (slot > 0 && _open.Remove(slot)) _slots = [.. _open];
+        Dig();
     }
 
     /// <summary>What is felt (g) somewhere of how a space moves, where no world or machine pulls. Nothing in one that doesn't.</summary>
@@ -93,6 +144,7 @@ public sealed class SpaceMap(double apart)
     public int SlotAt(in Vector3D<double> at)
     {
         if (!Several) return 0;
+        foreach (int slot in _buried) if ((Middle(slot) - at).LengthSquared < apart * apart * 0.25) return slot;
         foreach (var (slot, world) in _worlds) if (_open.Contains(slot) && (at - world.Center).LengthSquared < world.Radius * world.Radius) return slot;
         int best = 0;
         double nearest = double.MaxValue;

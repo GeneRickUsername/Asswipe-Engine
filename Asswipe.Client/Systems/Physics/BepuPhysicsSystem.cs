@@ -199,6 +199,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
             BodyDescription bodyDescription = CreateBodyDescription(ref body, pose, mass, speculativeMargin);
 
             body.Handle = _physics.Simulation.Bodies.Add(bodyDescription);
+            _physics.Places.Put(body.Handle, place);
             body.IsCreated = true;
         });
 
@@ -252,7 +253,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                 return;
 
             // Compound bodies sit at their centre of mass; the entity origin is that point moved back.
-            transform.Position = _physics.Places.Out(bodyRef.Pose.Position) - Vector3.Transform(body.CenterOfMass, bodyRef.Pose.Orientation).ToDouble();
+            transform.Position = _physics.Places.Of(body.Handle).Position - Vector3.Transform(body.CenterOfMass, bodyRef.Pose.Orientation).ToDouble();
             transform.Rotation = bodyRef.Pose.Orientation;
 
             if (!entity.Has<TransformDirtyComponent>())
