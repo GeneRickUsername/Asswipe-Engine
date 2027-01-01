@@ -615,7 +615,7 @@ public sealed class MapEditorSystem : EntitySystem
                 if (!_singlePlayer.Play(_mapId)) { _handedOff = false; SetStatus(_singlePlayer.LastError); _worldDirty = true; }
                 break;
 
-            case "map:add-prop": 
+            case "map:add-prop":
                 var lamp = PlacementSpot();
                 _target.Put("Light", lamp with { At = lamp.At + (lamp.Up * 3f).ToDouble() }, out _);
                 break;
