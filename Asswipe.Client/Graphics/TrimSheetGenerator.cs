@@ -52,7 +52,7 @@ public static class TrimSheetGenerator
 {
     public const int Size = 1024;
     public const string Folder = "Assets/Textures/Trims";
-    public const int RecipeVersion = 2;
+    public const int RecipeVersion = 3;
 
     // Shared normalized V ranges (inclusive inner bounds with 2 px padding to prevent mip bleeding across strips).
     public readonly record struct Strip(float V0, float V1);
@@ -262,25 +262,37 @@ public static class TrimSheetGenerator
 
     private static (Vector3, float) SampleRoof(float u, float lv, bool town)
     {
-        // Scalloped Old-World clay barrel tiles (rich terracotta / burnt-orange / warm ochre) with deep SPOM flute height!
+        // Irregular hand-laid Old-World clay barrel tiles: organic width wobble, slipped tiles, chips & per-tile tilt!
         int cols = town ? 14 : 12;
         int rows = 4;
-        int row = Math.Clamp((int)(lv * rows), 0, rows - 1);
-        float stagger = (row & 1) * 0.5f;
-        float fu = u * cols + stagger;
+        float wobbleU = (PeriodicNoise(u, lv, 4, 2, 13) - 0.5f) * 0.025f;
+        float wobbleV = (PeriodicNoise(u, lv, 6, 3, 29) - 0.5f) * 0.06f;
+        float wu = (u + wobbleU + 1f) % 1f;
+        float wv = Math.Clamp(lv + wobbleV, 0.001f, 0.999f);
+
+        int row = Math.Clamp((int)(wv * rows), 0, rows - 1);
+        float stagger = (row & 1) * 0.5f + (Hash2(row, 7, 17) - 0.5f) * 0.14f;
+        float fu = wu * cols + stagger;
         int colIdx = ((int)MathF.Floor(fu)) % cols;
         if (colIdx < 0) colIdx += cols;
         float tx = fu - MathF.Floor(fu);
-        float ty = lv * rows - row;
+        // Individual slipped tile vertical shift
+        float slip = (Hash2(colIdx, row, 43) - 0.5f) * 0.16f;
+        float ty = Math.Clamp(wv * rows - row + slip, 0f, 1f);
 
         float jitter = Hash2(colIdx, row, town ? 71 : 19);
-        float grain = PeriodicFbm(u, lv, 16, 4, 3);
+        float tiltX = (Hash2(colIdx, row, 83) - 0.5f) * 0.16f;
+        float crownScale = 0.72f + Hash2(colIdx, row, 97) * 0.28f;
+        float grain = PeriodicFbm(u, lv, 18, 5, 3);
 
-        // Bold half-cylinder barrel tile curvature (0.12 in trough -> 0.96 on sunlit crown) + crisp overlapping lap step!
+        // Chipped corner on ~18% of aged clay tiles
+        float chip = (jitter > 0.82f && tx > 0.76f && ty > 0.78f) ? 0.55f : 1.0f;
+
         float barrelArch = MathF.Sin(tx * MathF.PI);
-        float barrelHeight = MathF.Pow(MathF.Max(0f, barrelArch), 0.72f);
+        float barrelHeight = MathF.Pow(MathF.Max(0f, barrelArch), 0.70f);
         float lapStep = SmoothStep(0.0f, 0.16f, ty);
-        float h = (0.10f + 0.78f * barrelHeight * (0.45f + 0.55f * ty)) * (0.48f + 0.52f * lapStep) + grain * 0.06f;
+        float h = (0.08f + 0.78f * barrelHeight * crownScale * (0.44f + 0.56f * ty)) * (0.45f + 0.55f * lapStep) * chip
+                + (tx - 0.5f) * tiltX + (grain - 0.5f) * 0.08f;
 
         Vector3 warmTileA = town ? new Vector3(0.56f, 0.21f, 0.11f) : new Vector3(0.68f, 0.24f, 0.10f);
         Vector3 warmTileB = town ? new Vector3(0.78f, 0.36f, 0.15f) : new Vector3(0.88f, 0.44f, 0.15f);
@@ -289,11 +301,10 @@ public static class TrimSheetGenerator
             ? Vector3.Lerp(warmTileA, warmTileB, jitter / 0.72f)
             : Vector3.Lerp(warmTileB, warmTileC, (jitter - 0.72f) / 0.28f);
 
-        // Deep charcoal-umbrage crevice shadows along barrel troughs & overlap shadows (storybook inked contrast!)
-        float troughAO = 0.48f + 0.52f * barrelHeight;
-        float lapAO = 0.62f + 0.38f * SmoothStep(0.0f, 0.24f, ty);
+        float troughAO = 0.46f + 0.54f * barrelHeight;
+        float lapAO = 0.60f + 0.40f * SmoothStep(0.0f, 0.24f, ty);
         baseCol *= troughAO * lapAO * (0.90f + 0.18f * grain);
-        return (baseCol, Math.Clamp(h, 0.05f, 0.98f));
+        return (baseCol, Math.Clamp(h, 0.04f, 0.98f));
     }
 
     private static (Vector3, float) SampleCornice(float u, float lv, bool town)
@@ -471,32 +482,29 @@ public static class TrimSheetGenerator
 
     private static (Vector3, float) SampleStonePlinth(float u, float lv, bool town)
     {
-        int cols = town ? 8 : 6;
-        int rows = 4;
-        int row = Math.Clamp((int)(lv * rows), 0, rows - 1);
-        float fu = u * cols + (row & 1) * 0.5f;
-        int colIdx = ((int)MathF.Floor(fu)) % cols;
-        if (colIdx < 0) colIdx += cols;
-        float sx = fu - MathF.Floor(fu);
-        float sy = lv * rows - row;
+        // Irregular multi-size European fieldstone / hand-dressed ashlar foundation blocks (X-seamless Voronoi!)
+        float warpU = (PeriodicNoise(u, lv, 6, 3, 127) - 0.5f) * 0.025f;
+        float warpV = (PeriodicNoise(u, lv, 6, 3, 131) - 0.5f) * 0.045f;
+        var vor = PeriodicVoronoi((u + warpU + 1f) % 1f, Math.Clamp(lv + warpV, 0f, 1f),
+            town ? 8 : 6, 4, jitter: town ? 0.42f : 0.62f, weightVar: 0.32f, seed: 137);
 
-        // 45-degree chamfered stone blocks!
-        float blockMask = SmoothBevel(sx, 0.09f) * SmoothBevel(sy, 0.14f);
-        float jitter = Hash2(colIdx, row, 131);
-        float rock = PeriodicFbm(u, lv, 16, 8, 139);
+        float rock = PeriodicFbm(u, lv, 20, 10, 139);
+        float blockMask = SmoothStep(0.055f, 0.20f, vor.EdgeDist);
+        float stoneH = 0.56f + 0.36f * vor.CellRand;
+        float tilt = (vor.TiltX * vor.LocalX + vor.TiltY * vor.LocalY) * 0.22f;
+        // Softly flattened chiseled stone face with deep mortar crevices
+        float dome = MathF.Pow(SmoothStep(0.03f, 0.32f, vor.EdgeDist), 0.55f);
 
-        Vector3 mortar = new Vector3(0.32f, 0.31f, 0.29f);
+        Vector3 mortar = new Vector3(0.30f, 0.29f, 0.26f);
         Vector3 stoneA = town ? new Vector3(0.56f, 0.54f, 0.49f) : new Vector3(0.42f, 0.41f, 0.38f);
         Vector3 stoneB = town ? new Vector3(0.66f, 0.63f, 0.57f) : new Vector3(0.54f, 0.50f, 0.44f);
-        Vector3 stone = Vector3.Lerp(stoneA, stoneB, jitter) * (0.86f + 0.26f * rock);
-
-        // Damp moss/dirt gradient at very bottom of foundation skirt where it meets planet ground
+        Vector3 stone = Vector3.Lerp(stoneA, stoneB, vor.CellRand) * (0.84f + 0.28f * rock);
         float groundGrime = SmoothStep(0.65f, 1.0f, lv);
         stone = Vector3.Lerp(stone, new Vector3(0.24f, 0.25f, 0.19f), groundGrime * 0.45f);
 
         Vector3 col = Vector3.Lerp(mortar, stone, blockMask);
-        float elev = 0.18f + 0.72f * blockMask + (rock - 0.5f) * 0.12f;
-        return (col, elev);
+        float elev = 0.08f + (stoneH * dome + tilt) * 0.80f + (rock - 0.5f) * 0.14f;
+        return (col, Math.Clamp(elev, 0.05f, 0.98f));
     }
 
     private static (Vector3, float) SampleAccentTrim(float u, float lv, bool town)
@@ -542,25 +550,36 @@ public static class TrimSheetGenerator
                         col = Vector3.Lerp(col, new Vector3(0.72f, 0.72f, 0.70f), 0.55f);
                     elev = 0.52f + (agg - 0.5f) * 0.14f - ruts * 0.05f;
                 }
-                else if (y < 512) // Cobblestone Town Street
+                else if (y < 512) // Irregular Multi-Size Worn European Cobblestone Street (X-seamless Voronoi + arch warp!)
                 {
                     float lv = (y - 256 + 0.5f) / 256f;
-                    int cols = 16, rows = 12;
-                    int row = Math.Clamp((int)(lv * rows), 0, rows - 1);
-                    float fu = u * cols + (row & 1) * 0.5f;
-                    int colIdx = ((int)MathF.Floor(fu)) % cols;
-                    if (colIdx < 0) colIdx += cols;
-                    float cx = fu - MathF.Floor(fu);
-                    float cy = lv * rows - row;
-                    // Rounded pillowed cobblestone height profile!
-                    float dome = MathF.Sin(Math.Clamp(cx, 0f, 1f) * MathF.PI) * MathF.Sin(Math.Clamp(cy, 0f, 1f) * MathF.PI);
-                    float stoneMask = SmoothStep(0.08f, 0.30f, dome);
-                    float jitter = Hash2(colIdx, row, 241);
-                    float grit = PeriodicFbm(u, lv, 32, 24, 251);
-                    Vector3 grout = new Vector3(0.24f, 0.22f, 0.19f);
-                    Vector3 cobble = Vector3.Lerp(new Vector3(0.36f, 0.35f, 0.34f), new Vector3(0.52f, 0.48f, 0.44f), jitter) * (0.88f + 0.22f * grit);
+                    // Gentle European fan/arch wave + organic hand-laid course drift (strictly periodic in X!)
+                    float archWave = MathF.Sin(lv * MathF.PI * 2f) * 0.022f;
+                    float warpU = archWave + (PeriodicNoise(u, lv, 6, 4, 233) - 0.5f) * 0.032f;
+                    float warpV = (PeriodicNoise(u, lv, 6, 4, 239) - 0.5f) * 0.045f;
+                    var vor = PeriodicVoronoi((u + warpU + 1f) % 1f, Math.Clamp(lv + warpV, 0f, 1f),
+                        nx: 13, ny: 9, jitter: 0.74f, weightVar: 0.42f, seed: 241);
+
+                    float grit = PeriodicFbm(u, lv, 36, 28, 251);
+                    float fineChip = PeriodicFbm(u, lv, 64, 48, 257);
+
+                    // Worn stone crown: center carriage/foot tracks wear slightly flatter & smoother than rough curb edges!
+                    float trafficWear = MathF.Exp(-MathF.Pow((lv - 0.32f) * 5.5f, 2f)) + MathF.Exp(-MathF.Pow((lv - 0.68f) * 5.5f, 2f));
+                    float crownPower = 0.52f - trafficWear * 0.14f;
+                    float stoneProfile = MathF.Pow(SmoothStep(0.045f, 0.34f, vor.EdgeDist), crownPower);
+                    float stoneMask = SmoothStep(0.055f, 0.16f, vor.EdgeDist);
+
+                    // Per-stone individual height + slight random 3D tilt + chipped rock surface
+                    float stoneHeight = 0.56f + 0.38f * vor.CellRand;
+                    float stoneTilt = (vor.TiltX * vor.LocalX + vor.TiltY * vor.LocalY) * 0.28f;
+                    // Occasional sunken / missing-mortar cobble (~10% of stones sit lower)
+                    if (vor.CellRand < 0.11f) stoneHeight *= 0.74f;
+
+                    Vector3 grout = new Vector3(0.22f, 0.20f, 0.17f);
+                    Vector3 cobble = Vector3.Lerp(new Vector3(0.32f, 0.31f, 0.31f), new Vector3(0.56f, 0.49f, 0.42f), vor.CellRand)
+                                   * (0.86f + 0.22f * grit);
                     col = Vector3.Lerp(grout, cobble, stoneMask);
-                    elev = 0.18f + 0.72f * MathF.Pow(MathF.Max(0f, dome), 0.65f) + (grit - 0.5f) * 0.06f;
+                    elev = 0.08f + (stoneHeight * stoneProfile + stoneTilt) * 0.80f + (grit - 0.5f) * 0.08f + (fineChip - 0.5f) * 0.04f;
                 }
                 else if (y < 768) // Packed Dirt / Village Country Road
                 {
@@ -576,31 +595,39 @@ public static class TrimSheetGenerator
                     col = soil;
                     elev = 0.54f - ruts * 0.18f + (pebbles - 0.5f) * 0.18f + verge * 0.08f;
                 }
-                else if (y < 896) // 45° Beveled Granite Curb & Gutter
+                else if (y < 896) // 45° Beveled Weathered Granite Curb & Gutter (irregular block lengths & chipped wear!)
                 {
                     float lv = (y - 768 + 0.5f) / 128f;
-                    float joint = SmoothBevel((u * 8f) % 1f, 0.04f);
-                    float granite = PeriodicFbm(u, lv, 24, 8, 281);
-                    float curbProfile = lv < 0.35f
-                        ? 0.25f // drainage gutter channel
+                    float blockWarp = u + (PeriodicNoise(u, 0.2f, 4, 1, 277) - 0.5f) * 0.08f;
+                    float bCell = ((blockWarp * 6f) % 1f + 1f) % 1f;
+                    int bIdx = ((int)MathF.Floor(blockWarp * 6f) % 6 + 6) % 6;
+                    float joint = SmoothBevel(bCell, 0.055f);
+                    float granite = PeriodicFbm(u, lv, 28, 10, 281);
+                    float bVar = 0.88f + Hash2(bIdx, 1, 283) * 0.16f;
+                    float curbProfile = lv < 0.34f
+                        ? 0.16f // deep drainage gutter
                         : lv < 0.52f
-                            ? 0.25f + 0.65f * ((lv - 0.35f) / 0.17f) // crisp 45° curb face!
-                            : 0.90f * SmoothBevel((lv - 0.52f) / 0.48f, 0.10f);
-                    col = new Vector3(0.56f, 0.55f, 0.53f) * (0.88f + 0.20f * granite) * (lv < 0.35f ? 0.78f : 1.0f);
-                    elev = curbProfile * (0.85f + 0.15f * joint);
+                            ? 0.16f + 0.72f * ((lv - 0.34f) / 0.18f) // crisp 45° bevel face
+                            : 0.88f * SmoothBevel((lv - 0.52f) / 0.48f, 0.10f);
+                    col = new Vector3(0.56f, 0.55f, 0.53f) * (0.86f + 0.22f * granite) * (lv < 0.34f ? 0.76f : 1.0f);
+                    elev = curbProfile * bVar * (0.65f + 0.35f * joint) + (granite - 0.5f) * 0.07f;
                 }
-                else // Flagstone / Concrete Sidewalk
+                else // Irregular Broken-Bond Flagstone Sidewalk (mixed large & small slabs + cracks!)
                 {
                     float lv = (y - 896 + 0.5f) / 128f;
-                    float sx = (u * 8f) % 1f;
-                    float sy = (lv * 2f) % 1f;
-                    float slab = SmoothBevel(sx, 0.045f) * SmoothBevel(sy, 0.08f);
-                    float grain = PeriodicFbm(u, lv, 24, 8, 293);
-                    float jitter = Hash2((int)(u * 8f), (int)(lv * 2f), 307);
-                    Vector3 seam = new Vector3(0.28f, 0.27f, 0.25f);
-                    Vector3 paver = Vector3.Lerp(new Vector3(0.56f, 0.54f, 0.50f), new Vector3(0.64f, 0.61f, 0.56f), jitter) * (0.90f + 0.18f * grain);
+                    float warpU = (PeriodicNoise(u, lv, 5, 2, 293) - 0.5f) * 0.025f;
+                    float warpV = (PeriodicNoise(u, lv, 5, 2, 299) - 0.5f) * 0.045f;
+                    var vor = PeriodicVoronoi((u + warpU + 1f) % 1f, Math.Clamp(lv + warpV, 0f, 1f),
+                        nx: 6, ny: 2, jitter: 0.46f, weightVar: 0.34f, seed: 307);
+
+                    float slab = SmoothStep(0.04f, 0.16f, vor.EdgeDist);
+                    float grain = PeriodicFbm(u, lv, 28, 10, 311);
+                    float tilt = (vor.TiltX * vor.LocalX + vor.TiltY * vor.LocalY) * 0.16f;
+                    float slabH = 0.68f + 0.24f * vor.CellRand;
+                    Vector3 seam = new Vector3(0.24f, 0.23f, 0.20f);
+                    Vector3 paver = Vector3.Lerp(new Vector3(0.54f, 0.52f, 0.48f), new Vector3(0.66f, 0.62f, 0.55f), vor.CellRand) * (0.88f + 0.20f * grain);
                     col = Vector3.Lerp(seam, paver, slab);
-                    elev = 0.25f + 0.62f * slab + (grain - 0.5f) * 0.06f;
+                    elev = 0.14f + (slabH * slab + tilt) * 0.76f + (grain - 0.5f) * 0.08f;
                 }
 
                 r[idx] = col.X; g[idx] = col.Y; b[idx] = col.Z; h[idx] = Math.Clamp(elev, 0f, 1f);
@@ -621,6 +648,75 @@ public static class TrimSheetGenerator
     /// <summary>Symmetric 45-degree-friendly edge ramp from 0 at 0/1 to 1 across the interior.</summary>
     private static float SmoothBevel(float t, float margin) =>
         SmoothStep(0f, margin, t) * SmoothStep(0f, margin, 1f - t);
+
+    private readonly record struct VoronoiResult(float EdgeDist, float CellRand, float LocalX, float LocalY, float TiltX, float TiltY);
+
+    /// <summary>
+    /// Strictly X-periodic weighted Voronoi (Worley) cellular generator with exact Inigo-Quilez border distance
+    /// (<c>EdgeDist</c>) and multiplicative stone-size variation (<paramref name="weightVar"/>), so cobbles, flagstones,
+    /// and fieldstone blocks naturally mix large worn setts, medium stones, and small wedge fillers with zero X-seam!
+    /// </summary>
+    private static VoronoiResult PeriodicVoronoi(float u, float v, int nx, int ny, float jitter, float weightVar, int seed)
+    {
+        float px = u * nx;
+        float py = v * ny;
+        int ix = (int)MathF.Floor(px);
+        int iy = (int)MathF.Floor(py);
+
+        float bestD = 1e9f;
+        float bestRx = 0f, bestRy = 0f;
+        int bestCx = 0, bestCy = 0;
+
+        // Pass 1: find closest weighted stone center
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            int cx = ix + dx;
+            int cy = iy + dy;
+            int wx = ((cx % nx) + nx) % nx;
+            float ox = 0.5f + (Hash2(wx, cy, seed) - 0.5f) * jitter;
+            float oy = 0.5f + (Hash2(wx, cy, seed + 17) - 0.5f) * jitter;
+            float rx = cx + ox - px;
+            float ry = cy + oy - py;
+            // Weight-scale distance per cell to produce genuine big/medium/small stones!
+            float sizeMul = 1f + (Hash2(wx, cy, seed + 37) - 0.5f) * weightVar;
+            float d = MathF.Sqrt(rx * rx + ry * ry) * sizeMul;
+            if (d < bestD)
+            {
+                bestD = d;
+                bestRx = rx;
+                bestRy = ry;
+                bestCx = cx;
+                bestCy = cy;
+            }
+        }
+
+        // Pass 2: true perpendicular distance to closest Voronoi border (uniform mortar width regardless of stone size!)
+        float minEdge = 1e9f;
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            int cx = ix + dx;
+            int cy = iy + dy;
+            if (cx == bestCx && cy == bestCy) continue;
+            int wx = ((cx % nx) + nx) % nx;
+            float ox = 0.5f + (Hash2(wx, cy, seed) - 0.5f) * jitter;
+            float oy = 0.5f + (Hash2(wx, cy, seed + 17) - 0.5f) * jitter;
+            float rx = cx + ox - px;
+            float ry = cy + oy - py;
+            float diffX = rx - bestRx, diffY = ry - bestRy;
+            float diffLen = MathF.Sqrt(diffX * diffX + diffY * diffY);
+            if (diffLen < 1e-5f) continue;
+            float edge = ((rx + bestRx) * 0.5f * diffX + (ry + bestRy) * 0.5f * diffY) / diffLen;
+            if (edge < minEdge) minEdge = edge;
+        }
+
+        int bwx = ((bestCx % nx) + nx) % nx;
+        float cellRand = Hash2(bwx, bestCy, seed + 53);
+        float tiltX = Hash2(bwx, bestCy, seed + 71) - 0.5f;
+        float tiltY = Hash2(bwx, bestCy, seed + 89) - 0.5f;
+        return new VoronoiResult(MathF.Max(0f, minEdge), cellRand, -bestRx, -bestRy, tiltX, tiltY);
+    }
 
     private static float Hash2(int x, int y, int seed)
     {

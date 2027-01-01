@@ -283,6 +283,90 @@ void paintSkin(inout MaterialSlot m) {
     m.colorA.rgb = paint;
 }
 
+// Lightweight camera-invariant hash & value noise helpers for trim-sheet anti-tiling, per-stone hue breakup, and moss/grime.
+float trimHash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+vec2 trimHash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float trimValueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = trimHash22(i).x;
+    float b = trimHash22(i + vec2(1.0, 0.0)).x;
+    float c = trimHash22(i + vec2(0.0, 1.0)).x;
+    float d = trimHash22(i + vec2(1.0, 1.0)).x;
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// Per-island Voronoi random ID in continuous UV space (gives every cobble/stone/tile cluster its own hue, value & polish!)
+vec2 trimCellJitter(vec2 p) {
+    vec2 n = floor(p);
+    vec2 f = fract(p);
+    float md = 8.0;
+    vec2 bestId = vec2(0.0);
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = trimHash22(n + g);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < md) {
+                md = d;
+                bestId = o;
+            }
+        }
+    }
+    return bestId;
+}
+
+// Fast Rodrigues hue rotation around the (1,1,1) luminance axis (for natural geological stone & clay tile hue variety).
+vec3 trimHueShift(vec3 col, float angleRad) {
+    const vec3 k = vec3(0.57735027);
+    float c = cos(angleRad);
+    return col * c + cross(k, col) * sin(angleRad) + k * dot(k, col) * (1.0 - c);
+}
+
+// Height-blended 1D stochastic X-strip sampling (Quilez / Heitz-Deliot adapted for X-seamless trim sheets):
+// Each 1.0-U tile gets a deterministic U-phase shift & occasional horizontal mirror (never crossing V-strip borders!).
+// At the 22% transition zone between adjacent tiles, height-weights prevent ghosting so stones/tiles interlock cleanly!
+vec4 sampleTrimNormalHeightStochastic(sampler2D tex, vec2 uv, vec2 uvDx, vec2 uvDy) {
+    float tileX = floor(uv.x);
+    float fx = fract(uv.x);
+    float off0 = trimHash11(tileX * 1.37 + 0.13) * 0.83;
+    float flip0 = trimHash11(tileX * 2.19 + 4.71) > 0.5 ? -1.0 : 1.0;
+    vec2 uvA = vec2(flip0 * uv.x + off0, uv.y);
+    vec4 s0 = textureGrad(tex, uvA, vec2(flip0 * uvDx.x, uvDx.y), vec2(flip0 * uvDy.x, uvDy.y));
+    if (flip0 < 0.0) s0.x = 1.0 - s0.x;
+
+    float blend = smoothstep(0.78, 1.0, fx);
+    if (blend <= 0.001) return s0;
+
+    float off1 = trimHash11((tileX + 1.0) * 1.37 + 0.13) * 0.83;
+    float flip1 = trimHash11((tileX + 1.0) * 2.19 + 4.71) > 0.5 ? -1.0 : 1.0;
+    vec2 uvB = vec2(flip1 * uv.x + off1, uv.y);
+    vec4 s1 = textureGrad(tex, uvB, vec2(flip1 * uvDx.x, uvDx.y), vec2(flip1 * uvDy.x, uvDy.y));
+    if (flip1 < 0.0) s1.x = 1.0 - s1.x;
+
+    // Height-weighted blend (crisp stone-against-stone interlocking, zero ghosting!)
+    float h0 = s0.a + (1.0 - blend) * 0.65;
+    float h1 = s1.a + blend * 0.65;
+    float ma = max(h0, h1) - 0.18;
+    float w0 = max(h0 - ma, 0.0);
+    float w1 = max(h1 - ma, 0.0);
+    float wSum = max(w0 + w1, 1e-4);
+    return (s0 * w0 + s1 * w1) / wSum;
+}
+
 void main() {
     // Bayer Matrix Dither Alpha Test (Fox Engine LOD/Alpha Transition Style)
     ivec2 screenCoord = ivec2(gl_FragCoord.xy) % 8;
@@ -320,36 +404,50 @@ void main() {
         // otherwise fall back to u_SurfaceDetail.b micro-relief (skin pores, leather pebble, wood grain).
         vec2 uv2 = v_UV2;
         float pomCreviceAO = 1.0;
+        float trimHeight = 1.0;
+        vec3 trimMapN = vec3(0.0, 0.0, 1.0);
         bool hasTrimNormal = textureSize(u_NormalMap, 0).x > 16;
         if (hasTrimNormal) {
             float trimPomFade = 1.0 - smoothstep(14.0, 38.0, camDist);
             mat3 tbnTrim = pomCotangentFrame(N, v_WorldPos, uv0);
+            vec2 uv0Dx = dFdx(v_UV);
+            vec2 uv0Dy = dFdy(v_UV);
+            // Apply deterministic per-tile U phase shift before POM so relief & stochastic normals stay 100% locked!
+            float tileX = floor(uv0.x);
+            float off0 = trimHash11(tileX * 1.37 + 0.13) * 0.83;
+            float flip0 = trimHash11(tileX * 2.19 + 4.71) > 0.5 ? -1.0 : 1.0;
+            vec2 pomBaseUV = vec2(flip0 * uv0.x + off0, uv0.y);
             if (trimPomFade > 0.01) {
                 vec3 viewTST = normalize(transpose(tbnTrim) * V);
+                viewTST.x *= flip0;
                 float hitT = 0.0;
                 float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
                 float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.18, 0.0, 0.55);
-                vec2 shiftedUV0 = uv0;
+                vec2 shiftedPomUV = pomBaseUV;
                 if (curv > 0.12) {
-                    if (!spomCurved2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTST, 0.042 * trimPomFade, curv, 12, shiftedUV0, hitT)) {
+                    if (!spomCurved2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, 0.044 * trimPomFade, curv, 12, shiftedPomUV, hitT)) {
                         discard;
                     }
                 } else {
-                    shiftedUV0 = pomRaymarch2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTST, 0.042 * trimPomFade, 12, hitT);
+                    shiftedPomUV = pomRaymarch2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, 0.044 * trimPomFade, 12, hitT);
                 }
-                uv2 += (shiftedUV0 - uv0) * 4.0;
-                uv0 = shiftedUV0;
+                vec2 deltaUV = shiftedPomUV - pomBaseUV;
+                deltaUV.x *= flip0;
+                uv0 += deltaUV;
+                uv2 += deltaUV * 4.0;
                 pomCreviceAO *= mix(1.0, 0.72, hitT * trimPomFade);
             }
-            vec4 nhSample = texture(u_NormalMap, uv0);
+            vec4 nhSample = sampleTrimNormalHeightStochastic(u_NormalMap, uv0, uv0Dx, uv0Dy);
+            trimHeight = nhSample.a;
             vec3 mapN = nhSample.rgb * 2.0 - 1.0;
+            trimMapN = mapN;
             float mapNLen2 = dot(mapN, mapN);
             if (mapNLen2 > 0.05) {
                 vec3 pertN = tbnTrim * (mapN * inversesqrt(mapNLen2));
                 if (dot(pertN, pertN) > 1e-6) N = normalize(pertN);
             }
             // Cavity darkening in deep mortar joints, barrel tile troughs, plank seams, and cobble gaps!
-            pomCreviceAO *= mix(0.62, 1.0, smoothstep(0.06, 0.52, nhSample.a));
+            pomCreviceAO *= mix(0.56, 1.0, smoothstep(0.06, 0.52, trimHeight));
         } else {
             float detailPomFade = 1.0 - smoothstep(5.5, 14.0, camDist);
             if (detailPomFade > 0.01) {
@@ -372,6 +470,37 @@ void main() {
 
         vec4 bd = bodyDamageAt(uv0);
         SurfaceResult s = resolveSurface(m, bd, uv0, uv2);
+
+        // Non-repeating anti-tiling breakup for trim-sheeted architecture & roads (Insomniac macro variation + per-stone hue/value/moss!):
+        if (hasTrimNormal && type != SURFACE_METAL) {
+            // Irrational-frequency continuous UV coordinates never repeat on integer 1.0 tile boundaries!
+            float macroA = trimValueNoise(uv0 * vec2(0.31, 0.73));
+            float macroB = trimValueNoise(uv0 * vec2(0.89, 2.17) + vec2(17.3, 9.1));
+            float macroPatch = macroA * 0.65 + macroB * 0.35;
+
+            // Per-stone / per-tile cellular hue, value & worn-polish roughness variation
+            // Modulated by local normal/crevice relief so cobbles, fieldstones & clay roof tiles vary stone-by-stone,
+            // while smooth stucco walls get soft painterly macro weathering without hard cell boundaries!
+            vec2 cellRand = trimCellJitter(uv0 * vec2(11.5, 34.0));
+            float reliefMask = smoothstep(0.08, 0.32, length(trimMapN.xy) + smoothstep(0.45, 0.15, trimHeight) * 0.5);
+            float stoneHue = mix(0.0, (cellRand.x - 0.5) * 0.34, reliefMask);
+            float stoneVal = mix(1.0, mix(0.72, 1.28, cellRand.y), reliefMask);
+            float hueAngle = stoneHue + (macroA - 0.5) * 0.20;
+            float valVar   = stoneVal * mix(0.80, 1.18, macroPatch);
+            s.albedo = clamp(trimHueShift(s.albedo, hueAngle) * valVar, 0.0, 1.0);
+
+            // Worn stone/tile tops get slightly smoother/glossier while porous/weathered patches stay rougher
+            s.roughness = clamp(s.roughness + (cellRand.x - 0.5) * 0.26 * reliefMask - smoothstep(0.60, 0.92, trimHeight) * 0.14, 0.18, 0.98);
+
+            // Deep crevices (cobble grout, stone mortar, roof tile troughs) collect dark earthy dirt & patchy olive moss!
+            float crevice = smoothstep(0.40, 0.10, trimHeight);
+            if (crevice > 0.01) {
+                float mossPatch = smoothstep(0.56, 0.78, macroA * 0.7 + macroB * 0.3);
+                vec3 groutCol = mix(vec3(0.065, 0.055, 0.042), vec3(0.065, 0.115, 0.032), mossPatch * 0.80);
+                s.albedo = mix(s.albedo, groutCol, crevice * 0.78);
+                s.roughness = mix(s.roughness, 0.96, crevice * 0.85);
+            }
+        }
 
         out_RT0 = vec4(s.albedo * tint * pomCreviceAO, GlowCode(max(v_Glow, m.extra.x)));
         out_RT1 = vec4(N * 0.5 + 0.5, clamp(m.colorC.a, 0.0, 1.0)); // view-dependent roughness of the surface
