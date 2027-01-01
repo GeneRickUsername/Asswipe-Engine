@@ -150,7 +150,7 @@ public sealed class SettlementSystem : EntitySystem
             var g = _ground.Soon(pComp);
             if (g == null) return; // wait until terrain finishes async generation
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
-            double sea = pComp.WaterLevelRatio * pComp.MaxElevationInMeters;
+            double sea = g.Climate.HasWater ? g.SeaLevelMeters : -1000.0;
             surface = new SettlementPlanner.SurfaceContext(g, frame, sea, IsPlanet: true);
         }
         else
@@ -195,7 +195,29 @@ public sealed class SettlementSystem : EntitySystem
         var townMat = _materials.GetOrCreateTrimMaterial(TrimSheetKind.ArchTown);
         var roadSlots = BuildRoadSlots(roadSurface);
 
-        // 1. Spawn conforming road ribbon meshes + deck colliders (Normal+SPOM trim + Mega-Material Slots!)
+        // Per-vertex ground snapping helper (in plan.Anchor local space) using the upper envelope of both continuous
+        // HeightOf and the flat rendered LOD0 terrain triangles (Underfoot) so roads NEVER sink under mesh facets!
+        Func<Vector3, Vector3>? snapAnchorLocal = null;
+        if (surface.IsPlanet && surface.Ground != null)
+        {
+            var gSnap = surface.Ground;
+            var fSnap = surface.Frame;
+            var anchorPos = plan.Anchor;
+            snapAnchorLocal = localPt =>
+            {
+                var worldPt = anchorPos + localPt.ToDouble();
+                var pLocal = fSnap.In(worldPt);
+                double len = pLocal.Length;
+                if (len < 1e-6) return localPt;
+                var dir = pLocal / len;
+                float surfH = MathF.Max(gSnap.HeightOf(dir), gSnap.Underfoot(dir));
+                var surfWorld = fSnap.Out(dir * (gSnap.Radius + surfH));
+                return (surfWorld - anchorPos).ToFloat();
+            };
+        }
+
+        // 1. Spawn conforming road ribbon meshes + exact walkable colliders (Normal+SPOM trim + Mega-Material Slots!)
+        bool pavedRoadMesh = roadSurface is RoadSurfaceKind.Cobble or RoadSurfaceKind.Asphalt;
         foreach (var ribbon in plan.Roads)
         {
             if (ribbon.Stations.Count < 2) continue;
@@ -205,7 +227,8 @@ public sealed class SettlementSystem : EntitySystem
 
             var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(
                 localStations, ribbon.Width, roadSurface, isAlley: false,
-                startHubRadius: ribbon.StartHubRadius, endHubRadius: ribbon.EndHubRadius, pathSeed: ribbon.EdgeIndex + comp.Seed);
+                startHubRadius: ribbon.StartHubRadius, endHubRadius: ribbon.EndHubRadius,
+                pathSeed: ribbon.EdgeIndex + comp.Seed, snapToGround: snapAnchorLocal);
             if (verts.Length == 0) continue;
 
             uint meshId = _meshes.UploadDynamicMesh(verts, inds);
@@ -213,55 +236,93 @@ public sealed class SettlementSystem : EntitySystem
             state.DynamicMeshes.Add(meshId);
             state.Children.Add(SpawnRenderChild(plan.Anchor, Quaternion.Identity, meshId, roadMat, roadSlots));
 
-            // Add lightweight walkable road-deck colliders every ~6 m
-            for (int i = 0; i < ribbon.Stations.Count - 1; i++)
+            // Paved roads get millimeter-exact Bepu triangle-mesh colliders matching every curb, sidewalk & hillside crown;
+            // flush ground-hugging dirt/mud roads ride directly on GroundColliderSystem's exact graded terrain collider!
+            if (pavedRoadMesh)
             {
-                var a = ribbon.Stations[i];
-                var b = ribbon.Stations[i + 1];
-                var mid = (a.Position + b.Position) * 0.5;
-                var seg = (b.Position - a.Position).ToFloat();
-                float len = seg.Length();
-                if (len < 0.25f) continue;
-                var up = Vector3.Normalize(a.Up + b.Up);
-                var fwd = seg / len;
-                var right = Vector3.Normalize(Vector3.Cross(up, fwd));
-                fwd = Vector3.Normalize(Vector3.Cross(right, up));
-                var rot = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
-                    right.X, right.Y, right.Z, 0, up.X, up.Y, up.Z, 0, fwd.X, fwd.Y, fwd.Z, 0, 0, 0, 0, 1)));
-                var h = _bepu.AddStaticBox(mid - (up * 0.14f).ToDouble(), rot, new Vector3(ribbon.Width + 2.4f, 0.45f, len + 0.5f));
-                state.Statics.Add(h);
+                var colPos = new Vector3[verts.Length];
+                for (int vi = 0; vi < verts.Length; vi++) colPos[vi] = verts[vi].Position;
+                var h = _bepu.AddStaticMesh(plan.Anchor, Quaternion.Identity, colPos, inds);
+                if (h.Value >= 0) state.Statics.Add(h);
             }
         }
 
-        // 2. Spawn circular intersection hubs
+        // 2. Spawn circular intersection hubs (ground-conforming + exact mesh collider for paved crossroads!)
         foreach (var hub in plan.Hubs)
         {
-            var (verts, inds) = SettlementMeshBuilder.BuildIntersectionHub(hub.Radius, roadSurface);
+            Func<Vector3, float>? hubGroundY = null;
+            if (surface.IsPlanet && surface.Ground != null)
+            {
+                var gSnap = surface.Ground;
+                var fSnap = surface.Frame;
+                var hPos = hub.Position;
+                var hRot = hub.Rotation;
+                var invHRot = Quaternion.Conjugate(hRot);
+                hubGroundY = localPt =>
+                {
+                    var wPt = hPos + Vector3.Transform(localPt, hRot).ToDouble();
+                    var pLocal = fSnap.In(wPt);
+                    double len = pLocal.Length;
+                    if (len < 1e-6) return 0f;
+                    var dir = pLocal / len;
+                    float surfH = MathF.Max(gSnap.HeightOf(dir), gSnap.Underfoot(dir));
+                    var surfWorld = fSnap.Out(dir * (gSnap.Radius + surfH));
+                    return Vector3.Transform((surfWorld - hPos).ToFloat(), invHRot).Y;
+                };
+            }
+            var (verts, inds) = SettlementMeshBuilder.BuildIntersectionHub(hub.Radius, roadSurface, hubGroundY);
             if (verts.Length == 0) continue;
             uint meshId = _meshes.UploadDynamicMesh(verts, inds);
             _meshes.GetMesh(meshId)?.AddRef();
             state.DynamicMeshes.Add(meshId);
             state.Children.Add(SpawnRenderChild(hub.Position, hub.Rotation, meshId, roadMat, roadSlots));
+            if (pavedRoadMesh)
+            {
+                var colPos = new Vector3[verts.Length];
+                for (int vi = 0; vi < verts.Length; vi++) colPos[vi] = verts[vi].Position;
+                var h = _bepu.AddStaticMesh(hub.Position, hub.Rotation, colPos, inds);
+                if (h.Value >= 0) state.Statics.Add(h);
+            }
         }
 
-        // 2b. Spawn paved Town Squares (Marktplatz) detected from closed road loops!
+        // 2b. Spawn paved Town Squares (Marktplatz) detected from closed road loops (exact mesh collider!)
         var squareSurface = comp.RoadClass == SettlementRoadClass.Dirt ? RoadSurfaceKind.Cobble : roadSurface;
         var squareSlots = BuildRoadSlots(squareSurface);
         foreach (var sq in plan.Squares)
         {
             var innerLocal = sq.RingInner.Select(p => (p - sq.Center).ToFloat()).ToList();
             var outerLocal = sq.RingOuter.Select(p => (p - sq.Center).ToFloat()).ToList();
-            var (verts, inds) = SettlementMeshBuilder.BuildTownSquare(Vector3.Zero, sq.Up, innerLocal, outerLocal, squareSurface);
+            Func<Vector3, Vector3>? sqSnap = null;
+            if (surface.IsPlanet && surface.Ground != null)
+            {
+                var gSnap = surface.Ground;
+                var fSnap = surface.Frame;
+                var sqCenter = sq.Center;
+                sqSnap = localPt =>
+                {
+                    var wPt = sqCenter + localPt.ToDouble();
+                    var pLocal = fSnap.In(wPt);
+                    double len = pLocal.Length;
+                    if (len < 1e-6) return localPt;
+                    var dir = pLocal / len;
+                    float surfH = MathF.Max(gSnap.HeightOf(dir), gSnap.Underfoot(dir));
+                    var surfWorld = fSnap.Out(dir * (gSnap.Radius + surfH));
+                    return (surfWorld - sqCenter).ToFloat();
+                };
+            }
+            var (verts, inds) = SettlementMeshBuilder.BuildTownSquare(Vector3.Zero, sq.Up, innerLocal, outerLocal, squareSurface, sqSnap);
             if (verts.Length == 0) continue;
             uint meshId = _meshes.UploadDynamicMesh(verts, inds);
             _meshes.GetMesh(meshId)?.AddRef();
             state.DynamicMeshes.Add(meshId);
             state.Children.Add(SpawnRenderChild(sq.Center, Quaternion.Identity, meshId, roadMat, squareSlots));
-            var sqRot = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, sq.Up);
-            state.Statics.Add(_bepu.AddStaticBox(sq.Center - (sq.Up * 0.10f).ToDouble(), sqRot, new Vector3(sq.Radius * 1.45f, 0.40f, sq.Radius * 1.45f)));
+            var colPos = new Vector3[verts.Length];
+            for (int vi = 0; vi < verts.Length; vi++) colPos[vi] = verts[vi].Position;
+            var sqH = _bepu.AddStaticMesh(sq.Center, Quaternion.Identity, colPos, inds);
+            if (sqH.Value >= 0) state.Statics.Add(sqH);
         }
 
-        // 2c. Spawn narrow worn alleyways (Gassen: uneven cobbles or trodden muddy dirt) between houses!
+        // 2c. Spawn walkable alleyways (Gassen: uneven cobbles or trodden muddy dirt) conforming tightly to graded terrain!
         var cobbleAlleySlots = BuildRoadSlots(RoadSurfaceKind.Cobble);
         var mudAlleySlots = BuildRoadSlots(RoadSurfaceKind.Mud);
         int alleyIdx = 0;
@@ -272,7 +333,8 @@ public sealed class SettlementSystem : EntitySystem
                 .Select(st => new SettlementMeshBuilder.RoadStation((st.Position - plan.Anchor).ToFloat(), st.Up, st.Right, st.DistanceMeters))
                 .ToList();
             var surf = alley.IsMud ? RoadSurfaceKind.Mud : RoadSurfaceKind.Cobble;
-            var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(localStations, alley.Width, surf, isAlley: true, pathSeed: alleyIdx * 17 + comp.Seed);
+            var (verts, inds) = SettlementMeshBuilder.BuildRoadRibbon(
+                localStations, alley.Width, surf, isAlley: true, pathSeed: alleyIdx * 17 + comp.Seed, snapToGround: snapAnchorLocal);
             alleyIdx++;
             if (verts.Length == 0) continue;
             uint meshId = _meshes.UploadDynamicMesh(verts, inds);
@@ -691,10 +753,12 @@ public sealed class SettlementSystem : EntitySystem
                     j++;
                 }
 
-                // Slightly tuck roadbed (-0.04 m) so the road ribbon mesh rides cleanly on top without terrain z-fighting
-                var pA = frame.In(ribbon.Stations[i].Position) - Vector3.Transform(ribbon.Stations[i].Up, invTurn).ToDouble() * 0.04;
-                var pB = frame.In(ribbon.Stations[j].Position) - Vector3.Transform(ribbon.Stations[j].Up, invTurn).ToDouble() * 0.04;
-                pads.Add(TerrainGradePad.CreateRoadBench(pA, pB, halfW, blendMeters: 3.4, ground.Radius, TerrainGradePad.PriorityRoad));
+                // Tuck roadbed cleanly (-0.14 m paved / -0.09 m dirt) so road ribbons & flush dirt tracks ride cleanly
+                // above LOD0/LOD1 terrain triangles while sitting naturally level with the surrounding grass lawn!
+                double tuck = pavedRoad ? 0.14 : 0.09;
+                var pA = frame.In(ribbon.Stations[i].Position) - Vector3.Transform(ribbon.Stations[i].Up, invTurn).ToDouble() * tuck;
+                var pB = frame.In(ribbon.Stations[j].Position) - Vector3.Transform(ribbon.Stations[j].Up, invTurn).ToDouble() * tuck;
+                pads.Add(TerrainGradePad.CreateRoadBench(pA, pB, halfW, blendMeters: 3.6, ground.Radius, TerrainGradePad.PriorityRoad));
                 i = j;
             }
         }
@@ -709,7 +773,7 @@ public sealed class SettlementSystem : EntitySystem
             var axZ = Vector3.Transform(Vector3.UnitZ, localRot).ToDouble();
             double r = hub.Radius + 0.45;
             pads.Add(TerrainGradePad.CreateLevel(
-                localPos - localUp * 0.04, axX, axZ, r, r,
+                localPos - localUp * 0.09, axX, axZ, r, r,
                 blendMeters: 3.5, ground.Radius, TerrainGradePad.PrioritySquare, cornerRadius: r * 0.85));
         }
         foreach (var sq in plan.Squares)
@@ -734,11 +798,11 @@ public sealed class SettlementSystem : EntitySystem
             var localRot = Quaternion.Normalize(invTurn * lot.Rotation);
             var axX = Vector3.Transform(Vector3.UnitX, localRot).ToDouble();
             var axZ = Vector3.Transform(Vector3.UnitZ, localRot).ToDouble();
-            double halfX = Math.Max(2.0, lot.Footprint.X * 0.5 + 0.85);
-            double halfZ = Math.Max(2.0, lot.Footprint.Y * 0.5 + 0.85);
+            double halfX = Math.Max(1.8, lot.Footprint.X * 0.5 + 0.42);
+            double halfZ = Math.Max(1.8, lot.Footprint.Y * 0.5 + 0.42);
             pads.Add(TerrainGradePad.CreateLevel(
                 localPos + localUp * 0.08, axX, axZ, halfX, halfZ,
-                blendMeters: 3.8, ground.Radius, TerrainGradePad.PriorityBuilding, cornerRadius: 0.85));
+                blendMeters: 1.65, ground.Radius, TerrainGradePad.PriorityBuilding, cornerRadius: 0.65));
         }
 
         return pads;
@@ -756,7 +820,8 @@ public sealed class SettlementSystem : EntitySystem
             double len = local.Length;
             if (len < 1e-6) return worldPos;
             var dir = local / len;
-            return frame.Out(dir * (ground.Radius + ground.HeightOf(dir) + extraMeters));
+            float surfH = MathF.Max(ground.HeightOf(dir), ground.Underfoot(dir));
+            return frame.Out(dir * (ground.Radius + surfH + extraMeters));
         }
 
         foreach (var ribbon in plan.Roads)

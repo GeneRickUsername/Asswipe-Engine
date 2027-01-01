@@ -18,17 +18,21 @@ namespace Asswipe.Shared.Systems.Ground;
 /// <summary>Has the ground of every planet, and answers rays against it for everyone who asks what is solid.</summary>
 public sealed class GroundSystem : EntitySystem, IGroundQuery
 {
-    private readonly record struct Shape(float Radius, float Relief, float Sea, int Plates, int Cells, int Seed);
+    private readonly record struct BaseShape(float Radius, float Relief, float Sea, int Plates, int Cells, int Seed);
+    private readonly record struct Shape(float Radius, float Relief, float Sea, int Plates, int Cells, int Seed, ulong ClimateFingerprint);
 
     private readonly record struct CachedPlanet(Entity Entity, PlanetComponent Comp, PlanetFrame Frame, Vector3D<double> Pos, int Slot, PlanetGround? Ground);
 
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private SolarSystemSystem _solar = default!;
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
+    private static readonly QueryDescription SkyPlaces = new QueryDescription().WithAll<SkyPlaceComponent>();
     private static readonly QueryDescription FoliageZonesQuery = new QueryDescription().WithAll<FoliageZoneComponent, TransformComponent>();
     private static readonly QueryDescription StampsQuery = new QueryDescription().WithAll<LevelStampComponent, LevelStampStateComponent>();
 
     private readonly Dictionary<Shape, Task<PlanetGround>> _grounds = new();
+    private readonly Dictionary<BaseShape, ClimateInputs> _planetClimates = new();
     private readonly Dictionary<int, FoliageOverrideStore> _foliageOverrides = new();
     private readonly List<CachedPlanet> _cachedPlanets = new(4);
     private bool _planetsCached;
@@ -39,12 +43,76 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
 
     public override void Update(float deltaTime) => RefreshPlanets();
 
+    [Event]
+    public void OnMapUnloaded(ref Asswipe.Shared.Maps.MapUnloadedEvent ev)
+    {
+        _planetsCached = false;
+        _cachedPlanets.Clear();
+        _planetClimates.Clear();
+    }
+
+    private void RefreshPlanetClimates()
+    {
+        _planetClimates.Clear();
+        Core.World.Query(in Planets, (Entity e, ref PlanetComponent planet, ref TransformComponent _) =>
+        {
+            var climate = ResolveClimateInputs(e, planet);
+            if (climate != null)
+                _planetClimates[new BaseShape(planet.Radius, planet.MaxElevationInMeters, planet.WaterLevelRatio, planet.TectonicPointCount, planet.PlateCellCount, planet.Seed)] = climate;
+        });
+    }
+
     private void RefreshPlanets()
     {
-        _cachedPlanets.Clear();
-        Core.World.Query(in Planets, (Entity e, ref PlanetComponent planet, ref TransformComponent t) =>
-            _cachedPlanets.Add(new CachedPlanet(e, planet, FrameOf(t), t.Position, _spaces.SlotOf(e), Soon(planet))));
         _planetsCached = true;
+        _cachedPlanets.Clear();
+        _planetClimates.Clear();
+        var pending = new List<(Entity Entity, PlanetComponent Comp, TransformComponent Trans)>(4);
+        Core.World.Query(in Planets, (Entity e, ref PlanetComponent planet, ref TransformComponent t) =>
+        {
+            var climate = ResolveClimateInputs(e, planet);
+            if (climate != null)
+                _planetClimates[new BaseShape(planet.Radius, planet.MaxElevationInMeters, planet.WaterLevelRatio, planet.TectonicPointCount, planet.PlateCellCount, planet.Seed)] = climate;
+            pending.Add((e, planet, t));
+        });
+        for (int i = 0; i < pending.Count; i++)
+        {
+            var (e, planet, t) = pending[i];
+            _cachedPlanets.Add(new CachedPlanet(e, planet, FrameOf(t), t.Position, _spaces.SlotOf(e), Soon(planet)));
+        }
+    }
+
+    private ClimateInputs? ResolveClimateInputs(Entity planetEntity, in PlanetComponent planet)
+    {
+        AtmosphereComponent? air = planetEntity.Has<AtmosphereComponent>() ? planetEntity.Get<AtmosphereComponent>() : null;
+        if (planetEntity.Has<SolarBodyComponent>())
+        {
+            string bodyName = planetEntity.Get<SolarBodyComponent>().Body;
+            if (!string.IsNullOrWhiteSpace(bodyName))
+            {
+                int slot = _spaces.SlotOf(planetEntity);
+                var place = _solar.PlaceOf(slot);
+                if (place == Entity.Null && slot != 0) place = _solar.PlaceOf(0);
+                // During Frame-0 MapInit before SpaceSystem.Look() populates slot->entity, query SkyPlace directly
+                // so PlanetGround never kicks off a throwaway default-climate build followed by a rebuild on Frame 1!
+                if (place == Entity.Null)
+                {
+                    Entity found = Entity.Null;
+                    Core.World.Query(in SkyPlaces, (Entity se) => { if (found == Entity.Null) found = se; });
+                    place = found;
+                }
+                if (place != Entity.Null && _solar.Find(place.Get<SkyPlaceComponent>()) is { } sys)
+                {
+                    int idx = sys.IndexOf(bodyName);
+                    if (idx >= 0)
+                        return ClimateInputs.FromSolarSystem(sys, idx, air, planet.WaterLevelRatio);
+                }
+            }
+        }
+        // Non-solar planet with explicit airless/atmosphere setting
+        if (!air.HasValue && planet.WaterLevelRatio <= 0f)
+            return ClimateInputs.EarthLike(0f);
+        return null;
     }
 
     /// <summary>The ground of a planet. It takes a moment the first time.</summary>
@@ -55,10 +123,24 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
 
     private Task<PlanetGround> Make(in PlanetComponent planet)
     {
-        var shape = new Shape(planet.Radius, planet.MaxElevationInMeters, planet.WaterLevelRatio, planet.TectonicPointCount, planet.PlateCellCount, planet.Seed);
+        var baseShape = new BaseShape(planet.Radius, planet.MaxElevationInMeters, planet.WaterLevelRatio, planet.TectonicPointCount, planet.PlateCellCount, planet.Seed);
+        if (!_planetsCached)
+        {
+            RefreshPlanets();
+        }
+        else if (!_planetClimates.ContainsKey(baseShape))
+        {
+            // A planet was just spawned or modified (e.g. map load / editor edit) before GroundSystem.Update ran this frame:
+            // resolve its space climate synchronously without re-entering Make() so GroundDrawSystem & SettlementSystem
+            // always receive the exact same PlanetGround instance!
+            RefreshPlanetClimates();
+        }
+        _planetClimates.TryGetValue(baseShape, out var climate);
+        ulong fp = climate?.Fingerprint ?? 0UL;
+        var shape = new Shape(planet.Radius, planet.MaxElevationInMeters, planet.WaterLevelRatio, planet.TectonicPointCount, planet.PlateCellCount, planet.Seed, fp);
         if (_grounds.TryGetValue(shape, out var known)) return known;
         var rules = Proto.TryIndex<GroundRulesPrototype>(GroundRulesPrototype.DefaultId) ?? new GroundRulesPrototype();
-        return _grounds[shape] = Task.Run(() => new PlanetGround(shape.Radius, shape.Relief, shape.Sea, shape.Plates, shape.Cells, shape.Seed, rules));
+        return _grounds[shape] = Task.Run(() => new PlanetGround(shape.Radius, shape.Relief, shape.Sea, shape.Plates, shape.Cells, shape.Seed, rules, climate));
     }
 
     public static PlanetFrame FrameOf(in TransformComponent planet) => new(planet.Position, planet.Rotation);
@@ -89,7 +171,8 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
         if (Soon(settings) is not { } ground) return null;
         var up = Vector3D.Normalize(frame.In(at));
         var point = ground.At(up);
-        float under = settings.WaterLevelRatio - point.Height / MathF.Max(settings.MaxElevationInMeters, 1f);
+        float depth = ground.WaterDepthAt(up, point.Height);
+        float under = depth / MathF.Max(settings.MaxElevationInMeters, 1f);
         return GroundCover.Of(point, Vector3.Dot(frame.OutWay(up).ToFloat(), normal), under, settings.BiomeList.Select(id => Proto.Index<BiomePrototype>(id.Id!)));
     }
 

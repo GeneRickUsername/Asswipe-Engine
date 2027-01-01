@@ -75,7 +75,16 @@ public sealed class PlanetGround
     public float Highest { get; }
     public float Lowest { get; }
 
-    public PlanetGround(double radius, float relief, float seaLevel, int plates, int cells, int seed, GroundRulesPrototype rules)
+    /// <summary>Space-derived deterministic global climate and basin hydrology map for this planet.</summary>
+    public PlanetClimate Climate { get; }
+
+    /// <summary>Resolved physical ocean surface elevation (m over radius) computed from the planet's water volume percentage, or <c>Lowest - 100</c> when bone-dry.</summary>
+    public float SeaLevelMeters { get; }
+
+    /// <summary>Resolved sea level as a ratio of <c>MaxElevationInMeters</c> (passed to terrain shaders and RT look tables).</summary>
+    public float SeaLevelRatio { get; }
+
+    public PlanetGround(double radius, float relief, float seaLevel, int plates, int cells, int seed, GroundRulesPrototype rules, ClimateInputs? climate = null)
     {
         (Radius, _relief, _sea, _rules, _seed) = (Math.Max(radius, 10.0), relief, seaLevel, rules, (uint)seed * 0x9E3779B9u);
         double side = Radius * Math.PI / 2;
@@ -111,6 +120,12 @@ public sealed class PlanetGround
         foreach (var (size, steep) in _hills) most += MathF.Min((float)size * MathF.Max(steep, rules.Rugged), relief * rules.HillShare);
         float coastPad = seaLevel > 0f ? MathF.Min(8f, relief * 0.08f) : 0f;
         (Highest, Lowest) = (highest * 1.1f + most + coastPad, -most - relief * 0.1f - coastPad);
+
+        // Solve deterministic planetary climate & basin hydrology from orbital/stellar inputs and plate topography (~5-10 ms once off-thread)
+        var climateInputs = climate ?? ClimateInputs.EarthLike(seaLevel);
+        Climate = new PlanetClimate(climateInputs, dir => Map(dir), relief, seaLevel, _seed);
+        SeaLevelMeters = Climate.HasWater ? Climate.ResolvedSeaMeters : (Lowest - 100f);
+        SeaLevelRatio = SeaLevelMeters / MathF.Max(_relief, 1f);
     }
 
     /// <summary>The ground in a direction from the middle of the planet, a unit vector. <paramref name="smallest"/> leaves out hills
@@ -118,15 +133,28 @@ public sealed class PlanetGround
     public GroundPoint At(in Vector3D<double> direction, double smallest = 0)
     {
         float height = HeightOf(direction, out float rugged, smallest);
-
-        // The same climate as ever: cold at the poles and up high, and rain in bands and on mountains.
-        float north = MathF.Abs(MathF.Asin(Math.Clamp((float)direction.Y, -1f, 1f))) / (MathF.PI / 2f);
-        float wander = GroundNoise.At(direction * 5.0, _seed ^ 0xC1u) * 0.08f;
-        float above = MathF.Max(0f, height / MathF.Max(_relief, 1f) - _sea);
-        float warmth = (Math.Clamp(110f - 220f * MathF.Pow(Math.Clamp(north + wander, 0f, 1f), 1.25f) - above * 100f, -150f, 150f) + 150f) / 300f;
-        float rain = Math.Clamp(MathF.Sin(Math.Clamp(north + wander, 0f, 1f) * MathF.PI * 1.2f), 0f, 1f) * 0.6f + Math.Clamp(rugged * 0.5f + above * 0.3f, 0f, 1f) * 0.4f + GroundNoise.At(direction * 9.0, _seed ^ 0xC2u) * 0.1f;
-        return new GroundPoint(height, Math.Clamp(rain, 0f, 1f), warmth);
+        Climate.Sample(direction, height, rugged, out float rain, out float warmth, out _);
+        return new GroundPoint(height, rain, warmth);
     }
+
+    /// <summary>Annual mean surface temperature (°C) at unit direction <paramref name="direction"/> and surface or specified elevation.</summary>
+    public float TemperatureCelsiusAt(in Vector3D<double> direction, float? heightMeters = null) =>
+        Climate.TemperatureCelsiusAt(direction, heightMeters ?? HeightOf(direction));
+
+    /// <summary>Annual mean surface temperature (°F) at unit direction <paramref name="direction"/>.</summary>
+    public float TemperatureFahrenheitAt(in Vector3D<double> direction, float? heightMeters = null) =>
+        Climate.TemperatureFahrenheitAt(direction, heightMeters ?? HeightOf(direction));
+
+    /// <summary>Local basin water surface elevation (m over radius), or <see cref="float.NaN"/> inside arid dry basins (including sub-sea-level deserts).</summary>
+    public float WaterLevelAt(in Vector3D<double> direction) => Climate.WaterLevelAt(direction);
+
+    /// <summary>Local water depth (m) at unit direction <paramref name="direction"/> (&gt; 0 underwater, &lt;= 0 dry).</summary>
+    public float WaterDepthAt(in Vector3D<double> direction, float? heightMeters = null) =>
+        Climate.WaterDepthAt(direction, heightMeters ?? HeightOf(direction));
+
+    /// <summary>Effective elevation for <c>terrain.frag</c> shoreline/seabed masking across dry sub-sea-level basins and elevated highland seas.</summary>
+    public float EffectiveHeightForTerrainShader(in Vector3D<double> direction, float heightMeters) =>
+        Climate.EffectiveHeightForTerrainShader(direction, heightMeters);
 
     /// <summary>Replaces all terrain grading pads owned by <paramref name="ownerId"/> and invalidates cached ground tiles.</summary>
     public void SetGradePads(int ownerId, IReadOnlyList<TerrainGradePad> pads)
@@ -251,9 +279,9 @@ public sealed class PlanetGround
         // Geomorphic coastline shaping (O(1), C-infinity, exact zero-crossing at sea level, fine/medium LOD only):
         // sheltered/low-ruggedness bays form gentle sandy beach foreshores & nearshore shelves,
         // while exposed/rugged headlands form wave-cut submerged benches below steep coastal cliffs.
-        if (_sea > 0f && smallest <= 16.0)
+        if (_sea > 0f && Climate != null && Climate.HasWater && smallest <= 16.0)
         {
-            float seaM = _sea * _relief;
+            float seaM = SeaLevelMeters;
             float rel = height - seaM;
             float band = MathF.Min(13.5f, _relief * 0.18f);
             if (MathF.Abs(rel) < band)

@@ -610,6 +610,30 @@ public sealed partial class BepuPhysicsSystem
         return _physics.Places.AddStatic(center, Quaternion.Normalize(rotation), shape);
     }
 
+    /// <summary>An exact triangle-mesh static collider (paved roads, hubs, town squares) matching visual geometry 1:1.</summary>
+    public StaticHandle AddStaticMesh(in Vector3D<double> position, Quaternion rotation, ReadOnlySpan<Vector3> vertices, ReadOnlySpan<uint> indices)
+    {
+        int triCount = indices.Length / 3;
+        if (triCount <= 0 || vertices.Length < 3) return default;
+        var valid = new List<Triangle>(triCount);
+        for (int i = 0; i < triCount; i++)
+        {
+            uint i0 = indices[i * 3 + 0], i1 = indices[i * 3 + 1], i2 = indices[i * 3 + 2];
+            if (i0 >= (uint)vertices.Length || i1 >= (uint)vertices.Length || i2 >= (uint)vertices.Length) continue;
+            var a = vertices[(int)i0];
+            var b = vertices[(int)i1];
+            var c = vertices[(int)i2];
+            if (Vector3.Cross(b - a, c - a).LengthSquared() < 1e-8f) continue;
+            // Bepu's solid side uses reversed winding vs Vulkan CCW triangles (see GroundColliderSystem).
+            valid.Add(new Triangle(a, c, b));
+        }
+        if (valid.Count == 0) return default;
+        _physics.BufferPool.Take<Triangle>(valid.Count, out var tris);
+        for (int i = 0; i < valid.Count; i++) tris[i] = valid[i];
+        var shape = _physics.Simulation.Shapes.Add(new Mesh(tris, Vector3.One, _physics.BufferPool));
+        return _physics.Places.AddStatic(position, Quaternion.Normalize(rotation), shape);
+    }
+
     public void RemoveStatic(StaticHandle handle)
     {
         _staticOwners.Remove(handle);

@@ -88,7 +88,7 @@ public sealed class LocalFluidSystem : EntitySystem
 
         var eyeLocal = frame.In(eye);
         double eyeDist = eyeLocal.Length;
-        double seaLevelRadius = SeaSystem.Level(settings);
+        double seaLevelRadius = SeaSystem.Level(settings, ground);
         double altAboveSea = eyeDist - seaLevelRadius;
         if (altAboveSea > 260.0 || eyeDist < 10.0)
         {
@@ -281,7 +281,7 @@ public sealed class LocalFluidSystem : EntitySystem
             UpAndActive       = new Vector4(_up, 1f),
             BaseWind          = new Vector4(baseWindU, baseWindV, windSpeed, Math.Clamp(deltaTime, 0.002f, 0.033f)),
             ScrollAndSubstep  = new Vector4(seaScrollU, seaScrollV, windScrollU, windScrollV),
-            PlanetInfo        = new Vector4(settings.Radius, settings.MaxElevationInMeters, settings.WaterLevelRatio, Math.Max(_seaImpulses.Count, _windImpulses.Count))
+            PlanetInfo        = new Vector4(settings.Radius, settings.MaxElevationInMeters, ground.SeaLevelRatio, Math.Max(_seaImpulses.Count, _windImpulses.Count))
         };
 
         _pass.StageFrame(ubo,
@@ -294,7 +294,7 @@ public sealed class LocalFluidSystem : EntitySystem
     private void QueueTerrainBuild(Entity planet, PlanetGround ground, PlanetComponent settings, Vector3D<double> seaAnchor, Vector3D<double> windAnchor, Vector3 tanU, Vector3 tanV, bool reset)
     {
         _buildingTerrain = true;
-        double seaM = settings.WaterLevelRatio * settings.MaxElevationInMeters;
+        double seaM = ground.SeaLevelMeters;
         Task.Run(() =>
         {
             var seaGrid  = SampleTerrainGrid(ground, seaM, seaAnchor,  tanU, tanV, LocalFluidPass.SeaSpanMeters);

@@ -36,7 +36,8 @@ public static class GroundMesher
             // Hills too small to show between two points would only make it flicker.
             var point = ground.At(direction, step == 1 ? 0 : spacing * 1.5);
             at[y * Row + x] = (direction * (ground.Radius + point.Height) - middle).ToFloat();
-            climate[y * Row + x] = new Vector3(point.Height / MathF.Max(relief, 1e-3f), point.Rain, point.Warmth);
+            float effectiveH = ground.EffectiveHeightForTerrainShader(direction, point.Height);
+            climate[y * Row + x] = new Vector3(effectiveH / MathF.Max(relief, 1e-3f), point.Rain, point.Warmth);
         }
 
         var vertices = new GroundVertex[(Points + 1) * (Points + 1) + Points * 4];

@@ -185,7 +185,7 @@ public sealed class FoliageColliderSystem : EntitySystem
             var biomes = settings.BiomeList.Select(id => Proto.TryIndex<BiomePrototype>(id.Id!)).Where(b => b != null).Cast<BiomePrototype>().ToArray();
             int seed = settings.Seed;
             float relief = settings.MaxElevationInMeters;
-            float sea = settings.WaterLevelRatio;
+            float sea = ground.SeaLevelRatio;
             var spDict = _species!;
 
             Task.Run(() =>

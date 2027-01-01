@@ -11,6 +11,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
@@ -67,16 +68,27 @@ public sealed class GroundDrawSystem : EntitySystem
         Rest(deltaTime);
         foreach (var planet in _planets)
         {
-            if (!_trees.TryGetValue(planet, out var tree))
+            var settings = planet.Get<PlanetComponent>();
+            // The camera's own planet is needed at once. One behind a wormhole shows as soon as it is worked out.
+            var currentGround = _spaces.SlotOf(planet) == slot ? _ground.Of(settings) : _ground.Soon(settings);
+            if (currentGround == null) continue;
+            if (_trees.TryGetValue(planet, out var tree) && !ReferenceEquals(tree.Ground, currentGround))
             {
-                var settings = planet.Get<PlanetComponent>();
-                if (_resting.Remove(planet, out var rested)) tree = rested.Tree;
-                else
+                tree.Dispose();
+                _trees.Remove(planet);
+                _looks.Remove(planet);
+                tree = null;
+            }
+            if (tree == null)
+            {
+                if (_resting.Remove(planet, out var rested))
                 {
-                    // The camera's own planet is needed at once. One behind a wormhole shows as soon as it is worked out.
-                    var ground = _spaces.SlotOf(planet) == slot ? _ground.Of(settings) : _ground.Soon(settings);
-                    if (ground == null) continue;
-                    tree = new GroundTree(ground, settings.MaxElevationInMeters, _meshes);
+                    if (ReferenceEquals(rested.Tree.Ground, currentGround)) tree = rested.Tree;
+                    else rested.Tree.Dispose();
+                }
+                if (tree == null)
+                {
+                    tree = new GroundTree(currentGround, settings.MaxElevationInMeters, _meshes);
                     Dress(planet);
                 }
                 _trees[planet] = tree;
@@ -93,7 +105,7 @@ public sealed class GroundDrawSystem : EntitySystem
             }
             tree.Look(_eyes, RenderFrameContext.CommandBuffer);
             var back = first!.Value.Back;
-            if (!_looks.TryGetValue(planet, out var look)) _looks[planet] = look = LookOf(planet.Get<PlanetComponent>());
+            if (!_looks.TryGetValue(planet, out var look)) _looks[planet] = look = LookOf(planet.Get<PlanetComponent>(), tree.Ground);
             var place = Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat));
             foreach (var (mesh, at, _, _) in tree.Visible)
             {
@@ -121,7 +133,7 @@ public sealed class GroundDrawSystem : EntitySystem
     }
 
     /// <summary>What rays see of the ground: for each biome its colour, and then its rain and warmth as terrain.frag has them.</summary>
-    private GroundLook LookOf(PlanetComponent planet)
+    private GroundLook LookOf(PlanetComponent planet, PlanetGround ground)
     {
         var rows = new List<Vector4>();
         foreach (var id in planet.BiomeList)
@@ -131,7 +143,7 @@ public sealed class GroundDrawSystem : EntitySystem
             rows.Add(new Vector4(Rgb(biome.Color) * 0.6f + Rgb(biome.ColorB) * 0.25f + Rgb(biome.ColorC) * 0.15f, 0f));
             rows.Add(new Vector4(biome.Precipitation, Math.Clamp((biome.Temperature + 150f) / 300f, 0f, 1f), 0f, 0f));
         }
-        return new GroundLook(planet.WaterLevelRatio, rows.ToArray());
+        return new GroundLook(ground.SeaLevelRatio, rows.ToArray());
     }
 
     private void Dress(Entity planet)

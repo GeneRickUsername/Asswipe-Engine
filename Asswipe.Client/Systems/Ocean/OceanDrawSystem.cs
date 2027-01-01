@@ -44,9 +44,10 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
     private const double DryShare = 0.6;
     private const float LeastDry = 3f;
 
-    private sealed class Sea(OceanComponent settings, WaveSpectrum spectrum, Task<Half[]> depths, double groundLowest)
+    private sealed class Sea(OceanComponent settings, PlanetGround ground, WaveSpectrum spectrum, Task<Half[]> depths, double groundLowest)
     {
         public readonly OceanComponent Settings = settings;
+        public readonly PlanetGround Ground = ground;
         public readonly WaveSpectrum Spectrum = spectrum;
         public readonly Task<Half[]> Depths = depths;
         public readonly double GroundLowest = groundLowest;
@@ -85,9 +86,18 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
         foreach (var planet in _drawn.Trees.Keys)
         {
             if (!planet.Has<OceanComponent>()) continue;
-            if (!_seas.TryGetValue(planet, out var sea))
+            var currentGround = _ground.Soon(planet.Get<PlanetComponent>());
+            if (_seas.TryGetValue(planet, out var sea) && currentGround != null && !ReferenceEquals(sea.Ground, currentGround))
             {
-                if (_ground.Soon(planet.Get<PlanetComponent>()) is not { } ground) continue;
+                _vulkan.Vk.DeviceWaitIdle(_vulkan.Device);
+                sea.Surface?.Dispose();
+                _seas.Remove(planet);
+                sea = null;
+            }
+            if (sea == null)
+            {
+                if (currentGround is not { } ground) continue;
+                if (!ground.Climate.HasWater) continue; // 0% water world: skip ocean surface completely!
                 _seas[planet] = sea = Begin(planet, ground);
             }
             if (sea.Surface != null || !sea.Depths.IsCompleted || !_pipeline.DescriptorSetLayouts.TryGetValue(Pipeline, out var layout)) continue;
@@ -100,8 +110,8 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
 
     private Sea Begin(Entity planet, PlanetGround ground)
     {
-        double level = SeaSystem.Level(planet.Get<PlanetComponent>()) - ground.Radius;
-        return new Sea(planet.Get<OceanComponent>(), _sea.WavesOf(planet).Spectrum, Task.Run(() => SeaDepth.Make(ground, level)), ground.Lowest);
+        double level = ground.SeaLevelMeters;
+        return new Sea(planet.Get<OceanComponent>(), ground, _sea.WavesOf(planet).Spectrum, Task.Run(() => SeaDepth.Make(ground, level)), ground.Lowest);
     }
 
     private unsafe void Prepare()
@@ -120,14 +130,25 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
         foreach (var (planet, sea) in _seas)
         {
             if (sea.Surface == null || !_drawn.Trees.ContainsKey(planet)) continue;
-            double level = SeaSystem.Level(planet.Get<PlanetComponent>());
+            var pComp = planet.Get<PlanetComponent>();
+            var g = _ground.Soon(pComp);
+            double level = SeaSystem.Level(pComp, g);
             bool near = false;
             for (int i = 0; i < from.Count; i++)
             {
-                if (Seen(planet, from[i].Slot, from[i].Eye, out var eye, out _) && Math.Abs(eye.Length - level) < sea.Settings.WaveReach)
+                if (Seen(planet, from[i].Slot, from[i].Eye, out var eye, out _))
                 {
-                    near = true;
-                    break;
+                    double localLevel = level;
+                    if (g != null && g.Climate.HasVariableWaterLevels && eye.LengthSquared > 1.0)
+                    {
+                        float wl = g.WaterLevelAt(Vector3D.Normalize(eye));
+                        if (!float.IsNaN(wl)) localLevel = pComp.Radius + wl;
+                    }
+                    if (Math.Abs(eye.Length - localLevel) < sea.Settings.WaveReach)
+                    {
+                        near = true;
+                        break;
+                    }
                 }
             }
             sea.Surface.Record(cmd, Core.NetworkMessageManager.Clock.Now.TotalSeconds, near);
@@ -155,8 +176,14 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
         {
             if (_used >= MostViews || tree.Visible.Count == 0 || !_seas.TryGetValue(planet, out var sea) || sea.Surface == null || !Seen(planet, slot, from, out var eye, out var turn)) continue;
             var settings = planet.Get<PlanetComponent>();
-            double level = SeaSystem.Level(settings);
-            var grid = fine && Math.Abs(eye.Length - level) < sea.Settings.WaveReach ? _fine! : _coarse!;
+            double level = SeaSystem.Level(settings, tree.Ground);
+            double localLevel = level;
+            if (tree.Ground.Climate.HasVariableWaterLevels && eye.LengthSquared > 1.0)
+            {
+                float wl = tree.Ground.WaterLevelAt(Vector3D.Normalize(eye));
+                if (!float.IsNaN(wl)) localLevel = settings.Radius + wl;
+            }
+            var grid = fine && Math.Abs(eye.Length - localLevel) < sea.Settings.WaveReach ? _fine! : _coarse!;
             var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + sea.GroundLowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)), Core.NetworkMessageManager.Clock.Now.TotalSeconds);
             (view.Rings, view.Spokes, view.Clear) = (grid.Rings, grid.Spokes, clear && planet == Clear ? 1u : 0u);
             uint at = (uint)(_region + _used++);

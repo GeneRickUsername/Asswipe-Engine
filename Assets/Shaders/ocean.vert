@@ -17,19 +17,23 @@ void main() {
     Sea sea = seas[gl_InstanceIndex];
     uint row = sea.grid.y + 1u;
     float ring = float(gl_VertexIndex / row), spoke = float(gl_VertexIndex % row), radius = sea.east.w;
-    float high = max(abs(sea.up.w), 1.5), wide = asinh(radius * sea.north.w / high) / float(sea.grid.x);
+    float eyeOff = textureLod(u_Depth, sea.up.xyz, 0.0).g;
+    float high = max(abs(sea.up.w - eyeOff), 1.5), wide = asinh(radius * sea.north.w / high) / float(sea.grid.x);
     float far = high * sinh(ring * wide), angle = far / radius, turned = spoke / float(sea.grid.y) * TAU;
     vec3 way = sea.east.xyz * cos(turned) + sea.north.xyz * sin(turned);
     float half_ = sin(angle * 0.5);
     vec3 n = normalize(sea.up.xyz * cos(angle) + way * sin(angle));
     vec3 offset = way * radius * sin(angle) - sea.up.xyz * radius * 2.0 * half_ * half_;
+    // RG16F depth cubemap: R = local water depth (m; -20 in dry sub-sea-level basins), G = basin water surface offset vs global sea level (m)
+    vec2 depthAndOff = textureLod(u_Depth, n, 0.0).rg;
+    offset += n * depthAndOff.y;
     vec3 place = offset - sea.up.xyz * sea.up.w;
     float away = length(place);
 
     vec3 shift = vec3(0.0);
     float crash = 0.0;
     if (away < sea.look.y) {
-        float depth = textureLod(u_Depth, n, 0.0).r, apart = max(far * TAU / float(sea.grid.y), wide * sqrt(high * high + far * far));
+        float depth = depthAndOff.x, apart = max(far * TAU / float(sea.grid.y), wide * sqrt(high * high + far * far));
         vec3 weights = Sides(n), u, v;
 
         // Track the un-damped base swell/mid waves near shore so shallow water can exaggerate & crash them instead of killing them.

@@ -344,7 +344,7 @@ public sealed class SceneGeometrySystem : EntitySystem
             float oceanFlag = _ocean.Drawn(planet) ? 1f : 0f;
             uint interactionTiles = _interaction.PackTilesAndDebug(tree.Ground);
             uint seedHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed);
-            float waterRatio = settings.WaterLevelRatio;
+            float waterRatio = tree.Ground.SeaLevelRatio;
             float planetRadius = settings.Radius;
 
             var visible = tree.Visible;

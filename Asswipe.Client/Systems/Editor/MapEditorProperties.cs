@@ -53,7 +53,8 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
         if (solar.Find(sky) is not { } system) return;
         int index = system.IndexOf(id);
         if (index < 0) return;
-        var orbit = new MapOrbitProperties(system, sky, settings, index);
+        var ground = editor.Core.SystemRegistry.GetSystem<Asswipe.Shared.Systems.Ground.GroundSystem>();
+        var orbit = new MapOrbitProperties(system, sky, settings, index, bodies, ground);
         _props.AddRange(orbit.Rows());
     }
 

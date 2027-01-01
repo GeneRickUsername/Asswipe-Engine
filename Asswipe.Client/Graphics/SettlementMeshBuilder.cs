@@ -1124,10 +1124,22 @@ public static class SettlementMeshBuilder
         bool isAlley = false,
         float startHubRadius = 0f,
         float endHubRadius = 0f,
-        int pathSeed = 0)
+        int pathSeed = 0,
+        Func<Vector3, Vector3>? snapToGround = null)
     {
         if (stations.Count < 2) return (Array.Empty<Vertex>(), Array.Empty<uint>());
         var acc = new MeshAcc { IsRoad = true };
+        Vector3 HugGround(Vector3 p, Vector3 up, float clearance) =>
+            snapToGround != null ? snapToGround(p) + up * clearance : p + up * clearance;
+        Vector3 LiftAboveGround(Vector3 p, Vector3 up, float minClearance)
+        {
+            if (snapToGround == null) return p;
+            Vector3 g = snapToGround(p);
+            float over = Vector3.Dot(p - g, up);
+            return over < minClearance ? p + up * (minClearance - over) : p;
+        }
+        Vector3 BurySkirt(Vector3 p, Vector3 up, float drop) =>
+            snapToGround != null ? snapToGround(p) - up * drop : p - up * drop;
         var roadStrip = surface switch
         {
             RoadSurfaceKind.Asphalt => RoadAsphalt,
@@ -1143,7 +1155,6 @@ public static class SettlementMeshBuilder
         float crownH = paved ? 0.22f : (isAlley ? 0.08f : 0.14f);
         float edgeH = paved ? 0.16f : (isAlley ? 0.04f : 0.08f);
         float swH = 0.27f;
-        float skirtDrop = -0.55f;
         float totalLen = stations[^1].DistanceMeters;
 
         // Smoothly tuck road deck slightly below hub deck height inside the hub overlap apron so zero Z-fighting occurs!
@@ -1194,29 +1205,30 @@ public static class SettlementMeshBuilder
 
             if (isMudOrDirt)
             {
-                // Flush, ground-hugging dirt/mud decal ribbon (ZERO raised geometric donut berms — all 3D rut depth,
-                // squeezed mud ridges, bootprints & pebbles live inside the 2048px SPOM heightmap & normal map!).
+                // Flush, ground-hugging dirt/mud decal ribbon riding cleanly above the -9 cm tucked roadbed (so it looks
+                // flush with surrounding grass while clearing LOD0/LOD1 terrain mesh triangles cleanly — ZERO disappearing!).
                 float wLA = OrganicHalf(a.DistanceMeters, PhaseL), wLB = OrganicHalf(b.DistanceMeters, PhaseL);
                 float wRA = OrganicHalf(a.DistanceMeters, PhaseR), wRB = OrganicHalf(b.DistanceMeters, PhaseR);
-                float hCore  = isAlley ? 0.032f : 0.042f;
-                float hMid   = isAlley ? 0.028f : 0.036f;
-                float hEdge  = isAlley ? 0.020f : 0.024f;
-                float hVerge = -0.06f; // gentle flush tuck into ground (dissolved via Perlin dither before dipping!)
+                float hCore  = isAlley ? 0.105f : 0.125f;
+                float hMid   = isAlley ? 0.095f : 0.112f;
+                float hEdge  = isAlley ? 0.072f : 0.085f;
+                float hVerge = -0.045f; // gentle flush tuck into ground (dissolved via Perlin dither before dipping!)
 
-                Vector3 mCenterA = a.Position + a.Up * (hCore - dropA * 0.4f);
-                Vector3 mCenterB = b.Position + b.Up * (hCore - dropB * 0.4f);
-                Vector3 aMidL    = a.Position - a.Right * (wLA * 0.52f) + a.Up * (hMid - dropA * 0.4f);
-                Vector3 bMidL    = b.Position - b.Right * (wLB * 0.52f) + b.Up * (hMid - dropB * 0.4f);
-                Vector3 aMidR    = a.Position + a.Right * (wRA * 0.52f) + a.Up * (hMid - dropA * 0.4f);
-                Vector3 bMidR    = b.Position + b.Right * (wRB * 0.52f) + b.Up * (hMid - dropB * 0.4f);
-                Vector3 aEdgeL   = a.Position - a.Right * (wLA * 0.98f) + a.Up * (hEdge - dropA * 0.5f);
-                Vector3 bEdgeL   = b.Position - b.Right * (wLB * 0.98f) + b.Up * (hEdge - dropB * 0.5f);
-                Vector3 aEdgeR   = a.Position + a.Right * (wRA * 0.98f) + a.Up * (hEdge - dropA * 0.5f);
-                Vector3 bEdgeR   = b.Position + b.Right * (wRB * 0.98f) + b.Up * (hEdge - dropB * 0.5f);
-                Vector3 aSktL    = a.Position - a.Right * (wLA + skirtW * 0.72f) + a.Up * hVerge;
-                Vector3 bSktL    = b.Position - b.Right * (wLB + skirtW * 0.72f) + b.Up * hVerge;
-                Vector3 aSktR    = a.Position + a.Right * (wRA + skirtW * 0.72f) + a.Up * hVerge;
-                Vector3 bSktR    = b.Position + b.Right * (wRB + skirtW * 0.72f) + b.Up * hVerge;
+                // Per-vertex ground conforming across the full road cross-section: ZERO terrain clipping on hills/ridges!
+                Vector3 mCenterA = HugGround(a.Position, a.Up, hCore - dropA * 0.35f);
+                Vector3 mCenterB = HugGround(b.Position, b.Up, hCore - dropB * 0.35f);
+                Vector3 aMidL    = HugGround(a.Position - a.Right * (wLA * 0.52f), a.Up, hMid - dropA * 0.35f);
+                Vector3 bMidL    = HugGround(b.Position - b.Right * (wLB * 0.52f), b.Up, hMid - dropB * 0.35f);
+                Vector3 aMidR    = HugGround(a.Position + a.Right * (wRA * 0.52f), a.Up, hMid - dropA * 0.35f);
+                Vector3 bMidR    = HugGround(b.Position + b.Right * (wRB * 0.52f), b.Up, hMid - dropB * 0.35f);
+                Vector3 aEdgeL   = HugGround(a.Position - a.Right * (wLA * 0.98f), a.Up, hEdge - dropA * 0.40f);
+                Vector3 bEdgeL   = HugGround(b.Position - b.Right * (wLB * 0.98f), b.Up, hEdge - dropB * 0.40f);
+                Vector3 aEdgeR   = HugGround(a.Position + a.Right * (wRA * 0.98f), a.Up, hEdge - dropA * 0.40f);
+                Vector3 bEdgeR   = HugGround(b.Position + b.Right * (wRB * 0.98f), b.Up, hEdge - dropB * 0.40f);
+                Vector3 aSktL    = HugGround(a.Position - a.Right * (wLA + skirtW * 0.72f), a.Up, hVerge);
+                Vector3 bSktL    = HugGround(b.Position - b.Right * (wLB + skirtW * 0.72f), b.Up, hVerge);
+                Vector3 aSktR    = HugGround(a.Position + a.Right * (wRA + skirtW * 0.72f), a.Up, hVerge);
+                Vector3 bSktR    = HugGround(b.Position + b.Right * (wRB + skirtW * 0.72f), b.Up, hVerge);
 
                 float v0 = roadStrip.V0, v1 = roadStrip.V1;
                 float vMid = (v0 + v1) * 0.5f;
@@ -1242,27 +1254,41 @@ public static class SettlementMeshBuilder
             float wA = baseHalf + MathF.Sin(a.DistanceMeters * 0.23f + 0.7f + PhaseL) * (isAlley ? 0.16f : 0.26f);
             float wB = baseHalf + MathF.Sin(b.DistanceMeters * 0.23f + 0.7f + PhaseL) * (isAlley ? 0.16f : 0.26f);
 
-            // Main crowned paved road surface (tucked cleanly under hub rim at intersections!)
-            Vector3 aL = a.Position - a.Right * wA + a.Up * (edgeH - dropA);
-            Vector3 aC = a.Position + a.Up * (crownH - dropA);
-            Vector3 aR = a.Position + a.Right * wA + a.Up * (edgeH - dropA);
-            Vector3 bL = b.Position - b.Right * wB + b.Up * (edgeH - dropB);
-            Vector3 bC = b.Position + b.Up * (crownH - dropB);
-            Vector3 bR = b.Position + b.Right * wB + b.Up * (edgeH - dropB);
+            // Main crowned paved road surface with 5 transverse stations (L, QL, C, QR, R) lifted cleanly above local terrain
+            // so uphill embankments or house cut-and-fill skirts NEVER poke through wide road triangles!
+            float minClear = isAlley ? 0.11f : 0.16f;
+            float midH = (crownH + edgeH) * 0.5f + 0.015f;
+            Vector3 aL  = LiftAboveGround(a.Position - a.Right * wA + a.Up * (edgeH - dropA), a.Up, minClear);
+            Vector3 aQL = LiftAboveGround(a.Position - a.Right * (wA * 0.5f) + a.Up * (midH - dropA), a.Up, minClear + 0.02f);
+            Vector3 aC  = LiftAboveGround(a.Position + a.Up * (crownH - dropA), a.Up, minClear + 0.04f);
+            Vector3 aQR = LiftAboveGround(a.Position + a.Right * (wA * 0.5f) + a.Up * (midH - dropA), a.Up, minClear + 0.02f);
+            Vector3 aR  = LiftAboveGround(a.Position + a.Right * wA + a.Up * (edgeH - dropA), a.Up, minClear);
+            Vector3 bL  = LiftAboveGround(b.Position - b.Right * wB + b.Up * (edgeH - dropB), b.Up, minClear);
+            Vector3 bQL = LiftAboveGround(b.Position - b.Right * (wB * 0.5f) + b.Up * (midH - dropB), b.Up, minClear + 0.02f);
+            Vector3 bC  = LiftAboveGround(b.Position + b.Up * (crownH - dropB), b.Up, minClear + 0.04f);
+            Vector3 bQR = LiftAboveGround(b.Position + b.Right * (wB * 0.5f) + b.Up * (midH - dropB), b.Up, minClear + 0.02f);
+            Vector3 bR  = LiftAboveGround(b.Position + b.Right * wB + b.Up * (edgeH - dropB), b.Up, minClear);
 
             float vMidP = (roadStrip.V0 + roadStrip.V1) * 0.5f;
+            float vQ1P = roadStrip.V0 + (roadStrip.V1 - roadStrip.V0) * 0.25f;
+            float vQ3P = roadStrip.V0 + (roadStrip.V1 - roadStrip.V0) * 0.75f;
             float shoulderAlpha = paved ? 0.84f : 0.56f;
+            float midAlpha = 0.96f;
             if (surface == RoadSurfaceKind.Cobble)
             {
                 // Cobble strip is 100% seamless in both X & Y: give EACH half-road (~3.0 m) the FULL 512 px strip height
-                // for 2x sharper texel density & exact 1:1 physical stone proportions (mirrored smoothly at crown V0)!
-                acc.QuadFeathered(aC, bC, bL, aL, u0, u1, roadStrip, 1.0f, shoulderAlpha, flipV: true);
-                acc.QuadFeathered(aR, bR, bC, aC, u0, u1, roadStrip, shoulderAlpha, 1.0f, flipV: false);
+                // split at vMidP across the 2 quarter-quads so texel density stays 2x sharp with 5-point ground conforming!
+                acc.QuadFeathered(aC, bC, bQL, aQL, u0, u1, new Strip(roadStrip.V0, vMidP), 1.0f, midAlpha, flipV: true);
+                acc.QuadFeathered(aQL, bQL, bL, aL, u0, u1, new Strip(vMidP, roadStrip.V1), midAlpha, shoulderAlpha, flipV: true);
+                acc.QuadFeathered(aQR, bQR, bC, aC, u0, u1, new Strip(roadStrip.V0, vMidP), midAlpha, 1.0f, flipV: false);
+                acc.QuadFeathered(aR, bR, bQR, aQR, u0, u1, new Strip(vMidP, roadStrip.V1), shoulderAlpha, midAlpha, flipV: false);
             }
             else
             {
-                acc.QuadFeathered(aC, bC, bL, aL, u0, u1, new Strip(vMidP, roadStrip.V1), 1.0f, shoulderAlpha, flipV: true);
-                acc.QuadFeathered(aR, bR, bC, aC, u0, u1, new Strip(roadStrip.V0, vMidP), shoulderAlpha, 1.0f, flipV: true);
+                acc.QuadFeathered(aC, bC, bQL, aQL, u0, u1, new Strip(vMidP, vQ3P), 1.0f, midAlpha, flipV: true);
+                acc.QuadFeathered(aQL, bQL, bL, aL, u0, u1, new Strip(vQ3P, roadStrip.V1), midAlpha, shoulderAlpha, flipV: true);
+                acc.QuadFeathered(aQR, bQR, bC, aC, u0, u1, new Strip(vQ1P, vMidP), midAlpha, 1.0f, flipV: true);
+                acc.QuadFeathered(aR, bR, bQR, aQR, u0, u1, new Strip(roadStrip.V0, vQ1P), shoulderAlpha, midAlpha, flipV: true);
             }
 
             // Trim raised curbs & sidewalks strictly outside intersection hubs so sidewalks NEVER cut across crossroads!
@@ -1271,23 +1297,23 @@ public static class SettlementMeshBuilder
                 && (endHubRadius <= 0.1f || dMid <= totalLen - endHubRadius - 0.08f);
             if (emitSidewalk)
             {
-                Vector3 aLCurbTop = a.Position - a.Right * (wA + 0.18f) + a.Up * swH;
-                Vector3 bLCurbTop = b.Position - b.Right * (wB + 0.18f) + b.Up * swH;
-                Vector3 aLSwOut   = a.Position - a.Right * (wA + 0.18f + sidewalkW) + a.Up * swH;
-                Vector3 bLSwOut   = b.Position - b.Right * (wB + 0.18f + sidewalkW) + b.Up * swH;
-                Vector3 aLSkirt   = a.Position - a.Right * (wA + 0.18f + sidewalkW + skirtW) + a.Up * skirtDrop;
-                Vector3 bLSkirt   = b.Position - b.Right * (wB + 0.18f + sidewalkW + skirtW) + b.Up * skirtDrop;
+                Vector3 aLCurbTop = LiftAboveGround(a.Position - a.Right * (wA + 0.18f) + a.Up * swH, a.Up, minClear + 0.08f);
+                Vector3 bLCurbTop = LiftAboveGround(b.Position - b.Right * (wB + 0.18f) + b.Up * swH, b.Up, minClear + 0.08f);
+                Vector3 aLSwOut   = LiftAboveGround(a.Position - a.Right * (wA + 0.18f + sidewalkW) + a.Up * swH, a.Up, minClear + 0.06f);
+                Vector3 bLSwOut   = LiftAboveGround(b.Position - b.Right * (wB + 0.18f + sidewalkW) + b.Up * swH, b.Up, minClear + 0.06f);
+                Vector3 aLSkirt   = BurySkirt(a.Position - a.Right * (wA + 0.18f + sidewalkW + skirtW), a.Up, 0.45f);
+                Vector3 bLSkirt   = BurySkirt(b.Position - b.Right * (wB + 0.18f + sidewalkW + skirtW), b.Up, 0.45f);
 
                 acc.QuadFeathered(aL, bL, bLCurbTop, aLCurbTop, u0, u1, RoadCurb, 0.72f, 0.90f);
                 acc.QuadFeathered(aLCurbTop, bLCurbTop, bLSwOut, aLSwOut, u0, u1, RoadSidewalk, 0.92f, 0.56f);
                 acc.QuadFeathered(aLSwOut, bLSwOut, bLSkirt, aLSkirt, u0, u1, RoadCurb, 0.45f, 0.05f);
 
-                Vector3 aRCurbTop = a.Position + a.Right * (wA + 0.18f) + a.Up * swH;
-                Vector3 bRCurbTop = b.Position + b.Right * (wB + 0.18f) + b.Up * swH;
-                Vector3 aRSwOut   = a.Position + a.Right * (wA + 0.18f + sidewalkW) + a.Up * swH;
-                Vector3 bRSwOut   = b.Position + b.Right * (wB + 0.18f + sidewalkW) + b.Up * swH;
-                Vector3 aRSkirt   = a.Position + a.Right * (wA + 0.18f + sidewalkW + skirtW) + a.Up * skirtDrop;
-                Vector3 bRSkirt   = b.Position + b.Right * (wB + 0.18f + sidewalkW + skirtW) + b.Up * skirtDrop;
+                Vector3 aRCurbTop = LiftAboveGround(a.Position + a.Right * (wA + 0.18f) + a.Up * swH, a.Up, minClear + 0.08f);
+                Vector3 bRCurbTop = LiftAboveGround(b.Position + b.Right * (wB + 0.18f) + b.Up * swH, b.Up, minClear + 0.08f);
+                Vector3 aRSwOut   = LiftAboveGround(a.Position + a.Right * (wA + 0.18f + sidewalkW) + a.Up * swH, a.Up, minClear + 0.06f);
+                Vector3 bRSwOut   = LiftAboveGround(b.Position + b.Right * (wB + 0.18f + sidewalkW) + b.Up * swH, b.Up, minClear + 0.06f);
+                Vector3 aRSkirt   = BurySkirt(a.Position + a.Right * (wA + 0.18f + sidewalkW + skirtW), a.Up, 0.45f);
+                Vector3 bRSkirt   = BurySkirt(b.Position + b.Right * (wB + 0.18f + sidewalkW + skirtW), b.Up, 0.45f);
 
                 acc.QuadFeathered(aRCurbTop, bRCurbTop, bR, aR, u0, u1, RoadCurb, 0.90f, 0.72f);
                 acc.QuadFeathered(aRSwOut, bRSwOut, bRCurbTop, aRCurbTop, u0, u1, RoadSidewalk, 0.56f, 0.92f);
@@ -1296,10 +1322,10 @@ public static class SettlementMeshBuilder
             else if (!paved)
             {
                 // Cobble alley outer ground-hugging skirts
-                Vector3 aLSkirt = a.Position - a.Right * (wA + skirtW) + a.Up * skirtDrop;
-                Vector3 bLSkirt = b.Position - b.Right * (wB + skirtW) + b.Up * skirtDrop;
-                Vector3 aRSkirt = a.Position + a.Right * (wA + skirtW) + a.Up * skirtDrop;
-                Vector3 bRSkirt = b.Position + b.Right * (wB + skirtW) + b.Up * skirtDrop;
+                Vector3 aLSkirt = BurySkirt(a.Position - a.Right * (wA + skirtW), a.Up, 0.35f);
+                Vector3 bLSkirt = BurySkirt(b.Position - b.Right * (wB + skirtW), b.Up, 0.35f);
+                Vector3 aRSkirt = BurySkirt(a.Position + a.Right * (wA + skirtW), a.Up, 0.35f);
+                Vector3 bRSkirt = BurySkirt(b.Position + b.Right * (wB + skirtW), b.Up, 0.35f);
 
                 acc.QuadFeathered(aL, bL, bLSkirt, aLSkirt, u0, u1, roadStrip, 0.52f, 0.05f);
                 acc.QuadFeathered(aRSkirt, bRSkirt, bR, aR, u0, u1, roadStrip, 0.05f, 0.52f);
@@ -1318,7 +1344,8 @@ public static class SettlementMeshBuilder
         Vector3 upLocal,
         IReadOnlyList<Vector3> ringInnerLocal,
         IReadOnlyList<Vector3> ringOuterLocal,
-        RoadSurfaceKind surface)
+        RoadSurfaceKind surface,
+        Func<Vector3, Vector3>? snapToGround = null)
     {
         if (ringOuterLocal.Count < 3 || ringInnerLocal.Count != ringOuterLocal.Count)
             return (Array.Empty<Vertex>(), Array.Empty<uint>());
@@ -1333,7 +1360,15 @@ public static class SettlementMeshBuilder
         float liftM = surface == RoadSurfaceKind.Dirt ? 0.14f : 0.20f;
         float liftO = surface == RoadSurfaceKind.Dirt ? 0.10f : 0.17f;
 
-        Vector3 cPt = centerLocal + upLocal * liftC;
+        Vector3 LiftSq(Vector3 pt, float minClear)
+        {
+            if (snapToGround == null) return pt;
+            var g = snapToGround(pt);
+            float over = Vector3.Dot(pt - g, upLocal);
+            return over < minClear ? g + upLocal * minClear : pt;
+        }
+
+        Vector3 cPt = LiftSq(centerLocal + upLocal * liftC, 0.16f);
         int n = ringOuterLocal.Count;
         float vMid = (strip.V0 + strip.V1) * 0.5f;
 
@@ -1357,10 +1392,10 @@ public static class SettlementMeshBuilder
         for (int i = 0; i < n; i++)
         {
             int next = (i + 1) % n;
-            Vector3 i0 = ringInnerLocal[i] + upLocal * liftM;
-            Vector3 i1 = ringInnerLocal[next] + upLocal * liftM;
-            Vector3 o0 = ringOuterLocal[i] + upLocal * liftO;
-            Vector3 o1 = ringOuterLocal[next] + upLocal * liftO;
+            Vector3 i0 = LiftSq(ringInnerLocal[i] + upLocal * liftM, 0.14f);
+            Vector3 i1 = LiftSq(ringInnerLocal[next] + upLocal * liftM, 0.14f);
+            Vector3 o0 = LiftSq(ringOuterLocal[i] + upLocal * liftO, 0.12f);
+            Vector3 o1 = LiftSq(ringOuterLocal[next] + upLocal * liftO, 0.12f);
 
             // Ensure upward-facing (+upLocal) winding regardless of loop clockwise/CCW order!
             bool ccw = Vector3.Dot(Vector3.Cross(i0 - cPt, i1 - cPt), upLocal) >= 0f;
@@ -1379,7 +1414,7 @@ public static class SettlementMeshBuilder
     }
 
     /// <summary>Builds a circular paved intersection / plaza hub disc using a subdivided 1:1 planar grid (zero pie-wedge or UV-fold stretching!).</summary>
-    public static (Vertex[] Vertices, uint[] Indices) BuildIntersectionHub(float radius, RoadSurfaceKind surface)
+    public static (Vertex[] Vertices, uint[] Indices) BuildIntersectionHub(float radius, RoadSurfaceKind surface, Func<Vector3, float>? groundYAt = null)
     {
         var acc = new MeshAcc { IsRoad = true };
         var strip = surface switch
@@ -1393,10 +1428,10 @@ public static class SettlementMeshBuilder
         const int segs = 24;
         float rInner = MathF.Max(1.8f, radius);
         float rOuter = rInner + 0.9f;
-        // Sit cleanly above tapered road-apron ends (flush 0.048..0.032 m for dirt/mud, 0.255..0.230 m for paved) -> zero donut & zero clipping!
-        float hCenter = isDirt ? 0.048f : 0.255f;
-        float hEdge   = isDirt ? 0.032f : 0.230f;
-        float hSkirt  = isDirt ? -0.06f : -0.45f;
+        // Sit cleanly above tapered road-apron ends (0.130..0.105 m for dirt/mud over -9 cm tucked hub pad, 0.255..0.230 m for paved) -> zero disappearing & zero clipping!
+        float hCenter = isDirt ? 0.130f : 0.255f;
+        float hEdge   = isDirt ? 0.105f : 0.230f;
+        float hSkirt  = isDirt ? -0.05f : -0.45f;
 
         // Build a clean 2D grid aligned strictly to RoadTileMeters half-cells so ping-pong V never folds inside a single quad!
         float cell = RoadTileMeters * 0.5f; // 1.6 m -> every quad maps monotonically onto [V0..V1] or [V1..V0] at exact 1:1 scale!
@@ -1407,6 +1442,11 @@ public static class SettlementMeshBuilder
             if (d > rInner) { float sc = rInner / d; x *= sc; z *= sc; d = rInner; }
             float t = Math.Clamp(d / rInner, 0f, 1f);
             float y = hCenter + (hEdge - hCenter) * (t * t);
+            if (groundYAt != null)
+            {
+                float gy = groundYAt(new Vector3(x, 0f, z));
+                y = isDirt ? (gy + y) : MathF.Max(y, gy + 0.14f);
+            }
             return new Vector3(x, y, z);
         }
 
@@ -1446,10 +1486,12 @@ public static class SettlementMeshBuilder
         {
             float a0 = MathF.Tau * i / segs;
             float a1 = MathF.Tau * (i + 1) / segs;
-            Vector3 p0 = new(MathF.Cos(a0) * rInner, hEdge, MathF.Sin(a0) * rInner);
-            Vector3 p1 = new(MathF.Cos(a1) * rInner, hEdge, MathF.Sin(a1) * rInner);
-            Vector3 s0 = new(MathF.Cos(a0) * rOuter, hSkirt, MathF.Sin(a0) * rOuter);
-            Vector3 s1 = new(MathF.Cos(a1) * rOuter, hSkirt, MathF.Sin(a1) * rOuter);
+            Vector3 p0 = HubPt(MathF.Cos(a0) * rInner, MathF.Sin(a0) * rInner);
+            Vector3 p1 = HubPt(MathF.Cos(a1) * rInner, MathF.Sin(a1) * rInner);
+            float sx0 = MathF.Cos(a0) * rOuter, sz0 = MathF.Sin(a0) * rOuter;
+            float sx1 = MathF.Cos(a1) * rOuter, sz1 = MathF.Sin(a1) * rOuter;
+            Vector3 s0 = new(sx0, (groundYAt?.Invoke(new Vector3(sx0, 0f, sz0)) ?? 0f) + hSkirt, sz0);
+            Vector3 s1 = new(sx1, (groundYAt?.Invoke(new Vector3(sx1, 0f, sz1)) ?? 0f) + hSkirt, sz1);
             float u0 = (a0 * rInner) / RoadTileMeters;
             float u1 = (a1 * rInner) / RoadTileMeters;
             if (isDirt)

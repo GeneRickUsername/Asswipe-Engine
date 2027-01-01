@@ -1,4 +1,5 @@
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Data.Ground;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Data.Atmosphere;
@@ -65,5 +66,21 @@ public static class AirModel
         float pressure = PressureAt(air, fromCentre.Length - SeaRadius(planet));
         if (pressure <= 0f) return Air.Vacuum;
         return Air.Of(pressure, TemperatureAt(planet, fromCentre), air.Gases);
+    }
+
+    /// <summary>Uses the planet's deterministic space-derived <see cref="PlanetClimate"/> when loaded, falling back to <see cref="TemperatureAt"/>.</summary>
+    public static Air At(in PlanetComponent planet, in AtmosphereComponent air, PlanetGround? ground, in PlanetFrame frame, Vector3D<double> point)
+    {
+        Vector3D<double> local = frame.In(point);
+        double dist = local.Length;
+        float pressure = PressureAt(air, dist - SeaRadius(planet));
+        if (pressure <= 0f) return Air.Vacuum;
+        if (ground != null && dist > 1.0)
+        {
+            var dir = local / dist;
+            float tempC = ground.TemperatureCelsiusAt(dir, (float)(dist - ground.Radius));
+            return Air.Of(pressure, tempC, air.Gases);
+        }
+        return Air.Of(pressure, TemperatureAt(planet, local), air.Gases);
     }
 }

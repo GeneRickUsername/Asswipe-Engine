@@ -439,7 +439,8 @@ public sealed class GrassSystem : EntitySystem
                 hArr[idx] = new Vector4((surfPos - anchor).ToFloat(), slopeDot);
 
                 float density = 0f, heightScale = 0.72f, dryness = 0f;
-                float altAboveSea = gp.Height - (float)seaLevelMeters;
+                // Negative local water depth = meters above local water table (+20 m inside dry sub-sea-level basins; < 0 inside highland lakes!)
+                float altAboveSea = -ground.WaterDepthAt(dir, gp.Height);
                 // Gentle sandy beaches stay bare sand up to ~2.4-3.6 m (transitioning via dry coastal dune grass),
                 // while steep rocky headlands keep turf growing closer to the cliff rim.
                 float gentleBeach = Math.Clamp((slopeDot - 0.90f) / 0.06f, 0f, 1f);

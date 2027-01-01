@@ -496,7 +496,7 @@ public abstract class EngineApp : EngineClass, IDisposable
                             if (g != null)
                             {
                                 var biomes = pComp.BiomeList.Select(id => proto.TryIndex<Asswipe.Shared.Prototypes.BiomePrototype>(id.Id!)).Where(b => b != null).Cast<Asswipe.Shared.Prototypes.BiomePrototype>().ToArray();
-                                double seaM = pComp.WaterLevelRatio * pComp.MaxElevationInMeters;
+                                double seaM = g.SeaLevelMeters;
                                 var startDir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(eyeNow));
                                 var refAx = Math.Abs(startDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
                                 var tU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(refAx, startDir));
@@ -576,7 +576,7 @@ public abstract class EngineApp : EngineClass, IDisposable
                             var g = gSys.Soon(pComp);
                             if (g != null)
                             {
-                                double seaM = pComp.WaterLevelRatio * pComp.MaxElevationInMeters;
+                                double seaM = g.SeaLevelMeters;
                                 var startDir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(eyeNow));
                                 var refAx = Math.Abs(startDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
                                 var tU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(refAx, startDir));

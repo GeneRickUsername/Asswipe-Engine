@@ -1,5 +1,6 @@
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Atmosphere;
+using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Spills;
@@ -33,6 +34,7 @@ public sealed class AirSystem : EntitySystem
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private SpillSystem _spills = default!;
     [Dependency] private SeaSystem _sea = default!;
+    [Dependency] private GroundSystem _ground = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -93,7 +95,9 @@ public sealed class AirSystem : EntitySystem
         Entity planet = NearestPlanet(point, out var centre);
         if (planet != Entity.Null && Core.World.Has<AtmosphereComponent>(planet))
         {
-            Air outdoors = AirModel.At(Core.World.Get<PlanetComponent>(planet), Core.World.Get<AtmosphereComponent>(planet), centre, point);
+            var pComp = Core.World.Get<PlanetComponent>(planet);
+            var pFrame = GroundSystem.FrameOf(Core.World.Get<TransformComponent>(planet));
+            Air outdoors = AirModel.At(pComp, Core.World.Get<AtmosphereComponent>(planet), _ground.Soon(pComp), pFrame, point);
             if (!outdoors.IsVacuum) return outdoors;
         }
         // Whatever isn't shut in aboard is open to what the ship flies through.

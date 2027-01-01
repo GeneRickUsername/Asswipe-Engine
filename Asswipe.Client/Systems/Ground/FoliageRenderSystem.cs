@@ -313,7 +313,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
 
         int seed = comp.Seed;
         float relief = comp.MaxElevationInMeters;
-        float seaLevel = comp.WaterLevelRatio;
+        float seaLevel = ground.SeaLevelRatio;
         var zones = cache.Zones;
         int zoneFp = zones.Fingerprint;
         Vector3 eyeWorldF = eyeWorld.ToFloat();

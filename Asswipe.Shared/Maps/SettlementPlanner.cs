@@ -225,6 +225,7 @@ public static class SettlementPlanner
         };
 
         string defaultTrim = comp.Style == SettlementStyle.Village ? "ArchVillage" : "ArchTown";
+        var alleyCandidates = new List<(int RoadIdx, int Side, float Gap, float AlleyD)>(32);
 
         for (int ri = 0; ri < plan.Roads.Count; ri++)
         {
@@ -370,65 +371,98 @@ public static class SettlementPlanner
                     }
                 }
 
-                // Emit worn medieval alleyways (Gassen: uneven cobbles or heavily trodden muddy dirt!) between neighboring houses!
+                // Record candidate gaps between neighboring houses; validate walkable corridors AFTER all roads place buildings!
                 for (int ai = 0; ai < sidePlaced.Count - 1; ai++)
                 {
                     float gap = sidePlaced[ai + 1].StartD - sidePlaced[ai].EndD;
-                    if (gap < 1.6f || gap > 9.0f) continue;
+                    // Minimum 2.8 m wall-to-wall gap (leaves >= 1.9 m clear human-walkable corridor past eaves/corbels!)
+                    if (gap < 2.8f || gap > 9.5f) continue;
                     float alleyD = (sidePlaced[ai].EndD + sidePlaced[ai + 1].StartD) * 0.5f;
-                    var stA = InterpolateStation(ribbon.Stations, alleyD);
-                    var alleyDir = Vector3.Normalize(stA.Right * side);
-                    float alleyStart = ribbon.Width * 0.5f + (paved ? 0.5f : 0.2f);
-                    float alleyLen = 11.5f;
-                    var alleyMidWorld = stA.Position + (alleyDir * (alleyStart + alleyLen * 0.5f)).ToDouble();
-                    if (IsInsideAnyTownSquare(alleyMidWorld, plan.Squares)) continue;
-
-                    float alleyWidth = Math.Clamp(gap * 0.65f, 1.55f, 2.35f);
-                    float mudChance = comp.Style == SettlementStyle.Village ? 0.72f : 0.48f;
-                    bool isMud = HashUnit(comp.Seed, $"alley_{ri}_{side}_{ai}") < mudChance;
-                    float wiggleSign = HashUnit(comp.Seed, $"awig_{ri}_{side}_{ai}") > 0.5f ? 1f : -1f;
-
-                    var alley = new AlleywayPlan { Width = alleyWidth, IsMud = isMud };
-                    // Fine 12-station organic meandering so mud & cobble footpaths curve naturally instead of straight ruler lines!
-                    const int aSteps = 12;
-                    float cum = 0f;
-                    float wigPhase = HashUnit(comp.Seed, $"awigp_{ri}_{side}_{ai}") * MathF.Tau;
-                    Vector3D<double> prevP = default;
-                    Vector3 sideAxis = Vector3.Normalize(Vector3.Cross(stA.Up, alleyDir));
-                    for (int s = 0; s <= aSteps; s++)
-                    {
-                        float t = (float)s / aSteps;
-                        float dist = alleyStart + alleyLen * t;
-                        float env = MathF.Sin(t * MathF.PI);
-                        float wig = env * (0.55f * wiggleSign + MathF.Sin(t * MathF.Tau + wigPhase) * 0.28f);
-                        var p = ProjectSurface(stA.Position + (alleyDir * dist + sideAxis * wig).ToDouble(), surface, out var aUp, out double aH, out _);
-                        if (surface.IsPlanet && aH < surface.SeaLevelMeters + 0.3) { alley.Stations.Clear(); break; }
-                        if (s > 0) cum += (float)(p - prevP).Length;
-                        var aRight = Vector3.Normalize(Vector3.Cross(alleyDir, aUp));
-                        alley.Stations.Add(new RoadPoint(p, aUp, aRight, cum));
-                        if ((s % 3) == 0) plan.Clearings.Add(new ClearingPad(p, alleyWidth + 1.8f));
-                        prevP = p;
-                    }
-                    // Recompute smooth tangent-aligned Right vectors along the curved alley path
-                    for (int s = 0; s < alley.Stations.Count; s++)
-                    {
-                        var cur = alley.Stations[s];
-                        Vector3 fwd = s == 0
-                            ? (alley.Stations[1].Position - cur.Position).ToFloat()
-                            : (s == alley.Stations.Count - 1
-                                ? (cur.Position - alley.Stations[s - 1].Position).ToFloat()
-                                : (alley.Stations[s + 1].Position - alley.Stations[s - 1].Position).ToFloat());
-                        fwd -= cur.Up * Vector3.Dot(fwd, cur.Up);
-                        if (fwd.LengthSquared() > 1e-6f)
-                        {
-                            var rVec = Vector3.Normalize(Vector3.Cross(Vector3.Normalize(fwd), cur.Up));
-                            alley.Stations[s] = cur with { Right = rVec };
-                        }
-                    }
-                    if (alley.Stations.Count >= 2)
-                        plan.Alleyways.Add(alley);
+                    alleyCandidates.Add((ri, side, gap, alleyD));
                 }
             }
+        }
+
+        // Helper: exact oriented 2D building footprint collision check against EVERY placed building across ALL roads!
+        bool HitsAnyBuilding(in Vector3D<double> worldPos, float clearanceRadius)
+        {
+            for (int bi = 0; bi < plan.Buildings.Count; bi++)
+            {
+                var lot = plan.Buildings[bi];
+                var rel = (worldPos - lot.Position).ToFloat();
+                float maxR = MathF.Max(lot.Footprint.X, lot.Footprint.Y) * 0.75f + clearanceRadius;
+                if (rel.LengthSquared() > maxR * maxR) continue;
+                var local = Vector3.Transform(rel, Quaternion.Conjugate(lot.Rotation));
+                if (MathF.Abs(local.X) < lot.Footprint.X * 0.5f + clearanceRadius
+                    && MathF.Abs(local.Z) < lot.Footprint.Y * 0.5f + clearanceRadius)
+                    return true;
+            }
+            return false;
+        }
+
+        // Emit worn medieval alleyways ONLY through genuine, unobstructed human-walkable corridors!
+        for (int ci = 0; ci < alleyCandidates.Count; ci++)
+        {
+            var (ri, side, gap, alleyD) = alleyCandidates[ci];
+            var ribbon = plan.Roads[ri];
+            var stA = InterpolateStation(ribbon.Stations, alleyD);
+            var alleyDir = Vector3.Normalize(stA.Right * side);
+            // Join cleanly onto the main road verge so alleys never float disconnected in a lawn
+            float alleyStart = ribbon.Width * 0.5f + (paved ? 0.35f : -0.15f);
+            float alleyLen = 11.5f;
+            var alleyMidWorld = stA.Position + (alleyDir * (alleyStart + alleyLen * 0.5f)).ToDouble();
+            if (IsInsideAnyTownSquare(alleyMidWorld, plan.Squares)) continue;
+
+            float alleyWidth = Math.Clamp((gap - 1.15f) * 0.62f, 1.35f, 2.25f);
+            float minWalkClear = alleyWidth * 0.5f + 0.45f; // full shoulder + roof-eave clearance!
+            // Keep organic meandering strictly inside the available clear corridor so paths NEVER wiggle into walls!
+            float maxWig = MathF.Max(0f, (gap - alleyWidth) * 0.22f - 0.35f);
+            float mudChance = comp.Style == SettlementStyle.Village ? 0.85f : 0.48f;
+            // Dirt-road villages always use organic trodden mud/dirt alleys (never isolated cobble rectangles in grass!)
+            bool isMud = comp.RoadClass == SettlementRoadClass.Dirt || HashUnit(comp.Seed, $"alley_{ri}_{side}_{ci}") < mudChance;
+            float wiggleSign = HashUnit(comp.Seed, $"awig_{ri}_{side}_{ci}") > 0.5f ? 1f : -1f;
+
+            var alley = new AlleywayPlan { Width = alleyWidth, IsMud = isMud };
+            const int aSteps = 12;
+            float cum = 0f;
+            float wigPhase = HashUnit(comp.Seed, $"awigp_{ri}_{side}_{ci}") * MathF.Tau;
+            Vector3D<double> prevP = default;
+            Vector3 sideAxis = Vector3.Normalize(Vector3.Cross(stA.Up, alleyDir));
+            for (int s = 0; s <= aSteps; s++)
+            {
+                float t = (float)s / aSteps;
+                float dist = alleyStart + alleyLen * t;
+                float env = MathF.Sin(t * MathF.PI);
+                float wig = Math.Clamp(env * (0.45f * wiggleSign + MathF.Sin(t * MathF.Tau + wigPhase) * 0.22f), -maxWig, maxWig);
+                var p = ProjectSurface(stA.Position + (alleyDir * dist + sideAxis * wig).ToDouble(), surface, out var aUp, out double aH, out _);
+                if (surface.IsPlanet && aH < surface.SeaLevelMeters + 0.3) break;
+                if (IsInsideAnyTownSquare(p, plan.Squares)) break;
+                if (HitsAnyBuilding(p, minWalkClear)) break; // never clip into any house wall or back-lot building!
+                if (s > 0) cum += (float)(p - prevP).Length;
+                var aRight = Vector3.Normalize(Vector3.Cross(alleyDir, aUp));
+                alley.Stations.Add(new RoadPoint(p, aUp, aRight, cum));
+                if ((s % 3) == 0) plan.Clearings.Add(new ClearingPad(p, alleyWidth + 1.6f));
+                prevP = p;
+            }
+            // Only keep genuine walkable alleyways (>= 5.2 m clear unobstructed length!)
+            if (alley.Stations.Count < 5 || cum < 5.2f) continue;
+
+            for (int s = 0; s < alley.Stations.Count; s++)
+            {
+                var cur = alley.Stations[s];
+                Vector3 fwd = s == 0
+                    ? (alley.Stations[1].Position - cur.Position).ToFloat()
+                    : (s == alley.Stations.Count - 1
+                        ? (cur.Position - alley.Stations[s - 1].Position).ToFloat()
+                        : (alley.Stations[s + 1].Position - alley.Stations[s - 1].Position).ToFloat());
+                fwd -= cur.Up * Vector3.Dot(fwd, cur.Up);
+                if (fwd.LengthSquared() > 1e-6f)
+                {
+                    var rVec = Vector3.Normalize(Vector3.Cross(Vector3.Normalize(fwd), cur.Up));
+                    alley.Stations[s] = cur with { Right = rVec };
+                }
+            }
+            plan.Alleyways.Add(alley);
         }
 
         // Village stone well near the first degree>=2 hub (offset slightly to roadside plaza)

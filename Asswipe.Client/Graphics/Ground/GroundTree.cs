@@ -153,9 +153,9 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
         return x * x + y * y + z * z;
     }
 
-    private bool Ready(Node node)
+    private bool Ready(Node node, bool allowRebuild = true)
     {
-        if (node.Mesh == 0 || node.Version != _gradeVersion)
+        if (node.Mesh == 0 || (allowRebuild && node.Version != _gradeVersion))
         {
             Settled = false;
             if (!node.Making && _making < MostAtOnce)
@@ -177,8 +177,11 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     /// <summary>Takes a patch that isn't hidden, or those that replace it.</summary>
     private void Look(Node node)
     {
-        if (!Ready(node)) return;
-        if (node.Patch.Level < ground.Levels && Close(node))
+        bool split = node.Patch.Level < ground.Levels && Close(node);
+        // When terrain grading changes (_gradeVersion), skip queuing invisible coarse parent patches and
+        // rebuild the visible leaf patches directly under the camera/settlement FIRST (1-2 frames instead of ~100)!
+        if (!Ready(node, allowRebuild: !split)) return;
+        if (split)
         {
             var quarters = node.Quarters ??= [.. Enumerable.Range(0, 4).Select(i => NodeOf(ground, node.Patch.Quarter(i)))];
             bool all = true;
@@ -187,7 +190,8 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
             {
                 if (Hidden(quarters[i])) continue;
                 seen |= 1 << i;
-                all &= Ready(quarters[i]);
+                bool childWillSplit = quarters[i].Patch.Level < ground.Levels && Close(quarters[i]);
+                all &= Ready(quarters[i], allowRebuild: !childWillSplit);
             }
             if (all)
             {
