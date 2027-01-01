@@ -61,6 +61,7 @@ void main() {
     ivec2 px = atlasOrigin + ivec2(localPx);
 
     vec4 state = job.corner10.w > 0.5 ? vec4(0.0) : imageLoad(u_Atlas, px);
+    if (any(isnan(state)) || any(isinf(state))) state = vec4(0.0);
 
     // Elastic spring-back for horizontal grass bend (RG) and foliage crush/wake (A);
     // permanent footprints/ruts in B NEVER decay!

@@ -65,6 +65,11 @@ void farVertex(int vid, out float t, out float side) {
     side = ss[vid];
 }
 
+vec3 safeNormalize(vec3 v, vec3 fallback) {
+    float len2 = dot(v, v);
+    return (len2 > 1e-10) ? (v * inversesqrt(len2)) : fallback;
+}
+
 void main() {
     GpuGrassBlade b = blades[gl_InstanceIndex];
     float t, side;
@@ -72,22 +77,22 @@ void main() {
     else if (pc.windParams.z < 1.5) midVertex(gl_VertexIndex % 9, t, side);
     else                            farVertex(gl_VertexIndex % 3, t, side);
 
-    vec3 up = normalize(b.upAndBend.xyz);
+    vec3 up = safeNormalize(b.upAndBend.xyz, vec3(0.0, 1.0, 0.0));
     vec3 refAxis = abs(up.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 basisX = normalize(cross(refAxis, up));
+    vec3 basisX = safeNormalize(cross(refAxis, up), vec3(1.0, 0.0, 0.0));
     vec3 basisZ = cross(up, basisX);
 
-    vec3 faceDir = normalize(basisX * b.dirWidth.x + basisZ * b.dirWidth.y);
-    vec3 sideDir = normalize(cross(up, faceDir));
+    vec3 faceDir = safeNormalize(basisX * b.dirWidth.x + basisZ * b.dirWidth.y, basisX);
+    vec3 sideDir = safeNormalize(cross(up, faceDir), basisZ);
 
-    float h = b.posHeight.w;
-    float w = b.dirWidth.z * (1.0 - t * t * 0.82); // graceful tapered ribbon
+    float h = max(b.posHeight.w, 0.01);
+    float w = max(b.dirWidth.z, 0.002) * (1.0 - t * t * 0.82); // graceful tapered ribbon
 
     // Rolling 2-octave world-anchored wind waves sweeping across the 200 m meadow
     float time = pc.windParams.x;
     float wavePhase = b.pushPhase.w;
     float gust = 0.35 + sin(time * 1.85 - wavePhase) * 0.55 + sin(time * 3.6 - wavePhase * 1.85) * 0.28;
-    vec3 windDir = normalize(basisX * 0.84 + basisZ * 0.54);
+    vec3 windDir = safeNormalize(basisX * 0.84 + basisZ * 0.54, basisX);
     vec3 windVec = windDir * (gust * pc.windParams.y * h);
 
     // Trampling push + crush from CubeSphere SurfaceInteractionField (skeleton limbs & wheels)
@@ -95,7 +100,10 @@ void main() {
     vec3 push = b.pushPhase.xyz;
     float pushLen = length(push);
     vec3 bendDir = pushLen > 0.02 ? (push / pushLen) : faceDir;
-    vec3 effSideDir = normalize(mix(sideDir, normalize(cross(up, bendDir) + vec3(1e-5)), crush * 0.85));
+    // Keep bendSide in the same hemisphere as sideDir so mix(sideDir, bendSide, ...) can NEVER cancel to zero/NaN!
+    vec3 bendSide = safeNormalize(cross(up, bendDir), sideDir);
+    if (dot(bendSide, sideDir) < 0.0) bendSide = -bendSide;
+    vec3 effSideDir = safeNormalize(mix(sideDir, bendSide, crush * 0.85), sideDir);
 
     // Sweeping waist-high Ghost of Tsushima horizontal arch (constant arc length when crushed so blades never stretch!)
     float droopRand = fract(sin(wavePhase * 12.9898) * 43758.5453);
@@ -112,20 +120,20 @@ void main() {
     float u = 1.0 - t;
     vec3 spine = (u*u*u)*P0 + (3.0*u*u*t)*P1 + (3.0*u*t*t)*P2 + (t*t*t)*P3;
     // Exact analytic Bezier tangent B'(t)
-    vec3 tang = normalize(3.0*u*u*(P1 - P0) + 6.0*u*t*(P2 - P1) + 3.0*t*t*(P3 - P2) + vec3(1e-5));
+    vec3 tang = safeNormalize(3.0*u*u*(P1 - P0) + 6.0*u*t*(P2 - P1) + 3.0*t*t*(P3 - P2), up);
 
     // Curved V-fold normal biased gently upward so shaded blade backs receive rich sky fill (Ghost of Tsushima look!)
-    vec3 bladeFaceN = normalize(cross(effSideDir, tang));
+    vec3 bladeFaceN = safeNormalize(cross(effSideDir, tang), up);
     if (dot(bladeFaceN, up) < 0.0) bladeFaceN = -bladeFaceN;
-    vec3 curvedN = normalize(bladeFaceN + effSideDir * (side * 0.34));
-    vec3 finalN = normalize(mix(up, curvedN, smoothstep(0.0, 0.55, t) * 0.68));
+    vec3 curvedN = safeNormalize(bladeFaceN + effSideDir * (side * 0.34), up);
+    vec3 finalN = safeNormalize(mix(up, curvedN, smoothstep(0.0, 0.55, t) * 0.68), up);
 
     // Ghost of Tsushima view-space anti-aliasing: widen/twist edge-on blades so thin blades read lush without shimmer
-    vec3 viewDir = normalize(-b.posHeight.xyz + vec3(1e-5));
+    vec3 viewDir = safeNormalize(-b.posHeight.xyz, basisZ);
     float edgeOn = 1.0 - abs(dot(bladeFaceN, viewDir));
-    vec3 camRight = normalize(cross(up, viewDir) + vec3(1e-5));
+    vec3 camRight = safeNormalize(cross(up, viewDir), effSideDir);
     float rightSign = dot(effSideDir, camRight) >= 0.0 ? 1.0 : -1.0;
-    vec3 ribbonDir = normalize(mix(effSideDir, camRight * rightSign, smoothstep(0.55, 0.96, edgeOn) * 0.62));
+    vec3 ribbonDir = safeNormalize(mix(effSideDir, camRight * rightSign, smoothstep(0.55, 0.96, edgeOn) * 0.62), effSideDir);
     float aaWidth = w * (1.0 + edgeOn * 0.45);
 
     vec3 relPos = b.posHeight.xyz + spine + ribbonDir * (side * aaWidth * 0.5) - bladeFaceN * (abs(side) * aaWidth * 0.14);

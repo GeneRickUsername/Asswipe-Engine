@@ -92,6 +92,7 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
     public VulkanTextureAsset AtlasTexture { get; private set; } = null!;
 
     private ComputeProgram _compute = null!;
+    private uint _framesInFlight = 2;
     private readonly SlotRecord[] _slots = new SlotRecord[MaxTiles];
     private readonly Dictionary<TileKey, int> _keyToSlot = new(MaxTiles);
     private readonly HashEntry[] _cpuHash = new HashEntry[HashCapacity];
@@ -134,8 +135,9 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
         return h & HashMask;
     }
 
-    public unsafe void Initialize()
+    public unsafe void Initialize(uint framesInFlight = 2)
     {
+        _framesInFlight = Math.Max(1u, framesInFlight);
         for (int i = 0; i < MaxTiles; i++) _slots[i] = new SlotRecord();
         for (int i = 0; i < HashCapacity; i++) _cpuHash[i] = new HashEntry { PackedKey = EmptyKey };
 
@@ -144,13 +146,16 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
+        ulong jobSliceBytes = (ulong)(MaxTileJobsPerFrame * Marshal.SizeOf<GpuTileJob>());
+        ulong primSliceBytes = (ulong)(MaxPrimitivesPerFrame * Marshal.SizeOf<GpuInteractionPrimitive>());
+
         TileJobSsbo = _buffer.CreateBuffer(
-            size: (ulong)(MaxTileJobsPerFrame * Marshal.SizeOf<GpuTileJob>()),
+            size: _framesInFlight * jobSliceBytes,
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         PrimitiveSsbo = _buffer.CreateBuffer(
-            size: (ulong)(MaxPrimitivesPerFrame * Marshal.SizeOf<GpuInteractionPrimitive>()),
+            size: _framesInFlight * primSliceBytes,
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
@@ -162,13 +167,25 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
             SamplerAddressMode.ClampToEdge);
         AtlasTextureId = _textures.RegisterTexture(AtlasTextureResource, AtlasTexture);
 
-        _compute = new ComputeProgram(_vulkan, sets: 1, pushSize: (uint)Marshal.SizeOf<StampPush>(),
+        // One descriptor set per frame-in-flight so Frame N+1 never overwrites Frame N's in-flight jobs/primitives!
+        _compute = new ComputeProgram(_vulkan, sets: _framesInFlight, pushSize: (uint)Marshal.SizeOf<StampPush>(),
             DescriptorType.StorageBuffer,
             DescriptorType.StorageBuffer,
             DescriptorType.StorageImage);
-        _compute.Bind(0, TileJobSsbo.Handle, TileJobSsbo.Size);
-        _compute.Bind(1, PrimitiveSsbo.Handle, PrimitiveSsbo.Size);
-        _compute.Bind(0, 2, AtlasTexture.ImageView, default, ImageLayout.General);
+
+        var vk = _vulkan.Vk;
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3];
+        for (uint f = 0; f < _framesInFlight; f++)
+        {
+            DescriptorSet set = _compute.Sets[f];
+            DescriptorBufferInfo jobInfo = new() { Buffer = TileJobSsbo.Handle, Offset = f * jobSliceBytes, Range = jobSliceBytes };
+            DescriptorBufferInfo primInfo = new() { Buffer = PrimitiveSsbo.Handle, Offset = f * primSliceBytes, Range = primSliceBytes };
+            DescriptorImageInfo imgInfo = new() { ImageView = AtlasTexture.ImageView, ImageLayout = ImageLayout.General };
+            writes[0] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &jobInfo };
+            writes[1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &primInfo };
+            writes[2] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 2, DescriptorCount = 1, DescriptorType = DescriptorType.StorageImage, PImageInfo = &imgInfo };
+            vk.UpdateDescriptorSets(_vulkan.Device, 3, writes, 0, null);
+        }
 
         UploadHashTable();
     }
@@ -230,7 +247,7 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
     }
 
     /// <summary>Runs the compute stamp pass before GrassPass and the G-buffer pass, leaving the atlas in ShaderReadOnlyOptimal.</summary>
-    public unsafe void Record(CommandBuffer cmd)
+    public unsafe void Record(CommandBuffer cmd, uint frameIndex = 0)
     {
         if (_hashDirty) UploadHashTable();
 
@@ -248,17 +265,18 @@ public sealed class SurfaceInteractionPass : EngineClass, IDisposable
         LastJobsDispatched = _stagedJobs.Count;
         if (_stagedJobs.Count == 0) return;
 
-        // Upload staged jobs & primitives
-        var dstJobs = TileJobSsbo.GetMappedSpan<GpuTileJob>();
+        uint f = frameIndex % _framesInFlight;
+        // Upload staged jobs & primitives into this frame-in-flight's dedicated slice (fence already waited!)
+        var dstJobs = TileJobSsbo.GetMappedSpan<GpuTileJob>().Slice((int)(f * MaxTileJobsPerFrame), MaxTileJobsPerFrame);
         for (int i = 0; i < _stagedJobs.Count; i++) dstJobs[i] = _stagedJobs[i];
-        var dstPrims = PrimitiveSsbo.GetMappedSpan<GpuInteractionPrimitive>();
+        var dstPrims = PrimitiveSsbo.GetMappedSpan<GpuInteractionPrimitive>().Slice((int)(f * MaxPrimitivesPerFrame), MaxPrimitivesPerFrame);
         for (int i = 0; i < _stagedPrims.Count; i++) dstPrims[i] = _stagedPrims[i];
 
         VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, AtlasTexture.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.General);
 
         var push = new StampPush { JobCount = (uint)_stagedJobs.Count, Dt = _stagedDt };
         // Dispatch (8x8xJobCount) workgroups covering 64x64 texels per active tile
-        _compute.Run(cmd, 0, "Assets/Shaders/interaction_stamp.comp", push, 8u, 8u, (uint)_stagedJobs.Count);
+        _compute.Run(cmd, f, "Assets/Shaders/interaction_stamp.comp", push, 8u, 8u, (uint)_stagedJobs.Count);
 
         VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, AtlasTexture.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
     }

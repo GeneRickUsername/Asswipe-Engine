@@ -5,6 +5,7 @@
 
 vec3 Get(vec2 uv, vec2 off) {
     vec3 c = textureLod(u_A, uv + off, 0.0).rgb;
+    if (any(isnan(c)) || any(isinf(c))) return vec3(0.0);
     if (pc.how.x < 0.0) return c;
     bool sky = textureLod(u_Depth, uv + off, 0.0).r <= 0.0;
     if (!sky) c = min(c, vec3(64.0));

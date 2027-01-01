@@ -109,7 +109,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // Blood running down the bodies (compute; the palettes above are this frame's).
             _bloodFlow.Record(cmd, frameIndex);
             // CubeSphere Spatial-Hash SurfaceInteractionField (3D primitive stamping) -> GPU Compute Grass culling/compaction
-            _interaction.Record(cmd);
+            _interaction.Record(cmd, frameIndex);
             _grass.RecordCompute(cmd, frameIndex);
             _timers.Mark(cmd, "Interaction + grass cull");
 

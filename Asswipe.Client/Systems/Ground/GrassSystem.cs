@@ -25,6 +25,7 @@ public sealed class GrassSystem : EntitySystem
     private const float NearSpacing = 0.052f; // ~370 blades/m^2 ultra-dense Ghost of Tsushima near carpet
     private const float MidSpacing  = 0.165f; // graduated mid carpet with dynamic width compensation (zero cap truncation)
     private const float FarSpacing  = 0.52f;  // wide 3-vert horizon ocean out to 195 m (zero cap truncation)
+    private const float AnchorQuantum = 4.16f; // exact multiple: 80*NearSpacing = 8*FarSpacing -> zero re-anchor blade pop!
     private const double ReanchorDistance = 12.0;
 
     [Dependency] private GroundSystem _ground = default!;
@@ -38,6 +39,8 @@ public sealed class GrassSystem : EntitySystem
         Vector3 TanU,
         Vector3 TanV,
         Vector3 Up,
+        int OriginStepsU,
+        int OriginStepsV,
         int ZoneFingerprint,
         Vector4[] NearHeights,
         byte[] NearBiomes,
@@ -127,16 +130,38 @@ public sealed class GrassSystem : EntitySystem
             float seaLevel = settings.WaterLevelRatio;
             var anchor = surfUnderEye;
             var up = eyeDir.ToFloat();
+            int originStepsU = 0, originStepsV = 0;
+            Vector3 tanU, tanV;
 
-            Vector3 refAxis = MathF.Abs(up.Y) < 0.92f ? Vector3.UnitY : Vector3.UnitX;
-            Vector3 tanU = Vector3.Normalize(Vector3.Cross(refAxis, up));
-            Vector3 tanV = Vector3.Cross(up, tanU);
+            if (_active != null && _active.Planet == planet && (surfUnderEye - _active.AnchorInPlanet).Length < 90.0)
+            {
+                // Snap re-anchor steps to integer multiples of AnchorQuantum (4.16 m) along continuous parallel-transported
+                // tangent axes so every grass blade keeps its EXACT world position & hash seed as you walk (zero flicker/pop!).
+                var delta = (surfUnderEye - _active.AnchorInPlanet).ToFloat();
+                int stepU = (int)MathF.Round(Vector3.Dot(delta, _active.TanU) / AnchorQuantum);
+                int stepV = (int)MathF.Round(Vector3.Dot(delta, _active.TanV) / AnchorQuantum);
+                originStepsU = _active.OriginStepsU + stepU;
+                originStepsV = _active.OriginStepsV + stepV;
+
+                var stepped = _active.AnchorInPlanet + (_active.TanU * (stepU * AnchorQuantum) + _active.TanV * (stepV * AnchorQuantum)).ToDouble();
+                var steppedDir = Vector3D.Normalize(stepped);
+                anchor = steppedDir * (ground.Radius + ground.HeightOf(steppedDir));
+                up = steppedDir.ToFloat();
+                tanU = Vector3.Normalize(_active.TanU - up * Vector3.Dot(_active.TanU, up));
+                tanV = Vector3.Normalize(Vector3.Cross(up, tanU));
+            }
+            else
+            {
+                Vector3 refAxis = MathF.Abs(up.Y) < 0.92f ? Vector3.UnitY : Vector3.UnitX;
+                tanU = Vector3.Normalize(Vector3.Cross(refAxis, up));
+                tanV = Vector3.Cross(up, tanU);
+            }
 
             Task.Run(() =>
             {
                 BuildCascade(ground, relief, seaLevel, biomes, zones, anchor, tanU, tanV, GrassPass.NearPatchSizeMeters, out var nh, out var nb);
                 BuildCascade(ground, relief, seaLevel, biomes, zones, anchor, tanU, tanV, GrassPass.FarPatchSizeMeters,  out var fh, out var fb);
-                _ready.Enqueue(new SnapshotResult(planet, anchor, tanU, tanV, up, zones.Fingerprint, nh, nb, fh, fb));
+                _ready.Enqueue(new SnapshotResult(planet, anchor, tanU, tanV, up, originStepsU, originStepsV, zones.Fingerprint, nh, nb, fh, fb));
             });
         }
 
@@ -170,6 +195,8 @@ public sealed class GrassSystem : EntitySystem
         var activeTanU = _active.TanU;
         var activeTanV = _active.TanV;
         var activeUp = _active.Up;
+        int activeStepsU = _active.OriginStepsU;
+        int activeStepsV = _active.OriginStepsV;
 
         (GrassPass.GrassCullUbo ubo, uint gx, uint gy) MakeRing(
             uint ringMode, float spacing, float patchSize, float innerR, float outerR, uint maxInst, uint baseOffset)
@@ -235,7 +262,9 @@ public sealed class GrassSystem : EntitySystem
                 MaxInstances = maxInst,
                 BaseInstanceOffset = baseOffset,
                 GridCountX = gx,
-                GridCountY = gy
+                GridCountY = gy,
+                HashOffsetX = activeStepsU * (int)MathF.Round(AnchorQuantum / spacing),
+                HashOffsetY = activeStepsV * (int)MathF.Round(AnchorQuantum / spacing)
             };
             return (ubo, gx, gy);
         }

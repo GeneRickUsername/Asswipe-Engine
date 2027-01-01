@@ -341,7 +341,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         FoliagePass = new FoliageRenderPass();
         FoliagePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         SurfaceInteraction = new SurfaceInteractionPass();
-        SurfaceInteraction.Initialize();
+        SurfaceInteraction.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         GrassPass = new GrassPass();
         GrassPass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Wormholes = new WormholePass();

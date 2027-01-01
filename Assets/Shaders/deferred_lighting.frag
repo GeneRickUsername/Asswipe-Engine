@@ -353,6 +353,8 @@ void main() {
     // debugColor = directAccumulation;
     // debugColor = indirectLighting;
     debugColor = directAccumulation + indirectLighting + albedo * GlowOf(texelFetch(u_RT0, pixelCoord, 0).a);
+    // Guard against any NaN/Inf pixel from G-buffer geometry poisoning the 7-mip bloom pyramid & blacking out the frame!
+    if (any(isnan(debugColor)) || any(isinf(debugColor))) debugColor = vec3(0.0);
     // Linear HDR, pre-exposed (Fox Engine style: fp16 keeps precision where the image lives); tonemap.frag resolves it.
     out_Color = vec4(debugColor * pc.ambientFallback.w, 1.0);
 }

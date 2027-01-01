@@ -22,11 +22,12 @@ layout(location = 2) out vec4 out_RT2; // R: roughness, G: specular, B: material
 void main() {
     // Thin double-sided foliage always keeps its upper-hemisphere normal (NEVER flip N into the ground on backfaces,
     // which would push RT shadow rays underground into the planet TLAS and turn foreground grass pitch dark!).
-    vec3 N = normalize(v_Normal);
+    float nLen2 = dot(v_Normal, v_Normal);
+    vec3 N = (nLen2 > 1e-8 && !any(isnan(v_Normal))) ? (v_Normal * inversesqrt(nLen2)) : vec3(0.0, 1.0, 0.0);
 
-    float dry = v_DryShadeCrush.x;
-    float shade = v_DryShadeCrush.y;
-    float crush = v_DryShadeCrush.z;
+    float dry = clamp(v_DryShadeCrush.x, 0.0, 1.0);
+    float shade = clamp(v_DryShadeCrush.y, 0.4, 1.2);
+    float crush = clamp(v_DryShadeCrush.z, 0.0, 1.0);
 
     // Rich natural Ghost of Tsushima chlorophyll palette (balanced green/blue ratio — never acid lime!)
     vec3 soilRoot = vec3(0.026, 0.044, 0.020);
@@ -44,6 +45,7 @@ void main() {
     vec3 col = mix(soilRoot, baseCol, smoothstep(0.0, 0.25, v_T));
     col = mix(col, tipCol, smoothstep(0.28, 1.0, v_T) * (1.0 - crush * 0.45));
     col *= shade * midrib * rootAo;
+    if (any(isnan(col)) || any(isinf(col))) col = lushBase;
 
     // Silky waxy sheen along upright arched blades; crushed blades turn matte so they never glare
     float archSheen = smoothstep(0.28, 0.92, v_T) * (1.0 - crush * 0.85);

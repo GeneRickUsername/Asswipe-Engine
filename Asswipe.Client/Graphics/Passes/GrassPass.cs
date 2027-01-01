@@ -23,7 +23,7 @@ public sealed class GrassPass : EngineClass, IDisposable
     public const string DescriptorLayoutId = "grass";
 
     public const int SnapshotSize = 128;
-    public const float NearPatchSizeMeters = 64f;
+    public const float NearPatchSizeMeters = 96f; // +-48 m gives 16 m walking margin beyond ReanchorDistance + 20 m Near ring!
     public const float FarPatchSizeMeters = 420f;
 
     public const int MaxNearBlades = 163840;
@@ -77,8 +77,8 @@ public sealed class GrassPass : EngineClass, IDisposable
         public uint BaseInstanceOffset;
         public uint GridCountX;
         public uint GridCountY;
-        public uint Pad0;
-        public uint Pad1;
+        public int HashOffsetX;
+        public int HashOffsetY;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -95,24 +95,24 @@ public sealed class GrassPass : EngineClass, IDisposable
     private VulkanBuffer _cullUboNear = null!;
     private VulkanBuffer _cullUboMid = null!;
     private VulkanBuffer _cullUboFar = null!;
-    private VulkanBuffer _nearHeightStaging = null!;
-    private VulkanBuffer _nearBiomeStaging = null!;
-    private VulkanBuffer _farHeightStaging = null!;
-    private VulkanBuffer _farBiomeStaging = null!;
+    private VulkanBuffer[] _nearHeightStaging = Array.Empty<VulkanBuffer>();
+    private VulkanBuffer[] _nearBiomeStaging = Array.Empty<VulkanBuffer>();
+    private VulkanBuffer[] _farHeightStaging = Array.Empty<VulkanBuffer>();
+    private VulkanBuffer[] _farBiomeStaging = Array.Empty<VulkanBuffer>();
 
-    private VulkanTextureAsset _nearHeightTex = null!;
-    private VulkanTextureAsset _nearBiomeTex = null!;
-    private VulkanTextureAsset _farHeightTex = null!;
-    private VulkanTextureAsset _farBiomeTex = null!;
+    private VulkanTextureAsset[] _nearHeightTex = Array.Empty<VulkanTextureAsset>();
+    private VulkanTextureAsset[] _nearBiomeTex = Array.Empty<VulkanTextureAsset>();
+    private VulkanTextureAsset[] _farHeightTex = Array.Empty<VulkanTextureAsset>();
+    private VulkanTextureAsset[] _farBiomeTex = Array.Empty<VulkanTextureAsset>();
 
     private ComputeProgram _compute = null!;
     private DescriptorPool _drawPool;
     private DescriptorSet[] _drawSets = Array.Empty<DescriptorSet>();
     private uint _framesInFlight = 2;
 
-    private bool _hasSnapshot;
-    private bool _texturesInitialized;
-    private bool _pendingUpload;
+    private uint _hasSnapshotMask;
+    private uint _texturesInitializedMask;
+    private uint _pendingUploadMask;
     private bool _cullStaged;
     private bool _cullRecordedThisFrame;
     private bool _missingPipelineWarned;
@@ -153,17 +153,28 @@ public sealed class GrassPass : EngineClass, IDisposable
 
         ulong hBytes = (ulong)(SnapshotSize * SnapshotSize * 16);
         ulong bBytes = (ulong)(SnapshotSize * SnapshotSize * 4);
-        _nearHeightStaging = _buffer.CreateBuffer(hBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
-        _nearBiomeStaging  = _buffer.CreateBuffer(bBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
-        _farHeightStaging  = _buffer.CreateBuffer(hBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
-        _farBiomeStaging   = _buffer.CreateBuffer(bBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        _nearHeightStaging = new VulkanBuffer[_framesInFlight];
+        _nearBiomeStaging  = new VulkanBuffer[_framesInFlight];
+        _farHeightStaging  = new VulkanBuffer[_framesInFlight];
+        _farBiomeStaging   = new VulkanBuffer[_framesInFlight];
+        _nearHeightTex = new VulkanTextureAsset[_framesInFlight];
+        _nearBiomeTex  = new VulkanTextureAsset[_framesInFlight];
+        _farHeightTex  = new VulkanTextureAsset[_framesInFlight];
+        _farBiomeTex   = new VulkanTextureAsset[_framesInFlight];
+        for (uint f = 0; f < _framesInFlight; f++)
+        {
+            _nearHeightStaging[f] = _buffer.CreateBuffer(hBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+            _nearBiomeStaging[f]  = _buffer.CreateBuffer(bBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+            _farHeightStaging[f]  = _buffer.CreateBuffer(hBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+            _farBiomeStaging[f]   = _buffer.CreateBuffer(bBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
-        _nearHeightTex = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R32G32B32A32Sfloat, Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
-        _nearBiomeTex  = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R8G8B8A8Unorm,      Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
-        _farHeightTex  = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R32G32B32A32Sfloat, Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
-        _farBiomeTex   = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R8G8B8A8Unorm,      Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+            _nearHeightTex[f] = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R32G32B32A32Sfloat, Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+            _nearBiomeTex[f]  = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R8G8B8A8Unorm,      Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+            _farHeightTex[f]  = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R32G32B32A32Sfloat, Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+            _farBiomeTex[f]   = _textures.CreateStorageTexture(SnapshotSize, SnapshotSize, Format.R8G8B8A8Unorm,      Filter.Linear, Filter.Linear, SamplerMipmapMode.Nearest, SamplerAddressMode.ClampToEdge);
+        }
 
-        // 3 descriptor sets per frame in flight: (f*3 + 0)=Near (Near cascade), (f*3 + 1)=Mid (Far cascade), (f*3 + 2)=Far (Far cascade)
+        // 3 descriptor sets per frame in flight: (f*3 + 0)=Near (Near cascade[f]), (f*3 + 1)=Mid (Far cascade[f]), (f*3 + 2)=Far (Far cascade[f])
         _compute = new ComputeProgram(_vulkan, sets: _framesInFlight * RingCount, pushSize: 16,
             DescriptorType.StorageBuffer,        // 0: BladeBuffer
             DescriptorType.StorageBuffer,        // 1: IndirectBuffer (this frame's 3 commands)
@@ -185,8 +196,8 @@ public sealed class GrassPass : EngineClass, IDisposable
                 uint setIdx = f * RingCount + r;
                 DescriptorSet set = _compute.Sets[setIdx];
 
-                var hTex = r == 0u ? _nearHeightTex : _farHeightTex;
-                var bTex = r == 0u ? _nearBiomeTex  : _farBiomeTex;
+                var hTex = r == 0u ? _nearHeightTex[f] : _farHeightTex[f];
+                var bTex = r == 0u ? _nearBiomeTex[f]  : _farBiomeTex[f];
                 var uBuf = r == 0u ? _cullUboNear : (r == 1u ? _cullUboMid : _cullUboFar);
 
                 DescriptorBufferInfo bInfo = new() { Buffer = _bladeSsbo.Handle, Offset = f * frameBladeBytes, Range = frameBladeBytes };
@@ -228,7 +239,7 @@ public sealed class GrassPass : EngineClass, IDisposable
         _pendingNearBiomes  = nearBiomes;
         _pendingFarHeights  = farHeights;
         _pendingFarBiomes   = farBiomes;
-        _pendingUpload = true;
+        _pendingUploadMask = (1u << (int)_framesInFlight) - 1u;
     }
 
     public void StageFrame(
@@ -257,41 +268,42 @@ public sealed class GrassPass : EngineClass, IDisposable
         LastMidBladeCount  = indSpan[baseCmd + 1].InstanceCount;
         LastFarBladeCount  = indSpan[baseCmd + 2].InstanceCount;
 
-        // Upload new dual-cascade 128x128 curved-planet height + biome snapshots if ready
-        if (_pendingUpload && _pendingNearHeights != null && _pendingNearBiomes != null && _pendingFarHeights != null && _pendingFarBiomes != null)
+        uint fBit = 1u << (int)f;
+        // Upload new dual-cascade 128x128 snapshots into THIS frame-in-flight's dedicated texture set (fence already waited!)
+        if ((_pendingUploadMask & fBit) != 0u && _pendingNearHeights != null && _pendingNearBiomes != null && _pendingFarHeights != null && _pendingFarBiomes != null)
         {
-            _pendingUpload = false;
-            _pendingNearHeights.AsSpan().CopyTo(_nearHeightStaging.GetMappedSpan<Vector4>());
-            _pendingNearBiomes.AsSpan().CopyTo(_nearBiomeStaging.GetMappedSpan<byte>());
-            _pendingFarHeights.AsSpan().CopyTo(_farHeightStaging.GetMappedSpan<Vector4>());
-            _pendingFarBiomes.AsSpan().CopyTo(_farBiomeStaging.GetMappedSpan<byte>());
+            _pendingUploadMask &= ~fBit;
+            _pendingNearHeights.AsSpan().CopyTo(_nearHeightStaging[f].GetMappedSpan<Vector4>());
+            _pendingNearBiomes.AsSpan().CopyTo(_nearBiomeStaging[f].GetMappedSpan<byte>());
+            _pendingFarHeights.AsSpan().CopyTo(_farHeightStaging[f].GetMappedSpan<Vector4>());
+            _pendingFarBiomes.AsSpan().CopyTo(_farBiomeStaging[f].GetMappedSpan<byte>());
 
-            var prevLayout = _texturesInitialized ? ImageLayout.ShaderReadOnlyOptimal : ImageLayout.Undefined;
-            _texturesInitialized = true;
+            var prevLayout = (_texturesInitializedMask & fBit) != 0u ? ImageLayout.ShaderReadOnlyOptimal : ImageLayout.Undefined;
+            _texturesInitializedMask |= fBit;
 
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearHeightTex.Image, prevLayout, ImageLayout.TransferDstOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearBiomeTex.Image,  prevLayout, ImageLayout.TransferDstOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farHeightTex.Image,  prevLayout, ImageLayout.TransferDstOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farBiomeTex.Image,   prevLayout, ImageLayout.TransferDstOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearHeightTex[f].Image, prevLayout, ImageLayout.TransferDstOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearBiomeTex[f].Image,  prevLayout, ImageLayout.TransferDstOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farHeightTex[f].Image,  prevLayout, ImageLayout.TransferDstOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farBiomeTex[f].Image,   prevLayout, ImageLayout.TransferDstOptimal);
 
             BufferImageCopy region = new()
             {
                 ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
                 ImageExtent = new Extent3D(SnapshotSize, SnapshotSize, 1)
             };
-            _vulkan.Vk.CmdCopyBufferToImage(cmd, _nearHeightStaging.Handle, _nearHeightTex.Image, ImageLayout.TransferDstOptimal, 1, &region);
-            _vulkan.Vk.CmdCopyBufferToImage(cmd, _nearBiomeStaging.Handle,  _nearBiomeTex.Image,  ImageLayout.TransferDstOptimal, 1, &region);
-            _vulkan.Vk.CmdCopyBufferToImage(cmd, _farHeightStaging.Handle,  _farHeightTex.Image,  ImageLayout.TransferDstOptimal, 1, &region);
-            _vulkan.Vk.CmdCopyBufferToImage(cmd, _farBiomeStaging.Handle,   _farBiomeTex.Image,   ImageLayout.TransferDstOptimal, 1, &region);
+            _vulkan.Vk.CmdCopyBufferToImage(cmd, _nearHeightStaging[f].Handle, _nearHeightTex[f].Image, ImageLayout.TransferDstOptimal, 1, &region);
+            _vulkan.Vk.CmdCopyBufferToImage(cmd, _nearBiomeStaging[f].Handle,  _nearBiomeTex[f].Image,  ImageLayout.TransferDstOptimal, 1, &region);
+            _vulkan.Vk.CmdCopyBufferToImage(cmd, _farHeightStaging[f].Handle,  _farHeightTex[f].Image,  ImageLayout.TransferDstOptimal, 1, &region);
+            _vulkan.Vk.CmdCopyBufferToImage(cmd, _farBiomeStaging[f].Handle,   _farBiomeTex[f].Image,   ImageLayout.TransferDstOptimal, 1, &region);
 
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearHeightTex.Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearBiomeTex.Image,  ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farHeightTex.Image,  ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farBiomeTex.Image,   ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            _hasSnapshot = true;
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearHeightTex[f].Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _nearBiomeTex[f].Image,  ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farHeightTex[f].Image,  ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _farBiomeTex[f].Image,   ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            _hasSnapshotMask |= fBit;
         }
 
-        if (!_hasSnapshot || !_cullStaged) return;
+        if ((_hasSnapshotMask & fBit) == 0u || !_cullStaged) return;
 
         // Reset indirect commands for this frame slot
         indSpan[baseCmd + 0] = new DrawIndirectCmd { VertexCount = NearVertexCount, InstanceCount = 0u, FirstVertex = 0u, FirstInstance = 0u };
@@ -409,13 +421,13 @@ public sealed class GrassPass : EngineClass, IDisposable
         _cullUboNear?.Dispose();
         _cullUboMid?.Dispose();
         _cullUboFar?.Dispose();
-        _nearHeightStaging?.Dispose();
-        _nearBiomeStaging?.Dispose();
-        _farHeightStaging?.Dispose();
-        _farBiomeStaging?.Dispose();
-        _nearHeightTex?.Dispose();
-        _nearBiomeTex?.Dispose();
-        _farHeightTex?.Dispose();
-        _farBiomeTex?.Dispose();
+        foreach (var b in _nearHeightStaging) b?.Dispose();
+        foreach (var b in _nearBiomeStaging) b?.Dispose();
+        foreach (var b in _farHeightStaging) b?.Dispose();
+        foreach (var b in _farBiomeStaging) b?.Dispose();
+        foreach (var t in _nearHeightTex) t?.Dispose();
+        foreach (var t in _nearBiomeTex) t?.Dispose();
+        foreach (var t in _farHeightTex) t?.Dispose();
+        foreach (var t in _farBiomeTex) t?.Dispose();
     }
 }
