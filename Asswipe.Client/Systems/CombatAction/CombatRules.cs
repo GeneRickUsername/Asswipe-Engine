@@ -120,19 +120,31 @@ public static class CombatRules
         return true;
     }
 
-    private static AttackDefinition StyleAttack(in CombatTechniqueSpec spec, in StyleFamiliarityCost cost) => new()
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(CombatTechniqueKind, StyleFamiliarityCost), AttackDefinition> StyleAttacks = new();
+
+    private static AttackDefinition StyleAttack(in CombatTechniqueSpec spec, in StyleFamiliarityCost cost)
     {
-        Name = spec.Kind.ToString(),
-        Windup = spec.WindupSec * cost.WindupMult,
-        Active = spec.ActiveSec,
-        Recovery = spec.RecoverySec * cost.RecoveryMult,
-        Limb = spec.Limb,
-        Height = spec.Height,
-        DamageScale = spec.DamageScale * cost.DamageMult,
-        BalancePush = spec.BalancePush * cost.DamageMult,
-        Kind = MoveKind.Strike,
-        SpeedScale = 1f / MathF.Max(0.5f, cost.WindupMult),
-    };
+        var kind = spec.Kind;
+        var costVal = cost;
+        return StyleAttacks.GetOrAdd((kind, costVal), static key =>
+        {
+            var s = CombatStyleCatalog.SpecOf(key.Item1);
+            var c = key.Item2;
+            return new AttackDefinition
+            {
+                Name = s.Kind.ToString(),
+                Windup = s.WindupSec * c.WindupMult,
+                Active = s.ActiveSec,
+                Recovery = s.RecoverySec * c.RecoveryMult,
+                Limb = s.Limb,
+                Height = s.Height,
+                DamageScale = s.DamageScale * c.DamageMult,
+                BalancePush = s.BalancePush * c.DamageMult,
+                Kind = MoveKind.Strike,
+                SpeedScale = 1f / MathF.Max(0.5f, c.WindupMult),
+            };
+        });
+    }
 
     /// <summary>The attack has poses of its own to predict its path from (a combat style's technique has none).</summary>
     public static bool HasPoses(AttackDefinition atk) => atk.Pose.IsValid || atk.HasChain || atk.Upper != null || atk.Lower != null;

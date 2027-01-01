@@ -23,6 +23,14 @@ public sealed class EditorUndo(Func<object?[]> take, Action<object?[]> put, Acti
     /// <summary>There is something that the last save, or what was loaded, doesn't have.</summary>
     public bool Changed => _now != null && !StateCopy.Same(take(), _saved);
 
+    /// <summary>Whether slot <paramref name="index"/> of the state differs from what was saved or loaded.</summary>
+    public bool PartChanged(int index)
+    {
+        if (_now == null || _saved == null || index < 0 || index >= _saved.Length) return false;
+        var current = take();
+        return index < current.Length && !StateCopy.Same(current[index], _saved[index]);
+    }
+
     /// <summary>Something else was loaded. What is there at the next <see cref="Update"/> is where it starts.</summary>
     public void Reset()
     {
@@ -34,6 +42,15 @@ public sealed class EditorUndo(Func<object?[]> take, Action<object?[]> put, Acti
     {
         Look();
         _saved = _now;
+    }
+
+    /// <summary>Marks one slot of the state as saved without clearing other unsaved slots.</summary>
+    public void SavedPart(int index)
+    {
+        Look();
+        if (_now == null || _saved == null || index < 0 || index >= _now.Length || index >= _saved.Length) return;
+        if (ReferenceEquals(_saved, _now)) _saved = (object?[])_saved.Clone();
+        _saved[index] = StateCopy.Of(_now[index]);
     }
 
     /// <summary>Once a frame, after the edits. <paramref name="busy"/>: what is there now is half done.</summary>

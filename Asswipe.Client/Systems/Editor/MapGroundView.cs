@@ -96,7 +96,7 @@ public sealed class MapGroundView(Func<MapEditorRulesPrototype> rules)
             return new(GroundSite.Of(ground, way, Math.Max(1.0, wish.Size * 0.5)).Wrong(wish.Steepest) == null ? Middle : High, Alpha);
         var point = ground.At(way, smallest);
         bool wet = GroundSite.Depth(ground, way, point.Height) > 0.0;
-        if (wet && Show is MapGroundShow.Height or MapGroundShow.Slope && wet) return null;
+        if (wet && Show is MapGroundShow.Height or MapGroundShow.Slope) return null;
         double low = ground.Climate.HasWater ? ground.SeaLevelMeters : ground.Lowest;
         float share = Show switch
         {

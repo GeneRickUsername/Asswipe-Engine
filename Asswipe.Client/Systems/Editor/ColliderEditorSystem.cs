@@ -368,8 +368,11 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     private void PutBack(object?[] was)
     {
         (_working, _set) = ((RagdollProfilePrototype)was[0]!, (ColliderSetPrototype)was[1]!);
-        if (_editing == Editing.Sockets) _sockets.State = ((List<EditedSocket>)was[2]!, new HashSet<EntitySocketKind>());
-        else _dirty = true;
+        var sockets = (List<EditedSocket>)was[2]!;
+        if (!StateCopy.Same(_sockets.State.Written, sockets))
+            _sockets.State = (sockets, new HashSet<EntitySocketKind>());
+        if (!Edits.PartChanged(2)) _sockets.ClearDirty();
+        _dirty = Edits.PartChanged(0) || Edits.PartChanged(1);
         if (_editing == Editing.Shapes) SelectShape(Math.Min(_shape, _set.Colliders.Count - 1));
         else if (_editing == Editing.Bones) SelectBody(Math.Min(_selected, _working.Bodies.Count - 1));
         RebuildProps();
@@ -581,6 +584,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
             Proto.RegisterDataPrototype(RagdollAuthoring.Clone(_working));
             RefreshProfileList(id);
             _dirty = false;
+            Edits.SavedPart(0);
             SetText(_profileInput, id);
             SetStatus($"Saved '{id}' ({_working.Bodies.Count} bodies) to {path}");
         }
@@ -716,6 +720,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         try
         {
             string path = _sockets.Save(Proto, _view.PreviewPrototype);
+            Edits.SavedPart(2);
             SetStatus($"Saved the sockets of '{_view.PreviewPrototype}' to {path}");
         }
         catch (Exception ex)

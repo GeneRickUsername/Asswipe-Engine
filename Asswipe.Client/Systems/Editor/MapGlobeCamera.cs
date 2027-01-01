@@ -325,16 +325,28 @@ public sealed class MapGlobeCamera(EditorViewport view, SolarBodySystem bodies, 
         float t = flight.Gone * flight.Gone * (3f - 2f * flight.Gone);
         var (from, to) = (flight.From, flight.To);
         Vector3D<double> a = from.Focus - _globe.Middle, b = to.Focus - _globe.Middle;
-        double high = a.Length + (b.Length - a.Length) * t;
-        var axis = Vector3D.Cross(a, b);
-        double angle = Math.Atan2(axis.Length, Vector3D.Dot(a, b));
-        var way = Vector3D.Normalize(a);
-        if (axis.LengthSquared > 1e-9 * a.LengthSquared)
-            way = Vector3D.Transform(way, Quaternion<double>.CreateFromAxisAngle(Vector3D.Normalize(axis), angle * t));
+        double aLen = a.Length, bLen = b.Length;
+        double high = aLen + (bLen - aLen) * t;
+        var way = aLen > 1e-9 ? a / aLen : Vector3D<double>.UnitY;
+        var bWay = bLen > 1e-9 ? b / bLen : way;
+        var axis = Vector3D.Cross(way, bWay);
+        double angle = Math.Atan2(axis.Length, Vector3D.Dot(way, bWay));
+        if (angle > 1e-9)
+        {
+            Vector3D<double> unitAxis;
+            if (axis.LengthSquared > 1e-18) unitAxis = Vector3D.Normalize(axis);
+            else
+            {
+                // Exact antipodal flight (angle ~= pi): pick any orthogonal meridian axis instead of snapping at t = 1.
+                var fallback = Math.Abs(way.Y) < 0.9 ? Vector3D<double>.UnitY : Vector3D<double>.UnitX;
+                unitAxis = Vector3D.Normalize(Vector3D.Cross(way, fallback));
+            }
+            way = Vector3D.Transform(way, Quaternion<double>.CreateFromAxisAngle(unitAxis, angle * t));
+        }
         view.PreciseFocus = _globe.Middle + way * high;
         // A long way is flown higher up, so that one sees where it goes.
         float hump = (float)Math.Max(0.0, angle * high - Math.Max(from.Distance, to.Distance)) * 2f * t * (1f - t);
-        view.Distance = MathF.Exp(float.Lerp(MathF.Log(from.Distance), MathF.Log(to.Distance), t)) + hump;
+        view.Distance = MathF.Exp(float.Lerp(MathF.Log(MathF.Max(1e-3f, from.Distance)), MathF.Log(MathF.Max(1e-3f, to.Distance)), t)) + hump;
         view.Yaw = from.Yaw + (float)Math.IEEERemainder(to.Yaw - from.Yaw, Math.Tau) * t;
         view.Pitch = float.Lerp(from.Pitch, to.Pitch, t);
         Stand();

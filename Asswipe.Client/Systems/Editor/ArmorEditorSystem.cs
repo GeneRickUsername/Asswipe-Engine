@@ -192,7 +192,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     private EditorDropdowns MakeDropdowns()
     {
         var drops = new EditorDropdowns(Proto, _interaction, "arm");
-        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty, _protoIds[i], SetStatus, LoadPrototype));
+        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty || _pieceDirty || _harnessDirty, _protoIds[i], SetStatus, LoadPrototype));
         drops.Add("profile", "ProfileLabel", () => _profileIds, () => _profileIds.IndexOf(_working.ID), i => _leaveGuard.Switch(_dirty, _profileIds[i], SetStatus, LoadProfile));
         drops.Add("preset", "PresetLabel", () => ArmorAuthoring.Presets, () => _presetIndex, i => _presetIndex = i);
         drops.Add("body", "BoneLabel", () => _colliders?.Bodies.Select(b => $"{b.Bone} ({b.Zone})").ToList() ?? new(), () => _bodyIndex, SelectBody);
@@ -303,19 +303,29 @@ public sealed partial class ArmorEditorSystem : EntitySystem
 
     private void PutBack(object?[] was)
     {
-        bool harness = !StateCopy.Same(_workingHarness, was[3]), profile = !StateCopy.Same(_working, was[0]);
+        bool harness = !StateCopy.Same(_workingHarness, was[3]);
         (_working, _workingHarness) = ((ArmorProfilePrototype)was[0]!, (ArmorHarnessPrototype)was[3]!);
-        if (HasPiece && _pieceId == (string)was[1]! && was[2] is ValueTuple<string, string, string, Vector3, Quaternion, List<ArmorPanelDefinition>> piece)
+        if (was[1] is string pieceId && was[2] is ValueTuple<string, string, string, Vector3, Quaternion, List<ArmorPanelDefinition>> piece)
         {
-            ref var p = ref Piece;
-            _pieceDirty |= !StateCopy.Same((p.Name, p.Socket, p.Bone, p.Offset, p.Rotation, p.Panels), piece);
-            (p.Name, p.Socket, p.Bone, p.Offset, p.Rotation, p.Panels) = piece;
-            _panel = Math.Min(_panel, p.Panels.Count - 1);
-            RebuildPieceRows();
+            if (HasPiece && _pieceId == pieceId)
+            {
+                ref var p = ref Piece;
+                (p.Name, p.Socket, p.Bone, p.Offset, p.Rotation, p.Panels) = piece;
+                _panel = Math.Min(_panel, p.Panels.Count - 1);
+                RebuildPieceRows();
+            }
+            else if (!string.IsNullOrEmpty(pieceId) && LoadPiece(pieceId) && HasPiece)
+            {
+                ref var p = ref Piece;
+                (p.Name, p.Socket, p.Bone, p.Offset, p.Rotation, p.Panels) = piece;
+                _panel = Math.Min(_panel, p.Panels.Count - 1);
+                RebuildPieceRows();
+            }
         }
         _plate = Math.Min(_plate, _working.Plates.Count - 1);
-        _dirty |= profile;
-        _harnessDirty |= harness;
+        _dirty = Edits.PartChanged(0);
+        _pieceDirty = Edits.PartChanged(2);
+        _harnessDirty = Edits.PartChanged(3);
         if (harness && _harnessMode) RebuildHarnessEntities();
         RebuildProps();
         _uiDirty = true;
@@ -613,6 +623,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
             Proto.RegisterDataPrototype(ArmorAuthoring.Clone(_working));
             RefreshProfileList(id);
             _dirty = false;
+            Edits.SavedPart(0);
             SetText(_profileInput, id);
             SetStatus($"Saved '{id}' ({_working.Plates.Count} plates) to {path}");
         }

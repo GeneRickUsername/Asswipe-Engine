@@ -318,16 +318,17 @@ public sealed class InventoryEditorSystem : EntitySystem
 
     private void PutBack(object?[] was)
     {
-        _dirty |= !StateCopy.Same(_working, was[0]);
-        _socketsDirty |= !StateCopy.Same(_sockets, was[1]);
         (_working, _sockets) = ((InventoryPrototype)was[0]!, (List<ArmorSocket>)was[1]!);
         // One that wasn't touched then is read from its prototype again.
         foreach (string piece in _containerDirty) _containers.Remove(piece);
+        _containerDirty.Clear();
         foreach (var (piece, slots) in (Dictionary<string, List<ContainerSlot>>)was[2]!)
         {
             _containers[piece] = new ContainerComponent { Slots = slots };
             _containerDirty.Add(piece);
         }
+        _dirty = Edits.PartChanged(0);
+        _socketsDirty = Edits.PartChanged(1);
         _armor = Math.Min(_armor, _working.Armor.Count - 1);
         _socket = Math.Min(_socket, _sockets.Count - 1);
         _slot = Math.Min(_slot, (CurrentContainer?.Slots.Count ?? 0) - 1);
@@ -566,6 +567,7 @@ public sealed class InventoryEditorSystem : EntitySystem
             string path = InventoryAuthoring.SaveContainer(a.Item, c, out _);
             Proto.RegisterEntityText(File.ReadAllText(path));
             _containerDirty.Remove(a.Item);
+            Edits.SavedPart(2);
             SetStatus($"Saved {c.Slots.Count} slots of '{a.Item}' to {path}");
         }
         catch (Exception ex)
@@ -610,6 +612,7 @@ public sealed class InventoryEditorSystem : EntitySystem
             Proto.RegisterDataPrototype(InventoryAuthoring.Clone(_working));
             RefreshInventoryList(id);
             _dirty = false;
+            Edits.SavedPart(0);
             SetText(_invInput, id);
             string sockets = _socketsDirty && SaveSocketsCore(out string sp) ? $" Sockets saved to {Path.GetFileName(sp)}." : string.Empty;
             string unsaved = _containerDirty.Count > 0 ? $" Container slots of {string.Join(", ", _containerDirty)} are not saved yet (Save slots)." : string.Empty;
@@ -638,6 +641,7 @@ public sealed class InventoryEditorSystem : EntitySystem
             path = InventoryAuthoring.SaveSockets(entity, _sockets, out _);
             Proto.RegisterEntityText(File.ReadAllText(path));
             _socketsDirty = false;
+            Edits.SavedPart(1);
             return true;
         }
         catch (Exception ex)

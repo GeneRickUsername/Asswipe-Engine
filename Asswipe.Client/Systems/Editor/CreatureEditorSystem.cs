@@ -248,7 +248,8 @@ public sealed class CreatureEditorSystem : EntitySystem
         _organs.All.Clear();
         _organs.All.AddRange((List<OrganDefinition>)was[0]!);
         Select(Math.Min(_selected, _organs.All.Count - 1));
-        _changed = _clipsStale = true;
+        _changed = Edits.Changed;
+        _clipsStale = true;
     }
 
     [Event]
@@ -434,6 +435,7 @@ public sealed class CreatureEditorSystem : EntitySystem
                 LoadCreature(id);
             }
             _changed = false;
+            Edits.Saved();
             SetStatus($"Saved {id} in {Path.GetFileName(path)}. The next one that appears has these organs.");
             return true;
         }

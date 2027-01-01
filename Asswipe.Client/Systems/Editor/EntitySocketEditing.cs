@@ -131,6 +131,9 @@ public sealed class EntitySocketEditing
         }
     }
 
+    /// <summary>Marks all sockets clean (after undoing back to the saved state).</summary>
+    public void ClearDirty() => _changed.Clear();
+
     private void Together()
     {
         All.Clear();

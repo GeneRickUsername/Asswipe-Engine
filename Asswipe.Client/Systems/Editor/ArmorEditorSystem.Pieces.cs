@@ -278,6 +278,8 @@ public sealed partial class ArmorEditorSystem
             string path = ArmorPieceAuthoring.Save(_pieceId, Piece, out _);
             Proto.RegisterEntityText(File.ReadAllText(path));
             _pieceDirty = false;
+            Edits.SavedPart(1);
+            Edits.SavedPart(2);
             RefreshPieceList(null);
             float mass = Piece.Panels.Sum(p => ArmorPieceAuthoring.PanelMassKg(p, _damage.Material));
             SetStatus($"Saved piece '{_pieceId}' ({Piece.Panels.Count} panels, ~{mass:0.0} kg) to {path}");

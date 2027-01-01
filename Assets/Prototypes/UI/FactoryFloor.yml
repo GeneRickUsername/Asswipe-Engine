@@ -565,6 +565,8 @@
         fontSize: 11
       - type: WidgetClickAction
         action: factory:save-craft
+      - type: WidgetShortcut
+        key: S
     - widget: MenuButton
       name: UndoButton
       components:

@@ -185,4 +185,24 @@ public sealed class PhysicsPlacesTests
         Assert.Equal(0, physics.Places.Waiting);
         Assert.True((bepu.GetPose(other).Position - at).Length < 0.01);
     }
+
+    [Fact]
+    public void AnOrbitalBodyOverheadDoesNotCollideWithSmallSpaces()
+    {
+        var (physics, bepu, map) = WithTown();
+        int town = map.FreeFor(4000);
+        map.Close(Town);
+        map.Add(town);
+        var middle = map.Middle(town);
+        bepu.AddStaticBox(middle - new Vector3D<double>(0, 0.5, 0), new Vector3(50, 1, 50));
+
+        // Camera on the far side of Earth looking out along up = -UnitY; an orbital craft sits 92 km overhead along +up.
+        var up = -Vector3.UnitY;
+        physics.Places.MoveTo(FarSide, up);
+        var orbital = FarSide + (up * 92_000f).ToDouble();
+        var local = physics.Places.In(orbital);
+        Assert.True((physics.Places.Out(local) - orbital).Length < 1e-2, $"orbital mapped to {physics.Places.Out(local)}");
+        // Small space sits underground (-up), not overhead (+up), so local coords are far apart.
+        Assert.True(Vector3.Distance(local, physics.Places.In(middle)) > 100_000f);
+    }
 }

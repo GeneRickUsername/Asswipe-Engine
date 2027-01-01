@@ -23,10 +23,10 @@ public sealed class PhysicsPlaces(Simulation simulation)
 
     /// <summary>Further than this from zero along an axis (m) a body only waits: floats step by more than a centimetre there.</summary>
     public const float Furthest = 130_000f;
-    /// <summary>How far the view has to be from the middle of the world before the small spaces get their own zero (m), and how far over the view they then
-    /// lie in the simulation. That clears the ground to every side of them, however the view stands.</summary>
+    /// <summary>How far the view has to be from the middle of the world before the small spaces get their own zero (m), and how far under the view they then
+    /// lie in the simulation. That clears the ground and the whole sky/orbit above it, however the view stands.</summary>
     private const double Apart = 60_000, Over = 92_000;
-    /// <summary>How much of up has to go along the axis the small spaces are on. Every up has an axis with more.</summary>
+    /// <summary>How much of down has to go along the axis the small spaces are on. Every up has an axis with more.</summary>
     private const float Along = 0.55f;
 
     /// <summary>Tells whether a place is in one of the small spaces, and how far those reach from the middle of the world (m). Null when there are none.</summary>
@@ -46,7 +46,15 @@ public sealed class PhysicsPlaces(Simulation simulation)
 
     public Vector3 In(in Vector3D<double> world) => (world - OriginFor(world)).ToFloat();
 
-    public Vector3D<double> Out(Vector3 local) => _over is { } over && Near((local - over).ToDouble()) ? local.ToDouble() - over.ToDouble() : Origin + local.ToDouble();
+    public Vector3D<double> Out(Vector3 local)
+    {
+        if (_over is { } over)
+        {
+            var small = local.ToDouble() - over.ToDouble();
+            if (Near(small) && InSmall?.Invoke(small) == true) return small;
+        }
+        return Origin + local.ToDouble();
+    }
 
     /// <summary>Where a body is. Exact for one that waits far off too.</summary>
     public WorldPose Of(BodyHandle handle)
@@ -159,10 +167,12 @@ public sealed class PhysicsPlaces(Simulation simulation)
     private Vector3? OverFrom(in Vector3D<double> origin, Vector3 up)
     {
         if (InSmall == null || SmallExtent <= 0 || Math.Max(Math.Abs(origin.X), Math.Max(Math.Abs(origin.Y), Math.Abs(origin.Z))) < Apart) return null;
+        // Put small spaces underground along -up so nothing flying in the atmosphere or low orbit overhead collides with them.
         // Stays on its axis while that will do, so that not everything in the small spaces moves all the time.
-        if (_over is { } now && Vector3.Dot(now, up) >= Along * (float)Over) return now;
-        var size = Vector3.Abs(up);
-        var axis = size.Y >= size.X && size.Y >= size.Z ? new Vector3(0, MathF.Sign(up.Y), 0) : size.X >= size.Z ? new Vector3(MathF.Sign(up.X), 0, 0) : new Vector3(0, 0, MathF.Sign(up.Z));
+        var down = -up;
+        if (_over is { } now && Vector3.Dot(now, down) >= Along * (float)Over) return now;
+        var size = Vector3.Abs(down);
+        var axis = size.Y >= size.X && size.Y >= size.Z ? new Vector3(0, MathF.Sign(down.Y), 0) : size.X >= size.Z ? new Vector3(MathF.Sign(down.X), 0, 0) : new Vector3(0, 0, MathF.Sign(down.Z));
         return axis * (float)Over;
     }
 }

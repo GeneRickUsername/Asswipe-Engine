@@ -2750,7 +2750,6 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         {
             if (Input.IsKeyPressedRaw(Key.Z)) { if (shift) Redo(); else Undo(); }
             else if (Input.IsKeyPressedRaw(Key.Y)) Redo();
-            else if (Input.IsKeyPressedRaw(Key.S)) SaveAsCraftMap();
         }
         else if (!Input.IsKeyboardCapturedByUi)
         {
@@ -2843,7 +2842,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             Quaternion rot = part.Rotation;
             Vector3D<double> eye = _view.Camera.Get<TransformComponent>().Position;
             bool wasDragging = Gizmo.Dragging;
-            if (Gizmo.Update(ref worldPos, ref rot, eye, !Input.IsMouseCapturedByUi))
+            bool moved = Gizmo.Update(ref worldPos, ref rot, eye, !Input.IsMouseCapturedByUi);
+            if (Gizmo.Dragging && !wasDragging) Remember();
+            if (moved)
             {
                 gizmoMoved = true;
                 if (_tool == BuildTool.Rotate) part.AttachRotation = null;
@@ -2852,7 +2853,6 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 _hullMetaballDirty = true;
                 _uiDirty = true;
             }
-            if (Gizmo.Dragging && !wasDragging) Remember();
         }
 
         if (!gizmoMoved && !Gizmo.Dragging && !Input.IsMouseCapturedByUi && Input.IsMouseButtonPressed(MouseButton.Left))
@@ -3045,7 +3045,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         var missing = new List<string>();
         if (!Has(e => e.Has<Asswipe.Shared.Components.Furniture.ChairComponent>())) missing.Add("a seat");
         if (!_parts.Any(p => attached.Contains(p.PartId) && p.ProtoId is "ShipHelm" or "CarConsole")) missing.Add("a helm or console");
-        if (!Has(e => e.Has<WheelAssemblyComponent>() || e.Has<TrackAssemblyComponent>()) && thrust <= 0f && !_parts.Any(p => p.ProtoId.StartsWith("ShipDrive", StringComparison.Ordinal))) missing.Add("an engine");
+        if (!Has(e => e.Has<WheelAssemblyComponent>() || e.Has<TrackAssemblyComponent>()) && thrust <= 0f && !_parts.Any(p => attached.Contains(p.PartId) && p.ProtoId.StartsWith("ShipDrive", StringComparison.Ordinal))) missing.Add("an engine");
         return missing.Count > 0 ? $"Needs {string.Join(", ", missing)}." : "Ready to launch.";
     }
 

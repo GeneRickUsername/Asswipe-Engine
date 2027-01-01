@@ -214,6 +214,7 @@ public sealed partial class ArmorEditorSystem
             Proto.RegisterDataPrototype(ArmorHarnessAuthoring.Clone(_workingHarness));
             RefreshHarnessLists(id);
             _harnessDirty = false;
+            Edits.SavedPart(3);
             SetText(_harnessIdInput, id);
             SetStatus($"Saved harness '{id}' ({_workingHarness.Parts.Count} parts) to {path}");
         }

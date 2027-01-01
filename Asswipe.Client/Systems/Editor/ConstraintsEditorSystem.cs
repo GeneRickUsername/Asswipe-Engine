@@ -421,7 +421,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         }
         _joint = Math.Clamp(_joint, 0, Math.Max(0, JointCount - 1));
         RebuildProps();
-        _dirty = _uiDirty = true;
+        _dirty = Edits.Changed;
+        _uiDirty = true;
     }
 
     [Event]
@@ -553,6 +554,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             string path = IkConstraintAuthoring.Save(_view.PreviewPrototype, _chains, _constraints, out string definingId, out string text, _chainOrigins);
             bool reloaded = Proto.ReloadEntityComponent(definingId, IkConstraintAuthoring.ComponentName, text);
             _dirty = false;
+            Edits.Saved();
             for (int i = 0; i < _chains.Count && i < _chainOrigins.Count; i++) _chainOrigins[i] = _chains[i].EndEffectorBone;
             string where = string.Equals(definingId, _view.PreviewPrototype, StringComparison.OrdinalIgnoreCase) ? "" : $" (inherited from '{definingId}')";
             SetStatus($"Saved {_constraints.Count} joint limits and {_chains.Count} chains{where} to {path}" + (reloaded ? "" : " (restart to reload)"));

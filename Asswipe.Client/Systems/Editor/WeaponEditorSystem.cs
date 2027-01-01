@@ -389,7 +389,8 @@ public sealed class WeaponEditorSystem : EntitySystem
         Reseat();
         if (_def.Preview != skeleton) LoadSkeleton(_def.Preview);
         RebuildProps();
-        _dirty = _uiDirty = true;
+        _dirty = Edits.Changed;
+        _uiDirty = true;
     }
 
     [Event]
@@ -1068,6 +1069,7 @@ public sealed class WeaponEditorSystem : EntitySystem
             if (!_weaponIds.Contains(id)) { _weaponIds.Add(id); _weaponIds.Sort(StringComparer.OrdinalIgnoreCase); }
             _weaponIndex = Math.Max(0, _weaponIds.IndexOf(id));
             _dirty = false;
+            Edits.Saved();
             SetStatus($"Saved '{id}' to {path}");
         }
         catch (Exception ex)

@@ -2363,8 +2363,22 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     private int SaveChanges(string component, IEnumerable<System.Reflection.FieldInfo> fields, object saved, object now, ref string path)
     {
-        var changed = fields.Where(f => f is { IsStatic: false, IsLiteral: false } && f.FieldType == typeof(float) && !f.GetValue(saved)!.Equals(f.GetValue(now)))
-            .ToDictionary(f => YamlDotNet.Serialization.NamingConventions.CamelCaseNamingConvention.Instance.Apply(f.Name), f => PrototypeFileWriter.F((float)f.GetValue(now)!));
+        var changed = new Dictionary<string, string>();
+        foreach (var f in fields)
+        {
+            if (f.IsStatic || f.IsLiteral) continue;
+            if (f.FieldType != typeof(float) && f.FieldType != typeof(int) && f.FieldType != typeof(bool)) continue;
+            var sVal = f.GetValue(saved);
+            var nVal = f.GetValue(now);
+            if (Equals(sVal, nVal) || nVal == null) continue;
+            string key = YamlDotNet.Serialization.NamingConventions.CamelCaseNamingConvention.Instance.Apply(f.Name);
+            changed[key] = nVal switch
+            {
+                float fl => PrototypeFileWriter.F(fl),
+                bool b => b ? "true" : "false",
+                _ => Convert.ToString(nVal, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty
+            };
+        }
         if (changed.Count == 0) return 0;
         // A component of its own stands in for the parent's, so it starts with what the parent's has.
         var inherited = Proto.TryGetEntityPrototype(_previewProto)?.Components.FirstOrDefault(c => string.Equals(c.Key, component, StringComparison.OrdinalIgnoreCase)).Value;

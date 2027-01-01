@@ -35,10 +35,25 @@ public static class EntityFieldAuthoring
             block = all.GetRange(found.Start, found.End - found.Start);
         if (block.Count == 0 && inherited != null)
         {
-            var whole = inherited.Where(f => f.Value is string or ValueType).ToDictionary(f => f.Key, f => Convert.ToString(f.Value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);
+            var whole = inherited.Where(f => f.Value is string or ValueType).ToDictionary(f => f.Key, f => FormatScalar(f.Value));
             foreach (var (name, value) in fields) whole[name] = value;
             fields = whole;
         }
         return EntityComponentAuthoring.Save(entityId, component, indent => Merge(block, component, indent, fields), string.Empty, () => string.Empty, out text);
+    }
+
+    private static string FormatScalar(object value) => value switch
+    {
+        bool b => b ? "true" : "false",
+        string s => QuoteIfNeeded(s),
+        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
+    };
+
+    private static string QuoteIfNeeded(string s)
+    {
+        if (s.Length == 0 || char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1])
+            || s.IndexOfAny([':', '#', '\n', '\r', '"', '\'', '[', ']', '{', '}', ',']) >= 0)
+            return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r") + "\"";
+        return s;
     }
 }

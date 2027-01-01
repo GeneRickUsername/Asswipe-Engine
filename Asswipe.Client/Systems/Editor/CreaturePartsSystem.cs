@@ -250,6 +250,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         _assembly.Change((CreaturePrototype)was[0]!);
         Select(_assembly.Joints.ElementAtOrDefault(Math.Min(at, _assembly.Joints.Count - 1)));
         Touch();
+        _changed = Edits.Changed;
     }
 
     [Event]
@@ -423,6 +424,7 @@ public sealed class CreaturePartsSystem : EntitySystem
                 LoadCreature(id);
             }
             _changed = false;
+            Edits.Saved();
             SetStatus($"Saved {(same ? loaded : id)} in {Path.GetFileName(path)}. The next one that appears has these parts.");
             return true;
         }

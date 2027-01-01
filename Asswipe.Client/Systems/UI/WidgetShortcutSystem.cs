@@ -1,5 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Silk.NET.Input;
@@ -10,6 +11,7 @@ namespace Asswipe.Client.Systems.UI;
 public sealed class WidgetShortcutSystem : EntitySystem
 {
     [Dependency] private WidgetInteractionSystem _interaction = default!;
+    [Dependency] private DevConsoleSystem _console = default!;
 
     private static readonly QueryDescription Buttons = new QueryDescription().WithAll<WidgetShortcutComponent, WidgetClickActionComponent, WidgetComponent>();
 
@@ -25,7 +27,9 @@ public sealed class WidgetShortcutSystem : EntitySystem
             Click(_next);
             _next = Entity.Null;
         }
+        if (_console.IsOpen) return;
         if (!Input.IsKeyDownRaw(Key.ControlLeft) && !Input.IsKeyDownRaw(Key.ControlRight)) return;
+        if (Input.IsKeyDownRaw(Key.ShiftLeft) || Input.IsKeyDownRaw(Key.ShiftRight) || Input.IsKeyDownRaw(Key.AltLeft) || Input.IsKeyDownRaw(Key.AltRight)) return;
 
         var pressed = Entity.Null;
         Core.World.Query(in Buttons, (Entity widget, ref WidgetShortcutComponent shortcut) =>
@@ -40,9 +44,11 @@ public sealed class WidgetShortcutSystem : EntitySystem
 
     private static bool OnScreen(Entity widget)
     {
+        if (!widget.IsAlive()) return false;
+        if (widget.Has<WidgetInteractableComponent>() && !widget.Get<WidgetInteractableComponent>().Enabled) return false;
         for (var at = widget; at != Entity.Null && at.IsAlive() && at.Has<WidgetComponent>(); at = at.Get<WidgetComponent>().Parent)
             if (!at.Get<WidgetComponent>().Visible) return false;
-        return widget.IsAlive();
+        return true;
     }
 
     private static void Click(Entity widget)

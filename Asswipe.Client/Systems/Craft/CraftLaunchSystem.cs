@@ -66,7 +66,15 @@ public sealed class CraftLaunchSystem : EntitySystem
         var up = Vector3.Transform(Vector3.UnitY, _surface.Upright(from.Position));
         if (!_stamps.TryLevel(_craft, out _, out var hull, out string error)) { Fail(error); return; }
         var ahead = from.Position + (Vector3.Transform(-Vector3.UnitZ, from.Rotation) * (Clear + hull.Half.Z)).ToDouble();
-        if (!_surface.TryAlong(ahead + (up * LookFrom).ToDouble(), -up, from.Position.Y, out var spot))
+        var rayStart = ahead + (up * LookFrom).ToDouble();
+        SpawnSpot spot;
+        // Prefer actual physics ground so the craft waits for streamed terrain colliders instead of using the analytical sphere on frame 1.
+        if (Core.WorldQuery.RaycastWorld(rayStart, -up, LookFrom * 2.5f, out var hit))
+        {
+            var at = rayStart + (-up).ToDouble() * hit.Distance;
+            spot = new SpawnSpot(at, _surface.Upright(at));
+        }
+        else if (_waited < 1.5 || !_surface.TryAlong(rayStart, -up, from.Position.Y, out spot))
         {
             if (_waited > WaitSeconds) Fail("There is no ground to put it on.");
             return;

@@ -425,7 +425,7 @@ public sealed class MapEditorSystem : EntitySystem
         _leftAt[_mapId] = _globe.Now;
         _globe.Forget();
         _names.Detach();
-        (_pressed, _townHeld) = (null, null);
+        (_pressed, _townHeld, _nodeHeld, _slid) = (null, null, null, null);
         _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _bodyLabel = _templateLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = _orbitsButton = _stampActionsPanel = _spawnActionsPanel = _settlementActionsPanel = _placeSurfaceBtn = _placeOrbitBtn = _placeSpawnBtn = _placeRoadBtn = Entity.Null;
         _dragging = _velHandleDrag = false;
     }
@@ -477,7 +477,7 @@ public sealed class MapEditorSystem : EntitySystem
     {
         (_doc, _mapId) = (doc, id);
         _globe.Forget();
-        (_pressed, _townHeld, _arriving) = (null, null, false);
+        (_pressed, _townHeld, _nodeHeld, _slid, _arriving) = (null, null, null, null, false);
         _ghost.Forget();
         _ruler.Clear();
         _telescopic.Reset();
@@ -1091,7 +1091,7 @@ public sealed class MapEditorSystem : EntitySystem
             : KindOf(e) == MapObjectKind.Stamp ? Proto.Get<LevelStampComponent>(e).Level : KindOf(e) == MapObjectKind.Spawn ? $"{Proto.Get<SpawnPointComponent>(e).Kind} spawn" : e.Proto;
         // What is selected keeps its own name when names run together.
         foreach (var e in Objects().Where(IsPlace).OrderBy(e => e.Uid == _selUid ? 0 : KindOf(e) == MapObjectKind.Settlement ? 1 : 2))
-            yield return (PositionOf(e).ToDouble(), Short(e));
+            yield return (PrecisePositionOf(e), Short(e));
         if (!ShowOrbits) yield break;
         foreach (var (body, at, _) in _rails.Chart(0, 0))
             if (!_globe.Over || body.Id != _globe.Globe.Id) yield return (at, body.Id);
@@ -1140,13 +1140,15 @@ public sealed class MapEditorSystem : EntitySystem
         return true;
     }
 
-    internal Vector3 PositionOf(MapEntity e)
+    private Vector3D<double> PrecisePositionOf(MapEntity e)
     {
-        if (Proto.Has<LevelStampComponent>(e) && _stamps.TryWhere(e, out var at, out _, out _)) return at.ToFloat();
-        if (Proto.Has<SpawnPointComponent>(e) && TrySpawnPose(e, out var sAt, out _)) return sAt.ToFloat();
-        if (Proto.Has<SettlementComponent>(e)) return TownAt(e).ToFloat();
-        return Proto.Get<TransformComponent>(e).Position.ToFloat();
+        if (Proto.Has<LevelStampComponent>(e) && _stamps.TryWhere(e, out var at, out _, out _)) return at;
+        if (Proto.Has<SpawnPointComponent>(e) && TrySpawnPose(e, out var sAt, out _)) return sAt;
+        if (Proto.Has<SettlementComponent>(e)) return TownAt(e);
+        return Proto.Get<TransformComponent>(e).Position;
     }
+
+    internal Vector3 PositionOf(MapEntity e) => PrecisePositionOf(e).ToFloat();
 
     internal void SetPosition(MapEntity e, Vector3 p)
     {
@@ -1200,6 +1202,7 @@ public sealed class MapEditorSystem : EntitySystem
     }
 
     private void PutAt(MapEntity e, Vector3 p) => Proto.Edit(e, (ref TransformComponent t) => t.Position = p.ToDouble());
+    private void PutAt(MapEntity e, Vector3D<double> p) => Proto.Edit(e, (ref TransformComponent t) => t.Position = p);
 
     public Vector3 PositionOf(int uid) => _doc.Find(uid) is { } e ? PositionOf(e) : Vector3.Zero;
 
@@ -1601,7 +1604,7 @@ public sealed class MapEditorSystem : EntitySystem
     {
         if (_townHeld is not { } off || Selected is not { } town || Vector2.Distance(Input.MousePosition, _stampDown) <= Rules.DragFrom || !TryGround(out var at)) return;
         _stampDown = new Vector2(float.MinValue);
-        SetPosition(town, (at - off).ToFloat());
+        MoveTown(town, at - off);
         Edited();
         SetStatus($"Moving {Describe(town.Uid)}. It is built again where you let go.");
     }
@@ -1637,9 +1640,10 @@ public sealed class MapEditorSystem : EntitySystem
     {
         if (_slid is not { } slid || Selected is not { } e || Vector2.Distance(Input.MousePosition, _stampDown) <= Rules.DragFrom || !_globe.TryUnder(Input.MousePosition, out var under)) return;
         _stampDown = new Vector2(float.MinValue);
-        var to = Work.From(MapWorkArea.Snap(Work.To(under) + slid.Off, Grid), slid.Over).ToFloat();
-        if (Vector3.DistanceSquared(to, PositionOf(e)) < 1e-6f) return;
-        PutAt(e, to);
+        var toD = Work.From(MapWorkArea.Snap(Work.To(under) + slid.Off, Grid), slid.Over);
+        var to = toD.ToFloat();
+        if ((toD - PrecisePositionOf(e)).LengthSquared < 1e-6) return;
+        PutAt(e, toD);
         if (Vector3.Distance(to, slid.From) > Rules.LeansAfter)
         {
             var turned = Quaternion.Normalize(LevelAt(to) * Quaternion.Conjugate(LevelAt(slid.From)) * slid.Turned);
@@ -1717,8 +1721,11 @@ public sealed class MapEditorSystem : EntitySystem
         if (Selected is { } town && _selKind == MapObjectKind.Settlement)
         {
             var turned = Quaternion.Normalize(Quaternion.Conjugate(LevelAt(PositionOf(town))) * rotation);
+            if (turned.W < 0f) turned = -turned;
+            // Extract pure twist around the local up (Y) axis so X/Z tilt doesn't inject bogus yaw.
+            float twistLen = MathF.Sqrt(turned.Y * turned.Y + turned.W * turned.W);
+            float yaw = twistLen > 1e-5f ? 2f * MathF.Atan2(turned.Y, turned.W) * 180f / MathF.PI : 0f;
             SetPosition(town, position);
-            float yaw = 2f * MathF.Atan2(turned.Y, turned.W) * 180f / MathF.PI;
             if (MathF.Abs(yaw) > 0.01f) Proto.Edit(town, (ref SettlementComponent s) => SettlementPlacement.Turn(ref s, yaw));
             Edited();
             return;
@@ -1991,7 +1998,8 @@ public sealed class MapEditorSystem : EntitySystem
             (body, lat, lon, level) = (_globe.Globe.Id, 0.0, 0.0, Quaternion.Identity);
             if (!_aim.TryAt(Input.MousePosition, out at)) return false;
             (lat, lon) = _globe.Globe.Coordinates(at);
-            level = LevelAt(at.ToFloat());
+            var q = _globe.Globe.Level(at);
+            level = Quaternion.Normalize(new Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W));
             return true;
         }
         return _bodies.TryRayBody(origin, dir, out body, out lat, out lon, out at, out level, landableOnly: true);
