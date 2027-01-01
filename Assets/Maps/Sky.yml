@@ -7,14 +7,11 @@ entities:
   - uid: 1
     components:
     - { type: MapInfo, name: "Sky Test", author: Asswipe, description: "On the small test planet, by day. The wormhole ahead leads from this grassland to a desert a quarter of the way round. One sun and one moon you can land on, and a day is an hour. Open the console: time <hours> [speed], sun <elevation>, sky <high|low|off>, ghost.", killHeight: -10000, airPressure: 0 }
-    # 40 degrees north, as the planet below is turned. 140 is the same latitude counted over the pole, because north is +Z here
-    # and not -Z. The sun is up at both mouths for the first ten minutes.
     - { type: SkyPlace, system: Simple, body: Planet, latitude: 140, longitude: -90, hours: 0, speed: 1 }
 - proto: Planet
   entities:
   - uid: 2
     components:
-    # Turned so that the origin lies on dry, even ground at 40 degrees north, 15 m above its sea.
     - { type: Transform, position: [0, -3055, 0], rotation: [50, 0, 0] }
     - { type: SolarBody, body: Planet }
 - proto: LightSun
@@ -28,12 +25,6 @@ entities:
   - uid: 4
     components:
     - { type: Transform, position: [0, 0, 0] }
-- proto: Moon
-  entities:
-  - uid: 7
-    components:
-    - { type: SolarBody, body: Moon, ground: NearMoonGround }
-# A pair of wormholes 3 m wide. Each stands on the ground, turned so that its up is up there.
 - proto: WormholeMouth
   entities:
   - uid: 5
@@ -44,14 +35,17 @@ entities:
     components:
     - { type: Transform, position: [2964.632, -2323.647, -160.234], rotation: [-3.004, 2.353, -76.142] }
     - { type: WormholePart, pair: Planet, radius: 1.5, raise: 1 }
-# Parkour & climbing test gauntlet right ahead of spawn, plus two shifting-origin barges moored side-by-side
-# at a 22-deg angle so you can jump, wall-run, and climb directly between origins!
+- proto: Moon
+  entities:
+  - uid: 7
+    components:
+    - { type: SolarBody, body: Moon, ground: NearMoonGround }
 - proto: LevelStamp
   entities:
   - uid: 8
     components:
     - { type: MapName, name: parkour }
-    - { type: Transform, position: [0, 0, 18], rotation: [0, 0, 0] }
+    - { type: Transform, position: [0, 2, 18], rotation: [0, 0, 0] }
     - { type: LevelStamp, level: Parkour }
 - proto: MapSpace
   entities:
