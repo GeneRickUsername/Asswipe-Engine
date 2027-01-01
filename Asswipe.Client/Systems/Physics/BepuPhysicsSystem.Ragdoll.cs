@@ -76,6 +76,7 @@ public sealed partial class BepuPhysicsSystem
             : BodyDescription.CreateDynamic(pose, inertia, collidable, activity);
 
         BodyHandle handle = _physics.Simulation.Bodies.Add(description);
+        _physics.Places.Put(handle, place);
         _physics.CollisionGroups.Set(handle, collisionGroup, collisionMember, collisionIgnore, proxy);
         return new ColliderBody { Handle = handle, Shape = shapeIndex, Inertia = inertia, Mass = mass, Kinematic = kinematic };
     }
@@ -113,7 +114,7 @@ public sealed partial class BepuPhysicsSystem
 
     public bool BodyExists(BodyHandle handle) => handle.Value >= 0 && _physics.Simulation.Bodies.BodyExists(handle);
 
-    public WorldPose GetPose(BodyHandle handle) => BodyExists(handle) ? _physics.Places.Out(_physics.Simulation.Bodies[handle].Pose) : new WorldPose(_physics.Places.Origin, Quaternion.Identity);
+    public WorldPose GetPose(BodyHandle handle) => BodyExists(handle) ? _physics.Places.Of(handle) : new WorldPose(_physics.Places.Origin, Quaternion.Identity);
 
     /// <summary>A pose as the simulation has it, for sums between bodies: floats, counted from <see cref="PhysicsPlaces.Origin"/>, so only good for this step.</summary>
     public RigidPose GetLocalPose(BodyHandle handle) => BodyExists(handle) ? _physics.Simulation.Bodies[handle].Pose : RigidPose.Identity;
@@ -121,7 +122,7 @@ public sealed partial class BepuPhysicsSystem
     /// <summary>A place in the world as the simulation counts it, and back.</summary>
     public Vector3 In(in Vector3D<double> world) => _physics.Places.In(world);
     public Vector3D<double> Out(Vector3 local) => _physics.Places.Out(local);
-    public Vector3D<double> Origin => _physics.Places.Origin;
+    public Vector3D<double> OriginFor(in Vector3D<double> world) => _physics.Places.OriginFor(world);
 
     public void Wake(BodyHandle handle) { if (BodyExists(handle)) _physics.Simulation.Awakener.AwakenBody(handle); }
 
@@ -159,6 +160,7 @@ public sealed partial class BepuPhysicsSystem
         if (!float.IsFinite(local.Orientation.W) || local.Orientation.LengthSquared() < 1e-6f) local.Orientation = Quaternion.Identity;
         else local.Orientation = Quaternion.Normalize(local.Orientation);
         reference.Pose = local;
+        _physics.Places.Put(handle, new WorldPose(pose.Position, local.Orientation));
         reference.UpdateBounds();
     }
 
@@ -174,6 +176,7 @@ public sealed partial class BepuPhysicsSystem
         if (dt <= 1e-5f || Vector3.DistanceSquared(reference.Pose.Position, target.Position) > 4f)
         {
             reference.Pose = target;
+            _physics.Places.Put(handle, place);
             reference.Velocity = default;
             reference.Awake = true;
             return;

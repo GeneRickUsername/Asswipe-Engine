@@ -65,7 +65,7 @@ public sealed class PhysicsContext : EngineClass, IDisposable
     public void Update(float dt)
     {
         Stepping?.Invoke(dt);
-        GravityCallbacks.Origin = Places.Origin;
+        GravityCallbacks.Places = Places;
         // Sync our local GravityCallbacks struct state into Bepu's generic PoseIntegrator
         if (Simulation.PoseIntegrator is PoseIntegrator<PlanetGravityPoseIntegratorCallbacks> poseIntegrator)
         {
@@ -73,18 +73,19 @@ public sealed class PhysicsContext : EngineClass, IDisposable
         }
 
         SanitizeActiveBodies();
+        Places.HoldFar();
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         Simulation.Timestep(dt, Threaded ? ThreadDispatcher : null);
         LastSolverMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         SanitizeActiveBodies();
+        Places.HoldFar();
     }
 
     private const float MaxBodyLinearSpeed = 60f;
     private const float MaxBodyAngularSpeed = 35f;
-    private const float MaxBodyLocalCoord = 500_000f;
 
     /// <summary>
-    /// Guards every active dynamic body against NaN/Infinity poses, extreme coordinates, and runaway velocities
+    /// Guards every active dynamic body against NaN/Infinity poses and runaway velocities
     /// that can corrupt Bepu's broadphase BVH tree and trigger an uncatchable stack overflow.
     /// </summary>
     private void SanitizeActiveBodies()
@@ -102,10 +103,7 @@ public sealed class PhysicsContext : EngineClass, IDisposable
             ref var pose = ref state.Motion.Pose;
             ref var vel = ref state.Motion.Velocity;
 
-            bool badPose = !float.IsFinite(pose.Position.X) || !float.IsFinite(pose.Position.Y) || !float.IsFinite(pose.Position.Z)
-                        || MathF.Abs(pose.Position.X) > MaxBodyLocalCoord
-                        || MathF.Abs(pose.Position.Y) > MaxBodyLocalCoord
-                        || MathF.Abs(pose.Position.Z) > MaxBodyLocalCoord;
+            bool badPose = !float.IsFinite(pose.Position.X) || !float.IsFinite(pose.Position.Y) || !float.IsFinite(pose.Position.Z);
             if (badPose)
             {
                 pose.Position = System.Numerics.Vector3.Zero;
