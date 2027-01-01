@@ -219,6 +219,7 @@ public sealed class MapEditorSystem : EntitySystem
             _lastBreadcrumb = _telescopic.Breadcrumb;
             _uiDirty = true;
         }
+        if (_spawn.IsOpen || _spawn.Placing) ActivePlaceTool = MapPlaceTool.None;
         HandleViewportInput();
         if (_snapshotPending && !_dragging && !Gizmo.Dragging && !_velHandleDrag) CommitUndoSnapshot();
         if (_handedOff || _root == Entity.Null) return;
@@ -461,6 +462,18 @@ public sealed class MapEditorSystem : EntitySystem
         var at = spot.At.ToFloat();
         if (level) at = Snap(at) with { Y = at.Y };
         var e = AddEntity(proto, at + spot.Up * lift, UniqueName(name));
+        if (Proto.Has<SpawnPointComponent>(e) && _bodies.TryCoordinates(spot.At, out string hitBody, out double lat, out double lon, out _))
+        {
+            Proto.Edit(e, (ref SpawnPointComponent s) =>
+            {
+                s.On = hitBody;
+                s.Latitude = Math.Round(lat, 6);
+                s.Longitude = Math.Round(lon, 6);
+                s.Height = 0.0;
+                s.Heading = 0f;
+            });
+            return e;
+        }
         if (!level) Proto.SetEuler(e, QuaternionExtensions.ToEulerZYX(Quaternion.Normalize(spot.Turn * MapMath.Euler(turn))) * (180f / MathF.PI));
         else if (turn != default) Proto.SetEuler(e, turn);
         return e;
@@ -563,7 +576,10 @@ public sealed class MapEditorSystem : EntitySystem
                 if (Proto.EnumeratePrototypes<SpawnPartPrototype>().FirstOrDefault(p => p.ID.Equals(add["map:add-".Length..], StringComparison.OrdinalIgnoreCase)) is { } part)
                     _target.Put(part, new SpawnSpot(Snap(PlacementPoint()).ToDouble(), Quaternion.Identity), out _);
                 break;
-            case "map:spawn": _spawn.Toggle(); break;
+            case "map:spawn":
+                ActivePlaceTool = MapPlaceTool.None;
+                _spawn.Toggle();
+                break;
 
             case "map:sel-prev":
             case "map:sel-next":
@@ -1462,6 +1478,7 @@ public sealed class MapEditorSystem : EntitySystem
 
     private void BeginPlaceTool(MapPlaceTool tool)
     {
+        if (tool != MapPlaceTool.None && (_spawn.IsOpen || _spawn.Placing)) _spawn.Close();
         ActivePlaceTool = tool;
         _placePreviewValid = false;
         _placePreviewPath.Clear();
