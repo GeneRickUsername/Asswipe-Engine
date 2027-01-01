@@ -88,6 +88,9 @@ public static class BeatdownScenarios
             !e.Get<HitReactionComponent>().KnockedDown && e.Get<RagdollComponent>().Mode == Asswipe.Shared.Components.Physics.RagdollMode.Animated
             && Sys<CombatActionSystem>().CanStrike(e);
 
+        // Keeps a body on the floor: the knockdown itself clears the flag when it starts, so it is set every frame.
+        void Hold(Entity e) => e.Get<HitReactionComponent>().HeldDown = true;
+
         // What the foe is doing about a target (narration for a failed check).
         string Describe(Entity target)
         {
@@ -145,13 +148,13 @@ public static class BeatdownScenarios
         BalanceScenarios.Place(foe, start + new Vector3(2.5f, 0f, 0f), -MathF.PI / 2f);
         for (int i = 0; i < 3; i++) yield return null;
         bool down = reactions.KnockDown(p, 0.05f);
-        if (down) p.Get<HitReactionComponent>().HeldDown = true;
         Report.Info($"player knocked down {down}");
         int hitsBefore = ai.BeatdownHits.Count;
         int kicks = 0; bool targeted = false; float closest = float.MaxValue;
         var last = CombatActionState.Idle;
         for (float t = 0; t < 7f; t += ScenarioApp.LastDelta)
         {
+            if (down) Hold(p);
             yield return null;
             if (!CombatActionSystem.IsDown(p)) continue;
             Sweep(p);
@@ -184,12 +187,12 @@ public static class BeatdownScenarios
         BalanceScenarios.Place(foe, allyAt + new Vector3(2.5f, 0f, 0f), -MathF.PI / 2f);
         for (int i = 0; i < 3; i++) yield return null;
         bool allyDown = reactions.KnockDown(ally, 0.05f);
-        if (allyDown) ally.Get<HitReactionComponent>().HeldDown = true;
         hitsBefore = ai.BeatdownHits.Count;
         int allyKicks = 0; bool allyTargeted = false;
         last = CombatActionState.Idle;
         for (float t = 0; t < 7f; t += ScenarioApp.LastDelta)
         {
+            if (allyDown) Hold(ally);
             yield return null;
             if (!CombatActionSystem.IsDown(ally)) continue;
             allyTargeted |= foe.Get<AiComponent>().Target == ally;
