@@ -43,13 +43,13 @@ public sealed class EditorStampSystem : EntitySystem
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private MapSystem _maps = default!;
 
-    /// <summary>How long (s) a place that was worked out is good for. Moons go on.</summary>
-    private const double Fresh = 0.5;
+    /// <summary>How much solar simulation time (s) may elapse before moving orbital previews refresh.</summary>
+    private const double FreshSimSeconds = 0.5;
     private const int PathPoints = 96;
 
     private sealed record Known(
-        string Written,
-        double At,
+        ulong Fingerprint,
+        double SkyTime,
         bool Fine,
         int Slot,
         Vector3D<double> Place,
@@ -69,12 +69,58 @@ public sealed class EditorStampSystem : EntitySystem
 
     public void Invalidate(MapEntity entry) => _known.Remove(entry);
 
+    private static ulong HashEntry(MapEntity entry)
+    {
+        ulong h = 14695981039346656037ul;
+        static void Mix(ref ulong acc, ulong v) { acc ^= v; acc *= 1099511628211ul; }
+        static void MixStr(ref ulong acc, string? s)
+        {
+            if (s == null) { Mix(ref acc, 0ul); return; }
+            for (int i = 0; i < s.Length; i++) Mix(ref acc, s[i]);
+            Mix(ref acc, (ulong)s.Length);
+        }
+        static void MixObj(ref ulong acc, object? obj)
+        {
+            switch (obj)
+            {
+                case null: Mix(ref acc, 0xA5A5ul); break;
+                case string s: MixStr(ref acc, s); break;
+                case bool b: Mix(ref acc, b ? 1ul : 2ul); break;
+                case int iv: Mix(ref acc, unchecked((ulong)iv)); break;
+                case long lv: Mix(ref acc, unchecked((ulong)lv)); break;
+                case float fv: Mix(ref acc, (ulong)BitConverter.SingleToInt32Bits(fv)); break;
+                case double dv: Mix(ref acc, (ulong)BitConverter.DoubleToInt64Bits(dv)); break;
+                case Dictionary<string, object> dict:
+                    Mix(ref acc, (ulong)dict.Count);
+                    foreach (var kv in dict)
+                    {
+                        MixStr(ref acc, kv.Key);
+                        MixObj(ref acc, kv.Value);
+                    }
+                    break;
+                case System.Collections.IList list:
+                    Mix(ref acc, (ulong)list.Count);
+                    for (int i = 0; i < list.Count; i++) MixObj(ref acc, list[i]);
+                    break;
+                default:
+                    Mix(ref acc, unchecked((ulong)obj.GetHashCode()));
+                    break;
+            }
+        }
+
+        Mix(ref h, unchecked((ulong)entry.Uid));
+        MixStr(ref h, entry.Proto);
+        MixObj(ref h, entry.Components);
+        return h;
+    }
+
     /// <summary>What the map says of a stamp. One that moves is where it sets out, whatever it did since.</summary>
     private Known Look(MapEntity entry)
     {
-        string written = MapSerializer.Write(entry);
-        double now = Core.NetworkMessageManager.Clock.Now.TotalSeconds;
-        if (_known.TryGetValue(entry, out var known) && known.Written == written && now - known.At < Fresh) return known;
+        ulong fp = HashEntry(entry);
+        double skyTime = _bodies.TrySky(out _, out double t, out _) ? t : 0.0;
+        if (_known.TryGetValue(entry, out var known) && known.Fingerprint == fp && Math.Abs(skyTime - known.SkyTime) < FreshSimSeconds)
+            return known;
         var path = new List<Vector3D<double>>();
         var what = Proto.Get<LevelStampComponent>(entry);
         var stands = Proto.Get<TransformComponent>(entry);
@@ -106,7 +152,7 @@ public sealed class EditorStampSystem : EntitySystem
                 Apoapsis: apo,
                 VelocityWorld: velW);
         }
-        return _known[entry] = new Known(written, now, fine || at != default, slot, at, turn, hull, path, hasTelemetry, telemetry);
+        return _known[entry] = new Known(fp, skyTime, fine || at != default, slot, at, turn, hull, path, hasTelemetry, telemetry);
     }
 
     /// <summary>Where the map puts the level of a stamp, seen from the map's own space, and the box round it.</summary>
@@ -146,10 +192,14 @@ public sealed class EditorStampSystem : EntitySystem
     }
 
     /// <summary>The way a stamp goes round its body, seen from the map's own space.</summary>
-    public List<Vector3D<double>> Path(MapEntity entry)
+    public IReadOnlyList<Vector3D<double>> Path(MapEntity entry)
     {
         var known = Look(entry);
-        return known.Path.Count > 0 && _ships.Between(known.Slot, 0, out var pose) ? known.Path.Select(p => pose.Of(p)).ToList() : [];
+        if (known.Path.Count == 0 || !_ships.Between(known.Slot, 0, out var pose)) return Array.Empty<Vector3D<double>>();
+        if (known.Slot == 0) return known.Path;
+        var outPath = new List<Vector3D<double>>(known.Path.Count);
+        for (int i = 0; i < known.Path.Count; i++) outPath.Add(pose.Of(known.Path[i]));
+        return outPath;
     }
 
     /// <summary>What is wrong with a stamp, or nothing.</summary>
