@@ -181,8 +181,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // 3. SOLID THINGS, PLANET GROUND, AND GPU-INSTANCED FOLIAGE / IMPOSTORS
             // =========================================================================
             _geometry.Draw(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye);
+            _timers.Mark(cmd, "Solid + terrain");
             var fromEye = RenderFrameContext.ViewFromEye.ToFloat();
             _foliage.Record(cmd, frameIndex, fromEye, _seconds);
+            _timers.Mark(cmd, "Foliage + impostors");
             bool seaClear = _ocean.ClearInSight && _seaThrough.Ready;
             if (seaClear)
             {

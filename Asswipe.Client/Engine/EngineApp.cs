@@ -71,6 +71,8 @@ public abstract class EngineApp : EngineClass, IDisposable
     private string? _screenshotOutPath;
     private int _screenshotRemainingFrames;
     private bool _screenshotMapLoaded;
+    private bool _screenshotWormholeExit;
+    private bool _screenshotTeleported;
 
     private string? _animCaptureDir;
     private string? _animCaptureSuiteId;
@@ -137,12 +139,14 @@ public abstract class EngineApp : EngineClass, IDisposable
     }
 
     /// <summary>Configures CLI screenshot mode: loads <paramref name="mapId"/>, renders <paramref name="frames"/> frames, saves PNG to <paramref name="outPath"/>, and exits.</summary>
-    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45)
+    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false)
     {
         _screenshotMap = mapId;
         _screenshotOutPath = outPath;
         _screenshotRemainingFrames = Math.Max(2, frames);
         _screenshotMapLoaded = false;
+        _screenshotWormholeExit = wormholeExit;
+        _screenshotTeleported = false;
     }
 
     public void ConfigureAnimCapture(string suiteId, string outDir)
@@ -422,20 +426,68 @@ public abstract class EngineApp : EngineClass, IDisposable
                 if (!sp.Play(_screenshotMap))
                     LogError($"[Screenshot] Failed to load map '{_screenshotMap}': {sp.LastError}");
             }
-            else if (--_screenshotRemainingFrames <= 0)
+            else
             {
-                try
+                if (_screenshotWormholeExit && !_screenshotTeleported && _screenshotRemainingFrames > 10)
                 {
-                    var img = swapchain.SwapchainImages[swapchain.ImageIndex];
-                    TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, _screenshotOutPath);
-                    Console.WriteLine($"Saved screenshot to {Path.GetFullPath(_screenshotOutPath)}");
+                    var wh = IoCManager.Resolve<Asswipe.Shared.Systems.Wormholes.WormholeSystem>();
+                    if (wh.Open.Count > 0)
+                    {
+                        var hole = wh.Open[0];
+                        _screenshotTeleported = true;
+                        var end = hole.Far;
+                        // Step 6 m out from the exit mouth along its forward normal and align above desert ground
+                        var outFwd = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, end.Facing);
+                        var outUp = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, end.Facing);
+                        var targetPos = end.Center + new Silk.NET.Maths.Vector3D<double>(outFwd.X * 6.0 + outUp.X * 1.2, outFwd.Y * 6.0 + outUp.Y * 1.2, outFwd.Z * 6.0 + outUp.Z * 1.2);
+                        var plyQ = new Arch.Core.QueryDescription().WithAll<Asswipe.Shared.Components.Movement.CombatMovementComponent, Asswipe.Shared.Components.TransformComponent>();
+                        var phys = IoCManager.Resolve<Asswipe.Shared.Physics.PhysicsContext>();
+                        Core.World.Query(in plyQ, (Arch.Core.Entity pe, ref Asswipe.Shared.Components.Movement.CombatMovementComponent pm, ref Asswipe.Shared.Components.TransformComponent pt) =>
+                        {
+                            if (!pm.PlayerControlled) return;
+                            pt.Position = targetPos;
+                            pt.Rotation = end.Facing;
+                            if (Core.World.Has<Asswipe.Shared.Components.RigidBodyComponent>(pe))
+                            {
+                                var body = Core.World.Get<Asswipe.Shared.Components.RigidBodyComponent>(pe);
+                                if (phys.Simulation.Bodies.BodyExists(body.Handle))
+                                {
+                                    var bRef = phys.Simulation.Bodies.GetBodyReference(body.Handle);
+                                    bRef.Pose.Position = phys.Places.In(targetPos);
+                                    bRef.Pose.Orientation = end.Facing;
+                                    bRef.Velocity.Linear = System.Numerics.Vector3.Zero;
+                                    bRef.Velocity.Angular = System.Numerics.Vector3.Zero;
+                                    bRef.Awake = true;
+                                }
+                            }
+                        });
+                        Console.WriteLine($"[Screenshot] Teleported player to wormhole exit ({targetPos.X:F1}, {targetPos.Y:F1}, {targetPos.Z:F1})");
+                    }
                 }
-                catch (Exception ex)
+
+                if (--_screenshotRemainingFrames <= 0)
                 {
-                    LogError($"[Screenshot] Failed to save '{_screenshotOutPath}': {ex.Message}");
+                    try
+                    {
+                        var img = swapchain.SwapchainImages[swapchain.ImageIndex];
+                        TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, _screenshotOutPath);
+                        Console.WriteLine($"Saved screenshot to {Path.GetFullPath(_screenshotOutPath)}");
+                        double gpuSum = 0;
+                        Console.WriteLine($"[Screenshot GPU] Foliage: LOD0={FoliagePass.Lod0Drawn}, Impostors={FoliagePass.ImpostorsDrawn}, TLAS_Foliage={SceneRayTracingManager.Foliage.Count}");
+                        foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
+                        {
+                            gpuSum += ms;
+                            Console.WriteLine($"  GPU {name,-24} {ms,7:F3} ms");
+                        }
+                        Console.WriteLine($"  GPU TOTAL                   {gpuSum,7:F3} ms ({(gpuSum > 0.001 ? 1000.0 / gpuSum : 0):F0} GPU FPS equiv)");
+                    }
+                    catch (Exception ex)
+                    {
+                        LogError($"[Screenshot] Failed to save '{_screenshotOutPath}': {ex.Message}");
+                    }
+                    _screenshotOutPath = null;
+                    RequestClose();
                 }
-                _screenshotOutPath = null;
-                RequestClose();
             }
         }
 

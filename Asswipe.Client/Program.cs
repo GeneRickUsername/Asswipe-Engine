@@ -17,14 +17,15 @@ public class Program
         // GameApp owns the GLFW window, the Vulkan context and the main loop.
         using var app = new GameApp(1280, 720);
 
-        // CLI screenshot mode: --screenshot <mapId> <out.png> [frames]
+        // CLI screenshot mode: --screenshot <mapId> <out.png> [frames] [--wormhole-exit]
         int shotArg = Array.IndexOf(args, "--screenshot");
         if (shotArg >= 0)
         {
             string mapId = shotArg + 1 < args.Length ? args[shotArg + 1] : "Sky";
             string outPath = shotArg + 2 < args.Length ? args[shotArg + 2] : "screenshot.png";
             int frames = shotArg + 3 < args.Length && int.TryParse(args[shotArg + 3], out int f) ? f : 45;
-            app.ConfigureScreenshot(mapId, outPath, frames);
+            bool wormholeExit = Array.IndexOf(args, "--wormhole-exit") >= 0;
+            app.ConfigureScreenshot(mapId, outPath, frames, wormholeExit);
         }
 
         // CLI 300-player live benchmark mode: --bench300 <mapId> [seconds] [proto] [mode]
