@@ -2482,7 +2482,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private EditorDropdowns MakeDropdowns()
     {
         var d = new EditorDropdowns(Proto, _interaction, "proc");
-        d.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_previewProto), i => LoadPrototype(_protoIds[i]));
+        d.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_previewProto), i => _leaveGuard.Switch(Edits.Changed, _protoIds[i], SetStatus, LoadPrototype));
         d.Add("mode", "ModeLabel", Enum.GetNames<PreviewMode>, () => (int)_mode, i => { _mode = (PreviewMode)i; RestartMode(); });
         d.Add("cat", "CategoryLabel", Enum.GetNames<ParamCategory>, () => (int)_category, i => { _category = (ParamCategory)i; RebuildProps(); });
         return d;

@@ -19,6 +19,7 @@ public sealed class SearchMenu
     /// <summary>Rows shown at once.</summary>
     public const int Rows = 10;
 
+    public const string NothingFits = "nothing matches";
     private const string Prototype = "SearchMenu", RowPrototype = "SearchMenuRow";
     private const float MinWidth = 280f, Margin = 4f;
     private static readonly Vector4 RowNormal = new(0.10f, 0.10f, 0.11f, 1f);
@@ -32,6 +33,8 @@ public sealed class SearchMenu
     private Entity _menu = Entity.Null, _button = Entity.Null, _search = Entity.Null, _list = Entity.Null, _count = Entity.Null;
     private IReadOnlyList<string> _items = Array.Empty<string>();
     private Action<int> _pick = _ => { };
+    private Action<string>? _typedElse;
+    private string _nothing = NothingFits;
     private List<int> _matches = new();
     private string _typed = string.Empty;
     private int _current, _marked, _scroll;
@@ -53,13 +56,15 @@ public sealed class SearchMenu
 
     /// <summary>Opens the list under <paramref name="button"/>.</summary>
     /// <param name="current">The choice in use, or -1. Picking it again changes nothing.</param>
-    public void Open(Entity button, IReadOnlyList<string> items, int current, Action<int> pick)
+    /// <param name="typed">Takes what was typed when Enter is pressed and nothing fits it.</param>
+    /// <param name="nothing">What the list says when nothing fits.</param>
+    public void Open(Entity button, IReadOnlyList<string> items, int current, Action<int> pick, Action<string>? typed = null, string nothing = NothingFits)
     {
         Close();
         if (!button.IsAlive() || items.Count == 0) return;
         _menu = _proto.SpawnWidget(Prototype, parent: WidgetTree.GetRoot(button));
         if (_menu == Entity.Null) return;
-        (_button, _items, _current, _pick) = (button, items, current, pick);
+        (_button, _items, _current, _pick, _typedElse, _nothing) = (button, items, current, pick, typed, nothing);
         _search = _proto.FindWidget(_menu, "MenuSearch");
         _list = _proto.FindWidget(_menu, "MenuRows");
         _count = _proto.FindWidget(_menu, "MenuCount");
@@ -99,6 +104,7 @@ public sealed class SearchMenu
         {
             if (text != _typed) Search(text);
             if (_marked < _matches.Count) Pick(_matches[_marked]);
+            else if (_typedElse is { } take) { Close(); take(text); }
         }
         else if (widget.IsAlive() && widget.Has<ListRowComponent>()) Pick(widget.Get<ListRowComponent>().Index);
         return true;
@@ -187,7 +193,7 @@ public sealed class SearchMenu
             row.Get<WidgetStateColorsComponent>().Normal = at == _marked ? RowMarked : item == _current ? RowCurrent : RowNormal;
             _proto.FindWidget(row, "MenuCell").Get<WidgetTextComponent>().Text = _items[item];
         }
-        _count.Get<WidgetTextComponent>().Text = _matches.Count == 0 ? "nothing matches" : $"{_matches.Count} of {_items.Count}";
+        _count.Get<WidgetTextComponent>().Text = _matches.Count == 0 ? _nothing : $"{_matches.Count} of {_items.Count}";
     }
 
     private bool Holds(Entity widget)

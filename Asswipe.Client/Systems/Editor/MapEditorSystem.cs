@@ -48,6 +48,8 @@ public enum MapPlaceTool : byte { None = 0, SurfaceStamp, OrbitStamp, PlanetSpaw
 /// as themselves, and the selection is outlined.</item>
 /// </list>
 ///
+/// Over a planet the view goes along the ground (<see cref="MapGlobeCamera"/>): the wheel heads for what is under the mouse, dragging bare ground
+/// pulls it along, a double click flies there, Home turns north up, Backspace goes back to the last view, and P lists every place.
 /// Whoever edits is an admin ghost (<see cref="EditorGhostSystem"/>): movement keys, Space and Ctrl fly it, faster the further the view is
 /// zoomed out. V looks around with the mouse until Alt is held. RMB orbit, MMB pan, wheel zoom, F frames the selection. A double click on
 /// a stamped level goes into it (<see cref="MapEditorLevels"/>), Escape goes back.
@@ -67,6 +69,7 @@ public sealed class MapEditorSystem : EntitySystem
     [Dependency] private MapSkyViewSystem _sky = default!;
     [Dependency] private SolarBodySystem _bodies = default!;
     [Dependency] private RailsSystem _rails = default!;
+    [Dependency] private Asswipe.Shared.Systems.Ground.GroundSystem _ground = default!;
     [Dependency] private Asswipe.Client.Systems.Maps.SettlementSystem _settlements = default!;
 
     public const string ScreenId = "MapEditor";
@@ -81,13 +84,30 @@ public sealed class MapEditorSystem : EntitySystem
     private readonly MapEditorLevels _levels = new();
     private readonly TelescopicOriginController _telescopic = new();
     private string _lastBreadcrumb = string.Empty;
-    private MapEditorRulesPrototype Rules => _surface.Rules;
+    internal MapEditorRulesPrototype Rules => _surface.Rules;
+    internal SolarBodySystem Bodies => _bodies;
     private PropertyTable? _table;
     private Entity _propTable = Entity.Null;
 
     private EditorViewport _view = null!;
+    private MapGlobeCamera _globe = null!;
+    private MapEditorNames _names = null!;
+    private MapPlaces _places = null!;
+    /// <summary>How each map was last looked at.</summary>
+    private readonly Dictionary<string, MapGlobeCamera.Look> _leftAt = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A map was just opened, and the view has yet to go where it was left, or to where players start.</summary>
+    private bool _arriving;
+    /// <summary>The ground was pressed on: where, what body it is, and whether it was the second click.</summary>
+    private (Vector2 Down, string? Body, bool Twice, bool Moved)? _pressed;
+    private Vector3D<double>? _townHeld;
+    private MapPlaceAim _aim = null!;
+    /// <summary>The point of a town's roads that is dragged.</summary>
+    private int? _nodeHeld;
+    /// <summary>Something that stands on the ground is dragged: how far east and south of the mouse it is, how high over the ground, and how it was turned where it began.</summary>
+    private (Vector2D<double> Off, double Over, Quaternion Turned, Vector3 From)? _slid;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _bodyLabel, _templateLabel, _gridLabel, _countLabel, _timeButton, _handsButton, _flyButton, _whereLabel, _gizmoSpaceButton, _orbitsButton;
+    private Entity _groundViewButton, _siteSizeButton, _siteSlopeButton, _siteCoastButton;
     private Entity _stampActionsPanel, _spawnActionsPanel, _settlementActionsPanel, _placeSurfaceBtn, _placeOrbitBtn, _placeSpawnBtn, _placeRoadBtn;
     private readonly Stack<string> _undo = new();
     private readonly Stack<string> _redo = new();
@@ -168,6 +188,11 @@ public sealed class MapEditorSystem : EntitySystem
     public MapEditorLevels Levels => _levels;
     public TelescopicOriginController Telescopic => _telescopic;
     public EditorViewport View => _view;
+    public MapGlobeCamera GlobeView => _globe;
+    public MapEditorNames Names => _names;
+    public MapWorkArea Work { get; private set; } = null!;
+    public MapGroundView GroundView { get; private set; } = null!;
+    public MapSites Sites { get; private set; } = null!;
 
     /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
     public OverlayPen OverlayPen => _view.Pen;
@@ -178,6 +203,13 @@ public sealed class MapEditorSystem : EntitySystem
         _rows = new MapEditorProperties(this, Proto, Core.SystemRegistry.GetSystem<SolarBodySystem>());
         _painter = new MapEditorOverlay(this, Proto, _view, _stamps);
         _target = new MapSpawnTarget(this, Proto, _levelStamps);
+        _globe = new MapGlobeCamera(_view, _bodies, _ground, _rails, () => Rules);
+        _names = new MapEditorNames(this, Proto);
+        _places = new MapPlaces(this);
+        Work = new MapWorkArea(() => Rules);
+        GroundView = new MapGroundView(() => Rules);
+        Sites = new MapSites(this);
+        _aim = new MapPlaceAim(_globe, () => Rules);
     }
 
     public override void Update(float deltaTime)
@@ -207,10 +239,14 @@ public sealed class MapEditorSystem : EntitySystem
             _view.PreciseFocus += now.Focus - previous;
             _followBody = now.Focus;
         }
+        if (_arriving && !_worldDirty) Arrive();
+        _globe.Sync(at => _surface.Upright(at));
         Fly(deltaTime);
+        _globe.Update(deltaTime);
         bool blockCamMouse = Gizmo.Dragging || _velHandleDrag || _looking || _drops.IsOpen
-            || (ActivePlaceTool != MapPlaceTool.None && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f);
-        _view.UpdateCamera(blockMouse: blockCamMouse);
+            || (ActivePlaceTool != MapPlaceTool.None && !(_aim.Far && ActivePlaceTool != MapPlaceTool.OrbitStamp) && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f);
+        _globe.Mouse(blockCamMouse);
+        _view.UpdateCamera(blockMouse: blockCamMouse || _globe.Over);
         if (_telescopic.Update(_bodies, _rails, EyePosition, _view.Focus, _view.Distance, out string? switchedTo))
         {
             _uiDirty = true;
@@ -225,6 +261,7 @@ public sealed class MapEditorSystem : EntitySystem
             _uiDirty = true;
         }
         if (_spawn.IsOpen || _spawn.Placing) ActivePlaceTool = MapPlaceTool.None;
+        Work.Sync(_globe, _view, _dragging || Gizmo.Dragging);
         HandleViewportInput();
         if (_snapshotPending && !_dragging && !Gizmo.Dragging && !_velHandleDrag) CommitUndoSnapshot();
         if (_handedOff || _root == Entity.Null) return;
@@ -232,6 +269,7 @@ public sealed class MapEditorSystem : EntitySystem
         if (_worldDirty) Rebuild();
         FollowGhost();
         _painter.Draw(_overlay, Objects(), _selUid, _ruler);
+        _names.Draw(_globe, NamedPlaces());
         if (_uiDirty) RefreshUi();
         _drops.Sync();
         _table?.Sync(_propTable, _props, _propIndex);
@@ -252,9 +290,16 @@ public sealed class MapEditorSystem : EntitySystem
         _drops.Add("body", "BodyLabel", ListBodies, () => _bodyChoices.IndexOf(ActiveBodyForTools() ?? "System"), PickBodyFromDropdown);
         _drops.Add("sel", "SelectionLabel", ListObjects, () => _listed.IndexOf(_selUid), i => Select(_listed[i]));
         _drops.Add("template", "StampTemplateLabel", ListStampTemplates, () => _stampTemplates.IndexOf(_stampTemplate), i => { if (i >= 0 && i < _stampTemplates.Count) { _stampTemplate = _stampTemplates[i]; _uiDirty = true; } });
+        var places = _drops.Add("places", "PlacesButton", _places.List, () => -1, _places.Pick);
+        (places.Typed, places.Nothing) = (_places.Typed, MapPlaces.Hint);
+        _drops.Add("ground", "GroundViewButton", () => MapGroundView.Names, () => (int)GroundView.Show, i => { GroundView.Show = (MapGroundShow)i; SetStatus(GroundView.Told); });
+        _drops.Add("site-size", "SiteSizeButton", () => Rules.SiteSizes.Select(MapSites.SizeText).ToList(), () => Sites.Size, i => { Sites.Size = i; _uiDirty = true; });
+        _drops.Add("site-slope", "SiteSlopeButton", () => Rules.SiteSlopes.Select(MapSites.SlopeText).ToList(), () => Sites.Slope, i => { Sites.Slope = i; _uiDirty = true; });
+        _drops.Add("sites", "SitesButton", Sites.List, () => -1, Sites.Pick);
         _drops.Add("grid", "GridLabel", () => Rules.Grids.Select(GridText).ToList(), () => _gridIndex, i => _gridIndex = i);
         _drops.Add("time", "TimeButton", () => Rules.TimeSpeeds.Select(s => TimeText(s)).ToList(), () => _timeIndex, i => { _timeIndex = i; _sky.Speed(Rules.TimeSpeeds[_timeIndex]); });
         _drops.Attach(root);
+        _names.Attach(root);
         _idInput = Proto.FindWidget(root, "MapIdInput");
         _nameInput = Proto.FindWidget(root, "MapNameInput");
         _selLabel = Proto.FindWidget(root, "SelectionLabel");
@@ -264,6 +309,8 @@ public sealed class MapEditorSystem : EntitySystem
         _countLabel = Proto.FindWidget(root, "CountLabel");
         _propTable = Proto.FindWidget(root, "PropTable");
         _timeButton = Proto.FindWidget(root, "TimeButton");
+        (_groundViewButton, _siteSizeButton, _siteSlopeButton, _siteCoastButton) =
+            (Proto.FindWidget(root, "GroundViewButton"), Proto.FindWidget(root, "SiteSizeButton"), Proto.FindWidget(root, "SiteSlopeButton"), Proto.FindWidget(root, "SiteCoastButton"));
         _handsButton = Proto.FindWidget(root, "HandsButton");
         _flyButton = Proto.FindWidget(root, "FlyButton");
         _whereLabel = Proto.FindWidget(root, "WhereLabel");
@@ -298,6 +345,7 @@ public sealed class MapEditorSystem : EntitySystem
         _view.Pitch = 0.65f;
         _view.Yaw = 0.35f;
         _view.FocusOffset = Vector3.Zero;
+        _arriving = true;
 
         RefreshFiles();
         RefreshStampTemplates();
@@ -374,6 +422,10 @@ public sealed class MapEditorSystem : EntitySystem
         _view.Close();
         Free(false);
         ActivePlaceTool = MapPlaceTool.None;
+        _leftAt[_mapId] = _globe.Now;
+        _globe.Forget();
+        _names.Detach();
+        (_pressed, _townHeld) = (null, null);
         _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _bodyLabel = _templateLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = _orbitsButton = _stampActionsPanel = _spawnActionsPanel = _settlementActionsPanel = _placeSurfaceBtn = _placeOrbitBtn = _placeSpawnBtn = _placeRoadBtn = Entity.Null;
         _dragging = _velHandleDrag = false;
     }
@@ -397,7 +449,10 @@ public sealed class MapEditorSystem : EntitySystem
     public bool LoadFile(string id)
     {
         _levels.Clear();
-        return Read(id);
+        if (_root != Entity.Null && !_arriving) _leftAt[_mapId] = _globe.Now;
+        if (!Read(id)) return false;
+        _arriving = true;
+        return true;
     }
 
     private bool Read(string id)
@@ -421,6 +476,8 @@ public sealed class MapEditorSystem : EntitySystem
     private void Open(MapDocument doc, string id)
     {
         (_doc, _mapId) = (doc, id);
+        _globe.Forget();
+        (_pressed, _townHeld, _arriving) = (null, null, false);
         _ghost.Forget();
         _ruler.Clear();
         _telescopic.Reset();
@@ -578,10 +635,13 @@ public sealed class MapEditorSystem : EntitySystem
                 if (!_singlePlayer.Play(_mapId)) { _handedOff = false; SetStatus(_singlePlayer.LastError); _worldDirty = true; }
                 break;
 
-            case "map:add-prop": _target.Put("Light", new SpawnSpot(Snap(PlacementPoint() with { Y = 3 }).ToDouble(), Quaternion.Identity), out _); break;
+            case "map:add-prop":
+                var lamp = PlacementSpot();
+                _target.Put("Light", lamp with { At = lamp.At + (lamp.Up * 3f).ToDouble() }, out _);
+                break;
             case var add when add.StartsWith("map:add-", StringComparison.Ordinal):
                 if (Proto.EnumeratePrototypes<SpawnPartPrototype>().FirstOrDefault(p => p.ID.Equals(add["map:add-".Length..], StringComparison.OrdinalIgnoreCase)) is { } part)
-                    _target.Put(part, new SpawnSpot(Snap(PlacementPoint()).ToDouble(), Quaternion.Identity), out _);
+                    _target.Put(part, PlacementSpot(), out _);
                 break;
             case "map:spawn":
                 ActivePlaceTool = MapPlaceTool.None;
@@ -598,6 +658,8 @@ public sealed class MapEditorSystem : EntitySystem
 
             case "map:grid": _gridIndex = (_gridIndex + 1) % Rules.Grids.Length; break;
             case "map:grid-back": _gridIndex = (_gridIndex + Rules.Grids.Length - 1) % Rules.Grids.Length; break;
+
+            case "map:site-coast": Sites.Coast = !Sites.Coast; break;
 
             case "map:hands":
                 _ghost.Grabbing = !_ghost.Grabbing;
@@ -622,7 +684,9 @@ public sealed class MapEditorSystem : EntitySystem
                 SetStatus(Gizmo.Local ? "Gizmo space: Local" : "Gizmo space: World");
                 break;
             case "map:view-system": Look(_sky.System(), "The solar system."); break;
-            case "map:view-planet": Look(_sky.Planet(), "The planet the map is on."); break;
+            case "map:view-planet": WholePlanet(); break;
+            case "map:back": if (!_globe.Back()) SetStatus("There is no earlier view."); break;
+            case "map:north": _globe.North(); break;
             case "map:view-level": if (SelectedBody != null) Select(0); Look((Vector3D<double>.Zero, 28f), "The map."); break;
             case "map:orbits-toggle":
                 ShowAllOrbits = !ShowAllOrbits;
@@ -769,6 +833,11 @@ public sealed class MapEditorSystem : EntitySystem
         SetStatus($"Redo ({_redo.Count} left).");
     }
 
+    /// <summary>The ground in the middle of the view over a planet, else <see cref="PlacementPoint"/> on the grid.</summary>
+    private SpawnSpot PlacementSpot() =>
+        _globe.Over && (_view.Focus.Length > Rules.NamesFrom || MathF.Abs(_view.Upright.W) < 0.9999f) && _globe.TryUnder(new Vector2(Input.FramebufferSize.X, Input.FramebufferSize.Y) * 0.5f, out var at)
+            ? new SpawnSpot(at, _surface.Upright(at)) : new SpawnSpot(Snap(PlacementPoint()).ToDouble(), Quaternion.Identity);
+
     /// <summary>Where new objects go: the ground point under the screen centre (or the orbit focus).</summary>
     private Vector3 PlacementPoint()
     {
@@ -852,7 +921,9 @@ public sealed class MapEditorSystem : EntitySystem
     {
         if (Selected is not { } source) return;
         var copy = _doc.AddCopy(source);
-        SetPosition(copy, PositionOf(source) + new Vector3(Grid * 2f, 0, 0));
+        // Beside it: a town is some hundred metres wide.
+        float beside = KindOf(source) == MapObjectKind.Settlement ? Rules.TownFrom : Grid * 2f;
+        SetPosition(copy, PositionOf(source) + Vector3.Transform(Vector3.UnitX * beside, LevelAt(PositionOf(source))));
         string name = NameOf(source).TrimEnd("0123456789".ToCharArray());
         if (name.Length > 0) SetName(copy, UniqueName(name));
         Added(copy);
@@ -875,11 +946,25 @@ public sealed class MapEditorSystem : EntitySystem
     {
         if (SelectedBody is { } id && _sky.Frame(id) is { } body)
         {
-            Look(body, $"Following {id}.");
+            _view.MaxDistance = MathF.Max(_view.MaxDistance, body.Distance * 2f);
+            if (_globe.Whole(id) is { } whole) _globe.FlyTo(whole);
+            else Look(body, string.Empty);
+            SetStatus($"Following {id}.");
             _followBody = body.Focus;
             return;
         }
-        if (Selected is not { } e) { _view.FocusOffset = Vector3.Zero; return; }
+        if (Selected is null) { if (!_globe.Over) _view.FocusOffset = Vector3.Zero; return; }
+        var was = _globe.Now;
+        LookAtSelected();
+        var to = _globe.Now;
+        // It was worked out by looking; over a planet the view flies there instead of jumping.
+        (_view.PreciseFocus, _view.Distance) = (was.Focus, was.Distance);
+        _globe.FlyTo(to with { Yaw = was.Yaw, Pitch = _globe.Over ? Rules.FlightPitch : was.Pitch });
+    }
+
+    private void LookAtSelected()
+    {
+        if (Selected is not { } e) return;
         if (_selKind == MapObjectKind.Stamp && _stamps.TryWhere(e, out var at, out _, out var hull))
         {
             _view.PreciseFocus = at;
@@ -892,10 +977,10 @@ public sealed class MapEditorSystem : EntitySystem
             _view.Distance = 12f;
             return;
         }
-        if (_selKind == MapObjectKind.Settlement && _patch.EntityOf(e.Uid) is var liveSettle && liveSettle != Entity.Null && _settlements.TryGetPlan(liveSettle, out var plan) && plan.Anchor != default)
+        if (_selKind == MapObjectKind.Settlement)
         {
-            _view.PreciseFocus = plan.Anchor;
-            _view.Distance = 65f;
+            _view.PreciseFocus = TownAt(e);
+            _view.Distance = Rules.TownFrom;
             return;
         }
         var transform = Proto.Get<TransformComponent>(e);
@@ -948,10 +1033,95 @@ public sealed class MapEditorSystem : EntitySystem
     private void Look((Vector3D<double> Focus, float Distance)? at, string said)
     {
         if (at is not { } view) { SetStatus("This map isn't on a planet of a solar system."); return; }
+        _globe.Remember();
         _followBody = null;
         _view.MaxDistance = MathF.Max(_view.MaxDistance, view.Distance * 2f);
         (_view.PreciseFocus, _view.Distance) = (view.Focus, Math.Clamp(view.Distance, 0.3f, _view.MaxDistance));
         SetStatus(said);
+    }
+
+    private void WholePlanet()
+    {
+        if (_sky.Planet() is not { } planet) { SetStatus("This map isn't on a planet of a solar system."); return; }
+        _followBody = null;
+        _view.MaxDistance = MathF.Max(_view.MaxDistance, planet.Distance * 2f);
+        string? id = _globe.Over && _globe.Globe.Ground != null ? _globe.Globe.Id : _bodies.TryPlanet(0, out string home, out _) ? home : null;
+        if (id != null && _globe.Whole(id) is { } whole) _globe.FlyTo(whole);
+        else Look(planet, string.Empty);
+        SetStatus("The whole planet. The wheel goes to what is under the mouse.");
+    }
+
+    /// <summary>Flies to a latitude and longitude of the planet in view, or of the one the map is on.</summary>
+    public void GoTo(double latitude, double longitude)
+    {
+        string? id = _globe.Over ? _globe.Globe.Id : _bodies.TryPlanet(0, out string home, out _) ? home : null;
+        if (id == null || _globe.Place(id, latitude, longitude, Rules.TownFrom) is not { } place) { SetStatus("There is no planet here to go to."); return; }
+        _followBody = null;
+        _globe.FlyTo(place);
+        SetStatus(string.Create(CultureInfo.InvariantCulture, $"{id} at {latitude:0.####}, {longitude:0.####}."));
+    }
+
+    internal void Say(string text) => SetStatus(text);
+
+    /// <summary>Looks at the map as it was left, or else, on a planet, at where players start.</summary>
+    private void Arrive()
+    {
+        _arriving = false;
+        if (_leftAt.TryGetValue(_mapId, out var left))
+        {
+            _view.MaxDistance = MathF.Max(_view.MaxDistance, left.Distance);
+            _globe.FlyTo(left, remember: false, atOnce: true);
+            return;
+        }
+        if (!_bodies.TryPlanet(0, out _, out _)) return;
+        var start = _doc.Entities.FirstOrDefault(e => Proto.Has<SpawnPointComponent>(e) && Proto.Get<SpawnPointComponent>(e).Kind == SpawnKind.Player);
+        if (start != null) _globe.FlyTo(_globe.Now with { Focus = PositionOf(start).ToDouble(), Distance = Rules.PlaceFrom }, remember: false, atOnce: true);
+    }
+
+    /// <summary>What is listed as a place, by what the list says of it: towns first, then levels and spawns, then what has a name.</summary>
+    internal IEnumerable<(int Uid, string Name)> PlacesOnMap() =>
+        Objects().Where(IsPlace).OrderBy(e => KindOf(e) switch { MapObjectKind.Settlement => 0, MapObjectKind.Stamp => 1, MapObjectKind.Spawn => 2, _ => 3 })
+            .Select(e => (e.Uid, NameOf(e) is { Length: > 0 } name ? $"{name}   {Describe(e.Uid).Replace($" '{name}'", string.Empty)}" : Describe(e.Uid)));
+
+    private bool IsPlace(MapEntity e) => KindOf(e) is MapObjectKind.Settlement or MapObjectKind.Stamp or MapObjectKind.Spawn or MapObjectKind.Zone or MapObjectKind.Lane || NameOf(e).Length > 0;
+
+    private IEnumerable<(Vector3D<double> At, string Name)> NamedPlaces()
+    {
+        string Short(MapEntity e) => NameOf(e) is { Length: > 0 } name ? name
+            : KindOf(e) == MapObjectKind.Stamp ? Proto.Get<LevelStampComponent>(e).Level : KindOf(e) == MapObjectKind.Spawn ? $"{Proto.Get<SpawnPointComponent>(e).Kind} spawn" : e.Proto;
+        // What is selected keeps its own name when names run together.
+        foreach (var e in Objects().Where(IsPlace).OrderBy(e => e.Uid == _selUid ? 0 : KindOf(e) == MapObjectKind.Settlement ? 1 : 2))
+            yield return (PositionOf(e).ToDouble(), Short(e));
+        if (!ShowOrbits) yield break;
+        foreach (var (body, at, _) in _rails.Chart(0, 0))
+            if (!_globe.Over || body.Id != _globe.Globe.Id) yield return (at, body.Id);
+    }
+
+    /// <summary>The middle of a town on the ground, as the map has it now.</summary>
+    internal Vector3D<double> TownAt(MapEntity e)
+    {
+        var town = Proto.Get<SettlementComponent>(e);
+        if (!SettlementPlacement.TryMiddle(town, out var way))
+        {
+            var (x, z) = SettlementPlacement.FlatMiddle(town);
+            return new(x, 0.0, z);
+        }
+        return MapGlobe.TryGet(_bodies, _ground, town.On, out var globe) ? globe.At(way, globe.Radius + globe.Land(way)) : default;
+    }
+
+    private void MoveTown(MapEntity e, Vector3D<double> to)
+    {
+        var town = Proto.Get<SettlementComponent>(e);
+        if (!SettlementPlacement.OnPlanet(town)) Proto.Edit(e, (ref SettlementComponent s) => SettlementPlacement.MoveTo(ref s, to.X, to.Z));
+        else if (MapGlobe.TryGet(_bodies, _ground, town.On, out var globe)) Proto.Edit(e, (ref SettlementComponent s) => SettlementPlacement.MoveTo(ref s, globe.Way(to)));
+    }
+
+    /// <summary>East, up and north where something is, as the turn from X, Y and -Z. Away from planets these are the map's own.</summary>
+    private Quaternion LevelAt(Vector3 at)
+    {
+        if (!MapGlobe.TryFind(_bodies, _ground, _rails, at.ToDouble(), Rules.PlanetReach, out var globe) || (at.ToDouble() - globe.Middle).Length < globe.Radius * 0.5) return Quaternion.Identity;
+        var q = globe.Level(at.ToDouble());
+        return Quaternion.Normalize(new Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W));
     }
 
     internal bool TrySpawnPose(MapEntity e, out Vector3D<double> at, out Quaternion turn)
@@ -974,12 +1144,14 @@ public sealed class MapEditorSystem : EntitySystem
     {
         if (Proto.Has<LevelStampComponent>(e) && _stamps.TryWhere(e, out var at, out _, out _)) return at.ToFloat();
         if (Proto.Has<SpawnPointComponent>(e) && TrySpawnPose(e, out var sAt, out _)) return sAt.ToFloat();
+        if (Proto.Has<SettlementComponent>(e)) return TownAt(e).ToFloat();
         return Proto.Get<TransformComponent>(e).Position.ToFloat();
     }
 
     internal void SetPosition(MapEntity e, Vector3 p)
     {
         if (Proto.Has<LevelStampComponent>(e)) _stamps.Move(e, p.ToDouble());
+        else if (Proto.Has<SettlementComponent>(e)) MoveTown(e, p.ToDouble());
         else if (Proto.Has<SpawnPointComponent>(e) && !string.IsNullOrWhiteSpace(Proto.Get<SpawnPointComponent>(e).On))
         {
             var sp = Proto.Get<SpawnPointComponent>(e);
@@ -1008,6 +1180,25 @@ public sealed class MapEditorSystem : EntitySystem
         else PutAt(e, p);
     }
 
+    /// <summary>Moves something sideways. It stays as high over the ground as it was.</summary>
+    public void Slide(MapEntity e, Vector3 to)
+    {
+        if (Proto.Has<LevelStampComponent>(e) && Proto.Get<LevelStampComponent>(e) is { On.Length: > 0, Moves: false } stamp)
+        {
+            SetPosition(e, to);
+            Proto.Edit(e, (ref LevelStampComponent s) => s.Height = stamp.Height);
+            _stamps.Invalidate(e);
+        }
+        else if (Proto.Has<SpawnPointComponent>(e) && Proto.Get<SpawnPointComponent>(e) is var spawn && !string.IsNullOrWhiteSpace(spawn.On))
+        {
+            SetPosition(e, to);
+            Proto.Edit(e, (ref SpawnPointComponent s) => s.Height = spawn.Height);
+        }
+        else if (!Proto.Has<SettlementComponent>(e) && !Proto.Has<LevelStampComponent>(e) && Work.On && Work.Over(PositionOf(e).ToDouble()) is var over && Math.Abs(over) < Rules.GroundedTo)
+            PutAt(e, Work.From(Work.To(to.ToDouble()), over).ToFloat());
+        else SetPosition(e, to);
+    }
+
     private void PutAt(MapEntity e, Vector3 p) => Proto.Edit(e, (ref TransformComponent t) => t.Position = p.ToDouble());
 
     public Vector3 PositionOf(int uid) => _doc.Find(uid) is { } e ? PositionOf(e) : Vector3.Zero;
@@ -1026,6 +1217,12 @@ public sealed class MapEditorSystem : EntitySystem
         if (_selKind == MapObjectKind.Spawn && !string.IsNullOrWhiteSpace(Proto.Get<SpawnPointComponent>(e).On))
         {
             Proto.Edit(e, (ref SpawnPointComponent s) => s.Heading = (float)Math.IEEERemainder(s.Heading - degrees, 360.0));
+            Edited();
+            return;
+        }
+        if (_selKind == MapObjectKind.Settlement)
+        {
+            Proto.Edit(e, (ref SettlementComponent s) => SettlementPlacement.Turn(ref s, degrees));
             Edited();
             return;
         }
@@ -1069,7 +1266,8 @@ public sealed class MapEditorSystem : EntitySystem
         {
             if (KindOf(e) is MapObjectKind.Brush or MapObjectKind.Stamp) continue;
             var pos = KindOf(e) == MapObjectKind.Spawn && TrySpawnPose(e, out var sAt, out _)
-                ? sAt : Proto.Get<TransformComponent>(e).Position;
+                ? sAt : KindOf(e) == MapObjectKind.Settlement ? TownAt(e) : Proto.Get<TransformComponent>(e).Position;
+            if (_globe.Over && _globe.Globe.Hides(rayOrigin, pos)) continue;
             if (!EditorViewport.TryProject(pos, out Vector2 screen)) continue;
             float px = Vector2.Distance(screen, mouse);
             if (px < bestPx) { bestPx = px; uid = e.Uid; }
@@ -1124,7 +1322,6 @@ public sealed class MapEditorSystem : EntitySystem
         if (Input.CursorMode != mode) Input.SetCursorMode(mode);
         else if (mode == EngineCursorMode.Raw) _view.Look(Input.MouseDelta);
 
-        _view.Upright = _surface.Upright(_view.Focus);
         bool ctrl = Input.IsKeyDownRaw(Key.ControlLeft) || Input.IsKeyDownRaw(Key.ControlRight);
         if (typing) return;
         _view.Basis(out Vector3 forward, out Vector3 right, out _);
@@ -1136,6 +1333,16 @@ public sealed class MapEditorSystem : EntitySystem
         if (ctrl && !letters) way -= up; // Ctrl with a letter is a shortcut
         if (way.LengthSquared() < 1e-6f) return;
         bool fast = Input.IsKeyDownRaw(Key.ShiftLeft) || Input.IsKeyDownRaw(Key.ShiftRight);
+        float speed = MathF.Max(Rules.SlowestFlight, _view.Distance * Rules.FlySpeed) * (fast ? Rules.FastFlight : 1f) * deltaTime;
+        _followBody = null;
+        if (_globe.Over && !_looking)
+        {
+            // Over a planet ahead is along the ground, however steeply one looks down on it.
+            float Held(Key plus, Key minus) => ctrl ? 0f : (Input.IsKeyDownRaw(plus) ? 1f : 0f) - (Input.IsKeyDownRaw(minus) ? 1f : 0f);
+            float rise = (Input.IsKeyDownRaw(Key.Space) ? 1f : 0f) - (ctrl && !letters ? 1f : 0f);
+            _globe.Go(Held(Key.W, Key.S) * speed, Held(Key.D, Key.A) * speed, rise * speed);
+            return;
+        }
         _view.Fly(Vector3.Normalize(way) * MathF.Max(Rules.SlowestFlight, _view.Distance * Rules.FlySpeed) * (fast ? Rules.FastFlight : 1f) * deltaTime);
     }
 
@@ -1191,6 +1398,9 @@ public sealed class MapEditorSystem : EntitySystem
             else if (Input.IsKeyPressedRaw(Key.X)) Handle("map:gizmo-space");
             else if (Input.IsKeyPressedRaw(Key.Delete)) Handle("map:delete");
             else if (Input.IsKeyPressedRaw(Key.F)) Handle("map:focus");
+            else if (Input.IsKeyPressedRaw(Key.Home)) Handle("map:north");
+            else if (Input.IsKeyPressedRaw(Key.Backspace)) Handle("map:back");
+            else if (Input.IsKeyPressedRaw(Key.P)) Handle("map:places-dropdown");
             else if (Input.IsKeyPressedRaw(Key.G)) Handle(shift ? "map:grid-back" : "map:grid");
             else if (Input.IsKeyPressedRaw(Key.Tab)) Handle(shift ? "map:sel-prev" : "map:sel-next");
             else if (Input.IsKeyPressedRaw(Key.LeftBracket)) Rotate(shift ? -90f : -15f);
@@ -1209,6 +1419,9 @@ public sealed class MapEditorSystem : EntitySystem
             if (_selKind != null)
             {
                 _view.Basis(out Vector3 forward, out Vector3 right, out _);
+                // Along east, north and up where the thing is, whichever of them the view is turned to.
+                var level = LevelAt(PositionOf(_selUid));
+                (forward, right) = (Vector3.Transform(forward, Quaternion.Conjugate(level)), Vector3.Transform(right, Quaternion.Conjugate(level)));
                 Vector3 flatF = Vector3.Normalize(new Vector3(forward.X, 0, forward.Z) + new Vector3(1e-5f, 0, 0));
                 Vector3 flatR = Vector3.Normalize(new Vector3(right.X, 0, right.Z) + new Vector3(1e-5f, 0, 0));
                 Vector3 nudge = Vector3.Zero;
@@ -1219,11 +1432,17 @@ public sealed class MapEditorSystem : EntitySystem
                 if (Input.IsKeyRepeatingRaw(Key.PageUp)) nudge += Vector3.UnitY;
                 if (Input.IsKeyRepeatingRaw(Key.PageDown)) nudge -= Vector3.UnitY;
                 if (nudge != Vector3.Zero)
-                    SetPosition(_selUid, PositionOf(_selUid) + nudge * Grid * (shift ? 4f : 1f));
+                {
+                    var to = PositionOf(_selUid) + Vector3.Transform(nudge, level) * Grid * (shift ? 4f : 1f);
+                    if (nudge.Y == 0f && Selected is { } slides) { Slide(slides, to); Edited(); }
+                    else SetPosition(_selUid, to);
+                }
             }
         }
 
-        if (Input.IsMouseCapturedByUi && !_dragging && !Gizmo.Dragging && !_velHandleDrag || Input.CursorMode == EngineCursorMode.Raw) return;
+        if (Input.IsMouseCapturedByUi && _pressed == null && !_dragging && !Gizmo.Dragging && !_velHandleDrag || Input.CursorMode == EngineCursorMode.Raw) return;
+
+        if (UpdatePressed()) return;
 
         // Interactive click-to-place planetary / orbital stamp & spawn modes win over normal selection.
         if (ActivePlaceTool != MapPlaceTool.None)
@@ -1250,6 +1469,7 @@ public sealed class MapEditorSystem : EntitySystem
         {
             bool alt = Input.IsKeyDownRaw(Key.AltLeft) || Input.IsKeyDownRaw(Key.AltRight); // then the game itself lets the hands click
             if (!alt && _ghost.Click(origin, dir) || alt && _ghost.Grabbing) return;
+            if (HoldNode() || HoldTown()) return;
             bool twice = _sinceClick.Elapsed.TotalSeconds < Rules.DoubleClick;
             _sinceClick.Restart();
             // Stamp handles and geometry take priority over the planet behind them.
@@ -1265,6 +1485,7 @@ public sealed class MapEditorSystem : EntitySystem
             if (stamp == null && !alt && ShowOrbits &&
                 _sky.Pick(origin, dir, Input.MousePosition) is { } body)
             {
+                if (Press(body, twice)) return;
                 bool frame = twice && SelectedBody == body;
                 SelectBody(body);
                 if (frame) FocusSelection();
@@ -1285,6 +1506,14 @@ public sealed class MapEditorSystem : EntitySystem
                     SetStatus($"Drag {Describe(uid)} over its planet. Height stays fixed.");
                     return;
                 }
+                if (Work.On && Selected is { } stands && _selKind != MapObjectKind.Settlement && Work.Over(PositionOf(uid).ToDouble()) is var over && Math.Abs(over) < Rules.GroundedTo
+                    && _globe.TryUnder(Input.MousePosition, out var under))
+                {
+                    _slid = (Work.To(PositionOf(uid).ToDouble()) - Work.To(under), over, MapMath.Euler(Proto.GetEuler(stands)), PositionOf(uid));
+                    (_stampDown, _dragging) = (Input.MousePosition, true);
+                    SetStatus($"Selected {Describe(uid)}. Drag it along the ground.");
+                    return;
+                }
                 // Drag on the object's own height plane.
                 _dragPlane = PositionOf(uid).Y;
                 if (RayPlane(origin.ToFloat(), dir, _dragPlane, out Vector3 hit))
@@ -1294,12 +1523,15 @@ public sealed class MapEditorSystem : EntitySystem
                 }
                 SetStatus($"Selected {Describe(uid)}.");
             }
-            else Select(0);
+            else if (!Press(null, twice)) Select(0);
         }
 
         if (_dragging)
         {
-            if (!Input.IsMouseButtonDown(MouseButton.Left) || _selKind == null) { _dragging = false; _surfaceDrag = _spawnSurfaceDrag = false; return; }
+            if (!Input.IsMouseButtonDown(MouseButton.Left) || _selKind == null) { _dragging = false; _surfaceDrag = _spawnSurfaceDrag = false; _townHeld = null; _nodeHeld = null; _slid = null; return; }
+            if (_nodeHeld != null) { DragNode(); return; }
+            if (_slid != null) { DragAlong(); return; }
+            if (_townHeld != null) { DragTown(); return; }
             if ((_surfaceDrag || _spawnSurfaceDrag) && Selected is { } anchored)
             {
                 if (Vector2.DistanceSquared(Input.MousePosition, _stampDown) > 4f &&
@@ -1322,6 +1554,108 @@ public sealed class MapEditorSystem : EntitySystem
         }
     }
 
+    /// <summary>The ground was pressed on. Let go there, it is a click: what was selected isn't any more. Moved, the ground goes along.</summary>
+    private bool Press(string? body, bool twice)
+    {
+        if (!_globe.Over || body != null && body != _globe.Globe.Id || !_globe.Hold(Input.MousePosition)) return false;
+        _pressed = (Input.MousePosition, body, twice, false);
+        return true;
+    }
+
+    private bool UpdatePressed()
+    {
+        if (_pressed is not { } pressed) return false;
+        bool moved = pressed.Moved || Vector2.Distance(Input.MousePosition, pressed.Down) > Rules.DragFrom;
+        if (Input.IsMouseButtonDown(MouseButton.Left))
+        {
+            _pressed = pressed with { Moved = moved };
+            if (moved) _globe.Drag(Input.MousePosition);
+            return true;
+        }
+        _pressed = null;
+        var held = _globe.Held;
+        _globe.Release();
+        if (moved) return true;
+        if (pressed.Twice && held is { } at)
+        {
+            _globe.FlyTo(_globe.Now with { Focus = at, Distance = MathF.Max(Rules.PlaceFrom, _view.Distance * Rules.DiveShare) });
+            return true;
+        }
+        if (pressed.Body != null) SelectBody(pressed.Body);
+        else Select(0);
+        return true;
+    }
+
+    /// <summary>A town that is selected already is dragged by its marker or any of its buildings.</summary>
+    private bool HoldTown()
+    {
+        if (_selKind != MapObjectKind.Settlement || Selected is not { } town || !EditorViewport.TryMouseRay(out var origin, out var dir)
+            || !Pick(origin, dir, Input.MousePosition, out int uid) || uid != _selUid || !TryGround(out var at)) return false;
+        (_townHeld, _stampDown, _dragging) = (at - TownAt(town), Input.MousePosition, true);
+        _uiDirty = true;
+        BuildProps();
+        return true;
+    }
+
+    private void DragTown()
+    {
+        if (_townHeld is not { } off || Selected is not { } town || Vector2.Distance(Input.MousePosition, _stampDown) <= Rules.DragFrom || !TryGround(out var at)) return;
+        _stampDown = new Vector2(float.MinValue);
+        SetPosition(town, (at - off).ToFloat());
+        Edited();
+        SetStatus($"Moving {Describe(town.Uid)}. It is built again where you let go.");
+    }
+
+    /// <summary>A point of the selected town's roads is dragged by its dot.</summary>
+    private bool HoldNode()
+    {
+        if (_selKind != MapObjectKind.Settlement || !Handles || Selected is not { } town) return false;
+        var comp = Proto.Get<SettlementComponent>(town);
+        float nearest = Rules.NodePick;
+        int? held = null;
+        foreach (var node in comp.Nodes ?? [])
+            if (EditorViewport.TryProject(NodeWorldPos(comp, node), out var at, 1f) && Vector2.Distance(at, Input.MousePosition) is var off && off < nearest) (held, nearest) = (node.Id, off);
+        if (held == null) return false;
+        (_nodeHeld, _stampDown, _dragging) = (held, Input.MousePosition, true);
+        return true;
+    }
+
+    private void DragNode()
+    {
+        if (_nodeHeld is not { } id || Selected is not { } town || Vector2.Distance(Input.MousePosition, _stampDown) <= Rules.DragFrom || !TryGround(out var at)) return;
+        _stampDown = new Vector2(float.MinValue);
+        bool planet = SettlementPlacement.OnPlanet(Proto.Get<SettlementComponent>(town));
+        if (planet && !_globe.Over) return;
+        var to = planet ? _globe.Globe.Way(at) : at;
+        Proto.Edit(town, (ref SettlementComponent s) => SettlementPlacement.MoveNode(ref s, id, to));
+        Edited();
+        SetStatus($"Moving road point {id}. The town is built again where you let go.");
+    }
+
+    /// <summary>What stands on the ground goes along it, on the lines of the grid, and leans with the planet.</summary>
+    private void DragAlong()
+    {
+        if (_slid is not { } slid || Selected is not { } e || Vector2.Distance(Input.MousePosition, _stampDown) <= Rules.DragFrom || !_globe.TryUnder(Input.MousePosition, out var under)) return;
+        _stampDown = new Vector2(float.MinValue);
+        var to = Work.From(MapWorkArea.Snap(Work.To(under) + slid.Off, Grid), slid.Over).ToFloat();
+        if (Vector3.DistanceSquared(to, PositionOf(e)) < 1e-6f) return;
+        PutAt(e, to);
+        if (Vector3.Distance(to, slid.From) > Rules.LeansAfter)
+        {
+            var turned = Quaternion.Normalize(LevelAt(to) * Quaternion.Conjugate(LevelAt(slid.From)) * slid.Turned);
+            Proto.SetEuler(e, QuaternionExtensions.ToEulerZYX(turned) * (180f / MathF.PI));
+        }
+        Edited();
+    }
+
+    private bool TryGround(out Vector3D<double> at)
+    {
+        if (_globe.TryUnder(Input.MousePosition, out at)) return true;
+        if (_globe.Over || !_surface.TryMouse(0.0, out var spot)) return false;
+        at = spot.At;
+        return true;
+    }
+
     // =====================================================================================================
     // Gizmo (brushes and props)
     // =====================================================================================================
@@ -1329,7 +1663,7 @@ public sealed class MapEditorSystem : EntitySystem
     /// <summary>Move (grid snapped), rotate (15 deg snaps) and scale for the selected brush (its size in metres) or prop (its scale).</summary>
     public TransformGizmo Gizmo { get; } = new() { ShowScale = true, Local = true, RotateSnapDegrees = 15f };
 
-    internal Vector3D<double> EyePosition => SkeletonHierarchy.IsAlive(_view.Camera)
+    public Vector3D<double> EyePosition => SkeletonHierarchy.IsAlive(_view.Camera)
         ? _view.Camera.Get<TransformComponent>().Position : _view.Focus;
 
     /// <summary>The selected object's transform for the gizmo (brushes, props and stamped levels).</summary>
@@ -1340,6 +1674,12 @@ public sealed class MapEditorSystem : EntitySystem
         {
             if (!_stamps.TryWhere(stamp, out var at, out rotation, out _)) return false;
             position = at.ToFloat();
+            return true;
+        }
+        if (Selected is { } town && _selKind == MapObjectKind.Settlement)
+        {
+            position = PositionOf(town);
+            rotation = LevelAt(position);
             return true;
         }
         if (Selected is not { } e || _selKind is not (MapObjectKind.Brush or MapObjectKind.Prop)) return false;
@@ -1363,7 +1703,7 @@ public sealed class MapEditorSystem : EntitySystem
     {
         if (Selected is { } stamp && _selKind == MapObjectKind.Stamp)
         {
-            _stamps.Move(stamp, position.ToDouble());
+            Carry(stamp, position);
             if (_stamps.TryWhere(stamp, out _, out var was, out _))
             {
                 // Only what it turned round its own up: how it leans is typed.
@@ -1374,23 +1714,47 @@ public sealed class MapEditorSystem : EntitySystem
             Edited();
             return;
         }
+        if (Selected is { } town && _selKind == MapObjectKind.Settlement)
+        {
+            var turned = Quaternion.Normalize(Quaternion.Conjugate(LevelAt(PositionOf(town))) * rotation);
+            SetPosition(town, position);
+            float yaw = 2f * MathF.Atan2(turned.Y, turned.W) * 180f / MathF.PI;
+            if (MathF.Abs(yaw) > 0.01f) Proto.Edit(town, (ref SettlementComponent s) => SettlementPlacement.Turn(ref s, yaw));
+            Edited();
+            return;
+        }
         Vector3 euler = QuaternionExtensions.ToEulerZYX(rotation) * (180f / MathF.PI);
         euler = new Vector3(MathF.Round(euler.X, 3), MathF.Round(euler.Y, 3), MathF.Round(euler.Z, 3));
         _keptRotation = Quaternion.Normalize(rotation); _keptEuler = euler; _hasKept = true;
         if (Selected is not { } e || _selKind is not (MapObjectKind.Brush or MapObjectKind.Prop)) return;
-        SetPosition(e, position);
+        Carry(e, position);
         Proto.SetEuler(e, euler);
         if (_selKind == MapObjectKind.Brush) Proto.Edit(e, (ref MapBrushComponent b) => b.Size = Vector3.Max(scale, new Vector3(0.05f)));
         else Proto.Edit(e, (ref TransformComponent t) => t.Scale = Vector3.Max(scale, new Vector3(0.01f)));
         Edited();
     }
 
+    /// <summary>A handle that goes along the ground is dragged, not one that lifts.</summary>
+    private bool Sideways => Gizmo.Active is TransformGizmo.Handle.MoveX or TransformGizmo.Handle.MoveY or TransformGizmo.Handle.MoveZ && Gizmo.DragDelta.LengthSquared() > 0f
+        && MathF.Abs(Vector3.Dot(Vector3.Normalize(Gizmo.DragDelta), Vector3.Transform(Vector3.UnitY, Gizmo.Frame))) < 0.1f;
+
+    private void Carry(MapEntity e, Vector3 to)
+    {
+        if (Sideways) Slide(e, to);
+        else SetPosition(e, to);
+    }
+
+    /// <summary>What stands on the ground has handles when it is big enough to see. What is in orbit always has.</summary>
+    internal bool Handles => !_globe.Over || Gizmo.Dragging || _view.Distance < Rules.HandlesTo
+        || Selected is { } e && _selKind == MapObjectKind.Stamp && Proto.Get<LevelStampComponent>(e) is var stamp && (stamp.Velocity != Vector3.Zero || Math.Abs(stamp.Height) > Rules.HandlesTo);
+
     /// <summary>Runs the gizmo for the selection; true while the mouse is on (or dragging) one of its handles.</summary>
     private bool UpdateGizmo()
     {
-        if (!TryGizmoTarget(out var position, out var rotation, out var scale)) return false;
+        if (!Handles || !TryGizmoTarget(out var position, out var rotation, out var scale)) return false;
         Gizmo.MoveSnap = Grid;
-        Gizmo.ShowScale = _selKind != MapObjectKind.Stamp;
+        Gizmo.Frame = LevelAt(position);
+        Gizmo.ShowScale = _selKind is not (MapObjectKind.Stamp or MapObjectKind.Settlement);
         // Brush sizes are metres (snap to half the grid); prop scales are multipliers.
         bool brush = _selKind == MapObjectKind.Brush;
         Gizmo.ScaleSnap = brush ? Grid * 0.5f : 0.05f;
@@ -1425,7 +1789,7 @@ public sealed class MapEditorSystem : EntitySystem
         _worldDirty = false;
         // A level that is being dragged is put down once: until then its outline goes along.
         bool drags = _dragging || Gizmo.Dragging;
-        bool Waits(MapEntity e) => drags && e.Uid == _selUid && Proto.Has<LevelStampComponent>(e);
+        bool Waits(MapEntity e) => drags && e.Uid == _selUid && (Proto.Has<LevelStampComponent>(e) || Proto.Has<SettlementComponent>(e));
         _worldDirty = Selected is { } held && Waits(held);
         if (_patch.Show(_doc, _mapId, Waits))
         {
@@ -1479,6 +1843,10 @@ public sealed class MapEditorSystem : EntitySystem
         SetText(_templateLabel, $"Template: {(_stampTemplate.Length > 0 ? _stampTemplate : "(none)")}");
         SetText(_selLabel, SelectedBody is { } id ? $"{id} (initial orbit)" : _selKind == null ? "Nothing selected (click)" : Describe(_selUid));
         SetText(_gridLabel, GridText(Grid) + " (G)");
+        SetText(_groundViewButton, $"Colour ground: {MapGroundView.Names[(int)GroundView.Show].ToLowerInvariant()}");
+        SetText(_siteSizeButton, MapSites.SizeText((float)Sites.Wish.Size));
+        SetText(_siteSlopeButton, MapSites.SlopeText((float)Sites.Wish.Steepest));
+        SetText(_siteCoastButton, Sites.Coast ? "Coast only" : "Anywhere");
         SetText(_orbitsButton, ShowAllOrbits ? "Orbits: all" : "Orbits: auto");
         SetText(_timeButton, TimeText(Rules.TimeSpeeds[_timeIndex]));
         SetText(_handsButton, _ghost.Grabbing ? "Hands: on" : "Hands: off");
@@ -1523,10 +1891,12 @@ public sealed class MapEditorSystem : EntitySystem
         return _bodies.AllBodies().FirstOrDefault();
     }
 
-    private void BeginPlaceTool(MapPlaceTool tool)
+    private void BeginPlaceTool(MapPlaceTool tool, bool say = true)
     {
         if (tool != MapPlaceTool.None && (_spawn.IsOpen || _spawn.Placing)) _spawn.Close();
         ActivePlaceTool = tool;
+        _aim.Forget();
+        _names.Note = null;
         _placePreviewValid = false;
         _placePreviewPath.Clear();
         _placeHeading = 0f;
@@ -1544,7 +1914,7 @@ public sealed class MapEditorSystem : EntitySystem
         else if (tool == MapPlaceTool.SurfaceStamp)
         {
             if (string.IsNullOrEmpty(_stampTemplate)) { ActivePlaceTool = MapPlaceTool.None; SetStatus("No stampable level templates available."); return; }
-            SetStatus($"Place Surface ({_stampTemplate}): click planet | Wheel: heading | Shift+Wheel: height | RMB/Esc: stop.");
+            SetStatus($"Place Surface ({_stampTemplate}): click planet (from far, the first click flies there) | Wheel: heading | Shift+Wheel: height | RMB/Esc: stop.");
         }
         else if (tool == MapPlaceTool.PlanetSpawn)
         {
@@ -1558,7 +1928,7 @@ public sealed class MapEditorSystem : EntitySystem
         else
         {
             _roadLastNodeId = -1;
-            SetStatus("Placement tool stopped.");
+            if (say) SetStatus("Placement tool stopped.");
         }
         _uiDirty = true;
     }
@@ -1613,6 +1983,31 @@ public sealed class MapEditorSystem : EntitySystem
         SetStatus($"Snapped {Describe(e.Uid)} to ground (h=0).");
     }
 
+    /// <summary>Where a tool puts things: the spot that was flown to, or what is under the mouse.</summary>
+    private bool TryPlaceRay(Vector3D<double> origin, Vector3 dir, out string body, out double lat, out double lon, out Vector3D<double> at, out Quaternion level)
+    {
+        if (_globe.Over && _globe.Globe.Ground != null)
+        {
+            (body, lat, lon, level) = (_globe.Globe.Id, 0.0, 0.0, Quaternion.Identity);
+            if (!_aim.TryAt(Input.MousePosition, out at)) return false;
+            (lat, lon) = _globe.Globe.Coordinates(at);
+            level = LevelAt(at.ToFloat());
+            return true;
+        }
+        return _bodies.TryRayBody(origin, dir, out body, out lat, out lon, out at, out level, landableOnly: true);
+    }
+
+    /// <summary>Says beside the preview what is wrong with the ground there, and turns it red. It can be put there all the same: a dock belongs in the water.</summary>
+    private string? Warn(string body, double lat, double lon, double half, Vector3D<double> at)
+    {
+        if (!_globe.Over || _globe.Globe.Id != body || _globe.Globe.Ground is not { } ground) return null;
+        string? wrong = GroundSite.Of(ground, SettlementPlacement.Direction(lat, lon), Math.Max(1.0, half)).Wrong(Rules.PlaceSteepest);
+        if (wrong == null) return null;
+        _placePreviewClear = false;
+        _names.Note = (at, wrong);
+        return wrong;
+    }
+
     private void UpdatePlacementTool()
     {
         if (Input.IsMouseButtonPressed(MouseButton.Right))
@@ -1629,7 +2024,8 @@ public sealed class MapEditorSystem : EntitySystem
 
         bool shift = Input.IsKeyDownRaw(Key.ShiftLeft) || Input.IsKeyDownRaw(Key.ShiftRight);
         float wheel = Input.ScrollDelta.Y;
-        if (MathF.Abs(wheel) > 0.0001f)
+        bool far = ActivePlaceTool != MapPlaceTool.OrbitStamp && _aim.Far;
+        if (MathF.Abs(wheel) > 0.0001f && !far)
         {
             if (ActivePlaceTool == MapPlaceTool.SurfaceStamp)
             {
@@ -1649,11 +2045,18 @@ public sealed class MapEditorSystem : EntitySystem
 
         _placePreviewValid = false;
         _placePreviewPath.Clear();
+        _names.Note = null;
         if (!EditorViewport.TryMouseRay(out var origin, out var dir)) return;
+        bool click = Input.IsMouseButtonPressed(MouseButton.Left);
+        if (click && ActivePlaceTool != MapPlaceTool.OrbitStamp && _aim.Dive(Input.MousePosition))
+        {
+            SetStatus("Flying down. Click again to place it here, or move the mouse first.");
+            click = false;
+        }
 
         if (ActivePlaceTool == MapPlaceTool.SurfaceStamp)
         {
-            if (!_bodies.TryRayBody(origin, dir, out string body, out double lat, out double lon, out _, out _, landableOnly: true))
+            if (!TryPlaceRay(origin, dir, out string body, out double lat, out double lon, out _, out _))
                 return;
             var spec = new LevelStampComponent
             {
@@ -1669,16 +2072,18 @@ public sealed class MapEditorSystem : EntitySystem
             if (slot != 0 && ships != null && ships.Between(slot, 0, out var pose)) (at, turn) = (pose.Of(at), Quaternion.Normalize(pose.TurnFloat * turn));
             (_placeStampSpec, _placePreviewAt, _placePreviewTurn, _placePreviewHull, _placePreviewValid, _placePreviewClear, _placePreviewError) =
                 (spec, at, turn, hull, at != default, fine, err);
+            string? wrong = fine ? Warn(body, lat, lon, Math.Max(hull.Half.X, hull.Half.Z), at) : err;
+            if (!fine) _names.Note = (at, err);
 
-            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            if (click)
             {
                 if (!fine) { SetStatus(err); return; }
                 var entry = _doc.Add("LevelStamp");
                 SetName(entry, UniqueName(_stampTemplate.ToLowerInvariant()));
                 Proto.Edit(entry, (ref LevelStampComponent s) => s = spec);
                 Added(entry);
-                SetStatus($"Stamped {_stampTemplate} on {body} ({spec.Latitude:0.##}, {spec.Longitude:0.##}, h={spec.Height:0.#} m).");
-                if (!shift) BeginPlaceTool(MapPlaceTool.None);
+                SetStatus($"Stamped {_stampTemplate} on {body} ({spec.Latitude:0.##}, {spec.Longitude:0.##}, h={spec.Height:0.#} m).{(wrong != null ? $" Careful: {wrong}." : "")}");
+                if (!shift) BeginPlaceTool(MapPlaceTool.None, say: false);
             }
             return;
         }
@@ -1743,7 +2148,7 @@ public sealed class MapEditorSystem : EntitySystem
                 (spec, at, turn, hull, hasDet, hasDet && !crashes, peri, apo, velW);
             _placePreviewError = crashes ? $"Orbit hits {body} (Pe {StampForm.Metres(low)} < ground {StampForm.Metres(maxElev)})" : string.Empty;
 
-            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            if (click)
             {
                 if (!hasDet || crashes) { SetStatus(_placePreviewError.Length > 0 ? _placePreviewError : "Invalid orbit."); return; }
                 var entry = _doc.Add("LevelStamp");
@@ -1751,14 +2156,14 @@ public sealed class MapEditorSystem : EntitySystem
                 Proto.Edit(entry, (ref LevelStampComponent s) => s = spec);
                 Added(entry);
                 SetStatus($"Stamped {_stampTemplate} into orbit round {body} (h={alt:0.#} m, v={round:0.#} m/s).");
-                if (!shift) BeginPlaceTool(MapPlaceTool.None);
+                if (!shift) BeginPlaceTool(MapPlaceTool.None, say: false);
             }
             return;
         }
 
         if (ActivePlaceTool == MapPlaceTool.PlanetSpawn)
         {
-            if (!_bodies.TryRayBody(origin, dir, out string body, out double lat, out double lon, out _, out _, landableOnly: true))
+            if (!TryPlaceRay(origin, dir, out string body, out double lat, out double lon, out _, out _))
                 return;
             var spec = new SpawnPointComponent
             {
@@ -1774,22 +2179,23 @@ public sealed class MapEditorSystem : EntitySystem
             var ships = Core.SystemRegistry.GetSystem<ShipSystem>();
             if (slot != 0 && ships != null && ships.Between(slot, 0, out var pose)) (at, turn) = (pose.Of(at), Quaternion.Normalize(pose.TurnFloat * turn));
             (_placeSpawnSpec, _placePreviewAt, _placePreviewTurn, _placePreviewValid, _placePreviewClear) = (spec, at, turn, true, true);
+            string? wrong = Warn(body, lat, lon, 1.0, at);
 
-            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            if (click)
             {
                 var entry = _doc.Add("PlayerSpawn");
                 SetName(entry, UniqueName("spawn"));
                 Proto.Edit(entry, (ref SpawnPointComponent s) => s = spec);
                 Added(entry);
-                SetStatus($"Placed PlayerSpawn on {body} ({spec.Latitude:0.##}, {spec.Longitude:0.##}, h=0 m).");
-                if (!shift) BeginPlaceTool(MapPlaceTool.None);
+                SetStatus($"Placed PlayerSpawn on {body} ({spec.Latitude:0.##}, {spec.Longitude:0.##}, h=0 m).{(wrong != null ? $" Careful: {wrong}." : "")}");
+                if (!shift) BeginPlaceTool(MapPlaceTool.None, say: false);
             }
             return;
         }
 
         if (ActivePlaceTool == MapPlaceTool.DrawRoad)
         {
-            bool onPlanet = _bodies.TryRayBody(origin, dir, out string body, out double lat, out double lon, out var hitPos, out var hitUp, landableOnly: true);
+            bool onPlanet = TryPlaceRay(origin, dir, out string body, out double lat, out double lon, out var hitPos, out var hitUp);
             if (!onPlanet)
             {
                 if (!_surface.TryAlong(origin, dir, 0.0, out var spot)) return;
@@ -1798,8 +2204,9 @@ public sealed class MapEditorSystem : EntitySystem
                 body = string.Empty;
             }
             (_placePreviewAt, _placePreviewTurn, _placePreviewValid, _placePreviewClear) = (hitPos, hitUp, true, true);
+            if (onPlanet) Warn(body, lat, lon, 4.0, hitPos);
 
-            if (Input.IsMouseButtonPressed(MouseButton.Left))
+            if (click)
                 AddRoadPoint(body, lat, lon, hitPos);
         }
     }
@@ -2106,13 +2513,22 @@ public sealed class MapEditorSystem : EntitySystem
         if (live == Entity.Null || !_settlements.TryGetPlan(live, out var plan)) return;
 
         // Draw settlement marker from Planet view
-        if (ShowOrbits && plan.Anchor != default)
-            pen.Point(plan.Anchor, selected ? new Vector4(1f, 1f, 1f, 1f) : new Vector4(1f, 0.78f, 0.25f, 0.9f), selected ? 14f : 10f);
+        if (ShowOrbits && !(_globe.Over && _globe.Globe.Hides(EyePosition, TownAt(e))))
+            pen.Point(TownAt(e), selected ? new Vector4(1f, 1f, 1f, 1f) : new Vector4(1f, 0.78f, 0.25f, 0.9f), selected ? 14f : 10f);
 
         if (!selected && ActivePlaceTool != MapPlaceTool.DrawRoad) return;
 
         var roadLineCol = new Vector4(1.0f, 0.82f, 0.28f, 0.9f);
         var nodeCol = new Vector4(0.35f, 0.95f, 1.0f, 1.0f);
+        // While it is dragged the town itself waits; where its roads will be goes along.
+        if (selected && (_dragging || Gizmo.Dragging))
+        {
+            foreach (var edge in comp.Edges ?? new())
+                if (comp.Nodes.Find(n => n.Id == edge.A) is { } a && comp.Nodes.Find(n => n.Id == edge.B) is { } b)
+                    pen.Line(NodeWorldPos(comp, a), NodeWorldPos(comp, b), roadLineCol, 2.4f);
+            foreach (var node in comp.Nodes) pen.Point(NodeWorldPos(comp, node), nodeCol, 10f);
+            return;
+        }
         foreach (var r in plan.Roads)
         {
             for (int i = 1; i < r.Stations.Count; i++)
@@ -2142,7 +2558,7 @@ public sealed class MapEditorSystem : EntitySystem
 
         if (ActivePlaceTool == MapPlaceTool.DrawRoad)
         {
-            pen.Point(_placePreviewAt, good, 12f);
+            pen.Point(_placePreviewAt, color, 12f);
             if (Selected is { } sel && _selKind == MapObjectKind.Settlement && _roadLastNodeId >= 0)
             {
                 var comp = Proto.Get<SettlementComponent>(sel);
@@ -2161,9 +2577,9 @@ public sealed class MapEditorSystem : EntitySystem
             Vector3 up = Vector3.Transform(Vector3.UnitY, _placePreviewTurn);
             Vector3 fwd = Vector3.Transform(Vector3.UnitZ, _placePreviewTurn);
             float s = MathF.Max(2f, _view.Distance * 0.02f);
-            pen.Line(_placePreviewAt, _placePreviewAt + (up * s).ToDouble(), good, 3f);
-            pen.Arrow(_placePreviewAt + (up * (s * 0.1f)).ToDouble(), _placePreviewAt + (up * (s * 0.1f) + fwd * (s * 0.8f)).ToDouble(), good, 2.5f, s * 0.2f);
-            pen.Point(_placePreviewAt, good, 12f);
+            pen.Line(_placePreviewAt, _placePreviewAt + (up * s).ToDouble(), color, 3f);
+            pen.Arrow(_placePreviewAt + (up * (s * 0.1f)).ToDouble(), _placePreviewAt + (up * (s * 0.1f) + fwd * (s * 0.8f)).ToDouble(), color, 2.5f, s * 0.2f);
+            pen.Point(_placePreviewAt, color, 12f);
             return;
         }
 

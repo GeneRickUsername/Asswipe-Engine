@@ -204,7 +204,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         if (_drops == null)
         {
             _drops = new EditorDropdowns(Proto, _interaction, "wpn");
-            _weaponDrop = _drops.Add("weapon", "WeaponLabel", () => _weaponIds, () => _weaponIndex, i => LoadWeapon(_weaponIds[i]));
+            _weaponDrop = _drops.Add("weapon", "WeaponLabel", () => _weaponIds, () => _weaponIndex, i => _leaveGuard.Switch(_dirty, _weaponIds[i], SetStatus, LoadWeapon));
             _skelDrop = _drops.Add("skel", "SkeletonLabel", () => _skeletons, () => _skeletons.IndexOf(_def.Preview), i => SetSkeleton(_skeletons[i]));
             _modelDrop = _drops.Add("model", "ModelLabel", () => _modelFiles, ModelIndex, i => SetModel(_modelFiles[i]));
             _drops.Add("sock", "SocketLabel", () => _def.Sockets.Select(s => $"{s.Name} ({s.Kind})").ToList(), () => _socket, SelectSocket);

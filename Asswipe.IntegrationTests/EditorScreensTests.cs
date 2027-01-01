@@ -31,5 +31,11 @@ public sealed class EditorScreensTests : IClassFixture<EditorScreensRun>
 
     [Theory, MemberData(nameof(Editors))] public void AnEditIsUndoneAndNotLost(string editor) => _run.Assert($"{editor}.undo");
 
+    [Theory, MemberData(nameof(Editors))] public void LoadingAnotherFileAsksFirst(string editor)
+    {
+        // These two have nothing else to load: one keeps all its poses, the other has one outfit.
+        if (editor is not ("HandPoseEditor" or "ArmorWorkshop")) _run.Assert($"{editor}.switch");
+    }
+
     [Fact] public void TunedMotionIsSavedToTheCharacter() { _run.Assert("motion.saved"); _run.Assert("motion.rest"); }
 }

@@ -180,8 +180,8 @@ public sealed class InventoryEditorSystem : EntitySystem
     private EditorDropdowns MakeDropdowns()
     {
         var drops = new EditorDropdowns(Proto, _interaction, "inv");
-        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => LoadPrototype(_protoIds[i]));
-        drops.Add("inv", "InvLabel", () => _invIds, () => _invIds.IndexOf(_working.ID), i => LoadInventory(_invIds[i]));
+        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty || _socketsDirty || _containerDirty.Count > 0, _protoIds[i], SetStatus, LoadPrototype));
+        drops.Add("inv", "InvLabel", () => _invIds, () => _invIds.IndexOf(_working.ID), i => _leaveGuard.Switch(_dirty || _containerDirty.Count > 0, _invIds[i], SetStatus, LoadInventory));
         drops.Add("socket", "SocketLabel", () => _sockets.Select(s => $"{s.Name} ({s.Bone})").ToList(), () => _socket, i => { _socket = i; SyncSelection(fromArmor: false); });
         drops.Add("armor", "ArmorLabel", () => _working.Armor.Select(a => $"{a.Item} @ {a.Socket}").ToList(), () => _armor, SelectArmor);
         drops.Add("slot", "SlotLabel", () => CurrentContainer?.Slots.Select(s => $"{s.Name}: {ItemIn(CurrentArmor!.Socket, s.Name)?.Item ?? "empty"}").ToList() ?? new(), () => _slot, SelectSlot);

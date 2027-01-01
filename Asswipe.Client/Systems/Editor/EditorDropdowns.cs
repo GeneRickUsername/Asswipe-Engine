@@ -60,7 +60,7 @@ public sealed class EditorDropdowns
         bool open = !d.Open;
         Close();
         if (!open) return;
-        _menu.Open(d.Button, d.Items(), d.Selected(), d.Pick);
+        _menu.Open(d.Button, d.Items(), d.Selected(), d.Pick, d.Typed, d.Nothing);
         d.Open = _menu.IsOpen;
     }
 
