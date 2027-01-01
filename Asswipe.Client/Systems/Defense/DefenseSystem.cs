@@ -77,7 +77,7 @@ public sealed class DefenseSystem : EntitySystem
             if (oa.State is not (CombatActionState.Windup or CombatActionState.Active)) continue;
             if (_posture.Disabled(o)) continue;
             var w = _weaponry.CurrentWeapon(o);
-            var atk = CombatRules.CurrentAttack(w, oa);
+            var atk = CombatRules.CurrentAttack(o, w, oa);
             if (w == null || atk == null || (w.IsRanged && !w.IsPoseGraph)) continue;
             var ot = o.Get<TransformComponent>();
             float reach = CombatRules.ReachOf(CombatWeaponrySystem.Config(o), _reach.CombatReach(o, w), atk);
@@ -182,8 +182,9 @@ public sealed class DefenseSystem : EntitySystem
         var root = path.Root;
         var tip = path.Tip;
         Vector3 travelDir = path.TravelDir;
-        float tipHeight = havePath ? Vector3.Dot((tip - me.Position).ToFloat(), up) : (CombatRules.IsKick(atk!) ? cfg.LowFallbackHeight : CombatRules.HeightOf(atk!.Height));
-        bool low = tipHeight < BlockSystem.Config(e).LegBlockHeight;
+        // A style's technique says which height it strikes at; its limb may still be far from it in the windup.
+        float tipHeight = !CombatRules.HasPoses(atk!) ? CombatRules.HeightOf(atk!.Height) : havePath ? Vector3.Dot((tip - me.Position).ToFloat(), up) : (CombatRules.IsKick(atk!) ? cfg.LowFallbackHeight : CombatRules.HeightOf(atk!.Height));
+        bool low;
 
         if (a.Defense == AutoDefense.None || a.DefendFrom != attacker)
         {
@@ -219,7 +220,7 @@ public sealed class DefenseSystem : EntitySystem
             }
         }
         // The height can change as the blow comes (a kick that rises): pick again while it is still early, if a limb is free.
-        else if (a.DefendWeight < cfg.RepickWeight && _blocks.BlockNeedsRepick(e, a, tipHeight, low))
+        else if (a.DefendWeight < cfg.RepickWeight && _blocks.BlockNeedsRepick(e, a, tipHeight))
         {
             if (!_blocks.ChooseBlock(e, ref a, tipHeight, BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip, cfg), busy, out bool leg, out _))
             { ReleaseDefense(ref a, dt, speed, cfg); return; }
@@ -255,7 +256,7 @@ public sealed class DefenseSystem : EntitySystem
         float contactShare = _weaponry.CurrentWeapon(attacker) is { Kind: not WeaponKind.Unarmed } ? cfg.ActiveBladeContactShare : cfg.ActiveContactShare;
         if (attackerState.State == CombatActionState.Windup)
         {
-            float activeLength = cfg.FallbackActiveLength;
+            float activeLength = CombatRules.HasPoses(atk!) ? cfg.FallbackActiveLength : atk!.Active;
             if (_weaponry.CurrentWeapon(attacker) is { } aw && CombatRules.Node(aw, attackerState.PoseTo) is { } fromNode && CombatRules.Node(aw, attackerState.ComboIndex) is { } strikeNode)
                 activeLength = CombatWeaponPrototype.EdgeTime(fromNode, strikeNode);
             float rate = MathF.Max(cfg.MinRate, attackerState.Speed);
@@ -288,7 +289,8 @@ public sealed class DefenseSystem : EntitySystem
         Vector3 limbRoot = (at.Position - me.Position).ToFloat() + attackerLeft * (cfg.BlowSideOffset * limbSide);
         float side = Vector3.Dot(limbRoot, myLeft);
         // A hook or a round kick comes round from its own side; a straight blow at an off-centre spot comes in on that side.
-        if (havePath && atk.Direction != MoveDirection.Side)
+        // A style's technique has no aimed tip to read.
+        if (havePath && CombatRules.HasPoses(atk) && atk.Direction != MoveDirection.Side)
         {
             float tipSide = Vector3.Dot((tip - me.Position).ToFloat(), myLeft);
             if (MathF.Abs(tipSide) > cfg.BlowSideDeadzone) side = tipSide;

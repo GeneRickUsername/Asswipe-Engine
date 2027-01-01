@@ -103,21 +103,14 @@ public sealed class PowerNetSystem : EntitySystem
             }
         }
 
-        // 5. Local BatterySlot doodads power their machine's hooks directly (works even with grid offline)
+        // 5. Local BatterySlot doodads drive their own net, grid or no grid (MachineBoardSystem reads Gives, as it does a cable's)
         Core.World.Query(in Batteries, (Entity e, ref BatterySlotComponent bat, ref MachineIndicatorComponent ind) =>
         {
+            bat.Gives = 0f;
             if (ind.Machine == Entity.Null || !ind.Machine.IsAlive()) return;
-            float level = 0f;
-            if (bat.HasBattery && bat.StoredKwh > 1e-5f)
-            {
-                level = bat.Level;
-                bat.StoredKwh = MathF.Max(0f, bat.StoredKwh - bat.OutputKw * 0.1f * hours);
-            }
-            if (ind.Machine.Has<MachineHooksComponent>() && !string.IsNullOrEmpty(ind.Net))
-            {
-                var gives = ind.Machine.Get<MachineHooksComponent>().Gives;
-                gives[ind.Net] = MathF.Max(gives.GetValueOrDefault(ind.Net), level);
-            }
+            if (!bat.HasBattery || bat.StoredKwh <= 1e-5f) return;
+            bat.Gives = bat.Level;
+            bat.StoredKwh = MathF.Max(0f, bat.StoredKwh - bat.OutputKw * 0.1f * hours);
         });
 
         // 6. Mechanical HandCranks output torque directly onto their machine's hooks — zero electrical power needed
