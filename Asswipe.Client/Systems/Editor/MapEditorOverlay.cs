@@ -44,6 +44,9 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
 
     private readonly RailsSystem _rails = editor.Core.SystemRegistry.GetSystem<RailsSystem>();
     private readonly SolarBodySystem _bodies = editor.Core.SystemRegistry.GetSystem<SolarBodySystem>();
+    private List<(Asswipe.Shared.Prototypes.Space.SkyBody Body, Vector3D<double> At, List<Vector3D<double>> Path)>? _cachedChart;
+    private double _cachedChartSkyTime = double.NaN;
+    private object? _cachedChartSystem;
 
     /// <summary>Draws it all onto a widget that fills the screen.</summary>
     public void Draw(Entity canvas, IEnumerable<MapEntity> objects, int selected, MapRuler ruler)
@@ -126,10 +129,12 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
                 {
                     bool refused = stamps.Refused(e);
                     bool hasTel = stamps.TryTelemetry(e, out var tel);
-                    if (editor.ShowOrbits && stamps.TryWhere(e, out var marker, out _, out _) && stamps.Visible(e, editor.EyePosition, marker))
-                        view.Pen.Point(marker, sel ? SelectColor : refused ? BlockEndColor : StampColor, sel ? 14f : 10f);
                     if (stamps.TryWhere(e, out var at, out var turn, out var hull))
+                    {
+                        if (editor.ShowOrbits && stamps.Visible(e, editor.EyePosition, at))
+                            view.Pen.Point(at, sel ? SelectColor : refused ? BlockEndColor : StampColor, sel ? 14f : 10f);
                         StampOutlineSystem.DrawBox(view.Pen, at, turn, hull, sel ? SelectColor : refused ? BlockEndColor : StampColor, sel ? 2.5f : 1.5f);
+                    }
                     else view.Dot(canvas, position.ToDouble(), BlockEndColor, 10f);
                     if (stamps.TryNow(e, out var now, out var nowTurned, out var nowHull))
                         StampOutlineSystem.DrawBox(view.Pen, now, nowTurned, nowHull, StampColor);
@@ -177,7 +182,7 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
         view.EndDots();
     }
 
-    private void DrawChevrons(List<Vector3D<double>> path, Vector4 color)
+    private void DrawChevrons(IReadOnlyList<Vector3D<double>> path, Vector4 color)
     {
         if (path.Count < 8) return;
         int step = Math.Max(8, path.Count / 6);
@@ -256,21 +261,21 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
         Vector3 axZ = Vector3.Normalize(Vector3D.Transform(Vector3D<double>.UnitZ, rot).ToFloat());
 
         // Equator (prominent cyan-teal ring)
-        view.Pen.Circle(centre, axX, axZ, (float)r, EquatorColor, 64, 1.8f);
+        view.Pen.Circle(centre, axX, axZ, (float)r, EquatorColor, 48, 1.8f);
         // Latitude parallels at +/-30 and +/-60 degrees
         foreach (double deg in new[] { -60.0, -30.0, 30.0, 60.0 })
         {
             double rad = deg * (Math.PI / 180.0);
             var ringCentre = centre + (axY * (float)(r * Math.Sin(rad))).ToDouble();
             float ringR = (float)(r * Math.Cos(rad));
-            view.Pen.Circle(ringCentre, axX, axZ, ringR, GraticuleColor, 48, 1.1f);
+            view.Pen.Circle(ringCentre, axX, axZ, ringR, GraticuleColor, 36, 1.1f);
         }
         // 6 great-circle meridians (every 30 deg longitude)
         for (int k = 0; k < 6; k++)
         {
             float a = k * MathF.PI / 6f;
             Vector3 horiz = axX * MathF.Cos(a) + axZ * MathF.Sin(a);
-            view.Pen.Circle(centre, horiz, axY, (float)r, k == 0 ? EquatorColor : GraticuleColor, 48, k == 0 ? 1.5f : 1.0f);
+            view.Pen.Circle(centre, horiz, axY, (float)r, k == 0 ? EquatorColor : GraticuleColor, 36, k == 0 ? 1.5f : 1.0f);
         }
     }
 
@@ -290,10 +295,17 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
     private void DrawSky()
     {
         string? activeId = editor.Telescopic.ActiveBodyId;
-        bool hasSystem = _bodies.TrySky(out var system, out _, out _);
+        bool hasSystem = _bodies.TrySky(out var system, out double skyTime, out _);
         int activeIdx = hasSystem && activeId != null ? system.IndexOf(activeId) : -1;
 
-        foreach (var (body, at, path) in _rails.Chart(0, OrbitPoints))
+        if (_cachedChart == null || !ReferenceEquals(_cachedChartSystem, system) || double.IsNaN(_cachedChartSkyTime) || Math.Abs(skyTime - _cachedChartSkyTime) > 0.25)
+        {
+            _cachedChart = _rails.Chart(0, OrbitPoints);
+            _cachedChartSystem = system;
+            _cachedChartSkyTime = skyTime;
+        }
+
+        foreach (var (body, at, path) in _cachedChart)
         {
             bool selected = editor.SelectedBody == body.Id;
             bool isActive = activeId == body.Id;

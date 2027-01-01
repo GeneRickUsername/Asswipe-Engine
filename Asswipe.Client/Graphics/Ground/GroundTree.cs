@@ -57,7 +57,7 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     private const double Near = 2.0;
     /// <summary>An eye that moved less than this (m) sees the same patches.</summary>
     private const double Still = 0.05;
-    private const int MostAtOnce = 24, UploadsPerFrame = 24;
+    private const int MostAtOnce = 12, UploadsPerFrame = 3;
     /// <summary>Patches that nobody looked at for so many frames go once there are more than <see cref="Kept"/>. Until then they stay, since one often
     /// looks back, as at a wormhole.</summary>
     private const int KeptFrames = 240, Kept = 800;
