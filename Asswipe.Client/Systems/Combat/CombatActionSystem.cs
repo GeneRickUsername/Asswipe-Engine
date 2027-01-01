@@ -330,7 +330,7 @@ public sealed class CombatActionSystem : EntitySystem
                 if (a.StateTime < a.StateLength) return;
                 var windupAtk = CombatRules.CurrentAttack(weapon, a);
                 float activeSec = windupAtk != null ? AttackChain.Timing(windupAtk).Active
-                    : (TryStyleTechniqueSpec(e, out var wSpec) ? wSpec.ActiveSec : cfg.DefaultActiveTime);
+                    : (CombatRules.TryStyleTechnique(e, out var wSpec) ? wSpec.ActiveSec : cfg.DefaultActiveTime);
                 CombatRules.Enter(ref a, CombatActionState.Active, activeSec);
                 (a.HitThisSwing ??= new List<Entity>()).Clear();
                 _sweep.BeginSwing(e, weapon, a);
@@ -339,13 +339,10 @@ public sealed class CombatActionSystem : EntitySystem
             {
                 var atk = CombatRules.CurrentAttack(weapon, a);
                 CombatTechniqueSpec activeSpec = default;
-                bool hasStyleSpec = atk == null && TryStyleTechniqueSpec(e, out activeSpec);
+                bool hasStyleSpec = atk == null && CombatRules.TryStyleTechnique(e, out activeSpec);
                 if (hasStyleSpec)
                 {
-                    var styleCost = e.Has<CombatStyleComponent>()
-                        ? e.Get<CombatStyleComponent>().CurrentCost(weapon != null && weapon.Kind != WeaponKind.Unarmed)
-                        : StyleFamiliarityCost.Mastered;
-                    atk = BuildProceduralAttack(in activeSpec, in styleCost);
+                    atk = CombatRules.CurrentAttack(e, weapon, a);
                 }
                 // Grips, shoves and trips (ClinchSystem) are not blows: nothing is swept for a hit.
                 if (weapon != null && atk != null && (!farThrottle || a.StateTime >= a.StateLength))
@@ -431,21 +428,6 @@ public sealed class CombatActionSystem : EntitySystem
         return true;
     }
 
-    private static bool TryStyleTechniqueSpec(Entity e, out CombatTechniqueSpec spec)
-    {
-        if (e.Has<CombatStyleComponent>())
-        {
-            var kind = e.Get<CombatStyleComponent>().ActiveTechnique;
-            if (kind != CombatTechniqueKind.None)
-            {
-                spec = CombatStyleCatalog.SpecOf(kind);
-                return true;
-            }
-        }
-        spec = default;
-        return false;
-    }
-
     private static void ClearStyleTechnique(Entity e)
     {
         if (!e.Has<CombatStyleComponent>()) return;
@@ -456,16 +438,6 @@ public sealed class CombatActionSystem : EntitySystem
             style.TechniquePhase = 0f;
         }
     }
-
-    private static AttackDefinition BuildProceduralAttack(in CombatTechniqueSpec spec, in StyleFamiliarityCost cost) => new()
-    {
-        Limb = spec.Limb,
-        Height = spec.Height,
-        DamageScale = spec.DamageScale * cost.DamageMult,
-        BalancePush = spec.BalancePush * cost.DamageMult,
-        Kind = MoveKind.Strike,
-        SpeedScale = 1f / MathF.Max(0.5f, cost.WindupMult),
-    };
 
     // =========================================================================================================
     // Forwarding facade (external callers, tests and debug read these from the combat step)

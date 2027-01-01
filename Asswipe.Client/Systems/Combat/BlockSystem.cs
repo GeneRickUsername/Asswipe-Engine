@@ -46,7 +46,7 @@ public sealed class BlockSystem : EntitySystem
             if (!CombatRules.LimbFree(taken, AttackLimb.KneeR)) busy |= BusyLegR;
         }
         bool moving = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
-        if (moving && CombatActionSystem.CurrentAttack(w, a) is { } atk)
+        if (moving && (rig is { } fighter ? CombatRules.CurrentAttack(fighter, w, a) : CombatRules.CurrentAttack(w, a)) is { } atk)
         {
             busy |= (rig is { } body ? CombatRules.PhysicalLimb(body, atk.Limb) : atk.Limb) switch
             {
@@ -139,9 +139,13 @@ public sealed class BlockSystem : EntitySystem
             return true;
         }
         SetBlockPose(ref a, null, -1);
-        leg = height < Config(e).LegBlockHeight;
+        leg = MeetsWithLeg(e, height);
         return PickBlockLimb(leg, side, busy, out limbSide);
     }
+
+    /// <summary>Without block poses: a bare-handed fighter meets a blow this low with a shin, an armed one with its weapon.</summary>
+    public bool MeetsWithLeg(Entity e, float height) =>
+        height < Config(e).LegBlockHeight && _weaponry.DefenderGuard(e) is null or { Kind: WeaponKind.Unarmed };
 
     private static void SetBlockPose(ref CombatActionComponent a, AttackDefinition? node, int index)
     {
@@ -159,7 +163,7 @@ public sealed class BlockSystem : EntitySystem
 
     /// <summary>Whether the blow has moved out of what the current block meets: out of the block pose's band, or (without
     /// block poses) from a leg's height to an arm's or back.</summary>
-    public bool BlockNeedsRepick(Entity e, in CombatActionComponent a, float height, bool low)
+    public bool BlockNeedsRepick(Entity e, in CombatActionComponent a, float height)
     {
         if (BlockNodeOf(e, a) is { } node)
         {
@@ -168,7 +172,7 @@ public sealed class BlockSystem : EntitySystem
             var w = _weaponry.CurrentWeapon(e);
             return node.Height != band && w != null && w.BlockIndices().Any(i => w.PoseGraph[i].Height == band);
         }
-        return (a.Defense == AutoDefense.Check) != low;
+        return (a.Defense == AutoDefense.Check) != MeetsWithLeg(e, height);
     }
 
     /// <summary>Whether the limb of the block pose a defender is in is still free.</summary>
