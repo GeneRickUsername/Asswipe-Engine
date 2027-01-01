@@ -11,6 +11,8 @@ public sealed class FactoryFloorTests : IClassFixture<FactoryFloorRun>
 
     [Fact] public void TheScreenFitsASmallWindow() => _run.Assert("screen.fits");
 
+    [Fact] public void TypedValuesCountOnClickingAway() => _run.Assert("typed");
+
     [Fact] public void TheFirstPartIsTheRoot() => _run.Assert("root");
 
     [Fact] public void SymmetryCopiesWhatHangsOnACopy() { _run.Assert("mirror"); _run.Assert("mirror.children"); }

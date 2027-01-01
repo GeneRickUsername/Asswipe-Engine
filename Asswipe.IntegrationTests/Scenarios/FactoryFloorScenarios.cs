@@ -45,6 +45,16 @@ public static class FactoryFloorScenarios
         bool fits = new[] { "Panel", "TopBar", "PartPalette" }.All(n => End(n).Y <= 720f);
         Report.Check("screen.fits", fits && End("TopBar").X <= 960f, $"{End("Panel")} {End("TopBar")} {End("PartPalette")}");
 
+        // A value that was typed in counts when the user clicks away.
+        var interaction = Sys<WidgetInteractionSystem>();
+        var name = find.FindWidget(screens.CurrentRoot, "CraftNameInput");
+        interaction.Focus(name);
+        for (int i = 0; i < 3; i++) yield return null;
+        name.Get<WidgetTextComponent>().Text = "Typed!Name";
+        interaction.Focus(Arch.Core.Entity.Null);
+        for (int i = 0; i < 3; i++) yield return null;
+        Report.Check("typed", name.Get<WidgetTextComponent>().Text == "TypedName", name.Get<WidgetTextComponent>().Text);
+
         // The first part is the root, once, whatever symmetry is on.
         bay.HandleAction("factory:symmetry");
         bay.Hold("CraftHullPlaneSmooth");

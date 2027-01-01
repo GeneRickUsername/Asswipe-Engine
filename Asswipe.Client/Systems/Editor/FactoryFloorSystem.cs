@@ -653,7 +653,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
         // Absorb any loose entities dropped by Aghost or spawned onto the Factory Floor stage
         var looseQ = new QueryDescription().WithAll<TransformComponent, SpawnedFromComponent>()
-            .WithNone<WidgetRectComponent, ParentComponent, GhostComponent, AdminGhostComponent, StoredMeshComponent>();
+            .WithNone<WidgetRectComponent, ParentComponent, GhostComponent, AdminGhostComponent, StoredMeshComponent, Asswipe.Shared.Components.Space.StarSkyComponent>();
         var discovered = new List<(Entity Ent, string ProtoId, Vector3 Pos, Quaternion Rot, Vector3 Scale)>();
         Core.World.Query(in looseQ, (Entity e, ref TransformComponent t, ref SpawnedFromComponent sf) =>
         {
