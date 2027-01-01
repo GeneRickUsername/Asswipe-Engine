@@ -123,9 +123,10 @@ float fbm3(vec3 p) {
     return s;
 }
 
-// Eric Heitz & Fabrice Neyret 3-tap Hex/Triangle Stochastic Tiling with height-weighted contrast preservation:
-// eliminates visible tile grids without the muddy washout of naive linear blending.
-void sampleHexPlane(uint layer, vec2 uv, vec2 dx, vec2 dy, out vec4 detail, out vec4 normalHeight) {
+// Eric Heitz & Fabrice Neyret 3-tap Hex/Triangle Stochastic Tiling with hex-coherent POM:
+// anchors the hex lattice at un-displaced `uv` and marches POM directly on the dominant hex tile `uv + oDom`,
+// eliminating mismatched-height flat streaks and distorted hex-cell crack seams!
+void sampleHexPlane(uint layer, vec2 uv, vec2 dx, vec2 dy, vec3 viewTS, float pomDepth, out vec4 detail, out vec4 normalHeight) {
     // Skew UV into equilateral triangle lattice (~1.6 tiles per hex cell)
     const mat2 skew = mat2(1.0, 0.0, -0.57735027, 1.15470054);
     vec2 st = skew * (uv * 0.62);
@@ -151,20 +152,31 @@ void sampleHexPlane(uint layer, vec2 uv, vec2 dx, vec2 dy, out vec4 detail, out 
     vec2 o2 = hash22(v2);
 
     float fl = float(layer);
-    vec4 nh0 = textureGrad(groundNormalHeight, vec3(uv + o0, fl), dx, dy);
-    vec4 nh1 = textureGrad(groundNormalHeight, vec3(uv + o1, fl), dx, dy);
-    vec4 nh2 = textureGrad(groundNormalHeight, vec3(uv + o2, fl), dx, dy);
+    vec2 pomDelta = vec2(0.0);
+    if (pomDepth > 0.0005) {
+        // March POM against the dominant visible hex tile so parallax displacement matches the rendered heightfield!
+        vec2 oDom = (w.x >= w.y && w.x >= w.z) ? o0 : (w.y >= w.z ? o1 : o2);
+        vec2 domUV = uv + oDom;
+        float hitD;
+        vec2 marched = pomRaymarchArray(groundNormalHeight, fl, domUV, dx, dy, normalize(viewTS), pomDepth, 10, hitD);
+        pomDelta = marched - domUV;
+    }
 
-    // Height-biased sharpened barycentric weights preserve crisp contrast & micro-detail across hex seams
+    vec2 baseUV = uv + pomDelta;
+    vec4 nh0 = textureGrad(groundNormalHeight, vec3(baseUV + o0, fl), dx, dy);
+    vec4 nh1 = textureGrad(groundNormalHeight, vec3(baseUV + o1, fl), dx, dy);
+    vec4 nh2 = textureGrad(groundNormalHeight, vec3(baseUV + o2, fl), dx, dy);
+
+    // Smooth height-biased barycentric blend: preserves crisp micro-detail without harsh hex-polygon seams
     vec3 h = vec3(nh0.a, nh1.a, nh2.a);
-    vec3 bw = max(w * w * (0.35 + h * 0.85), vec3(1e-4));
-    float maxW = max(bw.x, max(bw.y, bw.z)) - 0.22;
+    vec3 bw = max(w * w * (0.40 + h * 0.75), vec3(1e-4));
+    float maxW = max(bw.x, max(bw.y, bw.z)) - 0.28;
     bw = max(bw - maxW, vec3(0.0));
     bw /= (bw.x + bw.y + bw.z);
 
-    vec4 d0 = textureGrad(groundDetail, vec3(uv + o0, fl), dx, dy);
-    vec4 d1 = textureGrad(groundDetail, vec3(uv + o1, fl), dx, dy);
-    vec4 d2 = textureGrad(groundDetail, vec3(uv + o2, fl), dx, dy);
+    vec4 d0 = textureGrad(groundDetail, vec3(baseUV + o0, fl), dx, dy);
+    vec4 d1 = textureGrad(groundDetail, vec3(baseUV + o1, fl), dx, dy);
+    vec4 d2 = textureGrad(groundDetail, vec3(baseUV + o2, fl), dx, dy);
 
     normalHeight = nh0 * bw.x + nh1 * bw.y + nh2 * bw.z;
     detail       = d0  * bw.x + d1  * bw.y + d2  * bw.z;
@@ -204,37 +216,27 @@ Ground sampleGround(uint layer, vec3 colorA, vec3 colorB, vec3 colorC, Projectio
         // Close-range heightfield POM depth per ground layer (in tile UV units; 4m tile -> 0.025 = ~10 cm micro relief)
         float layerPom = (sampleLayer == ROCK_LAYER) ? 0.026 : (sampleLayer == SOIL_LAYER || sampleLayer == LITTER_LAYER ? 0.022 : 0.018);
         float effPom = layerPom * proj.pomWeight;
-        float hitD;
 
         if (proj.weights.x > 0.0) {
-            vec2 uv = proj.p.zy;
-            if (effPom > 0.001 && proj.weights.x > 0.25) {
-                vec3 vTS = vec3(proj.viewPlanet.z * proj.signUp.x, proj.viewPlanet.y, abs(proj.viewPlanet.x));
-                uv = pomRaymarchArray(groundNormalHeight, float(sampleLayer), uv, proj.dpdx.zy, proj.dpdy.zy, normalize(vTS), effPom, 8, hitD);
-            }
-            sampleHexPlane(sampleLayer, uv, proj.dpdx.zy, proj.dpdy.zy, d, nh);
+            vec3 vTS = vec3(proj.viewPlanet.z, proj.viewPlanet.y, abs(proj.viewPlanet.x));
+            float planePom = effPom * smoothstep(0.12, 0.45, proj.weights.x);
+            sampleHexPlane(sampleLayer, proj.p.zy, proj.dpdx.zy, proj.dpdy.zy, vTS, planePom, d, nh);
             detail += d * proj.weights.x;
             height += nh.a * proj.weights.x;
             tX = nh.xyz * 2.0 - 1.0;
         }
         if (proj.weights.y > 0.0) {
-            vec2 uv = proj.p.xz;
-            if (effPom > 0.001 && proj.weights.y > 0.25) {
-                vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.z * proj.signUp.y, abs(proj.viewPlanet.y));
-                uv = pomRaymarchArray(groundNormalHeight, float(sampleLayer), uv, proj.dpdx.xz, proj.dpdy.xz, normalize(vTS), effPom, 8, hitD);
-            }
-            sampleHexPlane(sampleLayer, uv, proj.dpdx.xz, proj.dpdy.xz, d, nh);
+            vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.z, abs(proj.viewPlanet.y));
+            float planePom = effPom * smoothstep(0.12, 0.45, proj.weights.y);
+            sampleHexPlane(sampleLayer, proj.p.xz, proj.dpdx.xz, proj.dpdy.xz, vTS, planePom, d, nh);
             detail += d * proj.weights.y;
             height += nh.a * proj.weights.y;
             tY = nh.xyz * 2.0 - 1.0;
         }
         if (proj.weights.z > 0.0) {
-            vec2 uv = proj.p.xy;
-            if (effPom > 0.001 && proj.weights.z > 0.25) {
-                vec3 vTS = vec3(proj.viewPlanet.x * proj.signUp.z, proj.viewPlanet.y, abs(proj.viewPlanet.z));
-                uv = pomRaymarchArray(groundNormalHeight, float(sampleLayer), uv, proj.dpdx.xy, proj.dpdy.xy, normalize(vTS), effPom, 8, hitD);
-            }
-            sampleHexPlane(sampleLayer, uv, proj.dpdx.xy, proj.dpdy.xy, d, nh);
+            vec3 vTS = vec3(proj.viewPlanet.x, proj.viewPlanet.y, abs(proj.viewPlanet.z));
+            float planePom = effPom * smoothstep(0.12, 0.45, proj.weights.z);
+            sampleHexPlane(sampleLayer, proj.p.xy, proj.dpdx.xy, proj.dpdy.xy, vTS, planePom, d, nh);
             detail += d * proj.weights.z;
             height += nh.a * proj.weights.z;
             tZ = nh.xyz * 2.0 - 1.0;

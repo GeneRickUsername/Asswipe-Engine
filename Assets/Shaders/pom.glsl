@@ -32,13 +32,17 @@ vec2 pomRaymarchArray(
     out float hitDepth)
 {
     hitDepth = 0.0;
-    if (depthScale <= 1e-4 || viewTS.z <= 0.05) return uv;
+    float grazeFade = smoothstep(0.05, 0.28, viewTS.z);
+    depthScale *= grazeFade;
+    if (depthScale <= 1e-4) return uv;
 
-    float nz = max(viewTS.z, 0.22);
+    float nz = max(viewTS.z, 0.25);
     int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.45), clamp(viewTS.z, 0.0, 1.0)));
     float layerStep = 1.0 / float(steps);
     vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
 
+    vec2 prevUV = uv;
+    float prevLayer = 0.0;
     vec2 curUV = uv;
     float curLayer = 0.0;
     float h = textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
@@ -46,25 +50,26 @@ vec2 pomRaymarchArray(
     // Linear search until ray drops below heightfield (1.0 - h is depth from top crest)
     for (int i = 0; i < maxSteps; i++) {
         if (i >= steps || curLayer >= (1.0 - h)) break;
+        prevUV = curUV;
+        prevLayer = curLayer;
         curUV -= deltaUV;
         curLayer += layerStep;
         h = textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
     }
 
-    // 4-step binary refinement for crisp non-staircased edges
-    vec2 stepUV = deltaUV * 0.5;
-    float stepD = layerStep * 0.5;
-    for (int b = 0; b < 4; b++) {
-        if (curLayer < (1.0 - h)) {
-            curUV -= stepUV;
-            curLayer += stepD;
-        } else {
-            curUV += stepUV;
-            curLayer -= stepD;
+    // Strictly bracketed 4-step binary refinement between [prev, cur] (never steps into negative depth!)
+    if (curLayer > prevLayer) {
+        vec2 loUV = prevUV, hiUV = curUV;
+        float loD = prevLayer, hiD = curLayer;
+        for (int b = 0; b < 4; b++) {
+            vec2 midUV = 0.5 * (loUV + hiUV);
+            float midD = 0.5 * (loD + hiD);
+            float midSurf = 1.0 - textureGrad(normalHeightTex, vec3(midUV, layer), uvDx, uvDy).a;
+            if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
+            else                 { loUV = midUV; loD = midD; }
         }
-        h = textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
-        stepUV *= 0.5;
-        stepD *= 0.5;
+        curUV = hiUV;
+        curLayer = hiD;
     }
 
     hitDepth = clamp(curLayer, 0.0, 1.0);
@@ -165,32 +170,37 @@ vec2 pomRaymarchDetailB(
     out float hitDepth)
 {
     hitDepth = 0.0;
-    if (depthScale <= 1e-5 || viewTS.z <= 0.08) return uv;
+    depthScale *= smoothstep(0.06, 0.30, viewTS.z);
+    if (depthScale <= 1e-5) return uv;
 
     float nz = max(viewTS.z, 0.28);
     int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.5), clamp(viewTS.z, 0.0, 1.0)));
     float layerStep = 1.0 / float(steps);
     vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
 
-    vec2 curUV = uv;
-    float curLayer = 0.0;
+    vec2 prevUV = uv, curUV = uv;
+    float prevLayer = 0.0, curLayer = 0.0;
     float h = textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
 
     for (int i = 0; i < maxSteps; i++) {
         if (i >= steps || curLayer >= (1.0 - h)) break;
+        prevUV = curUV; prevLayer = curLayer;
         curUV -= deltaUV;
         curLayer += layerStep;
         h = textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
     }
 
-    vec2 stepUV = deltaUV * 0.5;
-    float stepD = layerStep * 0.5;
-    for (int b = 0; b < 3; b++) {
-        if (curLayer < (1.0 - h)) { curUV -= stepUV; curLayer += stepD; }
-        else { curUV += stepUV; curLayer -= stepD; }
-        h = textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
-        stepUV *= 0.5;
-        stepD *= 0.5;
+    if (curLayer > prevLayer) {
+        vec2 loUV = prevUV, hiUV = curUV;
+        float loD = prevLayer, hiD = curLayer;
+        for (int b = 0; b < 3; b++) {
+            vec2 midUV = 0.5 * (loUV + hiUV);
+            float midD = 0.5 * (loD + hiD);
+            float midSurf = 1.0 - textureGrad(detailTex, vec3(midUV, layer), uvDx, uvDy).b;
+            if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
+            else                 { loUV = midUV; loD = midD; }
+        }
+        curUV = hiUV; curLayer = hiD;
     }
 
     hitDepth = clamp(curLayer, 0.0, 1.0);
@@ -210,7 +220,8 @@ vec2 pomRaymarchWoundR(
     out float hitDepth)
 {
     hitDepth = 0.0;
-    if (depthScale <= 1e-5 || viewTS.z <= 0.08) return uv;
+    depthScale *= smoothstep(0.06, 0.30, viewTS.z);
+    if (depthScale <= 1e-5) return uv;
 
     // Quick reject on undamaged skin (zero extra taps across 99% of body pixels!)
     float d0 = textureGrad(damageTex, vec3(uv, layer), uvDx, uvDy).r;
@@ -221,25 +232,29 @@ vec2 pomRaymarchWoundR(
     float layerStep = 1.0 / float(steps);
     vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
 
-    vec2 curUV = uv;
-    float curLayer = 0.0;
+    vec2 prevUV = uv, curUV = uv;
+    float prevLayer = 0.0, curLayer = 0.0;
     float woundDepth = d0; // depth below intact skin surface (0 = top, 1 = deepest cavity)
 
     for (int i = 0; i < maxSteps; i++) {
         if (i >= steps || curLayer >= woundDepth) break;
+        prevUV = curUV; prevLayer = curLayer;
         curUV -= deltaUV;
         curLayer += layerStep;
         woundDepth = textureGrad(damageTex, vec3(curUV, layer), uvDx, uvDy).r;
     }
 
-    vec2 stepUV = deltaUV * 0.5;
-    float stepD = layerStep * 0.5;
-    for (int b = 0; b < 3; b++) {
-        if (curLayer < woundDepth) { curUV -= stepUV; curLayer += stepD; }
-        else { curUV += stepUV; curLayer -= stepD; }
-        woundDepth = textureGrad(damageTex, vec3(curUV, layer), uvDx, uvDy).r;
-        stepUV *= 0.5;
-        stepD *= 0.5;
+    if (curLayer > prevLayer) {
+        vec2 loUV = prevUV, hiUV = curUV;
+        float loD = prevLayer, hiD = curLayer;
+        for (int b = 0; b < 3; b++) {
+            vec2 midUV = 0.5 * (loUV + hiUV);
+            float midD = 0.5 * (loD + hiD);
+            float midWound = textureGrad(damageTex, vec3(midUV, layer), uvDx, uvDy).r;
+            if (midD >= midWound) { hiUV = midUV; hiD = midD; }
+            else                  { loUV = midUV; loD = midD; }
+        }
+        curUV = hiUV; curLayer = hiD;
     }
 
     hitDepth = clamp(curLayer, 0.0, 1.0);
@@ -258,7 +273,8 @@ vec2 pomRaymarch2D(
     out float hitDepth)
 {
     hitDepth = 0.0;
-    if (depthScale <= 1e-5 || viewTS.z <= 0.08) return uv;
+    depthScale *= smoothstep(0.06, 0.30, viewTS.z);
+    if (depthScale <= 1e-5) return uv;
 
     float h0 = textureGrad(normalHeightTex, uv, uvDx, uvDy).a;
     // Fast bypass for opaque 1.0 alpha normal maps that do not carry height data
@@ -269,25 +285,29 @@ vec2 pomRaymarch2D(
     float layerStep = 1.0 / float(steps);
     vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
 
-    vec2 curUV = uv;
-    float curLayer = 0.0;
+    vec2 prevUV = uv, curUV = uv;
+    float prevLayer = 0.0, curLayer = 0.0;
     float h = h0;
 
     for (int i = 0; i < maxSteps; i++) {
         if (i >= steps || curLayer >= (1.0 - h)) break;
+        prevUV = curUV; prevLayer = curLayer;
         curUV -= deltaUV;
         curLayer += layerStep;
         h = textureGrad(normalHeightTex, curUV, uvDx, uvDy).a;
     }
 
-    vec2 stepUV = deltaUV * 0.5;
-    float stepD = layerStep * 0.5;
-    for (int b = 0; b < 3; b++) {
-        if (curLayer < (1.0 - h)) { curUV -= stepUV; curLayer += stepD; }
-        else { curUV += stepUV; curLayer -= stepD; }
-        h = textureGrad(normalHeightTex, curUV, uvDx, uvDy).a;
-        stepUV *= 0.5;
-        stepD *= 0.5;
+    if (curLayer > prevLayer) {
+        vec2 loUV = prevUV, hiUV = curUV;
+        float loD = prevLayer, hiD = curLayer;
+        for (int b = 0; b < 3; b++) {
+            vec2 midUV = 0.5 * (loUV + hiUV);
+            float midD = 0.5 * (loD + hiD);
+            float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
+            if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
+            else                 { loUV = midUV; loD = midD; }
+        }
+        curUV = hiUV; curLayer = hiD;
     }
 
     hitDepth = clamp(curLayer, 0.0, 1.0);
