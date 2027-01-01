@@ -315,25 +315,59 @@ void main() {
             tint = vec3(1.0);
         }
 
-        // Close-range POM + micro-relief normal from u_SurfaceDetail.b height map (skin pores, leather pebble, wood grain)
+        // Close-range POM + micro-relief normal:
+        // If a real trim/normal+height map is bound on set 0 binding 1 (>16 px), run SPOM/POM + tangent normal + crevice AO from it;
+        // otherwise fall back to u_SurfaceDetail.b micro-relief (skin pores, leather pebble, wood grain).
         vec2 uv2 = v_UV2;
-        float detailPomFade = 1.0 - smoothstep(5.5, 14.0, camDist);
         float pomCreviceAO = 1.0;
-        if (detailPomFade > 0.01) {
-            float pomScale = (type == SURFACE_WOOD) ? 0.016
-                           : (type == SURFACE_LEATHER) ? 0.014
-                           : (type == SURFACE_FLESH) ? 0.008
-                           : (type == SURFACE_METAL ? 0.006 : 0.004);
-            float normalStr = (type == SURFACE_WOOD) ? 0.0038
-                            : (type == SURFACE_LEATHER) ? 0.0034
-                            : (type == SURFACE_FLESH) ? 0.0018
-                            : 0.0012;
-            mat3 tbn2 = pomCotangentFrame(N, v_WorldPos, uv2);
-            vec3 viewTS2 = normalize(transpose(tbn2) * V);
-            float hitD = 0.0;
-            uv2 = pomRaymarchDetailB(u_SurfaceDetail, float(type), uv2, dFdx(v_UV2), dFdy(v_UV2), viewTS2, pomScale * detailPomFade, 8, hitD);
-            N = detailMicroNormal(N, type, uv2, normalStr * detailPomFade);
-            pomCreviceAO = mix(1.0, 0.88, hitD * detailPomFade);
+        bool hasTrimNormal = textureSize(u_NormalMap, 0).x > 16;
+        if (hasTrimNormal) {
+            float trimPomFade = 1.0 - smoothstep(14.0, 38.0, camDist);
+            mat3 tbnTrim = pomCotangentFrame(N, v_WorldPos, uv0);
+            if (trimPomFade > 0.01) {
+                vec3 viewTST = normalize(transpose(tbnTrim) * V);
+                float hitT = 0.0;
+                float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
+                float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.18, 0.0, 0.55);
+                vec2 shiftedUV0 = uv0;
+                if (curv > 0.12) {
+                    if (!spomCurved2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTST, 0.042 * trimPomFade, curv, 12, shiftedUV0, hitT)) {
+                        discard;
+                    }
+                } else {
+                    shiftedUV0 = pomRaymarch2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTST, 0.042 * trimPomFade, 12, hitT);
+                }
+                uv2 += (shiftedUV0 - uv0) * 4.0;
+                uv0 = shiftedUV0;
+                pomCreviceAO *= mix(1.0, 0.72, hitT * trimPomFade);
+            }
+            vec4 nhSample = texture(u_NormalMap, uv0);
+            vec3 mapN = nhSample.rgb * 2.0 - 1.0;
+            float mapNLen2 = dot(mapN, mapN);
+            if (mapNLen2 > 0.05) {
+                vec3 pertN = tbnTrim * (mapN * inversesqrt(mapNLen2));
+                if (dot(pertN, pertN) > 1e-6) N = normalize(pertN);
+            }
+            // Cavity darkening in deep mortar joints, barrel tile troughs, plank seams, and cobble gaps!
+            pomCreviceAO *= mix(0.62, 1.0, smoothstep(0.06, 0.52, nhSample.a));
+        } else {
+            float detailPomFade = 1.0 - smoothstep(5.5, 14.0, camDist);
+            if (detailPomFade > 0.01) {
+                float pomScale = (type == SURFACE_WOOD) ? 0.016
+                               : (type == SURFACE_LEATHER) ? 0.014
+                               : (type == SURFACE_FLESH) ? 0.008
+                               : (type == SURFACE_METAL ? 0.006 : 0.004);
+                float normalStr = (type == SURFACE_WOOD) ? 0.0038
+                                : (type == SURFACE_LEATHER) ? 0.0034
+                                : (type == SURFACE_FLESH) ? 0.0018
+                                : 0.0012;
+                mat3 tbn2 = pomCotangentFrame(N, v_WorldPos, uv2);
+                vec3 viewTS2 = normalize(transpose(tbn2) * V);
+                float hitD = 0.0;
+                uv2 = pomRaymarchDetailB(u_SurfaceDetail, float(type), uv2, dFdx(v_UV2), dFdy(v_UV2), viewTS2, pomScale * detailPomFade, 8, hitD);
+                N = detailMicroNormal(N, type, uv2, normalStr * detailPomFade);
+                pomCreviceAO = mix(1.0, 0.88, hitD * detailPomFade);
+            }
         }
 
         vec4 bd = bodyDamageAt(uv0);
@@ -348,15 +382,26 @@ void main() {
         return;
     }
 
-    // Legacy / trim-sheet textured path: supports tangent-space normal mapping (u_NormalMap.rgb) + height POM (u_NormalMap.a)!
-    float legacyPomFade = 1.0 - smoothstep(10.0, 26.0, camDist);
+    // Legacy / trim-sheet textured path: tangent-space normal mapping (u_NormalMap.rgb) + SPOM/POM height displacement (u_NormalMap.a)!
+    float legacyPomFade = 1.0 - smoothstep(14.0, 38.0, camDist);
     float legacyAO = 1.0;
     mat3 tbnL = pomCotangentFrame(N, v_WorldPos, uv0);
     if (legacyPomFade > 0.01) {
         vec3 viewTSL = normalize(transpose(tbnL) * V);
         float hitL = 0.0;
-        uv0 = pomRaymarch2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTSL, 0.028 * legacyPomFade, 10, hitL);
-        legacyAO = mix(1.0, 0.80, hitL * legacyPomFade);
+        // Estimate local convex curvature from screen-space normal vs position derivatives for curved SPOM on turrets/arches/columns
+        float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
+        float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.18, 0.0, 0.55);
+        if (curv > 0.12) {
+            vec2 spomUV;
+            if (!spomCurved2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTSL, 0.042 * legacyPomFade, curv, 12, spomUV, hitL)) {
+                discard;
+            }
+            uv0 = spomUV;
+        } else {
+            uv0 = pomRaymarch2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTSL, 0.042 * legacyPomFade, 12, hitL);
+        }
+        legacyAO = mix(1.0, 0.68, hitL * legacyPomFade);
     }
     vec3 mapN = texture(u_NormalMap, uv0).rgb * 2.0 - 1.0;
     float mapNLen2 = dot(mapN, mapN);

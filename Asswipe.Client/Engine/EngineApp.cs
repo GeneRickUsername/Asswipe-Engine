@@ -1139,13 +1139,45 @@ public abstract class EngineApp : EngineClass, IDisposable
                 break;
             case 8:
                 Save("08_settlement_town_street.png");
-                // Flip style to Village (same meshes + dirt road + plaster/timber trim sheet!) to prove zero-UV-change trim swapping!
-                editor.SetProperty("Style", "Village");
+                // Swing nearby hinged doors open and frame a building's front facade up close to verify enterable hollow interior,
+                // refractive GlassPass windows, hanging wrought-iron sign, cantilevered oriel, and SPOM normal-height relief!
+                {
+                    var dQuery = new Arch.Core.QueryDescription().WithAll<Asswipe.Shared.Components.Maps.SettlementDoorComponent, Asswipe.Shared.Components.TransformComponent>();
+                    bool framed = false;
+                    Core.World.Query(in dQuery, (Arch.Core.Entity de, ref Asswipe.Shared.Components.Maps.SettlementDoorComponent door, ref Asswipe.Shared.Components.TransformComponent dtr) =>
+                    {
+                        door.IsOpen = true;
+                        door.TargetAngle = 1.48f;
+                        door.OpenAngle = 1.48f;
+                        dtr.Rotation = System.Numerics.Quaternion.Normalize(door.BaseRotation * System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, door.OpenAngle));
+                        if (!de.Has<Asswipe.Shared.Components.TransformDirtyComponent>()) Core.World.Add(de, new Asswipe.Shared.Components.TransformDirtyComponent());
+                        if (!framed)
+                        {
+                            var fwd = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, door.BaseRotation);
+                            var up = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, door.BaseRotation);
+                            editor.View.PreciseFocus = door.HingePosition + new Silk.NET.Maths.Vector3D<double>(up.X * 2.2, up.Y * 2.2, up.Z * 2.2);
+                            editor.View.Distance = 12.5f;
+                            editor.View.Pitch = 0.16f;
+                            editor.View.Yaw = MathF.Atan2(fwd.X, fwd.Z) + 0.32f;
+                            framed = true;
+                        }
+                    });
+                }
                 _editorCaptureStep = 9;
                 _editorCaptureWaitFrames = 14;
                 break;
             case 9:
-                Save("09_settlement_village_street.png");
+                Save("09_settlement_enterable_closeup.png");
+                // Flip style to Village (dirt road + storybook half-timbered cottages!) to confirm instant style switching
+                editor.SetProperty("Style", "Village");
+                editor.View.Distance = 26f;
+                editor.View.Pitch = 0.34f;
+                editor.View.Yaw = 0.52f;
+                _editorCaptureStep = 10;
+                _editorCaptureWaitFrames = 14;
+                break;
+            case 10:
+                Save("10_settlement_village_street.png");
                 _editorCaptureDir = null;
                 RequestClose();
                 break;

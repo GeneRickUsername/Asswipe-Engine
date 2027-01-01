@@ -52,7 +52,7 @@ public static class TrimSheetGenerator
 {
     public const int Size = 1024;
     public const string Folder = "Assets/Textures/Trims";
-    public const int RecipeVersion = 1;
+    public const int RecipeVersion = 2;
 
     // Shared normalized V ranges (inclusive inner bounds with 2 px padding to prevent mip bleeding across strips).
     public readonly record struct Strip(float V0, float V1);
@@ -149,10 +149,10 @@ public static class TrimSheetGenerator
                 break;
         }
 
-        // Pack Albedo (with subtle cavity AO derived from local height depression)
+        // Pack Albedo (with strong cavity AO derived from local height depression for rich storybook depth)
         var albedo = new byte[n * 4];
         var normalHeight = new byte[n * 4];
-        float relief = kind == TrimSheetKind.Road ? 4.2f : 5.0f;
+        float relief = kind == TrimSheetKind.Road ? 4.6f : 6.2f;
 
         Parallel.For(0, Size, y =>
         {
@@ -262,7 +262,8 @@ public static class TrimSheetGenerator
 
     private static (Vector3, float) SampleRoof(float u, float lv, bool town)
     {
-        int cols = town ? 16 : 12;
+        // Scalloped Old-World clay barrel tiles (rich terracotta / burnt-orange / warm ochre) with deep SPOM flute height!
+        int cols = town ? 14 : 12;
         int rows = 4;
         int row = Math.Clamp((int)(lv * rows), 0, rows - 1);
         float stagger = (row & 1) * 0.5f;
@@ -275,196 +276,184 @@ public static class TrimSheetGenerator
         float jitter = Hash2(colIdx, row, town ? 71 : 19);
         float grain = PeriodicFbm(u, lv, 16, 4, 3);
 
-        // Overlapping shingle lip + vertical tile channel
-        float sideGap = SmoothBevel(tx, 0.06f);
-        float botStep = SmoothStep(0.0f, 0.14f, ty);
-        float h = (0.35f + 0.45f * ty) * sideGap * (0.65f + 0.35f * botStep) + grain * 0.06f;
+        // Bold half-cylinder barrel tile curvature (0.12 in trough -> 0.96 on sunlit crown) + crisp overlapping lap step!
+        float barrelArch = MathF.Sin(tx * MathF.PI);
+        float barrelHeight = MathF.Pow(MathF.Max(0f, barrelArch), 0.72f);
+        float lapStep = SmoothStep(0.0f, 0.16f, ty);
+        float h = (0.10f + 0.78f * barrelHeight * (0.45f + 0.55f * ty)) * (0.48f + 0.52f * lapStep) + grain * 0.06f;
 
-        Vector3 baseCol = town
-            ? Vector3.Lerp(new Vector3(0.18f, 0.21f, 0.25f), new Vector3(0.28f, 0.31f, 0.35f), jitter) // blue-grey slate
-            : Vector3.Lerp(new Vector3(0.48f, 0.23f, 0.15f), new Vector3(0.64f, 0.33f, 0.20f), jitter); // terracotta clay tiles
-        // Subtle weathering moss/soot near top of each tile
-        baseCol *= 0.85f + 0.22f * ty + (grain - 0.5f) * 0.12f;
-        if (!town && jitter > 0.72f) baseCol = Vector3.Lerp(baseCol, new Vector3(0.28f, 0.34f, 0.20f), (1f - ty) * 0.35f);
-        return (baseCol, h);
+        Vector3 warmTileA = town ? new Vector3(0.56f, 0.21f, 0.11f) : new Vector3(0.68f, 0.24f, 0.10f);
+        Vector3 warmTileB = town ? new Vector3(0.78f, 0.36f, 0.15f) : new Vector3(0.88f, 0.44f, 0.15f);
+        Vector3 warmTileC = town ? new Vector3(0.46f, 0.18f, 0.12f) : new Vector3(0.92f, 0.62f, 0.22f);
+        Vector3 baseCol = jitter < 0.72f
+            ? Vector3.Lerp(warmTileA, warmTileB, jitter / 0.72f)
+            : Vector3.Lerp(warmTileB, warmTileC, (jitter - 0.72f) / 0.28f);
+
+        // Deep charcoal-umbrage crevice shadows along barrel troughs & overlap shadows (storybook inked contrast!)
+        float troughAO = 0.48f + 0.52f * barrelHeight;
+        float lapAO = 0.62f + 0.38f * SmoothStep(0.0f, 0.24f, ty);
+        baseCol *= troughAO * lapAO * (0.90f + 0.18f * grain);
+        return (baseCol, Math.Clamp(h, 0.05f, 0.98f));
     }
 
     private static (Vector3, float) SampleCornice(float u, float lv, bool town)
     {
-        float grain = PeriodicFbm(u, lv, 8, 2, 11);
-        // Classic 45-degree stepped architectural molding profile across V!
-        float profile = 0.25f;
-        if (lv > 0.08f && lv < 0.28f) profile = 0.45f + 0.45f * SmoothBevel((lv - 0.08f) / 0.20f, 0.30f);
-        else if (lv >= 0.28f && lv < 0.72f)
+        float grain = PeriodicFbm(u, lv, 12, 3, 11);
+        // Classic 45-degree stepped architectural molding + carved wooden corbel dentils across X!
+        float profile = 0.20f;
+        if (lv > 0.06f && lv < 0.26f) profile = 0.42f + 0.52f * SmoothBevel((lv - 0.06f) / 0.20f, 0.28f);
+        else if (lv >= 0.26f && lv < 0.74f)
         {
-            // Repeating dentil/corbel brackets seamlessly across X (16 per sheet)
-            float bx = (u * 16f) % 1f;
-            float bracket = SmoothBevel(bx, 0.18f) * SmoothBevel((lv - 0.28f) / 0.44f, 0.22f);
-            profile = 0.40f + 0.52f * bracket;
+            float bx = (u * 12f) % 1f;
+            float bracket = SmoothBevel(bx, 0.18f) * SmoothBevel((lv - 0.26f) / 0.48f, 0.20f);
+            profile = 0.30f + 0.65f * bracket;
         }
-        else if (lv >= 0.72f && lv < 0.92f) profile = 0.35f + 0.40f * SmoothBevel((lv - 0.72f) / 0.20f, 0.35f);
+        else if (lv >= 0.74f && lv < 0.94f) profile = 0.34f + 0.48f * SmoothBevel((lv - 0.74f) / 0.20f, 0.32f);
 
         Vector3 col = town
-            ? new Vector3(0.64f, 0.59f, 0.51f) // carved sandstone cornice
-            : new Vector3(0.32f, 0.22f, 0.14f); // dark oak timber eave
-        col *= 0.88f + 0.24f * (grain - 0.5f) + (profile - 0.5f) * 0.16f;
-        return (col, profile + (grain - 0.5f) * 0.04f);
+            ? new Vector3(0.46f, 0.30f, 0.17f) // carved dark-honey oak & warm sandstone trim
+            : new Vector3(0.30f, 0.18f, 0.10f); // aged dark walnut timber eave
+        col *= 0.85f + 0.24f * (grain - 0.5f) + (profile - 0.5f) * 0.20f;
+        return (col, Math.Clamp(profile + (grain - 0.5f) * 0.05f, 0.08f, 0.98f));
     }
 
     private static (Vector3, float) SampleTimberPlasterWall(float u, float lv)
     {
-        float stucco = PeriodicFbm(u, lv, 12, 8, 23);
-        float fine = PeriodicFbm(u, lv, 32, 24, 37);
+        float stucco = PeriodicFbm(u, lv, 10, 8, 23);
+        float fine = PeriodicFbm(u, lv, 28, 24, 37);
 
-        // Half-timbered framing: 4 vertical studs + top/bottom sill beams + subtle diagonal brace feel
+        // Old-World storybook half-timbering: vertical posts, top/mid/bottom rails, and diagonal corner struts!
         float studCell = (u * 4f) % 1f;
-        bool isPost = studCell < 0.065f || studCell > 0.935f;
-        bool isRail = lv < 0.07f || lv > 0.93f || MathF.Abs(lv - 0.50f) < 0.045f;
+        bool isPost = studCell < 0.072f || studCell > 0.928f;
+        bool isRail = lv < 0.075f || lv > 0.925f || MathF.Abs(lv - 0.50f) < 0.048f;
+        // Diagonal brace in upper & lower corners of each timber bay (classic Rothenburg/storybook frame!)
+        float bx = studCell;
+        float by = lv < 0.5f ? lv * 2f : (lv - 0.5f) * 2f;
+        bool isDiag = (MathF.Abs(bx - by * 0.48f) < 0.048f && bx < 0.48f)
+                   || (MathF.Abs((1f - bx) - by * 0.48f) < 0.048f && bx > 0.52f);
 
-        if (isPost || isRail)
+        if (isPost || isRail || isDiag)
         {
-            float woodGrain = PeriodicFbm(u, lv, isRail ? 8 : 48, isRail ? 48 : 8, 41);
+            float woodGrain = PeriodicFbm(u, lv, isRail ? 8 : 44, isRail ? 44 : 8, 41);
             float edge = isPost
-                ? SmoothBevel(studCell < 0.5f ? studCell / 0.065f : (1f - studCell) / 0.065f, 0.25f)
-                : 0.88f;
-            Vector3 wood = Vector3.Lerp(new Vector3(0.24f, 0.16f, 0.10f), new Vector3(0.36f, 0.25f, 0.16f), woodGrain);
-            return (wood, 0.72f + 0.20f * edge + (woodGrain - 0.5f) * 0.06f);
+                ? SmoothBevel(studCell < 0.5f ? studCell / 0.072f : (1f - studCell) / 0.072f, 0.24f)
+                : 0.90f;
+            Vector3 wood = Vector3.Lerp(new Vector3(0.20f, 0.11f, 0.06f), new Vector3(0.36f, 0.21f, 0.11f), woodGrain);
+            return (wood, Math.Clamp(0.76f + 0.20f * edge + (woodGrain - 0.5f) * 0.06f, 0.1f, 0.98f));
         }
 
-        // Warm troweled lime plaster with slight grime near base
-        Vector3 plaster = Vector3.Lerp(new Vector3(0.76f, 0.71f, 0.62f), new Vector3(0.86f, 0.82f, 0.74f), stucco);
-        float grime = SmoothStep(0.70f, 1.0f, lv) * 0.16f;
-        plaster *= 1f - grime;
-        plaster += new Vector3(0.03f, 0.02f, 0.01f) * (fine - 0.5f);
-        return (plaster, 0.48f + (stucco - 0.5f) * 0.10f + (fine - 0.5f) * 0.05f);
+        // Warm sunlit golden-ochre / apricot hand-troweled lime stucco (matching storybook illustration!)
+        Vector3 plasterA = new Vector3(0.84f, 0.58f, 0.30f); // warm ochre-apricot
+        Vector3 plasterB = new Vector3(0.95f, 0.77f, 0.46f); // sunlit honey-cream
+        Vector3 plaster = Vector3.Lerp(plasterA, plasterB, stucco);
+        // Subtle vertical rain/age patina + trowel relief
+        float patina = SmoothStep(0.66f, 1.0f, lv) * 0.18f + SmoothStep(0.0f, 0.12f, 1f - lv) * 0.06f;
+        plaster *= 1f - patina;
+        plaster += new Vector3(0.04f, 0.025f, 0.01f) * (fine - 0.5f);
+        return (plaster, Math.Clamp(0.36f + (stucco - 0.5f) * 0.16f + (fine - 0.5f) * 0.08f, 0.12f, 0.65f));
     }
 
     private static (Vector3, float) SampleBrickWall(float u, float lv)
     {
+        // Old-World Bohemian/storybook town plaster with exposed warm terracotta masonry patches & timber tie beams!
+        float plasterNoise = PeriodicFbm(u, lv, 8, 6, 83);
+        float fine = PeriodicFbm(u, lv, 26, 20, 97);
+
+        // Underlying weathered terracotta-clay masonry (shows through at worn patches & lower base)
         int cols = 16;
-        int rows = 16;
+        int rows = 14;
         int row = Math.Clamp((int)(lv * rows), 0, rows - 1);
         float fu = u * cols + (row & 1) * 0.5f;
         int colIdx = ((int)MathF.Floor(fu)) % cols;
         if (colIdx < 0) colIdx += cols;
         float bx = fu - MathF.Floor(fu);
         float by = lv * rows - row;
-
-        float mortarX = SmoothBevel(bx, 0.075f);
-        float mortarY = SmoothBevel(by, 0.12f);
-        float brickMask = mortarX * mortarY;
-
+        float brickMask = SmoothBevel(bx, 0.08f) * SmoothBevel(by, 0.13f);
         float jitter = Hash2(colIdx, row, 89);
-        float grain = PeriodicFbm(u, lv, 24, 16, 97);
 
-        Vector3 mortarCol = new Vector3(0.62f, 0.59f, 0.54f) * (0.92f + 0.15f * grain);
-        Vector3 brickA = new Vector3(0.46f, 0.21f, 0.16f);
-        Vector3 brickB = new Vector3(0.62f, 0.30f, 0.21f);
-        Vector3 brickC = new Vector3(0.38f, 0.20f, 0.17f);
-        Vector3 brickCol = jitter < 0.65f
-            ? Vector3.Lerp(brickA, brickB, jitter / 0.65f)
-            : Vector3.Lerp(brickB, brickC, (jitter - 0.65f) / 0.35f);
-        brickCol *= 0.88f + 0.22f * grain;
-        // Subtle weather darkening near bottom of wall band
-        brickCol *= 1f - SmoothStep(0.75f, 1.0f, lv) * 0.14f;
+        Vector3 mortarCol = new Vector3(0.64f, 0.54f, 0.42f);
+        Vector3 brickCol = Vector3.Lerp(new Vector3(0.62f, 0.27f, 0.15f), new Vector3(0.80f, 0.40f, 0.21f), jitter);
+        Vector3 masonryCol = Vector3.Lerp(mortarCol, brickCol, brickMask) * (0.86f + 0.20f * fine);
+        float masonryH = 0.16f + 0.68f * brickMask;
 
-        Vector3 col = Vector3.Lerp(mortarCol, brickCol, brickMask);
-        float elev = 0.24f + 0.62f * brickMask + (grain - 0.5f) * 0.07f;
-        return (col, elev);
+        // Warm ochre-peach town stucco over most of the facade, peeling slightly in weathered patches
+        float stuccoMask = SmoothStep(0.24f, 0.36f, plasterNoise - SmoothStep(0.80f, 1.0f, lv) * 0.18f);
+        Vector3 stuccoCol = Vector3.Lerp(new Vector3(0.84f, 0.52f, 0.27f), new Vector3(0.95f, 0.74f, 0.44f), plasterNoise);
+        stuccoCol *= 0.90f + 0.18f * fine - SmoothStep(0.72f, 1.0f, lv) * 0.14f;
+
+        // Horizontal timber stringer / dark oak framing posts at bay edges
+        float bayX = (u * 2f) % 1f;
+        if (lv < 0.055f || lv > 0.945f || bayX < 0.032f || bayX > 0.968f)
+        {
+            float wg = PeriodicFbm(u, lv, 36, 10, 47);
+            Vector3 oak = Vector3.Lerp(new Vector3(0.23f, 0.13f, 0.07f), new Vector3(0.36f, 0.22f, 0.12f), wg);
+            return (oak, 0.84f + (wg - 0.5f) * 0.08f);
+        }
+
+        Vector3 col = Vector3.Lerp(masonryCol, stuccoCol, stuccoMask);
+        float elev = masonryH * (1f - stuccoMask) + (0.62f + (plasterNoise - 0.5f) * 0.14f + (fine - 0.5f) * 0.07f) * stuccoMask;
+        return (col, Math.Clamp(elev, 0.08f, 0.96f));
     }
 
     private static (Vector3, float) SampleWindowStrip(float u, float lv, bool town)
     {
-        // 4 modular window bays seamlessly across X
-        float fu = u * 4f;
-        int bay = ((int)MathF.Floor(fu)) & 3;
-        float bx = fu - MathF.Floor(fu);
+        // Warm interior wall plaster (upper 65%) + carved dark oak wainscoting & plank floor trim (lower 35%)!
+        // Real exterior windows are now genuine cutouts with refractive GlassPass panes so you see straight into this cozy interior!
+        float plaster = PeriodicFbm(u, lv, 12, 8, 131);
+        float grain = PeriodicFbm(u, lv, 40, 12, 137);
 
-        // Surround wall matches main wall palette seamlessly
-        var (wallCol, wallH) = town ? SampleBrickWall(u, lv * 0.5f) : SampleTimberPlasterWall(u, lv * 0.5f);
-
-        // Outer frame bounds: bx in [0.18..0.82], lv in [0.10..0.88]
-        bool inSill = bx >= 0.14f && bx <= 0.86f && lv >= 0.84f && lv <= 0.96f;
-        bool inLintel = bx >= 0.14f && bx <= 0.86f && lv >= 0.04f && lv <= 0.15f;
-        if (inSill || inLintel)
+        if (lv > 0.62f)
         {
-            float t = inSill ? (lv - 0.84f) / 0.12f : (lv - 0.04f) / 0.11f;
-            float bev = SmoothBevel(t, 0.25f) * SmoothBevel((bx - 0.14f) / 0.72f, 0.08f);
-            Vector3 stone = town ? new Vector3(0.68f, 0.64f, 0.56f) : new Vector3(0.34f, 0.24f, 0.16f);
-            return (stone, 0.72f + 0.26f * bev);
+            // Chair rail molding at lv=0.62..0.67
+            if (lv < 0.68f)
+            {
+                float bev = SmoothBevel((lv - 0.62f) / 0.06f, 0.25f);
+                return (new Vector3(0.32f, 0.20f, 0.11f), 0.72f + 0.22f * bev);
+            }
+            // Vertical oak wainscot planks
+            float px = (u * 12f) % 1f;
+            float plankBevel = SmoothBevel(px, 0.09f);
+            Vector3 wood = Vector3.Lerp(new Vector3(0.30f, 0.19f, 0.11f), new Vector3(0.44f, 0.29f, 0.16f), grain);
+            return (wood * (0.76f + 0.24f * plankBevel), 0.34f + 0.42f * plankBevel);
         }
 
-        if (bx < 0.20f || bx > 0.80f || lv < 0.15f || lv > 0.84f)
-            return (wallCol, wallH);
+        // Warm candlelit cream-ochre interior stucco with vertical timber wall studs
+        float stud = (u * 4f) % 1f;
+        if (stud < 0.055f || stud > 0.945f || lv < 0.07f)
+            return (Vector3.Lerp(new Vector3(0.26f, 0.16f, 0.09f), new Vector3(0.36f, 0.23f, 0.13f), grain), 0.78f);
 
-        // Inner window frame + mullions
-        float wx = (bx - 0.20f) / 0.60f;
-        float wy = (lv - 0.15f) / 0.69f;
-        bool isFrame = wx < 0.10f || wx > 0.90f || wy < 0.09f || wy > 0.91f
-            || MathF.Abs(wx - 0.50f) < 0.045f || MathF.Abs(wy - 0.48f) < 0.045f;
-        if (isFrame)
-        {
-            Vector3 frame = town ? new Vector3(0.84f, 0.82f, 0.78f) : new Vector3(0.28f, 0.19f, 0.12f);
-            return (frame, 0.66f);
-        }
-
-        // Recessed glass pane (mix of sky reflection & occasional warm interior glow!)
-        bool warmLit = (bay == 1 || bay == 3);
-        Vector3 glassTop = warmLit ? new Vector3(0.55f, 0.42f, 0.24f) : new Vector3(0.18f, 0.26f, 0.34f);
-        Vector3 glassBot = warmLit ? new Vector3(0.82f, 0.62f, 0.30f) : new Vector3(0.10f, 0.15f, 0.22f);
-        float sheen = MathF.Exp(-MathF.Pow((wx * 0.7f + wy * 0.6f - 0.55f) * 4.5f, 2f)) * 0.22f;
-        Vector3 glass = Vector3.Lerp(glassTop, glassBot, wy) + new Vector3(sheen);
-        return (glass, 0.14f); // deep recess for POM!
+        Vector3 innerPlaster = Vector3.Lerp(new Vector3(0.78f, 0.66f, 0.48f), new Vector3(0.88f, 0.78f, 0.60f), plaster);
+        return (innerPlaster, 0.42f + (plaster - 0.5f) * 0.10f);
     }
 
     private static (Vector3, float) SampleDoorStrip(float u, float lv, bool town)
     {
-        float fu = u * 4f;
-        int bay = ((int)MathF.Floor(fu)) & 3;
-        float bx = fu - MathF.Floor(fu);
+        // Rich vertical oak-plank woodwork for REAL 3D hinged arched doors + interior wooden plank floors + iron strap hinges!
+        float planks = 8f;
+        float fu = u * planks;
+        int pIdx = ((int)MathF.Floor(fu)) & 7;
+        float px = fu - MathF.Floor(fu);
+        float plankBevel = SmoothBevel(px, 0.08f);
+        float grain = PeriodicFbm(u, lv, 64, 6, 53);
+        float pJitter = Hash2(pIdx, 3, town ? 151 : 59);
 
-        // Bays 0 & 2: Paneled architectural door; Bays 1 & 3: Striped shop awning + timber fascia
-        if ((bay & 1) == 1)
+        Vector3 oakA = town ? new Vector3(0.42f, 0.22f, 0.10f) : new Vector3(0.56f, 0.30f, 0.13f); // warm honey-amber oak like the reference door!
+        Vector3 oakB = town ? new Vector3(0.58f, 0.32f, 0.14f) : new Vector3(0.74f, 0.43f, 0.18f);
+        Vector3 col = Vector3.Lerp(oakA, oakB, pJitter * 0.65f + grain * 0.35f);
+
+        // Subtle plank knot & weathered bottom darkening
+        col *= (0.74f + 0.26f * plankBevel) * (1f - SmoothStep(0.82f, 1.0f, lv) * 0.18f);
+        float elev = 0.18f + 0.66f * plankBevel + (grain - 0.5f) * 0.10f;
+
+        // Horizontal oak cross-batten cleats near top & bottom with iron nail heads
+        if (MathF.Abs(lv - 0.22f) < 0.045f || MathF.Abs(lv - 0.78f) < 0.045f)
         {
-            // Striped cloth awning / storefront lintel
-            float stripe = MathF.Floor(bx * 8f) % 2f;
-            float wave = MathF.Sin(bx * MathF.Tau * 4f) * 0.08f;
-            Vector3 aCol = town
-                ? (stripe < 0.5f ? new Vector3(0.58f, 0.16f, 0.16f) : new Vector3(0.86f, 0.82f, 0.74f))
-                : (stripe < 0.5f ? new Vector3(0.22f, 0.42f, 0.28f) : new Vector3(0.84f, 0.78f, 0.66f));
-            float cloth = PeriodicFbm(u, lv, 32, 16, 61);
-            aCol *= 0.88f + 0.18f * cloth - SmoothStep(0.82f, 1.0f, lv) * 0.20f;
-            return (aCol, 0.58f + wave);
+            float bolt = MathF.Abs(px - 0.5f) < 0.10f ? 1f : 0f;
+            if (bolt > 0.5f) return (new Vector3(0.14f, 0.14f, 0.16f), 0.96f);
+            return (col * 0.78f, 0.86f);
         }
 
-        var (wallCol, wallH) = town ? SampleBrickWall(u, lv * 0.5f) : SampleTimberPlasterWall(u, lv * 0.5f);
-        if (bx < 0.16f || bx > 0.84f || lv < 0.05f) return (wallCol, wallH);
-
-        float dx = (bx - 0.16f) / 0.68f;
-        float dy = (lv - 0.05f) / 0.95f;
-        // Stone/wood jamb & header frame
-        if (dx < 0.10f || dx > 0.90f || dy < 0.10f)
-        {
-            Vector3 frame = town ? new Vector3(0.66f, 0.62f, 0.55f) : new Vector3(0.26f, 0.17f, 0.11f);
-            return (frame, 0.78f);
-        }
-
-        // Recessed heavy planked wood door with iron strap hinges & brass handle
-        float plank = (dx * 5f) % 1f;
-        float plankGap = SmoothBevel(plank, 0.09f);
-        float grain = PeriodicFbm(u, lv, 48, 8, 53);
-        Vector3 doorCol = town
-            ? Vector3.Lerp(new Vector3(0.18f, 0.26f, 0.22f), new Vector3(0.26f, 0.36f, 0.30f), grain)
-            : Vector3.Lerp(new Vector3(0.28f, 0.18f, 0.11f), new Vector3(0.40f, 0.27f, 0.17f), grain);
-
-        // Iron strap hinges
-        if ((MathF.Abs(dy - 0.26f) < 0.03f || MathF.Abs(dy - 0.74f) < 0.03f) && dx < 0.45f)
-            return (new Vector3(0.16f, 0.17f, 0.19f), 0.52f);
-        // Brass door handle
-        if (Vector2.Distance(new Vector2(dx, dy), new Vector2(0.80f, 0.54f)) < 0.045f)
-            return (new Vector3(0.76f, 0.60f, 0.24f), 0.62f);
-
-        return (doorCol * (0.78f + 0.22f * plankGap), 0.24f + 0.22f * plankGap);
+        return (col, Math.Clamp(elev, 0.08f, 0.96f));
     }
 
     private static (Vector3, float) SampleBeltCourse(float u, float lv, bool town)

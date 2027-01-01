@@ -262,6 +262,7 @@ vec2 pomRaymarchWoundR(
 }
 
 // Parallax Occlusion Mapping for standard 2D normal+height maps (height packed in normal.a).
+// Clamps V displacement softly when near horizontal trim-sheet strip boundaries so adjacent bands never bleed.
 vec2 pomRaymarch2D(
     sampler2D normalHeightTex,
     vec2 uv,
@@ -273,17 +274,19 @@ vec2 pomRaymarch2D(
     out float hitDepth)
 {
     hitDepth = 0.0;
-    depthScale *= smoothstep(0.06, 0.30, viewTS.z);
+    depthScale *= smoothstep(0.06, 0.28, viewTS.z);
     if (depthScale <= 1e-5) return uv;
 
     float h0 = textureGrad(normalHeightTex, uv, uvDx, uvDy).a;
     // Fast bypass for opaque 1.0 alpha normal maps that do not carry height data
     if (h0 > 0.996) return uv;
 
-    float nz = max(viewTS.z, 0.25);
+    float nz = max(viewTS.z, 0.26);
     int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.5), clamp(viewTS.z, 0.0, 1.0)));
     float layerStep = 1.0 / float(steps);
-    vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
+    // Keep lateral V step slightly damped to stay clean inside horizontal V-strips of trim sheets
+    vec2 rayStep = (viewTS.xy / nz) * (depthScale * layerStep);
+    rayStep.y *= 0.55;
 
     vec2 prevUV = uv, curUV = uv;
     float prevLayer = 0.0, curLayer = 0.0;
@@ -292,7 +295,7 @@ vec2 pomRaymarch2D(
     for (int i = 0; i < maxSteps; i++) {
         if (i >= steps || curLayer >= (1.0 - h)) break;
         prevUV = curUV; prevLayer = curLayer;
-        curUV -= deltaUV;
+        curUV -= rayStep;
         curLayer += layerStep;
         h = textureGrad(normalHeightTex, curUV, uvDx, uvDy).a;
     }
@@ -300,7 +303,7 @@ vec2 pomRaymarch2D(
     if (curLayer > prevLayer) {
         vec2 loUV = prevUV, hiUV = curUV;
         float loD = prevLayer, hiD = curLayer;
-        for (int b = 0; b < 3; b++) {
+        for (int b = 0; b < 4; b++) {
             vec2 midUV = 0.5 * (loUV + hiUV);
             float midD = 0.5 * (loD + hiD);
             float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
@@ -312,4 +315,79 @@ vec2 pomRaymarch2D(
 
     hitDepth = clamp(curLayer, 0.0, 1.0);
     return curUV;
+}
+
+// Curved-Surface Silhouette POM (SPOM) for 2D normal+height maps (height packed in normal.a).
+// On curved meshes (turrets, arches, columns, rounded stone) bends the ray by local curvature so
+// grazing silhouettes genuinely carve micro-relief profiles; on flat faces behaves as enhanced POM.
+bool spomCurved2D(
+    sampler2D normalHeightTex,
+    vec2 uv,
+    vec2 uvDx,
+    vec2 uvDy,
+    vec3 viewTS,
+    float depthScale,
+    float curvature,
+    int maxSteps,
+    out vec2 outUV,
+    out float hitDepth)
+{
+    outUV = uv;
+    hitDepth = 0.0;
+    if (depthScale <= 1e-5) return true;
+
+    float h0 = textureGrad(normalHeightTex, uv, uvDx, uvDy).a;
+    if (h0 > 0.996) return true;
+
+    float vz = clamp(viewTS.z, 0.05, 1.0);
+    int steps = int(mix(float(maxSteps), max(5.0, float(maxSteps) * 0.5), vz));
+    float dt = 1.0 / float(steps);
+
+    vec2 rayDir = viewTS.xy / max(vz, 0.25);
+    rayDir.y *= 0.55; // trim-sheet V-strip safety
+    float graze = 1.0 - vz;
+    float curveDrop = curvature * graze * graze * 1.45;
+
+    float prevDepth = 0.0;
+    vec2 prevUV = uv;
+    float curDepth = 0.0;
+    vec2 curUV = uv;
+    bool hit = false;
+
+    for (int i = 0; i < maxSteps; i++) {
+        if (i >= steps) break;
+        float t = float(i + 1) * dt;
+        float rayDepth = t + curveDrop * (t * t);
+        if (rayDepth > 1.08) break;
+
+        vec2 testUV = uv - rayDir * (depthScale * t);
+        float surfDepth = 1.0 - textureGrad(normalHeightTex, testUV, uvDx, uvDy).a;
+
+        if (rayDepth >= surfDepth) {
+            vec2 loUV = prevUV, hiUV = testUV;
+            float loD = prevDepth, hiD = rayDepth;
+            for (int b = 0; b < 4; b++) {
+                vec2 midUV = 0.5 * (loUV + hiUV);
+                float midD = 0.5 * (loD + hiD);
+                float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
+                if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
+                else                 { loUV = midUV; loD = midD; }
+            }
+            outUV = hiUV;
+            hitDepth = clamp(hiD, 0.0, 1.0);
+            hit = true;
+            break;
+        }
+        prevUV = testUV;
+        prevDepth = rayDepth;
+        curUV = testUV;
+        curDepth = rayDepth;
+    }
+
+    if (!hit) {
+        if (graze > 0.36 && curvature > 0.12) return false;
+        outUV = curUV;
+        hitDepth = clamp(curDepth, 0.0, 1.0);
+    }
+    return true;
 }
