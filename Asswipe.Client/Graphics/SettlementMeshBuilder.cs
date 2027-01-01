@@ -34,8 +34,10 @@ public enum RoadSurfaceKind : byte
 /// </summary>
 public static class SettlementMeshBuilder
 {
-    /// <summary>Meters per 1.0 U-tile along the seamless X axis of the trim sheet.</summary>
+    /// <summary>Meters per 1.0 U-tile along the seamless X axis of architectural trim sheets.</summary>
     public const float TileMeters = 4.0f;
+    /// <summary>Meters per 1.0 U-tile for roads &amp; plazas (3.2 m matches 16x16 cobbles at ~20 cm each = true 1:1 rock aspect ratio!).</summary>
+    public const float RoadTileMeters = 3.2f;
     private const float WallThick = 0.28f;
     private const float FloorY = 0.24f;
     private static readonly Vector4 White = Vector4.One;
@@ -82,6 +84,18 @@ public static class SettlementMeshBuilder
             return new Vector2((aSlot + 0.5f) / 7f, 0f);
         }
 
+        /// <summary>
+        /// Projects 3D local position onto an orthonormal tangent/bitangent pair in TRUE 1:1 physical meters
+        /// (0.35 tiles/m) so SurfaceDetail (Plaster/Wood/Stone/Mud), EffectMasks, and Perlin height-blends NEVER stretch!
+        /// </summary>
+        private static Vector2 WorldMeterUV2(Vector3 pos, Vector3 n)
+        {
+            Vector3 refAx = MathF.Abs(n.Y) < 0.85f ? Vector3.UnitY : Vector3.UnitX;
+            Vector3 tU = Vector3.Normalize(Vector3.Cross(refAx, n));
+            Vector3 tV = Vector3.Cross(n, tU);
+            return new Vector2(Vector3.Dot(pos, tU) * 0.38f, Vector3.Dot(pos, tV) * 0.38f);
+        }
+
         public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u0, float u1, Strip strip, Vector4? tint = null, bool flipV = false)
         {
             Vector3 n = Vector3.Cross(b - a, c - a);
@@ -93,10 +107,10 @@ public static class SettlementMeshBuilder
             float vb = flipV ? strip.V1 : strip.V0;
             var col = tint ?? White;
             var uv1 = SlotUV1((strip.V0 + strip.V1) * 0.5f);
-            Verts.Add(new Vertex { Position = a, Normal = n, UV = new(u0, va), UV1 = uv1, UV2 = new(u0 * 4f, va * 4f), Color = col });
-            Verts.Add(new Vertex { Position = b, Normal = n, UV = new(u1, va), UV1 = uv1, UV2 = new(u1 * 4f, va * 4f), Color = col });
-            Verts.Add(new Vertex { Position = c, Normal = n, UV = new(u1, vb), UV1 = uv1, UV2 = new(u1 * 4f, vb * 4f), Color = col });
-            Verts.Add(new Vertex { Position = d, Normal = n, UV = new(u0, vb), UV1 = uv1, UV2 = new(u0 * 4f, vb * 4f), Color = col });
+            Verts.Add(new Vertex { Position = a, Normal = n, UV = new(u0, va), UV1 = uv1, UV2 = WorldMeterUV2(a, n), Color = col });
+            Verts.Add(new Vertex { Position = b, Normal = n, UV = new(u1, va), UV1 = uv1, UV2 = WorldMeterUV2(b, n), Color = col });
+            Verts.Add(new Vertex { Position = c, Normal = n, UV = new(u1, vb), UV1 = uv1, UV2 = WorldMeterUV2(c, n), Color = col });
+            Verts.Add(new Vertex { Position = d, Normal = n, UV = new(u0, vb), UV1 = uv1, UV2 = WorldMeterUV2(d, n), Color = col });
             Indices.Add(s); Indices.Add(s + 1); Indices.Add(s + 2);
             Indices.Add(s); Indices.Add(s + 2); Indices.Add(s + 3);
         }
@@ -110,10 +124,10 @@ public static class SettlementMeshBuilder
             uint s = (uint)Verts.Count;
             var col = tint ?? White;
             var uv1 = SlotUV1((uva.Y + uvb.Y + uvc.Y + uvd.Y) * 0.25f);
-            Verts.Add(new Vertex { Position = a, Normal = n, UV = uva, UV1 = uv1, UV2 = uva * 4f, Color = col });
-            Verts.Add(new Vertex { Position = b, Normal = n, UV = uvb, UV1 = uv1, UV2 = uvb * 4f, Color = col });
-            Verts.Add(new Vertex { Position = c, Normal = n, UV = uvc, UV1 = uv1, UV2 = uvc * 4f, Color = col });
-            Verts.Add(new Vertex { Position = d, Normal = n, UV = uvd, UV1 = uv1, UV2 = uvd * 4f, Color = col });
+            Verts.Add(new Vertex { Position = a, Normal = n, UV = uva, UV1 = uv1, UV2 = WorldMeterUV2(a, n), Color = col });
+            Verts.Add(new Vertex { Position = b, Normal = n, UV = uvb, UV1 = uv1, UV2 = WorldMeterUV2(b, n), Color = col });
+            Verts.Add(new Vertex { Position = c, Normal = n, UV = uvc, UV1 = uv1, UV2 = WorldMeterUV2(c, n), Color = col });
+            Verts.Add(new Vertex { Position = d, Normal = n, UV = uvd, UV1 = uv1, UV2 = WorldMeterUV2(d, n), Color = col });
             Indices.Add(s); Indices.Add(s + 1); Indices.Add(s + 2);
             Indices.Add(s); Indices.Add(s + 2); Indices.Add(s + 3);
         }
@@ -127,9 +141,9 @@ public static class SettlementMeshBuilder
             uint s = (uint)Verts.Count;
             var col = tint ?? White;
             var uv1 = SlotUV1((uva.Y + uvb.Y + uvc.Y) / 3f);
-            Verts.Add(new Vertex { Position = a, Normal = n, UV = uva, UV1 = uv1, UV2 = uva * 4f, Color = col });
-            Verts.Add(new Vertex { Position = b, Normal = n, UV = uvb, UV1 = uv1, UV2 = uvb * 4f, Color = col });
-            Verts.Add(new Vertex { Position = c, Normal = n, UV = uvc, UV1 = uv1, UV2 = uvc * 4f, Color = col });
+            Verts.Add(new Vertex { Position = a, Normal = n, UV = uva, UV1 = uv1, UV2 = WorldMeterUV2(a, n), Color = col });
+            Verts.Add(new Vertex { Position = b, Normal = n, UV = uvb, UV1 = uv1, UV2 = WorldMeterUV2(b, n), Color = col });
+            Verts.Add(new Vertex { Position = c, Normal = n, UV = uvc, UV1 = uv1, UV2 = WorldMeterUV2(c, n), Color = col });
             Indices.Add(s); Indices.Add(s + 1); Indices.Add(s + 2);
         }
 
@@ -650,10 +664,10 @@ public static class SettlementMeshBuilder
             var uv1 = SlotUV1((strip.V0 + strip.V1) * 0.5f);
             var colAB = new Vector4(1f, 1f, 1f, alphaAB);
             var colCD = new Vector4(1f, 1f, 1f, alphaCD);
-            Verts.Add(new Vertex { Position = a, Normal = n, UV = new(u0, va), UV1 = uv1, UV2 = new(u0 * 4f, va * 4f), Color = colAB });
-            Verts.Add(new Vertex { Position = b, Normal = n, UV = new(u1, va), UV1 = uv1, UV2 = new(u1 * 4f, va * 4f), Color = colAB });
-            Verts.Add(new Vertex { Position = c, Normal = n, UV = new(u1, vb), UV1 = uv1, UV2 = new(u1 * 4f, vb * 4f), Color = colCD });
-            Verts.Add(new Vertex { Position = d, Normal = n, UV = new(u0, vb), UV1 = uv1, UV2 = new(u0 * 4f, vb * 4f), Color = colCD });
+            Verts.Add(new Vertex { Position = a, Normal = n, UV = new(u0, va), UV1 = uv1, UV2 = WorldMeterUV2(a, n), Color = colAB });
+            Verts.Add(new Vertex { Position = b, Normal = n, UV = new(u1, va), UV1 = uv1, UV2 = WorldMeterUV2(b, n), Color = colAB });
+            Verts.Add(new Vertex { Position = c, Normal = n, UV = new(u1, vb), UV1 = uv1, UV2 = WorldMeterUV2(c, n), Color = colCD });
+            Verts.Add(new Vertex { Position = d, Normal = n, UV = new(u0, vb), UV1 = uv1, UV2 = WorldMeterUV2(d, n), Color = colCD });
             Indices.Add(s); Indices.Add(s + 1); Indices.Add(s + 2);
             Indices.Add(s); Indices.Add(s + 2); Indices.Add(s + 3);
         }
@@ -1108,8 +1122,8 @@ public static class SettlementMeshBuilder
         {
             var a = stations[i];
             var b = stations[i + 1];
-            float u0 = a.DistanceMeters / TileMeters;
-            float u1 = b.DistanceMeters / TileMeters;
+            float u0 = a.DistanceMeters / RoadTileMeters;
+            float u1 = b.DistanceMeters / RoadTileMeters;
 
             // Subtle hand-laid medieval road width irregularity (breaks robotic straight edges!)
             float wA = baseHalf + MathF.Sin(a.DistanceMeters * 0.23f + 0.7f) * (isAlley ? 0.14f : 0.28f);
@@ -1125,8 +1139,18 @@ public static class SettlementMeshBuilder
 
             float vMid = (roadStrip.V0 + roadStrip.V1) * 0.5f;
             float shoulderAlpha = paved ? 0.80f : 0.52f;
-            acc.QuadFeathered(aC, bC, bL, aL, u0, u1, new Strip(vMid, roadStrip.V1), 1.0f, shoulderAlpha, flipV: true);
-            acc.QuadFeathered(aR, bR, bC, aC, u0, u1, new Strip(roadStrip.V0, vMid), shoulderAlpha, 1.0f, flipV: true);
+            if (surface == RoadSurfaceKind.Cobble)
+            {
+                // Cobble strip is 100% seamless in both X & Y: give EACH half-road (~3.0 m) the FULL 512 px strip height
+                // for 2x sharper texel density & exact 1:1 physical stone proportions (20 cm cobbles, mirrored smoothly at crown V0)!
+                acc.QuadFeathered(aC, bC, bL, aL, u0, u1, roadStrip, 1.0f, shoulderAlpha, flipV: true);
+                acc.QuadFeathered(aR, bR, bC, aC, u0, u1, roadStrip, shoulderAlpha, 1.0f, flipV: false);
+            }
+            else
+            {
+                acc.QuadFeathered(aC, bC, bL, aL, u0, u1, new Strip(vMid, roadStrip.V1), 1.0f, shoulderAlpha, flipV: true);
+                acc.QuadFeathered(aR, bR, bC, aC, u0, u1, new Strip(roadStrip.V0, vMid), shoulderAlpha, 1.0f, flipV: true);
+            }
 
             if (paved)
             {
@@ -1203,9 +1227,9 @@ public static class SettlementMeshBuilder
         Vector2 PlazaUV(Vector3 p, bool outerBand)
         {
             Vector3 d = p - centerLocal;
-            float u = Vector3.Dot(d, tU) / TileMeters;
-            float vRaw = (Vector3.Dot(d, tV) / TileMeters);
-            // Smoothly fold v inside the chosen strip [V0..V1] using triangle wave so plaza stays inside the cobble strip!
+            float u = Vector3.Dot(d, tU) / RoadTileMeters;
+            // Ping-pong folds 0..1..0 across 1.0 unit of vRaw, so divide by RoadTileMeters*2 so 0..1 spans exact RoadTileMeters (1:1 aspect!)
+            float vRaw = Vector3.Dot(d, tV) / (RoadTileMeters * 2f);
             float ping = MathF.Abs((vRaw - MathF.Floor(vRaw)) * 2f - 1f);
             float v = outerBand
                 ? RoadSidewalk.V0 + (RoadSidewalk.V1 - RoadSidewalk.V0) * ping
@@ -1264,8 +1288,8 @@ public static class SettlementMeshBuilder
             Vector3 p1 = new(MathF.Cos(a1) * rInner, hEdge, MathF.Sin(a1) * rInner);
             Vector3 s0 = new(MathF.Cos(a0) * rOuter, hSkirt, MathF.Sin(a0) * rOuter);
             Vector3 s1 = new(MathF.Cos(a1) * rOuter, hSkirt, MathF.Sin(a1) * rOuter);
-            float u0 = (a0 * rInner) / TileMeters;
-            float u1 = (a1 * rInner) / TileMeters;
+            float u0 = (a0 * rInner) / RoadTileMeters;
+            float u1 = (a1 * rInner) / RoadTileMeters;
             acc.Tri(center, p1, p0, new((u0 + u1) * 0.5f, vMid), new(u1, strip.V1), new(u0, strip.V1));
             acc.Quad(p1, s1, s0, p0, u0, u1, surface == RoadSurfaceKind.Dirt ? RoadDirt : RoadCurb);
         }

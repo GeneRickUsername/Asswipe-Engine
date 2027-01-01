@@ -80,21 +80,24 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     }
 
     /// <summary>
-    /// Builds and caches a Set-0 <see cref="DescriptorSet"/> carrying ONLY the X-seamless Normal+SPOM-Height trim sheet
-    /// (<see cref="TrimSheetGenerator"/>) with Repeat on U and ClampToEdge on V. Base colors, roughness, wood/metal/stone
-    /// grain, dirt, and damage come straight from the G-Buffer mega-material (<see cref="MaterialSlot"/>) — zero albedo texture VRAM!
+    /// Builds and caches a Set-0 <see cref="DescriptorSet"/> for an X-seamless mega-material trim sheet
+    /// (<see cref="TrimSheetGenerator"/>): binding 0 carries the pixel-exact material mask (R = stone/tile/plank ID,
+    /// G = chipped edge wear, B = solid-vs-crevice mask, A = micro-roughness), binding 1 carries tangent-space
+    /// Normal + SPOM Heightmap. Zero baked albedo colors — all palette colors come from <see cref="MaterialSlot"/>!
     /// </summary>
     public unsafe DescriptorSet GetOrCreateTrimMaterial(TrimSheetKind kind)
     {
         if (_trimSets.TryGetValue(kind, out var existing) && existing.Handle != 0)
             return existing;
 
-        var (_, normalHeightBytes) = TrimSheetGenerator.Build(kind);
+        var (maskBytes, normalHeightBytes) = TrimSheetGenerator.Build(kind);
         uint size = TrimSheetGenerator.Size;
+        uint maskId = _texture.CreateTexture2D(maskBytes, size, size, Format.R8G8B8A8Unorm, mipmaps: true,
+            SamplerAddressMode.Repeat, SamplerAddressMode.ClampToEdge);
         uint normalId = _texture.CreateTexture2D(normalHeightBytes, size, size, Format.R8G8B8A8Unorm, mipmaps: true,
             SamplerAddressMode.Repeat, SamplerAddressMode.ClampToEdge);
 
-        var albedoTex = _texture.Get(_defaultAlbedoId)!;
+        var albedoTex = _texture.GetTexture(maskId)!;
         var normalTex = _texture.GetTexture(normalId)!;
         var ditherTex = _texture.Get(_defaultDitherId)!;
 

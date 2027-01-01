@@ -50,9 +50,9 @@ public enum TrimSheetKind : byte
 /// </summary>
 public static class TrimSheetGenerator
 {
-    public const int Size = 1024;
+    public const int Size = 2048;
     public const string Folder = "Assets/Textures/Trims";
-    public const int RecipeVersion = 4;
+    public const int RecipeVersion = 7;
 
     // Shared normalized V ranges (inclusive inner bounds with 2 px padding to prevent mip bleeding across strips).
     public readonly record struct Strip(float V0, float V1);
@@ -149,10 +149,11 @@ public static class TrimSheetGenerator
                 break;
         }
 
-        // Pack Albedo + high-relief Scharr tangent normals + SPOM heightmap in Alpha
-        var albedo = new byte[n * 4];
+        // Pack Material Mask (R = pixel-exact stone/tile/plank ID, G = chipped edge wear, B = solid-vs-crevice mask, A = micro-roughness)
+        // + high-relief Scharr tangent normals (RGB) + SPOM heightmap (A)! Zero baked albedo colors — colors come 100% from MaterialSlot!
+        var maskTex = new byte[n * 4];
         var normalHeight = new byte[n * 4];
-        float relief = kind == TrimSheetKind.Road ? 6.8f : 6.4f;
+        float relief = kind == TrimSheetKind.Road ? 8.5f : 7.0f;
 
         Parallel.For(0, Size, y =>
         {
@@ -177,16 +178,21 @@ public static class TrimSheetGenerator
 
                 var normal = Vector3.Normalize(new Vector3(-gx, -gy, 1f));
 
-                // Multi-tap cavity AO darkens deep mortar joints, window recesses, and cobble gaps
+                // Curvature-based chipped edge highlight (G) strictly on solid stone shoulders (never noisy inside mortar!)
                 float hAvg = (hTL + hT + hTR + hL + hR + hBL + hB + hBR) * 0.125f;
-                float ao = Math.Clamp(1f - MathF.Max(0f, hAvg - hC) * 1.45f, 0.58f, 1.0f);
+                float solidHere = colB[y * Size + x];
+                float edgeChip = Math.Clamp(MathF.Max(0f, (hC - hAvg) * 9.5f) * SmoothStep(0.45f, 0.85f, solidHere), 0f, 1f);
 
                 int i = (y * Size + x) * 4;
                 int idx = y * Size + x;
-                albedo[i + 0] = ToByte(colR[idx] * ao);
-                albedo[i + 1] = ToByte(colG[idx] * ao);
-                albedo[i + 2] = ToByte(colB[idx] * ao);
-                albedo[i + 3] = 255;
+                // R = per-island ID [0..1] (100% locked to exact stone/tile/plank border!)
+                // G = edge wear / chipped shoulder highlight [0..1]
+                // B = solid surface vs deep mortar/grout/trough mask [0..1]
+                // A = micro-roughness/grit variation [0..1]
+                maskTex[i + 0] = ToByte(colR[idx]);
+                maskTex[i + 1] = ToByte(edgeChip);
+                maskTex[i + 2] = ToByte(colB[idx]);
+                maskTex[i + 3] = ToByte(Math.Clamp(0.5f + (hC - hAvg) * 2.5f + (colG[idx] - 0.5f) * 0.4f, 0f, 1f));
 
                 normalHeight[i + 0] = ToByte(normal.X * 0.5f + 0.5f);
                 normalHeight[i + 1] = ToByte(normal.Y * 0.5f + 0.5f);
@@ -195,7 +201,7 @@ public static class TrimSheetGenerator
             }
         });
 
-        return (albedo, normalHeight);
+        return (maskTex, normalHeight);
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -211,51 +217,51 @@ public static class TrimSheetGenerator
             {
                 float u = (x + 0.5f) / Size; // [0..1) periodic along X!
                 int idx = y * Size + x;
-                Vector3 col;
+                Vector3 mask; // X = per-island ID, Y = grit/roughness, Z = solid-vs-crevice mask
                 float elev;
 
-                if (y < 128) // Band 0: Roof shingles / clay or slate tiles (128 px)
+                if (v < 0.125f) // Band 0: Roof barrel tiles
                 {
-                    float lv = (y + 0.5f) / 128f;
-                    (col, elev) = SampleRoof(u, lv, town);
+                    float lv = v / 0.125f;
+                    (mask, elev) = SampleRoof(u, lv, town);
                 }
-                else if (y < 192) // Band 1: Cornice / eave molding (64 px, 45° bevels)
+                else if (v < 0.1875f) // Band 1: Cornice / eave molding (45° bevels)
                 {
-                    float lv = (y - 128 + 0.5f) / 64f;
-                    (col, elev) = SampleCornice(u, lv, town);
+                    float lv = (v - 0.125f) / 0.0625f;
+                    (mask, elev) = SampleCornice(u, lv, town);
                 }
-                else if (y < 448) // Band 2: Main Wall (256 px)
+                else if (v < 0.4375f) // Band 2: Main Wall (adobe / lime plaster)
                 {
-                    float lv = (y - 192 + 0.5f) / 256f;
-                    (col, elev) = town ? SampleBrickWall(u, lv) : SampleTimberPlasterWall(u, lv);
+                    float lv = (v - 0.1875f) / 0.25f;
+                    (mask, elev) = town ? SampleBrickWall(u, lv) : SampleTimberPlasterWall(u, lv);
                 }
-                else if (y < 576) // Band 3: Window Strip (128 px, 4 windows across X)
+                else if (v < 0.5625f) // Band 3: Interior plaster / wainscoting
                 {
-                    float lv = (y - 448 + 0.5f) / 128f;
-                    (col, elev) = SampleWindowStrip(u, lv, town);
+                    float lv = (v - 0.4375f) / 0.125f;
+                    (mask, elev) = SampleWindowStrip(u, lv, town);
                 }
-                else if (y < 704) // Band 4: Door & Storefront / Awning Strip (128 px, 4 bays across X)
+                else if (v < 0.6875f) // Band 4: Alternating gnarled oak planks (doors, floors, stalls)
                 {
-                    float lv = (y - 576 + 0.5f) / 128f;
-                    (col, elev) = SampleDoorStrip(u, lv, town);
+                    float lv = (v - 0.5625f) / 0.125f;
+                    (mask, elev) = SampleDoorStrip(u, lv, town);
                 }
-                else if (y < 768) // Band 5: Belt Course / Stringer (64 px, 45° bevels)
+                else if (v < 0.75f) // Band 5: Belt Course / Timber Stringer (45° bevels)
                 {
-                    float lv = (y - 704 + 0.5f) / 64f;
-                    (col, elev) = SampleBeltCourse(u, lv, town);
+                    float lv = (v - 0.6875f) / 0.0625f;
+                    (mask, elev) = SampleBeltCourse(u, lv, town);
                 }
-                else if (y < 960) // Band 6: Rusticated Stone Foundation Plinth (192 px)
+                else if (v < 0.9375f) // Band 6: Fractured Fieldstone Foundation Plinth
                 {
-                    float lv = (y - 768 + 0.5f) / 192f;
-                    (col, elev) = SampleStonePlinth(u, lv, town);
+                    float lv = (v - 0.75f) / 0.1875f;
+                    (mask, elev) = SampleStonePlinth(u, lv, town);
                 }
-                else // Band 7: Metal / Dark Iron / Trim Accent (64 px)
+                else // Band 7: Wrought-Iron Metal Trim Accent
                 {
-                    float lv = (y - 960 + 0.5f) / 64f;
-                    (col, elev) = SampleAccentTrim(u, lv, town);
+                    float lv = (v - 0.9375f) / 0.0625f;
+                    (mask, elev) = SampleAccentTrim(u, lv, town);
                 }
 
-                r[idx] = col.X; g[idx] = col.Y; b[idx] = col.Z; h[idx] = Math.Clamp(elev, 0f, 1f);
+                r[idx] = mask.X; g[idx] = mask.Y; b[idx] = mask.Z; h[idx] = Math.Clamp(elev, 0f, 1f);
             }
         });
     }
@@ -294,17 +300,9 @@ public static class TrimSheetGenerator
         float h = (0.08f + 0.78f * barrelHeight * crownScale * (0.44f + 0.56f * ty)) * (0.45f + 0.55f * lapStep) * chip
                 + (tx - 0.5f) * tiltX + (grain - 0.5f) * 0.08f;
 
-        Vector3 warmTileA = town ? new Vector3(0.56f, 0.21f, 0.11f) : new Vector3(0.68f, 0.24f, 0.10f);
-        Vector3 warmTileB = town ? new Vector3(0.78f, 0.36f, 0.15f) : new Vector3(0.88f, 0.44f, 0.15f);
-        Vector3 warmTileC = town ? new Vector3(0.46f, 0.18f, 0.12f) : new Vector3(0.92f, 0.62f, 0.22f);
-        Vector3 baseCol = jitter < 0.72f
-            ? Vector3.Lerp(warmTileA, warmTileB, jitter / 0.72f)
-            : Vector3.Lerp(warmTileB, warmTileC, (jitter - 0.72f) / 0.28f);
-
-        float troughAO = 0.46f + 0.54f * barrelHeight;
-        float lapAO = 0.60f + 0.40f * SmoothStep(0.0f, 0.24f, ty);
-        baseCol *= troughAO * lapAO * (0.90f + 0.18f * grain);
-        return (baseCol, Math.Clamp(h, 0.04f, 0.98f));
+        float troughMask = SmoothStep(0.05f, 0.28f, barrelHeight) * SmoothStep(0.0f, 0.20f, ty);
+        // Pack exact per-tile ID (X), micro-grit (Y), and tile-vs-trough solid mask (Z)!
+        return (new Vector3(jitter, grain, troughMask), Math.Clamp(h, 0.04f, 0.98f));
     }
 
     private static (Vector3, float) SampleCornice(float u, float lv, bool town)
@@ -321,71 +319,51 @@ public static class TrimSheetGenerator
         }
         else if (lv >= 0.74f && lv < 0.94f) profile = 0.34f + 0.48f * SmoothBevel((lv - 0.74f) / 0.20f, 0.32f);
 
-        Vector3 col = town
-            ? new Vector3(0.46f, 0.30f, 0.17f) // carved dark-honey oak & warm sandstone trim
-            : new Vector3(0.30f, 0.18f, 0.10f); // aged dark walnut timber eave
-        col *= 0.85f + 0.24f * (grain - 0.5f) + (profile - 0.5f) * 0.20f;
-        return (col, Math.Clamp(profile + (grain - 0.5f) * 0.05f, 0.08f, 0.98f));
+        // Pack molding mask: ID (X), grain (Y), solid molding vs shadow groove (Z)
+        float solid = SmoothStep(0.18f, 0.45f, profile);
+        return (new Vector3(0.5f, grain, solid), Math.Clamp(profile + (grain - 0.5f) * 0.05f, 0.08f, 0.98f));
     }
 
     private static (Vector3, float) SampleTimberPlasterWall(float u, float lv)
     {
-        // Authentic hand-troweled adobe / lime stucco (Kalkputz) — organic trowel arcs, mineral grit, subtle exposed clay daub!
-        // Structural timber framing is real 3D SurfaceMaterial.Wood geometry, so walls read as genuine adobe/plaster, never plywood!
-        float warpU = (PeriodicNoise(u, lv, 6, 4, 21) - 0.5f) * 0.08f;
-        float warpV = (PeriodicNoise(u, lv, 6, 4, 23) - 0.5f) * 0.08f;
-        float trowel = PeriodicFbm((u + warpU + 1f) % 1f, Math.Clamp(lv + warpV, 0f, 1f), 10, 8, 29);
-        float trowelArc = 1f - MathF.Abs(trowel * 2f - 1f); // soft sweeping plaster trowel ridges
-        float fineGrit = PeriodicFbm(u, lv, 40, 32, 37);
-        float pit = PeriodicNoise(u, lv, 64, 48, 41);
+        // Pure hand-troweled adobe / lime stucco (Kalkputz) driven by smooth gradient Perlin noise —
+        // broad organic plaster undulations, subtle trowel ridges, mineral sand pits, zero vertical plywood streaks!
+        float warpU = PeriodicPerlinFbm(u, lv, 4, 3, 21) * 0.08f;
+        float warpV = PeriodicPerlinFbm(u, lv, 4, 3, 23) * 0.08f;
+        float macroWave = PeriodicPerlinFbm((u + warpU + 1f) % 1f, Math.Clamp(lv + warpV, 0f, 1f), 6, 5, 29);
+        float trowelArc = 1f - MathF.Abs(macroWave * 2f); // soft sweeping plaster trowel hollows & crests
+        float sandGrit = PeriodicPerlinFbm(u, lv, 28, 22, 37);
+        float finePits = PeriodicPerlin(u, lv, 52, 40, 41);
 
-        // Occasional small weathered flaking patch revealing raw adobe mudbrick/wattle-daub slightly recessed
-        float flakeMask = SmoothStep(0.68f, 0.80f, PeriodicFbm(u, lv, 6, 5, 43) + SmoothStep(0.76f, 1.0f, lv) * 0.22f);
-        float adobeRough = PeriodicFbm(u, lv, 28, 24, 47);
+        // Perlin height-blend: occasional weathered flaking adobe depression revealing rougher raw clay daub underneath
+        float flakeField = PeriodicPerlinFbm(u, lv, 5, 4, 43) + SmoothStep(0.74f, 1.0f, lv) * 0.35f;
+        float plasterH = 0.68f + trowelArc * 0.14f + sandGrit * 0.06f - (finePits > 0.45f ? 0.05f : 0f);
+        float rawDaubH = 0.36f + PeriodicPerlinFbm(u, lv, 24, 20, 47) * 0.22f + flakeField * 0.38f;
+        float daubWeight = HeightBlend(rawDaubH, plasterH, 0.08f);
 
-        Vector3 plaster = Vector3.Lerp(new Vector3(0.84f, 0.58f, 0.30f), new Vector3(0.95f, 0.77f, 0.46f), trowel);
-        Vector3 rawDaub = new Vector3(0.56f, 0.34f, 0.19f) * (0.85f + 0.30f * adobeRough);
-        Vector3 col = Vector3.Lerp(plaster, rawDaub, flakeMask * 0.75f);
-
-        float plasterH = 0.62f + (trowelArc - 0.5f) * 0.20f + (fineGrit - 0.5f) * 0.12f - (pit > 0.86f ? 0.10f : 0f);
-        float daubH = 0.34f + (adobeRough - 0.5f) * 0.24f;
-        float elev = plasterH * (1f - flakeMask) + daubH * flakeMask;
-        return (col, Math.Clamp(elev, 0.12f, 0.94f));
+        float elev = plasterH * (1f - daubWeight) + (0.38f + PeriodicPerlinFbm(u, lv, 24, 20, 47) * 0.20f) * daubWeight;
+        // Pack soft plaster tonal wash (X), grit (Y), and top-coat vs exposed raw daub mask (Z)
+        return (new Vector3(Math.Clamp(0.5f + macroWave * 0.6f, 0f, 1f), Math.Clamp(0.5f + sandGrit * 0.5f, 0f, 1f), 1f - daubWeight * 0.65f), Math.Clamp(elev, 0.12f, 0.94f));
     }
 
     private static (Vector3, float) SampleBrickWall(float u, float lv)
     {
-        // Old-World lime-plastered masonry: broad hand-troweled adobe stucco with recessed weathered brick/stone patches!
-        float warpU = (PeriodicNoise(u, lv, 5, 4, 81) - 0.5f) * 0.07f;
-        float warpV = (PeriodicNoise(u, lv, 5, 4, 83) - 0.5f) * 0.07f;
-        float plasterNoise = PeriodicFbm((u + warpU + 1f) % 1f, Math.Clamp(lv + warpV, 0f, 1f), 8, 6, 85);
-        float trowelArc = 1f - MathF.Abs(plasterNoise * 2f - 1f);
-        float fine = PeriodicFbm(u, lv, 36, 28, 97);
+        // Old-World lime-plastered town wall: smooth hand-troweled adobe/lime stucco (identical organic plaster feel,
+        // slightly coarser mineral render + Perlin height-blended lower stone/plaster weathering, zero fake stamped bricks!)
+        float warpU = PeriodicPerlinFbm(u, lv, 5, 4, 81) * 0.07f;
+        float warpV = PeriodicPerlinFbm(u, lv, 5, 4, 83) * 0.07f;
+        float plasterWave = PeriodicPerlinFbm((u + warpU + 1f) % 1f, Math.Clamp(lv + warpV, 0f, 1f), 7, 6, 85);
+        float trowelArc = 1f - MathF.Abs(plasterWave * 2f);
+        float mineralGrit = PeriodicPerlinFbm(u, lv, 32, 26, 97);
 
-        // Underlying irregular medieval brickwork peeking through worn stucco patches near base/edges
-        int cols = 14, rows = 14;
-        int row = Math.Clamp((int)(lv * rows), 0, rows - 1);
-        float fu = u * cols + (row & 1) * 0.5f + (PeriodicNoise(u, lv, 12, 10, 91) - 0.5f) * 0.15f;
-        int colIdx = ((int)MathF.Floor(fu)) % cols;
-        if (colIdx < 0) colIdx += cols;
-        float bx = fu - MathF.Floor(fu);
-        float by = lv * rows - row;
-        float brickMask = SmoothBevel(bx, 0.08f) * SmoothBevel(by, 0.12f);
-        float jitter = Hash2(colIdx, row, 89);
+        // Weathered base coat height-blended softly near the lower wall skirt where rain splashes
+        float dampBase = SmoothStep(0.68f, 1.0f, lv) * 0.45f + PeriodicPerlinFbm(u, lv, 6, 5, 91) * 0.35f;
+        float topCoatH = 0.70f + trowelArc * 0.15f + mineralGrit * 0.07f;
+        float roughCoatH = 0.38f + mineralGrit * 0.24f + dampBase * 0.42f;
+        float roughW = HeightBlend(roughCoatH, topCoatH, 0.09f);
 
-        Vector3 mortarCol = new Vector3(0.58f, 0.50f, 0.40f);
-        Vector3 brickCol = Vector3.Lerp(new Vector3(0.58f, 0.25f, 0.14f), new Vector3(0.76f, 0.37f, 0.20f), jitter);
-        Vector3 masonryCol = Vector3.Lerp(mortarCol, brickCol, brickMask) * (0.86f + 0.20f * fine);
-        float masonryH = 0.16f + 0.48f * brickMask + (fine - 0.5f) * 0.10f;
-
-        // Thick hand-troweled adobe plaster coat sitting proud over the masonry
-        float stuccoMask = SmoothStep(0.24f, 0.38f, plasterNoise - SmoothStep(0.80f, 1.0f, lv) * 0.22f);
-        Vector3 stuccoCol = Vector3.Lerp(new Vector3(0.84f, 0.52f, 0.27f), new Vector3(0.95f, 0.74f, 0.44f), plasterNoise);
-        float stuccoH = 0.68f + (trowelArc - 0.5f) * 0.22f + (fine - 0.5f) * 0.12f;
-
-        Vector3 col = Vector3.Lerp(masonryCol, stuccoCol, stuccoMask);
-        float elev = masonryH * (1f - stuccoMask) + stuccoH * stuccoMask;
-        return (col, Math.Clamp(elev, 0.08f, 0.96f));
+        float elev = topCoatH * (1f - roughW) + (0.40f + mineralGrit * 0.22f) * roughW;
+        return (new Vector3(Math.Clamp(0.5f + plasterWave * 0.6f, 0f, 1f), Math.Clamp(0.5f + mineralGrit * 0.5f, 0f, 1f), 1f - roughW * 0.60f), Math.Clamp(elev, 0.12f, 0.95f));
     }
 
     private static (Vector3, float) SampleWindowStrip(float u, float lv, bool town)
@@ -397,26 +375,27 @@ public static class TrimSheetGenerator
 
         if (lv > 0.62f)
         {
-            // Chair rail molding at lv=0.62..0.67
+            // Chair rail molding at lv=0.62..0.68
             if (lv < 0.68f)
             {
                 float bev = SmoothBevel((lv - 0.62f) / 0.06f, 0.25f);
-                return (new Vector3(0.32f, 0.20f, 0.11f), 0.72f + 0.22f * bev);
+                return (new Vector3(0.35f, grain, 0.75f + 0.25f * bev), 0.72f + 0.22f * bev);
             }
             // Vertical oak wainscot planks
-            float px = (u * 12f) % 1f;
+            float fu = u * 12f;
+            int pIdx = ((int)MathF.Floor(fu)) % 12;
+            float px = fu - MathF.Floor(fu);
             float plankBevel = SmoothBevel(px, 0.09f);
-            Vector3 wood = Vector3.Lerp(new Vector3(0.30f, 0.19f, 0.11f), new Vector3(0.44f, 0.29f, 0.16f), grain);
-            return (wood * (0.76f + 0.24f * plankBevel), 0.34f + 0.42f * plankBevel);
+            float pId = Hash2(pIdx, 3, town ? 141 : 139);
+            return (new Vector3(pId, grain, plankBevel), 0.34f + 0.42f * plankBevel);
         }
 
-        // Warm candlelit cream-ochre interior stucco with vertical timber wall studs
+        // Warm candlelit cream interior stucco with vertical timber wall studs
         float stud = (u * 4f) % 1f;
         if (stud < 0.055f || stud > 0.945f || lv < 0.07f)
-            return (Vector3.Lerp(new Vector3(0.26f, 0.16f, 0.09f), new Vector3(0.36f, 0.23f, 0.13f), grain), 0.78f);
+            return (new Vector3(0.18f, grain, 0.88f), 0.78f);
 
-        Vector3 innerPlaster = Vector3.Lerp(new Vector3(0.78f, 0.66f, 0.48f), new Vector3(0.88f, 0.78f, 0.60f), plaster);
-        return (innerPlaster, 0.42f + (plaster - 0.5f) * 0.10f);
+        return (new Vector3(Math.Clamp(0.45f + plaster * 0.3f, 0f, 1f), plaster, 0.95f), 0.46f + (plaster - 0.5f) * 0.10f);
     }
 
     private static (Vector3, float) SampleDoorStrip(float u, float lv, bool town)
@@ -450,32 +429,27 @@ public static class TrimSheetGenerator
         float grain = PeriodicFbm(u + pRandA * 0.37f, lv + knotBump * 0.4f, 56, 8, 53);
         float split = SmoothStep(0.90f, 0.97f, PeriodicFbm(u * 2f + pRandB, lv * 0.5f, 32, 4, 67));
 
-        Vector3 oakA = town ? new Vector3(0.42f, 0.22f, 0.10f) : new Vector3(0.56f, 0.30f, 0.13f);
-        Vector3 oakB = town ? new Vector3(0.58f, 0.32f, 0.14f) : new Vector3(0.74f, 0.43f, 0.18f);
-        Vector3 col = Vector3.Lerp(oakA, oakB, pRandA * 0.65f + grain * 0.35f);
-        col *= (0.72f + 0.28f * plankBevel) * (1f - split * 0.35f);
-
-        float plankHeightOffset = (pRandB - 0.5f) * 0.12f; // alternating planks sit slightly proud/recessed!
-        float elev = 0.14f + (0.64f + plankHeightOffset) * plankBevel + (grain - 0.5f) * 0.16f + knotBump - split * 0.28f;
-
+        // Pack exact per-plank ID (X), grain/knot variation (Y), and plank-vs-seam/split solid mask (Z)!
+        float solid = plankBevel * (1f - split * 0.85f);
+        float elev = (0.14f + 0.68f * plankBevel) * (1f - split * 0.72f) + (grain - 0.5f) * 0.14f + knotBump;
         // Hand-forged iron nail studs near butt ends
         if ((py < 0.09f || py > 0.91f) && (MathF.Abs(px - 0.25f) < 0.08f || MathF.Abs(px - 0.75f) < 0.08f))
-            return (new Vector3(0.14f, 0.14f, 0.16f), 0.96f);
+            return (new Vector3(0.05f, 0.9f, 0.25f), 0.96f);
 
-        return (col, Math.Clamp(elev, 0.06f, 0.97f));
+        return (new Vector3(pRandA, Math.Clamp(grain + knotBump, 0f, 1f), solid), Math.Clamp(elev, 0.06f, 0.97f));
     }
 
     private static (Vector3, float) SampleBeltCourse(float u, float lv, bool town)
     {
         // 45-degree beveled stone or timber stringer divider between floors!
         float bevel = SmoothBevel(lv, 0.24f);
-        float blockX = (u * 8f) % 1f;
+        float fu = u * 8f;
+        int bIdx = ((int)MathF.Floor(fu)) % 8;
+        float blockX = fu - MathF.Floor(fu);
         float joint = town ? SmoothBevel(blockX, 0.04f) : 1f;
         float grain = PeriodicFbm(u, lv, 16, 4, 73);
-        Vector3 col = town
-            ? new Vector3(0.68f, 0.64f, 0.56f) * (0.90f + 0.16f * grain)
-            : new Vector3(0.30f, 0.20f, 0.13f) * (0.88f + 0.20f * grain);
-        return (col, 0.30f + 0.64f * bevel * joint);
+        float bId = Hash2(bIdx, 2, town ? 79 : 71);
+        return (new Vector3(bId, grain, bevel * joint), 0.30f + 0.64f * bevel * joint);
     }
 
     private static (Vector3, float) SampleStonePlinth(float u, float lv, bool town)
@@ -499,16 +473,11 @@ public static class TrimSheetGenerator
         // Gravel/pebble bits embedded inside the deep dirt mortar gaps!
         float gravel = SmoothStep(0.58f, 0.86f, PeriodicFbm(u, lv, 56, 28, 157)) * 0.22f;
 
-        Vector3 mortar = new Vector3(0.24f, 0.22f, 0.19f);
-        Vector3 stoneA = town ? new Vector3(0.56f, 0.54f, 0.49f) : new Vector3(0.42f, 0.41f, 0.38f);
-        Vector3 stoneB = town ? new Vector3(0.66f, 0.63f, 0.57f) : new Vector3(0.54f, 0.50f, 0.44f);
-        Vector3 stone = Vector3.Lerp(stoneA, stoneB, vor.CellRand) * (0.84f + 0.28f * rockFacet);
-        Vector3 col = Vector3.Lerp(mortar, stone, blockMask);
-
         float topHeight = stoneH + tilt + (rockFacet - 0.5f) * 0.18f + (microGrit - 0.5f) * 0.08f;
         float gapHeight = 0.08f + gravel;
         float elev = gapHeight * (1f - blockMask) + topHeight * blockMask;
-        return (col, Math.Clamp(elev, 0.05f, 0.98f));
+        // Pack exact per-stone ID (X), rock grit (Y), and stone-vs-mortar solid mask (Z)!
+        return (new Vector3(vor.CellRand, rockFacet, blockMask), Math.Clamp(elev, 0.05f, 0.98f));
     }
 
     private static (Vector3, float) SampleAccentTrim(float u, float lv, bool town)
@@ -517,11 +486,7 @@ public static class TrimSheetGenerator
         float rivetCell = (u * 16f) % 1f;
         float rivet = MathF.Max(0f, 1f - Vector2.Distance(new Vector2(rivetCell, lv), new Vector2(0.5f, 0.5f)) * 5.5f);
         float brushed = PeriodicFbm(u, lv, 32, 4, 151);
-        Vector3 metal = town
-            ? new Vector3(0.24f, 0.28f, 0.26f) // patinated bronze/steel
-            : new Vector3(0.20f, 0.21f, 0.23f); // wrought iron
-        metal *= 0.88f + 0.22f * brushed;
-        return (metal, 0.38f + 0.45f * bevel + rivet * 0.17f);
+        return (new Vector3(0.5f, brushed, Math.Clamp(0.65f + 0.35f * bevel, 0f, 1f)), 0.38f + 0.45f * bevel + rivet * 0.17f);
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -532,147 +497,114 @@ public static class TrimSheetGenerator
     {
         Parallel.For(0, Size, y =>
         {
+            float v = (y + 0.5f) / Size;
             for (int x = 0; x < Size; x++)
             {
                 float u = (x + 0.5f) / Size;
                 int idx = y * Size + x;
-                Vector3 col;
+                Vector3 mask; // X = pixel-exact stone ID [0..1], Y = rock grit/roughness, Z = stone-vs-mortar/dirt mask [0..1]
                 float elev;
 
-                if (y < 256) // Asphalt City Road
+                if (v < 0.25f) // Asphalt City Road
                 {
-                    float lv = (y + 0.5f) / 256f;
-                    float agg = PeriodicFbm(u, lv, 48, 32, 211);
-                    float wear = PeriodicFbm(u, lv, 8, 4, 223);
+                    float lv = v / 0.25f;
+                    float agg = PeriodicPerlinFbm(u, lv, 48, 32, 211) + 0.5f;
+                    float wear = PeriodicPerlinFbm(u, lv, 8, 4, 223) + 0.5f;
                     float ruts = MathF.Exp(-MathF.Pow((lv - 0.30f) * 8f, 2f)) + MathF.Exp(-MathF.Pow((lv - 0.70f) * 8f, 2f));
-                    col = new Vector3(0.19f, 0.20f, 0.22f) * (0.86f + 0.28f * agg - ruts * 0.08f + (wear - 0.5f) * 0.08f);
-                    // Subtle weathered dashed yellow centerline
-                    bool dash = MathF.Abs(lv - 0.50f) < 0.022f && ((u * 2f) % 1f) < 0.52f;
-                    if (dash) col = Vector3.Lerp(col, new Vector3(0.76f, 0.62f, 0.22f), 0.75f * (0.7f + 0.3f * agg));
-                    // White shoulder edge lines
-                    if (MathF.Abs(lv - 0.08f) < 0.015f || MathF.Abs(lv - 0.92f) < 0.015f)
-                        col = Vector3.Lerp(col, new Vector3(0.72f, 0.72f, 0.70f), 0.55f);
-                    elev = 0.52f + (agg - 0.5f) * 0.14f - ruts * 0.05f;
+                    elev = 0.52f + (agg - 0.5f) * 0.16f - ruts * 0.06f;
+                    mask = new Vector3(Math.Clamp(wear, 0f, 1f), Math.Clamp(agg, 0f, 1f), 1f - ruts * 0.25f);
                 }
-                else if (y < 512) // Authentic Dense European Fan-Arch (Bogenmuster) & Fractured Granite Setts (References 2, 3 & 4!)
+                else if (v < 0.50f) // High-Res 2048px Tightly-Fitted Fractured European Cobblestones (matching Reference Photos 1-4!)
                 {
-                    float lv = (y - 256 + 0.5f) / 256f;
-                    // High-frequency fractured stone edge warp so every granite sett has real rough quarry-split edges (not smooth soap!)
-                    float chipU = (PeriodicFbm(u, lv, 64, 48, 227) - 0.5f) * 0.0065f;
-                    float chipV = (PeriodicFbm(u, lv, 64, 48, 229) - 0.5f) * 0.0110f;
-                    // Authentic Bogenmuster concentric fan arches: 4 overlapping stone fans along 4m X, 2 rows across half-road!
-                    float su = ((u + chipU + 1f) % 1f) * 4.0f; // 4 arches per 4 m tile (~1 m wide European fan arcs!)
-                    float sv = Math.Clamp(lv + chipV, 0.001f, 0.999f) * 2.0f;
+                    float lv = (v - 0.25f) / 0.25f;
+                    // Smooth Perlin course meander + crisp high-frequency Perlin rock-fracture edge warp (100% seamless in X & Y!)
+                    float driftU = PeriodicPerlinFbm(u, lv, 4, 4, 221) * 0.032f + PeriodicPerlinFbm(u, lv, 40, 40, 227) * 0.0075f;
+                    float driftV = PeriodicPerlinFbm(u, lv, 4, 4, 223) * 0.032f + PeriodicPerlinFbm(u, lv, 40, 40, 229) * 0.0075f;
+                    float wu = (u + driftU + 1f) % 1f;
+                    float wv = (lv + driftV + 1f) % 1f;
 
-                    // Pick the winning overlapping fan arch (lower arch overlaps upper arch like real Bogenmuster!)
-                    int archCol = ((int)MathF.Floor(su)) % 4;
-                    float localX = (su - MathF.Floor(su)) - 0.5f; // [-0.5..0.5]
-                    int archRow = (int)MathF.Floor(sv);
-                    float localY = sv - archRow; // [0..1]
-                    // Stagger every other arch row by 0.5
-                    if ((archRow & 1) == 1)
-                    {
-                        float su2 = ((u + chipU + 0.125f + 1f) % 1f) * 4.0f;
-                        archCol = ((int)MathF.Floor(su2)) % 4;
-                        localX = (su2 - MathF.Floor(su2)) - 0.5f;
-                    }
+                    // Layer 1: Chunky tightly-fitted multi-size fractured basalt/granite cobblestones (~29 cm on 3.2 m tile, 1:1 aspect!)
+                    var cob = PeriodicVoronoi(wu, wv, nx: 11, ny: 11, jitter: 0.76f, weightVar: 0.58f, seed: 241, wrapY: true);
+                    // Layer 2: Small fitted wedge stones nestled cleanly inside wider 3-way stone corners!
+                    var peb = PeriodicVoronoi((u + driftU * 0.75f + 1f) % 1f, (lv + driftV * 0.75f + 1f) % 1f,
+                        nx: 22, ny: 22, jitter: 0.80f, weightVar: 0.46f, seed: 263, wrapY: true);
 
-                    // Polar coordinates from fan pivot at bottom center of arch cell (localX=0, localY=-0.12)
-                    float py = localY + 0.14f;
-                    float rad = MathF.Sqrt(localX * localX + py * py);
-                    float ang = MathF.Atan2(localX, py); // [-PI/2 .. +PI/2]
+                    // Rock cleavage, internal stone stratification & fine micro-fracture veins across each stone face!
+                    float rockCleavage = PeriodicPerlinFbm(u, lv, 28, 28, 251);
+                    float ridgeCrack = 1f - MathF.Abs(PeriodicPerlin(u, lv, 34, 34, 269) * 2.2f);
+                    float microCrack = SmoothStep(0.84f, 0.99f, ridgeCrack) * 0.14f;
+                    float microGrit = PeriodicPerlinFbm(u, lv, 88, 88, 257);
 
-                    // 7 concentric rings of crisp ~12 cm granite setts per fan arch (28..34 dense cobbles across 4 m!)
-                    float ringF = rad * 7.2f;
-                    int ringIdx = (int)MathF.Floor(ringF);
-                    float inRing = ringF - ringIdx;
-                    // Outer rings have proportionally more stones so every granite cube stays ~square & varied!
-                    int stonesInRing = Math.Max(4, (int)MathF.Round((ringIdx + 1.5f) * 3.1f));
-                    float angNorm = (ang / MathF.PI + 0.5f) * stonesInRing + (Hash2(ringIdx, archCol, 233) - 0.5f) * 0.45f;
-                    int stoneIdx = (int)MathF.Floor(angNorm);
-                    float inStone = angNorm - stoneIdx;
+                    // Tight, steep quarry-chiseled drop into narrow deep pitch-dark joints + rounded-shoulder flat-cleaved rock top!
+                    float cobMask = SmoothStep(0.014f, 0.052f, cob.EdgeDist);
+                    float shoulderDom = MathF.Pow(SmoothStep(0.014f, 0.24f, cob.EdgeDist), 0.38f);
+                    float cobTop = (0.58f + 0.30f * cob.CellRand) * (0.74f + 0.26f * shoulderDom)
+                                 + (cob.TiltX * cob.LocalX + cob.TiltY * cob.LocalY) * 0.22f
+                                 + rockCleavage * 0.24f + microGrit * 0.07f - microCrack;
+                    if (cob.CellRand < 0.12f) cobTop -= 0.14f;
+                    float cobH = cobMask * cobTop;
 
-                    // Crisp narrow dark sand/moss joint (steep chiseled granite drop, flat-cleaved weathered top — NOT puffy pillows!)
-                    float jointX = SmoothBevel(inStone, 0.11f);
-                    float jointY = SmoothBevel(inRing, 0.13f);
-                    float settMask = MathF.Pow(jointX * jointY, 0.55f);
+                    // Small wedge stones tucked only into deep corner pockets
+                    float pebMask = SmoothStep(0.045f, 0.125f, peb.EdgeDist) * (1f - cobMask);
+                    float pebH = pebMask * (0.38f + 0.22f * peb.CellRand + rockCleavage * 0.10f);
+                    float stonesH = MathF.Max(cobH, pebH);
+                    float stoneId = cobH >= pebH ? cob.CellRand : peb.CellRand;
+                    float solidStone = MathF.Max(cobMask, pebMask * 0.85f);
 
-                    int idX = ((archCol * 31 + stoneIdx) & 1023);
-                    int idY = ((archRow * 17 + ringIdx) & 1023);
-                    float rH = Hash2(idX, idY, 241);
-                    float rTiltX = Hash2(idX, idY, 243) - 0.5f;
-                    float rTiltY = Hash2(idX, idY, 247) - 0.5f;
-                    float rockCleavage = PeriodicFbm(u, lv, 48, 36, 251);
-                    float microGrit = PeriodicFbm(u, lv, 96, 64, 257);
+                    // Layer 3: Deeply recessed Perlin soil/gravel floor strictly inside narrow stone joints (never floods stone tops!)
+                    float soilPerlin = PeriodicPerlinFbm(u, lv, 6, 6, 271);
+                    float soilH = 0.055f + (soilPerlin + 0.5f) * 0.075f + MathF.Max(0f, microGrit) * 0.05f;
+                    float soilWeight = HeightBlend(soilH, stonesH, 0.032f);
 
-                    // Occasional sunken / uneven sett + worn slightly flatter wheel tracks
-                    float stoneTop = 0.62f + 0.30f * rH + (rTiltX * (inStone - 0.5f) + rTiltY * (inRing - 0.5f)) * 0.22f
-                                   + (rockCleavage - 0.5f) * 0.16f + (microGrit - 0.5f) * 0.08f;
-                    if (rH < 0.12f) stoneTop -= 0.16f;
-                    // Gravel pebbles packed inside the narrow dark joints
-                    float jointGravel = 0.07f + SmoothStep(0.55f, 0.85f, microGrit) * 0.16f;
-
-                    // Natural worn dirt encroachment at outer road edges so cobbles sink organically into earth at shoulders!
-                    float edgeSink = SmoothStep(0.84f, 1.0f, MathF.Abs(lv - 0.5f) * 2f) * (0.45f + 0.55f * PeriodicFbm(u, lv, 8, 4, 261));
-                    float elevSett = jointGravel * (1f - settMask) + stoneTop * settMask;
-                    elev = elevSett * (1f - edgeSink * 0.65f) + (0.28f + (rockCleavage - 0.5f) * 0.15f) * (edgeSink * 0.65f);
-
-                    Vector3 grout = new Vector3(0.20f, 0.18f, 0.15f);
-                    Vector3 settCol = Vector3.Lerp(new Vector3(0.26f, 0.27f, 0.29f), new Vector3(0.54f, 0.48f, 0.42f), rH);
-                    col = Vector3.Lerp(grout, settCol, settMask);
+                    elev = stonesH * (1f - soilWeight) + soilH * soilWeight;
+                    // X = PIXEL-EXACT per-stone ID, Y = rock cleavage grit, Z = tight solid-stone vs dark-joint mask!
+                    mask = new Vector3(stoneId, Math.Clamp(0.5f + rockCleavage * 0.7f, 0f, 1f), solidStone * (1f - soilWeight));
                 }
-                else if (y < 768) // Packed Dirt / Village Country Road
+                else if (v < 0.75f) // Packed Dirt / Trodden Muddy Village Country Road
                 {
-                    float lv = (y - 512 + 0.5f) / 256f;
-                    float dirt = PeriodicFbm(u, lv, 16, 12, 263);
-                    float pebbles = PeriodicFbm(u, lv, 48, 32, 271);
-                    float ruts = MathF.Exp(-MathF.Pow((lv - 0.32f) * 7f, 2f)) + MathF.Exp(-MathF.Pow((lv - 0.68f) * 7f, 2f));
-                    float verge = SmoothStep(0.36f, 0.50f, MathF.Abs(lv - 0.50f));
-                    Vector3 soil = Vector3.Lerp(new Vector3(0.42f, 0.34f, 0.24f), new Vector3(0.54f, 0.45f, 0.33f), dirt);
-                    soil *= 1f - ruts * 0.18f;
-                    soil = Vector3.Lerp(soil, new Vector3(0.30f, 0.34f, 0.20f), verge * 0.55f); // mossy/grassy verge
-                    if (pebbles > 0.76f) soil = Vector3.Lerp(soil, new Vector3(0.58f, 0.55f, 0.50f), 0.45f);
-                    col = soil;
-                    elev = 0.54f - ruts * 0.18f + (pebbles - 0.5f) * 0.18f + verge * 0.08f;
+                    float lv = (v - 0.50f) / 0.25f;
+                    float dirt = PeriodicPerlinFbm(u, lv, 12, 10, 263) + 0.5f;
+                    float pebbles = PeriodicPerlinFbm(u, lv, 48, 36, 271) + 0.5f;
+                    float ruts = MathF.Exp(-MathF.Pow((lv - 0.32f) * 6.5f, 2f)) + MathF.Exp(-MathF.Pow((lv - 0.68f) * 6.5f, 2f));
+                    elev = 0.54f - ruts * 0.22f + (pebbles - 0.5f) * 0.22f + (dirt - 0.5f) * 0.14f;
+                    mask = new Vector3(Math.Clamp(dirt, 0f, 1f), Math.Clamp(pebbles, 0f, 1f), Math.Clamp(0.35f + pebbles * 0.45f - ruts * 0.30f, 0f, 1f));
                 }
-                else if (y < 896) // 45° Beveled Weathered Granite Curb & Gutter (irregular block lengths & chipped wear!)
+                else if (v < 0.875f) // 45° Beveled Weathered Granite Curb & Gutter
                 {
-                    float lv = (y - 768 + 0.5f) / 128f;
-                    float blockWarp = u + (PeriodicNoise(u, 0.2f, 4, 1, 277) - 0.5f) * 0.08f;
-                    float bCell = ((blockWarp * 6f) % 1f + 1f) % 1f;
-                    int bIdx = ((int)MathF.Floor(blockWarp * 6f) % 6 + 6) % 6;
-                    float joint = SmoothBevel(bCell, 0.055f);
-                    float granite = PeriodicFbm(u, lv, 28, 10, 281);
-                    float bVar = 0.88f + Hash2(bIdx, 1, 283) * 0.16f;
+                    float lv = (v - 0.75f) / 0.125f;
+                    float blockWarp = u + PeriodicPerlin(u, 0.2f, 4, 1, 277) * 0.08f;
+                    float bCell = ((blockWarp * 5f) % 1f + 1f) % 1f;
+                    int bIdx = ((int)MathF.Floor(blockWarp * 5f) % 5 + 5) % 5;
+                    float joint = SmoothBevel(bCell, 0.045f);
+                    float granite = PeriodicPerlinFbm(u, lv, 28, 12, 281);
+                    float bId = Hash2(bIdx, 1, 283);
                     float curbProfile = lv < 0.34f
-                        ? 0.16f // deep drainage gutter
+                        ? 0.14f
                         : lv < 0.52f
-                            ? 0.16f + 0.72f * ((lv - 0.34f) / 0.18f) // crisp 45° bevel face
-                            : 0.88f * SmoothBevel((lv - 0.52f) / 0.48f, 0.10f);
-                    col = new Vector3(0.56f, 0.55f, 0.53f) * (0.86f + 0.22f * granite) * (lv < 0.34f ? 0.76f : 1.0f);
-                    elev = curbProfile * bVar * (0.65f + 0.35f * joint) + (granite - 0.5f) * 0.07f;
+                            ? 0.14f + 0.74f * ((lv - 0.34f) / 0.18f)
+                            : 0.88f * SmoothBevel((lv - 0.52f) / 0.48f, 0.08f);
+                    elev = curbProfile * (0.86f + bId * 0.16f) * (0.62f + 0.38f * joint) + granite * 0.09f;
+                    mask = new Vector3(bId, Math.Clamp(0.5f + granite * 0.7f, 0f, 1f), joint * (lv < 0.32f ? 0.35f : 1.0f));
                 }
                 else // Irregular Fractured Flagstone Sidewalk (Photos 1 & 2: sharp chipped rock slabs + gravel mortar!)
                 {
-                    float lv = (y - 896 + 0.5f) / 128f;
-                    float warpU = (PeriodicNoise(u, lv, 5, 2, 293) - 0.5f) * 0.025f + (PeriodicFbm(u, lv, 40, 16, 295) - 0.5f) * 0.012f;
-                    float warpV = (PeriodicNoise(u, lv, 5, 2, 299) - 0.5f) * 0.045f + (PeriodicFbm(u, lv, 40, 16, 301) - 0.5f) * 0.020f;
+                    float lv = (v - 0.875f) / 0.125f;
+                    float warpU = PeriodicPerlinFbm(u, lv, 5, 2, 293) * 0.03f + PeriodicPerlinFbm(u, lv, 44, 18, 295) * 0.012f;
+                    float warpV = PeriodicPerlinFbm(u, lv, 5, 2, 299) * 0.05f + PeriodicPerlinFbm(u, lv, 44, 18, 301) * 0.020f;
                     var vor = PeriodicVoronoi((u + warpU + 1f) % 1f, Math.Clamp(lv + warpV, 0f, 1f),
-                        nx: 8, ny: 2, jitter: 0.56f, weightVar: 0.44f, seed: 307);
+                        nx: 6, ny: 3, jitter: 0.62f, weightVar: 0.48f, seed: 307);
 
-                    float slab = SmoothStep(0.030f, 0.095f, vor.EdgeDist);
-                    float rockFacet = PeriodicFbm(u, lv, 32, 14, 311);
-                    float microGrit = PeriodicFbm(u, lv, 72, 28, 313);
+                    float slab = SmoothStep(0.026f, 0.085f, vor.EdgeDist);
+                    float rockFacet = PeriodicPerlinFbm(u, lv, 34, 16, 311);
+                    float microGrit = PeriodicPerlinFbm(u, lv, 76, 32, 313);
                     float tilt = (vor.TiltX * vor.LocalX + vor.TiltY * vor.LocalY) * 0.18f;
-                    float slabH = 0.66f + 0.24f * vor.CellRand + tilt + (rockFacet - 0.5f) * 0.14f + (microGrit - 0.5f) * 0.06f;
-                    float gapGravel = 0.10f + SmoothStep(0.56f, 0.86f, microGrit) * 0.16f;
-                    Vector3 seam = new Vector3(0.22f, 0.21f, 0.18f);
-                    Vector3 paver = Vector3.Lerp(new Vector3(0.46f, 0.46f, 0.45f), new Vector3(0.66f, 0.60f, 0.52f), vor.CellRand) * (0.86f + 0.22f * rockFacet);
-                    col = Vector3.Lerp(seam, paver, slab);
+                    float slabH = 0.66f + 0.24f * vor.CellRand + tilt + rockFacet * 0.18f + microGrit * 0.07f;
+                    float gapGravel = 0.08f + SmoothStep(0.15f, 0.55f, microGrit + 0.5f) * 0.16f;
                     elev = gapGravel * (1f - slab) + slabH * slab;
+                    mask = new Vector3(vor.CellRand, Math.Clamp(0.5f + rockFacet * 0.8f, 0f, 1f), slab);
                 }
 
-                r[idx] = col.X; g[idx] = col.Y; b[idx] = col.Z; h[idx] = Math.Clamp(elev, 0f, 1f);
+                r[idx] = mask.X; g[idx] = mask.Y; b[idx] = mask.Z; h[idx] = Math.Clamp(elev, 0f, 1f);
             }
         });
     }
@@ -698,7 +630,7 @@ public static class TrimSheetGenerator
     /// (<c>EdgeDist</c>) and multiplicative stone-size variation (<paramref name="weightVar"/>), so cobbles, flagstones,
     /// and fieldstone blocks naturally mix large worn setts, medium stones, and small wedge fillers with zero X-seam!
     /// </summary>
-    private static VoronoiResult PeriodicVoronoi(float u, float v, int nx, int ny, float jitter, float weightVar, int seed)
+    private static VoronoiResult PeriodicVoronoi(float u, float v, int nx, int ny, float jitter, float weightVar, int seed, bool wrapY = false)
     {
         float px = u * nx;
         float py = v * ny;
@@ -716,12 +648,13 @@ public static class TrimSheetGenerator
             int cx = ix + dx;
             int cy = iy + dy;
             int wx = ((cx % nx) + nx) % nx;
-            float ox = 0.5f + (Hash2(wx, cy, seed) - 0.5f) * jitter;
-            float oy = 0.5f + (Hash2(wx, cy, seed + 17) - 0.5f) * jitter;
+            int wy = wrapY ? (((cy % ny) + ny) % ny) : cy;
+            float ox = 0.5f + (Hash2(wx, wy, seed) - 0.5f) * jitter;
+            float oy = 0.5f + (Hash2(wx, wy, seed + 17) - 0.5f) * jitter;
             float rx = cx + ox - px;
             float ry = cy + oy - py;
             // Weight-scale distance per cell to produce genuine big/medium/small stones!
-            float sizeMul = 1f + (Hash2(wx, cy, seed + 37) - 0.5f) * weightVar;
+            float sizeMul = 1f + (Hash2(wx, wy, seed + 37) - 0.5f) * weightVar;
             float d = MathF.Sqrt(rx * rx + ry * ry) * sizeMul;
             if (d < bestD)
             {
@@ -742,8 +675,9 @@ public static class TrimSheetGenerator
             int cy = iy + dy;
             if (cx == bestCx && cy == bestCy) continue;
             int wx = ((cx % nx) + nx) % nx;
-            float ox = 0.5f + (Hash2(wx, cy, seed) - 0.5f) * jitter;
-            float oy = 0.5f + (Hash2(wx, cy, seed + 17) - 0.5f) * jitter;
+            int wy = wrapY ? (((cy % ny) + ny) % ny) : cy;
+            float ox = 0.5f + (Hash2(wx, wy, seed) - 0.5f) * jitter;
+            float oy = 0.5f + (Hash2(wx, wy, seed + 17) - 0.5f) * jitter;
             float rx = cx + ox - px;
             float ry = cy + oy - py;
             float diffX = rx - bestRx, diffY = ry - bestRy;
@@ -754,10 +688,65 @@ public static class TrimSheetGenerator
         }
 
         int bwx = ((bestCx % nx) + nx) % nx;
-        float cellRand = Hash2(bwx, bestCy, seed + 53);
-        float tiltX = Hash2(bwx, bestCy, seed + 71) - 0.5f;
-        float tiltY = Hash2(bwx, bestCy, seed + 89) - 0.5f;
+        int bwy = wrapY ? (((bestCy % ny) + ny) % ny) : bestCy;
+        float cellRand = Hash2(bwx, bwy, seed + 53);
+        float tiltX = Hash2(bwx, bwy, seed + 71) - 0.5f;
+        float tiltY = Hash2(bwx, bwy, seed + 89) - 0.5f;
         return new VoronoiResult(MathF.Max(0f, minEdge), cellRand, -bestRx, -bestRy, tiltX, tiltY);
+    }
+
+    /// <summary>Sharp height-blend weight of layer A over layer B (0 = all B, 1 = all A; crisp stone-through-dirt transitions!).</summary>
+    private static float HeightBlend(float hA, float hB, float depth)
+    {
+        float ma = MathF.Max(hA, hB) - depth;
+        float wA = MathF.Max(hA - ma, 0f);
+        float wB = MathF.Max(hB - ma, 0f);
+        return wA / MathF.Max(wA + wB, 1e-5f);
+    }
+
+    /// <summary>True 2D quintic gradient Perlin noise strictly periodic in X with integer period <paramref name="periodX"/>. Returns roughly [-0.7..+0.7].</summary>
+    private static float PeriodicPerlin(float u, float v, int periodX, int freqY, int seed)
+    {
+        float x = u * periodX;
+        float y = v * freqY;
+        int x0 = ((int)MathF.Floor(x)) % periodX;
+        if (x0 < 0) x0 += periodX;
+        int x1 = (x0 + 1) % periodX;
+        int y0 = ((int)MathF.Floor(y)) % freqY;
+        if (y0 < 0) y0 += freqY;
+        int y1 = (y0 + 1) % freqY;
+        float fx = x - MathF.Floor(x);
+        float fy = y - MathF.Floor(y);
+        // Smooth C2 quintic fade curve (zero derivative artifacts on normals!)
+        float ux = fx * fx * fx * (fx * (fx * 6f - 15f) + 10f);
+        float uy = fy * fy * fy * (fy * (fy * 6f - 15f) + 10f);
+
+        float Grad(int gx, int gy, float dx, float dy)
+        {
+            float ang = Hash2(gx, gy, seed) * MathF.Tau;
+            return MathF.Cos(ang) * dx + MathF.Sin(ang) * dy;
+        }
+
+        float n00 = Grad(x0, y0, fx,      fy);
+        float n10 = Grad(x1, y0, fx - 1f, fy);
+        float n01 = Grad(x0, y1, fx,      fy - 1f);
+        float n11 = Grad(x1, y1, fx - 1f, fy - 1f);
+        return (n00 * (1f - ux) + n10 * ux) * (1f - uy) + (n01 * (1f - ux) + n11 * ux) * uy;
+    }
+
+    private static float PeriodicPerlinFbm(float u, float v, int basePeriodX, int baseFreqY, int seed)
+    {
+        float sum = 0f, amp = 0.55f, norm = 0f;
+        int px = basePeriodX, fy = baseFreqY;
+        for (int oct = 0; oct < 4; oct++)
+        {
+            sum += PeriodicPerlin(u, v, px, fy, seed + oct * 37) * amp;
+            norm += amp;
+            amp *= 0.5f;
+            px *= 2;
+            fy *= 2;
+        }
+        return sum / norm;
     }
 
     private static float Hash2(int x, int y, int seed)
@@ -775,8 +764,9 @@ public static class TrimSheetGenerator
         int x0 = ((int)MathF.Floor(x)) % periodX;
         if (x0 < 0) x0 += periodX;
         int x1 = (x0 + 1) % periodX;
-        int y0 = (int)MathF.Floor(y);
-        int y1 = y0 + 1;
+        int y0 = ((int)MathF.Floor(y)) % freqY;
+        if (y0 < 0) y0 += freqY;
+        int y1 = (y0 + 1) % freqY;
         float fx = x - MathF.Floor(x);
         float fy = y - MathF.Floor(y);
         fx = fx * fx * (3f - 2f * fx);

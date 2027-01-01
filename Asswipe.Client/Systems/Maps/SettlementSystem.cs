@@ -409,38 +409,39 @@ public sealed class SettlementSystem : EntitySystem
         int pal = (int)(h % 6u);
         float grime = 0.08f + ((h >> 8) & 15u) / 15f * 0.16f;
 
-        // Warm storybook Old-World stucco variants in LINEAR RGB (matching the deep sunlit ochre/apricot/terracotta reference painting!)
+        // Authentic chalky Old-World European limewash / adobe (Kalkputz) palettes in LINEAR RGB
+        // (warm ivory limestone, chalky cream parchment, dusty terracotta-rose, pale ochre-wash, stone putty, soft apricot-cream — zero plywood yellow!)
         (Vector3 wallA, Vector3 wallB, Vector3 wallC) = pal switch
         {
-            0 => (new Vector3(0.64f, 0.26f, 0.05f), new Vector3(0.82f, 0.44f, 0.10f), new Vector3(0.38f, 0.14f, 0.03f)), // Deep Golden Ochre
-            1 => (new Vector3(0.70f, 0.34f, 0.09f), new Vector3(0.88f, 0.54f, 0.18f), new Vector3(0.44f, 0.18f, 0.05f)), // Warm Sunlit Apricot
-            2 => (new Vector3(0.72f, 0.50f, 0.20f), new Vector3(0.88f, 0.68f, 0.32f), new Vector3(0.48f, 0.30f, 0.12f)), // Warm Honey-Cream
-            3 => (new Vector3(0.56f, 0.16f, 0.04f), new Vector3(0.74f, 0.28f, 0.08f), new Vector3(0.32f, 0.08f, 0.03f)), // Burnt Sienna Stucco
-            4 => (new Vector3(0.58f, 0.36f, 0.12f), new Vector3(0.76f, 0.52f, 0.20f), new Vector3(0.36f, 0.20f, 0.07f)), // Warm Sandstone Ochre
-            _ => (new Vector3(0.66f, 0.24f, 0.07f), new Vector3(0.84f, 0.40f, 0.13f), new Vector3(0.38f, 0.12f, 0.04f))  // Storybook Sunset Peach
+            0 => (new Vector3(0.56f, 0.50f, 0.40f), new Vector3(0.74f, 0.68f, 0.56f), new Vector3(0.24f, 0.17f, 0.11f)), // Warm Ivory Limestone
+            1 => (new Vector3(0.60f, 0.52f, 0.37f), new Vector3(0.76f, 0.68f, 0.52f), new Vector3(0.28f, 0.19f, 0.12f)), // Chalky Cream Parchment
+            2 => (new Vector3(0.50f, 0.25f, 0.17f), new Vector3(0.66f, 0.38f, 0.27f), new Vector3(0.22f, 0.11f, 0.07f)), // Dusty Terracotta-Rose
+            3 => (new Vector3(0.58f, 0.42f, 0.24f), new Vector3(0.74f, 0.56f, 0.35f), new Vector3(0.26f, 0.16f, 0.09f)), // Pale Sunlit Ochre-Wash
+            4 => (new Vector3(0.45f, 0.42f, 0.36f), new Vector3(0.62f, 0.58f, 0.50f), new Vector3(0.20f, 0.17f, 0.13f)), // Warm Limestone Putty
+            _ => (new Vector3(0.60f, 0.42f, 0.30f), new Vector3(0.76f, 0.58f, 0.44f), new Vector3(0.26f, 0.16f, 0.10f))  // Soft Apricot Limewash
         };
 
         // Deep saturated linear terracotta / cinnabar barrel roof tiles
-        Vector3 roofA = (pal & 1) == 0 ? new Vector3(0.46f, 0.075f, 0.015f) : new Vector3(0.34f, 0.055f, 0.015f);
-        Vector3 roofB = (pal & 1) == 0 ? new Vector3(0.72f, 0.20f, 0.025f)  : new Vector3(0.58f, 0.14f, 0.025f);
-        Vector3 roofC = new Vector3(0.18f, 0.035f, 0.012f);
+        Vector3 roofA = (pal & 1) == 0 ? new Vector3(0.42f, 0.070f, 0.016f) : new Vector3(0.32f, 0.055f, 0.015f);
+        Vector3 roofB = (pal & 1) == 0 ? new Vector3(0.66f, 0.185f, 0.028f) : new Vector3(0.54f, 0.135f, 0.025f);
+        Vector3 roofC = new Vector3(0.16f, 0.032f, 0.012f);
 
         return new List<MaterialSlot>(7)
         {
-            // 0: Exterior Adobe / Lime Stucco Plaster (genuine matte Kalkputz, never plywood streaks!)
-            new(SurfaceMaterial.Plaster, wallA, wallB, wallC, dirty: grime, damage: 0.14f, dirt: 0.04f),
+            // 0: Exterior Adobe / Lime Stucco Plaster (genuine chalky Kalkputz, never plywood streaks!)
+            new(SurfaceMaterial.Plaster, wallA, wallB, wallC, dirty: grime, damage: 0.12f, dirt: 0.04f),
             // 1: Dark Walnut Structural Timber (alternating gnarled wood grain on corbels, frames, corner posts & beams!)
-            new(SurfaceMaterial.Wood, new Vector3(0.06f, 0.025f, 0.008f), new Vector3(0.12f, 0.055f, 0.020f), new Vector3(0.03f, 0.014f, 0.006f), dirty: grime * 0.7f, damage: 0.14f),
+            new(SurfaceMaterial.Wood, new Vector3(0.055f, 0.024f, 0.010f), new Vector3(0.115f, 0.052f, 0.022f), new Vector3(0.028f, 0.014f, 0.006f), dirty: grime * 0.7f, damage: 0.14f),
             // 2: Scalloped Fired-Clay Barrel Roof Tiles (Stone mineral matte)
             new(SurfaceMaterial.Stone, roofA, roofB, roofC, dirty: grime + 0.06f, damage: 0.10f),
-            // 3: Fractured Fieldstone & Honey-Sandstone Foundation Plinth, Sills & Stepped Chimneys
-            new(SurfaceMaterial.Stone, new Vector3(0.24f, 0.17f, 0.10f), new Vector3(0.36f, 0.26f, 0.16f), new Vector3(0.11f, 0.12f, 0.06f), dirty: grime + 0.12f, damage: 0.16f, dirt: 0.10f),
+            // 3: Fractured Fieldstone & Granite Foundation Plinth, Sills & Stepped Chimneys (dark basalt / warm grey / ochre stone!)
+            new(SurfaceMaterial.Stone, new Vector3(0.075f, 0.074f, 0.072f), new Vector3(0.24f, 0.21f, 0.17f), new Vector3(0.26f, 0.17f, 0.095f), dirty: grime + 0.10f, damage: 0.14f, dirt: 0.08f),
             // 4: Forged Black Wrought Iron (real PBR Metal: sign brackets, hinges, mullions, lantern arms, finials!)
             new(SurfaceMaterial.Metal, new Vector3(0.05f, 0.055f, 0.065f), new Vector3(0.11f, 0.12f, 0.13f), new Vector3(0.16f, 0.07f, 0.03f), dirty: 0.22f, damage: 0.15f),
             // 5: Warm Honey-Oak Alternating Planks (gnarled arched doors, interior floors, stairs, shop signboards)
-            new(SurfaceMaterial.Wood, new Vector3(0.38f, 0.12f, 0.028f), new Vector3(0.56f, 0.22f, 0.052f), new Vector3(0.18f, 0.06f, 0.015f), dirty: grime * 0.5f, damage: 0.10f),
-            // 6: Cozy Candlelit Interior Adobe Lime Plaster (warm when seen through glass or walking inside!)
-            new(SurfaceMaterial.Plaster, new Vector3(0.58f, 0.40f, 0.20f), new Vector3(0.74f, 0.54f, 0.30f), new Vector3(0.32f, 0.21f, 0.10f), dirty: 0.06f)
+            new(SurfaceMaterial.Wood, new Vector3(0.32f, 0.11f, 0.028f), new Vector3(0.50f, 0.20f, 0.050f), new Vector3(0.16f, 0.055f, 0.015f), dirty: grime * 0.5f, damage: 0.10f),
+            // 6: Cozy Candlelit Interior Adobe Lime Plaster (warm cream when seen through glass or walking inside!)
+            new(SurfaceMaterial.Plaster, new Vector3(0.56f, 0.46f, 0.32f), new Vector3(0.72f, 0.62f, 0.46f), new Vector3(0.28f, 0.20f, 0.12f), dirty: 0.05f)
         };
     }
 
@@ -449,13 +450,14 @@ public sealed class SettlementSystem : EntitySystem
     {
         var deck = surface switch
         {
-            RoadSurfaceKind.Asphalt => new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.045f, 0.048f, 0.055f), new Vector3(0.08f, 0.085f, 0.095f), new Vector3(0.03f, 0.032f, 0.036f), dirty: 0.26f, damage: 0.18f),
-            RoadSurfaceKind.Cobble  => new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.13f, 0.13f, 0.135f), new Vector3(0.25f, 0.21f, 0.165f), new Vector3(0.065f, 0.072f, 0.078f), dirty: 0.18f, damage: 0.16f, dirt: 0.08f),
-            RoadSurfaceKind.Mud     => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.095f, 0.055f, 0.025f), new Vector3(0.16f, 0.098f, 0.045f), new Vector3(0.045f, 0.032f, 0.016f), dirty: 0.30f, dirt: 0.32f),
-            _                       => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.18f, 0.105f, 0.048f), new Vector3(0.28f, 0.175f, 0.082f), new Vector3(0.105f, 0.065f, 0.030f), dirty: 0.22f, dirt: 0.22f)
+            RoadSurfaceKind.Asphalt => new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.042f, 0.045f, 0.052f), new Vector3(0.075f, 0.080f, 0.088f), new Vector3(0.028f, 0.030f, 0.034f), dirty: 0.26f, damage: 0.18f),
+            // High-contrast European cobblestones matching Reference Photos 1-4: dark charcoal basalt (A), weathered mid-grey granite (B), warm iron-oxide ochre/sandstone (C)!
+            RoadSurfaceKind.Cobble  => new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.030f, 0.033f, 0.040f), new Vector3(0.125f, 0.128f, 0.130f), new Vector3(0.175f, 0.118f, 0.068f), dirty: 0.14f, damage: 0.12f, dirt: 0.05f),
+            RoadSurfaceKind.Mud     => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.088f, 0.052f, 0.024f), new Vector3(0.155f, 0.095f, 0.044f), new Vector3(0.038f, 0.026f, 0.013f), dirty: 0.28f, dirt: 0.30f),
+            _                       => new MaterialSlot(SurfaceMaterial.Mud,   new Vector3(0.165f, 0.098f, 0.046f), new Vector3(0.265f, 0.165f, 0.078f), new Vector3(0.092f, 0.058f, 0.028f), dirty: 0.20f, dirt: 0.20f)
         };
-        var curb = new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.22f, 0.20f, 0.17f), new Vector3(0.34f, 0.30f, 0.24f), new Vector3(0.13f, 0.12f, 0.10f), dirty: 0.22f, damage: 0.14f);
-        var sidewalk = new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.28f, 0.24f, 0.19f), new Vector3(0.42f, 0.35f, 0.27f), new Vector3(0.17f, 0.15f, 0.12f), dirty: 0.16f, damage: 0.10f);
+        var curb = new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.065f, 0.066f, 0.070f), new Vector3(0.175f, 0.168f, 0.152f), new Vector3(0.170f, 0.115f, 0.068f), dirty: 0.18f, damage: 0.12f);
+        var sidewalk = new MaterialSlot(SurfaceMaterial.Stone, new Vector3(0.068f, 0.068f, 0.070f), new Vector3(0.185f, 0.172f, 0.150f), new Vector3(0.175f, 0.118f, 0.068f), dirty: 0.14f, damage: 0.10f);
         return new List<MaterialSlot>(3) { deck, curb, sidewalk };
     }
 

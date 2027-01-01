@@ -170,7 +170,7 @@ void applyWetAndBlood(inout vec3 base, inout float roughness, inout float metall
     }
 }
 
-SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2) {
+SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2, vec2 effectUV) {
     uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
     float dirty = m.params.x;
     float damage = m.params.y;
@@ -188,7 +188,7 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2) {
     float baseSpecular = m.colorA.a; // the surface's specular from the lighting LUT (SurfaceLighting.yml)
     r.specular = baseSpecular;
 
-    float worn = effectMask(texture(u_EffectMasks, vec3(uv0, 1.0)).r, damage);
+    float worn = effectMask(texture(u_EffectMasks, vec3(effectUV, 1.0)).r, damage);
     // Hits painted into this body's damage texture (R) cut / scratch / dent exactly where they landed.
     float damageMask = max(worn, smoothstep(0.05, 0.5, bd.r));
 
@@ -256,7 +256,7 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2) {
 
     // Dirty: grime over the whole surface, darker and duller. A stretched read of the dirt layer makes it patchy.
     if (dirty > 0.0) {
-        float grimePatch = texture(u_EffectMasks, vec3(uv0 * 0.37, 0.0)).r;
+        float grimePatch = texture(u_EffectMasks, vec3(effectUV * 0.37, 0.0)).r;
         float g = dirty * (0.55 + 0.45 * grimePatch);
         vec3 grimed = mix(vec3(luminance(base)), base, 0.6) * vec3(0.55, 0.5, 0.44);
         base = mix(base, grimed, g);
@@ -265,7 +265,7 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2) {
     }
 
     // Dirt: caked mud wherever the dirt mask passes the amount. Fully covers the surface (no metal shine underneath).
-    float mud = texture(u_EffectMasks, vec3(uv0, 0.0)).r;
+    float mud = texture(u_EffectMasks, vec3(effectUV, 0.0)).r;
     float dirtMask = max(effectMask(mud, dirt), smoothstep(0.05, 0.6, bd.g)); // + dirt painted on this body (G)
     vec3 mudColour = vec3(0.24, 0.18, 0.12) * (0.75 + 0.5 * mud);
     base = mix(base, mudColour, dirtMask);
@@ -333,25 +333,38 @@ float trimValueNoise(vec2 p) {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-// Per-island Voronoi random ID in continuous UV space (gives every cobble/stone/tile cluster its own hue, value & polish!)
-vec2 trimCellJitter(vec2 p) {
-    vec2 n = floor(p);
+// True 2D quintic gradient Perlin noise (zero directional grid streaks) + 3-octave FBM & sharp Height-Blend!
+float trimPerlin2D(vec2 p) {
+    vec2 i = floor(p);
     vec2 f = fract(p);
-    float md = 8.0;
-    vec2 bestId = vec2(0.0);
-    for (int j = -1; j <= 1; j++) {
-        for (int i = -1; i <= 1; i++) {
-            vec2 g = vec2(float(i), float(j));
-            vec2 o = trimHash22(n + g);
-            vec2 r = g + o - f;
-            float d = dot(r, r);
-            if (d < md) {
-                md = d;
-                bestId = o;
-            }
-        }
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 g00 = normalize(trimHash22(i + vec2(0.0, 0.0)) * 2.0 - 1.0 + vec2(1e-4));
+    vec2 g10 = normalize(trimHash22(i + vec2(1.0, 0.0)) * 2.0 - 1.0 + vec2(1e-4));
+    vec2 g01 = normalize(trimHash22(i + vec2(0.0, 1.0)) * 2.0 - 1.0 + vec2(1e-4));
+    vec2 g11 = normalize(trimHash22(i + vec2(1.0, 1.0)) * 2.0 - 1.0 + vec2(1e-4));
+    float n00 = dot(g00, f - vec2(0.0, 0.0));
+    float n10 = dot(g10, f - vec2(1.0, 0.0));
+    float n01 = dot(g01, f - vec2(0.0, 1.0));
+    float n11 = dot(g11, f - vec2(1.0, 1.0));
+    return mix(mix(n00, n10, u.x), mix(n01, n11, u.x), u.y);
+}
+
+float trimPerlinFbm(vec2 p) {
+    float s = 0.0, a = 0.55;
+    for (int i = 0; i < 3; i++) {
+        s += trimPerlin2D(p) * a;
+        p = p * 2.03 + vec2(17.1, 31.7);
+        a *= 0.5;
     }
-    return bestId;
+    return clamp(s * 0.85 + 0.5, 0.0, 1.0);
+}
+
+// Sharp height-blend weight of layer A over layer B (0 = B, 1 = A; rocks/plaster poke cleanly through soil/moss!)
+float trimHeightBlend(float hA, float hB, float depth) {
+    float ma = max(hA, hB) - depth;
+    float wA = max(hA - ma, 0.0);
+    float wB = max(hB - ma, 0.0);
+    return wA / max(wA + wB, 1e-4);
 }
 
 // Fast Rodrigues hue rotation around the (1,1,1) luminance axis (for natural geological stone & clay tile hue variety).
@@ -361,35 +374,54 @@ vec3 trimHueShift(vec3 col, float angleRad) {
     return col * c + cross(k, col) * sin(angleRad) + k * dot(k, col) * (1.0 - c);
 }
 
-// Height-blended 1D stochastic X-strip sampling (Quilez / Heitz-Deliot adapted for X-seamless trim sheets):
-// Each 1.0-U tile gets a deterministic U-phase shift & occasional horizontal mirror (never crossing V-strip borders!).
-// At the 22% transition zone between adjacent tiles, height-weights prevent ghosting so stones/tiles interlock cleanly!
-vec4 sampleTrimNormalHeightStochastic(sampler2D tex, vec2 uv, vec2 uvDx, vec2 uvDy) {
+// Height-blended 1D stochastic X-strip sampling for BOTH Normal+Height (u_NormalMap) AND pixel-exact Material Mask (u_AlbedoMap):
+// Both textures share identical per-tile U phase/flip & height-blend weights; stoneId (mask.r) hard-selects the winning tile
+// so every stone/tile/plank keeps a 100% cohesive identity with zero color bleed across borders!
+void sampleTrimPairStochastic(
+    sampler2D nhTex, sampler2D maskTex, bool readMask,
+    vec2 uv, vec2 uvDx, vec2 uvDy,
+    out vec4 nhOut, out vec4 maskOut, out float winTileX)
+{
     float tileX = floor(uv.x);
     float fx = fract(uv.x);
     float off0 = trimHash11(tileX * 1.37 + 0.13) * 0.83;
     float flip0 = trimHash11(tileX * 2.19 + 4.71) > 0.5 ? -1.0 : 1.0;
     vec2 uvA = vec2(flip0 * uv.x + off0, uv.y);
-    vec4 s0 = textureGrad(tex, uvA, vec2(flip0 * uvDx.x, uvDx.y), vec2(flip0 * uvDy.x, uvDy.y));
+    vec2 dxA = vec2(flip0 * uvDx.x, uvDx.y);
+    vec2 dyA = vec2(flip0 * uvDy.x, uvDy.y);
+    vec4 s0 = textureGrad(nhTex, uvA, dxA, dyA);
     if (flip0 < 0.0) s0.x = 1.0 - s0.x;
+    vec4 m0 = readMask ? textureGrad(maskTex, uvA, dxA, dyA) : vec4(0.5, 0.0, 1.0, 0.5);
 
-    float blend = smoothstep(0.78, 1.0, fx);
-    if (blend <= 0.001) return s0;
+    float blend = smoothstep(0.80, 1.0, fx);
+    if (blend <= 0.001) {
+        nhOut = s0;
+        maskOut = m0;
+        winTileX = tileX;
+        return;
+    }
 
     float off1 = trimHash11((tileX + 1.0) * 1.37 + 0.13) * 0.83;
     float flip1 = trimHash11((tileX + 1.0) * 2.19 + 4.71) > 0.5 ? -1.0 : 1.0;
     vec2 uvB = vec2(flip1 * uv.x + off1, uv.y);
-    vec4 s1 = textureGrad(tex, uvB, vec2(flip1 * uvDx.x, uvDx.y), vec2(flip1 * uvDy.x, uvDy.y));
+    vec2 dxB = vec2(flip1 * uvDx.x, uvDx.y);
+    vec2 dyB = vec2(flip1 * uvDy.x, uvDy.y);
+    vec4 s1 = textureGrad(nhTex, uvB, dxB, dyB);
     if (flip1 < 0.0) s1.x = 1.0 - s1.x;
+    vec4 m1 = readMask ? textureGrad(maskTex, uvB, dxB, dyB) : vec4(0.5, 0.0, 1.0, 0.5);
 
     // Height-weighted blend (crisp stone-against-stone interlocking, zero ghosting!)
     float h0 = s0.a + (1.0 - blend) * 0.65;
     float h1 = s1.a + blend * 0.65;
-    float ma = max(h0, h1) - 0.18;
+    float ma = max(h0, h1) - 0.14;
     float w0 = max(h0 - ma, 0.0);
     float w1 = max(h1 - ma, 0.0);
     float wSum = max(w0 + w1, 1e-4);
-    return (s0 * w0 + s1 * w1) / wSum;
+    nhOut = (s0 * w0 + s1 * w1) / wSum;
+    maskOut = (m0 * w0 + m1 * w1) / wSum;
+    // Never blur discrete stone/tile/plank ID across tile transitions!
+    maskOut.r = w0 >= w1 ? m0.r : m1.r;
+    winTileX = w0 >= w1 ? tileX : (tileX + 1.0);
 }
 
 void main() {
@@ -430,8 +462,10 @@ void main() {
         vec2 uv2 = v_UV2;
         float pomCreviceAO = 1.0;
         float trimHeight = 1.0;
-        vec3 trimMapN = vec3(0.0, 0.0, 1.0);
+        vec4 trimMask = vec4(0.5, 0.0, 1.0, 0.5);
+        float trimWinTileX = 0.0;
         bool hasTrimNormal = textureSize(u_NormalMap, 0).x > 16;
+        bool hasTrimMask = hasTrimNormal && textureSize(u_AlbedoMap, 0).x > 16;
         if (hasTrimNormal) {
             float trimPomFade = 1.0 - smoothstep(14.0, 38.0, camDist);
             mat3 tbnTrim = pomCotangentFrame(N, v_WorldPos, uv0);
@@ -449,30 +483,32 @@ void main() {
                 float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
                 float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.18, 0.0, 0.55);
                 vec2 shiftedPomUV = pomBaseUV;
+                float pomScale = (type == SURFACE_PLASTER) ? 0.022 : 0.048;
                 if (curv > 0.12) {
-                    if (!spomCurved2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, 0.044 * trimPomFade, curv, 12, shiftedPomUV, hitT)) {
+                    if (!spomCurved2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, pomScale * trimPomFade, curv, 12, shiftedPomUV, hitT)) {
                         discard;
                     }
                 } else {
-                    shiftedPomUV = pomRaymarch2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, 0.044 * trimPomFade, 12, hitT);
+                    shiftedPomUV = pomRaymarch2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, pomScale * trimPomFade, 12, hitT);
                 }
                 vec2 deltaUV = shiftedPomUV - pomBaseUV;
                 deltaUV.x *= flip0;
                 uv0 += deltaUV;
-                uv2 += deltaUV * 4.0;
-                pomCreviceAO *= mix(1.0, 0.72, hitT * trimPomFade);
+                uv2 += deltaUV * 1.5;
+                pomCreviceAO *= mix(1.0, (type == SURFACE_PLASTER ? 0.86 : 0.64), hitT * trimPomFade);
             }
-            vec4 nhSample = sampleTrimNormalHeightStochastic(u_NormalMap, uv0, uv0Dx, uv0Dy);
+            vec4 nhSample;
+            sampleTrimPairStochastic(u_NormalMap, u_AlbedoMap, hasTrimMask, uv0, uv0Dx, uv0Dy, nhSample, trimMask, trimWinTileX);
             trimHeight = nhSample.a;
             vec3 mapN = nhSample.rgb * 2.0 - 1.0;
-            trimMapN = mapN;
             float mapNLen2 = dot(mapN, mapN);
             if (mapNLen2 > 0.05) {
                 vec3 pertN = tbnTrim * (mapN * inversesqrt(mapNLen2));
                 if (dot(pertN, pertN) > 1e-6) N = normalize(pertN);
             }
-            // Cavity darkening in deep mortar joints, barrel tile troughs, plank seams, and cobble gaps!
-            pomCreviceAO *= mix(0.56, 1.0, smoothstep(0.06, 0.52, trimHeight));
+            // Deep pitch-dark shadowed joints for cobbles/masonry/tiles vs gentle plaster trowel hollows!
+            float minCavityAO = (type == SURFACE_PLASTER) ? 0.74 : (type == SURFACE_STONE ? 0.12 : 0.42);
+            pomCreviceAO *= mix(minCavityAO, 1.0, smoothstep(0.05, 0.42, trimHeight));
         } else {
             float detailPomFade = 1.0 - smoothstep(5.5, 14.0, camDist);
             if (detailPomFade > 0.01) {
@@ -494,69 +530,113 @@ void main() {
         }
 
         vec4 bd = bodyDamageAt(uv0);
-        SurfaceResult s = resolveSurface(m, bd, uv0, uv2);
+        // Sample effect masks on isotropic world-meter UV2 for trim-sheeted walls/roads so grime/damage never stretch vertically!
+        vec2 effectUV = hasTrimNormal ? (uv2 * 0.45) : uv0;
+        SurfaceResult s = resolveSurface(m, bd, uv0, uv2, effectUV);
 
-        // Non-repeating anti-tiling breakup for trim-sheeted architecture & roads (Insomniac macro variation + per-stone hue/moss + road-edge dirt wear!):
+        // Pixel-exact Material-Mask + Isotropic 2D Perlin Noise + Sharp Height-Blend for trim-sheeted architecture & roads!
         if (hasTrimNormal && type != SURFACE_METAL) {
-            // Irrational-frequency continuous UV coordinates never repeat on integer 1.0 tile boundaries!
-            float macroA = trimValueNoise(uv0 * vec2(0.31, 0.73));
-            float macroB = trimValueNoise(uv0 * vec2(0.89, 2.17) + vec2(17.3, 9.1));
-            float macroPatch = macroA * 0.65 + macroB * 0.35;
+            float stoneId   = trimMask.r; // 100% locked to exact stone / tile / plank borders!
+            float edgeChip  = trimMask.g; // curvature-based chiseled edge wear highlight
+            float solidMask = trimMask.b; // 1 = solid rock/plank/plaster top-coat, 0 = deep mortar/seam/raw daub
+            float microRgh  = trimMask.a;
+
+            // Camera-invariant isotropic Perlin FBM on world-meter uv2 (0.38 tiles/m -> zero vertical stretching!)
+            float macroPerlin = trimPerlinFbm(uv2 * 0.42);
+            float midPerlin   = trimPerlinFbm(uv2 * 1.35 + vec2(11.3, 4.7));
+            float finePerlin  = trimPerlinFbm(uv2 * 4.80 + vec2(23.7, 19.1));
+            // Per-island deterministic geological seed across stochastic tiles (never splits a single stone!)
+            float rockSeed = fract(stoneId + trimHash11(trimWinTileX * 3.17 + 0.53) * 0.73);
 
             if (type == SURFACE_PLASTER) {
-                // Adobe / lime-stucco walls: soft painterly limewash mottling + warm ochre/terracotta plaster shifts (no polygonal cells!)
-                float wash = trimValueNoise(uv0 * vec2(1.45, 3.10) + vec2(5.2, 2.7));
-                float hueAngle = (macroA - 0.5) * 0.14 + (wash - 0.5) * 0.08;
-                float valVar   = mix(0.82, 1.16, macroPatch) * mix(0.92, 1.08, wash);
-                s.albedo = clamp(trimHueShift(s.albedo, hueAngle) * valVar, 0.0, 1.0);
-                // Subtle weathered water stains & adobe earthiness in trowel hollows
-                float hollow = smoothstep(0.42, 0.14, trimHeight);
-                s.albedo = mix(s.albedo, s.albedo * vec3(0.78, 0.68, 0.56), hollow * 0.35);
+                // Authentic chalky Old-World lime-plaster / adobe (Kalkputz) — Perlin wash + height-blended raw clay daub!
+                float limeWash = clamp(macroPerlin * 0.55 + midPerlin * 0.30 + (stoneId - 0.5) * 0.35, 0.0, 1.0);
+                vec3 stuccoCol = mix(m.colorA.rgb, m.colorB.rgb, limeWash);
+                // Mineral sand-plaster grain from fine isotropic Perlin (zero vertical wood streaks!)
+                stuccoCol *= mix(0.90, 1.08, finePerlin) * mix(0.92, 1.06, macroPerlin);
+                // Subtle warm mineral hue drift across aged limewash
+                stuccoCol = clamp(trimHueShift(stuccoCol, (macroPerlin - 0.5) * 0.07), 0.0, 1.0);
+
+                // Perlin height-blend weathered raw clay-adobe daub (colorC) inside recessed plaster chips & damp skirts!
+                float adobeH  = (1.0 - solidMask) * 0.85 + midPerlin * 0.28;
+                float stuccoH = trimHeight * 0.85 + 0.16;
+                float adobeW  = trimHeightBlend(adobeH, stuccoH, 0.10);
+                vec3 rawAdobe = m.colorC.rgb * mix(0.80, 1.16, finePerlin);
+                s.albedo = mix(stuccoCol, rawAdobe, adobeW * 0.82);
+                s.roughness = mix(0.89 + (microRgh - 0.5) * 0.10, 0.97, adobeW);
+                s.specular  = mix(0.16, 0.10, adobeW);
             } else if (type == SURFACE_WOOD) {
-                // Gnarled alternating timber & oak planks: per-plank tone/warmth shift so planks never look uniform
-                vec2 plankCell = trimCellJitter(uv0 * vec2(2.4, 16.0));
-                float hueAngle = (plankCell.x - 0.5) * 0.16 + (macroA - 0.5) * 0.10;
-                float valVar   = mix(0.76, 1.20, plankCell.y) * mix(0.88, 1.12, macroPatch);
-                s.albedo = clamp(trimHueShift(s.albedo, hueAngle) * valVar, 0.0, 1.0);
+                // Alternating gnarled oak planks & structural timber: pixel-exact per-plank tone from stoneId!
+                vec3 plankCol = rockSeed < 0.5
+                    ? mix(m.colorA.rgb, m.colorB.rgb, rockSeed * 2.0)
+                    : mix(m.colorB.rgb, m.colorC.rgb, (rockSeed - 0.5) * 2.0);
+                plankCol *= mix(0.82, 1.16, finePerlin) * mix(0.88, 1.12, macroPerlin);
+                plankCol = clamp(trimHueShift(plankCol, (rockSeed - 0.5) * 0.10), 0.0, 1.0);
+                // Darken recessed plank seams & drying splits cleanly
+                s.albedo = mix(plankCol * 0.34, plankCol, smoothstep(0.08, 0.55, solidMask));
+                s.roughness = clamp(0.70 + (microRgh - 0.5) * 0.24 + (1.0 - solidMask) * 0.25, 0.35, 0.97);
             } else if (type == SURFACE_MUD) {
-                // Trodden muddy alleyways: patchy wet mud puddles vs trampled earth tracks
-                float puddle = smoothstep(0.48, 0.76, macroB * 0.6 + (1.0 - trimHeight) * 0.4);
-                s.albedo *= mix(0.88, 0.52, puddle) * mix(0.86, 1.14, macroA);
-                s.roughness = mix(s.roughness, 0.14, puddle * 0.75);
-                s.specular  = mix(s.specular, 0.85, puddle * 0.75);
+                // Trodden muddy alleyways & country tracks: Perlin height-blended wet ruts vs dry clods!
+                float puddleH = (1.0 - trimHeight) * 0.72 + macroPerlin * 0.48;
+                float clodH   = trimHeight * 0.75 + midPerlin * 0.25;
+                float puddleW = trimHeightBlend(puddleH, clodH, 0.12);
+                vec3 dryEarth = mix(m.colorA.rgb, m.colorB.rgb, midPerlin) * mix(0.82, 1.18, finePerlin);
+                vec3 wetMud   = m.colorC.rgb * mix(0.70, 1.05, finePerlin);
+                s.albedo = mix(dryEarth, wetMud, puddleW * 0.85);
+                s.roughness = mix(0.94, 0.13, puddleW * 0.80);
+                s.specular  = mix(0.18, 0.88, puddleW * 0.80);
             } else {
-                // Dense Bogenmuster cobbles, fractured fieldstone, flagstones & clay roof tiles (Photos 1-4!):
-                // Crisp per-stone basalt/granite/rust-ochre color variation + worn-top polish + mossy gravel crevices!
-                vec2 cellRand = trimCellJitter(uv0 * vec2(26.0, 68.0));
-                float reliefMask = smoothstep(0.04, 0.24, length(trimMapN.xy) + smoothstep(0.45, 0.15, trimHeight) * 0.5);
-                // Mix individual stones across cool blue-grey basalt, silver granite, and warm iron-oxide ochre!
-                vec3 stoneTint = mix(vec3(0.84, 0.90, 1.04), vec3(1.18, 0.98, 0.76), cellRand.x);
-                float stoneVal = mix(0.62, 1.32, cellRand.y);
-                float hueAngle = (cellRand.x - 0.5) * 0.28 * reliefMask + (macroA - 0.5) * 0.16;
-                s.albedo = clamp(trimHueShift(s.albedo * mix(vec3(1.0), stoneTint, reliefMask * 0.75), hueAngle)
-                                 * mix(1.0, stoneVal, reliefMask * 0.85) * mix(0.80, 1.18, macroPatch), 0.0, 1.0);
+                // Cobblestones, Flagstones, Fractured Fieldstone & Clay Barrel Roofs (matching Reference Photos 1-4!):
+                // 1) Pixel-exact per-stone geological rock identity (dark basalt / silver granite / warm iron-oxide ochre!)
+                vec3 rockBase;
+                if (rockSeed < 0.42) {
+                    rockBase = mix(m.colorA.rgb, m.colorB.rgb, rockSeed / 0.42);
+                } else if (rockSeed < 0.78) {
+                    rockBase = mix(m.colorB.rgb, m.colorC.rgb, (rockSeed - 0.42) / 0.36);
+                } else {
+                    rockBase = mix(m.colorC.rgb, m.colorA.rgb, (rockSeed - 0.78) / 0.22);
+                }
+                // Subtle mineral speckle & macro weathering patches (never cuts across a single rock!)
+                rockBase *= mix(0.84, 1.16, finePerlin) * mix(0.86, 1.14, macroPerlin);
+                rockBase = clamp(trimHueShift(rockBase, (rockSeed - 0.5) * 0.14 + (macroPerlin - 0.5) * 0.08), 0.0, 1.0);
 
-                // Worn stone/tile tops get slightly smoother/glossier while fractured rough stones stay matte
-                s.roughness = clamp(s.roughness + (cellRand.x - 0.5) * 0.28 * reliefMask - smoothstep(0.62, 0.92, trimHeight) * 0.18, 0.20, 0.98);
+                // 2) Subtle crisp chipped/chiseled rock edge highlights strictly on raised stone corners (Photos 1-4!)
+                vec3 chipCol = mix(rockBase * 1.42 + vec3(0.032), vec3(0.22, 0.21, 0.195), 0.25);
+                s.albedo = mix(rockBase, chipCol, edgeChip * solidMask * 0.36);
+
+                // 3) Worn stone crowns catch crisp grazing specular highlights while rough cleaved rocks stay matte
+                float crownPolish = smoothstep(0.55, 0.90, trimHeight) * solidMask;
+                s.roughness = clamp(0.76 + (microRgh - 0.5) * 0.26 - crownPolish * 0.32, 0.32, 0.96);
+                s.specular  = mix(0.32, 0.56, crownPolish);
+
+                // 4) Perlin Height-Blend for tight pitch-dark shadowed mortar soil & subtle olive moss tufts!
+                float stoneH  = trimHeight * (0.45 + 0.55 * solidMask);
+                float soilH   = 0.08 + midPerlin * 0.15 + (1.0 - solidMask) * 0.46;
+                float mortarW = trimHeightBlend(soilH, stoneH, 0.055);
+
+                float mossH = 0.14 + finePerlin * 0.32 + macroPerlin * 0.22 + (1.0 - solidMask) * 0.34;
+                float mossW = trimHeightBlend(mossH, stoneH + 0.18, 0.065) * smoothstep(0.48, 0.74, macroPerlin);
+
+                vec3 darkMortar = vec3(0.011, 0.009, 0.007) * mix(0.75, 1.25, finePerlin);
+                vec3 oliveMoss  = vec3(0.022, 0.052, 0.010) * mix(0.75, 1.25, finePerlin);
+                vec3 jointCol   = mix(darkMortar, oliveMoss, mossW * 0.85);
+                float jointMask = max(mortarW, mossW * 0.85);
+
+                s.albedo = mix(s.albedo, jointCol, jointMask * 0.96);
+                s.roughness = mix(s.roughness, 0.97, jointMask * 0.94);
+                s.specular  = mix(s.specular, 0.10, jointMask * 0.90);
             }
 
-            // Deep crevices (cobble grout, stone mortar, roof tile troughs, plank joints) collect dark earthy dirt & patchy olive moss!
-            float crevice = smoothstep(0.40, 0.10, trimHeight);
-            if (crevice > 0.01 && type != SURFACE_PLASTER) {
-                float mossPatch = smoothstep(0.54, 0.76, macroA * 0.7 + macroB * 0.3);
-                vec3 groutCol = mix(vec3(0.065, 0.052, 0.036), vec3(0.062, 0.118, 0.030), mossPatch * 0.80);
-                s.albedo = mix(s.albedo, groutCol, crevice * 0.80);
-                s.roughness = mix(s.roughness, 0.96, crevice * 0.85);
-            }
-
-            // Road-edge organic dirt/mud encroachment (encoded in v_Color.a < 0.98 by SettlementMeshBuilder):
-            // Feathers cobbles and worn village lanes unevenly into packed earth & mud below so edges never look robot-laid!
+            // Road-edge organic dirt/mud encroachment via Perlin Height-Blend (individual stones poke cleanly out of verge earth!):
             if (v_Color.a < 0.98) {
                 float edgeFactor = clamp(1.0 - v_Color.a, 0.0, 1.0);
-                float dirtBreak = smoothstep(0.22, 0.78, edgeFactor * 1.15 + (macroB - 0.45) * 0.70 - trimHeight * 0.48);
-                vec3 vergeEarth = mix(vec3(0.14, 0.095, 0.048), vec3(0.095, 0.12, 0.042), smoothstep(0.55, 0.82, macroA));
-                s.albedo = mix(s.albedo, vergeEarth, dirtBreak * 0.92);
-                s.roughness = mix(s.roughness, 0.95, dirtBreak * 0.88);
+                float vergeH = edgeFactor * 0.95 + midPerlin * 0.40 + finePerlin * 0.16 - 0.14;
+                float dirtBreak = trimHeightBlend(vergeH, trimHeight * 0.90 + 0.06, 0.10);
+                vec3 vergeEarth = mix(vec3(0.070, 0.048, 0.025), vec3(0.048, 0.068, 0.020), smoothstep(0.42, 0.76, macroPerlin));
+                s.albedo = mix(s.albedo, vergeEarth * mix(0.82, 1.18, finePerlin), dirtBreak * 0.94);
+                s.roughness = mix(s.roughness, 0.96, dirtBreak * 0.90);
+                s.specular  = mix(s.specular, 0.15, dirtBreak * 0.85);
+                N = normalize(mix(N, baseN, dirtBreak * 0.65));
                 tint = vec3(1.0); // don't also multiply vertex color as flat tint when using alpha as dirt mask!
             }
         }
