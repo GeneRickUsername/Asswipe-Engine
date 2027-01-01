@@ -307,6 +307,16 @@ public sealed class InventoryEditorSystem : EntitySystem
         if (IsMine(ev.Action)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
     }
 
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_dirty || _socketsDirty || _containerDirty.Count > 0)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
+    }
+
     [Event]
     public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
     {

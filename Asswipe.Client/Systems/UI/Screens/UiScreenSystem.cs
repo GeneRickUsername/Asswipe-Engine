@@ -84,11 +84,21 @@ public sealed class UiScreenSystem : EntitySystem
         {
             string back = CurrentRoot.Get<UiScreenComponent>().Back;
             if (!string.IsNullOrEmpty(back))
-                UiRequests.ShowScreen(Core.World, back);
+                Leave(back);
         }
 
         // Menus and the console are modal for gameplay keys.
         Input.IsGameplayBlockedByUi = CurrentRoot != Entity.Null && CurrentRoot.Get<UiScreenComponent>().Modal || _console.IsOpen;
+    }
+
+    /// <summary>Goes to another screen because the user asked to, unless the current one holds on to unsaved work.</summary>
+    public bool Leave(string screenId)
+    {
+        var ev = new UiScreenLeavingEvent(CurrentScreen, screenId);
+        EventBus.Send(ref ev);
+        if (ev.Cancelled) return false;
+        UiRequests.ShowScreen(Core.World, screenId);
+        return true;
     }
 
     /// <summary>Switches screens immediately. Prefer <see cref="UiRequests.ShowScreen"/> from event handlers.</summary>
@@ -145,7 +155,7 @@ public sealed class UiScreenSystem : EntitySystem
         if (ev.Action == "quit")
             UiRequests.Quit(Core.World);
         else if (ev.Action.StartsWith("screen:", StringComparison.Ordinal))
-            UiRequests.ShowScreen(Core.World, ev.Action["screen:".Length..]);
+            Leave(ev.Action["screen:".Length..]);
     }
 
     // Network callbacks fire from ClientNetworkSystem.PollEvents on the engine thread.

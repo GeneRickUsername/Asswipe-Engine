@@ -26,6 +26,12 @@ public struct WidgetTextInputComponent : IComponent
     /// <summary>Select the whole value when the field gains focus, so typing replaces it (inspector fields).</summary>
     public bool SelectAllOnFocus;
 
+    /// <summary>
+    /// A value in an editor: clicking away submits what was typed (if it changed), Enter submits and lets go of the keyboard
+    /// so that shortcuts work again, and Escape brings back the value it had.
+    /// </summary>
+    public bool CommitOnBlur;
+
     [YamlDotNet.Serialization.YamlIgnore] public float CaretBlink;
 
     /// <summary>Whole value selected (Ctrl+A or SelectAllOnFocus): the next edit replaces it.</summary>

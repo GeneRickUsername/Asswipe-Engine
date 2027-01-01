@@ -65,6 +65,7 @@
         - type: WidgetTextInput
           placeholder: "Type harness name..."
           action: aw:set-name
+          commitOnBlur: true
           maxLength: 48
           selectAllOnFocus: true
     - widget: Label
@@ -154,6 +155,7 @@
         - type: WidgetTextInput
           placeholder: "mm"
           action: aw:set-mm
+          commitOnBlur: true
           maxLength: 8
           selectAllOnFocus: true
       - widget: MenuButton
@@ -187,6 +189,7 @@
         - type: WidgetTextInput
           placeholder: "1.0 or x,y,z"
           action: aw:set-scale
+          commitOnBlur: true
           maxLength: 24
           selectAllOnFocus: true
       - widget: MenuButton

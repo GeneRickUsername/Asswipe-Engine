@@ -235,6 +235,16 @@ public sealed class CreaturePartsSystem : EntitySystem
         if (ev.Action.StartsWith("part:", StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
     }
 
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_changed)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
+    }
+
     [Event]
     public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
     {

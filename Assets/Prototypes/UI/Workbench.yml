@@ -571,6 +571,7 @@
         - type: WidgetTextInput
           placeholder: "Type new weapon name..."
           action: wb:set-name
+          commitOnBlur: true
           maxLength: 48
           selectAllOnFocus: true
     - widget: Label
@@ -752,6 +753,7 @@
         - type: WidgetTextInput
           placeholder: "mm"
           action: wb:set-spring-dia
+          commitOnBlur: true
           maxLength: 8
           selectAllOnFocus: true
       - widget: MenuButton
@@ -792,6 +794,7 @@
         - type: WidgetTextInput
           placeholder: "mm"
           action: wb:set-spring-len
+          commitOnBlur: true
           maxLength: 8
           selectAllOnFocus: true
       - widget: MenuButton
@@ -825,6 +828,7 @@
         - type: WidgetTextInput
           placeholder: "1.0 or x,y,z"
           action: wb:set-part-scale
+          commitOnBlur: true
           maxLength: 24
           selectAllOnFocus: true
       - widget: MenuButton

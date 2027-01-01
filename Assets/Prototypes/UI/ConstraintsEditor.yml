@@ -161,6 +161,7 @@
         - type: WidgetTextInput
           placeholder: "%"
           action: ik:scrub-set
+          commitOnBlur: true
           maxLength: 8
       - widget: SmallButton
         components:

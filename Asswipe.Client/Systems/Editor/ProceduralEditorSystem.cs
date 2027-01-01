@@ -210,6 +210,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private bool _jumpHighDropLaunched;
     private string _statusText = string.Empty;
     private bool _uiDirty = true;
+    /// <summary>Values were changed that the live world doesn't have yet.</summary>
+    private bool _edited;
 
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
@@ -2308,6 +2310,16 @@ public sealed class ProceduralEditorSystem : EntitySystem
             _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
     }
 
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_edited)) return;
+        ev.Cancelled = true;
+        SetStatus("Your changes are not in the world yet. Apply them, or do that again to leave without them.");
+    }
+
     [Event]
     public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
     {
@@ -2322,7 +2334,9 @@ public sealed class ProceduralEditorSystem : EntitySystem
         if (_table != null && _table.TryHandle(action, widget, text, _props, out int row, out bool changed))
         {
             _propIndex = row;
-            if (changed) SetStatus($"Updated {_props[row].Name} -> {_props[row].Show()}");
+            if (!changed) return;
+            _edited = true;
+            SetStatus($"Updated {_props[row].Name} -> {_props[row].Show()}");
             return;
         }
 
@@ -2365,6 +2379,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 if (SkeletonHierarchy.IsAlive(_preview))
                 {
                     _preview.Get<ProceduralMotionConfigComponent>() = ProceduralMotionConfigComponent.Default;
+                    _edited = false;
                     SetStatus("Reset ProceduralMotionConfig to defaults.");
                 }
                 break;
@@ -2377,6 +2392,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private void ApplyConfigToLiveWorld()
     {
         if (!SkeletonHierarchy.IsAlive(_preview) || !_preview.Has<ProceduralMotionConfigComponent>()) return;
+        _edited = false;
         var cfg = _preview.Get<ProceduralMotionConfigComponent>();
         var pmv = _preview.Get<CombatMovementComponent>();
         int count = 0;

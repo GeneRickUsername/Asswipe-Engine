@@ -220,6 +220,7 @@
         - type: WidgetTextInput
           placeholder: mm
           action: arm:thick-set
+          commitOnBlur: true
           maxLength: 12
     - widget: HRow
       children:

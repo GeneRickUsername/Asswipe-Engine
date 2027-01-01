@@ -437,6 +437,7 @@
       - type: WidgetTextInput
         placeholder: red green blue, 0 to 1
         action: paint:color
+        commitOnBlur: true
         maxLength: 32
     - widget: HRow
       children:
@@ -460,6 +461,7 @@
       - type: WidgetTextInput
         placeholder: pattern size in cm (Enter)
         action: paint:size-set
+        commitOnBlur: true
         maxLength: 20
     - widget: HRow
       children:

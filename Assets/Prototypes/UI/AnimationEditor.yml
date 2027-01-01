@@ -257,6 +257,7 @@
           padding: [8, 4, 8, 4]
         - type: WidgetTextInput
           action: anim:hops-set
+          commitOnBlur: true
           maxLength: 16
       - widget: SmallButton
         components:
@@ -418,6 +419,7 @@
         - type: WidgetTextInput
           placeholder: "metres"
           action: anim:strike-radius
+          commitOnBlur: true
           maxLength: 8
     - widget: DimMonoLabel
       name: StrikeLabel

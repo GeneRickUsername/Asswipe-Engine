@@ -274,6 +274,7 @@
           - type: WidgetTextInput
             placeholder: rename selected
             action: wpn:rename
+            commitOnBlur: true
             maxLength: 64
   # Property table (PropertyTable.cs): every property of the selection as a row. Name (click selects) | value (type and
   # Enter, in the unit shown, or pick from a list). Wheel over the table scrolls it.
