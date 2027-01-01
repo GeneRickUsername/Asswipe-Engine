@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -66,6 +67,13 @@ public sealed class WorkbenchSystem : EntitySystem
         public Quaternion Rotation = Quaternion.Identity;
         public Vector3 Scale = Vector3.One;
         public Entity Live = Entity.Null;
+
+        public PlacedWeaponPart WithoutLive()
+        {
+            var copy = (PlacedWeaponPart)MemberwiseClone();
+            copy.Live = Entity.Null;
+            return copy;
+        }
     }
 
     // Canonical Receiver snap-socket markers (5-part silhouette contract: Receiver, Barrel, Sight, Stock, Grip)
@@ -218,6 +226,49 @@ public sealed class WorkbenchSystem : EntitySystem
 
     public TransformGizmo Gizmo { get; } = new() { ShowScale = true, Local = true, MoveSnap = 0.005f, RotateSnapDegrees = 5f };
 
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_customParts.Select(p => p.WithoutLive()).ToList(), _spineNodes, _spineStyle, _spinePadding, _spineBlend, _activeWeaponDef?.ProceduralSprings, _phys.Blueprint], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        foreach (var p in _customParts)
+            if (p.Live.IsAlive()) DespawnEntity(p.Live);
+        _customParts.Clear();
+        foreach (var p in (List<PlacedWeaponPart>)was[0]!)
+        {
+            p.Live = SpawnEntity();
+            AddComponent(p.Live, new TransformComponent { Position = _view.Origin + p.Position.ToDouble(), Rotation = p.Rotation, Scale = p.Scale });
+            AddComponent(p.Live, new LoadMeshComponent { MeshPath = p.MeshPath });
+            _customParts.Add(p);
+        }
+        _spineNodes.Clear();
+        _spineNodes.AddRange((List<SpineNode>)was[1]!);
+        (_spineStyle, _spinePadding, _spineBlend) = ((ShellSpineStyle)was[2]!, (float)was[3]!, (float)was[4]!);
+        if (_activeWeaponDef != null && was[5] is List<WeaponProceduralSpring> springs) _activeWeaponDef.ProceduralSprings = springs;
+        if (was[6] is InternalSimBlueprint mechanism && !StateCopy.Same(mechanism, _phys.Blueprint))
+        {
+            _phys.Load(mechanism);
+            _activePlaneIdx = Math.Clamp(_activePlaneIdx, 0, Math.Max(mechanism.Planes.Count - 1, 0));
+            _selectedPhysSpring = mechanism.Planes.Count == 0 ? -1 : Math.Min(_selectedPhysSpring, mechanism.Planes[_activePlaneIdx].Springs.Count - 1);
+        }
+        _selectedCustomPart = Math.Min(_selectedCustomPart, _customParts.Count - 1);
+        _selectedSpineNode = Math.Min(_selectedSpineNode, _spineNodes.Count - 1);
+        _selectedSpring = Math.Min(_selectedSpring, (_activeWeaponDef?.ProceduralSprings.Count ?? 0) - 1);
+        ApplyXrayToCustomParts();
+        _spineDirty = _uiDirty = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(Edits.Changed)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
+    }
+
     public override void RegisterSystem()
     {
         _view = new EditorViewport(this, Proto, new Vector3D<double>(0, 5600, 0), "EditorOverlayDot") { MaxDistance = 12f };
@@ -328,6 +379,7 @@ public sealed class WorkbenchSystem : EntitySystem
         HandleInput();
 
         StepArmsSimulation(deltaTime * SlowMoRates[_slowMoIdx]);
+        Edits.Update(busy: Gizmo.Dragging || _draggingGlue || _draggingPartIdx >= 0);
         if (_draggingGlue || _draggingPartIdx >= 0) UpdateDragGhost();
         if (_spineDirty) SyncSpineShroudMesh();
         // Stage live procedural GPU springs directly from the 2D physics solver AND any custom prototype springs!
@@ -344,7 +396,7 @@ public sealed class WorkbenchSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _secondaryLabel = Proto.FindWidget(root, "SecondaryButton");
         _rackBtn = Proto.FindWidget(root, "RackButton");
@@ -492,6 +544,7 @@ public sealed class WorkbenchSystem : EntitySystem
 
     private void LoadArmsPreset(string id)
     {
+        Edits.Reset();
         DespawnArmsEntities();
         var protoDef = Proto.TryIndex<WeaponDefinitionPrototype>(id);
         if (protoDef != null)
@@ -943,6 +996,7 @@ public sealed class WorkbenchSystem : EntitySystem
                 Scale = cp.Scale
             }).ToList();
             string path = WeaponActions.Save(_activeWeaponDef);
+            Edits.Saved();
             SetStatus($"Saved Weapon Prototype '{_activeWeaponDef.ID}' ({_customParts.Count} parts, {_spineNodes.Count} metaballs) -> {Path.GetFileName(path)}");
         }
     }
@@ -1491,7 +1545,7 @@ public sealed class WorkbenchSystem : EntitySystem
                 _screens.Show("WeaponEditor");
                 break;
             case "wb:close":
-                _screens.Show("EditorSelector");
+                _screens.Leave("EditorSelector");
                 break;
         }
     }

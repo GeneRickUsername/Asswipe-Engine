@@ -34,6 +34,13 @@ public sealed class CreatureAssembly(PrototypeManager protos, Func<string, MeshD
         Touch();
     }
 
+    /// <summary>Goes on with this one. The skin stays as it is until the new one is joined.</summary>
+    public void Change(CreaturePrototype creature)
+    {
+        Creature = creature;
+        Touch();
+    }
+
     public void Touch()
     {
         _stale = true;

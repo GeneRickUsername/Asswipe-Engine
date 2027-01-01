@@ -359,6 +359,8 @@
           pressed: [0.10, 0.24, 0.13, 1.0]
         - type: WidgetClickAction
           action: inv:save
+        - type: WidgetShortcut
+          key: S
     - widget: HRow
       children:
       - widget: SmallButton
@@ -393,4 +395,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick the socket or slot under the cursor   drag the gizmo to move / turn / scale the socket   orange = selected"
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   LMB: pick the socket or slot under the cursor   drag the gizmo to move / turn / scale the socket   orange = selected"

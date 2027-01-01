@@ -526,9 +526,10 @@
   - name: Panel
     components:
     - type: WidgetRect
-      anchorMin: [0, 0]
-      anchorMax: [0, 0]
-      position: [358, 12]
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
       size: [336, 0]
     - type: WidgetLayout
       direction: Vertical
@@ -571,6 +572,7 @@
         - type: WidgetTextInput
           placeholder: "Type new weapon name..."
           action: wb:set-name
+          commitOnBlur: true
           maxLength: 48
           selectAllOnFocus: true
     - widget: Label
@@ -752,6 +754,7 @@
         - type: WidgetTextInput
           placeholder: "mm"
           action: wb:set-spring-dia
+          commitOnBlur: true
           maxLength: 8
           selectAllOnFocus: true
       - widget: MenuButton
@@ -792,6 +795,7 @@
         - type: WidgetTextInput
           placeholder: "mm"
           action: wb:set-spring-len
+          commitOnBlur: true
           maxLength: 8
           selectAllOnFocus: true
       - widget: MenuButton
@@ -825,6 +829,7 @@
         - type: WidgetTextInput
           placeholder: "1.0 or x,y,z"
           action: wb:set-part-scale
+          commitOnBlur: true
           maxLength: 24
           selectAllOnFocus: true
       - widget: MenuButton
@@ -915,6 +920,8 @@
           fontSize: 10
         - type: WidgetClickAction
           action: wb:save
+        - type: WidgetShortcut
+          key: S
       - widget: MenuButton
         name: SaveMapButton
         components:
@@ -961,9 +968,10 @@
   - name: EntityBrowser
     components:
     - type: WidgetRect
-      anchorMin: [1, 0]
-      anchorMax: [1, 0]
-      position: [-252, 12]
+      anchorMin: [0, 1]
+      anchorMax: [0, 1]
+      pivot: [0, 1]
+      position: [10, -12]
       size: [240, 0]
     - type: WidgetLayout
       direction: Vertical

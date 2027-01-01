@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using Asswipe.Shared.Prototypes.Body;
 using System.Globalization;
 using System.Numerics;
@@ -131,6 +132,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         if (_pieceMode) UpdatePieceGizmoAndPicking();
         else if (_harnessMode) UpdateHarnessInputAndGizmo();
         else if (_rigReady) UpdateHover();
+        Edits.Update(busy: Gizmo.Dragging);
         DrawOverlay();
         if (_uiDirty) RefreshUi();
         _drops?.Sync();
@@ -144,7 +146,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _protoLabel = Proto.FindWidget(root, "ProtoLabel");
@@ -267,6 +269,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         _plate = _working.Plates.Count > 0 ? 0 : -1;
         _layer = 0;
         _dirty = false;
+        Edits.Reset();
         SetText(_profileInput, id);
         RebuildProps();
         SetStatus(saved != null ? $"Armor '{id}': {_working.Plates.Count} plates." : $"'{id}' is new: apply a preset or add plates on colliders.");
@@ -290,6 +293,40 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     public void OnWidgetClicked(ref WidgetClickedEvent ev)
     {
         if (ev.Action.StartsWith("arm:", StringComparison.Ordinal) || IsPieceAction(ev.Action)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_working, _pieceId, HasPiece ? (Piece.Name, Piece.Socket, Piece.Bone, Piece.Offset, Piece.Rotation, Piece.Panels) : null, _workingHarness], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        bool harness = !StateCopy.Same(_workingHarness, was[3]), profile = !StateCopy.Same(_working, was[0]);
+        (_working, _workingHarness) = ((ArmorProfilePrototype)was[0]!, (ArmorHarnessPrototype)was[3]!);
+        if (HasPiece && _pieceId == (string)was[1]! && was[2] is ValueTuple<string, string, string, Vector3, Quaternion, List<ArmorPanelDefinition>> piece)
+        {
+            ref var p = ref Piece;
+            _pieceDirty |= !StateCopy.Same((p.Name, p.Socket, p.Bone, p.Offset, p.Rotation, p.Panels), piece);
+            (p.Name, p.Socket, p.Bone, p.Offset, p.Rotation, p.Panels) = piece;
+            _panel = Math.Min(_panel, p.Panels.Count - 1);
+            RebuildPieceRows();
+        }
+        _plate = Math.Min(_plate, _working.Plates.Count - 1);
+        _dirty |= profile;
+        _harnessDirty |= harness;
+        if (harness && _harnessMode) RebuildHarnessEntities();
+        RebuildProps();
+        _uiDirty = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_dirty || _pieceDirty || _harnessDirty)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]

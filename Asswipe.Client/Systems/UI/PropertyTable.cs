@@ -64,6 +64,10 @@ public sealed class PropertyTable
     private Entity _header = Entity.Null;
     private int _scroll, _menuRow = -1;
     private bool _picked;
+    /// <summary>A row that was given something it can't take says so in place of its name for a moment.</summary>
+    private int _refusedRow = -1;
+    private long _refusedAt;
+    private static readonly Vector4 NameRefused = new(1f, 0.45f, 0.35f, 1f);
 
     /// <param name="prefix">The host's action prefix (<c>ik</c>, <c>wpn</c>, <c>anim</c>): rows raise <c>prefix:prop-select</c>,
     /// <c>prefix:prop-open</c> and <c>prefix:prop-set</c>, and the open list <c>prefix:prop:menu-*</c>.</param>
@@ -155,6 +159,8 @@ public sealed class PropertyTable
                 ref var text = ref name.Get<WidgetTextComponent>();
                 text.Text = rows[i].Name;
                 text.Color = isSelected ? NameSelected : NameNormal;
+                if (i == _refusedRow && System.Diagnostics.Stopwatch.GetElapsedTime(_refusedAt).TotalSeconds < 2.0)
+                    (text.Text, text.Color) = (rows[i].SetNumber != null ? "Needs a number" : "Can't be that", NameRefused);
             }
             Entity value = _proto.FindWidget(row, "Value");
             Entity pick = _proto.FindWidget(row, "Pick");
@@ -213,6 +219,7 @@ public sealed class PropertyTable
         else if (action == SetAction)
         {
             changed = Apply(r, text);
+            (_refusedRow, _refusedAt) = (changed ? -1 : row, System.Diagnostics.Stopwatch.GetTimestamp());
         }
         return true;
     }

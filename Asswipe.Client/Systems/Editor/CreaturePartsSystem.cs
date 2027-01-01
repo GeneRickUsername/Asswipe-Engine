@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -115,6 +116,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         Build();
         _view.UpdateCamera(blockMouse: Gizmo.Dragging || _handles.HasMouse);
         if (!Trying) UseMouse();
+        Edits.Update(busy: _placing != null || _handles.HasMouse);
         Draw();
         Animate();
         if (_uiStale) RefreshUi();
@@ -128,7 +130,7 @@ public sealed class CreaturePartsSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _widgets.Clear();
         foreach (string name in new[] { "StatusLabel", "CreatureLabel", "JointLabel", "KindLabel", "BoneLabel", "PlaceButton", "SpaceButton", "MirrorButton",
@@ -186,6 +188,7 @@ public sealed class CreaturePartsSystem : EntitySystem
 
         _organEditor.OpensWith = id;
         _assembly.Load(creature);
+        Edits.Reset();
         Select(_assembly.Joints.FirstOrDefault());
         SetText("CreatureInput", id);
         SetStatus($"{id} has {_assembly.Joints.Count} parts on its body.");
@@ -233,6 +236,28 @@ public sealed class CreaturePartsSystem : EntitySystem
     public void OnWidgetClicked(ref WidgetClickedEvent ev)
     {
         if (ev.Action.StartsWith("part:", StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_assembly.Creature], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        int at = Index;
+        _assembly.Change((CreaturePrototype)was[0]!);
+        Select(_assembly.Joints.ElementAtOrDefault(Math.Min(at, _assembly.Joints.Count - 1)));
+        Touch();
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_changed)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]

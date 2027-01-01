@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -54,6 +55,13 @@ public sealed class ArmorWorkshopSystem : EntitySystem
         public Vector4 Color = new(0.32f, 0.36f, 0.42f, 1f);
         public Entity LivePiece = Entity.Null;
         public int MirrorPartner = -1;
+
+        public StuckArmorPiece WithoutLive()
+        {
+            var copy = (StuckArmorPiece)MemberwiseClone();
+            copy.LivePiece = Entity.Null;
+            return copy;
+        }
     }
 
     private static readonly (string Name, string Shape, string Bone, ArmorZoneFlags Zones, Vector3 BoneOffset, Vector3 HalfExtents, float Mm, Vector4 Color)[] ArmorPalette =
@@ -90,6 +98,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
     private string _harnessName = "CustomArmorHarness";
     private string _statusText = "Armor Workshop ready.";
     private bool _uiDirty = true;
+    private string _savedPieces = string.Empty;
 
     public TransformGizmo Gizmo { get; } = new() { ShowScale = true, Local = true, MoveSnap = 0.005f, RotateSnapDegrees = 5f };
 
@@ -106,6 +115,35 @@ public sealed class ArmorWorkshopSystem : EntitySystem
         string? action = ev.Widget.Get<WidgetClickActionComponent>().Action;
         if (string.IsNullOrEmpty(action) || !action.StartsWith("aw:", StringComparison.Ordinal)) return;
         _pending.Enqueue(action);
+    }
+
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_armorPieces.Select(p => p.WithoutLive()).ToList()], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        int at = _selectedArmor;
+        DespawnArmorPieces();
+        foreach (var p in (List<StuckArmorPiece>)was[0]!)
+        {
+            int made = SpawnArmorPieceOnMannequin(p.Name, p.Shape, p.Bone, p.Zones, p.BoneOffset, p.BaseHalfExtents, p.ThicknessMm, p.Color);
+            p.LivePiece = _armorPieces[made].LivePiece;
+            _armorPieces[made] = p;
+            SyncStuckPieceToComponent(p);
+        }
+        _selectedArmor = Math.Min(at, _armorPieces.Count - 1);
+        _uiDirty = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(Pieces() != _savedPieces)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]
@@ -153,6 +191,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
 
         _view.UpdateCamera(blockMouse: Gizmo.Dragging);
         HandleInput();
+        Edits.Update(busy: Gizmo.Dragging);
         ApplyMannequinPose();
         DrawOverlay();
         if (_uiDirty) RefreshUi();
@@ -160,7 +199,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _nameInput = Proto.FindWidget(root, "ArmorNameInput");
         _scaleInput = Proto.FindWidget(root, "ArmorScaleInput");
@@ -211,6 +250,8 @@ public sealed class ArmorWorkshopSystem : EntitySystem
     private void Detach()
     {
         DespawnArmorPieces();
+        _savedPieces = string.Empty;
+        Edits.Reset();
         if (_pedestalEntity.IsAlive()) DespawnEntity(_pedestalEntity);
         _pedestalEntity = Entity.Null;
 
@@ -308,10 +349,10 @@ public sealed class ArmorWorkshopSystem : EntitySystem
                 SaveArmorHarness();
                 break;
             case "aw:advanced":
-                _screens.Show(ArmorEditorSystem.ScreenId);
+                _screens.Leave(ArmorEditorSystem.ScreenId);
                 break;
             case "aw:close":
-                _screens.Show("EditorSelector");
+                _screens.Leave("EditorSelector");
                 break;
         }
     }
@@ -495,6 +536,9 @@ public sealed class ArmorWorkshopSystem : EntitySystem
         }
     }
 
+    /// <summary>Everything a save would write, to see whether anything changed since the last one.</summary>
+    private string Pieces() => string.Join('\n', _armorPieces.Select(p => $"{p.Name} {p.Shape} {p.Bone} {p.BoneOffset} {p.Rotation} {p.Scale} {p.MaterialId} {p.ThicknessMm} {p.Color}"));
+
     private void SaveArmorHarness()
     {
         string typedName = ReadLiveName();
@@ -528,6 +572,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
             });
         }
         string path = ArmorHarnessAuthoring.Save(harness);
+        _savedPieces = Pieces();
         SetStatus($"Saved Armor Harness '{typedName}' ({_armorPieces.Count} 3D pieces) -> {Path.GetFileName(path)}");
     }
 
