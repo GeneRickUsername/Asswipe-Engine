@@ -57,6 +57,8 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     public uint GroundDetailArrayId { get; private set; }
     public uint GroundNormalHeightArrayId { get; private set; }
 
+    private readonly Dictionary<TrimSheetKind, DescriptorSet> _trimSets = new();
+
     public VulkanMaterialManager() { }
 
     /// <summary>
@@ -75,6 +77,59 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
         uint size = GroundTextureGenerator.Size;
         GroundDetailArrayId = _texture.CreateTextureArray(detail, size, size, Format.R8G8B8A8Unorm, mipmaps: true);
         GroundNormalHeightArrayId = _texture.CreateTextureArray(normalHeight, size, size, Format.R8G8B8A8Unorm, mipmaps: true);
+    }
+
+    /// <summary>
+    /// Builds and caches a Set-0 <see cref="DescriptorSet"/> for an X-seamless PBR trim sheet (<see cref="TrimSheetGenerator"/>),
+    /// with Repeat on U and ClampToEdge on V so horizontal strips tile infinitely without bleeding vertically.
+    /// </summary>
+    public unsafe DescriptorSet GetOrCreateTrimMaterial(TrimSheetKind kind)
+    {
+        if (_trimSets.TryGetValue(kind, out var existing) && existing.Handle != 0)
+            return existing;
+
+        var (albedoBytes, normalHeightBytes) = TrimSheetGenerator.Build(kind);
+        uint size = TrimSheetGenerator.Size;
+        uint albedoId = _texture.CreateTexture2D(albedoBytes, size, size, Format.R8G8B8A8Srgb, mipmaps: true,
+            SamplerAddressMode.Repeat, SamplerAddressMode.ClampToEdge);
+        uint normalId = _texture.CreateTexture2D(normalHeightBytes, size, size, Format.R8G8B8A8Unorm, mipmaps: true,
+            SamplerAddressMode.Repeat, SamplerAddressMode.ClampToEdge);
+
+        var albedoTex = _texture.GetTexture(albedoId)!;
+        var normalTex = _texture.GetTexture(normalId)!;
+        var ditherTex = _texture.Get(_defaultDitherId)!;
+
+        DescriptorSetLayout layout = _materialLayout;
+        DescriptorSetAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = _descriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &layout
+        };
+        _vk.AllocateDescriptorSets(_device, &allocInfo, out DescriptorSet set);
+
+        DescriptorImageInfo* images = stackalloc DescriptorImageInfo[3];
+        images[0] = new DescriptorImageInfo { ImageView = albedoTex.ImageView, Sampler = albedoTex.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        images[1] = new DescriptorImageInfo { ImageView = normalTex.ImageView, Sampler = normalTex.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        images[2] = new DescriptorImageInfo { ImageView = ditherTex.ImageView, Sampler = ditherTex.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3];
+        for (uint i = 0; i < 3; i++)
+        {
+            writes[i] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = set,
+                DstBinding = i,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.CombinedImageSampler,
+                PImageInfo = &images[i]
+            };
+        }
+        _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
+        _trimSets[kind] = set;
+        return set;
     }
 
     /// <summary>

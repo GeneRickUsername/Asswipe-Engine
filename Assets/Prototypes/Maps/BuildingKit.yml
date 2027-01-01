@@ -1,0 +1,100 @@
+# Data-driven modular building kit for semi-procedural villages, towns, and cities.
+# Every building shares the exact same X-seamless architectural trim sheet UV layout, so styles swap seamlessly!
+
+- type: settlementBuilding
+  id: VillageCottage
+  displayName: Village Cottage
+  archetype: CottageSmall
+  trimStyle: ArchVillage
+  footprint: [6, 5]
+  height: 5.4
+  styles: [Village, Town]
+  minDensity: 0.0
+  maxDensity: 0.85
+  maxSlopeDeg: 28
+  cornerPreferred: false
+  weight: 2.2
+
+- type: settlementBuilding
+  id: VillageLonghouse
+  displayName: Timber Longhouse
+  archetype: CottageLong
+  trimStyle: ArchVillage
+  footprint: [9, 6]
+  height: 6.8
+  styles: [Village, Town]
+  minDensity: 0.0
+  maxDensity: 0.90
+  maxSlopeDeg: 25
+  cornerPreferred: false
+  weight: 1.5
+
+- type: settlementBuilding
+  id: VillageTavern
+  displayName: Corner Tavern
+  archetype: ShopCorner
+  trimStyle: ArchVillage
+  footprint: [8, 8]
+  height: 9.0
+  styles: [Village, Town]
+  minDensity: 0.1
+  maxDensity: 1.0
+  maxSlopeDeg: 24
+  cornerPreferred: true
+  weight: 1.4
+
+- type: settlementBuilding
+  id: TownhouseBrick
+  displayName: Brick Townhouse
+  archetype: TownhouseNarrow
+  trimStyle: ArchTown
+  footprint: [6, 7]
+  height: 8.8
+  styles: [Town, City]
+  minDensity: 0.25
+  maxDensity: 1.0
+  maxSlopeDeg: 24
+  cornerPreferred: false
+  weight: 2.4
+
+- type: settlementBuilding
+  id: TownShopCorner
+  displayName: Corner Shop
+  archetype: ShopCorner
+  trimStyle: ArchTown
+  footprint: [8, 8]
+  height: 9.2
+  styles: [Town, City]
+  minDensity: 0.20
+  maxDensity: 1.0
+  maxSlopeDeg: 22
+  cornerPreferred: true
+  weight: 2.0
+
+- type: settlementBuilding
+  id: TownWarehouse
+  displayName: Stone Warehouse
+  archetype: Warehouse
+  trimStyle: ArchTown
+  footprint: [12, 8]
+  height: 7.8
+  styles: [Village, Town, City]
+  minDensity: 0.10
+  maxDensity: 0.95
+  maxSlopeDeg: 20
+  cornerPreferred: false
+  weight: 0.9
+
+- type: settlementBuilding
+  id: CityMidriseBlock
+  displayName: City Midrise
+  archetype: CityMidrise
+  trimStyle: ArchTown
+  footprint: [10, 10]
+  height: 15.0
+  styles: [Town, City]
+  minDensity: 0.55
+  maxDensity: 1.0
+  maxSlopeDeg: 20
+  cornerPreferred: true
+  weight: 2.6

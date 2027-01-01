@@ -26,10 +26,10 @@ using Asswipe.Client.Graphics.Overlay;
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>What the Map Editor treats a map entity as, from its components.</summary>
-public enum MapObjectKind : byte { Brush = 0, Lane, Zone, Spawn, Prop, Stamp }
+public enum MapObjectKind : byte { Brush = 0, Lane, Zone, Spawn, Prop, Stamp, Settlement }
 
 /// <summary>Interactive viewport click-to-place modes for planets and orbits.</summary>
-public enum MapPlaceTool : byte { None = 0, SurfaceStamp, OrbitStamp, PlanetSpawn }
+public enum MapPlaceTool : byte { None = 0, SurfaceStamp, OrbitStamp, PlanetSpawn, DrawRoad }
 
 /// <summary>
 /// Drives the "MapEditor" screen (Editor Selector > Map Editor): builds and edits a <see cref="MapDocument"/> live in the
@@ -67,6 +67,7 @@ public sealed class MapEditorSystem : EntitySystem
     [Dependency] private MapSkyViewSystem _sky = default!;
     [Dependency] private SolarBodySystem _bodies = default!;
     [Dependency] private RailsSystem _rails = default!;
+    [Dependency] private Asswipe.Client.Systems.Maps.SettlementSystem _settlements = default!;
 
     public const string ScreenId = "MapEditor";
     public const string NewMapId = "NewMap";
@@ -87,7 +88,7 @@ public sealed class MapEditorSystem : EntitySystem
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _bodyLabel, _templateLabel, _gridLabel, _countLabel, _timeButton, _handsButton, _flyButton, _whereLabel, _gizmoSpaceButton, _orbitsButton;
-    private Entity _stampActionsPanel, _spawnActionsPanel, _placeSurfaceBtn, _placeOrbitBtn, _placeSpawnBtn;
+    private Entity _stampActionsPanel, _spawnActionsPanel, _settlementActionsPanel, _placeSurfaceBtn, _placeOrbitBtn, _placeSpawnBtn, _placeRoadBtn;
     private readonly Stack<string> _undo = new();
     private readonly Stack<string> _redo = new();
     private string _lastSnapshot = string.Empty;
@@ -152,6 +153,10 @@ public sealed class MapEditorSystem : EntitySystem
     private Asswipe.Shared.Data.Space.ShipHull _placePreviewHull;
     private readonly List<Vector3D<double>> _placePreviewPath = new();
     private Vector3D<double> _placePreviewPeri, _placePreviewApo, _placePreviewVelWorld;
+    private int _roadLastNodeId = -1;
+    private string _selectedLotKey = string.Empty;
+    private string _selectedLotBuilding = string.Empty;
+    private bool _selectedLotAnchored;
 
     public MapDocument Document => _doc;
     public string MapId => _mapId;
@@ -266,9 +271,11 @@ public sealed class MapEditorSystem : EntitySystem
         _orbitsButton = Proto.FindWidget(root, "OrbitsButton");
         _stampActionsPanel = Proto.FindWidget(root, "StampActionsPanel");
         _spawnActionsPanel = Proto.FindWidget(root, "SpawnActionsPanel");
+        _settlementActionsPanel = Proto.FindWidget(root, "SettlementActionsPanel");
         _placeSurfaceBtn = Proto.FindWidget(root, "PlaceSurfaceButton");
         _placeOrbitBtn = Proto.FindWidget(root, "PlaceOrbitButton");
         _placeSpawnBtn = Proto.FindWidget(root, "PlaceSpawnButton");
+        _placeRoadBtn = Proto.FindWidget(root, "PlaceRoadButton");
         (_table ??= new PropertyTable(Proto, _interaction, "map", visibleRows: 18)).Detach();
 
         // Boxes, lanes, spawn points and the like come from the spawn menu's own tab, and aren't picked as props.
@@ -367,7 +374,7 @@ public sealed class MapEditorSystem : EntitySystem
         _view.Close();
         Free(false);
         ActivePlaceTool = MapPlaceTool.None;
-        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _bodyLabel = _templateLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = _orbitsButton = _stampActionsPanel = _spawnActionsPanel = _placeSurfaceBtn = _placeOrbitBtn = _placeSpawnBtn = Entity.Null;
+        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _bodyLabel = _templateLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = _orbitsButton = _stampActionsPanel = _spawnActionsPanel = _settlementActionsPanel = _placeSurfaceBtn = _placeOrbitBtn = _placeSpawnBtn = _placeRoadBtn = Entity.Null;
         _dragging = _velHandleDrag = false;
     }
 
@@ -630,6 +637,17 @@ public sealed class MapEditorSystem : EntitySystem
             case "map:place-spawn":
                 BeginPlaceTool(ActivePlaceTool == MapPlaceTool.PlanetSpawn ? MapPlaceTool.None : MapPlaceTool.PlanetSpawn);
                 break;
+            case "map:place-road":
+                BeginPlaceTool(ActivePlaceTool == MapPlaceTool.DrawRoad ? MapPlaceTool.None : MapPlaceTool.DrawRoad);
+                break;
+            case "map:gen-settlement":
+                CreateStarterSettlement();
+                break;
+            case "map:settle-reseed": ReseedSettlement(); break;
+            case "map:settle-cycle-lot": CycleSelectedLot(); break;
+            case "map:settle-clear-lot": SetSelectedLotOverride(SettlementLotAction.Clear, string.Empty); break;
+            case "map:settle-reset-lot": SetSelectedLotOverride(SettlementLotAction.Auto, string.Empty); break;
+            case "map:settle-pop-node": PopLastRoadNode(); break;
             case "map:place-stop":
                 BeginPlaceTool(MapPlaceTool.None);
                 break;
@@ -783,6 +801,7 @@ public sealed class MapEditorSystem : EntitySystem
         if (Proto.Has<FreeRoamZoneComponent>(e)) return MapObjectKind.Zone;
         if (Proto.Has<SpawnPointComponent>(e)) return MapObjectKind.Spawn;
         if (Proto.Has<LevelStampComponent>(e)) return MapObjectKind.Stamp;
+        if (Proto.Has<SettlementComponent>(e)) return MapObjectKind.Settlement;
         return MapObjectKind.Prop;
     }
 
@@ -871,6 +890,12 @@ public sealed class MapEditorSystem : EntitySystem
         {
             _view.PreciseFocus = sAt;
             _view.Distance = 12f;
+            return;
+        }
+        if (_selKind == MapObjectKind.Settlement && _patch.EntityOf(e.Uid) is var liveSettle && liveSettle != Entity.Null && _settlements.TryGetPlan(liveSettle, out var plan) && plan.Anchor != default)
+        {
+            _view.PreciseFocus = plan.Anchor;
+            _view.Distance = 65f;
             return;
         }
         var transform = Proto.Get<TransformComponent>(e);
@@ -1028,6 +1053,7 @@ public sealed class MapEditorSystem : EntitySystem
             MapObjectKind.Zone => $"free-roam zone {name}",
             MapObjectKind.Spawn => $"{Proto.Get<SpawnPointComponent>(e).Kind} spawn {name}" + (Proto.Get<SpawnPointComponent>(e).On is { Length: > 0 } onB ? $" on {onB}" : ""),
             MapObjectKind.Stamp => EditorStampSystem.Describe(Proto.Get<LevelStampComponent>(e)) + (_stamps.Refused(e) ? " (can't be placed)" : string.Empty),
+            MapObjectKind.Settlement => $"{Proto.Get<SettlementComponent>(e).Style} {name} ({Proto.Get<SettlementComponent>(e).Edges?.Count ?? 0} roads)",
             _ => $"prop {name} ({e.Proto})"
         };
     }
@@ -1061,7 +1087,25 @@ public sealed class MapEditorSystem : EntitySystem
             }
         }
         // A stamped level is one thing, whatever of it is clicked. A box of the map in front of it comes first.
-        if (_stamps.Pick(Objects().Where(e => KindOf(e) == MapObjectKind.Stamp), rayOrigin, rayDir, MathF.Max(Rules.Reach, _view.Distance * 8f), out float far) is { } stamp && far < best) uid = stamp.Uid;
+        if (_stamps.Pick(Objects().Where(e => KindOf(e) == MapObjectKind.Stamp), rayOrigin, rayDir, MathF.Max(Rules.Reach, _view.Distance * 8f), out float far) is { } stamp && far < best) { best = far; uid = stamp.Uid; }
+        // Clicking any generated building in a settlement selects that settlement AND highlights the clicked lot for per-lot overrides!
+        foreach (var e in Objects())
+        {
+            if (KindOf(e) != MapObjectKind.Settlement) continue;
+            var live = _patch.EntityOf(e.Uid);
+            if (live != Entity.Null && _settlements.TryPickLot(live, rayOrigin, rayDir, MathF.Max(Rules.Reach, _view.Distance * 8f), out var lot))
+            {
+                float d = (float)(lot.Position - rayOrigin).Length;
+                if (d < best)
+                {
+                    best = d;
+                    uid = e.Uid;
+                    _selectedLotKey = lot.LotKey;
+                    _selectedLotBuilding = lot.BuildingId;
+                    _selectedLotAnchored = lot.Anchored;
+                }
+            }
+        }
         return uid != 0;
     }
 
@@ -1442,11 +1486,14 @@ public sealed class MapEditorSystem : EntitySystem
         SetText(_placeSurfaceBtn, ActivePlaceTool == MapPlaceTool.SurfaceStamp ? "* Surface *" : "Place Surface");
         SetText(_placeOrbitBtn, ActivePlaceTool == MapPlaceTool.OrbitStamp ? "* Orbit *" : "Place Orbit");
         SetText(_placeSpawnBtn, ActivePlaceTool == MapPlaceTool.PlanetSpawn ? "* Spawn *" : "Planet Spawn");
+        SetText(_placeRoadBtn, ActivePlaceTool == MapPlaceTool.DrawRoad ? "* Road *" : "Draw Road");
 
         if (_stampActionsPanel.IsAlive() && _stampActionsPanel.Has<WidgetComponent>())
             _stampActionsPanel.Get<WidgetComponent>().Visible = _selKind == MapObjectKind.Stamp;
         if (_spawnActionsPanel.IsAlive() && _spawnActionsPanel.Has<WidgetComponent>())
             _spawnActionsPanel.Get<WidgetComponent>().Visible = _selKind == MapObjectKind.Spawn && _bodies.Landable().Any();
+        if (_settlementActionsPanel.IsAlive() && _settlementActionsPanel.Has<WidgetComponent>())
+            _settlementActionsPanel.Get<WidgetComponent>().Visible = _selKind == MapObjectKind.Settlement;
 
         string tele = _telescopic.Breadcrumb;
         string levelChain = string.Join(" > ", _levels.Names.Append(_mapId));
@@ -1503,8 +1550,14 @@ public sealed class MapEditorSystem : EntitySystem
         {
             SetStatus("Planet Spawn: click any planet surface | Wheel: heading | RMB/Esc: stop.");
         }
+        else if (tool == MapPlaceTool.DrawRoad)
+        {
+            _roadLastNodeId = -1;
+            SetStatus("Draw Road: click points on planet to lay roads & auto-pick buildings | RMB: new branch | Esc: stop.");
+        }
         else
         {
+            _roadLastNodeId = -1;
             SetStatus("Placement tool stopped.");
         }
         _uiDirty = true;
@@ -1562,7 +1615,17 @@ public sealed class MapEditorSystem : EntitySystem
 
     private void UpdatePlacementTool()
     {
-        if (Input.IsMouseButtonPressed(MouseButton.Right)) { BeginPlaceTool(MapPlaceTool.None); return; }
+        if (Input.IsMouseButtonPressed(MouseButton.Right))
+        {
+            if (ActivePlaceTool == MapPlaceTool.DrawRoad && _roadLastNodeId >= 0)
+            {
+                _roadLastNodeId = -1;
+                SetStatus("Road branch lifted — click anywhere to start a new road branch, or RMB/Esc again to stop.");
+                return;
+            }
+            BeginPlaceTool(MapPlaceTool.None);
+            return;
+        }
 
         bool shift = Input.IsKeyDownRaw(Key.ShiftLeft) || Input.IsKeyDownRaw(Key.ShiftRight);
         float wheel = Input.ScrollDelta.Y;
@@ -1721,6 +1784,349 @@ public sealed class MapEditorSystem : EntitySystem
                 SetStatus($"Placed PlayerSpawn on {body} ({spec.Latitude:0.##}, {spec.Longitude:0.##}, h=0 m).");
                 if (!shift) BeginPlaceTool(MapPlaceTool.None);
             }
+            return;
+        }
+
+        if (ActivePlaceTool == MapPlaceTool.DrawRoad)
+        {
+            bool onPlanet = _bodies.TryRayBody(origin, dir, out string body, out double lat, out double lon, out var hitPos, out var hitUp, landableOnly: true);
+            if (!onPlanet)
+            {
+                if (!_surface.TryAlong(origin, dir, 0.0, out var spot)) return;
+                hitPos = spot.At;
+                hitUp = spot.Turn;
+                body = string.Empty;
+            }
+            (_placePreviewAt, _placePreviewTurn, _placePreviewValid, _placePreviewClear) = (hitPos, hitUp, true, true);
+
+            if (Input.IsMouseButtonPressed(MouseButton.Left))
+                AddRoadPoint(body, lat, lon, hitPos);
+        }
+    }
+
+    // =====================================================================================================
+    // Semi-Procedural Settlement & Road Authoring Helpers
+    // =====================================================================================================
+
+    private void AddRoadPoint(string body, double lat, double lon, Vector3D<double> worldPos)
+    {
+        MapEntity? settle = Selected is { } sel && _selKind == MapObjectKind.Settlement ? sel : null;
+        if (settle == null)
+        {
+            settle = _doc.Add("MapSettlement");
+            SetName(settle, UniqueName("town"));
+            Proto.Edit(settle, (ref SettlementComponent s) =>
+            {
+                s.On = body;
+                s.Style = SettlementStyle.Town;
+                s.RoadClass = SettlementRoadClass.Cobble;
+                s.RoadWidth = 6.5f;
+                s.Density = 0.80f;
+                s.AutoRoute = true;
+            });
+            Select(settle.Uid);
+        }
+
+        var comp = Proto.Get<SettlementComponent>(settle);
+        var nodes = comp.Nodes != null ? new List<SettlementNode>(comp.Nodes) : new List<SettlementNode>();
+        var edges = comp.Edges != null ? new List<SettlementEdge>(comp.Edges) : new List<SettlementEdge>();
+
+        // Snap to existing node within 8 m to branch or close a city block loop!
+        int targetId = -1;
+        foreach (var n in nodes)
+        {
+            Vector3D<double> np = NodeWorldPos(comp, n);
+            if ((np - worldPos).Length < 8.5) { targetId = n.Id; break; }
+        }
+        if (targetId < 0)
+        {
+            targetId = nodes.Count == 0 ? 1 : nodes.Max(n => n.Id) + 1;
+            nodes.Add(new SettlementNode
+            {
+                Id = targetId,
+                Latitude = Math.Round(lat, 6),
+                Longitude = Math.Round(lon, 6),
+                X = (float)Math.Round(worldPos.X, 2),
+                Z = (float)Math.Round(worldPos.Z, 2)
+            });
+        }
+        if (_roadLastNodeId >= 0 && _roadLastNodeId != targetId &&
+            !edges.Any(e => (e.A == _roadLastNodeId && e.B == targetId) || (e.A == targetId && e.B == _roadLastNodeId)))
+        {
+            edges.Add(new SettlementEdge { A = _roadLastNodeId, B = targetId });
+        }
+        _roadLastNodeId = targetId;
+        Proto.Edit(settle, (ref SettlementComponent s) =>
+        {
+            s.Nodes = nodes;
+            s.Edges = edges;
+        });
+        Edited();
+        BuildProps();
+        SetStatus($"Road node #{targetId} ({nodes.Count} nodes, {edges.Count} roads). Click next point or RMB for new branch.");
+    }
+
+    /// <summary>Stamps a 5-node starter crossroads village/town at the current camera look point (or nearest dry land on the planet).</summary>
+    public bool CreateStarterSettlement(SettlementStyle style = SettlementStyle.Town)
+    {
+        string body = string.Empty;
+        double centerLat = 0.0, centerLon = 0.0;
+        Vector3D<double> centerWorld = _view.Focus;
+
+        // Try camera center ray against planet first, otherwise fall back to the home planet.
+        Vector3D<double> candidateWorld = centerWorld;
+        if (EditorViewport.TryRay(new Vector2(Input.FramebufferSize.X, Input.FramebufferSize.Y) * 0.5f, out var ro, out var rd)
+            && _bodies.TryRayBody(ro, rd, out string hitB, out double hLat, out double hLon, out var hPos, out _, landableOnly: true))
+        {
+            (body, centerLat, centerLon, centerWorld, candidateWorld) = (hitB, hLat, hLon, hPos, hPos);
+        }
+        else if (_bodies.TryPlanet(0, out string home, out _))
+        {
+            body = home;
+            candidateWorld = _view.Focus;
+        }
+
+        // Always validate that a planet starter settlement lands on a dry, gentle meadow (never underwater or on a sheer cliff!).
+        if (body.Length > 0)
+        {
+            var planet = _bodies.PlanetOf(body);
+            if (planet != Entity.Null && planet.Has<Asswipe.Shared.Components.Planet.PlanetComponent>())
+            {
+                var pComp = planet.Get<Asswipe.Shared.Components.Planet.PlanetComponent>();
+                var gSys = Core.SystemRegistry.GetSystem<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                var g = gSys.Soon(pComp);
+                var pTr = planet.Get<TransformComponent>();
+                var frame = new Asswipe.Shared.Data.Ground.PlanetFrame(pTr.Position, pTr.Rotation);
+                double sea = pComp.WaterLevelRatio * pComp.MaxElevationInMeters;
+                double maxOkElev = Math.Max(sea + 18.0, pComp.MaxElevationInMeters * 0.68);
+
+                bool IsGoodTownSite(Vector3D<double> dir)
+                {
+                    if (g == null) return true;
+                    double h0 = g.Underfoot(dir);
+                    if (h0 < sea + 5.0 || h0 > maxOkElev) return false;
+                    var refAx = Math.Abs(dir.Y) < 0.9 ? Vector3D<double>.UnitY : Vector3D<double>.UnitX;
+                    var tU = Vector3D.Normalize(Vector3D.Cross(refAx, dir));
+                    var tV = Vector3D.Cross(dir, tU);
+                    double ang = 42.0 / g.Radius;
+                    double h1 = g.Underfoot(Vector3D.Normalize(dir + tU * ang));
+                    double h2 = g.Underfoot(Vector3D.Normalize(dir - tU * ang));
+                    double h3 = g.Underfoot(Vector3D.Normalize(dir + tV * ang));
+                    double h4 = g.Underfoot(Vector3D.Normalize(dir - tV * ang));
+                    if (h1 < sea + 3.0 || h2 < sea + 3.0 || h3 < sea + 3.0 || h4 < sea + 3.0) return false;
+                    double maxDrop = Math.Max(Math.Max(Math.Abs(h1 - h0), Math.Abs(h2 - h0)), Math.Max(Math.Abs(h3 - h0), Math.Abs(h4 - h0)));
+                    return maxDrop / 42.0 < 0.24;
+                }
+
+                var baseDir = Vector3D.Normalize(frame.In(candidateWorld));
+                if (g != null && !IsGoodTownSite(baseDir))
+                {
+                    // Prefer searching around the map's local zenith (near world origin, upright & sunlit) first, then around the click point.
+                    var localZenith = Vector3D.Normalize(frame.In(Vector3D<double>.Zero));
+                    var searchSeeds = new[] { localZenith, baseDir };
+                    bool foundDry = false;
+                    foreach (var seedDir in searchSeeds)
+                    {
+                        if (IsGoodTownSite(seedDir)) { baseDir = seedDir; foundDry = true; break; }
+                        var refAx = Math.Abs(seedDir.Y) < 0.9 ? Vector3D<double>.UnitY : Vector3D<double>.UnitX;
+                        var tU = Vector3D.Normalize(Vector3D.Cross(refAx, seedDir));
+                        var tV = Vector3D.Cross(seedDir, tU);
+                        for (int ring = 1; ring <= 70 && !foundDry; ring++)
+                        {
+                            double distM = ring <= 25 ? ring * 25.0 : 625.0 + (ring - 25) * 85.0;
+                            double ang = distM / g.Radius;
+                            if (ang > Math.PI * 0.65) break;
+                            for (int s = 0; s < 24; s++)
+                            {
+                                double a = s * Math.Tau / 24.0;
+                                var cand = Vector3D.Normalize(seedDir * Math.Cos(ang) + (tU * Math.Cos(a) + tV * Math.Sin(a)) * Math.Sin(ang));
+                                if (IsGoodTownSite(cand))
+                                {
+                                    baseDir = cand;
+                                    foundDry = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (foundDry) break;
+                    }
+                }
+                (centerLat, centerLon) = Asswipe.Shared.Data.Space.SolarSystem.Coordinates(baseDir);
+                double r = g != null ? g.Radius + g.Underfoot(baseDir) : pComp.Radius;
+                centerWorld = frame.Out(baseDir * r);
+            }
+        }
+
+        var entry = _doc.Add("MapSettlement");
+        SetName(entry, UniqueName(style.ToString().ToLowerInvariant()));
+        var nodes = new List<SettlementNode>();
+        var edges = new List<SettlementEdge>();
+
+        double rMeters = body.Length > 0 && _bodies.TryBodyPoseInSpace0(body, out _, out _, out double rb, out _) ? Math.Max(500.0, rb) : 3000.0;
+        double cosLat = Math.Max(0.25, Math.Cos(centerLat * Math.PI / 180.0));
+        double dLat(double meters) => (meters / rMeters) * (180.0 / Math.PI);
+        double dLon(double meters) => (meters / (rMeters * cosLat)) * (180.0 / Math.PI);
+
+        // Classic 5-node cross + side loop starter town (~90m x 75m)
+        (double northM, double eastM)[] offsets =
+        {
+            (0, 0),       // 1: Central Town Square Hub
+            (0, 48),      // 2: East Main Street
+            (0, -44),     // 3: West Main Street
+            (40, 6),      // 4: North Market Lane
+            (-36, -4),    // 5: South Harbor / Village Lane
+            (38, 46)      // 6: Northeast Corner Block Loop!
+        };
+        for (int i = 0; i < offsets.Length; i++)
+        {
+            nodes.Add(new SettlementNode
+            {
+                Id = i + 1,
+                Latitude = Math.Round(Math.Clamp(centerLat + dLat(offsets[i].northM), -89.0, 89.0), 6),
+                Longitude = Math.Round(Math.IEEERemainder(centerLon + dLon(offsets[i].eastM), 360.0), 6),
+                X = (float)Math.Round(centerWorld.X + offsets[i].eastM, 2),
+                Z = (float)Math.Round(centerWorld.Z + offsets[i].northM, 2)
+            });
+        }
+        edges.Add(new SettlementEdge { A = 1, B = 2 });
+        edges.Add(new SettlementEdge { A = 1, B = 3 });
+        edges.Add(new SettlementEdge { A = 1, B = 4 });
+        edges.Add(new SettlementEdge { A = 1, B = 5 });
+        edges.Add(new SettlementEdge { A = 2, B = 6 });
+        edges.Add(new SettlementEdge { A = 4, B = 6 });
+
+        Proto.Edit(entry, (ref SettlementComponent s) =>
+        {
+            s.On = body;
+            s.Style = style;
+            s.RoadClass = style == SettlementStyle.Village ? SettlementRoadClass.Dirt
+                : style == SettlementStyle.Town ? SettlementRoadClass.Cobble : SettlementRoadClass.Asphalt;
+            s.RoadWidth = style == SettlementStyle.Village ? 5.5f : style == SettlementStyle.Town ? 6.8f : 9.0f;
+            s.Density = 0.82f;
+            s.Seed = (int)(DateTime.UtcNow.Ticks & 0xFFFF);
+            s.AutoRoute = true;
+            s.Nodes = nodes;
+            s.Edges = edges;
+            s.Overrides = new List<SettlementLotOverride>();
+        });
+        Added(entry);
+        _view.PreciseFocus = centerWorld;
+        _view.Distance = 72f;
+        _view.Pitch = 0.58f;
+        _view.Yaw = 0.45f;
+        SetStatus($"Generated starter {style} on {(body.Length > 0 ? body : "flat map")} ({edges.Count} roads). Click any building to Cycle/Clear or Extend Road.");
+        return true;
+    }
+
+    private void ReseedSettlement()
+    {
+        if (Selected is not { } e || _selKind != MapObjectKind.Settlement) return;
+        Proto.Edit(e, (ref SettlementComponent s) => s.Seed = (s.Seed * 1664525 + 1013904223) & 0x7FFFF);
+        Edited();
+        BuildProps();
+        SetStatus("Re-seeded settlement (anchored/swapped lots preserved).");
+    }
+
+    private void CycleSelectedLot()
+    {
+        if (Selected is not { } e || _selKind != MapObjectKind.Settlement) return;
+        if (string.IsNullOrEmpty(_selectedLotKey)) { SetStatus("Click a building in the settlement first to pick a lot."); return; }
+        var kit = Proto.EnumeratePrototypes<SettlementBuildingPrototype>().Select(b => b.ID).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        if (kit.Count == 0) return;
+        int cur = kit.FindIndex(id => id.Equals(_selectedLotBuilding, StringComparison.OrdinalIgnoreCase));
+        string next = kit[(cur + 1) % kit.Count];
+        SetSelectedLotOverride(SettlementLotAction.Swap, next);
+    }
+
+    private void SetSelectedLotOverride(SettlementLotAction action, string buildingId)
+    {
+        if (Selected is not { } e || _selKind != MapObjectKind.Settlement) return;
+        if (string.IsNullOrEmpty(_selectedLotKey)) { SetStatus("Click a building in the settlement first to pick a lot."); return; }
+        var comp = Proto.Get<SettlementComponent>(e);
+        var overrides = comp.Overrides != null ? new List<SettlementLotOverride>(comp.Overrides) : new List<SettlementLotOverride>();
+        overrides.RemoveAll(o => string.Equals(o.LotKey, _selectedLotKey, StringComparison.OrdinalIgnoreCase));
+        if (action != SettlementLotAction.Auto)
+            overrides.Add(new SettlementLotOverride { LotKey = _selectedLotKey, Action = action, BuildingId = buildingId });
+        Proto.Edit(e, (ref SettlementComponent s) => s.Overrides = overrides);
+        _selectedLotBuilding = buildingId;
+        _selectedLotAnchored = action != SettlementLotAction.Auto;
+        Edited();
+        BuildProps();
+        SetStatus(action == SettlementLotAction.Auto ? $"Reset lot {_selectedLotKey} to procedural auto-pick."
+            : action == SettlementLotAction.Clear ? $"Cleared lot {_selectedLotKey} (stays open)."
+            : $"Anchored lot {_selectedLotKey} -> {buildingId}.");
+    }
+
+    private void PopLastRoadNode()
+    {
+        if (Selected is not { } e || _selKind != MapObjectKind.Settlement) return;
+        var comp = Proto.Get<SettlementComponent>(e);
+        if (comp.Nodes == null || comp.Nodes.Count == 0) return;
+        var nodes = new List<SettlementNode>(comp.Nodes);
+        var edges = comp.Edges != null ? new List<SettlementEdge>(comp.Edges) : new List<SettlementEdge>();
+        int lastId = nodes[^1].Id;
+        nodes.RemoveAt(nodes.Count - 1);
+        edges.RemoveAll(ed => ed.A == lastId || ed.B == lastId);
+        if (_roadLastNodeId == lastId) _roadLastNodeId = nodes.Count > 0 ? nodes[^1].Id : -1;
+        Proto.Edit(e, (ref SettlementComponent s) =>
+        {
+            s.Nodes = nodes;
+            s.Edges = edges;
+        });
+        Edited();
+        BuildProps();
+        SetStatus($"Removed road node #{lastId}.");
+    }
+
+    internal string SettlementSummary(MapEntity e)
+    {
+        var live = _patch.EntityOf(e.Uid);
+        if (live != Entity.Null && _settlements.TryGetPlan(live, out var plan))
+            return $"{plan.Buildings.Count} bldgs, {plan.Props.Count} props";
+        return "building...";
+    }
+
+    internal string SelectedLotSummary() =>
+        string.IsNullOrEmpty(_selectedLotKey) ? "(click a building)" : $"{_selectedLotKey}: {_selectedLotBuilding}{(_selectedLotAnchored ? " [PIN]" : "")}";
+
+    private Vector3D<double> NodeWorldPos(in SettlementComponent comp, SettlementNode n)
+    {
+        if (!string.IsNullOrWhiteSpace(comp.On) && _bodies.TrySurfacePose(comp.On, n.Latitude, n.Longitude, 0.0, 0f, out _, out var at, out _, openIfNeeded: false))
+            return at;
+        return new Vector3D<double>(n.X, 0.0, n.Z);
+    }
+
+    internal void DrawSettlementOverlay(OverlayPen pen, MapEntity e, bool selected)
+    {
+        var comp = Proto.Get<SettlementComponent>(e);
+        var live = _patch.EntityOf(e.Uid);
+        if (live == Entity.Null || !_settlements.TryGetPlan(live, out var plan)) return;
+
+        // Draw settlement marker from Planet view
+        if (ShowOrbits && plan.Anchor != default)
+            pen.Point(plan.Anchor, selected ? new Vector4(1f, 1f, 1f, 1f) : new Vector4(1f, 0.78f, 0.25f, 0.9f), selected ? 14f : 10f);
+
+        if (!selected && ActivePlaceTool != MapPlaceTool.DrawRoad) return;
+
+        var roadLineCol = new Vector4(1.0f, 0.82f, 0.28f, 0.9f);
+        var nodeCol = new Vector4(0.35f, 0.95f, 1.0f, 1.0f);
+        foreach (var r in plan.Roads)
+        {
+            for (int i = 1; i < r.Stations.Count; i++)
+                pen.Line(r.Stations[i - 1].Position + (r.Stations[i - 1].Up * 0.4f).ToDouble(),
+                    r.Stations[i].Position + (r.Stations[i].Up * 0.4f).ToDouble(), roadLineCol, 2.4f);
+        }
+        foreach (var hub in plan.Hubs)
+            pen.Point(hub.Position + (Vector3.Transform(Vector3.UnitY, hub.Rotation) * 0.5f).ToDouble(), nodeCol, 10f);
+
+        // Highlight the picked building lot (and show anchored lots with subtle green outline)
+        foreach (var lot in plan.Buildings)
+        {
+            bool isPicked = selected && string.Equals(lot.LotKey, _selectedLotKey, StringComparison.OrdinalIgnoreCase);
+            if (!isPicked && !lot.Anchored) continue;
+            var col = isPicked ? new Vector4(1f, 1f, 1f, 1f) : new Vector4(0.35f, 1f, 0.55f, 0.85f);
+            var hull = new Asswipe.Shared.Data.Space.ShipHull(new Vector3(0f, lot.Height * 0.5f, 0f), new Vector3(lot.Footprint.X * 0.52f, lot.Height * 0.52f, lot.Footprint.Y * 0.52f));
+            StampOutlineSystem.DrawBox(pen, lot.Position, lot.Rotation, hull, col, isPicked ? 2.6f : 1.6f);
         }
     }
 
@@ -1730,6 +2136,22 @@ public sealed class MapEditorSystem : EntitySystem
         var good = new Vector4(0.35f, 1.0f, 0.55f, 0.95f);
         var bad = new Vector4(1.0f, 0.32f, 0.28f, 0.95f);
         var color = _placePreviewClear ? good : bad;
+
+        if (ActivePlaceTool == MapPlaceTool.DrawRoad)
+        {
+            pen.Point(_placePreviewAt, good, 12f);
+            if (Selected is { } sel && _selKind == MapObjectKind.Settlement && _roadLastNodeId >= 0)
+            {
+                var comp = Proto.Get<SettlementComponent>(sel);
+                var prevNode = comp.Nodes?.FirstOrDefault(n => n.Id == _roadLastNodeId);
+                if (prevNode != null)
+                {
+                    var from = NodeWorldPos(comp, prevNode);
+                    pen.Line(from, _placePreviewAt, new Vector4(1f, 0.85f, 0.25f, 0.95f), 3f);
+                }
+            }
+            return;
+        }
 
         if (ActivePlaceTool == MapPlaceTool.PlanetSpawn)
         {

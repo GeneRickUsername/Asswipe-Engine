@@ -77,7 +77,8 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
         // An optional readable name; the uid is what identifies the entity.
         _props.Add(Prop("Name", () => MapEditorSystem.NameOf(e).Length == 0 ? "(none)" : MapEditorSystem.NameOf(e), null, t => { editor.SetName(e, t.Trim()); return true; }));
         bool anchored = (kind == MapObjectKind.Stamp && Proto.Get<LevelStampComponent>(e).On.Length > 0)
-            || (kind == MapObjectKind.Spawn && !string.IsNullOrWhiteSpace(Proto.Get<SpawnPointComponent>(e).On));
+            || (kind == MapObjectKind.Spawn && !string.IsNullOrWhiteSpace(Proto.Get<SpawnPointComponent>(e).On))
+            || kind == MapObjectKind.Settlement;
         if (!anchored) Vec("Position", () => editor.PositionOf(e), v => editor.SetPosition(e, v));
 
         switch (kind)
@@ -175,6 +176,28 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
             case MapObjectKind.Stamp:
                 Stamp(e);
                 break;
+            case MapObjectKind.Settlement:
+            {
+                SettlementComponent St() => Proto.Get<SettlementComponent>(e);
+                void Set(ComponentEdit<SettlementComponent> edit) => Proto.Edit(e, edit);
+                _props.Add(Prop("On", () => string.IsNullOrWhiteSpace(St().On) ? "(flat map)" : St().On));
+                _props.Add(PropertyTable.Row.Of("Style", () => St().Style, v => Set((ref SettlementComponent s) =>
+                {
+                    s.Style = v;
+                    s.RoadClass = v == SettlementStyle.Village ? SettlementRoadClass.Dirt
+                        : v == SettlementStyle.Town ? SettlementRoadClass.Cobble : SettlementRoadClass.Asphalt;
+                    s.RoadWidth = v == SettlementStyle.Village ? 5.5f : v == SettlementStyle.Town ? 7.0f : 9.5f;
+                })));
+                _props.Add(PropertyTable.Row.Of("Road", () => St().RoadClass, v => Set((ref SettlementComponent s) => s.RoadClass = v)));
+                _props.Add(Prop("Road width", () => F(St().RoadWidth), v => Set((ref SettlementComponent s) => s.RoadWidth = Math.Clamp(v, 3f, 18f))));
+                _props.Add(Prop("Density", () => F(St().Density), v => Set((ref SettlementComponent s) => s.Density = Math.Clamp(v, 0.1f, 1.0f))));
+                _props.Add(Prop("Seed", () => St().Seed.ToString(), v => Set((ref SettlementComponent s) => s.Seed = (int)MathF.Round(v))));
+                _props.Add(PropertyTable.Row.Flag("Auto route", () => St().AutoRoute, v => Set((ref SettlementComponent s) => s.AutoRoute = v)));
+                _props.Add(Prop("Road graph", () => $"{St().Nodes?.Count ?? 0} nodes, {St().Edges?.Count ?? 0} roads"));
+                _props.Add(Prop("Generated", () => editor.SettlementSummary(e)));
+                _props.Add(Prop("Picked lot", () => editor.SelectedLotSummary()));
+                break;
+            }
             case MapObjectKind.Prop:
             {
                 Vector3 Scale() => Proto.Get<TransformComponent>(e).Scale;

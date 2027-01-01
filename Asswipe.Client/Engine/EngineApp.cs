@@ -1123,13 +1123,29 @@ public abstract class EngineApp : EngineClass, IDisposable
                 break;
             case 6:
                 Save("05_editor_planet_spawn.png");
-                spawn.Open(Asswipe.Client.Systems.UI.SpawnTab.Levels);
+                // Generate a live semi-procedural Town on Solar's planet dry land, wait for foliage clearing & meshes, and capture!
+                editor.CreateStarterSettlement(Asswipe.Shared.Components.Maps.SettlementStyle.Town);
                 _editorCaptureStep = 7;
-                _editorCaptureWaitFrames = 10;
+                _editorCaptureWaitFrames = 30;
                 break;
             case 7:
-                Save("06_editor_spawn_levels.png");
-                spawn.Close();
+                Save("07_settlement_town_overview.png");
+                // Zoom down to street level to inspect cobblestones, curbs, 45-deg trim bevels, awnings, lamps, and foundations!
+                editor.View.Distance = 26f;
+                editor.View.Pitch = 0.34f;
+                editor.View.Yaw = 0.52f;
+                _editorCaptureStep = 8;
+                _editorCaptureWaitFrames = 14;
+                break;
+            case 8:
+                Save("08_settlement_town_street.png");
+                // Flip style to Village (same meshes + dirt road + plaster/timber trim sheet!) to prove zero-UV-change trim swapping!
+                editor.SetProperty("Style", "Village");
+                _editorCaptureStep = 9;
+                _editorCaptureWaitFrames = 14;
+                break;
+            case 9:
+                Save("09_settlement_village_street.png");
                 _editorCaptureDir = null;
                 RequestClose();
                 break;

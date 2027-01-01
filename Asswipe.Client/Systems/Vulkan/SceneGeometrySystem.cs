@@ -51,7 +51,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     /// <summary>A whole number of ground texture tiles (m).</summary>
     private const double TexturePeriod = 16384;
 
-    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass);
+    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass, DescriptorSet Material);
     private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius, Planet Planet, Vector3D<double> At, double Width);
 
     /// <param name="Pose">Where its space lies in the one that is drawn.</param>
@@ -107,7 +107,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     public int CulledMeshesLastFrame { get; private set; }
 
     private readonly Dictionary<Matrix4x4[], uint> _uploadedPalettes = new(ReferenceEqualityComparer.Instance);
-    private readonly List<(Entity Entity, uint MeshId, SpacePose? Pose)> _items = new();
+    private readonly List<(Entity Entity, uint MeshId, SpacePose? Pose, DescriptorSet Material)> _items = new();
     private readonly List<Batch> _glassBatches = new();
 
     /// <summary>Uploads what is in a space, unless it already was this frame.</summary>
@@ -169,20 +169,28 @@ public sealed class SceneGeometrySystem : EntitySystem
             if (isSkinned)
                 UploadBones(e, ref e.Get<SkinnedMeshComponent>());
 
-            _items.Add((e, mesh.MeshId, pose));
+            var matSet = _material.DefaultMaterialDescriptorSet;
+            if (e.Has<MaterialComponent>() && e.Get<MaterialComponent>().DescriptorSet.Handle != 0)
+                matSet = e.Get<MaterialComponent>().DescriptorSet;
+            _items.Add((e, mesh.MeshId, pose, matSet));
         });
         if (useFrustum) CulledMeshesLastFrame = culled;
-        // Materials are per-instance data, so all instances of a mesh draw in one call.
-        _items.Sort((a, b) => a.MeshId.CompareTo(b.MeshId));
+        // Sort by (Material, MeshId) so entities sharing a trim sheet & mesh draw in one instanced call.
+        _items.Sort((a, b) =>
+        {
+            int c = a.Material.Handle.CompareTo(b.Material.Handle);
+            return c != 0 ? c : a.MeshId.CompareTo(b.MeshId);
+        });
 
         var instances = _gbuffer.InstanceSsbo.GetMappedSpan<InstanceData>();
         int region = _gbuffer.InstanceRegionBase(_frame);
         for (int start = 0; start < _items.Count;)
         {
             uint mesh = _items[start].MeshId, first = (uint)region + RenderFrameContext.GlobalInstanceOffset;
+            var mat = _items[start].Material;
             int count = 0;
             bool glass = false;
-            for (; start + count < _items.Count && _items[start + count].MeshId == mesh && count < MaxInstancesPerBatch
+            for (; start + count < _items.Count && _items[start + count].MeshId == mesh && _items[start + count].Material.Handle == mat.Handle && count < MaxInstancesPerBatch
                    && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame; count++, RenderFrameContext.GlobalInstanceOffset++)
             {
                 glass |= HasGlass(_items[start + count].Entity);
@@ -193,7 +201,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 Warn(ref _instanceOverflowWarned, $"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
                 break;
             }
-            scene.Batches.Add(new Batch(mesh, (uint)count, first, glass));
+            scene.Batches.Add(new Batch(mesh, (uint)count, first, glass, mat));
             start += count;
         }
         GatherGround(slot, scene);
@@ -410,8 +418,9 @@ public sealed class SceneGeometrySystem : EntitySystem
 
     private unsafe void DrawMeshes(CommandBuffer cmd, string shader, List<Batch> batches, Matrix4x4 viewProjection)
     {
+        DescriptorSet boundMat = _material.DefaultMaterialDescriptorSet;
         DescriptorSet* sets = stackalloc DescriptorSet[3];
-        sets[0] = _material.DefaultMaterialDescriptorSet;
+        sets[0] = boundMat;
         sets[1] = _gbuffer.SkinningDescriptorSet;
         sets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
         var pipeline = Bind(cmd, shader, &viewProjection);
@@ -420,6 +429,12 @@ public sealed class SceneGeometrySystem : EntitySystem
         for (int i = 0; i < batches.Count; i++)
         {
             var batch = batches[i];
+            if (batch.Material.Handle != boundMat.Handle && batch.Material.Handle != 0)
+            {
+                boundMat = batch.Material;
+                var m = boundMat;
+                _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &m, 0, null);
+            }
             DrawMesh(cmd, batch.MeshId, batch.Count, batch.FirstInstance, ref indexed);
         }
     }

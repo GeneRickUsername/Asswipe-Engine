@@ -162,6 +162,9 @@ public sealed class MapEditorOverlay(MapEditorSystem editor, PrototypeManager Pr
                 case MapObjectKind.Brush when sel:
                     Box(canvas, position, rot, Proto.Get<MapBrushComponent>(e).Size * 0.5f + new Vector3(0.02f), SelectColor, 3f);
                     break;
+                case MapObjectKind.Settlement:
+                    editor.DrawSettlementOverlay(view.Pen, e, sel);
+                    break;
             }
         }
 

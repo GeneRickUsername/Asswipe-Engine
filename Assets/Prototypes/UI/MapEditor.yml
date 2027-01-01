@@ -376,6 +376,26 @@
           text: "Stop Tool"
         - type: WidgetClickAction
           action: map:place-stop
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PlaceRoadButton
+        components:
+        - type: WidgetRect
+          size: [124, 25]
+        - type: WidgetText
+          text: "Draw Road"
+        - type: WidgetClickAction
+          action: map:place-road
+      - widget: SmallButton
+        name: GenSettlementButton
+        components:
+        - type: WidgetRect
+          size: [124, 25]
+        - type: WidgetText
+          text: "Starter Town"
+        - type: WidgetClickAction
+          action: map:gen-settlement
     - widget: SectionHeader
       components:
       - type: WidgetText
@@ -558,6 +578,70 @@
             text: "Lock to Planet"
           - type: WidgetClickAction
             action: map:spawn-lock-planet
+    - name: SettlementActionsPanel
+      components:
+      - type: WidgetRect
+        size: [312, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 4
+      children:
+      - widget: SectionHeader
+        components:
+        - type: WidgetText
+          text: "SETTLEMENT & LOT OVERRIDES"
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Extend Road"
+          - type: WidgetClickAction
+            action: map:place-road
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Re-Seed"
+          - type: WidgetClickAction
+            action: map:settle-reseed
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Cycle Lot"
+          - type: WidgetClickAction
+            action: map:settle-cycle-lot
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Clear Lot"
+          - type: WidgetClickAction
+            action: map:settle-clear-lot
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Reset Lot"
+          - type: WidgetClickAction
+            action: map:settle-reset-lot
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Undo Node"
+          - type: WidgetClickAction
+            action: map:settle-pop-node
 
   # --- BOTTOM HOTKEY BAR --------------------------------------------------------------------------------
   - widget: DimMonoLabel

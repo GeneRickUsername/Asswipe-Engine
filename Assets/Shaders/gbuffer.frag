@@ -348,15 +348,23 @@ void main() {
         return;
     }
 
-    // Legacy path: no MaterialComponent slots on this instance (supports height packed in u_NormalMap.a via POM!)
-    float legacyPomFade = 1.0 - smoothstep(8.0, 20.0, camDist);
+    // Legacy / trim-sheet textured path: supports tangent-space normal mapping (u_NormalMap.rgb) + height POM (u_NormalMap.a)!
+    float legacyPomFade = 1.0 - smoothstep(10.0, 26.0, camDist);
     float legacyAO = 1.0;
+    mat3 tbnL = pomCotangentFrame(N, v_WorldPos, uv0);
     if (legacyPomFade > 0.01) {
-        mat3 tbnL = pomCotangentFrame(N, v_WorldPos, uv0);
         vec3 viewTSL = normalize(transpose(tbnL) * V);
         float hitL = 0.0;
-        uv0 = pomRaymarch2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTSL, 0.03 * legacyPomFade, 10, hitL);
-        legacyAO = mix(1.0, 0.82, hitL * legacyPomFade);
+        uv0 = pomRaymarch2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTSL, 0.028 * legacyPomFade, 10, hitL);
+        legacyAO = mix(1.0, 0.80, hitL * legacyPomFade);
+    }
+    vec3 mapN = texture(u_NormalMap, uv0).rgb * 2.0 - 1.0;
+    float mapNLen2 = dot(mapN, mapN);
+    if (mapNLen2 > 0.05) {
+        mapN *= inversesqrt(mapNLen2);
+        // Flat default normal (0, 0, 1) keeps N unchanged; trim-sheet bevels/bricks/cobbles perturb N in world space!
+        vec3 pertN = tbnL * mapN;
+        if (dot(pertN, pertN) > 1e-6) N = normalize(pertN);
     }
 
     vec4 albedoSample = texture(u_AlbedoMap, uv0);

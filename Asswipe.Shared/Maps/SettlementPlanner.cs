@@ -1,0 +1,601 @@
+using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Data.Ground;
+using Asswipe.Shared.Data.Space;
+using Asswipe.Shared.Prototypes.Maps;
+using Silk.NET.Maths;
+
+namespace Asswipe.Shared.Maps;
+
+/// <summary>
+/// Deterministic semi-procedural settlement planner (shared across client &amp; server):
+/// <list type="number">
+/// <item>Routes road edges along terrain contours via Galin et al. (2010) anisotropic weighted A* when <c>AutoRoute</c> is enabled.</item>
+/// <item>Samples terrain-conforming road stations and intersection hubs onto spherical planets or flat ground.</item>
+/// <item>Generates road-frontage building lots with overlap, water, and slope rejection plus corner detection.</item>
+/// <item>Auto-picks modular buildings from <see cref="SettlementBuildingPrototype"/> with neighbor-diversity penalties and Lipp et al. (2011) anchored overrides.</item>
+/// <item>Emits street lamps, market stalls, village wells, and foliage-clearing pads.</item>
+/// </list>
+/// </summary>
+public static class SettlementPlanner
+{
+    public readonly record struct RoadPoint(Vector3D<double> Position, Vector3 Up, Vector3 Right, float DistanceMeters);
+
+    public sealed class RoadRibbonPlan
+    {
+        public int EdgeIndex;
+        public float Width;
+        public List<RoadPoint> Stations = new();
+    }
+
+    public readonly record struct HubPlan(int NodeId, Vector3D<double> Position, Quaternion Rotation, float Radius);
+
+    public readonly record struct BuildingLot(
+        string LotKey,
+        string BuildingId,
+        string Archetype,
+        string TrimStyle,
+        Vector3D<double> Position,
+        Quaternion Rotation,
+        Vector2 Footprint,
+        float Height,
+        bool Anchored,
+        bool IsCorner);
+
+    public readonly record struct PropPlacement(string Archetype, string TrimStyle, Vector3D<double> Position, Quaternion Rotation);
+
+    public readonly record struct ClearingPad(Vector3D<double> Position, float Radius);
+
+    public sealed class Plan
+    {
+        public Vector3D<double> Anchor;
+        public readonly List<RoadRibbonPlan> Roads = new();
+        public readonly List<HubPlan> Hubs = new();
+        public readonly List<BuildingLot> Buildings = new();
+        public readonly List<PropPlacement> Props = new();
+        public readonly List<ClearingPad> Clearings = new();
+    }
+
+    /// <summary>Context describing the surface the settlement sits on (either a spherical planet or a flat Y=0 plane).</summary>
+    public readonly record struct SurfaceContext(PlanetGround? Ground, PlanetFrame Frame, double SeaLevelMeters, bool IsPlanet);
+
+    public static Plan Build(in SettlementComponent comp, in SurfaceContext surface, IReadOnlyList<SettlementBuildingPrototype> kit)
+    {
+        var plan = new Plan();
+        if (comp.Nodes == null || comp.Nodes.Count == 0 || comp.Edges == null || comp.Edges.Count == 0)
+            return plan;
+
+        var nodeById = new Dictionary<int, SettlementNode>(comp.Nodes.Count);
+        var degree = new Dictionary<int, int>(comp.Nodes.Count);
+        foreach (var n in comp.Nodes)
+        {
+            nodeById[n.Id] = n;
+            degree[n.Id] = 0;
+        }
+        foreach (var e in comp.Edges)
+        {
+            if (!nodeById.ContainsKey(e.A) || !nodeById.ContainsKey(e.B) || e.A == e.B) continue;
+            degree[e.A]++;
+            degree[e.B]++;
+        }
+
+        // Compute world surface position & up vector for every node
+        var nodePos = new Dictionary<int, (Vector3D<double> Pos, Vector3 Up)>(comp.Nodes.Count);
+        Vector3D<double> sumPos = default;
+        int posCount = 0;
+        foreach (var n in comp.Nodes)
+        {
+            var p = SampleNode(n, surface);
+            nodePos[n.Id] = p;
+            sumPos += p.Pos;
+            posCount++;
+        }
+        plan.Anchor = posCount > 0 ? sumPos / posCount : Vector3D<double>.Zero;
+
+        float baseWidth = Math.Clamp(comp.RoadWidth, 3.0f, 18.0f);
+        bool paved = comp.RoadClass != SettlementRoadClass.Dirt;
+        float sidewalkW = paved ? 1.55f : 0.25f;
+
+        // 1. Build road hubs at nodes with degree >= 2 (or single endpoints if helpful)
+        foreach (var n in comp.Nodes)
+        {
+            int deg = degree.GetValueOrDefault(n.Id);
+            if (deg < 1) continue;
+            var (pos, up) = nodePos[n.Id];
+            var rot = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up);
+            float r = deg >= 3 ? baseWidth * 0.68f + sidewalkW : baseWidth * 0.56f + sidewalkW * 0.5f;
+            plan.Hubs.Add(new HubPlan(n.Id, pos, rot, r));
+            plan.Clearings.Add(new ClearingPad(pos, r + 4.5f));
+        }
+
+        // 2. Route & sample every road edge
+        var roadSamplesForClearance = new List<(Vector3D<double> Pos, float HalfClear, int EdgeIndex)>(512);
+        for (int ei = 0; ei < comp.Edges.Count; ei++)
+        {
+            var edge = comp.Edges[ei];
+            if (!nodePos.TryGetValue(edge.A, out var pA) || !nodePos.TryGetValue(edge.B, out var pB)) continue;
+            float w = edge.Width > 0.5f ? Math.Clamp(edge.Width, 3.0f, 18.0f) : baseWidth;
+
+            var rawPts = comp.AutoRoute && surface.IsPlanet && surface.Ground != null
+                ? RouteAnisotropicOnPlanet(pA.Pos, pB.Pos, surface)
+                : SampleStraightGeodesic(pA.Pos, pB.Pos, surface, 3.0);
+
+            if (rawPts.Count < 2) continue;
+
+            var ribbon = new RoadRibbonPlan { EdgeIndex = ei, Width = w };
+            float cumDist = 0f;
+            for (int i = 0; i < rawPts.Count; i++)
+            {
+                var cur = rawPts[i];
+                if (i > 0) cumDist += (float)(cur.Pos - rawPts[i - 1].Pos).Length;
+                Vector3 fwd;
+                if (i == 0) fwd = (rawPts[1].Pos - cur.Pos).ToFloat();
+                else if (i == rawPts.Count - 1) fwd = (cur.Pos - rawPts[i - 1].Pos).ToFloat();
+                else fwd = (rawPts[i + 1].Pos - rawPts[i - 1].Pos).ToFloat();
+                fwd -= cur.Up * Vector3.Dot(fwd, cur.Up);
+                fwd = fwd.LengthSquared() > 1e-6f ? Vector3.Normalize(fwd) : Vector3.UnitZ;
+                Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, cur.Up));
+                ribbon.Stations.Add(new RoadPoint(cur.Pos, cur.Up, right, cumDist));
+
+                // Track clearance at EVERY station so buildings never encroach on roads or cross-streets
+                roadSamplesForClearance.Add((cur.Pos, w * 0.5f + sidewalkW + 0.55f, ei));
+                if (i == 0 || i == rawPts.Count - 1 || (i & 1) == 0)
+                    plan.Clearings.Add(new ClearingPad(cur.Pos, w * 0.5f + sidewalkW + 3.8f));
+            }
+            plan.Roads.Add(ribbon);
+        }
+
+        // 3. Build override lookup (Lipp et al. 2011 anchored assignments)
+        var overrides = new Dictionary<string, SettlementLotOverride>(StringComparer.OrdinalIgnoreCase);
+        if (comp.Overrides != null)
+            foreach (var ov in comp.Overrides)
+                if (!string.IsNullOrWhiteSpace(ov.LotKey)) overrides[ov.LotKey] = ov;
+
+        // 4. Filter building kit by style & density
+        var allKit = kit.Where(b => b != null && !string.IsNullOrWhiteSpace(b.ID)).ToList();
+        if (allKit.Count == 0) return plan;
+        var kitById = allKit.ToDictionary(b => b.ID, StringComparer.OrdinalIgnoreCase);
+
+        float density = Math.Clamp(comp.Density, 0.1f, 1.0f);
+        var style = comp.Style;
+        var styleCandidates = allKit.Where(b => (b.Styles == null || b.Styles.Count == 0 || b.Styles.Contains(style))
+            && density >= b.MinDensity - 0.1f && density <= b.MaxDensity + 0.1f).ToList();
+        if (styleCandidates.Count == 0) styleCandidates = allKit;
+
+        // 5. March along both sides of every road ribbon to generate building lots + street lamps
+        var placedBounds = new List<(Vector3D<double> Pos, float Radius)>(128);
+        float spacingGap = comp.Style switch
+        {
+            SettlementStyle.City => MathF.Max(1.0f, 3.2f - density * 2.0f),
+            SettlementStyle.Town => MathF.Max(1.8f, 5.2f - density * 2.8f),
+            _ => MathF.Max(3.2f, 9.0f - density * 4.5f)
+        };
+        float setback = comp.Style switch
+        {
+            SettlementStyle.City => 1.4f,
+            SettlementStyle.Town => 1.8f,
+            _ => 2.5f
+        };
+
+        string defaultTrim = comp.Style == SettlementStyle.Village ? "ArchVillage" : "ArchTown";
+
+        for (int ri = 0; ri < plan.Roads.Count; ri++)
+        {
+            var ribbon = plan.Roads[ri];
+            if (ribbon.Stations.Count < 2) continue;
+            float totalLen = ribbon.Stations[^1].DistanceMeters;
+            if (totalLen < 8.0f) continue;
+
+            // Street lamps along town/city sidewalks (and sparse rustic lamps in villages)
+            float lampStep = comp.Style == SettlementStyle.Village ? 28f : comp.Style == SettlementStyle.Town ? 18f : 15f;
+            float lampEdgeOff = ribbon.Width * 0.5f + (paved ? 0.55f : 0.9f);
+            for (float d = lampStep * 0.5f; d < totalLen - 4.0f; d += lampStep)
+            {
+                int side = (((int)(d / lampStep) + ri) & 1) == 0 ? 1 : -1;
+                var st = InterpolateStation(ribbon.Stations, d);
+                var lp = ProjectSurface(st.Position + (st.Right * (side * lampEdgeOff)).ToDouble(), surface, out var lUp, out double lH, out _);
+                if (surface.IsPlanet && lH < surface.SeaLevelMeters + 0.3) continue;
+                var towardRoad = Vector3.Normalize(-st.Right * side);
+                var rot = UprightFacing(lUp, towardRoad);
+                plan.Props.Add(new PropPlacement("StreetLamp", defaultTrim, lp, rot));
+            }
+
+            // Building lots on Left (-1) and Right (+1) sides (keep clear of intersection hubs at both ends!)
+            float endMargin = MathF.Max(10.5f, ribbon.Width * 1.35f);
+            foreach (int side in new[] { -1, 1 })
+            {
+                float cursor = endMargin;
+                int slotIdx = 0;
+                string lastBuildingId = string.Empty;
+
+                while (cursor < totalLen - endMargin)
+                {
+                    string lotKey = $"e{ribbon.EdgeIndex}_{(side > 0 ? 'R' : 'L')}{slotIdx}";
+                    slotIdx++;
+
+                    var st = InterpolateStation(ribbon.Stations, cursor);
+                    bool isCorner = cursor < 15.0f || cursor > totalLen - 15.0f;
+
+                    overrides.TryGetValue(lotKey, out var ov);
+                    if (ov != null && ov.Action == SettlementLotAction.Clear)
+                    {
+                        cursor += 7.5f + spacingGap;
+                        continue;
+                    }
+
+                    SettlementBuildingPrototype? picked = null;
+                    bool anchored = false;
+                    float yawOff = 0f;
+
+                    if (ov != null && ov.Action is SettlementLotAction.Swap or SettlementLotAction.Pin
+                        && kitById.TryGetValue(ov.BuildingId, out var forced))
+                    {
+                        picked = forced;
+                        anchored = true;
+                        yawOff = ov.YawOffset;
+                    }
+                    else
+                    {
+                        picked = PickBuilding(styleCandidates, comp.Seed, lotKey, isCorner, lastBuildingId);
+                    }
+
+                    if (picked == null) { cursor += 8.0f; continue; }
+
+                    float lotW = MathF.Max(4f, picked.Footprint.X);
+                    float lotD = MathF.Max(4f, picked.Footprint.Y);
+                    float lotRadius = MathF.Sqrt(lotW * lotW + lotD * lotD) * 0.5f;
+                    float offsetDist = ribbon.Width * 0.5f + sidewalkW + setback + lotD * 0.5f;
+
+                    var candPos = ProjectSurface(st.Position + (st.Right * (side * offsetDist)).ToDouble(), surface, out var up, out double hSurf, out float slopeDeg);
+
+                    bool valid = true;
+                    // Reject underwater or too-steep cliff lots (unless explicitly pinned by artist)
+                    if (!anchored)
+                    {
+                        if (surface.IsPlanet && hSurf < surface.SeaLevelMeters + 0.5) valid = false;
+                        if (slopeDeg > picked.MaxSlopeDeg) valid = false;
+                    }
+                    // Reject overlap with any intersection hub (never block a crossroads!)
+                    if (valid)
+                    {
+                        for (int k = 0; k < plan.Hubs.Count; k++)
+                        {
+                            float req = plan.Hubs[k].Radius + lotRadius * 0.92f + 1.2f;
+                            if ((candPos - plan.Hubs[k].Position).LengthSquared < req * req) { valid = false; break; }
+                        }
+                    }
+                    // Reject overlap with any road ribbon (full footprint clearance against crossing roads, depth clearance against own road)
+                    if (valid)
+                    {
+                        for (int k = 0; k < roadSamplesForClearance.Count; k++)
+                        {
+                            var rs = roadSamplesForClearance[k];
+                            float bClear = rs.EdgeIndex == ribbon.EdgeIndex ? lotD * 0.50f : lotRadius * 0.92f;
+                            float req = rs.HalfClear + bClear;
+                            if ((candPos - rs.Pos).LengthSquared < req * req) { valid = false; break; }
+                        }
+                    }
+                    // Reject overlap with already-placed buildings (leave crisp roof-overhang clearance)
+                    if (valid)
+                    {
+                        for (int k = 0; k < placedBounds.Count; k++)
+                        {
+                            float req = placedBounds[k].Radius + lotRadius * 0.98f + 0.35f;
+                            if ((candPos - placedBounds[k].Pos).LengthSquared < req * req) { valid = false; break; }
+                        }
+                    }
+
+                    if (valid)
+                    {
+                        // Building +Z front door faces directly toward the road!
+                        Vector3 towardRoad = Vector3.Normalize(-st.Right * side);
+                        var rot = UprightFacing(up, towardRoad);
+                        if (MathF.Abs(yawOff) > 0.01f)
+                            rot = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(up, yawOff * (MathF.PI / 180f)) * rot);
+
+                        // Slight vertical tuck (-0.15 m) so plinth base embeds cleanly into ground
+                        var groundedPos = candPos - (up * 0.15f).ToDouble();
+                        plan.Buildings.Add(new BuildingLot(
+                            lotKey, picked.ID, picked.Archetype, picked.TrimStyle,
+                            groundedPos, rot, picked.Footprint, picked.Height, anchored, isCorner));
+                        placedBounds.Add((candPos, lotRadius));
+                        plan.Clearings.Add(new ClearingPad(candPos, lotRadius + 3.0f));
+                        lastBuildingId = picked.ID;
+
+                        // Occasional market stall next to corner shops / village roads
+                        if (isCorner && HashUnit(comp.Seed, lotKey + "_stall") > 0.58f)
+                        {
+                            var stallPos = ProjectSurface(st.Position + (st.Right * (side * (ribbon.Width * 0.5f + sidewalkW + 1.4f))).ToDouble(), surface, out var sUp, out double sH, out float sSlope);
+                            if ((!surface.IsPlanet || sH > surface.SeaLevelMeters + 0.4) && sSlope < 22f)
+                                plan.Props.Add(new PropPlacement("MarketStall", picked.TrimStyle, stallPos, UprightFacing(sUp, towardRoad)));
+                        }
+
+                        cursor += lotW + spacingGap;
+                    }
+                    else
+                    {
+                        cursor += 4.5f;
+                    }
+                }
+            }
+        }
+
+        // Village stone well near the first degree>=2 hub (offset slightly to roadside plaza)
+        if (comp.Style == SettlementStyle.Village && plan.Hubs.Count > 0)
+        {
+            var hub = plan.Hubs[0];
+            var up = Vector3.Transform(Vector3.UnitY, hub.Rotation);
+            var sideDir = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
+            var wellPos = ProjectSurface(hub.Position + (sideDir * (hub.Radius + 3.2f)).ToDouble(), surface, out var wUp, out double wH, out float wSlope);
+            bool clear = (!surface.IsPlanet || wH > surface.SeaLevelMeters + 0.5) && wSlope < 22f;
+            for (int k = 0; clear && k < placedBounds.Count; k++)
+                if ((wellPos - placedBounds[k].Pos).Length < placedBounds[k].Radius + 2.2) clear = false;
+            if (clear)
+                plan.Props.Add(new PropPlacement("StoneWell", "ArchVillage", wellPos, UprightFacing(wUp, -sideDir)));
+        }
+
+        return plan;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Galin et al. (2010) Anisotropic Terrain-Aware Road Routing on Spherical Planets
+    // ---------------------------------------------------------------------------------------------------------
+
+    private static List<(Vector3D<double> Pos, Vector3 Up)> RouteAnisotropicOnPlanet(Vector3D<double> startPos, Vector3D<double> endPos, in SurfaceContext surface)
+    {
+        double chord = (endPos - startPos).Length;
+        if (chord < 18.0 || surface.Ground == null)
+            return SampleStraightGeodesic(startPos, endPos, surface, 2.8);
+
+        // Build a compact local tangent grid around A->B (2D grid mapped onto the planet sphere)
+        var mid = (startPos + endPos) * 0.5;
+        var midLocal = Vector3D.Normalize(surface.Frame.In(mid));
+        var axisUp = surface.Frame.OutWay(midLocal);
+        var ab = endPos - startPos;
+        var fwdD = ab - axisUp * Vector3D.Dot(ab, axisUp);
+        if (fwdD.Length < 1.0) return SampleStraightGeodesic(startPos, endPos, surface, 2.8);
+        fwdD = Vector3D.Normalize(fwdD);
+        var rightD = Vector3D.Normalize(Vector3D.Cross(fwdD, axisUp));
+
+        double step = Math.Clamp(chord / 18.0, 4.0, 14.0);
+        int nx = Math.Clamp((int)Math.Ceiling(chord / step) + 4, 8, 32);
+        int ny = Math.Clamp(nx / 2, 7, 17);
+        if ((ny & 1) == 0) ny++;
+        int halfY = ny / 2;
+
+        // Grid point helper -> projects onto planet ground
+        var heights = new double[nx * ny];
+        var worldPts = new Vector3D<double>[nx * ny];
+        var ups = new Vector3[nx * ny];
+        var startOrigin = startPos - fwdD * (step * 1.5);
+
+        for (int iy = 0; iy < ny; iy++)
+        for (int ix = 0; ix < nx; ix++)
+        {
+            var flat = startOrigin + fwdD * (ix * step) + rightD * ((iy - halfY) * step);
+            var localDir = Vector3D.Normalize(surface.Frame.In(flat));
+            double h = surface.Ground.Underfoot(localDir);
+            int idx = iy * nx + ix;
+            heights[idx] = h;
+            worldPts[idx] = surface.Frame.Out(localDir * (surface.Ground.Radius + h));
+            ups[idx] = Vector3.Normalize(surface.Frame.OutWay(localDir).ToFloat());
+        }
+
+        int startCell = halfY * nx + 1;
+        int goalCell = halfY * nx + Math.Min(nx - 2, (int)Math.Round((chord / step) + 1.5));
+
+        // Weighted A* with Galin (2010) anisotropic slope + water penalties
+        var gScore = new double[nx * ny];
+        var parent = new int[nx * ny];
+        Array.Fill(gScore, double.PositiveInfinity);
+        Array.Fill(parent, -1);
+        var open = new PriorityQueue<int, double>();
+        gScore[startCell] = 0.0;
+        open.Enqueue(startCell, chord);
+
+        ReadOnlySpan<(int Dx, int Dy)> dirs = stackalloc (int, int)[]
+        {
+            (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)
+        };
+        int goalX = goalCell % nx, goalY = goalCell / nx;
+
+        while (open.Count > 0)
+        {
+            int cur = open.Dequeue();
+            if (cur == goalCell) break;
+            int cx = cur % nx, cy = cur / nx;
+            double ch = heights[cur];
+            double curG = gScore[cur];
+
+            for (int d = 0; d < dirs.Length; d++)
+            {
+                int nx2 = cx + dirs[d].Dx, ny2 = cy + dirs[d].Dy;
+                if ((uint)nx2 >= (uint)nx || (uint)ny2 >= (uint)ny) continue;
+                int nb = ny2 * nx + nx2;
+                double dist = (dirs[d].Dx != 0 && dirs[d].Dy != 0) ? step * 1.41421356 : step;
+                double nh = heights[nb];
+                double slope = Math.Abs(nh - ch) / dist;
+                // Anisotropic quadratic slope penalty (encourages switchbacks & hugging contours!) + heavy water avoidance
+                double penalty = 1.0 + slope * slope * 24.0 + (slope > 0.35 ? 25.0 : 0.0);
+                if (nh < surface.SeaLevelMeters + 0.5) penalty += 180.0;
+                double candG = curG + dist * penalty;
+                if (candG < gScore[nb])
+                {
+                    gScore[nb] = candG;
+                    parent[nb] = cur;
+                    double hEst = Math.Sqrt((goalX - nx2) * (goalX - nx2) + (goalY - ny2) * (goalY - ny2)) * step;
+                    open.Enqueue(nb, candG + hEst);
+                }
+            }
+        }
+
+        // Reconstruct coarse path (or fallback to straight geodesic if unreachable)
+        var coarse = new List<Vector3D<double>>();
+        if (parent[goalCell] >= 0)
+        {
+            int c = goalCell;
+            while (c >= 0)
+            {
+                coarse.Add(worldPts[c]);
+                c = parent[c];
+            }
+            coarse.Reverse();
+            coarse[0] = startPos;
+            coarse[^1] = endPos;
+        }
+        else
+        {
+            return SampleStraightGeodesic(startPos, endPos, surface, 2.8);
+        }
+
+        // Two Chaikin corner-cutting passes for organic road curves, then resample evenly onto planet surface!
+        for (int pass = 0; pass < 2 && coarse.Count >= 3; pass++)
+        {
+            var smooth = new List<Vector3D<double>>(coarse.Count * 2) { coarse[0] };
+            for (int i = 0; i < coarse.Count - 1; i++)
+            {
+                var p0 = coarse[i];
+                var p1 = coarse[i + 1];
+                if (i > 0) smooth.Add(p0 * 0.75 + p1 * 0.25);
+                if (i < coarse.Count - 2) smooth.Add(p0 * 0.25 + p1 * 0.75);
+            }
+            smooth.Add(coarse[^1]);
+            coarse = smooth;
+        }
+
+        var result = new List<(Vector3D<double> Pos, Vector3 Up)>();
+        for (int i = 0; i < coarse.Count - 1; i++)
+        {
+            var seg = SampleStraightGeodesic(coarse[i], coarse[i + 1], surface, 2.8);
+            int startIdx = i == 0 ? 0 : 1;
+            for (int j = startIdx; j < seg.Count; j++) result.Add(seg[j]);
+        }
+        return result;
+    }
+
+    private static List<(Vector3D<double> Pos, Vector3 Up)> SampleStraightGeodesic(Vector3D<double> a, Vector3D<double> b, in SurfaceContext surface, double spacing)
+    {
+        double dist = (b - a).Length;
+        int steps = Math.Max(1, (int)Math.Ceiling(dist / spacing));
+        var list = new List<(Vector3D<double> Pos, Vector3 Up)>(steps + 1);
+        for (int i = 0; i <= steps; i++)
+        {
+            double t = (double)i / steps;
+            var p = a + (b - a) * t;
+            var proj = ProjectSurface(p, surface, out var up, out _, out _);
+            list.Add((proj, up));
+        }
+        return list;
+    }
+
+    private static (Vector3D<double> Pos, Vector3 Up) SampleNode(SettlementNode n, in SurfaceContext surface)
+    {
+        if (surface.IsPlanet && surface.Ground != null)
+        {
+            var level = SolarSystem.Level(n.Latitude, n.Longitude);
+            var localDir = Vector3D.Transform(Vector3D<double>.UnitY, level);
+            double r = surface.Ground.Radius + surface.Ground.Underfoot(localDir);
+            return (surface.Frame.Out(localDir * r), Vector3.Normalize(surface.Frame.OutWay(localDir).ToFloat()));
+        }
+        return (new Vector3D<double>(n.X, 0.0, n.Z), Vector3.UnitY);
+    }
+
+    private static Vector3D<double> ProjectSurface(Vector3D<double> world, in SurfaceContext surface, out Vector3 up, out double heightMeters, out float slopeDeg)
+    {
+        if (surface.IsPlanet && surface.Ground != null)
+        {
+            var localDir = Vector3D.Normalize(surface.Frame.In(world));
+            heightMeters = surface.Ground.Underfoot(localDir);
+            up = Vector3.Normalize(surface.Frame.OutWay(localDir).ToFloat());
+            // Estimate local slope via 2 tangent probes 2.5 m apart
+            var refAx = Math.Abs(localDir.Y) < 0.9 ? Vector3D<double>.UnitY : Vector3D<double>.UnitX;
+            var tU = Vector3D.Normalize(Vector3D.Cross(refAx, localDir));
+            var tV = Vector3D.Cross(localDir, tU);
+            double eps = 2.5 / surface.Ground.Radius;
+            double hu = surface.Ground.Underfoot(Vector3D.Normalize(localDir + tU * eps));
+            double hv = surface.Ground.Underfoot(Vector3D.Normalize(localDir + tV * eps));
+            double grad = Math.Sqrt(((hu - heightMeters) / 2.5) * ((hu - heightMeters) / 2.5) + ((hv - heightMeters) / 2.5) * ((hv - heightMeters) / 2.5));
+            slopeDeg = (float)(Math.Atan(grad) * (180.0 / Math.PI));
+            return surface.Frame.Out(localDir * (surface.Ground.Radius + heightMeters));
+        }
+        up = Vector3.UnitY;
+        heightMeters = 0.0;
+        slopeDeg = 0f;
+        return new Vector3D<double>(world.X, 0.0, world.Z);
+    }
+
+    private static RoadPoint InterpolateStation(List<RoadPoint> stations, float distance)
+    {
+        for (int i = 0; i < stations.Count - 1; i++)
+        {
+            var a = stations[i];
+            var b = stations[i + 1];
+            if (distance <= b.DistanceMeters || i == stations.Count - 2)
+            {
+                float span = MathF.Max(1e-4f, b.DistanceMeters - a.DistanceMeters);
+                float t = Math.Clamp((distance - a.DistanceMeters) / span, 0f, 1f);
+                var pos = a.Position + (b.Position - a.Position) * t;
+                var up = Vector3.Normalize(Vector3.Lerp(a.Up, b.Up, t));
+                var right = Vector3.Normalize(Vector3.Lerp(a.Right, b.Right, t));
+                return new RoadPoint(pos, up, right, distance);
+            }
+        }
+        return stations[^1];
+    }
+
+    private static Quaternion UprightFacing(Vector3 up, Vector3 forward)
+    {
+        var f = forward - up * Vector3.Dot(forward, up);
+        f = f.LengthSquared() > 1e-6f ? Vector3.Normalize(f) : Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
+        var r = Vector3.Normalize(Vector3.Cross(up, f));
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+            r.X, r.Y, r.Z, 0,
+            up.X, up.Y, up.Z, 0,
+            f.X, f.Y, f.Z, 0,
+            0, 0, 0, 1)));
+    }
+
+    private static SettlementBuildingPrototype? PickBuilding(List<SettlementBuildingPrototype> candidates, int seed, string lotKey, bool isCorner, string neighborId)
+    {
+        if (candidates.Count == 0) return null;
+        float total = 0f;
+        Span<float> weights = candidates.Count <= 32 ? stackalloc float[candidates.Count] : new float[candidates.Count];
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            var b = candidates[i];
+            float w = MathF.Max(0.05f, b.Weight);
+            if (isCorner && b.CornerPreferred) w *= 2.8f;
+            if (!isCorner && b.CornerPreferred) w *= 0.45f;
+            // Neighbor-diversity penalty (mini-WFC) so two identical buildings rarely sit side-by-side!
+            if (candidates.Count > 1 && string.Equals(b.ID, neighborId, StringComparison.OrdinalIgnoreCase)) w *= 0.18f;
+            weights[i] = w;
+            total += w;
+        }
+        float pick = HashUnit(seed, lotKey) * total;
+        float acc = 0f;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            acc += weights[i];
+            if (pick <= acc) return candidates[i];
+        }
+        return candidates[^1];
+    }
+
+    private static float HashUnit(int seed, string key)
+    {
+        unchecked
+        {
+            uint h = (uint)seed * 2654435761u ^ 2166136261u;
+            for (int i = 0; i < key.Length; i++)
+            {
+                h ^= key[i];
+                h *= 16777619u;
+            }
+            h ^= h >> 13;
+            h *= 1274126177u;
+            h ^= h >> 16;
+            return (h & 0x00FFFFFFu) / 16777216f;
+        }
+    }
+}

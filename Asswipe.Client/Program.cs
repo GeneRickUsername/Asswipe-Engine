@@ -14,6 +14,16 @@ public class Program
             return;
         }
 
+        // Writes the X-seamless PBR trim sheets (arch_village, arch_town, road_trim) to a folder and exits.
+        int trimArg = Array.IndexOf(args, "--bake-trims");
+        if (trimArg >= 0)
+        {
+            string folder = trimArg + 1 < args.Length ? args[trimArg + 1] : Graphics.TrimSheetGenerator.Folder;
+            Graphics.TrimSheetGenerator.Bake(folder);
+            Console.WriteLine($"Baked X-seamless trim sheets to {Path.GetFullPath(folder)}");
+            return;
+        }
+
         // GameApp owns the GLFW window, the Vulkan context and the main loop.
         using var app = new GameApp(1280, 720);
 
