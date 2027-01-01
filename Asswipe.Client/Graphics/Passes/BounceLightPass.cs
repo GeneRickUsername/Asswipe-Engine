@@ -278,22 +278,41 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     /// <summary>Takes in what was asked for when this frame's memory was last used. The card is done with that.</summary>
     private void Hear(int region)
     {
-        var marks = _marks.GetMappedSpan<uint>().Slice(region * Marks, Marks);
         var asked = _asked[region];
-        if (asked.Any)
+        if (!asked.Any) return;
+
+        // Scan 64 bits (2 uints) at a time and only zero out non-zero entries: avoids writing 82 KB of redundant
+        // zeroes across PCIe every frame when >98% of the mark buffer is already zero!
+        var marks = _marks.GetMappedSpan<uint>().Slice(region * Marks, Marks);
+        var marks64 = MemoryMarshal.Cast<uint, ulong>(marks);
+        const int pixel64 = PixelMarks / 2;
+        const int light64 = LightMarks / 2;
+
+        for (int part = 0; part < 3; part++)
         {
-            for (int part = 0; part < 3; part++)
+            _once.Clear();
+            int start64 = part switch { 0 => 0, 1 => pixel64, _ => pixel64 + light64 };
+            int end64   = part switch { 0 => pixel64, 1 => pixel64 + light64, _ => marks64.Length };
+            bool isPixel = part != 1;
+            for (int i = start64; i < end64; i++)
             {
-                _once.Clear();
-                foreach (uint mark in part switch { 0 => marks[..PixelMarks], 1 => marks.Slice(PixelMarks, LightMarks), _ => marks[(PixelMarks + LightMarks)..] })
+                ulong pair = marks64[i];
+                if (pair == 0) continue;
+                marks64[i] = 0;
+                uint m0 = (uint)pair;
+                if (m0 != 0 && m0 <= ProbeTable.Size && _once.Add(m0))
                 {
-                    if (mark == 0 || mark > ProbeTable.Size || !_once.Add(mark)) continue;
-                    var key = ProbeTable.Read((int)mark - 1, asked.Spaces, asked.Bases);
-                    if (key.Space >= 0) Cache.See(key, pixel: part != 1, _time);
+                    var key = ProbeTable.Read((int)m0 - 1, asked.Spaces, asked.Bases);
+                    if (key.Space >= 0) Cache.See(key, pixel: isPixel, _time);
+                }
+                uint m1 = (uint)(pair >> 32);
+                if (m1 != 0 && m1 <= ProbeTable.Size && _once.Add(m1))
+                {
+                    var key = ProbeTable.Read((int)m1 - 1, asked.Spaces, asked.Bases);
+                    if (key.Space >= 0) Cache.See(key, pixel: isPixel, _time);
                 }
             }
         }
-        marks.Clear();
         asked.Any = false;
     }
 

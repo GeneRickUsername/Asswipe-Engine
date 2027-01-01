@@ -40,13 +40,31 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         .WithAll<RigidBodyComponent, TransformComponent>()
         .WithNone<CombatMovementComponent, SkeletonComponent>();
 
+    private readonly struct CachedTileGeo
+    {
+        public readonly Vector3D<double> P00, P10, P01, P11;
+        public readonly Vector3 CenterDir, TanU, TanV;
+
+        public CachedTileGeo(Vector3D<double> p00, Vector3D<double> p10, Vector3D<double> p01, Vector3D<double> p11, Vector3 centerDir, Vector3 tanU, Vector3 tanV)
+        {
+            P00 = p00; P10 = p10; P01 = p01; P11 = p11;
+            CenterDir = centerDir; TanU = tanU; TanV = tanV;
+        }
+    }
+
     private readonly List<SurfaceInteractionPass.GpuInteractionPrimitive> _prims = new(128);
     private readonly List<(Vector3D<double> Center, float Radius)> _primBounds = new(128);
     private readonly Dictionary<SurfaceInteractionPass.TileKey, List<int>> _touchedTiles = new(32);
+    private readonly Stack<List<int>> _listPool = new(32);
+    private readonly Dictionary<SurfaceInteractionPass.TileKey, CachedTileGeo> _tileGeoCache = new(256);
     private readonly Dictionary<Entity, Vector3D<double>> _prevPos = new(64);
     private readonly Dictionary<Entity, Vector3D<double>> _prevBonePos = new(256);
+    private readonly Dictionary<Entity, (int Frame, Dictionary<string, Entity> Bones)> _boneMapCache = new(32);
     private readonly HashSet<SurfaceInteractionPass.TileKey> _activeDecaySet = new(64);
+    private readonly List<SurfaceInteractionPass.GpuInteractionPrimitive> _scratchPrims = new(40);
+    private readonly List<SurfaceInteractionPass.TileKey> _decayRemove = new(16);
     private readonly List<Entity> _genericBones = new(32);
+    private int _frameTick;
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Runs before GrassPass and VulkanRenderSystem.</summary>
@@ -87,12 +105,15 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         double tileWidth = ground.Radius * (Math.PI * 0.5) / tilesPerSide;
         float elasticDecay = MathF.Exp(-dt * 0.24f);
 
+        _frameTick++;
         _prims.Clear();
         _primBounds.Clear();
+        foreach (var l in _touchedTiles.Values) { l.Clear(); _listPool.Push(l); }
         _touchedTiles.Clear();
 
         // 1. Gather exact 3D limb capsules from every articulated skeleton (players, NPCs, ragdolls, creatures)
         if (_prevBonePos.Count > 2048) _prevBonePos.Clear();
+        if (_boneMapCache.Count > 128) _boneMapCache.Clear();
         Core.World.Query(in SkeletonsQuery, (Entity e, ref SkeletonComponent skel, ref TransformComponent t) =>
         {
             if (_spaces.SlotOf(e) != camSlot) return;
@@ -104,7 +125,12 @@ public sealed class SurfaceInteractionSystem : EntitySystem
             _prevPos[e] = t.Position;
             Vector3 rootVelPlanet = frame.InWay(worldVel.ToDouble()).ToFloat();
 
-            var bones = SkeletonHierarchy.BoneMap(e);
+            if (!_boneMapCache.TryGetValue(e, out var cachedBones) || _frameTick - cachedBones.Frame >= 60)
+            {
+                cachedBones = (_frameTick, SkeletonHierarchy.BoneMap(e));
+                _boneMapCache[e] = cachedBones;
+            }
+            var bones = cachedBones.Bones;
             if (bones.Count == 0) return;
 
             bool isHumanoid = bones.ContainsKey("foot.L") || bones.ContainsKey("foot.R") || bones.ContainsKey("hips");
@@ -178,7 +204,7 @@ public sealed class SurfaceInteractionSystem : EntitySystem
             AddPrimitive(rel, rel, 0.28f, 0.90f, vel, 0.18f, 0.85f, 0.95f, 1.00f, localPos);
         });
 
-        // Bin primitives into touched CubeSphere tiles
+        // Bin primitives into ONLY the tiles their actual footprint radius overlaps (typically 1-2 tiles instead of 9!)
         for (int pIdx = 0; pIdx < _primBounds.Count; pIdx++)
         {
             var (centerLocal, rad) = _primBounds[pIdx];
@@ -188,13 +214,15 @@ public sealed class SurfaceInteractionSystem : EntitySystem
             var (side, fx, fy) = CubeSphere.Place(dir);
             double tx = (fx + 1.0) * 0.5 * tilesPerSide;
             double ty = (fy + 1.0) * 0.5 * tilesPerSide;
-            int pad = Math.Max(1, (int)Math.Ceiling((rad + 0.65) / tileWidth));
+            double reachTiles = (rad + 0.35) / tileWidth;
+            int minIx = (int)Math.Floor(tx - reachTiles);
+            int maxIx = (int)Math.Floor(tx + reachTiles);
+            int minIy = (int)Math.Floor(ty - reachTiles);
+            int maxIy = (int)Math.Floor(ty + reachTiles);
 
-            for (int dy = -pad; dy <= pad; dy++)
-            for (int dx = -pad; dx <= pad; dx++)
+            for (int iy = minIy; iy <= maxIy; iy++)
+            for (int ix = minIx; ix <= maxIx; ix++)
             {
-                int ix = (int)Math.Floor(tx) + dx;
-                int iy = (int)Math.Floor(ty) + dy;
                 int cs = side, cx = ix, cy = iy;
                 if (ix < 0 || iy < 0 || ix >= (int)tilesPerSide || iy >= (int)tilesPerSide)
                 {
@@ -207,23 +235,22 @@ public sealed class SurfaceInteractionSystem : EntitySystem
 
                 var key = new SurfaceInteractionPass.TileKey(planetHash, (uint)cs, (uint)cx, (uint)cy);
                 if (!_touchedTiles.TryGetValue(key, out var list))
-                    _touchedTiles[key] = list = new List<int>(8);
+                    _touchedTiles[key] = list = _listPool.Count > 0 ? _listPool.Pop() : new List<int>(16);
                 list.Add(pIdx);
                 _activeDecaySet.Add(key);
             }
         }
 
         // Decay nearby previously-touched tiles so grass springs back smoothly after characters move away
-        var scratchPrims = new List<SurfaceInteractionPass.GpuInteractionPrimitive>(40);
-        var decayRemove = new List<SurfaceInteractionPass.TileKey>();
+        _decayRemove.Clear();
 
         foreach (var (key, indices) in _touchedTiles)
         {
             int slot = _pass.AcquireSlot(key, out bool needsClear);
-            scratchPrims.Clear();
-            for (int i = 0; i < indices.Count; i++) scratchPrims.Add(_prims[indices[i]]);
+            _scratchPrims.Clear();
+            for (int i = 0; i < indices.Count; i++) _scratchPrims.Add(_prims[indices[i]]);
             var job = BuildTileJob(ground, key, slot, needsClear, eyeInPlanet, tilesPerSide, (float)tileWidth, elasticDecay);
-            _pass.AddTileJob(job, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(scratchPrims));
+            _pass.AddTileJob(job, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_scratchPrims));
         }
 
         int decayBudget = 16;
@@ -231,14 +258,14 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         {
             if (decayBudget <= 0) break;
             if (_touchedTiles.ContainsKey(key)) continue;
-            if (key.PlanetHash != planetHash) { decayRemove.Add(key); continue; }
+            if (key.PlanetHash != planetHash) { _decayRemove.Add(key); continue; }
             int slot = _pass.AcquireSlot(key, out bool needsClear);
-            if (needsClear) { decayRemove.Add(key); continue; }
+            if (needsClear) { _decayRemove.Add(key); continue; }
             var job = BuildTileJob(ground, key, slot, false, eyeInPlanet, tilesPerSide, (float)tileWidth, elasticDecay);
             _pass.AddTileJob(job, ReadOnlySpan<SurfaceInteractionPass.GpuInteractionPrimitive>.Empty);
             decayBudget--;
         }
-        for (int i = 0; i < decayRemove.Count; i++) _activeDecaySet.Remove(decayRemove[i]);
+        for (int i = 0; i < _decayRemove.Count; i++) _activeDecaySet.Remove(_decayRemove[i]);
     }
 
     private void AddBoneSegment(
@@ -305,7 +332,7 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         _primBounds.Add((centerPlanet, radius + Vector3.Distance(p0Rel, p1Rel) * 0.5f));
     }
 
-    private static SurfaceInteractionPass.GpuTileJob BuildTileJob(
+    private SurfaceInteractionPass.GpuTileJob BuildTileJob(
         PlanetGround ground,
         SurfaceInteractionPass.TileKey key,
         int slot,
@@ -315,38 +342,43 @@ public sealed class SurfaceInteractionSystem : EntitySystem
         float tileWidth,
         float elasticDecay)
     {
-        double u0 = key.TileX * 2.0 / tilesPerSide - 1.0;
-        double u1 = (key.TileX + 1u) * 2.0 / tilesPerSide - 1.0;
-        double v0 = key.TileY * 2.0 / tilesPerSide - 1.0;
-        double v1 = (key.TileY + 1u) * 2.0 / tilesPerSide - 1.0;
-
-        var anchorPos = anchor;
-        Vector3 Corner(double u, double v)
+        if (!_tileGeoCache.TryGetValue(key, out var geo))
         {
-            var d = CubeSphere.Direction((int)key.Side, u, v);
-            var p = d * (ground.Radius + ground.HeightOf(d));
-            return (p - anchorPos).ToFloat();
+            if (_tileGeoCache.Count > 512) _tileGeoCache.Clear();
+            double u0 = key.TileX * 2.0 / tilesPerSide - 1.0;
+            double u1 = (key.TileX + 1u) * 2.0 / tilesPerSide - 1.0;
+            double v0 = key.TileY * 2.0 / tilesPerSide - 1.0;
+            double v1 = (key.TileY + 1u) * 2.0 / tilesPerSide - 1.0;
+
+            Vector3D<double> CornerPlanet(double u, double v)
+            {
+                var d = CubeSphere.Direction((int)key.Side, u, v);
+                return d * (ground.Radius + ground.HeightOf(d));
+            }
+
+            var p00 = CornerPlanet(u0, v0);
+            var p10 = CornerPlanet(u1, v0);
+            var p01 = CornerPlanet(u0, v1);
+            var p11 = CornerPlanet(u1, v1);
+
+            var centerDir = CubeSphere.Direction((int)key.Side, (u0 + u1) * 0.5, (v0 + v1) * 0.5).ToFloat();
+            var (_, axisX, axisY) = CubeSphere.Axes((int)key.Side);
+            var tanU = Vector3.Normalize(axisX.ToFloat() - centerDir * Vector3.Dot(axisX.ToFloat(), centerDir));
+            var tanV = Vector3.Normalize(axisY.ToFloat() - centerDir * Vector3.Dot(axisY.ToFloat(), centerDir));
+
+            geo = new CachedTileGeo(p00, p10, p01, p11, centerDir, tanU, tanV);
+            _tileGeoCache[key] = geo;
         }
-
-        var c00 = Corner(u0, v0);
-        var c10 = Corner(u1, v0);
-        var c01 = Corner(u0, v1);
-        var c11 = Corner(u1, v1);
-
-        var centerDir = CubeSphere.Direction((int)key.Side, (u0 + u1) * 0.5, (v0 + v1) * 0.5).ToFloat();
-        var (_, axisX, axisY) = CubeSphere.Axes((int)key.Side);
-        var tanU = Vector3.Normalize(axisX.ToFloat() - centerDir * Vector3.Dot(axisX.ToFloat(), centerDir));
-        var tanV = Vector3.Normalize(axisY.ToFloat() - centerDir * Vector3.Dot(axisY.ToFloat(), centerDir));
 
         return new SurfaceInteractionPass.GpuTileJob
         {
-            Corner00 = new Vector4(c00, slot),
-            Corner10 = new Vector4(c10, clear ? 1f : 0f),
-            Corner01 = new Vector4(c01, 0f),
-            Corner11 = new Vector4(c11, 0f),
-            UpAndWidth = new Vector4(centerDir, tileWidth),
-            TanU = new Vector4(tanU, elasticDecay),
-            TanV = new Vector4(tanV, 0f)
+            Corner00 = new Vector4((geo.P00 - anchor).ToFloat(), slot),
+            Corner10 = new Vector4((geo.P10 - anchor).ToFloat(), clear ? 1f : 0f),
+            Corner01 = new Vector4((geo.P01 - anchor).ToFloat(), 0f),
+            Corner11 = new Vector4((geo.P11 - anchor).ToFloat(), 0f),
+            UpAndWidth = new Vector4(geo.CenterDir, tileWidth),
+            TanU = new Vector4(geo.TanU, elasticDecay),
+            TanV = new Vector4(geo.TanV, 0f)
         };
     }
 }

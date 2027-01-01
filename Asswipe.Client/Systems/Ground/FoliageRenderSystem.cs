@@ -146,7 +146,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         var eye = RenderFrameContext.Eye;
         int camSlot = RenderFrameContext.MapEditorView ? 0 : _spaces.SlotAt(eye);
         bool useFrustum = RenderFrameContext.ViewFromEye != Matrix4X4<double>.Identity;
-        ViewBounds frustum = useFrustum ? new ViewBounds(RenderFrameContext.ViewProjectionFrom(eye)) : default;
+        Matrix4x4 viewProjEye = useFrustum ? RenderFrameContext.ViewProjectionFrom(eye) : Matrix4x4.Identity;
 
         for (int s = 0; s < _lod0Lists.Length; s++)
         {
@@ -185,12 +185,14 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             int overrideVer = overrides.Version;
             var horizon = new GroundHorizon(ground, eyeInPlanet);
 
-            // Single float rotation from planet-local space to camera world space (eliminates double-precision matrix per tree!)
+            // Single float rotation from planet-local space to camera world space + planet-local SIMD frustum planes
+            // (eliminates Vector3.Transform calls on all ~75% off-screen cells & trees!).
             var planetWorldRot = Quaternion.Normalize(planetToCam.TurnFloat * frame.TurnFloat);
+            ViewBounds planetFrustum = useFrustum ? new ViewBounds(Matrix4x4.CreateFromQuaternion(planetWorldRot) * viewProjEye) : default;
 
-            StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, frustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierMacro, MacroStreamRadius);
+            StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, planetFrustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierMacro, MacroStreamRadius);
             if (eyeAlt < ground.Highest + ClutterStreamRadius + 35.0)
-                StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, frustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierClutter, ClutterStreamRadius);
+                StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, planetFrustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierClutter, ClutterStreamRadius);
 
             if (cache.Cells.Count > MaxCachedCells && (_frame & 31) == 0)
                 EvictOldCells(cache);
@@ -405,14 +407,14 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             if (resolved == null || resolved.Length == 0) continue;
             if (horizon.Hides(cell.SphereCenter, horizonLimit)) continue;
 
-            // Fast cell-level frustum cull in camera-relative float space (no double-precision matrix!)
+            // Fast cell-level SIMD frustum cull directly in planet-local space (ZERO Vector3.Transform!)
             if (useFrustum)
             {
                 var cellRelPlanet = (cell.SphereCenter - eyeInPlanet).ToFloat();
-                if (!frustum.Shows(Vector3.Transform(cellRelPlanet, planetWorldRot), cellCullR)) continue;
+                if (!frustum.Shows(cellRelPlanet, cellCullR)) continue;
             }
 
-            // Hot per-instance loop: ZERO dictionary lookups, ZERO double-precision transforms!
+            // Hot per-instance loop: ZERO dictionary lookups, ZERO transforms on off-screen trees!
             for (int i = 0; i < resolved.Length; i++)
             {
                 ref readonly var inst = ref resolved[i];
@@ -422,9 +424,12 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
                 float distSq = rx * rx + ry * ry + rz * rz;
                 if (distSq > inst.MaxDistSq) continue;
 
-                Vector3 rel = Vector3.Transform(new Vector3(rx, ry, rz), planetWorldRot);
-                Vector3 centerRel = rel + Vector3.Transform(inst.BoundsCenterLocal, planetWorldRot);
-                if (useFrustum && !frustum.Shows(centerRel, inst.CullRadius + 1.5f)) continue;
+                var relPlanet = new Vector3(rx, ry, rz);
+                var centerPlanet = relPlanet + inst.BoundsCenterLocal;
+                if (useFrustum && !frustum.Shows(centerPlanet, inst.CullRadius + 1.5f)) continue;
+
+                Vector3 rel = Vector3.Transform(relPlanet, planetWorldRot);
+                Vector3 centerRel = Vector3.Transform(centerPlanet, planetWorldRot);
 
                 float dist = MathF.Sqrt(distSq);
                 var worldRot = Quaternion.Normalize(planetWorldRot * inst.PlanetLocalRot);

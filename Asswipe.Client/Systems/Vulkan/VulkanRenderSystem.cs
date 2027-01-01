@@ -149,10 +149,18 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             Format depthFormat = _deferred.DepthTarget.Format;
             ImageAspectFlags aspect = FoxPipelineFactory.GetDepthAspectFlags(depthFormat);
 
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, aspect);
+            // Batch all 4 G-buffer transitions into ONE pipeline barrier (saves 3 driver flushes/frame!)
+            ImageMemoryBarrier* gbufIn = stackalloc ImageMemoryBarrier[4];
+            var colorRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+            const AccessFlags gbufInSrcAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit | AccessFlags.TransferReadBit | AccessFlags.TransferWriteBit;
+            gbufIn[0] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.ColorAttachmentOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.GBufferRT0.Image, SubresourceRange = colorRange, SrcAccessMask = gbufInSrcAccess, DstAccessMask = AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit };
+            gbufIn[1] = gbufIn[0] with { Image = _deferred.GBufferRT1.Image };
+            gbufIn[2] = gbufIn[0] with { Image = _deferred.GBufferRT2.Image };
+            gbufIn[3] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.DepthStencilAttachmentOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.DepthTarget.Image, SubresourceRange = new ImageSubresourceRange(aspect, 0, 1, 0, 1), SrcAccessMask = AccessFlags.ShaderReadBit | AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.TransferReadBit, DstAccessMask = AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit };
+            _vulkan.Vk.CmdPipelineBarrier(cmd,
+                PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.TransferBit,
+                PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit,
+                0, 0, null, 0, null, 4, gbufIn);
 
             RenderingAttachmentInfo* attachments = stackalloc RenderingAttachmentInfo[3];
             ClearValue clearValue = new() { Color = new ClearColorValue(0f, 0f, 0f, 0f) };
@@ -218,15 +226,20 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // =========================================================================
             // 4. PROCESS POST-PROCESS / LIGHTING PASSES
             // =========================================================================
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
+            // Batch all 4 G-buffer -> ShaderRead + HDR -> ColorAttachment transitions into ONE pipeline barrier!
+            ImageMemoryBarrier* gbufOut = stackalloc ImageMemoryBarrier[5];
+            gbufOut[0] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.ColorAttachmentOptimal, NewLayout = ImageLayout.ShaderReadOnlyOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.GBufferRT0.Image, SubresourceRange = colorRange, SrcAccessMask = AccessFlags.ColorAttachmentWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
+            gbufOut[1] = gbufOut[0] with { Image = _deferred.GBufferRT1.Image };
+            gbufOut[2] = gbufOut[0] with { Image = _deferred.GBufferRT2.Image };
+            gbufOut[3] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.DepthStencilAttachmentOptimal, NewLayout = ImageLayout.ShaderReadOnlyOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.DepthTarget.Image, SubresourceRange = new ImageSubresourceRange(aspect, 0, 1, 0, 1), SrcAccessMask = AccessFlags.DepthStencilAttachmentWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
+            gbufOut[4] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.ColorAttachmentOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.HdrTarget.Image, SubresourceRange = colorRange, SrcAccessMask = gbufInSrcAccess, DstAccessMask = AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit };
+            _vulkan.Vk.CmdPipelineBarrier(cmd,
+                PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.TransferBit,
+                PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit,
+                0, 0, null, 0, null, 5, gbufOut);
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
             _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, eye, swapchain.Extent);
-            // Lighting goes to the HDR target; PictureEffectsPass takes it to the swapchain below.
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
             RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
                 _deferred.HdrTarget.ImageView,

@@ -42,11 +42,12 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
     private const double DryShare = 0.6;
     private const float LeastDry = 3f;
 
-    private sealed class Sea(OceanComponent settings, WaveSpectrum spectrum, Task<Half[]> depths)
+    private sealed class Sea(OceanComponent settings, WaveSpectrum spectrum, Task<Half[]> depths, double groundLowest)
     {
         public readonly OceanComponent Settings = settings;
         public readonly WaveSpectrum Spectrum = spectrum;
         public readonly Task<Half[]> Depths = depths;
+        public readonly double GroundLowest = groundLowest;
         public SeaSurface? Surface;
     }
 
@@ -98,7 +99,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
     private Sea Begin(Entity planet, PlanetGround ground)
     {
         double level = SeaSystem.Level(planet.Get<PlanetComponent>()) - ground.Radius;
-        return new Sea(planet.Get<OceanComponent>(), _sea.WavesOf(planet).Spectrum, Task.Run(() => SeaDepth.Make(ground, level)));
+        return new Sea(planet.Get<OceanComponent>(), _sea.WavesOf(planet).Spectrum, Task.Run(() => SeaDepth.Make(ground, level)), ground.Lowest);
     }
 
     private unsafe void Prepare()
@@ -118,7 +119,15 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
         {
             if (sea.Surface == null || !_drawn.Trees.ContainsKey(planet)) continue;
             double level = SeaSystem.Level(planet.Get<PlanetComponent>());
-            bool near = from.Any(f => Seen(planet, f.Slot, f.Eye, out var eye, out _) && Math.Abs(eye.Length - level) < sea.Settings.WaveReach);
+            bool near = false;
+            for (int i = 0; i < from.Count; i++)
+            {
+                if (Seen(planet, from[i].Slot, from[i].Eye, out var eye, out _) && Math.Abs(eye.Length - level) < sea.Settings.WaveReach)
+                {
+                    near = true;
+                    break;
+                }
+            }
             sea.Surface.Record(cmd, Core.NetworkMessageManager.Clock.Now.TotalSeconds, near);
         }
     }
@@ -146,7 +155,7 @@ public sealed class OceanDrawSystem : EntitySystem, IDisposable
             var settings = planet.Get<PlanetComponent>();
             double level = SeaSystem.Level(settings);
             var grid = fine && Math.Abs(eye.Length - level) < sea.Settings.WaveReach ? _fine! : _coarse!;
-            var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + _ground.Of(settings).Lowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)), Core.NetworkMessageManager.Clock.Now.TotalSeconds);
+            var view = GpuSea.From(sea.Settings, sea.Spectrum, eye, turn, level, settings.Radius + sea.GroundLowest, MathF.Max(LeastDry, (float)(SeaDepth.Apart(settings.Radius) * DryShare)), Core.NetworkMessageManager.Clock.Now.TotalSeconds);
             (view.Rings, view.Spokes, view.Clear) = (grid.Rings, grid.Spokes, clear && planet == Clear ? 1u : 0u);
             uint at = (uint)(_region + _used++);
             _views!.GetMappedSpan<GpuSea>()[(int)at] = view;

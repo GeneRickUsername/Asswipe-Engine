@@ -58,20 +58,31 @@ public sealed class SceneGeometrySystem : EntitySystem
     private sealed record Planet(GroundTree Tree, PlanetFrame Frame, SpacePose Pose);
 
     /// <param name="origin">What its places are measured from.</param>
-    private sealed class Scene(Vector3D<double> origin)
+    private sealed class Scene
     {
-        public readonly Vector3D<double> Origin = origin;
+        public Vector3D<double> Origin;
         public readonly List<Batch> Batches = [];
         public readonly List<Patch> Patches = [];
         /// <summary>Those that aren't behind the horizon from <see cref="Eye"/>.</summary>
         public readonly List<Patch> Above = [];
         public Vector3D<double>? Eye;
+
+        public void Reset(in Vector3D<double> origin)
+        {
+            Origin = origin;
+            Batches.Clear();
+            Patches.Clear();
+            Above.Clear();
+            Eye = null;
+        }
     }
 
     [Dependency] private Animation.AnimationEvaluationSystem _animation = default!;
     private static readonly QueryDescription Meshes = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
 
     private readonly Dictionary<int, Scene> _scenes = new();
+    private readonly Stack<Scene> _scenePool = new();
+    private readonly Dictionary<Entity, (int Count, GpuBiomeData[] Data)> _biomeCache = new();
     private uint _frame, _bones;
     private int _materialSlots, _patches;
     private uint _biomes;
@@ -81,6 +92,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     public void Begin(uint frame)
     {
         _frame = frame;
+        foreach (var s in _scenes.Values) _scenePool.Push(s);
         _scenes.Clear();
         _uploadedPalettes.Clear();
         // Slot 0 of the region is the reserved identity (offset 0 = unskinned), so palettes start at 1.
@@ -104,7 +116,9 @@ public sealed class SceneGeometrySystem : EntitySystem
     public void Gather(int slot, in Vector3D<double> from)
     {
         if (_scenes.ContainsKey(slot)) return;
-        var scene = _scenes[slot] = new Scene(from);
+        var scene = _scenePool.Count > 0 ? _scenePool.Pop() : new Scene();
+        scene.Reset(from);
+        _scenes[slot] = scene;
         _items.Clear();
         var viewOrigin = from;
         const double MaxSkinnedDistSq = 220.0 * 220.0;
@@ -253,49 +267,79 @@ public sealed class SceneGeometrySystem : EntitySystem
     private void GatherGround(int slot, Scene scene)
     {
         int region = (int)_frame * GBufferRenderPass.MaxGroundPatchesPerFrame;
+        var biomes = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
+        var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
         foreach (var (planet, tree) in _ground.Trees)
         {
-            if (!_ships.Between(_spaces.SlotOf(planet), slot, out var pose) || tree.Visible.Count == 0 || !planet.Has<MaterialComponent>() || planet.Get<MaterialComponent>().DescriptorSet.Handle == 0) continue;
+            if (tree.Visible.Count == 0 || !_ships.Between(_spaces.SlotOf(planet), slot, out var pose) || !planet.Has<MaterialComponent>()) continue;
+            var matDesc = planet.Get<MaterialComponent>().DescriptorSet;
+            if (matDesc.Handle == 0) continue;
+
             var settings = planet.Get<PlanetComponent>();
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             var ground = new Planet(tree, frame, pose);
-            var biomes = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
-            uint firstBiome = _biomes;
-            foreach (var id in settings.BiomeList)
+
+            // Cache static GpuBiomeData[] per planet to avoid per-frame Proto.Index string lookups!
+            int bCount = settings.BiomeList.Count;
+            if (!_biomeCache.TryGetValue(planet, out var cachedB) || cachedB.Count != bCount)
             {
-                if (_biomes >= biomes.Length) break;
-                var biome = Proto.Index(id);
-                biomes[(int)_biomes++] = new GpuBiomeData
+                var arr = new GpuBiomeData[bCount];
+                for (int bi = 0; bi < bCount; bi++)
                 {
-                    Color = biome.Color,
-                    Precipitation = biome.Precipitation,
-                    Temperature = biome.Temperature,
-                    GroundLayer = (uint)biome.Ground,
-                    ColorB = biome.ColorB,
-                    ColorC = biome.ColorC
-                };
+                    var biome = Proto.Index(settings.BiomeList[bi]);
+                    arr[bi] = new GpuBiomeData
+                    {
+                        Color = biome.Color,
+                        Precipitation = biome.Precipitation,
+                        Temperature = biome.Temperature,
+                        GroundLayer = (uint)biome.Ground,
+                        ColorB = biome.ColorB,
+                        ColorC = biome.ColorC
+                    };
+                }
+                cachedB = (bCount, arr);
+                _biomeCache[planet] = cachedB;
             }
-            var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-            foreach (var (meshId, at, width, ball) in tree.Visible)
+
+            uint firstBiome = _biomes;
+            int copyBiomes = Math.Min(cachedB.Count, biomes.Length - (int)_biomes);
+            if (copyBiomes > 0)
             {
+                cachedB.Data.AsSpan(0, copyBiomes).CopyTo(biomes.Slice((int)_biomes, copyBiomes));
+                _biomes += (uint)copyBiomes;
+            }
+            uint planetBiomeCount = _biomes - firstBiome;
+
+            // Hoist ALL planet-invariant values outside the per-patch loop!
+            var turn = Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat);
+            var turnVec = new Vector4(turn.X, turn.Y, turn.Z, turn.W);
+            float oceanFlag = _ocean.Drawn(planet) ? 1f : 0f;
+            uint interactionTiles = _interaction.PackTilesAndDebug(tree.Ground);
+            uint seedHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed);
+            float waterRatio = settings.WaterLevelRatio;
+            float planetRadius = settings.Radius;
+
+            var visible = tree.Visible;
+            for (int vIdx = 0; vIdx < visible.Count; vIdx++)
+            {
+                var (meshId, at, width, ball) = visible[vIdx];
                 if (_patches >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) == null) continue;
                 // Textures repeat, so they only need the last few kilometres of where they are.
-                float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
-                var turn = Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat);
+                static float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
                 var middle = (pose.Of(frame.Out(at)) - scene.Origin).ToFloat();
                 patches[region + _patches] = new TerrainInstanceData
                 {
-                    Middle = new Vector4(middle, settings.WaterLevelRatio),
-                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), _ocean.Drawn(planet) ? 1f : 0f),
-                    Turn = new Vector4(turn.X, turn.Y, turn.Z, turn.W),
+                    Middle = new Vector4(middle, waterRatio),
+                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), oceanFlag),
+                    Turn = turnVec,
                     Up = Vector3.Normalize(at.ToFloat()),
                     BiomeBufferOffset = firstBiome,
-                    BiomeCount = _biomes - firstBiome,
-                    PlanetRadius = settings.Radius,
-                    InteractionTilesPerSide = _interaction.PackTilesAndDebug(_ground.Trees[planet].Ground),
-                    PlanetSeedHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed)
+                    BiomeCount = planetBiomeCount,
+                    PlanetRadius = planetRadius,
+                    InteractionTilesPerSide = interactionTiles,
+                    PlanetSeedHash = seedHash
                 };
-                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));
+                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), matDesc, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));
             }
         }
     }
