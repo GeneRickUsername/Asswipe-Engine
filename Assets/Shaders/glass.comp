@@ -93,8 +93,7 @@ void main() {
     }
     if (u_View.reflect_.z <= 0.0) share = 0.0;
     else {
-        float reflOn = u_View.reflect_.w;
-        if (traced && reflOn > 0.5) {
+        if (min(u_View.ambient.w, u_View.reflect_.w) > 0.5) {
             GlassRay ray = GlassRayFrom(p + n * off, mirrored);
             Seen(ray, u_View.reflect_.y, false, uvec3(at, 77u), back);
             back = min(back, vec3(BRIGHTEST));

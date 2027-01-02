@@ -187,24 +187,21 @@ void main() {
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_DepthMap, 0));
     float depth = texelFetch(u_DepthMap, pixelCoord, 0).r;
 
-    // Hoist scalar SSBO flags at uniform top-level to prevent Mesa lavapipe/gallivm empty-exec-mask NULL descriptor derefs.
-    float airOn = u_Air.sunLight.a;
-    float spaceOn = u_Air.space.w;
-    float spomReady = u_Air.spomSunColor.a;
-    float spomRadius = u_Air.spomOrigin.w;
-
     // Background / Sky Handling (reversed Z: nothing drawn leaves the cleared 0)
     if (depth <= 0.0) {
         out_Color = texelFetch(u_RT0, pixelCoord, 0);
         vec3 viewDir = normalize(FromCamera(uv, 1.0));
-        // Origin-tiered far-planet SPOM fallback: fills horizons beyond local GroundTree patches and entire orbital planets!
-        vec3 spomColor;
-        if (spomReady >= 0.5 && spomRadius > 1.0 && TracePlanetSpom(viewDir, spomColor)) {
-            if (any(isnan(spomColor)) || any(isinf(spomColor))) spomColor = vec3(0.0);
-            out_Color = vec4(spomColor * pc.ambientFallback.w, 1.0);
-            return;
+        // Origin-tiered far-planet SPOM fallback: single-scalar gate (no short-circuit &&/|| between SSBO loads
+        // so spirv-opt/nir_opt_sink cannot sink a second SSBO load into an empty-exec-mask block on Mesa lavapipe).
+        if (u_Air.spomSunColor.a > 0.5) {
+            vec3 spomColor;
+            if (TracePlanetSpom(viewDir, spomColor)) {
+                if (any(isnan(spomColor)) || any(isinf(spomColor))) spomColor = vec3(0.0);
+                out_Color = vec4(spomColor * pc.ambientFallback.w, 1.0);
+                return;
+            }
         }
-        if (airOn > 0.5 || spaceOn > 0.5) {
+        if (max(u_Air.sunLight.a, u_Air.space.w) > 0.5) {
             vec3 below = normalize(FromCamera(uv + vec2(0.0, 1.0 / float(textureSize(u_DepthMap, 0).y)), 1.0));
             out_Color.rgb += min(SkyRadiance(viewDir, length(below - viewDir)) * pc.ambientFallback.w, vec3(60000.0)); // as much as the picture can hold
         }
@@ -314,7 +311,7 @@ void main() {
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
         // Sunlight comes through the planet's air: redder and weaker when low, gone once the planet is in the way.
         // Uses camera-relative (u_Air.camera.xyz + fromCamera) to stay exact even on 6,371 km Earth-scale planets!
-        if (lightType == 0 && airOn > 0.5) {
+        if (float(lightType == 0u) * u_Air.sunLight.a > 0.5) {
             vec3 fromCentre = u_Air.camera.xyz + fromCamera;
             float r = length(fromCentre);
             radiance *= SunThroughAir(r, dot(fromCentre / max(r, 1.0), L));
@@ -382,7 +379,7 @@ void main() {
     // debugColor = indirectLighting;
     debugColor = directAccumulation + indirectLighting + albedo * GlowOf(texelFetch(u_RT0, pixelCoord, 0).a);
     // Physical aerial perspective, planetary cloud layer, and cloud shadows (0 extra passes; crisp up close, rich from air & orbit!)
-    if (airOn > 0.5 && distToCam > 1.0)
+    if (u_Air.sunLight.a * step(1.0, distToCam) > 0.5)
         debugColor = ApplyAerialPerspectiveAndClouds(debugColor, fromCamera, distToCam);
     // Guard against any NaN/Inf pixel from G-buffer geometry poisoning the 7-mip bloom pyramid & blacking out the frame!
     if (any(isnan(debugColor)) || any(isinf(debugColor))) debugColor = vec3(0.0);

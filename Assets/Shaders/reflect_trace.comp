@@ -37,9 +37,7 @@ void main() {
     if (!ShinyAt(FullPixel(at), s)) { imageStore(u_To, at, vec4(0.0, 0.0, 0.0, -1.0)); return; }
     vec3 dir = reflect(-s.v, s.n);
     float most = u_View.reflect_.x;
-    float reflOn = u_View.reflect_.w;
-    float ambOn = u_View.ambient.w;
-    float rough = (reflOn < 0.5 || ambOn < 0.5) ? 1.0 : smoothstep(most * 0.6, most, s.roughness);
+    float rough = min(u_View.reflect_.w, u_View.ambient.w) < 0.5 ? 1.0 : smoothstep(most * 0.6, most, s.roughness);
     vec3 light = vec3(0.0);
     float away = 0.0;
     if (rough < 1.0) {

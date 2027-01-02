@@ -358,9 +358,7 @@ void main() {
             // Sample Local 2D Advected Wind Sim (1 bilinear fetch per surviving blade -> 0 fetches in grass.vert!)
             vec3 localWindWorld = vec3(0.0);
             float localGust = -1.0; // negative signals grass.vert to fall back to procedural breeze outside 160m box
-            float fluidActive = u_Fluid.upAndActive.w;
-            float fluidWindSpan = u_Fluid.windAnchorAndSize.w;
-            if (fluidActive > 0.5 && fluidWindSpan > 1.0) {
+            if (min(u_Fluid.upAndActive.w, u_Fluid.windAnchorAndSize.w - 0.5) > 0.5) {
                 vec3 relW = planetPos - u_Fluid.windAnchorAndSize.xyz;
                 vec2 wUv = vec2(dot(relW, u_Fluid.tanU.xyz), dot(relW, u_Fluid.tanV.xyz)) / u_Fluid.windAnchorAndSize.w + 0.5;
                 if (wUv.x > 0.01 && wUv.x < 0.99 && wUv.y > 0.01 && wUv.y < 0.99) {

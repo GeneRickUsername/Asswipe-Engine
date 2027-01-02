@@ -419,7 +419,7 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     vec4 spomLight = u_Air.spomLight;
     vec4 spomSunColor = u_Air.spomSunColor;
     float airActive = u_Air.sunLight.a;
-    if (spomSunColor.a < 0.5 || spomOrigin.w <= 1.0) return false;
+    if (min(spomSunColor.a, spomOrigin.w - 0.5) < 0.5) return false;
 
     vec3 camP = spomOrigin.xyz;
     float R = spomOrigin.w;

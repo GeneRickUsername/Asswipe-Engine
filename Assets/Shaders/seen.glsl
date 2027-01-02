@@ -6,9 +6,7 @@ const float BRIGHTEST = 16.0;
 
 vec3 Sky(vec3 dir) {
     // The sun itself is already there as a highlight.
-    float airOn = u_Air.sunLight.a;
-    float spaceOn = u_Air.space.w;
-    if (airOn > 0.5 || spaceOn > 0.5) return min(SkyRadiance(dir, 0.002), vec3(4.0));
+    if (max(u_Air.sunLight.a, u_Air.space.w) > 0.5) return min(SkyRadiance(dir, 0.002), vec3(4.0));
     return u_View.ambient.rgb;
 }
 

@@ -523,9 +523,7 @@ void main() {
     //  - Steep cliffs: tall wet spray/splash zone (~3.6 m) + dark olive intertidal kelp/algae waterline band
     float wetTopM = mix(WET_BAND_M, 3.6, rockFromSlope) + (macroMid - 0.5) * mix(0.5, 1.0, rockFromSlope);
     float wet = (1.0 - smoothstep(-0.3, wetTopM, aboveSeaM)) * smoothstep(-SHORE_M * 0.6, -0.1, aboveSeaM);
-    float fluidActive = u_Fluid.upAndActive.w;
-    float fluidSeaSpan = u_Fluid.seaAnchorAndSize.w;
-    if (camDist < 42.0 && fluidActive > 0.5 && fluidSeaSpan > 1.0 && aboveSeaM > -1.5 && aboveSeaM < 4.5) {
+    if (camDist < 42.0 && min(u_Fluid.upAndActive.w, u_Fluid.seaAnchorAndSize.w - 0.5) > 0.5 && aboveSeaM > -1.5 && aboveSeaM < 4.5) {
         vec3 relF = fragPlanetPos - u_Fluid.seaAnchorAndSize.xyz;
         vec2 fUv = vec2(dot(relF, u_Fluid.tanU.xyz), dot(relF, u_Fluid.tanV.xyz)) / u_Fluid.seaAnchorAndSize.w + 0.5;
         if (fUv.x > 0.01 && fUv.x < 0.99 && fUv.y > 0.01 && fUv.y < 0.99) {
