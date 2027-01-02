@@ -1,21 +1,17 @@
 using System.Numerics;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Shared.Maps;
+using Asswipe.Shared.Prototypes.Maps;
 using static Asswipe.Client.Graphics.TrimSheetGenerator;
 
 namespace Asswipe.Client.Graphics;
 
-/// <summary>Archetype identifiers for modular settlement buildings and street props (all UV-mapped to X-seamless trim sheets).</summary>
-public enum BuildingArchetype : byte
+/// <summary>What stands in the streets of a settlement (all UV-mapped to X-seamless trim sheets). Houses are built from a <see cref="HouseDesign"/>.</summary>
+public enum StreetPropKind : byte
 {
-    CottageSmall = 0,
-    CottageLong = 1,
-    TownhouseNarrow = 2,
-    ShopCorner = 3,
-    Warehouse = 4,
-    CityMidrise = 5,
-    StreetLamp = 6,
-    MarketStall = 7,
-    StoneWell = 8
+    StreetLamp,
+    MarketStall,
+    StoneWell
 }
 
 /// <summary>Road surface material strip selector on <see cref="TrimSheetKind.Road"/>.</summary>
@@ -32,19 +28,23 @@ public enum RoadSurfaceKind : byte
 /// window panes, street props, and terrain-conforming spherical road ribbons — all UV-unwrapped onto
 /// <see cref="TrimSheetGenerator"/>'s X-axis seamless PBR trim sheets with SPOM/POM heightmaps.
 /// </summary>
-public static class SettlementMeshBuilder
+public static partial class SettlementMeshBuilder
 {
     /// <summary>Meters per 1.0 U-tile along the seamless X axis of architectural trim sheets.</summary>
     public const float TileMeters = 4.0f;
     /// <summary>Meters per 1.0 U-tile for roads &amp; plazas (3.2 m matches 16x16 cobbles at ~20 cm each = true 1:1 rock aspect ratio!).</summary>
     public const float RoadTileMeters = 3.2f;
-    private const float WallThick = 0.28f;
+    private const float WallThick = HouseDesigns.WallThick;
     private const float FloorY = 0.24f;
     private static readonly Vector4 White = Vector4.One;
 
-    public readonly record struct ColliderBox(Vector3 Center, Vector3 Size);
-    public readonly record struct DoorOpening(Vector3 HingeLocal, float Width, float Height, float YawDeg, bool Arched);
-    public readonly record struct WindowOpening(Vector3 CenterLocal, float Width, float Height, float YawDeg);
+    /// <summary>A solid box. <paramref name="Yaw"/> is in radians.</summary>
+    public readonly record struct ColliderBox(Vector3 Center, Vector3 Size, float Yaw = 0f);
+    public sealed record Shape(Vertex[] Vertices, uint[] Indices);
+    /// <summary>A doorway. <paramref name="Leaf"/> is the door itself, from its hinge, if it isn't the usual square one.</summary>
+    public readonly record struct DoorOpening(Vector3 HingeLocal, float Width, float Height, float YawDeg, HouseTop Top, Shape? Leaf = null);
+    /// <summary>A window. <paramref name="Pane"/> is its glass, around its middle, if it isn't the usual square one.</summary>
+    public readonly record struct WindowOpening(Vector3 CenterLocal, float Width, float Height, float YawDeg, HouseTop Top = HouseTop.Square, Shape? Pane = null);
 
     public sealed record BuildingSpec(
         Vertex[] Vertices,
@@ -52,15 +52,19 @@ public static class SettlementMeshBuilder
         ColliderBox[] Colliders,
         DoorOpening[] Doors,
         WindowOpening[] Windows,
+        Vector3[] SolidVertices,
         uint[] SolidIndices,
         Staircase[] Stairs);
 
     /// <summary>A flight of stairs: where its first step begins and where it arrives, on the floors.</summary>
     public readonly record struct Staircase(Vector3 Foot, Vector3 Head);
 
-    private readonly record struct Opening(float CenterS, float BottomY, float Width, float Height, bool IsDoor, bool Arched);
+    private readonly record struct Opening(float CenterS, float BottomY, float Width, float Height, bool IsDoor, HouseTop Top, bool Shutters = false)
+    {
+        public bool Arched => Top == HouseTop.Keystone;
+    }
 
-    private sealed class MeshAcc
+    private sealed partial class MeshAcc
     {
         public readonly List<Vertex> Verts = new(1024);
         public readonly List<uint> Indices = new(2048);
@@ -214,15 +218,14 @@ public static class SettlementMeshBuilder
                 // Interior face (-outNormal)
                 Quad(Pt(s1, y0, -thickness * 0.5f), Pt(s0, y0, -thickness * 0.5f), Pt(s0, y1, -thickness * 0.5f), Pt(s1, y1, -thickness * 0.5f), u0, u1, intSub);
 
-                if (collide && addColliders)
-                {
-                    Vector3 c = Pt((s0 + s1) * 0.5f, (y0 + y1) * 0.5f, 0f);
-                    float span = s1 - s0;
-                    float h = y1 - y0;
-                    bool alongX = MathF.Abs(rightV.X) > 0.5f;
-                    Vector3 sz = alongX ? new Vector3(span, h, thickness) : new Vector3(thickness, h, span);
-                    Colliders.Add(new ColliderBox(c, sz));
-                }
+                if (collide) Solidify(s0, s1, y0, y1);
+            }
+
+            void Solidify(float s0, float s1, float y0, float y1)
+            {
+                if (!addColliders) return;
+                bool alongX = MathF.Abs(rightV.X) > 0.5f;
+                Colliders.Add(new ColliderBox(Pt((s0 + s1) * 0.5f, (y0 + y1) * 0.5f, 0f), alongX ? new Vector3(s1 - s0, y1 - y0, thickness) : new Vector3(thickness, y1 - y0, s1 - s0)));
             }
 
             // Sort openings left-to-right along s
@@ -243,20 +246,28 @@ public static class SettlementMeshBuilder
                 if (oy0 > yBottom + 0.04f)
                     SolidPatch(o0, o1, yBottom, oy0, collide: true);
                 // Lintel header wall above opening
-                if (oy1 < yTop - 0.04f)
+                bool round = op.Top == HouseTop.Round;
+                var arch = new Arch((o0 + o1) * 0.5f, (o1 - o0) * 0.5f, oy1, oy1 - oy0);
+                if (round)
+                {
+                    ArchedHead(Pt, arch, yBottom, yTop, thickness, length, extStrip, intStrip);
+                    Solidify(o0, o1, oy1, yTop);
+                }
+                else if (oy1 < yTop - 0.04f)
                     SolidPatch(o0, o1, oy1, yTop, collide: true);
 
                 // Interior jamb, sill, and header reveal faces so wall thickness (0.28 m) reads crisply!
                 float hd = thickness * 0.5f;
                 // Left jamb (facing +rightV)
-                Quad(Pt(o0, oy0, -hd), Pt(o0, oy0, hd), Pt(o0, oy1, hd), Pt(o0, oy1, -hd), 0f, thickness / TileMeters, Belt);
+                float jamb = round ? arch.Spring : oy1;
+                Quad(Pt(o0, oy0, hd), Pt(o0, oy0, -hd), Pt(o0, jamb, -hd), Pt(o0, jamb, hd), 0f, thickness / TileMeters, Belt);
                 // Right jamb (facing -rightV)
-                Quad(Pt(o1, oy0, hd), Pt(o1, oy0, -hd), Pt(o1, oy1, -hd), Pt(o1, oy1, hd), 0f, thickness / TileMeters, Belt);
+                Quad(Pt(o1, oy0, -hd), Pt(o1, oy0, hd), Pt(o1, jamb, hd), Pt(o1, jamb, -hd), 0f, thickness / TileMeters, Belt);
                 // Top soffit reveal (facing -Y)
-                Quad(Pt(o0, oy1, hd), Pt(o1, oy1, hd), Pt(o1, oy1, -hd), Pt(o0, oy1, -hd), 0f, (o1 - o0) / TileMeters, Belt);
+                if (!round) Quad(Pt(o0, oy1, -hd), Pt(o1, oy1, -hd), Pt(o1, oy1, hd), Pt(o0, oy1, hd), 0f, (o1 - o0) / TileMeters, Belt);
                 // Bottom sill reveal (facing +Y)
                 if (!op.IsDoor)
-                    Quad(Pt(o0, oy0, -hd), Pt(o1, oy0, -hd), Pt(o1, oy0, hd), Pt(o0, oy0, hd), 0f, (o1 - o0) / TileMeters, Foundation);
+                    Quad(Pt(o0, oy0, hd), Pt(o1, oy0, hd), Pt(o1, oy0, -hd), Pt(o0, oy0, -hd), 0f, (o1 - o0) / TileMeters, Foundation);
 
                 // Decorative architectural surround + record opening for real Door / Glass entity!
                 float opW = o1 - o0;
@@ -266,9 +277,12 @@ public static class SettlementMeshBuilder
                 if (op.IsDoor)
                 {
                     // Carved timber/stone door jambs & arched lintel hood
-                    OrientedBox(Pt(o0 - 0.07f, oy0 + opH * 0.5f, hd + 0.04f), rightV, outNormal, 0.14f, opH + 0.12f, 0.12f, Belt);
-                    OrientedBox(Pt(o1 + 0.07f, oy0 + opH * 0.5f, hd + 0.04f), rightV, outNormal, 0.14f, opH + 0.12f, 0.12f, Belt);
-                    OrientedBox(Pt(opMid, oy1 + 0.09f, hd + 0.07f), rightV, outNormal, opW + 0.34f, 0.18f, 0.18f, Cornice);
+                    float postH = round ? arch.Spring - oy0 : opH + 0.12f, postMid = oy0 + (round ? postH : opH) * 0.5f;
+                    OrientedBox(Pt(o0 - 0.07f, postMid, hd + 0.04f), rightV, outNormal, 0.14f, postH, 0.12f, Belt);
+                    OrientedBox(Pt(o1 + 0.07f, postMid, hd + 0.04f), rightV, outNormal, 0.14f, postH, 0.12f, Belt);
+                    if (round) ArchBand(Pt, arch, 0.17f, hd - 0.02f, hd + 0.11f, Foundation);
+                    else OrientedBox(Pt(opMid, oy1 + 0.09f, hd + 0.07f), rightV, outNormal, opW + 0.34f, 0.18f, 0.18f, Cornice);
+                    if (round) OrientedBox(Pt(opMid, oy1 + 0.09f, hd + 0.08f), rightV, outNormal, 0.2f, 0.26f, 0.12f, Foundation);
                     if (op.Arched)
                     {
                         // Arched top corner spandrels + keystone trim (like the storybook arched door!)
@@ -279,15 +293,18 @@ public static class SettlementMeshBuilder
                     OrientedBox(Pt(opMid, oy0 * 0.5f, hd + 0.30f), rightV, outNormal, opW + 0.36f, oy0, 0.62f, Foundation, collide: false);
 
                     // Record hinge at left jamb (o0, oy0, centerline)
-                    Doors.Add(new DoorOpening(Pt(o0, oy0, 0f), opW, opH, yawDeg, op.Arched));
+                    Doors.Add(new DoorOpening(Pt(o0, oy0, 0f), opW, opH, yawDeg, op.Top));
                 }
                 else
                 {
                     // Carved protruding stone window sill + thick wooden lintel + dark wrought-iron cross mullions!
                     OrientedBox(Pt(opMid, oy0 - 0.05f, hd + 0.09f), rightV, outNormal, opW + 0.28f, 0.13f, 0.24f, Foundation);
-                    OrientedBox(Pt(opMid, oy1 + 0.06f, hd + 0.06f), rightV, outNormal, opW + 0.26f, 0.14f, 0.18f, Belt);
-                    OrientedBox(Pt(o0 - 0.04f, oy0 + opH * 0.5f, hd + 0.03f), rightV, outNormal, 0.09f, opH, 0.10f, Belt);
-                    OrientedBox(Pt(o1 + 0.04f, oy0 + opH * 0.5f, hd + 0.03f), rightV, outNormal, 0.09f, opH, 0.10f, Belt);
+                    float postH = (round ? arch.Spring : oy1) - oy0;
+                    if (round) ArchBand(Pt, arch, 0.10f, hd - 0.02f, hd + 0.08f, Belt);
+                    else OrientedBox(Pt(opMid, oy1 + 0.06f, hd + 0.06f), rightV, outNormal, opW + 0.26f, 0.14f, 0.18f, Belt);
+                    OrientedBox(Pt(o0 - 0.04f, oy0 + postH * 0.5f, hd + 0.03f), rightV, outNormal, 0.09f, postH, 0.10f, Belt);
+                    OrientedBox(Pt(o1 + 0.04f, oy0 + postH * 0.5f, hd + 0.03f), rightV, outNormal, 0.09f, postH, 0.10f, Belt);
+                    if (op.Shutters) Shutters(Pt, rightV, outNormal, o0, o1, oy0, postH, hd, endS);
                     if (op.Arched)
                     {
                         OrientedBox(Pt(opMid, oy1 + 0.16f, hd + 0.07f), rightV, outNormal, opW * 0.64f, 0.12f, 0.16f, Foundation);
@@ -295,9 +312,9 @@ public static class SettlementMeshBuilder
                     }
                     // Delicate 3D leaded-window crossbars (thin iron mullions framing the real glass pane)
                     OrientedBox(Pt(opMid, oy0 + opH * 0.5f, 0.02f), rightV, outNormal, 0.045f, opH - 0.04f, 0.055f, Accent);
-                    OrientedBox(Pt(opMid, oy0 + opH * 0.55f, 0.02f), rightV, outNormal, opW - 0.04f, 0.045f, 0.055f, Accent);
+                    OrientedBox(Pt(opMid, round ? arch.Spring : oy0 + opH * 0.55f, 0.02f), rightV, outNormal, opW - 0.04f, 0.045f, 0.055f, Accent);
 
-                    Windows.Add(new WindowOpening(Pt(opMid, oy0 + opH * 0.5f, 0f), opW - 0.02f, opH - 0.02f, yawDeg));
+                    Windows.Add(new WindowOpening(Pt(opMid, oy0 + opH * 0.5f, 0f), opW - 0.02f, opH - 0.02f, yawDeg, op.Top));
                 }
 
                 cursor = o1;
@@ -342,7 +359,7 @@ public static class SettlementMeshBuilder
         public void HollowStory(
             float w, float d, float y0, float h,
             Opening[] front, Opening[] back, Opening[] right, Opening[] left,
-            bool addCeilingBeams = true, Flight? stairs = null)
+            bool addCeilingBeams = true, Flight? stairs = null, HouseTimber timber = HouseTimber.Framed)
         {
             float t = WallThick;
             float y1 = y0 + h;
@@ -353,19 +370,25 @@ public static class SettlementMeshBuilder
 
             // Corner vertical dark-oak structural quoins + horizontal timber sill/eave beams (true 3D wood framing!)
             float qx = w * 0.5f + 0.02f, qz = d * 0.5f + 0.02f;
-            Box( qx, y0,  qz, 0.22f, h, 0.22f, Belt);
-            Box(-qx, y0,  qz, 0.22f, h, 0.22f, Belt);
-            Box( qx, y0, -qz, 0.22f, h, 0.22f, Belt);
-            Box(-qx, y0, -qz, 0.22f, h, 0.22f, Belt);
-            // Horizontal dark-oak timber stringers along top & bottom of every story
-            Box(0f, y0,            qz + 0.01f, w + 0.14f, 0.15f, 0.14f, Belt);
-            Box(0f, y1 - 0.16f,    qz + 0.01f, w + 0.14f, 0.16f, 0.14f, Belt);
-            Box(0f, y0,           -qz - 0.01f, w + 0.14f, 0.15f, 0.14f, Belt);
-            Box(0f, y1 - 0.16f,   -qz - 0.01f, w + 0.14f, 0.16f, 0.14f, Belt);
-            Box( qx + 0.01f, y0,          0f, 0.14f, 0.15f, d + 0.14f, Belt);
-            Box( qx + 0.01f, y1 - 0.16f,  0f, 0.14f, 0.16f, d + 0.14f, Belt);
-            Box(-qx - 0.01f, y0,          0f, 0.14f, 0.15f, d + 0.14f, Belt);
-            Box(-qx - 0.01f, y1 - 0.16f,  0f, 0.14f, 0.16f, d + 0.14f, Belt);
+            if (timber != HouseTimber.None)
+            {
+                Box( qx, y0,  qz, 0.22f, h, 0.22f, Belt);
+                Box(-qx, y0,  qz, 0.22f, h, 0.22f, Belt);
+                Box( qx, y0, -qz, 0.22f, h, 0.22f, Belt);
+                Box(-qx, y0, -qz, 0.22f, h, 0.22f, Belt);
+            }
+            if (timber == HouseTimber.Framed)
+            {
+                // Horizontal dark-oak timber stringers along top & bottom of every story
+                Box(0f, y0,            qz + 0.01f, w + 0.14f, 0.15f, 0.14f, Belt);
+                Box(0f, y1 - 0.16f,    qz + 0.01f, w + 0.14f, 0.16f, 0.14f, Belt);
+                Box(0f, y0,           -qz - 0.01f, w + 0.14f, 0.15f, 0.14f, Belt);
+                Box(0f, y1 - 0.16f,   -qz - 0.01f, w + 0.14f, 0.16f, 0.14f, Belt);
+                Box( qx + 0.01f, y0,          0f, 0.14f, 0.15f, d + 0.14f, Belt);
+                Box( qx + 0.01f, y1 - 0.16f,  0f, 0.14f, 0.16f, d + 0.14f, Belt);
+                Box(-qx - 0.01f, y0,          0f, 0.14f, 0.15f, d + 0.14f, Belt);
+                Box(-qx - 0.01f, y1 - 0.16f,  0f, 0.14f, 0.16f, d + 0.14f, Belt);
+            }
 
             if (addCeilingBeams)
             {
@@ -443,10 +466,10 @@ public static class SettlementMeshBuilder
         /// Square turret over the front right corner of a house, with a window to each street. Only what stands outside of the house
         /// is built: inside is the room as it was.
         /// </summary>
-        public void CornerTurret(float houseX, float houseZ, float cx, float cz, float size, float yBase, float height, float belowX, float belowZ)
+        public void CornerTurret(float houseX, float houseZ, float cx, float cz, float size, float yBase, float height, float belowX, float belowZ, HouseTop top)
         {
             float h = size * 0.5f, x0 = cx - h, x1 = cx + h, z0 = cz - h, z1 = cz + h, t = WallThick;
-            var window = new[] { new Opening(0f, yBase + 1.15f, size - 0.95f, 1.45f, IsDoor: false, Arched: true) };
+            var window = new[] { new Opening(0f, yBase + 1.15f, size - 0.95f, 1.45f, IsDoor: false, top) };
             PiercedWall(new(cx, 0f, z1 - t * 0.5f), Vector3.UnitZ, 0f, size, yBase, yBase + height, t, window, Wall, Window);
             PiercedWall(new(x1 - t * 0.5f, 0f, cz), Vector3.UnitX, 90f, size, yBase, yBase + height, t, window, Wall, Window);
             Box(x0 + t * 0.5f, yBase, (houseZ + z1 - t) * 0.5f, t, height, z1 - t - houseZ, Wall, Belt, collide: true);
@@ -818,9 +841,9 @@ public static class SettlementMeshBuilder
         }
 
         /// <summary>Highest step of a staircase (m). Well under the step height of a character, so walking up never turns into climbing.</summary>
-        private const float HighestStep = 0.20f;
+        private const float HighestStep = HouseDesigns.HighestStep;
         /// <summary>Free width on each side of a flight of stairs (m), for the shoulders.</summary>
-        private const float StairMargin = 0.30f;
+        private const float StairMargin = HouseDesigns.StairMargin;
 
         /// <summary>A flight of stairs up along +Z from <see cref="Z0"/>. The floor over it has a hole for it.</summary>
         public readonly record struct Flight(float X, float Z0, float Width, float Run)
@@ -877,280 +900,13 @@ public static class SettlementMeshBuilder
         }
     }
 
-    /// <summary>Builds a complete hollow enterable storybook building or street prop with exact compound colliders and real door/window openings.</summary>
-    public static BuildingSpec BuildBuilding(BuildingArchetype archetype)
+    public static BuildingSpec BuildStreetProp(StreetPropKind kind)
     {
         var acc = new MeshAcc();
 
-        switch (archetype)
+        switch (kind)
         {
-            case BuildingArchetype.CottageSmall:
-            {
-                float w = 6.4f, d = 5.4f;
-                // Solid stone foundation strictly below FloorY (anchors on curved hills, never fills the room!)
-                acc.Box(0f, -3.0f, 0f, w + 0.26f, 3.0f + FloorY, d + 0.26f, Foundation, Door, collide: true);
-                acc.HollowStory(w, d, FloorY, 2.95f,
-                    front: new[]
-                    {
-                        new Opening(-1.25f, FloorY, 1.25f, 2.28f, IsDoor: true, Arched: true),
-                        new Opening( 1.20f, FloorY + 0.85f, 1.35f, 1.48f, IsDoor: false, Arched: true)
-                    },
-                    back: new[] { new Opening(0f, FloorY + 0.90f, 1.30f, 1.35f, IsDoor: false, Arched: false) },
-                    right: new[] { new Opening(0f, FloorY + 0.90f, 1.25f, 1.35f, IsDoor: false, Arched: true) },
-                    left: new[] { new Opening(0f, FloorY + 0.90f, 1.20f, 1.35f, IsDoor: false, Arched: false) });
-                acc.ArchedPorchHood(-1.25f, FloorY + 2.65f, d * 0.5f, 1.95f, 0.75f);
-                acc.Box(0f, FloorY + 2.92f, 0f, w + 0.38f, 0.24f, d + 0.38f, Cornice, Cornice);
-                acc.GableRoof(w, d, 2.95f + FloorY, FloorY + 3.12f, 2.55f, 0.52f, new[] { new MeshAcc.DormerCut(1.15f, 1.50f) });
-                acc.SteppedChimney(w * 0.30f, FloorY + 3.70f, -d * 0.16f, 2.55f);
-                break;
-            }
-            case BuildingArchetype.CottageLong:
-            {
-                // Hero Old-World storybook inn/apothecary inspired directly by the user's reference picture:
-                // arched plank door + hanging iron sign on left, arched parlor window under timber porch hood center,
-                // half-timbered bay window on right, dormers & chimney!
-                float w = 9.4f, d = 6.2f;
-                acc.Box(0f, -3.0f, 0f, w + 0.28f, 3.0f + FloorY, d + 0.28f, Foundation, Door, collide: true);
-                acc.HollowStory(w, d, FloorY, 3.15f,
-                    front: new[]
-                    {
-                        new Opening(-2.85f, FloorY, 1.28f, 2.34f, IsDoor: true, Arched: true),
-                        new Opening(-0.20f, FloorY + 0.78f, 1.48f, 1.68f, IsDoor: false, Arched: true),
-                        new Opening( 2.70f, FloorY + 0.70f, 1.95f, 1.60f, IsDoor: false, Arched: false)
-                    },
-                    back: new[]
-                    {
-                        new Opening(-2.1f, FloorY + 0.85f, 1.35f, 1.45f, IsDoor: false, Arched: false),
-                        new Opening( 2.1f, FloorY + 0.85f, 1.35f, 1.45f, IsDoor: false, Arched: false)
-                    },
-                    right: new[] { new Opening(0f, FloorY + 0.90f, 1.40f, 1.45f, IsDoor: false, Arched: true) },
-                    left: new[] { new Opening(0f, FloorY + 0.90f, 1.30f, 1.40f, IsDoor: false, Arched: true) });
-
-                // Storybook facade details: hanging iron sign, arched hood, timber bay window on the ground floor
-                acc.HangingShopSign(-3.85f, FloorY + 2.68f, d * 0.5f, Vector3.UnitZ);
-                acc.ArchedPorchHood(-0.20f, FloorY + 2.86f, d * 0.5f, 2.35f, 0.82f);
-                acc.BayWindowOriel(2.70f, FloorY + 0.10f, d * 0.5f, 2.45f, 2.20f, 0.78f);
-
-                // Jettied eaves + steep terracotta gable roof + dormer + crooked chimney
-                acc.CorbelRow(w, d, FloorY + 3.15f, 6, 4);
-                acc.Box(0f, FloorY + 3.15f, 0f, w + 0.44f, 0.26f, d + 0.44f, Cornice, Cornice);
-                acc.GableRoof(w, d, 3.15f + FloorY, FloorY + 3.38f, 3.05f, 0.58f, new[] { new MeshAcc.DormerCut(-1.60f, 1.65f), new MeshAcc.DormerCut(2.20f, 1.65f) });
-                acc.SteppedChimney(-w * 0.36f, FloorY + 4.10f, -d * 0.14f, 2.75f);
-                break;
-            }
-            case BuildingArchetype.TownhouseNarrow:
-            {
-                // 2-story jettied Prague/Rothenburg townhouse with cantilevered upper floor, oriel & interior stairs!
-                float w1 = 6.2f, d1 = 7.0f;
-                float w2 = 6.9f, d2 = 7.7f; // cantilevered +0.35 m overhang on every side!
-                float h1 = 3.10f, h2 = 2.95f;
-                acc.Box(0f, -3.0f, 0f, w1 + 0.26f, 3.0f + FloorY, d1 + 0.26f, Foundation, Door, collide: true);
-                var stairs = new MeshAcc.Flight(-w1 * 0.5f + 0.90f, -d1 * 0.5f + 0.8f, 1.15f, 4.2f);
-                acc.HollowStory(w1, d1, FloorY, h1, stairs: stairs,
-                    front: new[]
-                    {
-                        new Opening(-1.25f, FloorY, 1.28f, 2.34f, IsDoor: true, Arched: true),
-                        new Opening( 1.25f, FloorY + 0.72f, 1.55f, 1.65f, IsDoor: false, Arched: true)
-                    },
-                    back: new[] { new Opening(0f, FloorY + 0.85f, 1.45f, 1.50f, IsDoor: false, Arched: false) },
-                    right: new[] { new Opening(0.6f, FloorY + 0.90f, 1.35f, 1.45f, IsDoor: false, Arched: false) },
-                    left: new[] { new Opening(-0.6f, FloorY + 0.90f, 1.35f, 1.45f, IsDoor: false, Arched: false) });
-
-                // Second floor slab (leaves stairwell cutout along left rear!) + interior wooden stairs
-                float y2 = FloorY + h1;
-                acc.CorbelRow(w1, d1, y2, 4, 4);
-                acc.UpperFloor(w2, d2, w1, y2 + 0.08f, stairs);
-                acc.InteriorStairs(stairs, FloorY, y2 + 0.08f);
-
-                acc.HollowStory(w2, d2, y2 + 0.08f, h2,
-                    front: new[]
-                    {
-                        new Opening(-1.95f, y2 + 0.85f, 1.15f, 1.50f, IsDoor: false, Arched: true),
-                        new Opening( 1.95f, y2 + 0.85f, 1.15f, 1.50f, IsDoor: false, Arched: true)
-                    },
-                    back: new[] { new Opening(0f, y2 + 0.90f, 1.45f, 1.45f, IsDoor: false, Arched: false) },
-                    right: new[] { new Opening(0f, y2 + 0.90f, 1.35f, 1.45f, IsDoor: false, Arched: true) },
-                    left: new[] { new Opening(0f, y2 + 0.90f, 1.35f, 1.45f, IsDoor: false, Arched: false) });
-
-                acc.BayWindowOriel(0f, y2 + 0.12f, d2 * 0.5f, 2.05f, 2.15f, 0.72f);
-                acc.Box(0f, y2 + h2 + 0.06f, 0f, w2 + 0.42f, 0.28f, d2 + 0.42f, Cornice, Cornice);
-                acc.GableRoof(w2, d2, y2 + 0.08f + h2, y2 + h2 + 0.30f, 2.85f, 0.50f);
-                acc.SteppedChimney(w2 * 0.28f, y2 + h2 + 0.80f, -d2 * 0.15f, 2.65f);
-                break;
-            }
-            case BuildingArchetype.ShopCorner:
-            {
-                // Grand corner tavern/apothecary with 2 street entrances, hanging signs, projecting corner turret & steep hipped roof!
-                float w1 = 8.0f, d1 = 8.0f;
-                float w2 = 8.7f, d2 = 8.7f;
-                float h1 = 3.25f, h2 = 3.05f;
-                acc.Box(0f, -3.0f, 0f, w1 + 0.28f, 3.0f + FloorY, d1 + 0.28f, Foundation, Door, collide: true);
-                var stairs = new MeshAcc.Flight(-w1 * 0.5f + 0.95f, -d1 * 0.5f + 0.9f, 1.20f, 4.5f);
-                acc.HollowStory(w1, d1, FloorY, h1, stairs: stairs,
-                    front: new[]
-                    {
-                        new Opening(-1.95f, FloorY, 1.32f, 2.38f, IsDoor: true, Arched: true),
-                        new Opening( 1.45f, FloorY + 0.65f, 2.10f, 1.85f, IsDoor: false, Arched: true)
-                    },
-                    back: new[] { new Opening(0f, FloorY + 0.85f, 1.50f, 1.50f, IsDoor: false, Arched: false) },
-                    right: new[]
-                    {
-                        new Opening(-1.55f, FloorY + 0.70f, 1.80f, 1.75f, IsDoor: false, Arched: true),
-                        new Opening( 1.75f, FloorY, 1.25f, 2.34f, IsDoor: true, Arched: true)
-                    },
-                    left: new[] { new Opening(0f, FloorY + 0.85f, 1.50f, 1.50f, IsDoor: false, Arched: true) });
-
-                acc.ArchedPorchHood(1.45f, FloorY + 2.88f, d1 * 0.5f, 2.75f, 0.85f);
-                acc.HangingShopSign(-3.20f, FloorY + 2.75f, d1 * 0.5f, Vector3.UnitZ);
-                acc.HangingShopSign(w1 * 0.5f, FloorY + 2.75f, 3.10f, Vector3.UnitX);
-
-                float y2 = FloorY + h1;
-                acc.CorbelRow(w1, d1, y2, 5, 5);
-                acc.UpperFloor(w2, d2, w1, y2 + 0.08f, stairs);
-                acc.InteriorStairs(stairs, FloorY, y2 + 0.08f);
-
-                acc.HollowStory(w2, d2, y2 + 0.08f, h2,
-                    front: new[]
-                    {
-                        new Opening(-1.90f, y2 + 0.85f, 1.45f, 1.60f, IsDoor: false, Arched: true),
-                        new Opening( 1.90f, y2 + 0.85f, 1.45f, 1.60f, IsDoor: false, Arched: true)
-                    },
-                    back: new[]
-                    {
-                        new Opening(-1.80f, y2 + 0.90f, 1.35f, 1.45f, IsDoor: false, Arched: false),
-                        new Opening( 1.80f, y2 + 0.90f, 1.35f, 1.45f, IsDoor: false, Arched: false)
-                    },
-                    right: new[]
-                    {
-                        new Opening(-1.80f, y2 + 0.85f, 1.45f, 1.60f, IsDoor: false, Arched: true),
-                        new Opening( 1.80f, y2 + 0.85f, 1.45f, 1.60f, IsDoor: false, Arched: true)
-                    },
-                    left: new[] { new Opening(0f, y2 + 0.85f, 1.50f, 1.55f, IsDoor: false, Arched: true) });
-
-                // Signature storybook corner turret perched on the front-right corner!
-                float tx = w2 * 0.5f - 0.15f, tz = d2 * 0.5f - 0.15f;
-                acc.CornerTurret(w2 * 0.5f, d2 * 0.5f, tx, tz, 2.20f, y2 - 0.25f, h2 + 0.75f, w1 * 0.5f, d1 * 0.5f);
-                acc.ConicalTurret(tx, y2 + h2 + 0.46f, tz, 1.78f, 3.55f);
-
-                acc.Box(0f, y2 + h2 + 0.06f, 0f, w2 + 0.48f, 0.30f, d2 + 0.48f, Cornice, Cornice);
-                acc.HipRoof(w2, d2, y2 + 0.08f + h2, y2 + h2 + 0.34f, 2.95f, 0.56f, new[] { new MeshAcc.DormerCut(-1.55f, 1.65f) });
-                acc.SteppedChimney(-w2 * 0.28f, y2 + h2 + 1.00f, -d2 * 0.22f, 2.80f);
-                break;
-            }
-            case BuildingArchetype.Warehouse:
-            {
-                // Tall enterable timber-framed guildhall / carriage house with wide arched doorway & upper clerestory glass!
-                float w = 11.4f, d = 7.8f, h = 4.45f;
-                acc.Box(0f, -3.0f, 0f, w + 0.30f, 3.0f + FloorY, d + 0.30f, Foundation, Door, collide: true);
-                acc.HollowStory(w, d, FloorY, h,
-                    front: new[]
-                    {
-                        new Opening(-3.45f, FloorY + 1.25f, 1.55f, 1.65f, IsDoor: false, Arched: true),
-                        new Opening( 0.00f, FloorY,         2.10f, 2.85f, IsDoor: true,  Arched: true),
-                        new Opening( 3.45f, FloorY + 1.25f, 1.55f, 1.65f, IsDoor: false, Arched: true)
-                    },
-                    back: new[]
-                    {
-                        new Opening(-2.60f, FloorY + 1.25f, 1.50f, 1.55f, IsDoor: false, Arched: false),
-                        new Opening( 2.60f, FloorY + 1.25f, 1.50f, 1.55f, IsDoor: false, Arched: false)
-                    },
-                    right: new[]
-                    {
-                        new Opening(-1.55f, FloorY + 1.25f, 1.45f, 1.55f, IsDoor: false, Arched: true),
-                        new Opening( 1.55f, FloorY + 1.25f, 1.45f, 1.55f, IsDoor: false, Arched: true)
-                    },
-                    left: new[]
-                    {
-                        new Opening(-1.55f, FloorY + 1.25f, 1.45f, 1.55f, IsDoor: false, Arched: true),
-                        new Opening( 1.55f, FloorY + 1.25f, 1.45f, 1.55f, IsDoor: false, Arched: true)
-                    });
-                acc.ArchedPorchHood(0f, FloorY + 3.25f, d * 0.5f, 2.95f, 0.90f);
-                acc.CorbelRow(w, d, FloorY + h, 7, 5);
-                acc.Box(0f, FloorY + h - 0.04f, 0f, w + 0.46f, 0.30f, d + 0.46f, Cornice, Cornice);
-                acc.GableRoof(w, d, FloorY + h, FloorY + h + 0.24f, 3.05f, 0.56f, new[] { new MeshAcc.DormerCut(-2.4f, 1.65f), new MeshAcc.DormerCut(2.4f, 1.65f) });
-                break;
-            }
-            case BuildingArchetype.CityMidrise:
-            {
-                // Grand 3-story Old-World burgher residence (warm jettied timber/stucco + oriel + steep terracotta hip roof & dormers!)
-                float w1 = 9.4f, d1 = 8.6f;
-                float w2 = 10.1f, d2 = 9.3f;
-                float h1 = 3.25f, h2 = 3.00f, h3 = 2.90f;
-                acc.Box(0f, -3.0f, 0f, w1 + 0.30f, 3.0f + FloorY, d1 + 0.30f, Foundation, Door, collide: true);
-                var stairs = new MeshAcc.Flight(-w1 * 0.5f + 1.00f, -d1 * 0.5f + 0.9f, 1.25f, 4.6f);
-                var topStairs = new MeshAcc.Flight(w1 * 0.5f - 0.85f, -d1 * 0.5f + 0.9f, 1.25f, 4.4f);
-                acc.HollowStory(w1, d1, FloorY, h1, stairs: stairs,
-                    front: new[]
-                    {
-                        new Opening(-2.55f, FloorY + 0.68f, 1.80f, 1.80f, IsDoor: false, Arched: true),
-                        new Opening( 0.00f, FloorY,         1.40f, 2.42f, IsDoor: true,  Arched: true),
-                        new Opening( 2.55f, FloorY + 0.68f, 1.80f, 1.80f, IsDoor: false, Arched: true)
-                    },
-                    back: new[]
-                    {
-                        new Opening(-2.2f, FloorY + 0.85f, 1.50f, 1.55f, IsDoor: false, Arched: false),
-                        new Opening( 2.2f, FloorY + 0.85f, 1.50f, 1.55f, IsDoor: false, Arched: false)
-                    },
-                    right: new[]
-                    {
-                        new Opening(-1.8f, FloorY + 0.85f, 1.50f, 1.60f, IsDoor: false, Arched: true),
-                        new Opening( 1.8f, FloorY + 0.85f, 1.50f, 1.60f, IsDoor: false, Arched: true)
-                    },
-                    left: new[]
-                    {
-                        new Opening(-1.8f, FloorY + 0.85f, 1.50f, 1.60f, IsDoor: false, Arched: true),
-                        new Opening( 1.8f, FloorY + 0.85f, 1.50f, 1.60f, IsDoor: false, Arched: true)
-                    });
-                acc.ArchedPorchHood(0f, FloorY + 2.88f, d1 * 0.5f, 2.35f, 0.85f);
-
-                float y2 = FloorY + h1;
-                acc.CorbelRow(w1, d1, y2, 6, 5);
-                acc.UpperFloor(w2, d2, w1, y2 + 0.08f, stairs);
-                acc.InteriorStairs(stairs, FloorY, y2 + 0.08f);
-
-                acc.HollowStory(w2, d2, y2 + 0.08f, h2, stairs: topStairs,
-                    front: new[]
-                    {
-                        new Opening(-2.80f, y2 + 0.85f, 1.50f, 1.62f, IsDoor: false, Arched: true),
-                        new Opening( 0.00f, y2 + 0.85f, 1.65f, 1.65f, IsDoor: false, Arched: true),
-                        new Opening( 2.80f, y2 + 0.85f, 1.50f, 1.62f, IsDoor: false, Arched: true)
-                    },
-                    back: new[]
-                    {
-                        new Opening(-2.4f, y2 + 0.90f, 1.45f, 1.50f, IsDoor: false, Arched: false),
-                        new Opening( 2.4f, y2 + 0.90f, 1.45f, 1.50f, IsDoor: false, Arched: false)
-                    },
-                    right: new[]
-                    {
-                        new Opening(-2.0f, y2 + 0.85f, 1.45f, 1.55f, IsDoor: false, Arched: true),
-                        new Opening( 2.0f, y2 + 0.85f, 1.45f, 1.55f, IsDoor: false, Arched: true)
-                    },
-                    left: new[]
-                    {
-                        new Opening(-2.0f, y2 + 0.85f, 1.45f, 1.55f, IsDoor: false, Arched: true),
-                        new Opening( 2.0f, y2 + 0.85f, 1.45f, 1.55f, IsDoor: false, Arched: true)
-                    });
-
-                float y3 = y2 + 0.08f + h2;
-                acc.UpperFloor(w2, d2, w2, y3 + 0.10f, topStairs);
-                acc.InteriorStairs(topStairs, y2 + 0.08f, y3 + 0.10f);
-                acc.HollowStory(w2, d2, y3 + 0.10f, h3,
-                    front: new[]
-                    {
-                        new Opening(-2.80f, y3 + 0.82f, 1.45f, 1.55f, IsDoor: false, Arched: true),
-                        new Opening( 2.80f, y3 + 0.82f, 1.45f, 1.55f, IsDoor: false, Arched: true)
-                    },
-                    back: new[] { new Opening(0f, y3 + 0.85f, 1.55f, 1.50f, IsDoor: false, Arched: false) },
-                    right: new[] { new Opening(0f, y3 + 0.85f, 1.50f, 1.50f, IsDoor: false, Arched: true) },
-                    left: new[] { new Opening(0f, y3 + 0.85f, 1.50f, 1.50f, IsDoor: false, Arched: true) });
-
-                acc.BayWindowOriel(0f, y3 + 0.14f, d2 * 0.5f, 2.55f, 2.15f, 0.78f);
-                acc.Box(0f, y3 + h3 + 0.08f, 0f, w2 + 0.52f, 0.34f, d2 + 0.52f, Cornice, Cornice);
-                acc.HipRoof(w2, d2, y3 + 0.10f + h3, y3 + h3 + 0.40f, 3.25f, 0.60f, new[] { new MeshAcc.DormerCut(-2.25f, 1.60f), new MeshAcc.DormerCut(2.25f, 1.60f) });
-                acc.SteppedChimney(-w2 * 0.30f, y3 + h3 + 1.15f, -d2 * 0.18f, 2.95f);
-                break;
-            }
-            case BuildingArchetype.StreetLamp:
+            case StreetPropKind.StreetLamp:
             {
                 acc.Box(0f, -1.0f, 0f, 0.46f, 1.52f, 0.46f, Foundation, Accent, collide: true);
                 acc.Box(0f, 0.52f, 0f, 0.16f, 3.70f, 0.16f, Accent, Accent, collide: true);
@@ -1159,7 +915,7 @@ public static class SettlementMeshBuilder
                 acc.Box(0f, 4.08f, 0.88f, 0.52f, 0.14f, 0.52f, Accent, Accent);
                 break;
             }
-            case BuildingArchetype.MarketStall:
+            case StreetPropKind.MarketStall:
             {
                 acc.Box(0f, -0.8f, 0f, 3.1f, 1.72f, 1.45f, Door, Door, collide: true);
                 acc.Box(-1.42f, 0.92f,  0.62f, 0.12f, 1.70f, 0.12f, Belt, Belt);
@@ -1169,7 +925,7 @@ public static class SettlementMeshBuilder
                 acc.Quad(new(-1.68f, 2.55f, 0.92f), new(1.68f, 2.55f, 0.92f), new(1.68f, 2.95f, -0.85f), new(-1.68f, 2.95f, -0.85f), 0f, 1.2f, Roof);
                 break;
             }
-            case BuildingArchetype.StoneWell:
+            case StreetPropKind.StoneWell:
             {
                 acc.Box(0f, -1.0f, 0f, 2.1f, 2.02f, 2.1f, Foundation, Foundation, collide: true);
                 acc.Box(-0.88f, 1.02f, 0f, 0.16f, 1.70f, 0.16f, Belt, Belt);
@@ -1179,39 +935,34 @@ public static class SettlementMeshBuilder
             }
         }
 
-        return new BuildingSpec(
-            acc.Verts.ToArray(),
-            acc.Indices.ToArray(),
-            acc.Colliders.ToArray(),
-            acc.Doors.ToArray(),
-            acc.Windows.ToArray(),
-            acc.Solid.ToArray(),
-            acc.Stairs.ToArray());
+        return acc.Spec();
     }
 
     /// <summary>
     /// Builds a real hinged vertical-plank oak door pivoted at its left jamb (<c>x = 0, y = 0, z = 0</c>), extending along
     /// <c>+X (0..width)</c> and <c>+Y (0..height)</c>, with front &amp; back wrought-iron strap hinges and ring handles.
     /// </summary>
-    public static (Vertex[] Vertices, uint[] Indices) BuildDoorMesh(float width, float height, float thickness, bool arched)
+    public static (Vertex[] Vertices, uint[] Indices) BuildDoorMesh(float width, float height, float thickness, HouseTop top)
     {
         var acc = new MeshAcc();
         float w = MathF.Max(0.75f, width);
         float h = MathF.Max(1.8f, height);
         float t = MathF.Max(0.06f, thickness);
 
-        // Oak plank leaf pivoted at x=0. It fills its square frame; an arch over it is only trim.
-        acc.Box(w * 0.5f, 0.01f, 0f, w - 0.02f, h - 0.02f, t, Door, Belt, bottom: true);
-        if (arched)
+        // Oak plank leaf pivoted at x=0. It fills its frame; a keystone over it is only trim.
+        if (top == HouseTop.Round) acc.RoundPlate(0.01f, w - 0.01f, 0.01f, h - 0.01f, t, Door, Belt);
+        else acc.Box(w * 0.5f, 0.01f, 0f, w - 0.02f, h - 0.02f, t, Door, Belt, bottom: true);
+        if (top == HouseTop.Keystone)
             foreach (float z in new[] { t * 0.5f + 0.012f, -t * 0.5f - 0.012f })
                 acc.Box(w * 0.5f, h * 0.90f, z, w * 0.72f, 0.07f, 0.024f, Belt, Belt, bottom: true);
 
         // Front & back black wrought-iron strap hinges + iron ring handle!
+        float upper = top == HouseTop.Round ? 0.62f : 0.74f;
         float zF = t * 0.5f + 0.015f, zB = -t * 0.5f - 0.015f;
         acc.Box(w * 0.26f, h * 0.24f, zF, w * 0.50f, 0.09f, 0.03f, Accent, Accent);
-        acc.Box(w * 0.26f, h * 0.74f, zF, w * 0.50f, 0.09f, 0.03f, Accent, Accent);
+        acc.Box(w * 0.26f, h * upper, zF, w * 0.50f, 0.09f, 0.03f, Accent, Accent);
         acc.Box(w * 0.26f, h * 0.24f, zB, w * 0.50f, 0.09f, 0.03f, Accent, Accent);
-        acc.Box(w * 0.26f, h * 0.74f, zB, w * 0.50f, 0.09f, 0.03f, Accent, Accent);
+        acc.Box(w * 0.26f, h * upper, zB, w * 0.50f, 0.09f, 0.03f, Accent, Accent);
         // Handle plate & pull ring near right edge (both sides so you can open from inside too!)
         acc.Box(w * 0.84f, h * 0.47f, zF + 0.02f, 0.10f, 0.22f, 0.06f, Accent, Accent);
         acc.Box(w * 0.84f, h * 0.47f, zB - 0.02f, 0.10f, 0.22f, 0.06f, Accent, Accent);
@@ -1223,12 +974,17 @@ public static class SettlementMeshBuilder
     /// Builds a double-sided refractive glass pane centered at origin (<c>UV1.x = 0</c>) for <c>GlassPass</c>
     /// (<see cref="Asswipe.Shared.Components.Graphics.SurfaceMaterial.Glass"/>).
     /// </summary>
-    public static (Vertex[] Vertices, uint[] Indices) BuildGlassPaneMesh(float width, float height, float thickness)
+    public static (Vertex[] Vertices, uint[] Indices) BuildGlassPaneMesh(float width, float height, float thickness, HouseTop top = HouseTop.Square)
     {
         float hw = MathF.Max(0.2f, width) * 0.5f;
         float hh = MathF.Max(0.2f, height) * 0.5f;
         float ht = MathF.Max(0.015f, thickness) * 0.5f;
         var acc = new MeshAcc { IsGlass = true };
+        if (top == HouseTop.Round)
+        {
+            acc.RoundPlate(-hw, hw, -hh, hh, ht * 2f, new Strip(0f, 1f), new Strip(0f, 1f));
+            return (acc.Verts.ToArray(), acc.Indices.ToArray());
+        }
         // Front (+Z) & Back (-Z) glass faces (GlassPass checks gl_FrontFacing for IOR sign!)
         acc.Quad(new(-hw, -hh,  ht), new( hw, -hh,  ht), new( hw,  hh,  ht), new(-hw,  hh,  ht), 0f, 1f, new Strip(0f, 1f));
         acc.Quad(new( hw, -hh, -ht), new(-hw, -hh, -ht), new(-hw,  hh, -ht), new( hw,  hh, -ht), 0f, 1f, new Strip(0f, 1f));

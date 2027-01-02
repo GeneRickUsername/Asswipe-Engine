@@ -1,0 +1,54 @@
+- type: settlementBuilding
+  id: VillageTavern
+  displayName: Corner Tavern
+  trimStyle: ArchVillage
+  footprint: [8, 8]
+  height: 9.0
+  styles: [Village, Town]
+  minDensity: 0.1
+  maxDensity: 1.0
+  maxSlopeDeg: 24
+  cornerPreferred: true
+  weight: 1.4
+  house:
+    plinth: 0.28
+    floors:
+      - width: 8
+        depth: 8
+        height: 3.25
+        brackets: 5
+        sideBrackets: 5
+        stairs: {x: -3.05, z: -3.1, width: 1.2, run: 4.5}
+      - width: 8.7
+        depth: 8.7
+        height: 3.05
+    openings:
+      - {kind: Door, along: -1.95, width: 1.32, height: 2.38, top: Keystone}
+      - {along: 1.45, sill: 0.65, width: 2.1, height: 1.85, top: Keystone}
+      - {side: Back, sill: 0.85, width: 1.5, height: 1.5}
+      - {side: Right, along: -1.55, sill: 0.7, width: 1.8, height: 1.75, top: Keystone}
+      - {side: Right, kind: Door, along: 1.75, width: 1.25, height: 2.34, top: Keystone}
+      - {side: Left, sill: 0.85, width: 1.5, height: 1.5, top: Keystone}
+      - {floor: 1, along: -1.9, sill: 0.77, width: 1.45, height: 1.6, top: Keystone}
+      - {floor: 1, along: 1.9, sill: 0.77, width: 1.45, height: 1.6, top: Keystone}
+      - {floor: 1, side: Back, along: -1.8, sill: 0.82, width: 1.35, height: 1.45}
+      - {floor: 1, side: Back, along: 1.8, sill: 0.82, width: 1.35, height: 1.45}
+      - {floor: 1, side: Right, along: -1.8, sill: 0.77, width: 1.45, height: 1.6, top: Keystone}
+      - {floor: 1, side: Right, along: 1.8, sill: 0.77, width: 1.45, height: 1.6, top: Keystone}
+      - {floor: 1, side: Left, sill: 0.77, width: 1.5, height: 1.55, top: Keystone}
+    roof:
+      kind: Hip
+      height: 2.95
+      overhang: 0.56
+      lift: 0.26
+      mouldingLift: -0.02
+      mouldingHeight: 0.3
+      mouldingOver: 0.48
+      dormers:
+        - {along: -1.55, width: 1.65}
+    parts:
+      - {kind: Porch, along: 1.45, up: 2.88, width: 2.75, out: 0.85}
+      - {kind: Sign, along: -3.2, up: 2.75}
+      - {kind: Sign, side: Right, along: -3.1, up: 2.75}
+      - {kind: Turret, floor: 1, up: -0.33, width: 2.2, height: 3.8, out: 1.78, peak: 3.55, top: Keystone}
+      - {kind: Chimney, along: -2.436, forward: -1.914, up: 0.92, height: 2.8}

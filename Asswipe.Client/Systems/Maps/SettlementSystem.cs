@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -48,14 +49,29 @@ public sealed class SettlementSystem : EntitySystem
         public PlanetGround? GradedGround;
         public int GradeOwnerId;
         public SettlementPlanner.Plan Plan = new();
+        public readonly List<House> Houses = new();
         public readonly List<Entity> Children = new();
         public readonly List<uint> DynamicMeshes = new();
         public readonly List<StaticHandle> Statics = new();
     }
 
     private readonly Dictionary<Entity, BuiltSettlement> _built = new();
-    private readonly Dictionary<BuildingArchetype, (uint MeshId, SettlementMeshBuilder.BuildingSpec Spec)> _archCache = new();
-    private readonly Dictionary<(int Wcm, int Hcm, bool Arched), uint> _doorMeshCache = new();
+    /// <summary>What a design looks like in one of its versions, shared by every house that stands like that.</summary>
+    private sealed record HouseModel(uint MeshId, SettlementMeshBuilder.BuildingSpec Spec, uint[] Leaves, uint[] Panes);
+
+    /// <summary>A house of a town. It is built anew on its own when its design changes.</summary>
+    private sealed class House
+    {
+        public SettlementMeshBuilder.BuildingSpec Spec = null!;
+        public readonly List<Entity> Children = new();
+        public readonly List<StaticHandle> Statics = new();
+    }
+
+    private readonly Dictionary<(string Design, int Version), HouseModel> _houseModels = new();
+    private readonly Dictionary<StreetPropKind, (uint MeshId, SettlementMeshBuilder.BuildingSpec Spec)> _propModels = new();
+    private readonly HashSet<string> _changedDesigns = new(StringComparer.OrdinalIgnoreCase);
+    private ulong _kitHash;
+    private readonly Dictionary<(int Wcm, int Hcm, HouseTop Top), uint> _doorMeshCache = new();
     private readonly Dictionary<(int Wcm, int Hcm), uint> _glassMeshCache = new();
     private readonly List<Entity> _scratch = new();
 
@@ -63,6 +79,8 @@ public sealed class SettlementSystem : EntitySystem
     {
         _scratch.Clear();
         Core.World.Query(in Settlements, (Entity e) => _scratch.Add(e));
+
+        if (_kitHash == 0 || _changedDesigns.Count > 0) _kitHash = KitHash();
 
         foreach (var e in _scratch)
         {
@@ -74,6 +92,7 @@ public sealed class SettlementSystem : EntitySystem
                 continue;
             Rebuild(e, comp, hash, groundReady);
         }
+        if (_changedDesigns.Count > 0) RebuildChangedHouses();
 
         if (_built.Count > _scratch.Count)
         {
@@ -121,6 +140,43 @@ public sealed class SettlementSystem : EntitySystem
             }
         }
         return hitAny;
+    }
+
+    /// <summary>The design of a building was edited, added or taken away: the houses of it are built anew, and the whole town if they take up other lots now.</summary>
+    public void DesignChanged(string buildingId) => _changedDesigns.Add(buildingId);
+
+    private void RebuildChangedHouses()
+    {
+        foreach (var key in _houseModels.Keys.Where(k => _changedDesigns.Contains(k.Design)).ToList())
+        {
+            _houseModels.Remove(key, out var model);
+            foreach (uint id in model!.Leaves.Concat(model.Panes).Append(model.MeshId).Where(id => id != 0)) _meshes.UnloadMesh(id);
+        }
+        foreach (var (owner, state) in _built)
+        {
+            if (!owner.IsAlive()) continue;
+            var comp = owner.Get<SettlementComponent>();
+            for (int i = 0; i < state.Houses.Count; i++)
+            {
+                if (!_changedDesigns.Contains(state.Plan.Buildings[i].BuildingId)) continue;
+                Clear(state.Houses[i].Children, state.Houses[i].Statics);
+                state.Houses[i] = SpawnHouse(comp, state.Plan.Buildings[i], i);
+            }
+        }
+        _changedDesigns.Clear();
+    }
+
+    /// <summary>Everything about the buildings that the plan of a town depends on.</summary>
+    private ulong KitHash()
+    {
+        var h = new HashCode();
+        foreach (var b in Proto.EnumeratePrototypes<SettlementBuildingPrototype>())
+        {
+            h.Add(b.ID); h.Add(b.TrimStyle); h.Add(b.Footprint); h.Add(b.Height); h.Add(b.MinDensity); h.Add(b.MaxDensity);
+            h.Add(b.MaxSlopeDeg); h.Add(b.CornerPreferred); h.Add(b.Weight);
+            foreach (var style in b.Styles) h.Add(style);
+        }
+        return (uint)h.ToHashCode() | 1UL << 32;
     }
 
     private bool IsGroundReady(string body)
@@ -348,100 +404,25 @@ public sealed class SettlementSystem : EntitySystem
 
         // 3. Spawn hollow enterable modular buildings, compound wall colliders, real hinged doors, and breakable refractive glass windows!
         int doorCount = 0, glassCount = 0;
-        var glassSlotList = new List<MaterialSlot>
+        for (int i = 0; i < plan.Buildings.Count; i++)
         {
-            // Cool blue-tinted Old-World leaded glass matching the reference painting (drawn by ray-traced GlassPass!)
-            new(SurfaceMaterial.Glass, new Vector3(0.68f, 0.85f, 0.90f), Vector3.One, Vector3.One, dirty: 0.06f) { Ior = 1.03f }
-        };
-
-        int lotIdx = 0;
-        foreach (var lot in plan.Buildings)
-        {
-            if (!Enum.TryParse<BuildingArchetype>(lot.Archetype, ignoreCase: true, out var arch))
-                arch = BuildingArchetype.CottageSmall;
-            var (meshId, spec) = GetOrBuildArchetype(arch);
-            bool isTown = string.Equals(lot.TrimStyle, "ArchTown", StringComparison.OrdinalIgnoreCase);
-            var mat = isTown ? townMat : villageMat;
-            // Per-instance G-Buffer mega-material palette (sunlit ochre, apricot, cream, terracotta, honey-gold) — zero albedo VRAM!
-            var archSlots = BuildArchSlots(isTown, comp.Seed + lotIdx * 131 + SettlementPlanner.StableHash(lot.LotKey));
-            lotIdx++;
-            var ent = SpawnRenderChild(lot.Position, lot.Rotation, meshId, mat, archSlots);
-            state.Children.Add(ent);
-
-            // Compound wall/floor/roof colliders: never blocks doorways or cutout windows!
-            foreach (var box in spec.Colliders)
-            {
-                var colWorld = lot.Position + Vector3.Transform(box.Center, lot.Rotation).ToDouble();
-                var handle = _bepu.AddStaticBox(colWorld, lot.Rotation, box.Size);
-                _bepu.SetStaticOwner(handle, ent);
-                state.Statics.Add(handle);
-            }
-            // Roofs, dormers and turrets, which no box fits.
-            if (spec.SolidIndices.Length > 0)
-            {
-                var solid = _bepu.AddStaticMesh(lot.Position, lot.Rotation, spec.Vertices.Select(v => v.Position).ToArray(), spec.SolidIndices);
-                _bepu.SetStaticOwner(solid, ent);
-                state.Statics.Add(solid);
-            }
-
-            // Real hinged wooden doors mounted on their left jamb!
-            foreach (var door in spec.Doors)
-            {
-                var hingeWorld = lot.Position + Vector3.Transform(door.HingeLocal, lot.Rotation).ToDouble();
-                var doorRot = Quaternion.Normalize(lot.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, door.YawDeg * (MathF.PI / 180f)));
-                uint doorMeshId = GetOrBuildDoorMesh(door.Width, door.Height, 0.09f, door.Arched);
-                var doorEnt = SpawnRenderChild(hingeWorld, doorRot, doorMeshId, mat, archSlots);
-                var leafCenter = hingeWorld + Vector3.Transform(new Vector3(door.Width * 0.5f, door.Height * 0.5f, 0f), doorRot).ToDouble();
-                var dHandle = _bepu.AddStaticBox(leafCenter, doorRot, new Vector3(door.Width, door.Height, 0.12f));
-                _bepu.SetStaticOwner(dHandle, doorEnt);
-                AddComponent(doorEnt, new SettlementDoorComponent
-                {
-                    HingePosition = hingeWorld,
-                    BaseRotation = doorRot,
-                    Width = door.Width,
-                    Height = door.Height,
-                    Thickness = 0.09f,
-                    StaticHandleValue = dHandle.Value
-                });
-                state.Children.Add(doorEnt);
-                doorCount++;
-            }
-
-            // Real breakable refractive glass panes rendered by GlassPass (ONE shared unit 1x1x1 glass mesh scaled per window -> 1 instanced draw call!)
-            uint unitGlassMeshId = GetOrBuildUnitGlassMesh();
-            foreach (var win in spec.Windows)
-            {
-                var winWorld = lot.Position + Vector3.Transform(win.CenterLocal, lot.Rotation).ToDouble();
-                var winRot = Quaternion.Normalize(lot.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, win.YawDeg * (MathF.PI / 180f)));
-                var winEnt = SpawnGlassChild(winWorld, winRot, new Vector3(win.Width, win.Height, 0.04f), unitGlassMeshId, glassSlotList);
-                var wHandle = _bepu.AddStaticBox(winWorld, winRot, new Vector3(win.Width, win.Height, 0.08f));
-                _bepu.SetStaticOwner(wHandle, winEnt);
-                AddComponent(winEnt, new BreakableWindowComponent
-                {
-                    Center = winWorld,
-                    Rotation = winRot,
-                    Width = win.Width,
-                    Height = win.Height,
-                    Thickness = 0.04f,
-                    Health = 16f,
-                    StaticHandleValue = wHandle.Value
-                });
-                state.Children.Add(winEnt);
-                glassCount++;
-            }
+            var house = SpawnHouse(comp, plan.Buildings[i], i);
+            state.Houses.Add(house);
+            doorCount += house.Spec.Doors.Length;
+            glassCount += house.Spec.Windows.Length;
         }
 
         // 4. Spawn street-dressing props (lamps, market stalls, wells)
-        var propSlots = BuildArchSlots(comp.Style != SettlementStyle.Village, comp.Seed ^ 0x55AA);
+        var propSlots = BuildArchSlots(comp.Seed ^ 0x55AA);
         foreach (var prop in plan.Props)
         {
-            if (!Enum.TryParse<BuildingArchetype>(prop.Archetype, ignoreCase: true, out var arch))
+            if (!Enum.TryParse<StreetPropKind>(prop.Archetype, ignoreCase: true, out var arch))
                 continue;
-            var (meshId, spec) = GetOrBuildArchetype(arch);
+            var (meshId, spec) = GetOrBuildProp(arch);
             var mat = string.Equals(prop.TrimStyle, "ArchTown", StringComparison.OrdinalIgnoreCase) ? townMat : villageMat;
             var ent = SpawnRenderChild(prop.Position, prop.Rotation, meshId, mat, propSlots);
             state.Children.Add(ent);
-            if (arch == BuildingArchetype.StreetLamp) state.Children.Add(SpawnLampLight(prop));
+            if (arch == StreetPropKind.StreetLamp) state.Children.Add(SpawnLampLight(prop));
             foreach (var box in spec.Colliders)
             {
                 var colWorld = prop.Position + Vector3.Transform(box.Center, prop.Rotation).ToDouble();
@@ -641,28 +622,14 @@ public sealed class SettlementSystem : EntitySystem
     /// Slot 0: Stucco/Plaster wall | 1: Dark Walnut Timber | 2: Scalloped Terracotta Roof | 3: Honey-Sandstone Masonry
     /// | 4: Forged Wrought Iron (Metal) | 5: Golden-Amber Oak Doors/Floors | 6: Cozy Candlelit Interior Plaster.
     /// </summary>
-    private static List<MaterialSlot> BuildArchSlots(bool isTown, int variantHash)
+    private static List<MaterialSlot> BuildArchSlots(int variantHash, string walls = "", string tiles = "")
     {
         uint h = unchecked((uint)variantHash * 2654435761u);
         int pal = (int)(h % 6u);
         float grime = 0.08f + ((h >> 8) & 15u) / 15f * 0.16f;
 
-        // Authentic chalky Old-World European limewash / adobe (Kalkputz) palettes in LINEAR RGB
-        // (warm ivory limestone, chalky cream parchment, dusty terracotta-rose, pale ochre-wash, stone putty, soft apricot-cream — zero plywood yellow!)
-        (Vector3 wallA, Vector3 wallB, Vector3 wallC) = pal switch
-        {
-            0 => (new Vector3(0.56f, 0.50f, 0.40f), new Vector3(0.74f, 0.68f, 0.56f), new Vector3(0.24f, 0.17f, 0.11f)), // Warm Ivory Limestone
-            1 => (new Vector3(0.60f, 0.52f, 0.37f), new Vector3(0.76f, 0.68f, 0.52f), new Vector3(0.28f, 0.19f, 0.12f)), // Chalky Cream Parchment
-            2 => (new Vector3(0.50f, 0.25f, 0.17f), new Vector3(0.66f, 0.38f, 0.27f), new Vector3(0.22f, 0.11f, 0.07f)), // Dusty Terracotta-Rose
-            3 => (new Vector3(0.58f, 0.42f, 0.24f), new Vector3(0.74f, 0.56f, 0.35f), new Vector3(0.26f, 0.16f, 0.09f)), // Pale Sunlit Ochre-Wash
-            4 => (new Vector3(0.45f, 0.42f, 0.36f), new Vector3(0.62f, 0.58f, 0.50f), new Vector3(0.20f, 0.17f, 0.13f)), // Warm Limestone Putty
-            _ => (new Vector3(0.60f, 0.42f, 0.30f), new Vector3(0.76f, 0.58f, 0.44f), new Vector3(0.26f, 0.16f, 0.10f))  // Soft Apricot Limewash
-        };
-
-        // Deep saturated linear terracotta / cinnabar barrel roof tiles
-        Vector3 roofA = (pal & 1) == 0 ? new Vector3(0.42f, 0.070f, 0.016f) : new Vector3(0.32f, 0.055f, 0.015f);
-        Vector3 roofB = (pal & 1) == 0 ? new Vector3(0.66f, 0.185f, 0.028f) : new Vector3(0.54f, 0.135f, 0.025f);
-        Vector3 roofC = new Vector3(0.16f, 0.032f, 0.012f);
+        var (wallA, wallB, wallC) = HousePalette.Of(HousePalette.Walls, walls, pal);
+        var (roofA, roofB, roofC) = HousePalette.Of(HousePalette.Tiles, tiles, pal & 1);
 
         return new List<MaterialSlot>(7)
         {
@@ -712,22 +679,131 @@ public sealed class SettlementSystem : EntitySystem
         return e;
     }
 
-    private (uint MeshId, SettlementMeshBuilder.BuildingSpec Spec) GetOrBuildArchetype(BuildingArchetype arch)
+    private static readonly List<MaterialSlot> GlassSlots =
+    [
+        // Cool blue-tinted Old-World leaded glass matching the reference painting (drawn by ray-traced GlassPass!)
+        new(SurfaceMaterial.Glass, new Vector3(0.68f, 0.85f, 0.90f), Vector3.One, Vector3.One, dirty: 0.06f) { Ior = 1.03f }
+    ];
+
+    /// <summary>A hollow house that can be walked into: its mesh and collision, hinged doors, and glass that breaks.</summary>
+    private House SpawnHouse(in SettlementComponent comp, in SettlementPlanner.BuildingLot lot, int lotIdx)
     {
-        if (_archCache.TryGetValue(arch, out var cached) && _meshes.GetMesh(cached.MeshId) != null)
-            return cached;
-        var spec = SettlementMeshBuilder.BuildBuilding(arch);
-        uint id = _meshes.UploadDynamicMesh(spec.Vertices, spec.Indices);
-        _meshes.GetMesh(id)?.AddRef();
-        return _archCache[arch] = (id, spec);
+        var design = Proto.TryIndex<SettlementBuildingPrototype>(lot.BuildingId)?.House ?? new HouseDesign();
+        int lotHash = SettlementPlanner.StableHash(lot.LotKey);
+        var model = ModelOf(lot.BuildingId, design, lotHash);
+        var spec = model.Spec;
+        var made = new House { Spec = spec };
+        var mat = _materials.GetOrCreateTrimMaterial(string.Equals(lot.TrimStyle, "ArchTown", StringComparison.OrdinalIgnoreCase) ? TrimSheetKind.ArchTown : TrimSheetKind.ArchVillage);
+        // Per-instance G-Buffer mega-material palette (sunlit ochre, apricot, cream, terracotta, honey-gold) — zero albedo VRAM!
+        var slots = BuildArchSlots(comp.Seed + lotIdx * 131 + lotHash, design.Walls, design.Tiles);
+        var ent = SpawnRenderChild(lot.Position, lot.Rotation, model.MeshId, mat, slots);
+        made.Children.Add(ent);
+
+        // Compound wall/floor/roof colliders: never blocks doorways or cutout windows!
+        foreach (var box in spec.Colliders)
+        {
+            var colWorld = lot.Position + Vector3.Transform(box.Center, lot.Rotation).ToDouble();
+            var handle = _bepu.AddStaticBox(colWorld, Turned(lot.Rotation, box.Yaw), box.Size);
+            _bepu.SetStaticOwner(handle, ent);
+            made.Statics.Add(handle);
+        }
+        // Roofs, dormers, turrets and crooked walls, which no box fits.
+        if (spec.SolidIndices.Length > 0)
+        {
+            var solid = _bepu.AddStaticMesh(lot.Position, lot.Rotation, spec.SolidVertices, spec.SolidIndices);
+            _bepu.SetStaticOwner(solid, ent);
+            made.Statics.Add(solid);
+        }
+
+        // Real hinged wooden doors mounted on their left jamb!
+        for (int i = 0; i < spec.Doors.Length; i++)
+        {
+            var door = spec.Doors[i];
+            var hingeWorld = lot.Position + Vector3.Transform(door.HingeLocal, lot.Rotation).ToDouble();
+            var doorRot = Turned(lot.Rotation, door.YawDeg * (MathF.PI / 180f));
+            uint doorMeshId = model.Leaves[i] != 0 ? model.Leaves[i] : GetOrBuildDoorMesh(door.Width, door.Height, 0.09f, door.Top);
+            var doorEnt = SpawnRenderChild(hingeWorld, doorRot, doorMeshId, mat, slots);
+            var leafCenter = hingeWorld + Vector3.Transform(new Vector3(door.Width * 0.5f, door.Height * 0.5f, 0f), doorRot).ToDouble();
+            var dHandle = _bepu.AddStaticBox(leafCenter, doorRot, new Vector3(door.Width, door.Height, 0.12f));
+            _bepu.SetStaticOwner(dHandle, doorEnt);
+            AddComponent(doorEnt, new SettlementDoorComponent
+            {
+                HingePosition = hingeWorld,
+                BaseRotation = doorRot,
+                Width = door.Width,
+                Height = door.Height,
+                Thickness = 0.09f,
+                StaticHandleValue = dHandle.Value
+            });
+            made.Children.Add(doorEnt);
+        }
+
+        // Real breakable refractive glass panes rendered by GlassPass (square ones share one unit mesh scaled per window -> 1 instanced draw call!)
+        for (int i = 0; i < spec.Windows.Length; i++)
+        {
+            var win = spec.Windows[i];
+            var winWorld = lot.Position + Vector3.Transform(win.CenterLocal, lot.Rotation).ToDouble();
+            var winRot = Turned(lot.Rotation, win.YawDeg * (MathF.PI / 180f));
+            var winEnt = model.Panes[i] != 0
+                ? SpawnGlassChild(winWorld, winRot, Vector3.One, model.Panes[i], GlassSlots)
+                : SpawnGlassChild(winWorld, winRot, new Vector3(win.Width, win.Height, 0.04f), GetOrBuildUnitGlassMesh(), GlassSlots);
+            var wHandle = _bepu.AddStaticBox(winWorld, winRot, new Vector3(win.Width, win.Height, 0.08f));
+            _bepu.SetStaticOwner(wHandle, winEnt);
+            AddComponent(winEnt, new BreakableWindowComponent
+            {
+                Center = winWorld,
+                Rotation = winRot,
+                Width = win.Width,
+                Height = win.Height,
+                Thickness = 0.04f,
+                Health = 16f,
+                StaticHandleValue = wHandle.Value
+            });
+            made.Children.Add(winEnt);
+        }
+        return made;
     }
 
-    private uint GetOrBuildDoorMesh(float width, float height, float thickness, bool arched)
+    private static Quaternion Turned(Quaternion rotation, float yaw) => Quaternion.Normalize(rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
+
+    private HouseModel ModelOf(string id, HouseDesign design, int lotHash)
     {
-        var key = ((int)MathF.Round(width * 100f), (int)MathF.Round(height * 100f), arched);
+        int version = VersionOf(design, lotHash);
+        if (_houseModels.TryGetValue((id, version), out var known) && _meshes.GetMesh(known.MeshId) != null) return known;
+        var spec = SettlementMeshBuilder.BuildHouse(design, version);
+        uint Upload(SettlementMeshBuilder.Shape? shape) => shape == null ? 0 : Kept(shape.Vertices, shape.Indices);
+        return _houseModels[(id, version)] = new HouseModel(Kept(spec.Vertices, spec.Indices), spec,
+            spec.Doors.Select(d => Upload(d.Leaf)).ToArray(), spec.Windows.Select(w => Upload(w.Pane)).ToArray());
+    }
+
+    /// <summary>What the house on a lot is made of.</summary>
+    public SettlementMeshBuilder.BuildingSpec SpecOf(in SettlementPlanner.BuildingLot lot) =>
+        ModelOf(lot.BuildingId, Proto.TryIndex<SettlementBuildingPrototype>(lot.BuildingId)?.House ?? new HouseDesign(), SettlementPlanner.StableHash(lot.LotKey)).Spec;
+
+    /// <summary>In which of its versions a design stands on a lot.</summary>
+    public static int VersionOf(HouseDesign design, int lotHash) => design.Shape.Straight ? 0 : (lotHash & int.MaxValue) % Math.Clamp(design.Shape.Versions, 1, HouseDesigns.MostVersions);
+
+    private uint Kept(Vertex[] vertices, uint[] indices)
+    {
+        uint id = _meshes.UploadDynamicMesh(vertices, indices);
+        _meshes.GetMesh(id)?.AddRef();
+        return id;
+    }
+
+    private (uint MeshId, SettlementMeshBuilder.BuildingSpec Spec) GetOrBuildProp(StreetPropKind kind)
+    {
+        if (_propModels.TryGetValue(kind, out var cached) && _meshes.GetMesh(cached.MeshId) != null)
+            return cached;
+        var spec = SettlementMeshBuilder.BuildStreetProp(kind);
+        return _propModels[kind] = (Kept(spec.Vertices, spec.Indices), spec);
+    }
+
+    private uint GetOrBuildDoorMesh(float width, float height, float thickness, HouseTop top)
+    {
+        var key = ((int)MathF.Round(width * 100f), (int)MathF.Round(height * 100f), top);
         if (_doorMeshCache.TryGetValue(key, out uint existing) && _meshes.GetMesh(existing) != null)
             return existing;
-        var (verts, inds) = SettlementMeshBuilder.BuildDoorMesh(width, height, thickness, arched);
+        var (verts, inds) = SettlementMeshBuilder.BuildDoorMesh(width, height, thickness, top);
         uint id = _meshes.UploadDynamicMesh(verts, inds);
         _meshes.GetMesh(id)?.AddRef();
         return _doorMeshCache[key] = id;
@@ -748,8 +824,15 @@ public sealed class SettlementSystem : EntitySystem
     {
         if (!_built.Remove(owner, out var b)) return;
         b.GradedGround?.ClearGradePads(b.GradeOwnerId);
-        foreach (var h in b.Statics) _bepu.RemoveStatic(h);
-        foreach (var c in b.Children)
+        foreach (var house in b.Houses) Clear(house.Children, house.Statics);
+        Clear(b.Children, b.Statics);
+        foreach (var id in b.DynamicMeshes) _meshes.UnloadMesh(id);
+    }
+
+    private void Clear(List<Entity> children, List<StaticHandle> statics)
+    {
+        foreach (var h in statics) _bepu.RemoveStatic(h);
+        foreach (var c in children)
         {
             if (!c.IsAlive()) continue;
             if (c.Has<SettlementDoorComponent>() && c.Get<SettlementDoorComponent>().StaticHandleValue >= 0)
@@ -758,14 +841,14 @@ public sealed class SettlementSystem : EntitySystem
                 _bepu.RemoveStatic(new StaticHandle(c.Get<BreakableWindowComponent>().StaticHandleValue));
             DespawnEntity(c);
         }
-        foreach (var id in b.DynamicMeshes) _meshes.UnloadMesh(id);
     }
 
-    private static ulong ComputeHash(in SettlementComponent c)
+    private ulong ComputeHash(in SettlementComponent c)
     {
         ulong h = 14695981039346656037UL;
         void Mix(ulong v) { h ^= v; h *= 1099511628211UL; }
         Mix((ulong)(c.On?.GetHashCode() ?? 0));
+        Mix(_kitHash);
         Mix((ulong)c.Style);
         Mix((ulong)c.RoadClass);
         Mix((ulong)BitConverter.SingleToInt32Bits(c.RoadWidth));

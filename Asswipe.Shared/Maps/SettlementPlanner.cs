@@ -36,7 +36,6 @@ public static class SettlementPlanner
     public readonly record struct BuildingLot(
         string LotKey,
         string BuildingId,
-        string Archetype,
         string TrimStyle,
         Vector3D<double> Position,
         Quaternion Rotation,
@@ -205,7 +204,7 @@ public static class SettlementPlanner
 
         float density = Math.Clamp(comp.Density, 0.1f, 1.0f);
         var style = comp.Style;
-        var styleCandidates = allKit.Where(b => (b.Styles == null || b.Styles.Count == 0 || b.Styles.Contains(style))
+        var styleCandidates = allKit.Where(b => b.Weight > 0f && (b.Styles == null || b.Styles.Count == 0 || b.Styles.Contains(style))
             && density >= b.MinDensity - 0.1f && density <= b.MaxDensity + 0.1f).ToList();
         if (styleCandidates.Count == 0) styleCandidates = allKit;
 
@@ -348,7 +347,7 @@ public static class SettlementPlanner
                         // Slight vertical tuck (-0.15 m) so plinth base embeds cleanly into ground
                         var groundedPos = candPos - (up * 0.15f).ToDouble();
                         plan.Buildings.Add(new BuildingLot(
-                            lotKey, picked.ID, picked.Archetype, picked.TrimStyle,
+                            lotKey, picked.ID, picked.TrimStyle,
                             groundedPos, rot, picked.Footprint, picked.Height, anchored, isCorner));
                         placedBounds.Add((candPos, lotRadius));
                         plan.Clearings.Add(new ClearingPad(candPos, lotRadius + 3.0f));

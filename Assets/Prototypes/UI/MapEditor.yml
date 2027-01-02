@@ -710,6 +710,80 @@
             text: "Undo Node"
           - type: WidgetClickAction
             action: map:settle-pop-node
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [152, 25]
+          - type: WidgetText
+            text: "Edit House"
+          - type: WidgetClickAction
+            action: map:house-edit
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [152, 25]
+          - type: WidgetText
+            text: "Own Design"
+          - type: WidgetClickAction
+            action: map:house-own
+    - name: HouseActionsPanel
+      components:
+      - type: WidgetRect
+        size: [312, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 4
+      children:
+      - widget: SectionHeader
+        components:
+        - type: WidgetText
+          text: "HOUSE DESIGN"
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Add"
+          - type: WidgetClickAction
+            action: map:house-add
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Copy"
+          - type: WidgetClickAction
+            action: map:house-copy
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "Remove"
+          - type: WidgetClickAction
+            action: map:house-remove
+      - widget: HRow
+        children:
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [152, 25]
+          - type: WidgetText
+            text: "Own Design"
+          - type: WidgetClickAction
+            action: map:house-own
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [152, 25]
+          - type: WidgetText
+            text: "Back to Town"
+          - type: WidgetClickAction
+            action: map:house-close
 
   # --- WHERE THE MOUSE IS, AND HOW BIG THINGS ARE --------------------------------------------------------
   - widget: DimMonoLabel
