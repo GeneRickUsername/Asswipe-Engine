@@ -8,20 +8,41 @@
   temperature: 120
   foliage:
     - species: PalmTree
-      densityPerHectare: 58
+      densityPerHectare: 28
       clusterScale: 140
       clusterThreshold: 0.18
       tint: [0.92, 1.05, 0.86, 1.0]
     - species: OakTree
-      densityPerHectare: 48
+      densityPerHectare: 20
       clusterScale: 160
       clusterThreshold: 0.20
       tint: [0.76, 0.96, 0.74, 1.0]
     - species: ForestBush
-      densityPerHectare: 140
+      densityPerHectare: 90
       clusterScale: 60
       clusterThreshold: 0.18
       tint: [0.78, 0.98, 0.74, 1.0]
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: JunglePalm
+      densityPerHectare: 34
+      clusterScale: 120
+      clusterThreshold: 0.18
+    - species: JungleTree
+      densityPerHectare: 30
+      clusterScale: 150
+      clusterThreshold: 0.20
+    - species: JungleBush
+      densityPerHectare: 150
+      clusterScale: 45
+      clusterThreshold: 0.20
+    - species: CurlyVine
+      densityPerHectare: 75
+      clusterScale: 40
+      clusterThreshold: 0.30
+    - species: PurpleFlower
+      densityPerHectare: 120
+      clusterScale: 30
+      clusterThreshold: 0.35
     - species: RockBoulder
       densityPerHectare: 7
       clusterScale: 110

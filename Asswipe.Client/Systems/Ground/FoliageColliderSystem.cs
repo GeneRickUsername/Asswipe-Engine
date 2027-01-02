@@ -50,6 +50,7 @@ public sealed class FoliageColliderSystem : EntitySystem
         public float Unused;
         public int OverrideVersion;
         public int ZoneFingerprint;
+        public int SpeciesVersion;
     }
 
     private sealed record SpeciesMeshFit(Vector3[]? HullPoints, Vector3 TrunkCenterLocal, Quaternion TrunkTiltLocal, float TrunkRadius, float TrunkLength);
@@ -62,7 +63,7 @@ public sealed class FoliageColliderSystem : EntitySystem
     private readonly Dictionary<string, SpeciesMeshFit> _meshFits = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, FoliageSpeciesPrototype>? _species;
     private Assimp? _assimp;
-    private int _frameTick;
+    private int _frameTick, _speciesVersion;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -110,7 +111,7 @@ public sealed class FoliageColliderSystem : EntitySystem
             bool dead = !Core.World.IsAlive(key.Planet);
             bool overrideChanged = !dead && _ground.FoliageOverridesOf(key.Planet.Get<PlanetComponent>().Seed).Version != cell.OverrideVersion;
             bool zoneChanged = !dead && GetZones(key.Planet, GroundSystem.FrameOf(key.Planet.Get<TransformComponent>())).Fingerprint != cell.ZoneFingerprint;
-            if (dead || cell.Unused > Kept || overrideChanged || zoneChanged)
+            if (dead || cell.Unused > Kept || overrideChanged || zoneChanged || cell.SpeciesVersion != _speciesVersion)
                 _expired.Add(key);
         }
 
@@ -126,6 +127,14 @@ public sealed class FoliageColliderSystem : EntitySystem
             }
             _cells.Remove(key);
         }
+    }
+
+    /// <summary>A species was added or changed: everything gets its colliders anew.</summary>
+    public void Reload()
+    {
+        _species = null;
+        _meshFits.Clear();
+        _speciesVersion++;
     }
 
     private void RequestAround(in Vector3D<double> at, double around)
@@ -181,7 +190,7 @@ public sealed class FoliageColliderSystem : EntitySystem
                 continue;
             }
 
-            _cells[(planet, cellKey)] = new ColliderCell { OverrideVersion = overVer, ZoneFingerprint = zoneFp };
+            _cells[(planet, cellKey)] = new ColliderCell { OverrideVersion = overVer, ZoneFingerprint = zoneFp, SpeciesVersion = _speciesVersion };
             var biomes = settings.BiomeList.Select(id => Proto.TryIndex<BiomePrototype>(id.Id!)).Where(b => b != null).Cast<BiomePrototype>().ToArray();
             int seed = settings.Seed;
             float relief = settings.MaxElevationInMeters;

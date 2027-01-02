@@ -12,6 +12,11 @@
       clusterScale: 165
       clusterThreshold: 0.38
       tint: [1.02, 0.96, 0.76, 1.0]
+    - species: DesertScrub
+      densityPerHectare: 26
+      clusterScale: 95
+      clusterThreshold: 0.38
+      tint: [1.02, 0.94, 0.74, 1.0]
     - species: RockBoulder
       densityPerHectare: 9
       clusterScale: 115

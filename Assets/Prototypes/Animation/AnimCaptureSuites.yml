@@ -245,3 +245,15 @@
   - { name: "inoto_1", mode: "SwordIaidoNoto",      yaw:  0.28, pitch: 0.10, dist: 3.20, focus: [0, 1.04, 0.10], phase: 0.44 }
   - { name: "inoto_2", mode: "SwordIaidoNoto",      yaw:  0.35, pitch: 0.10, dist: 3.20, focus: [0, 1.02, 0.10], phase: 0.62 }
   - { name: "inoto_3", mode: "SwordIaidoNoto",      yaw:  0.50, pitch: 0.10, dist: 3.10, focus: [0, 0.98, 0.08], phase: 0.96 }
+
+- type: animCaptureSuite
+  id: VerifyLatest
+  waitFrames: 14
+  shots:
+  - { name: "01_eye_closeup",      mode: "Idle",              yaw:  0.12, pitch: 0.02, dist: 0.44, focus: [0.00, 1.69, 0.30], phase: 0.00 }
+  - { name: "02_scabbard_holster", mode: "SwordWestStow",     yaw:  0.85, pitch: 0.08, dist: 1.45, focus: [0.14, 0.92, 0.02], phase: 0.98 }
+  - { name: "03_sword_draw_mid",   mode: "SwordWestDraw",     yaw:  0.48, pitch: 0.10, dist: 2.65, focus: [0.04, 1.08, 0.10], phase: 0.48 }
+  - { name: "04_pflug_guard",      mode: "SwordWestPflug",    yaw: -0.68, pitch: 0.08, dist: 2.85, focus: [0.00, 1.08, 0.12], phase: 0.00 }
+  - { name: "05_zornhau_cut",      mode: "SwordWestZornhau",  yaw: -0.68, pitch: 0.08, dist: 2.95, focus: [0.00, 1.08, 0.12], phase: 0.56 }
+  - { name: "06_zornhau_recover",  mode: "SwordWestZornhau",  yaw: -0.52, pitch: 0.08, dist: 2.95, focus: [0.00, 1.08, 0.12], phase: 0.85 }
+  - { name: "07_halfsword_guard",  mode: "SwordWestHalfSword", yaw: -0.82, pitch: 0.08, dist: 2.85, focus: [0.00, 1.06, 0.12], phase: 0.00 }

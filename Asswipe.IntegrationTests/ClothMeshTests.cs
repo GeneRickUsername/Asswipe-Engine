@@ -155,4 +155,29 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
         Assert.Equal(0f, flat.Vertices.Min(v => v.Position.Y), 0.001f);
         Assert.InRange(flat.Vertices.Max(v => v.Position.Y), 0.01f, 0.1f);
     }
+
+    [Fact]
+    public void ProceduralScabbardMatchesSwordAxisAndHolsterBuilds()
+    {
+        var scabbardPart = new SoftPart { Kind = SoftKind.Scabbard, Length = 0.80f, BladeWidth = 0.056f, BladeDepth = 0.022f, Taper = 0.42f, Emboss = 0.45f };
+        var sheath = ClothScabbard.BuildStandalone(scabbardPart);
+        Assert.NotEmpty(sheath.Vertices);
+        Assert.NotEmpty(sheath.Indices);
+        // Wide blade-edge axis is +Y (0.056+ m) and thin flat axis is +X (0.022+ m), matching Sword.yml at 0 degrees!
+        float spanX = sheath.Vertices.Max(v => v.Position.X) - sheath.Vertices.Min(v => v.Position.X);
+        float spanY = sheath.Vertices.Max(v => v.Position.Y) - sheath.Vertices.Min(v => v.Position.Y);
+        float spanZ = sheath.Vertices.Max(v => v.Position.Z) - sheath.Vertices.Min(v => v.Position.Z);
+        Assert.True(spanY > spanX * 1.8f, $"Expected wide blade axis along Y, got X={spanX:F4}, Y={spanY:F4}");
+        Assert.InRange(spanZ, 0.78f, 0.84f);
+        Assert.All(sheath.Vertices, v => Assert.True(float.IsFinite(v.Position.LengthSquared()) && MathF.Abs(v.Normal.Length() - 1f) < 0.02f));
+
+        // Verify BoreRotation matches HolsterSystem.LookRotation(RestTubeDirLocal, UnitY)
+        var qA = ClothScabbard.BoreRotation(Asswipe.Shared.Combat.ScabbardPhysicsModel.RestTubeDirLocal);
+        var qB = Asswipe.Client.Systems.Combat.HolsterSystem.LookRotation(Asswipe.Shared.Combat.ScabbardPhysicsModel.RestTubeDirLocal, Vector3.UnitY);
+        Assert.True(MathF.Abs(Quaternion.Dot(qA, qB)) > 0.9999f, $"BoreRotation mismatch: {qA} vs {qB}");
+
+        var holster = ClothMesh.Build(Body.Value, new SoftPart { Kind = SoftKind.Holster, Length = 0.22f, BladeWidth = 0.06f, BladeDepth = 0.032f }, 3);
+        Assert.NotEmpty(holster.Vertices);
+        Assert.NotEmpty(holster.Indices);
+    }
 }

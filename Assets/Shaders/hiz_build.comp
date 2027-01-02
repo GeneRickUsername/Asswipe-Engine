@@ -1,0 +1,41 @@
+#version 450
+
+// Alan Wake 2–style reversed-Z Hi-Z minimum-depth pyramid builder.
+// Mip 0 downsamples full-res G-buffer depth (reversed-Z: 1 = near, 0 = far) using min() so every texel
+// stores the FARTHEST visible depth in its footprint (conservative occlusion test).
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_SrcDepth;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D u_DstMip;
+
+layout(push_constant) uniform HiZPush {
+    ivec4 sizes; // xy = srcSize, zw = dstSize
+} pc;
+
+void main() {
+    ivec2 dst = ivec2(gl_GlobalInvocationID.xy);
+    if (dst.x >= pc.sizes.z || dst.y >= pc.sizes.w) return;
+
+    ivec2 srcMax = pc.sizes.xy - ivec2(1);
+    ivec2 base = dst * 2;
+
+    float d00 = texelFetch(u_SrcDepth, min(base + ivec2(0, 0), srcMax), 0).r;
+    float d10 = texelFetch(u_SrcDepth, min(base + ivec2(1, 0), srcMax), 0).r;
+    float d01 = texelFetch(u_SrcDepth, min(base + ivec2(0, 1), srcMax), 0).r;
+    float d11 = texelFetch(u_SrcDepth, min(base + ivec2(1, 1), srcMax), 0).r;
+    float minD = min(min(d00, d10), min(d01, d11));
+
+    // Handle odd source dimensions conservatively by sampling the extra border column/row.
+    if ((pc.sizes.x & 1) != 0 && base.x + 2 <= srcMax.x) {
+        float d20 = texelFetch(u_SrcDepth, min(base + ivec2(2, 0), srcMax), 0).r;
+        float d21 = texelFetch(u_SrcDepth, min(base + ivec2(2, 1), srcMax), 0).r;
+        minD = min(minD, min(d20, d21));
+    }
+    if ((pc.sizes.y & 1) != 0 && base.y + 2 <= srcMax.y) {
+        float d02 = texelFetch(u_SrcDepth, min(base + ivec2(0, 2), srcMax), 0).r;
+        float d12 = texelFetch(u_SrcDepth, min(base + ivec2(1, 2), srcMax), 0).r;
+        minD = min(minD, min(d02, d12));
+    }
+
+    imageStore(u_DstMip, dst, vec4(minD, 0.0, 0.0, 1.0));
+}

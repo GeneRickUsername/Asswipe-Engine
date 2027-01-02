@@ -52,14 +52,28 @@ public sealed unsafe class BodyDamageTextures : EngineClass, IDisposable
     /// <summary>Staging bytes one frame may upload (four whole layers). Larger backlogs finish over the next frames.</summary>
     public const int MaxUploadBytesPerFrame = 4 * BytesPerLayer;
 
-    /// <summary>Channels of a texel: R damage, G dirt, B fluid amount, A fluid type.</summary>
+    /// <summary>
+    /// Channels of a texel (RGBA8_UNORM / R32_UINT):
+    /// R = damage (0..255), G = bottom coating amount (0..255; legacy ChannelDirt),
+    /// B = top fluid/coating amount (0..255; ChannelFluid),
+    /// A = packed 4-bit substance IDs: low nibble (A &amp; 0x0F) = topID, high nibble (A &gt;&gt; 4) = bottomID.
+    /// When bottomID == 0 and G &gt; 0, the bottom layer defaults to earthy Dirt/Mud for 100% compatibility.
+    /// </summary>
     public const int ChannelDamage = 0, ChannelDirt = 1, ChannelFluid = 2, ChannelFluidType = 3;
 
-    /// <summary>Fluid types (A). Must match gbuffer.frag, blood_flow.comp and body_damage_merge.comp. Other is any other one, such as gastric acid.</summary>
-    public const byte FluidNone = 0, FluidWater = 1, FluidBlood = 2, FluidOther = 3;
+    /// <summary>
+    /// 4-bit substance IDs (0..15) packed into A (low nibble = topID, high nibble = bottomID).
+    /// Must match gbuffer_body.glsl, blood_flow.comp, and body_damage_merge.comp.
+    /// </summary>
+    public const byte FluidNone = 0, FluidWater = 1, FluidBlood = 2, FluidOther = 3,
+        FluidMud = 4, FluidDirt = 5, FluidSnow = 6, FluidAsh = 7, FluidOil = 8;
 
-    /// <summary>Fluid types counted apart in the overflow (one counter each per layer).</summary>
-    public const int FluidTypes = 4;
+    /// <summary>Substance IDs counted apart in overflow readbacks.</summary>
+    public const int FluidTypes = 9;
+
+    public static byte TopType(byte packedTypes) => (byte)(packedTypes & 0x0F);
+    public static byte BottomType(byte packedTypes) => (byte)((packedTypes >> 4) & 0x0F);
+    public static byte PackTypes(byte topType, byte bottomType) => (byte)((topType & 0x0F) | ((bottomType & 0x0F) << 4));
 
     /// <summary>Fluid amount (B) of a full texel.</summary>
     public const int FluidFull = 255;
@@ -74,6 +88,10 @@ public sealed unsafe class BodyDamageTextures : EngineClass, IDisposable
         public bool Resident;
         /// <summary>The next upload sets B and A to what the CPU holds instead of adding (a fresh or washed layer).</summary>
         public bool SetFluid;
+        /// <summary>The next upload replaces G (bottom coating) with CPU values (used by Fill(ChannelDirt, ...)).</summary>
+        public bool SetBottom;
+        /// <summary>The next upload washes other coatings off where the new fluid is painted (water/fluid immersion).</summary>
+        public bool WashFluid;
         // Dirty rectangle in texels, max exclusive. Empty when x0 >= x1.
         public int X0, Y0, X1, Y1;
 
@@ -367,6 +385,29 @@ public sealed unsafe class BodyDamageTextures : EngineClass, IDisposable
         layer.MarkAll();
     }
 
+    /// <summary>Replaces the GPU's bottom coating (G) with CPU values on the next upload.</summary>
+    public void SetBottomOnUpload(Entity entity)
+    {
+        if (!_byEntity.TryGetValue(entity, out var layer)) return;
+        layer.SetBottom = true;
+        layer.MarkAll();
+    }
+
+    /// <summary>Marks pending fluid strokes on this layer to wash away conflicting coatings on upload (immersion).</summary>
+    public void MarkWashOnUpload(Entity entity)
+    {
+        if (!_byEntity.TryGetValue(entity, out var layer)) return;
+        layer.WashFluid = true;
+    }
+
+    /// <summary>All currently resident layer indices (1..MaxBodies), for GPU drying/evaporation passes.</summary>
+    public void CopyResidentLayers(List<int> dst)
+    {
+        dst.Clear();
+        foreach (var layer in _byEntity.Values)
+            if (layer.Resident) dst.Add(layer.Index);
+    }
+
     /// <summary>Wipes a body's damage texture and gives its layer back.</summary>
     public void Release(Entity entity)
     {
@@ -445,10 +486,16 @@ public sealed unsafe class BodyDamageTextures : EngineClass, IDisposable
             {
                 var row = layer.Pixels.AsSpan(((layer.Y0 + y) * Size + layer.X0) * 4, rowBytes);
                 row.CopyTo(staging.Slice(used + y * rowBytes, rowBytes));
-                // The fluid is on its way: the CPU's B and A start over for the next paint.
-                for (int x = ChannelFluid; x < rowBytes; x += 4) { row[x] = 0; row[x + 1] = 0; }
+                // The pending fluid/coating delta is on its way: clear CPU B and A (and explicit bottom-typed G) so next paint starts clean.
+                for (int x = 0; x < rowBytes; x += 4)
+                {
+                    if ((row[x + ChannelFluidType] >> 4) != 0) row[x + ChannelDirt] = 0;
+                    row[x + ChannelFluid] = 0;
+                    row[x + ChannelFluidType] = 0;
+                }
             }
 
+            uint flags = (layer.SetFluid ? 1u : 0u) | (layer.SetBottom ? 2u : 0u) | (layer.WashFluid ? 4u : 0u);
             pushes[count] = new MergePush
             {
                 Layer = (uint)layer.Index,
@@ -457,7 +504,7 @@ public sealed unsafe class BodyDamageTextures : EngineClass, IDisposable
                 Width = (uint)w,
                 Height = (uint)h,
                 StagingOffset = (uint)((regionBase + used) / 4),
-                Flags = layer.SetFluid ? 1u : 0u,
+                Flags = flags,
                 OverflowBase = (region * Layers + (uint)layer.Index) * FluidTypes
             };
             uploaded[count] = layer;
@@ -490,6 +537,8 @@ public sealed unsafe class BodyDamageTextures : EngineClass, IDisposable
             uploaded[i]!.ClearDirty();
             uploaded[i]!.Resident = true;
             uploaded[i]!.SetFluid = false;
+            uploaded[i]!.SetBottom = false;
+            uploaded[i]!.WashFluid = false;
         }
         LastUploadBytes = used;
     }

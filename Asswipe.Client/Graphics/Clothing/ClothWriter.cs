@@ -12,14 +12,15 @@ namespace Asswipe.Client.Graphics.Clothing;
 public sealed class ClothWriter(ClothBody body, SoftPart part)
 {
     /// <param name="Skin">The place under it.</param>
-    public readonly record struct Corner(Vector3 At, Vector3 Out, SkinPoint Skin);
+    /// <param name="Mobility">Signed cloth vertex wind/sag mobility in [-1..1] (negative on inner lining faces so vertex wind moves outer &amp; inner layers in lockstep without clipping).</param>
+    public readonly record struct Corner(Vector3 At, Vector3 Out, SkinPoint Skin, float Mobility = 0f);
 
     private const int Columns = 4, Rows = 2;
     private const int Level = 6;
 
     private readonly List<Vertex> _vertices = new();
     private readonly List<uint> _indices = new();
-    private readonly Dictionary<(Vector3, Vector3, Vector2, Vector2), uint> _known = new();
+    private readonly Dictionary<(Vector3, Vector3, Vector2, Vector2, float), uint> _known = new();
 
     public void Triangle(in Corner a, in Corner b, in Corner c)
     {
@@ -75,15 +76,15 @@ public sealed class ClothWriter(ClothBody body, SoftPart part)
             Position = c.At,
             Normal = c.Out.LengthSquared() > 1e-10f ? Vector3.Normalize(c.Out) : Vector3.UnitY,
             UV0 = on,
-            Color = Vector4.One,
+            Color = new Vector4(1f, 1f, 1f, c.Mobility),
             BoneIndices = c.Skin.Pull.Bones,
             BoneWeights = c.Skin.Pull.Weights,
             UV1 = Vertex.SlotUv(0, 1),
             UV2 = place * part.Pattern,
         };
-        if (!_known.TryGetValue((vertex.Position, vertex.Normal, vertex.UV0, vertex.UV2), out uint at))
+        if (!_known.TryGetValue((vertex.Position, vertex.Normal, vertex.UV0, vertex.UV2, c.Mobility), out uint at))
         {
-            _known[(vertex.Position, vertex.Normal, vertex.UV0, vertex.UV2)] = at = (uint)_vertices.Count;
+            _known[(vertex.Position, vertex.Normal, vertex.UV0, vertex.UV2, c.Mobility)] = at = (uint)_vertices.Count;
             _vertices.Add(vertex);
         }
         _indices.Add(at);

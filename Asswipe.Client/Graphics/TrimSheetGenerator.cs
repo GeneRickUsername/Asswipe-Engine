@@ -52,7 +52,7 @@ public static class TrimSheetGenerator
 {
     public const int Size = 2048;
     public const string Folder = "Assets/Textures/Trims";
-    public const int RecipeVersion = 11;
+    public const int RecipeVersion = 12;
 
     // Shared normalized V ranges (inclusive inner bounds with 2 px padding to prevent mip bleeding across strips).
     public readonly record struct Strip(float V0, float V1);
@@ -216,14 +216,42 @@ public static class TrimSheetGenerator
 
                 int i = (y * Size + x) * 4;
                 int idx = y * Size + x;
+                // Compute true per-band authored physical micro-roughness [0..1] for maskTex.a
+                float baseRough;
+                if (kind == TrimSheetKind.Road)
+                {
+                    if (v < 0.25f)       baseRough = 0.78f + (colG[idx] - 0.5f) * 0.28f - (1f - solidHere) * 0.26f; // Asphalt: rough aggregate, smoother tire ruts
+                    else if (v < 0.50f)  baseRough = solidHere > 0.2f
+                        ? (0.78f - SmoothStep(0.45f, 0.90f, hC) * 0.44f + (colG[idx] - 0.5f) * 0.26f) // Cobbles: polished worn crowns, rough cleaved sides
+                        : 0.96f;
+                    else if (v < 0.625f) baseRough = 0.92f - colG[idx] * 0.24f + (hC - hAvg) * 1.4f; // Dry dirt vs embedded smooth pebbles
+                    else if (v < 0.75f)  baseRough = 0.06f + solidHere * 0.86f + (colG[idx] - 0.5f) * 0.14f; // Wet mud puddles -> slick film -> dry clods
+                    else if (v < 0.875f) baseRough = 0.68f - SmoothStep(0.55f, 0.92f, hC) * 0.24f + (colG[idx] - 0.5f) * 0.22f; // Granite curb
+                    else                 baseRough = solidHere > 0.2f
+                        ? (0.74f - SmoothStep(0.48f, 0.88f, hC) * 0.36f + (colG[idx] - 0.5f) * 0.24f) // Flagstone sidewalk
+                        : 0.96f;
+                }
+                else
+                {
+                    if (v < 0.125f)       baseRough = 0.44f + (1f - solidHere) * 0.48f + (colG[idx] - 0.5f) * 0.24f + edgeChip * 0.28f; // Satin clay roof tiles vs dusty troughs/chips
+                    else if (v < 0.1875f) baseRough = 0.76f + (colG[idx] - 0.5f) * 0.22f + (1f - solidHere) * 0.18f; // Cornice
+                    else if (v < 0.4375f) baseRough = 0.84f + (colG[idx] - 0.5f) * 0.16f + (1f - solidHere) * 0.12f - MathF.Max(0f, hC - hAvg) * 1.2f; // Plaster / brick
+                    else if (v < 0.5625f) baseRough = 0.74f + (colG[idx] - 0.5f) * 0.20f; // Wainscot / window
+                    else if (v < 0.6875f) baseRough = 0.58f + (colG[idx] - 0.5f) * 0.30f + (1f - solidHere) * 0.34f; // Oak planks: satin wood grain vs matte seams/knots
+                    else if (v < 0.75f)   baseRough = 0.72f + (colG[idx] - 0.5f) * 0.24f + (1f - solidHere) * 0.22f; // Belt course
+                    else if (v < 0.9375f) baseRough = solidHere > 0.2f
+                        ? (0.76f - SmoothStep(0.50f, 0.90f, hC) * 0.30f + (colG[idx] - 0.5f) * 0.26f) // Fieldstone plinth
+                        : 0.96f;
+                    else                  baseRough = 0.32f + (colG[idx] - 0.5f) * 0.26f + (1f - solidHere) * 0.46f; // Forged iron accent vs oxidized crevices
+                }
                 // R = per-island ID [0..1] (100% locked to exact stone/tile/plank border!)
                 // G = edge wear / chipped shoulder highlight [0..1]
                 // B = solid surface vs deep mortar/grout/trough mask [0..1]
-                // A = micro-roughness/grit variation [0..1]
+                // A = authored physical micro-roughness [0..1]
                 maskTex[i + 0] = ToByte(colR[idx]);
                 maskTex[i + 1] = ToByte(edgeChip);
                 maskTex[i + 2] = ToByte(colB[idx]);
-                maskTex[i + 3] = ToByte(Math.Clamp(0.5f + (hC - hAvg) * 2.5f + (colG[idx] - 0.5f) * 0.4f, 0f, 1f));
+                maskTex[i + 3] = ToByte(Math.Clamp(baseRough, 0.04f, 0.98f));
 
                 normalHeight[i + 0] = ToByte(normal.X * 0.5f + 0.5f);
                 normalHeight[i + 1] = ToByte(normal.Y * 0.5f + 0.5f);
@@ -493,20 +521,22 @@ public static class TrimSheetGenerator
         var vor = PeriodicVoronoi((u + coarseWarpU + chipWarpU + 1f) % 1f, Math.Clamp(lv + coarseWarpV + chipWarpV, 0f, 1f),
             town ? 9 : 7, 4, jitter: town ? 0.54f : 0.74f, weightVar: 0.48f, seed: 137);
 
-        float rockCleavage = PeriodicPerlinFbm(u, lv, 28, 14, 139);
-        float steppedStrata = MathF.Floor((rockCleavage + 0.5f) * 5.0f) * 0.045f;
-        float sharpFacets = PeriodicPerlinFbm(u, lv, 68, 34, 149) * 0.13f;
-        float microPits = PeriodicPerlinFbm(u, lv, 140, 70, 159) * 0.055f;
-        float crack = SmoothStep(0.83f, 0.99f, 1f - MathF.Abs(PeriodicPerlin(u, lv, 34, 18, 163) * 2.3f)) * 0.16f;
+        float rockCleavage = PeriodicPerlinFbm(u, lv, 24, 12, 139);
+        float sharpFacets = PeriodicPerlinFbm(u, lv, 58, 28, 149) * 0.075f;
+        float microPits = PeriodicPerlinFbm(u, lv, 128, 64, 159) * 0.032f;
+        // Occasional straight per-stone natural hairline split (never squiggly worms crossing between stones!)
+        float splitAngle = vor.CellRand * MathF.PI;
+        float splitDist = MathF.Abs(vor.LocalX * MathF.Cos(splitAngle) + vor.LocalY * MathF.Sin(splitAngle));
+        float hairlineSplit = (vor.CellRand > 0.87f ? SmoothStep(0.035f, 0.0f, splitDist) * 0.045f : 0f);
 
         // Steep 3D prism side-walls + sculpted volumetric rock dome so SPOM renders real protruding 3D stone blocks!
         float blockMask = SmoothStep(0.018f, 0.095f, vor.EdgeDist);
         float volumeDome = MathF.Pow(SmoothStep(0.018f, 0.30f, vor.EdgeDist), 0.42f);
-        float stoneH = (0.58f + 0.32f * vor.CellRand) * (0.52f + 0.48f * volumeDome);
-        float tilt = (vor.TiltX * vor.LocalX + vor.TiltY * vor.LocalY) * 0.28f;
+        float stoneH = (0.58f + 0.30f * vor.CellRand) * (0.52f + 0.48f * volumeDome);
+        float tilt = (vor.TiltX * vor.LocalX + vor.TiltY * vor.LocalY) * 0.24f;
         float gravel = SmoothStep(0.20f, 0.70f, PeriodicPerlinFbm(u, lv, 64, 32, 157) + 0.5f) * 0.10f;
 
-        float topHeight = stoneH + tilt + rockCleavage * 0.18f + steppedStrata + sharpFacets + microPits - crack;
+        float topHeight = stoneH + tilt + rockCleavage * 0.12f + sharpFacets + microPits - hairlineSplit;
         float gapHeight = 0.04f + gravel;
         float elev = gapHeight * (1f - blockMask) + topHeight * blockMask;
         return (new Vector3(vor.CellRand, Math.Clamp(0.5f + rockCleavage * 0.8f, 0f, 1f), blockMask), Math.Clamp(elev, 0.03f, 0.98f));
@@ -561,20 +591,24 @@ public static class TrimSheetGenerator
                     var peb = PeriodicVoronoi((u + driftU * 0.75f + 1f) % 1f, (lv + driftV * 0.75f + 1f) % 1f,
                         nx: 22, ny: 22, jitter: 0.80f, weightVar: 0.46f, seed: 263, wrapY: true);
 
-                    // Multi-scale rock cleavage, stepped slate/granite fracture terraces, hammered quarry facets & micro-pitting!
-                    float rockCleavage = PeriodicPerlinFbm(u, lv, 30, 30, 251);
-                    float strataStep = MathF.Floor((rockCleavage + 0.5f) * 5.0f) * 0.042f;
-                    float hammeredFacets = PeriodicPerlinFbm(u, lv, 72, 72, 257) * 0.125f;
-                    float mineralPits = PeriodicPerlinFbm(u, lv, 144, 144, 277) * 0.050f;
-                    float ridgeCrack = 1f - MathF.Abs(PeriodicPerlin(u, lv, 38, 38, 269) * 2.3f);
-                    float microCrack = SmoothStep(0.82f, 0.99f, ridgeCrack) * 0.17f;
+                    // Smooth worn granite/basalt cobble surface: gentle broad quarry undulation, fine mineral grain & subtle
+                    // perimeter shoulder wear (no artificial squiggly Perlin worm cuts or discontinuous Floor() cliffs!).
+                    float rockCleavage = PeriodicPerlinFbm(u, lv, 24, 24, 251);
+                    float hammeredFacets = PeriodicPerlinFbm(u, lv, 64, 64, 257) * 0.065f;
+                    float mineralPits = PeriodicPerlinFbm(u, lv, 136, 136, 277) * 0.030f;
+                    // Subtle straight per-stone cleavage fracture on only ~12% of stones (strictly local to that stone!)
+                    float splitAngle = cob.CellRand * MathF.PI;
+                    float splitDist = MathF.Abs(cob.LocalX * MathF.Cos(splitAngle) + cob.LocalY * MathF.Sin(splitAngle));
+                    float hairlineSplit = (cob.CellRand > 0.88f ? SmoothStep(0.030f, 0.0f, splitDist) * 0.040f : 0f);
+                    // Subtle outer-edge chamfer chipping only along stone perimeters
+                    float edgeRough = SmoothStep(0.15f, 0.03f, cob.EdgeDist) * MathF.Max(0f, -hammeredFacets) * 0.45f;
 
-                    // Tall sculpted 3D prism side-walls + rounded quarry crown dome so 24-step SPOM carves deep 3D stone volume!
+                    // Tall sculpted 3D prism side-walls + rounded worn crown dome so SPOM carves clean 3D stone volume!
                     float cobMask = SmoothStep(0.014f, 0.088f, cob.EdgeDist);
                     float volumeDome = MathF.Pow(SmoothStep(0.014f, 0.30f, cob.EdgeDist), 0.44f);
-                    float cobTop = (0.56f + 0.32f * cob.CellRand) * (0.48f + 0.52f * volumeDome)
-                                 + (cob.TiltX * cob.LocalX + cob.TiltY * cob.LocalY) * 0.26f
-                                 + rockCleavage * 0.22f + strataStep + hammeredFacets + mineralPits - microCrack;
+                    float cobTop = (0.58f + 0.30f * cob.CellRand) * (0.48f + 0.52f * volumeDome)
+                                 + (cob.TiltX * cob.LocalX + cob.TiltY * cob.LocalY) * 0.22f
+                                 + rockCleavage * 0.11f + hammeredFacets + mineralPits - hairlineSplit - edgeRough;
                     if (cob.CellRand < 0.12f) cobTop -= 0.14f;
                     float cobH = cobMask * cobTop;
 
@@ -713,12 +747,13 @@ public static class TrimSheetGenerator
 
                     float slab = SmoothStep(0.020f, 0.095f, vor.EdgeDist);
                     float slabDome = MathF.Pow(SmoothStep(0.020f, 0.28f, vor.EdgeDist), 0.40f);
-                    float rockFacet = PeriodicPerlinFbm(u, lv, 34, 16, 311);
-                    float strataStep = MathF.Floor((rockFacet + 0.5f) * 5.0f) * 0.040f;
-                    float microGrit = PeriodicPerlinFbm(u, lv, 88, 40, 313) * 0.12f + PeriodicPerlinFbm(u, lv, 160, 72, 317) * 0.045f;
-                    float crack = SmoothStep(0.83f, 0.99f, 1f - MathF.Abs(PeriodicPerlin(u, lv, 36, 18, 331) * 2.3f)) * 0.15f;
-                    float tilt = (vor.TiltX * vor.LocalX + vor.TiltY * vor.LocalY) * 0.22f;
-                    float slabH = (0.60f + 0.26f * vor.CellRand) * (0.55f + 0.45f * slabDome) + tilt + rockFacet * 0.20f + strataStep + microGrit - crack;
+                    float rockFacet = PeriodicPerlinFbm(u, lv, 28, 14, 311);
+                    float microGrit = PeriodicPerlinFbm(u, lv, 76, 36, 313) * 0.065f + PeriodicPerlinFbm(u, lv, 144, 68, 317) * 0.028f;
+                    float splitAngle = vor.CellRand * MathF.PI;
+                    float splitDist = MathF.Abs(vor.LocalX * MathF.Cos(splitAngle) + vor.LocalY * MathF.Sin(splitAngle));
+                    float hairlineSplit = (vor.CellRand > 0.88f ? SmoothStep(0.028f, 0.0f, splitDist) * 0.038f : 0f);
+                    float tilt = (vor.TiltX * vor.LocalX + vor.TiltY * vor.LocalY) * 0.18f;
+                    float slabH = (0.60f + 0.26f * vor.CellRand) * (0.55f + 0.45f * slabDome) + tilt + rockFacet * 0.11f + microGrit - hairlineSplit;
                     float gapGravel = 0.04f + SmoothStep(0.15f, 0.65f, microGrit * 4f + 0.5f) * 0.08f;
                     elev = gapGravel * (1f - slab) + slabH * slab;
                     mask = new Vector3(vor.CellRand, Math.Clamp(0.5f + rockFacet * 0.8f, 0f, 1f), slab);

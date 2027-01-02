@@ -8,15 +8,17 @@
     money: OldEnglish
     amount: 1.92
   - type: Transform
-  # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
-  - type: LoadMesh
-    meshPath: "Assets/Models/Armor/Placeholders/leather_belt.glb"
-  - type: Material
-    slots:
-    - { type: Leather, colorA: [0.36, 0.24, 0.15], colorB: [0.288, 0.192, 0.12], colorC: [0.216, 0.144, 0.09] }
-    - { type: Leather, colorA: [0.2, 0.13, 0.08], colorB: [0.16, 0.104, 0.064], colorC: [0.12, 0.078, 0.048] }
-    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
-    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+  # Procedural leather belt strap + individual hard attachments (editable in the Clothing Workshop).
+  - type: Clothing
+    layer: 3
+    soft:
+      "Strap": { kind: Belt, surface: Leather, color: [0.28, 0.18, 0.11], accent: [0.16, 0.10, 0.06], material: Leather, thicknessMm: 5, thickness: 0.004, width: 0.048, loose: 0.004, height: -0.01 }
+    hard:
+      "Buckle": { entity: BeltBuckle, bone: hips, offset: [0.012, 0.083, 0.168], scale: [0.92, 0.92, 0.92], material: MildSteel, thicknessMm: 3 }
+      "Knife sheath": { entity: KnifeSheath, bone: hips, offset: [-0.118, 0.013, 0.162], rotation: [0.0, -0.2164, 0.0, 0.9763], material: Leather, thicknessMm: 4 }
+      "Holster": { entity: LeatherHolster, bone: hips, offset: [-0.208, 0.008, -0.076], rotation: [0.0, -0.7071, 0.0, 0.7071], material: Leather, thicknessMm: 4 }
+      "Pouch left": { entity: BeltPouch, bone: hips, offset: [0.214, 0.054, 0.065], rotation: [0.0, 0.5736, 0.0, 0.8192], material: Leather, thicknessMm: 4 }
+      "Pouch back": { entity: BeltPouch, bone: hips, offset: [0.100, 0.054, -0.148], rotation: [0.0, 0.9964, 0.0, 0.0845], material: Leather, thicknessMm: 4 }
   - type: ArmorPiece
     name: "Leather belt"
     socket: "Waist"
@@ -63,6 +65,6 @@
   - type: Container
     slots:
     - { name: "Knife sheath", position: [-0.1, 0.03, 0.165], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Throwable, Blade] }
-    - { name: "Holster", position: [-0.205, -0.04, -0.03], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Firearm] }
+    - { name: "Holster", position: [-0.1765, -0.029, -0.097], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Firearm] }
     - { name: "Pouch.L", position: [0.1705, 0.01, 0.0606], rotation: [0.0, 0.0, 0.0, 1.0], accepts: [Item] }
     - { name: "Pouch.Back", position: [0.0793, 0.01, -0.1202], rotation: [0.0, 0.0, 0.0, 1.0], accepts: [Item] }

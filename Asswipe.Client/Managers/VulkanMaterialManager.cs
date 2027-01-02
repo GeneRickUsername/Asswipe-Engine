@@ -235,13 +235,14 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
         _materialLayout = materialLayout;
         _boneLayout = boneLayout;
 
-        // Load default textures required for fallback/unbound states
-        _defaultAlbedoId = _texture.GetOrLoad("Assets/Textures/default_white.png");
-        _defaultNormalId = _texture.GetOrLoad("Assets/Textures/default_normal.jpg");
+        // Clean 1x1 lossless fallback textures (exact white + exact flat tangent normal (0,0,1), zero JPEG skew
+        // and textureSize == 1 so non-trim entities never masquerade as 2K trim sheets).
+        _defaultAlbedoId = _texture.CreateTexture2D([255, 255, 255, 255], 1, 1, Format.R8G8B8A8Unorm, mipmaps: false);
+        _defaultNormalId = _texture.CreateTexture2D([128, 128, 255, 255], 1, 1, Format.R8G8B8A8Unorm, mipmaps: false);
         _defaultDitherId = _texture.GetOrLoad("Assets/Textures/bayer_8x8.jpg");
 
         // Create the default fallback material asset & expose its descriptor set
-        VulkanMaterialAsset defaultMaterial = LoadAsset(new MaterialKey("Assets/Textures/default_white.png", "Assets/Textures/default_normal.jpg"));
+        VulkanMaterialAsset defaultMaterial = LoadAsset(new MaterialKey(string.Empty, string.Empty));
         DefaultMaterialDescriptorSet = defaultMaterial.MaterialDescriptorSet;
 
         uint bufferSize = (uint)sizeof(Matrix4x4);
@@ -317,9 +318,9 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
             : _texture.GetOrLoad(key.NormalPath);
         uint ditherId = _defaultDitherId;
 
-        VulkanTextureAsset albedoTex = _texture.Get(albedoId)!;
-        VulkanTextureAsset normalTex = _texture.Get(normalId)!;
-        VulkanTextureAsset ditherTex = _texture.Get(ditherId)!;
+        VulkanTextureAsset albedoTex = _texture.GetTexture(albedoId)!;
+        VulkanTextureAsset normalTex = _texture.GetTexture(normalId)!;
+        VulkanTextureAsset ditherTex = _texture.GetTexture(ditherId)!;
 
         // 2. Allocate Set 0 Descriptor Set
         DescriptorSetLayout layout = _materialLayout;

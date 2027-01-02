@@ -1,8 +1,10 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Foliage.Plants;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
+using Asswipe.Shared.Nature;
 using Asswipe.Shared.Prototypes.Nature;
 using Silk.NET.Assimp;
 using Silk.NET.Vulkan;
@@ -10,10 +12,14 @@ using StbImageSharp;
 
 namespace Asswipe.Client.Graphics.Foliage;
 
+/// <summary>The triangles of one material of a model, before they are on the graphics card.</summary>
+public sealed record FoliagePart(Vertex[] Vertices, uint[] Indices, CpuRgbaImage? Albedo, CpuRgbaImage? Normal, bool IsLeafCard, bool DoubleSided, Vector4 Tint, float Roughness);
+
 /// <summary>
 /// Multi-material <c>.glb</c> loader for planetary foliage and boulders.
 /// Supports BOTH separated textures (<c>Assets/Textures/Nature/*.png</c> referenced from <see cref="FoliageSpeciesPrototype"/>)
 /// AND self-contained TreeGen Studio <c>.glb</c> exports with embedded bark/leaf PBR maps and vertex colors.
+/// Plants of the Plant Editor (<see cref="FoliageSpeciesPrototype.Plant"/>) are grown by <see cref="PlantModel"/> instead.
 /// Automatically triggers <see cref="ImpostorBaker"/> for mid-to-far 8×8 hemi-octahedral impostors.
 /// </summary>
 public sealed class FoliageModelLoader : IDisposable
@@ -23,21 +29,56 @@ public sealed class FoliageModelLoader : IDisposable
     private readonly VulkanTextureManager _textures;
     private readonly Dictionary<string, FoliageModelAsset> _cache = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Func<string, PlantDesignPrototype?> _designs;
+    private readonly PlantParts _parts;
+
     private uint _whiteTexId;
     private uint _flatNormalTexId;
     private static readonly CpuRgbaImage WhiteCpu = new(new byte[] { 255, 255, 255, 255 }, 1, 1, false, false);
     private static readonly CpuRgbaImage FlatNormalCpu = new(new byte[] { 128, 128, 255, 128 }, 1, 1, false, false);
 
-    public FoliageModelLoader(VulkanMeshManager meshes, VulkanTextureManager textures)
+    /// <param name="designs">Finds the design of a plant.</param>
+    public FoliageModelLoader(VulkanMeshManager meshes, VulkanTextureManager textures, Func<string, PlantDesignPrototype?> designs)
     {
         _meshes = meshes;
         _textures = textures;
+        _designs = designs;
+        _parts = new PlantParts(meshes);
+    }
+
+    /// <summary>Lets go of a species' model, so that the next one that asks gets it made anew. The one that drew it has to release it.</summary>
+    public FoliageModelAsset? Forget(string speciesId)
+    {
+        _cache.Remove(speciesId, out var model);
+        return model;
+    }
+
+    /// <summary>Drops cached custom leaf/petal models so newly added or edited files in <see cref="PlantParts.Folder"/> are picked up.</summary>
+    public void ReloadParts() => _parts.Reload();
+
+    /// <summary>Grows a plant and puts it on the graphics card.</summary>
+    public (FoliageModelAsset Model, GrownPlant Plant) Grow(FoliageSpeciesPrototype species, PlantDesignPrototype design, bool buildShadows = true)
+    {
+        EnsureFallbacks();
+        var (plant, parts) = PlantModel.Build(design, species, _parts);
+        return (Assemble(species, parts, () => PlantModel.Key(design, species, _parts), buildShadows), plant);
+    }
+
+    /// <summary>Frees the meshes and textures of a model that nothing draws any more.</summary>
+    public void Unload(FoliageModelAsset model)
+    {
+        foreach (uint mesh in model.Submeshes.Select(s => s.MeshId).Append(model.ShadowMeshId).Append(model.ShadowCanopyMeshId).Distinct())
+            if (mesh != 0) _meshes.UnloadMesh(mesh);
+        foreach (uint texture in model.Submeshes.SelectMany(s => new[] { s.AlbedoTexId, s.NormalHeightTexId }).Append(model.ImpostorAlbedoTexId).Append(model.ImpostorNormalDepthTexId).Distinct())
+            if (texture != 0 && texture != _whiteTexId && texture != _flatNormalTexId) _textures.UnloadTexture(texture);
     }
 
     public FoliageModelAsset? GetOrLoad(FoliageSpeciesPrototype species)
     {
         if (string.IsNullOrWhiteSpace(species.ID)) return null;
         if (_cache.TryGetValue(species.ID, out var existing)) return existing;
+        if (!string.IsNullOrWhiteSpace(species.Plant))
+            return _designs(species.Plant) is { } design ? _cache[species.ID] = Grow(species, design).Model : null;
         if (string.IsNullOrWhiteSpace(species.ModelPath)) return null;
 
         string fullPath = ResolveAssetPath(species.ModelPath);
@@ -70,18 +111,7 @@ public sealed class FoliageModelLoader : IDisposable
         string modelDir = Path.GetDirectoryName(fullPath) ?? string.Empty;
         float unitScale = fullPath.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase) ? 0.01f : 1f;
 
-        var submeshes = new List<FoliageSubmesh>((int)scene->MNumMeshes);
-        var bakerInputs = new List<ImpostorBaker.CpuSubmeshInput>((int)scene->MNumMeshes);
-        var solidShadowVerts = new List<Vertex>();
-        var solidShadowIndices = new List<uint>();
-        var canopyShadowVerts = new List<Vertex>();
-        var canopyShadowIndices = new List<uint>();
-        int solidSubCount = 0, canopySubCount = 0;
-        uint singleSolidMeshId = 0, singleCanopyMeshId = 0;
-
-        Vector3 minP = new(float.MaxValue), maxP = new(float.MinValue);
-        Vector3 avgColorSum = Vector3.Zero;
-        int avgColorCount = 0;
+        var parts = new List<FoliagePart>((int)scene->MNumMeshes);
 
         try
         {
@@ -127,8 +157,6 @@ public sealed class FoliageModelLoader : IDisposable
 
                     verts[k] = new Vertex { Position = p, Normal = n, UV = uv, UV2 = uv, Color = col };
 
-                    minP = Vector3.Min(minP, p);
-                    maxP = Vector3.Max(maxP, p);
                     partMaxY = MathF.Max(partMaxY, p.Y);
                     partMaxRad = MathF.Max(partMaxRad, MathF.Sqrt(p.X * p.X + p.Z * p.Z));
                 }
@@ -191,67 +219,98 @@ public sealed class FoliageModelLoader : IDisposable
                                        ?? LoadAssimpTexture(scene, mat, TextureType.Normals, modelDir)
                                        ?? LoadAssimpTexture(scene, mat, TextureType.Height, modelDir);
 
-                uint albedoTexId = cpuAlbedo != null
-                    ? _textures.CreateTextureArray(new[] { cpuAlbedo.Data }, (uint)cpuAlbedo.Width, (uint)cpuAlbedo.Height, Format.R8G8B8A8Srgb, mipmaps: true)
-                    : _whiteTexId;
-
-                uint normalTexId = cpuNormal != null
-                    ? _textures.CreateTextureArray(new[] { cpuNormal.Data }, (uint)cpuNormal.Width, (uint)cpuNormal.Height, Format.R8G8B8A8Unorm, mipmaps: true)
-                    : _flatNormalTexId;
-
-                uint[] indexArr = indices.ToArray();
-                uint meshId = _meshes.UploadDynamicMesh(verts, indexArr);
-
-                Vector4 tint = isLeafCard ? species.LeafTint : species.BarkTint;
-                float roughness = isLeafCard ? 0.82f : 0.88f;
-
-                submeshes.Add(new FoliageSubmesh
-                {
-                    MeshId = meshId,
-                    AlbedoTexId = albedoTexId,
-                    NormalHeightTexId = normalTexId,
-                    IsLeafCard = isLeafCard,
-                    DoubleSided = doubleSided || isLeafCard,
-                    HasNormalMap = cpuNormal != null,
-                    HasHeightMap = cpuNormal != null && cpuNormal.HasVaryingAlpha,
-                    Roughness = roughness,
-                    AlphaCutoff = species.AlphaCutoff,
-                    MaterialId = isLeafCard ? species.LeafMaterialId : species.SolidMaterialId,
-                    Tint = tint
-                });
-
-                var albedoForBake = cpuAlbedo ?? WhiteCpu;
-                bakerInputs.Add(new ImpostorBaker.CpuSubmeshInput(verts, indexArr, albedoForBake, tint, species.AlphaCutoff, isLeafCard, doubleSided || isLeafCard));
-
-                // Sample average color for ray-traced GI hits on the shadow BLAS
-                var meanRgb = AverageOpaqueColor(albedoForBake);
-                avgColorSum += new Vector3(meanRgb.X * tint.X, meanRgb.Y * tint.Y, meanRgb.Z * tint.Z);
-                avgColorCount++;
-
-                // Split solid (trunk/bark/rock) vs leaf-card canopy shadow BLASes (reusing existing MeshId when count == 1)
-                if (isLeafCard)
-                {
-                    canopySubCount++;
-                    singleCanopyMeshId = meshId;
-                    uint baseVert = (uint)canopyShadowVerts.Count;
-                    canopyShadowVerts.AddRange(verts);
-                    for (int i = 0; i < indexArr.Length; i++)
-                        canopyShadowIndices.Add(baseVert + indexArr[i]);
-                }
-                else
-                {
-                    solidSubCount++;
-                    singleSolidMeshId = meshId;
-                    uint baseVert = (uint)solidShadowVerts.Count;
-                    solidShadowVerts.AddRange(verts);
-                    for (int i = 0; i < indexArr.Length; i++)
-                        solidShadowIndices.Add(baseVert + indexArr[i]);
-                }
+                parts.Add(new FoliagePart(verts, indices.ToArray(), cpuAlbedo, cpuNormal, isLeafCard, doubleSided || isLeafCard,
+                    isLeafCard ? species.LeafTint : species.BarkTint, isLeafCard ? 0.82f : 0.88f));
             }
         }
         finally
         {
             _assimp.FreeScene(scene);
+        }
+
+        return Assemble(species, parts, () => ImpostorBaker.ComputeContentKey(
+            fullPath,
+            ResolveAssetPathOrNull(species.BarkAlbedoPath),
+            ResolveAssetPathOrNull(species.BarkNormalHeightPath),
+            ResolveAssetPathOrNull(species.LeafAlbedoPath),
+            ResolveAssetPathOrNull(species.LeafNormalHeightPath)));
+    }
+
+    /// <summary>Uploads the parts of a model and works out what goes with them: bounds, shadow meshes and flat pictures for far away.</summary>
+    /// <param name="contentKey">Names the flat pictures on disk. Something else has to have another key.</param>
+    /// <param name="buildShadows">When false (editor drafts), skips building merged shadow meshes.</param>
+    private FoliageModelAsset Assemble(FoliageSpeciesPrototype species, IReadOnlyList<FoliagePart> parts, Func<string> contentKey, bool buildShadows = true)
+    {
+        var submeshes = new List<FoliageSubmesh>(parts.Count);
+        var bakerInputs = new List<ImpostorBaker.CpuSubmeshInput>(parts.Count);
+        var solidShadowVerts = new List<Vertex>();
+        var solidShadowIndices = new List<uint>();
+        var canopyShadowVerts = new List<Vertex>();
+        var canopyShadowIndices = new List<uint>();
+        int solidSubCount = 0, canopySubCount = 0;
+        uint singleSolidMeshId = 0, singleCanopyMeshId = 0;
+
+        Vector3 minP = new(float.MaxValue), maxP = new(float.MinValue);
+        Vector3 avgColorSum = Vector3.Zero;
+        int avgColorCount = 0;
+
+        foreach (var part in parts)
+        {
+            foreach (ref readonly var v in part.Vertices.AsSpan())
+            {
+                minP = Vector3.Min(minP, v.Position);
+                maxP = Vector3.Max(maxP, v.Position);
+            }
+
+            uint albedoTexId = part.Albedo is { } albedo
+                ? _textures.CreateTextureArray(new[] { albedo.Data }, (uint)albedo.Width, (uint)albedo.Height, Format.R8G8B8A8Srgb, mipmaps: true)
+                : _whiteTexId;
+
+            uint normalTexId = part.Normal is { } normal
+                ? _textures.CreateTextureArray(new[] { normal.Data }, (uint)normal.Width, (uint)normal.Height, Format.R8G8B8A8Unorm, mipmaps: true)
+                : _flatNormalTexId;
+
+            uint meshId = _meshes.UploadDynamicMesh(part.Vertices, part.Indices);
+
+            submeshes.Add(new FoliageSubmesh
+            {
+                MeshId = meshId,
+                AlbedoTexId = albedoTexId,
+                NormalHeightTexId = normalTexId,
+                IsLeafCard = part.IsLeafCard,
+                DoubleSided = part.DoubleSided,
+                HasNormalMap = part.Normal != null,
+                HasHeightMap = part.Normal is { HasVaryingAlpha: true },
+                Roughness = part.Roughness,
+                AlphaCutoff = species.AlphaCutoff,
+                MaterialId = part.IsLeafCard ? species.LeafMaterialId : species.SolidMaterialId,
+                Tint = part.Tint
+            });
+
+            var albedoForBake = part.Albedo ?? WhiteCpu;
+            bakerInputs.Add(new ImpostorBaker.CpuSubmeshInput(part.Vertices, part.Indices, albedoForBake, part.Tint, species.AlphaCutoff, part.IsLeafCard, part.DoubleSided));
+
+            // Sample average color for ray-traced GI hits on the shadow BLAS
+            var meanRgb = AverageOpaqueColor(albedoForBake);
+            avgColorSum += new Vector3(meanRgb.X * part.Tint.X, meanRgb.Y * part.Tint.Y, meanRgb.Z * part.Tint.Z);
+            avgColorCount++;
+
+            if (buildShadows)
+            {
+                // Split solid (trunk/bark/rock) vs leaf-card canopy shadow BLASes (reusing existing MeshId when count == 1)
+                if (part.IsLeafCard)
+                {
+                    canopySubCount++;
+                    singleCanopyMeshId = meshId;
+                    Join(canopyShadowVerts, canopyShadowIndices, part);
+                }
+                else
+                {
+                    solidSubCount++;
+                    singleSolidMeshId = meshId;
+                    Join(solidShadowVerts, solidShadowIndices, part);
+                }
+            }
         }
 
         if (minP.X > maxP.X) { minP = Vector3.Zero; maxP = Vector3.One; }
@@ -260,25 +319,18 @@ public sealed class FoliageModelLoader : IDisposable
         float boundsHeight = MathF.Max(0.2f, maxP.Y - Math.Min(0f, minP.Y));
 
         // Reuse existing submesh BLAS directly when there's only 1 submesh of that kind (zero extra GPU memory / BLAS builds!)
-        uint shadowMeshId = solidSubCount == 1
+        uint shadowMeshId = !buildShadows ? 0u : (solidSubCount == 1
             ? singleSolidMeshId
-            : (solidShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(solidShadowVerts.ToArray(), solidShadowIndices.ToArray()) : 0u);
-        uint shadowCanopyMeshId = canopySubCount == 1
+            : (solidShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(solidShadowVerts.ToArray(), solidShadowIndices.ToArray()) : 0u));
+        uint shadowCanopyMeshId = !buildShadows ? 0u : (canopySubCount == 1
             ? singleCanopyMeshId
-            : (canopyShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(canopyShadowVerts.ToArray(), canopyShadowIndices.ToArray()) : 0u);
+            : (canopyShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(canopyShadowVerts.ToArray(), canopyShadowIndices.ToArray()) : 0u));
 
         // Auto-bake (or disk-cache load) 8×8 hemi-octahedral impostors whenever ImpostorDistance > 0
         uint impAlbedoId = 0, impNormalId = 0;
         if (species.ImpostorDistance > 0f && bakerInputs.Count > 0)
         {
-            string key = ImpostorBaker.ComputeContentKey(
-                fullPath,
-                ResolveAssetPathOrNull(species.BarkAlbedoPath),
-                ResolveAssetPathOrNull(species.BarkNormalHeightPath),
-                ResolveAssetPathOrNull(species.LeafAlbedoPath),
-                ResolveAssetPathOrNull(species.LeafNormalHeightPath));
-
-            var baked = ImpostorBaker.GetOrBake(species, key, bakerInputs, boundsCenter, boundsRadius);
+            var baked = ImpostorBaker.GetOrBake(species, contentKey(), bakerInputs, boundsCenter, boundsRadius);
             impAlbedoId = _textures.CreateTextureArray(new[] { baked.AlbedoAlpha }, (uint)baked.AtlasSize, (uint)baked.AtlasSize, Format.R8G8B8A8Srgb, mipmaps: false);
             impNormalId = _textures.CreateTextureArray(new[] { baked.NormalDepth }, (uint)baked.AtlasSize, (uint)baked.AtlasSize, Format.R8G8B8A8Unorm, mipmaps: false);
         }
@@ -297,6 +349,13 @@ public sealed class FoliageModelLoader : IDisposable
             ImpostorNormalDepthTexId = impNormalId,
             ImpostorGridSize = ImpostorBaker.GridSize
         };
+    }
+
+    private static void Join(List<Vertex> vertices, List<uint> indices, FoliagePart part)
+    {
+        uint first = (uint)vertices.Count;
+        vertices.AddRange(part.Vertices);
+        foreach (uint i in part.Indices) indices.Add(first + i);
     }
 
     private static string ResolveAssetPath(string relativeOrFull)

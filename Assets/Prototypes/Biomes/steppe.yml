@@ -7,11 +7,16 @@
   precipitation: 0.30
   temperature: 30
   foliage:
-    - species: ForestBush
-      densityPerHectare: 18
+    - species: DesertScrub
+      densityPerHectare: 20
       clusterScale: 90
+      clusterThreshold: 0.42
+      tint: [0.96, 0.92, 0.76, 1.0]
+    - species: WildFlower
+      densityPerHectare: 38
+      clusterScale: 52
       clusterThreshold: 0.44
-      tint: [0.92, 0.88, 0.68, 1.0]
+      tint: [1.00, 0.96, 0.84, 1.0]
     - species: RockBoulder
       densityPerHectare: 11
       clusterScale: 110

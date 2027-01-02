@@ -1,0 +1,87 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: PurpleFlower
+  kind: Flower
+  starter: true
+  seed: 1
+  height: 0.95
+  bend: 0.35
+  crook: 0.3
+  stems: 4
+  stemRadius: 0.016
+  spread: 32
+  bark: Smooth
+  stemColor: [0.15, 0.38, 0.14]
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 9
+  leafLength: 0.5
+  leafWidth: 0.17
+  droop: 80
+  fold: 0.2
+  leafColor: [0.08, 0.3, 0.11]
+  leafTipColor: [0.38, 0.6, 0.22]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 4
+  bloomSize: 0.27
+  petal: Petal
+  petals: 7
+  petalWidth: 0.48
+  open: 48
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: PurpleFlower
+  modelPath: ''
+  plant: PurpleFlower
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 38
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.05
+  windFlutter: 0.025
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: GroundCover
+  crownRadius: 0.45
+  shadeTolerance: 0.3
+  moisturePreference: 0.25
+  edgeAffinity: 0.65
+  cohortSpread: 0.35
+  clumpAffinity: 0.62
+
+- type: entity
+  id: PurpleFlower
+  parent: Plant
+  components:
+  - type: Plant
+    species: PurpleFlower

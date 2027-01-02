@@ -12,11 +12,11 @@
       clusterScale: 200
       clusterThreshold: 0.55
       tint: [0.76, 0.84, 0.82, 1.0]
-    - species: ForestBush
-      densityPerHectare: 22
-      clusterScale: 85
-      clusterThreshold: 0.42
-      tint: [0.82, 0.78, 0.66, 1.0]
+    - species: TundraShrub
+      densityPerHectare: 42
+      clusterScale: 75
+      clusterThreshold: 0.36
+      tint: [0.96, 0.92, 0.84, 1.0]
     - species: RockBoulder
       densityPerHectare: 20
       clusterScale: 90

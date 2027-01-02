@@ -39,22 +39,44 @@ public sealed class FeintSystem : EntitySystem
         if (intent.Attack) a.HoldToStrike = intent.HoldToStrike;
         if (!a.HoldToStrike || intent.AttackHeld) return;
         a.ChainQueued = a.QueuedStart = false;
-        if (w is not { IsPoseGraph: true } || !e.Has<FeintComponent>()) return;
-        ref readonly var feint = ref e.Get<FeintComponent>();
+        bool poseGraph = w is { IsPoseGraph: true };
+        bool proceduralStyle = e.Has<CombatStyleComponent>();
+        if (!poseGraph && !proceduralStyle) return;
+
         float progress = a.StateLength > 1e-4f ? a.StateTime / a.StateLength : 1f;
         bool windup = a.State == CombatActionState.Windup;
-        if (!windup && (a.State != CombatActionState.Active || feint.Connected || progress >= feint.FeintUntil)) return;
+        if (poseGraph && e.Has<FeintComponent>())
+        {
+            ref readonly var feint = ref e.Get<FeintComponent>();
+            if (!windup && (a.State != CombatActionState.Active || feint.Connected || progress >= feint.FeintUntil)) return;
 
-        float reach = AttackAnimationSystem.PoseReach(a);
-        // Pulled out of a chain, the body comes back from the last strike as well.
-        bool fromGuard = CombatRules.Node(w, a.PoseFrom) is null or { Stage: PoseStage.Guard };
-        CombatRules.Enter(ref a, CombatActionState.Recovery, MathF.Max(feint.MinReturnTime, feint.ReturnTime * (fromGuard ? reach : 1f)));
+            float reach = AttackAnimationSystem.PoseReach(a);
+            // Pulled out of a chain, the body comes back from the last strike as well.
+            bool fromGuard = CombatRules.Node(w, a.PoseFrom) is null or { Stage: PoseStage.Guard };
+            CombatRules.Enter(ref a, CombatActionState.Recovery, MathF.Max(feint.MinReturnTime, feint.ReturnTime * (fromGuard ? reach : 1f)));
+            a.Feinting = true;
+            a.FeintReach = reach;
+            a.StrikeRolled = false;
+            if (windup) a.AimWeight = 0f; // nothing was aimed yet
+            _sweep.ForgetTips(e);
+            var ev = new FeintedEvent(a.StrikeTarget);
+            EventBus.Raise(e, ref ev);
+            return;
+        }
+
+        // Procedural sword / martial-arts feint: cancel cleanly during windup (or very early active before any hit)
+        // so both players and skilled AI combatants can throw high probes and snap into a second beat!
+        if (!proceduralStyle) return;
+        bool alreadyHit = a.HitThisSwing is { Count: > 0 };
+        if (!windup && (a.State != CombatActionState.Active || alreadyHit || progress >= 0.35f)) return;
+
+        CombatRules.Enter(ref a, CombatActionState.Recovery, 0.14f);
         a.Feinting = true;
-        a.FeintReach = reach;
+        a.FeintReach = Math.Clamp(progress, 0.15f, 1f);
         a.StrikeRolled = false;
-        if (windup) a.AimWeight = 0f; // nothing was aimed yet
+        if (windup) a.AimWeight = 0f;
         _sweep.ForgetTips(e);
-        var ev = new FeintedEvent(a.StrikeTarget);
-        EventBus.Raise(e, ref ev);
+        var procEv = new FeintedEvent(a.StrikeTarget);
+        EventBus.Raise(e, ref procEv);
     }
 }

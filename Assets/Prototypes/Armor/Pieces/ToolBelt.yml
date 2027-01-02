@@ -8,15 +8,20 @@
     money: OldEnglish
     amount: 2.40
   - type: Transform
-  # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
-  - type: LoadMesh
-    meshPath: "Assets/Models/Armor/Placeholders/tool_belt.glb"
-  - type: Material
-    slots:
-    - { type: Leather, colorA: [0.45, 0.3, 0.16], colorB: [0.36, 0.24, 0.128], colorC: [0.27, 0.18, 0.096] }
-    - { type: Leather, colorA: [0.25, 0.16, 0.09], colorB: [0.2, 0.128, 0.072], colorC: [0.15, 0.096, 0.054] }
-    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
-    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+  # Procedural leather toolbelt strap + mirrored hard tool loops (editable in the Clothing Workshop).
+  - type: Clothing
+    layer: 3
+    soft:
+      "Strap": { kind: Belt, surface: Leather, color: [0.34, 0.22, 0.12], accent: [0.20, 0.13, 0.07], material: Leather, thicknessMm: 5, thickness: 0.004, width: 0.048, loose: 0.004, height: -0.01 }
+    hard:
+      "Buckle": { entity: BeltBuckle, bone: hips, offset: [0.012, 0.083, 0.168], scale: [0.92, 0.92, 0.92], material: MildSteel, thicknessMm: 3 }
+      "Front loop 1": { entity: ToolLoopShort, bone: hips, offset: [0.058, 0.072, 0.196], rotation: [0.0, 0.1508, 0.0, 0.9886], mirror: true, material: Leather, thicknessMm: 3 }
+      "Front loop 2": { entity: ToolLoopShort, bone: hips, offset: [0.126, 0.072, 0.180], rotation: [0.0, 0.2091, 0.0, 0.9779], mirror: true, material: Leather, thicknessMm: 3 }
+      "Side loop 1": { entity: ToolLoopShort, bone: hips, offset: [0.240, 0.072, 0.094], rotation: [0.0, 0.5103, 0.0, 0.8600], mirror: true, material: Leather, thicknessMm: 3 }
+      "Side loop 2": { entity: ToolLoopShort, bone: hips, offset: [0.268, 0.062, 0.020], rotation: [0.0, 0.6812, 0.0, 0.7321], mirror: true, material: Leather, thicknessMm: 3 }
+      "Long loop": { entity: ToolLoopLong, bone: hips, offset: [0.248, 0.004, -0.072], rotation: [0.0, 0.7071, 0.0, 0.7071], mirror: true, material: Leather, thicknessMm: 3 }
+      "Back loop 1": { entity: ToolLoopShort, bone: hips, offset: [0.062, 0.052, -0.190], rotation: [0.0, 1.0, 0.0, 0.0], mirror: true, material: Leather, thicknessMm: 3 }
+      "Back loop 2": { entity: ToolLoopShort, bone: hips, offset: [0.136, 0.052, -0.180], rotation: [0.0, 0.9847, 0.0, 0.1742], mirror: true, material: Leather, thicknessMm: 3 }
   - type: ArmorPiece
     name: "Toolbelt"
     socket: "Waist"

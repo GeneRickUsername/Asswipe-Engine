@@ -7,15 +7,12 @@
     money: OldEnglish
     amount: 2.88
   - type: Transform
-  # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
-  - type: LoadMesh
-    meshPath: "Assets/Models/Armor/Placeholders/bag_belt.glb"
-  - type: Material
-    slots:
-    - { type: Leather, colorA: [0.3, 0.2, 0.12], colorB: [0.24, 0.16, 0.096], colorC: [0.18, 0.12, 0.072] }
-    - { type: Leather, colorA: [0.16, 0.1, 0.06], colorB: [0.128, 0.08, 0.048], colorC: [0.096, 0.06, 0.036] }
-    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
-    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+  # Inherits the procedural leather belt strap & brass buckle from SwordBelt, drops the scabbard hangers, and hangs the satchel!
+  - type: Clothing
+    hard:
+      "Hanger front": { off: true }
+      "Hanger back": { off: true }
+      "Satchel": { entity: BeltSatchel, bone: hips, offset: [0.232, -0.002, -0.032], rotation: [0.0, 0.7685, 0.0, 0.6399], material: Leather, thicknessMm: 4 }
   - type: Item
     size: Medium
   - type: Container

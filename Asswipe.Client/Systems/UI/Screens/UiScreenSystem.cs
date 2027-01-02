@@ -39,6 +39,9 @@ public sealed class UiScreenSystem : EntitySystem
     private bool _started;
     private bool _networkHooked;
 
+    /// <summary>True once the initial startup screen (<see cref="StartScreen"/>) has been requested.</summary>
+    public bool HasStarted => _started;
+
     /// <summary>Id of the visible screen, or empty when in-game.</summary>
     public string CurrentScreen { get; private set; } = string.Empty;
 

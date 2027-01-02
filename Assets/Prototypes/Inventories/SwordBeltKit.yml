@@ -1,10 +1,12 @@
-# Every human body's kit (PlayerCharacter, PlayerEntity and the enemies built on it): a sword belt on the hips with the
-# sword in its scabbard. InventorySystem puts the sword in the hands' carried weapons (number key 1 draws it) and carries it at the
-# scabbard; the body still starts unarmed, with the fists.
+# Every human body's kit (PlayerCharacter, PlayerEntity and the enemies built on it): a white T-shirt, blue jeans, and
+# a sword belt on the hips with the sword in its scabbard. InventorySystem puts the sword in the hands' carried weapons
+# (number key 1 draws it) and carries it at the scabbard; the body still starts unarmed, with the fists.
 - type: inventory
   id: SwordBeltKit
   user: PlayerEntity
   armor:
+  - { socket: "Shirt", item: "WhiteTShirt" }
+  - { socket: "Legs", item: "BlueJeans" }
   - { socket: "Waist", item: "SwordBelt" }
   items:
   - { container: "Waist", slot: "Scabbard", item: "SwordItem" }

@@ -13,7 +13,11 @@ public enum SoftKind : byte
     /// <summary>A shirt and pants in one.</summary>
     Suit,
     /// <summary>A hood over the head, neck and shoulders, open at the face.</summary>
-    Coif
+    Coif,
+    /// <summary>A tapered hollow blade sheath swept along +Z (blade edge along +Y, flat face along +X).</summary>
+    Scabbard,
+    /// <summary>An open-top contoured firearm/tool holster pocket swept along +Z.</summary>
+    Holster
 }
 
 /// <summary>
@@ -83,4 +87,19 @@ public sealed class SoftPart
     /// <summary>How far it goes down from the base of the neck.</summary>
     [Dial("Mantle length", -0.05f, 0.16f, Coif)] public float Mantle = 0.1f;
     [Dial("Mantle flare", 0f, 0.1f, Coif)] public float MantleFlare;
+
+    /// <summary>Length of a scabbard or holster from mouth (Z=0) to tip (+Z), in meters.</summary>
+    [Dial("Sheath length", 0.12f, 1.40f, Scabbard, Holster)] public float Length = 0.78f;
+    /// <summary>Internal throat width along the blade-edge / grip-spine (+Y) axis (m).</summary>
+    [Dial("Throat width", 0.016f, 0.14f, Scabbard, Holster)] public float BladeWidth = 0.056f;
+    /// <summary>Internal throat thickness along the flat-face (+X) axis (m).</summary>
+    [Dial("Throat depth", 0.008f, 0.06f, Scabbard, Holster)] public float BladeDepth = 0.022f;
+    /// <summary>Tip width as a share of throat width (0.05 = pointed, 1.0 = straight).</summary>
+    [Dial("Tip taper", 0.05f, 1f, Scabbard, Holster, Share = true)] public float Taper = 0.42f;
+    /// <summary>Gentle longitudinal saber/katana curvature along +Y over the sheath length (m).</summary>
+    [Dial("Blade curve", -0.25f, 0.25f, Scabbard)] public float Curve;
+    /// <summary>Rolled leather/wood flare at the mouth opening (m).</summary>
+    [Dial("Throat lip", 0f, 0.025f, Scabbard, Holster)] public float ThroatFlare = 0.005f;
+    /// <summary>Strength of procedural raised spine ribs, welt stitching, and border embossing.</summary>
+    [Dial("Embossing", 0f, 1f, Scabbard, Holster, Share = true)] public float Emboss = 0.35f;
 }

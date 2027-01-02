@@ -1,0 +1,125 @@
+#version 450
+
+// Alan Wake 2–style GPU-driven Hi-Z occlusion culling & indirect draw compaction for planetary foliage & impostors.
+// Tests each candidate instance's 3D bounding sphere against the previous frame's reversed-Z Hi-Z min-depth pyramid
+// and compacts surviving instances directly into the GPU draw SSBO + VkDrawIndexedIndirect/VkDrawIndirect counts.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct GpuFoliageInstance {
+    vec4 posScale;      // xyz = rel pos (m), w = scale or radius
+    vec4 rotation;      // xyzw = unit quat
+    vec4 tintPhase;     // rgb = tint, a = wind phase
+    vec4 fadeParams;    // x = fade, y = polarity, z = dist, w = shelter [0..1]
+};
+
+struct GpuFoliageCullMeta {
+    vec4 centerRadius;  // xyz = bounds center relative to current eye (m), w = cull radius (m)
+    uvec4 batchInfo;    // x = dstBase, y = cmdIndex, z = isImpostor (0/1), w = unused
+};
+
+// Matches VkDrawIndexedIndirectCommand (20 bytes) padded to 5 uints, OR VkDrawIndirectCommand (first 4 uints).
+// We store 5 uints per slot (20 bytes) so both indexed (submesh) and non-indexed (impostor) indirect draws share one clean array!
+// Note: for LOD0 batches with multiple submeshes, each submesh has its own DrawIndexedIndirect slot sharing the same instanceCount;
+// we store one uint count per batch in `counts[]` and patch all submesh commands in a tiny second kernel OR patch directly when submeshes == 1.
+// To keep this single-pass with ZERO second dispatch, each batch writes its compact count into `batchCounts[batchIdx]`,
+// and we also write directly to `indirectCmds` for up to 4 submeshes per batch (covering 100% of trees & plants!).
+
+struct GpuBatchCmdMap {
+    uvec4 cmdSlots;     // up to 4 indirect command indices sharing this batch's surviving instanceCount (0xFFFFFFFF = unused)
+    uvec4 cmdSlots2;    // up to 4 more indirect command indices (supports up to 8 submeshes per species!)
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer CandidateInstances { GpuFoliageInstance srcInstances[]; };
+layout(std430, set = 0, binding = 1) readonly buffer CandidateMeta      { GpuFoliageCullMeta srcMeta[]; };
+layout(std430, set = 0, binding = 2) readonly buffer BatchCmdMap        { GpuBatchCmdMap batchMaps[]; };
+layout(std430, set = 0, binding = 3) writeonly buffer CulledInstances   { GpuFoliageInstance dstInstances[]; };
+layout(std430, set = 0, binding = 4) buffer IndirectCommands            { uint indirectRaw[]; };
+layout(set = 0, binding = 5) uniform sampler2D u_HiZ;
+
+layout(push_constant) uniform FoliageCullPush {
+    mat4 prevViewProj;      // 64 bytes: previous frame's view-projection from previous eye
+    vec4 eyeDeltaEnable;    // xyz = curEye - prevEye (m), w = 1.0 if Hi-Z valid else 0.0
+    vec4 hizParams;         // x = hizWidth, y = hizHeight, z = hizMaxMip, w = candidateCount
+    vec4 extra;             // x = regionInstanceBase (offset in dstInstances), y = strideUints (5), z = nearClipPad, w = 0
+} pc;
+
+// Reproject a bounding sphere into previous-frame reversed-Z NDC and test against the Hi-Z min-depth pyramid.
+// Conservative: returns true (VISIBLE) whenever the sphere crosses the near plane or touches screen edges!
+bool isVisibleHiZ(vec3 centerCurEye, float radius) {
+    if (pc.eyeDeltaEnable.w < 0.5) return true;
+
+    vec3 centerPrevEye = centerCurEye + pc.eyeDeltaEnable.xyz;
+    float dist = length(centerPrevEye);
+    // Always keep anything close to the camera (prevents near-plane / canopy overhead popping).
+    if (dist <= radius * 1.35 + 4.0) return true;
+
+    vec4 clipCenter = pc.prevViewProj * vec4(centerPrevEye, 1.0);
+    if (clipCenter.w <= radius + 0.25) return true;
+
+    // Project 8 AABB corners of the conservative bounding sphere to find screen-space rect & nearest reversed-Z depth.
+    vec2 uvMin = vec2(1e9);
+    vec2 uvMax = vec2(-1e9);
+    float nearestZ = 0.0; // reversed-Z: larger = closer!
+
+    for (int c = 0; c < 8; c++) {
+        vec3 off = vec3(
+            (c & 1) != 0 ? radius : -radius,
+            (c & 2) != 0 ? radius : -radius,
+            (c & 4) != 0 ? radius : -radius
+        );
+        vec4 p = pc.prevViewProj * vec4(centerPrevEye + off, 1.0);
+        if (p.w <= 0.1) return true;
+        vec3 ndc = p.xyz / p.w;
+        vec2 uv = ndc.xy * 0.5 + 0.5;
+        uvMin = min(uvMin, uv);
+        uvMax = max(uvMax, uv);
+        nearestZ = max(nearestZ, ndc.z);
+    }
+
+    // If any corner fell outside previous frame's viewport, camera may have just turned toward it -> keep conservatively!
+    if (uvMin.x <= 0.01 || uvMin.y <= 0.01 || uvMax.x >= 0.99 || uvMax.y >= 0.99) return true;
+    if (nearestZ >= 0.9999) return true;
+
+    vec2 rectPx = max((uvMax - uvMin) * pc.hizParams.xy, vec2(1.0));
+    float maxDim = max(rectPx.x, rectPx.y);
+    float mip = clamp(ceil(log2(maxDim)), 0.0, pc.hizParams.z);
+
+    float d00 = textureLod(u_HiZ, vec2(uvMin.x, uvMin.y), mip).r;
+    float d10 = textureLod(u_HiZ, vec2(uvMax.x, uvMin.y), mip).r;
+    float d01 = textureLod(u_HiZ, vec2(uvMin.x, uvMax.y), mip).r;
+    float d11 = textureLod(u_HiZ, vec2(uvMax.x, uvMax.y), mip).r;
+    float minOccluderZ = min(min(d00, d10), min(d01, d11));
+
+    // Reversed-Z: if sphere's nearest Z is strictly farther than the farthest depth in the Hi-Z footprint -> 100% occluded!
+    return (nearestZ + 0.00025) >= minOccluderZ;
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    uint total = uint(pc.hizParams.w + 0.5);
+    if (idx >= total) return;
+
+    GpuFoliageCullMeta meta = srcMeta[idx];
+    if (!isVisibleHiZ(meta.centerRadius.xyz, meta.centerRadius.w)) return;
+
+    uint batchIdx = meta.batchInfo.y;
+    uint stride = uint(pc.extra.y + 0.5);
+    GpuBatchCmdMap map = batchMaps[batchIdx];
+    uint firstCmd = map.cmdSlots.x;
+    if (firstCmd == 0xFFFFFFFFu) return;
+
+    // Atomically allocate a compact output slot for this batch (instanceCount is uint offset 1 in both DrawIndirect & DrawIndexedIndirect!)
+    uint slot = atomicAdd(indirectRaw[firstCmd * stride + 1u], 1u);
+
+    // Mirror the exact count onto any additional submeshes of the same species batch (e.g., bark + vines + leaves + petals)
+    if (map.cmdSlots.y != 0xFFFFFFFFu) atomicAdd(indirectRaw[map.cmdSlots.y * stride + 1u], 1u);
+    if (map.cmdSlots.z != 0xFFFFFFFFu) atomicAdd(indirectRaw[map.cmdSlots.z * stride + 1u], 1u);
+    if (map.cmdSlots.w != 0xFFFFFFFFu) atomicAdd(indirectRaw[map.cmdSlots.w * stride + 1u], 1u);
+    if (map.cmdSlots2.x != 0xFFFFFFFFu) atomicAdd(indirectRaw[map.cmdSlots2.x * stride + 1u], 1u);
+    if (map.cmdSlots2.y != 0xFFFFFFFFu) atomicAdd(indirectRaw[map.cmdSlots2.y * stride + 1u], 1u);
+    if (map.cmdSlots2.z != 0xFFFFFFFFu) atomicAdd(indirectRaw[map.cmdSlots2.z * stride + 1u], 1u);
+    if (map.cmdSlots2.w != 0xFFFFFFFFu) atomicAdd(indirectRaw[map.cmdSlots2.w * stride + 1u], 1u);
+
+    uint regionBase = uint(pc.extra.x + 0.5);
+    dstInstances[regionBase + meta.batchInfo.x + slot] = srcInstances[idx];
+}

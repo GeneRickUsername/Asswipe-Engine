@@ -58,10 +58,12 @@ public sealed class GameWindow : EngineClass, IDisposable
             throw new PlatformNotSupportedException("[GameWindow] GLFW reports that Vulkan is not supported on this platform.");
 
         Window.FramebufferResize += OnFramebufferResize;
+        Window.FocusChanged += OnFocusChanged;
         Window.Closing += OnClosing;
 
         InputContext = Window.CreateInput();
         Input.Attach(InputContext);
+        Input.SetWindowFocused(QueryGlfwFocused());
         Input.SetFramebufferSize(Window.FramebufferSize, Window.Size);
 
         LogInfo($"GLFW window created ({Window.Size.X}x{Window.Size.Y}, framebuffer {Window.FramebufferSize.X}x{Window.FramebufferSize.Y}).");
@@ -85,6 +87,22 @@ public sealed class GameWindow : EngineClass, IDisposable
         return Window.VkSurface!.Create<AllocationCallbacks>(instance.ToHandle(), null).ToSurface();
     }
 
+    private unsafe bool QueryGlfwFocused()
+    {
+        try
+        {
+            if (Window.Handle == nint.Zero) return false;
+            var glfw = Silk.NET.GLFW.GlfwProvider.GLFW.Value;
+            return glfw.GetWindowAttrib((Silk.NET.GLFW.WindowHandle*)Window.Handle, Silk.NET.GLFW.WindowAttributeGetter.Focused);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private void OnFocusChanged(bool focused) => Input.SetWindowFocused(focused);
+
     private void OnFramebufferResize(Vector2D<int> size)
     {
         Input.SetFramebufferSize(size, Window.Size);
@@ -103,6 +121,7 @@ public sealed class GameWindow : EngineClass, IDisposable
         Input.Detach();
         InputContext?.Dispose();
         Window.FramebufferResize -= OnFramebufferResize;
+        Window.FocusChanged -= OnFocusChanged;
         Window.Closing -= OnClosing;
         Window.Reset();
         Window.Dispose();

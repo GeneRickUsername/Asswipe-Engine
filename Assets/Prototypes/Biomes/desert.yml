@@ -12,8 +12,8 @@
       clusterScale: 130
       clusterThreshold: 0.45
       tint: [1.08, 0.94, 0.76, 1.0]
-    - species: ForestBush
-      densityPerHectare: 5
+    - species: DesertScrub
+      densityPerHectare: 10
       clusterScale: 120
-      clusterThreshold: 0.55
-      tint: [0.95, 0.86, 0.62, 1.0]
+      clusterThreshold: 0.48
+      tint: [1.02, 0.96, 0.80, 1.0]

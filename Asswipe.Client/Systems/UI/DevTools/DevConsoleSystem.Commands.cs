@@ -80,7 +80,7 @@ public sealed partial class DevConsoleSystem
         }, "vis");
 
         // --- Screens / app --------------------------------------------------------------------------------
-        Commands.Register("screen", "screen <id|none>", "Show a menu screen (MainMenu, ServerBrowser, OptionsMenu, AudioMenu, GraphicsMenu, EditorSelector, AnimationEditor, ColliderEditor, CreatureEditor, CreatureParts, ConstraintsEditor, ArmsWorkshop, ArmorWorkshop, ClothingWorkshop) or close all.", ctx =>
+        Commands.Register("screen", "screen <id|none>", "Show a menu screen (MainMenu, ServerBrowser, OptionsMenu, AudioMenu, GraphicsMenu, EditorSelector, AnimationEditor, ColliderEditor, CreatureEditor, CreatureParts, PlantEditor, ConstraintsEditor, ArmsWorkshop, ArmorWorkshop, ClothingWorkshop) or close all.", ctx =>
         {
             string target = ctx.Args.Length == 0 ? "MainMenu" : ctx.Args[0];
             if (target.Equals("none", StringComparison.OrdinalIgnoreCase)) target = string.Empty;

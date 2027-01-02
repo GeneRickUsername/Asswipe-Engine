@@ -20,6 +20,7 @@ public sealed class ScenarioApp : GameApp
         : base(!renders ? 160 : (small ? 320 : 1280), !renders ? 90 : (small ? 180 : 720))
     {
         RenderFrames = renders;
+        Asswipe.Client.Engine.Input.AllowCursorCapture = false;
     }
 
     protected override bool CapFrameRate => false;

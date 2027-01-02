@@ -16,7 +16,10 @@ struct InstanceData {
     uint materialSlotOffset; // absolute index into the material slot SSBO (set 2, binding 0)
     uint materialSlotCount;  // 0 = no surface materials: draw the old way
     uint damageLayer;        // layer of this body's damage texture (set 2, binding 3); 0 = none
-    float glow; float a, b, c;
+    float glow;
+    float clothWindX;        // world horizontal wind X (m/s) for worn soft clothing
+    float clothWindZ;        // world horizontal wind Z (m/s)
+    float clothTime;         // 0 = rigid/static; >0.5 = cloth (+t+1); <-0.5 = heavy mail (-(t+1))
 };
 
 // Set 1, Binding 0: Dynamic SSBO for Instanced Draw Call
@@ -79,16 +82,60 @@ void main() {
     }
 
     vec4 worldPosition = modelMatrix * vec4(inPosition, 1.0);
-    outWorldPos = worldPosition.xyz;
-
     mat3 normalMatrix = transpose(inverse(mat3(modelMatrix)));
     outNormal = normalize(normalMatrix * inNormal);
 
+    // Lightweight non-clipping vertex cloth wind & gravity sag for worn soft clothing (0 ALU on rigid/static meshes):
+    // Clamps any inward normal displacement to >= 0 against the outward body normal so flapping hems, sleeves,
+    // skirts, and mail mantles move organically in the breeze without EVER clipping into the wearer's body!
+    bool hasClothWind = abs(instance.clothTime) > 0.5;
+    if (hasClothWind) {
+        float mobSigned = inColor.a;
+        float mobility = clamp(abs(mobSigned), 0.0, 1.0);
+        if (mobility > 0.001) {
+            bool heavyMail = instance.clothTime < 0.0;
+            float t = abs(instance.clothTime) - 1.0;
+            vec3 outwardN = mobSigned < 0.0 ? -outNormal : outNormal;
+            vec3 bodyUp = normalize(mat3(instance.worldMatrix)[1]);
+            vec3 windVec = vec3(instance.clothWindX, 0.0, instance.clothWindZ);
+            // Project wind perpendicular to local planetary/body up so flapping works at any planet latitude!
+            windVec -= bodyUp * dot(windVec, bodyUp);
+            float windMag = length(windVec);
+            vec3 windDir = windMag > 1e-4 ? (windVec / windMag) : normalize(mat3(instance.worldMatrix)[0]);
+            vec3 windCross = normalize(cross(bodyUp, windDir));
+
+            float freq = heavyMail ? 2.3 : 5.0;
+            float alongWind = dot(worldPosition.xyz, windDir);
+            float acrossWind = dot(worldPosition.xyz, windCross);
+            float alongUp = dot(worldPosition.xyz, bodyUp);
+            float p1 = alongWind * 6.5 - t * freq + alongUp * 3.6;
+            float p2 = acrossWind * 11.5 - t * (freq * 1.68) + alongUp * 2.2;
+            float gust = 0.68 + 0.32 * sin(t * 1.25 + alongWind * 0.8);
+            float wave = (sin(p1) * 0.68 + sin(p2) * 0.32) * gust;
+
+            float amp = clamp(windMag * (heavyMail ? 0.0040 : 0.0095), 0.0, heavyMail ? 0.013 : 0.030) * mobility;
+            // Subtle gravity sag only on truly free-hanging hems/skirts (mobility^3 keeps tucked shirt hems cleanly inside jeans!)
+            float sag = (heavyMail ? 0.011 : 0.0035) * mobility * mobility * mobility;
+            vec3 disp = windDir * (amp * (0.45 + 0.55 * wave))
+                      + outwardN * (amp * (0.14 + 0.14 * wave))
+                      - bodyUp * (sag - amp * 0.12 * cos(p2));
+
+            // Strict anti-clipping projection: never push cloth inward closer to the body than its lifted clearance!
+            float inward = dot(disp, outwardN);
+            if (inward < 0.0) disp -= outwardN * inward;
+
+            worldPosition.xyz += disp;
+        }
+    }
+
+    outWorldPos = worldPosition.xyz;
     outUV = inUV;
-    outColor = inColor;
+    outColor = hasClothWind ? vec4(inColor.rgb, 1.0) : inColor;
     outUV2 = inUV2;
     outGlow = instance.glow;
-    outTriangleData = inUV1;
+    // Flag skinned meshes beyond 190 m with negative triangleData.y (when unpainted) for Fox Engine Bayer LOD fade-out!
+    bool fadeSkinned = (instance.boneBufferOffset > 0u) && (length(worldPosition.xyz) > 190.0);
+    outTriangleData = fadeSkinned && inUV1.y < 8388608.0 ? vec2(inUV1.x, -1.0) : inUV1;
     outMaterialSlot = MaterialSlotOf(inUV1.x, instance.materialSlotOffset, instance.materialSlotCount);
     outDamageLayer = instance.damageLayer;
 

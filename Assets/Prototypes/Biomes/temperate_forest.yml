@@ -8,20 +8,30 @@
   temperature: 15
   foliage:
     - species: OakTree
-      densityPerHectare: 68
+      densityPerHectare: 60
       clusterScale: 170
       clusterThreshold: 0.22
       tint: [0.95, 1.02, 0.90, 1.0]
+    - species: BirchTree
+      densityPerHectare: 22
+      clusterScale: 155
+      clusterThreshold: 0.30
+      tint: [0.98, 1.02, 0.94, 1.0]
     - species: PineTree
-      densityPerHectare: 16
+      densityPerHectare: 20
       clusterScale: 190
-      clusterThreshold: 0.38
+      clusterThreshold: 0.34
       tint: [0.92, 0.98, 0.92, 1.0]
     - species: ForestBush
-      densityPerHectare: 95
+      densityPerHectare: 88
       clusterScale: 75
       clusterThreshold: 0.28
       tint: [0.92, 1.00, 0.88, 1.0]
+    - species: WildFlower
+      densityPerHectare: 65
+      clusterScale: 45
+      clusterThreshold: 0.36
+      tint: [1.00, 1.00, 0.96, 1.0]
     - species: RockBoulder
       densityPerHectare: 9
       clusterScale: 110

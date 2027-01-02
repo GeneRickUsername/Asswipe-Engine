@@ -1,6 +1,7 @@
 using System.Numerics;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Ground;
+using Asswipe.Shared.Prototypes.Nature;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Data.Ground;
@@ -69,14 +70,18 @@ public sealed class FoliageZoneSnapshot
             TintOverride = tintOverride;
         }
 
-        /// <summary>Returns influence weight in [0..1] (1 inside core, smooth Hermite fade over Falloff, 0 outside).</summary>
-        public float WeightAt(in Vector3D<double> planetLocalPos)
+        /// <summary>
+        /// Returns influence weight in [0..1] (1 inside core + <paramref name="clearancePadding"/>,
+        /// smooth Hermite fade over Falloff, 0 outside).
+        /// </summary>
+        public float WeightAt(in Vector3D<double> planetLocalPos, float clearancePadding = 0f)
         {
             double dx = planetLocalPos.X - LocalCenter.X;
             double dy = planetLocalPos.Y - LocalCenter.Y;
             double dz = planetLocalPos.Z - LocalCenter.Z;
             double distSq = dx * dx + dy * dy + dz * dz;
-            if (distSq >= (double)BoundingRadius * BoundingRadius) return 0f;
+            double boundR = BoundingRadius + clearancePadding;
+            if (distSq >= boundR * boundR) return 0f;
 
             float signedDist;
             if (Shape == FoliageZoneShape.Sphere)
@@ -101,27 +106,38 @@ public sealed class FoliageZoneSnapshot
                 }
             }
 
+            signedDist -= clearancePadding;
             if (signedDist <= 0f) return 1f;
             if (Falloff <= 1e-4f || signedDist >= Falloff) return 0f;
             float t = 1f - signedDist / Falloff;
             return t * t * (3f - 2f * t);
         }
 
-        public bool Excludes(string speciesId)
-        {
-            if (ExcludeSpecies == null || ExcludeSpecies.Length == 0) return false;
-            for (int i = 0; i < ExcludeSpecies.Length; i++)
-                if (string.Equals(ExcludeSpecies[i], speciesId, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            return false;
-        }
+        public bool Excludes(string speciesId) => MatchesTokenList(ExcludeSpecies, speciesId, null);
 
-        public bool Promotes(string speciesId)
+        public bool Excludes(string speciesId, FoliageCategory category) => MatchesTokenList(ExcludeSpecies, speciesId, category);
+
+        public bool Promotes(string speciesId) => MatchesTokenList(PromoteSpecies, speciesId, null);
+
+        public bool Promotes(string speciesId, FoliageCategory category) => MatchesTokenList(PromoteSpecies, speciesId, category);
+
+        private static bool MatchesTokenList(string[]? list, string speciesId, FoliageCategory? category)
         {
-            if (PromoteSpecies == null || PromoteSpecies.Length == 0) return false;
-            for (int i = 0; i < PromoteSpecies.Length; i++)
-                if (string.Equals(PromoteSpecies[i], speciesId, StringComparison.OrdinalIgnoreCase))
+            if (list == null || list.Length == 0) return false;
+            for (int i = 0; i < list.Length; i++)
+            {
+                string tok = list[i];
+                if (string.Equals(tok, speciesId, StringComparison.OrdinalIgnoreCase) || tok == "*")
                     return true;
+                if (tok.Length > 1 && tok[0] == '@' && category.HasValue)
+                {
+                    if ((tok.Equals("@Tree", StringComparison.OrdinalIgnoreCase) && category.Value == FoliageCategory.Tree)
+                        || (tok.Equals("@Shrub", StringComparison.OrdinalIgnoreCase) && category.Value == FoliageCategory.Shrub)
+                        || (tok.Equals("@Grass", StringComparison.OrdinalIgnoreCase) && category.Value == FoliageCategory.Grass)
+                        || (tok.Equals("@Rock", StringComparison.OrdinalIgnoreCase) && category.Value == FoliageCategory.Rock))
+                        return true;
+                }
+            }
             return false;
         }
     }
@@ -191,6 +207,14 @@ public sealed class FoliageZoneSnapshot
     /// Zones are applied in ascending priority order so higher-priority clearings/groves override lower-priority ones.
     /// </summary>
     public ZoneEvaluation Evaluate(in Vector3D<double> planetLocalPos, string speciesId)
+        => Evaluate(planetLocalPos, speciesId, FoliageCategory.Tree, crownClearance: 0f);
+
+    /// <summary>
+    /// Category- and crown-aware evaluation: clearing/exclusion zones expand by <paramref name="crownClearance"/>
+    /// so wide tree crowns never overhang or clip into roads, sidewalks, plazas, or buildings, while category tokens
+    /// (<c>@Tree</c>, <c>@Shrub</c>, <c>@Rock</c>, <c>@Grass</c>) match all current and future Plant Editor species.
+    /// </summary>
+    public ZoneEvaluation Evaluate(in Vector3D<double> planetLocalPos, string speciesId, FoliageCategory category, float crownClearance)
     {
         if (_zones.Length == 0) return ZoneEvaluation.Neutral;
 
@@ -203,10 +227,12 @@ public sealed class FoliageZoneSnapshot
         for (int i = 0; i < _zones.Length; i++)
         {
             ref readonly var z = ref _zones[i];
-            float w = z.WeightAt(planetLocalPos);
+            bool excludesThis = z.Excludes(speciesId, category);
+            bool isClearing = excludesThis || z.DensityMultiplier < 0.999f;
+            float w = z.WeightAt(planetLocalPos, isClearing ? crownClearance : 0f);
             if (w <= 0f) continue;
 
-            if (z.Excludes(speciesId))
+            if (excludesThis)
             {
                 density *= (1f - w);
                 promoted *= (1f - w);
@@ -214,7 +240,7 @@ public sealed class FoliageZoneSnapshot
             }
 
             bool hasSpecificExclude = z.ExcludeSpecies is { Length: > 0 };
-            bool promotesThis = z.Promotes(speciesId);
+            bool promotesThis = z.Promotes(speciesId, category);
             bool hasSpecificPromote = z.PromoteSpecies is { Length: > 0 };
 
             // A zone with ExcludeSpecies only filters those species unless DensityMultiplier != 1.
@@ -259,5 +285,23 @@ public sealed class FoliageZoneSnapshot
         }
 
         return new ZoneEvaluation(MathF.Max(0f, density), scale, promoted, seedOffset, tint);
+    }
+
+    /// <summary>
+    /// Returns systemic wind shelter [0..0.72] near settlement buildings / clearing zones so plants tucked leeward of
+    /// walls and roofs stay calmer than exposed forest canopies (Alan Wake 2–style wind masking).
+    /// </summary>
+    public float WindShelterAt(in Vector3D<double> planetLocalPos)
+    {
+        if (_zones.Length == 0) return 0f;
+        float maxW = 0f;
+        for (int i = 0; i < _zones.Length; i++)
+        {
+            ref readonly var z = ref _zones[i];
+            if (z.DensityMultiplier > 0.25f) continue;
+            float w = z.WeightAt(planetLocalPos, clearancePadding: 6.5f);
+            if (w > maxW) maxW = w;
+        }
+        return maxW * 0.72f;
     }
 }
