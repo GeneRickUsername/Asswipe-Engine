@@ -60,7 +60,9 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     private DescriptorSet _toneSet, _edgeSet;
     private DescriptorPool _pool;
     private Sampler _linear;
-    private bool _fresh, _cleared, _hadHotAirs;
+    private bool _fresh, _cleared;
+    /// <summary>The buffer still holds something. At first that is whatever was in its memory, so the first frame always sends a count.</summary>
+    private bool _hadHotAirs = true;
 
     public void Initialize()
     {
@@ -153,7 +155,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         _cleared = !bloom;
 
         bool hasHot = HotAirs.Count > 0;
-        if (hasHot || _hadHotAirs || _fresh) Send(cmd, _hot, HotAirs, MostHotAirs);
+        if (hasHot || _hadHotAirs) Send(cmd, _hot, HotAirs, MostHotAirs);
         _hadHotAirs = hasHot;
         bool glares = settings.Bloom && Glares.Count > 0;
         if (glares) Send(cmd, _glares, Glares, MostGlares);
