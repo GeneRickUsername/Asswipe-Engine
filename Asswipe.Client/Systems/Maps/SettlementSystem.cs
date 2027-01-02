@@ -432,12 +432,14 @@ public sealed class SettlementSystem : EntitySystem
             }
         }
 
-        // 5. Two-tier foliage masking:
-        //    - Tier A (Macro trees/bushes/boulders ONLY): wide clearings from plan.Clearings so trees never clip roofs or roads,
-        //      while leaving biome grass 100% untouched around and between every house!
+        // 5. Two-tier foliage masking (category-based so all future Plant Editor species are handled automatically!):
+        //    - Tier A (Trees/Rocks + tighter Shrubs ONLY; leaves biome grass 100% untouched around and between every house!):
+        //      wide clearings + continuous road corridors with a gradual ~9-10 m woodland cutback so tall trees & boulders
+        //      stay well clear of roofs/roads and taper naturally into shorter edge saplings & roadside shrubs!
         //    - Tier B (Exact tight footprint masks for ALL foliage including MeadowGrass): exact oriented boxes/cylinders hugging
-        //      building walls, road curbs, town squares, and mud/cobble alleyways so grass grows right up to walls & road edges!
-        static List<string> MacroTreeRockList() => new() { "OakTree", "PineTree", "PalmTree", "AcaciaTree", "ForestBush", "RockBoulder" };
+        //      building walls, road curbs, town squares, and mud/cobble alleyways so ZERO trees/shrubs/grass ever clip inside!
+        static List<string> TreeRockExclusions() => new() { "@Tree", "@Rock" };
+        static List<string> ShrubExclusions() => new() { "@Shrub" };
 
         void EmitZone(in Vector3D<double> pos, Quaternion rot, FoliageZoneShape shape, float radius, Vector3 halfExtents, float falloff, int priority, float densityMult, List<string>? excludeSpecies)
         {
@@ -459,16 +461,26 @@ public sealed class SettlementSystem : EntitySystem
             state.Children.Add(fz);
         }
 
-        // Tier A: Tree / Bush / Boulder clearance (leaves MeadowGrass completely free to grow right up to walls & roads!)
-        var emittedTreeClearings = new List<Vector3D<double>>(plan.Clearings.Count);
-        foreach (var pad in plan.Clearings)
+        // Tier A: Largest clearings first so huge building/plaza pads are never dropped by smaller nearby alley pads!
+        var sortedClearings = new List<SettlementPlanner.ClearingPad>(plan.Clearings);
+        sortedClearings.Sort((a, b) => b.Radius.CompareTo(a.Radius));
+        var emittedTreeClearings = new List<SettlementPlanner.ClearingPad>(sortedClearings.Count);
+        foreach (var pad in sortedClearings)
         {
-            bool tooClose = false;
+            bool covered = false;
             for (int k = 0; k < emittedTreeClearings.Count; k++)
-                if ((pad.Position - emittedTreeClearings[k]).LengthSquared < 64.0) { tooClose = true; break; }
-            if (tooClose) continue;
-            emittedTreeClearings.Add(pad.Position);
-            EmitZone(pad.Position, Quaternion.Identity, FoliageZoneShape.Sphere, pad.Radius, new Vector3(pad.Radius), falloff: 2.5f, priority: 10, densityMult: 1f, excludeSpecies: MacroTreeRockList());
+            {
+                var ex = emittedTreeClearings[k];
+                double dist = (pad.Position - ex.Position).Length;
+                if (dist + pad.Radius <= ex.Radius + 1.2) { covered = true; break; }
+            }
+            if (covered) continue;
+            emittedTreeClearings.Add(pad);
+            // Wide gradual tree/boulder cutback (10 m taper) + tighter shrub verge (3.5 m taper) — grass untouched!
+            float treeR = pad.Radius + 1.2f;
+            EmitZone(pad.Position, Quaternion.Identity, FoliageZoneShape.Sphere, treeR, new Vector3(treeR), falloff: 10.0f, priority: 10, densityMult: 1f, excludeSpecies: TreeRockExclusions());
+            float shrubR = MathF.Max(1.8f, pad.Radius - 1.2f);
+            EmitZone(pad.Position, Quaternion.Identity, FoliageZoneShape.Sphere, shrubR, new Vector3(shrubR), falloff: 3.5f, priority: 10, densityMult: 1f, excludeSpecies: ShrubExclusions());
         }
 
         // Tier B1: Exact oriented boxes for every building footprint + foundation plinth (+0.42 m) + front doorstep (+0.95 m)
@@ -492,7 +504,7 @@ public sealed class SettlementSystem : EntitySystem
 
         // Helper for exact oriented road & alleyway ribbon segments: merges consecutive near-collinear stations into
         // compact ~10-12 m OBBs (cutting 350+ tiny boxes down to ~60-80 while staying blade-perfect along curved roads!)
-        void EmitRibbonMasks(IReadOnlyList<SettlementPlanner.RoadPoint> stations, float halfWidth)
+        void EmitRibbonMasks(IReadOnlyList<SettlementPlanner.RoadPoint> stations, float halfWidth, float falloff = 0.28f, int priority = 20, float densityMult = 0f, List<string>? excludeSpecies = null)
         {
             int i = 0;
             while (i < stations.Count - 1)
@@ -537,7 +549,7 @@ public sealed class SettlementSystem : EntitySystem
                     var rot = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
                         right.X, right.Y, right.Z, 0, up.X, up.Y, up.Z, 0, fwd.X, fwd.Y, fwd.Z, 0, 0, 0, 0, 1)));
                     var half = new Vector3(halfWidth, 10f, len * 0.5f + 0.35f);
-                    EmitZone(mid, rot, FoliageZoneShape.Box, half.Length(), half, falloff: 0.28f, priority: 20, densityMult: 0f, excludeSpecies: null);
+                    EmitZone(mid, rot, FoliageZoneShape.Box, half.Length(), half, falloff, priority, densityMult, excludeSpecies);
                     tightMaskCount++;
                 }
                 i = j;
@@ -545,11 +557,13 @@ public sealed class SettlementSystem : EntitySystem
         }
 
         // Tier B2: Exact main road + sidewalk curb footprints (grass grows right up to the outer sidewalk/road edge!)
+        // PLUS continuous Tier A roadside woodland cutback corridors (zero pinched gaps along winding roads, smooth 9.5 m taper!)
         bool pavedRoad = roadSurface is RoadSurfaceKind.Cobble or RoadSurfaceKind.Asphalt;
         foreach (var ribbon in plan.Roads)
         {
             float halfW = ribbon.Width * 0.5f + (pavedRoad ? 1.42f : 0.25f);
             EmitRibbonMasks(ribbon.Stations, halfW);
+            EmitRibbonMasks(ribbon.Stations, halfW + 1.8f, falloff: 9.5f, priority: 10, densityMult: 1f, excludeSpecies: TreeRockExclusions());
         }
 
         // Tier B3: Exact mud & cobble alleyway footprints (grass grows right up onto pushed-aside mud berms while keeping trough clear!)

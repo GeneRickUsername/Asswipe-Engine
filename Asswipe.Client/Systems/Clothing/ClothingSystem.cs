@@ -91,7 +91,7 @@ public sealed class ClothingSystem : EntitySystem
             if (old != null) Despawn(old);
         }
         if (wearer == Entity.Null) LieDown(e, shown);
-        else Wear(shown);
+        else Wear(e, shown);
     }
 
     private Shown Make(in ClothingComponent clothing, Entity wearer, Entity skin, uint mesh, int revision)
@@ -154,18 +154,28 @@ public sealed class ClothingSystem : EntitySystem
         return visual;
     }
 
-    private void Wear(Shown shown)
+    private void Wear(Entity clothing, Shown shown)
     {
         if (!SkeletonHierarchy.IsAlive(shown.Skin)) return;
         var skin = shown.Skin.Get<TransformComponent>();
         var bones = shown.Skin.Get<SkinnedMeshComponent>();
         if (shown.Soft.Count > 0) skin.WorldMatrix = SkeletonHierarchy.ComputeWorldMatrix(shown.Skin);
-        foreach (var (visual, _) in shown.Soft)
+        float[]? integrity = clothing.Has<ArmorPieceComponent>() ? clothing.Get<ArmorPieceComponent>().Integrity : null;
+        int panelBase = clothing.Has<ArmorPieceComponent>() ? (clothing.Get<ArmorPieceComponent>().Panels?.Count ?? 0) : 0;
+        for (int i = 0; i < shown.Soft.Count; i++)
         {
+            var visual = shown.Soft[i].Visual;
             if (!SkeletonHierarchy.IsAlive(visual)) continue;
             visual.Get<TransformComponent>() = skin;
             ref var own = ref visual.Get<SkinnedMeshComponent>();
             (own.FinalBoneMatrices, own.PaletteValid) = (bones.FinalBoneMatrices, bones.PaletteValid);
+            // Sync combat armor integrity wear onto the cloth/mail MaterialSlot so heavy damage tears real holes open!
+            if (integrity != null && panelBase + i < integrity.Length && visual.Has<MaterialComponent>() && visual.Get<MaterialComponent>().Slots is { Count: > 0 } slots)
+            {
+                float dmg = Math.Clamp(1f - integrity[panelBase + i], 0f, 1f);
+                var s0 = slots[0];
+                if (MathF.Abs(s0.Damage - dmg) > 0.005f) slots[0] = s0 with { Damage = dmg };
+            }
         }
         if (shown.Hard.Count == 0) return;
         var map = SkeletonHierarchy.BoneMap(shown.Wearer);

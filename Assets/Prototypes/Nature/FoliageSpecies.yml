@@ -33,6 +33,13 @@
   leafMaterialId: 13
   impostorCellSize: 128
   pomDepth: 0.03
+  stratum: Canopy
+  crownRadius: 3.8
+  shadeTolerance: 0.45
+  moisturePreference: 0.45
+  edgeAffinity: 0.18
+  cohortSpread: 0.72
+  clumpAffinity: 0.35
 
 - type: foliageSpecies
   id: PineTree
@@ -64,6 +71,13 @@
   leafMaterialId: 13
   impostorCellSize: 128
   pomDepth: 0.03
+  stratum: Canopy
+  crownRadius: 2.8
+  shadeTolerance: 0.32
+  moisturePreference: -0.38
+  edgeAffinity: 0.22
+  cohortSpread: 0.68
+  clumpAffinity: 0.42
 
 - type: foliageSpecies
   id: PalmTree
@@ -95,6 +109,13 @@
   leafMaterialId: 13
   impostorCellSize: 128
   pomDepth: 0.025
+  stratum: Canopy
+  crownRadius: 2.6
+  shadeTolerance: 0.18
+  moisturePreference: 0.65
+  edgeAffinity: 0.30
+  cohortSpread: 0.55
+  clumpAffinity: 0.50
 
 - type: foliageSpecies
   id: AcaciaTree
@@ -126,6 +147,13 @@
   leafMaterialId: 13
   impostorCellSize: 128
   pomDepth: 0.03
+  stratum: Canopy
+  crownRadius: 4.2
+  shadeTolerance: 0.15
+  moisturePreference: -0.55
+  edgeAffinity: 0.25
+  cohortSpread: 0.58
+  clumpAffinity: 0.45
 
 - type: foliageSpecies
   id: ForestBush
@@ -155,6 +183,13 @@
   leafMaterialId: 13
   impostorCellSize: 96
   pomDepth: 0.0
+  stratum: Shrub
+  crownRadius: 1.05
+  shadeTolerance: 0.52
+  moisturePreference: 0.38
+  edgeAffinity: 0.88
+  cohortSpread: 0.45
+  clumpAffinity: 0.65
 
 - type: foliageSpecies
   id: MeadowGrass
@@ -184,6 +219,13 @@
   leafMaterialId: 13
   impostorCellSize: 64
   pomDepth: 0.0
+  stratum: GroundCover
+  crownRadius: 0.45
+  shadeTolerance: 0.20
+  moisturePreference: 0.25
+  edgeAffinity: 0.60
+  cohortSpread: 0.35
+  clumpAffinity: 0.55
 
 - type: foliageSpecies
   id: RockBoulder
@@ -216,3 +258,9 @@
   pomDepth: 0.11
   silhouettePom: true
   silhouetteCurvature: 0.90
+  stratum: Rock
+  crownRadius: 1.35
+  moisturePreference: -0.45
+  edgeAffinity: 0.0
+  cohortSpread: 0.50
+  clumpAffinity: 0.48

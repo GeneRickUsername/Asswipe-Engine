@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
@@ -72,6 +73,18 @@ public sealed partial class BodyDamageSystem : EntitySystem
         public static Stroke Blood(float radius, float amount) => new(BodyDamageTextures.ChannelFluid, radius, amount, BodyDamageTextures.FluidBlood);
         /// <summary>Water around the point: soaked through at <paramref name="amount"/> 1.</summary>
         public static Stroke Water(float radius, float amount) => new(BodyDamageTextures.ChannelFluid, radius, amount, BodyDamageTextures.FluidWater);
+        /// <summary>Thick mud coating (top layer — automatically demotes existing blood underneath into bottom layer).</summary>
+        public static Stroke Mud(float radius, float amount) => new(BodyDamageTextures.ChannelFluid, radius, amount, BodyDamageTextures.FluidMud);
+        /// <summary>Mud painted directly into the bottom coating layer (pairs with Water on top for wet MGS Delta swamp mud).</summary>
+        public static Stroke BottomMud(float radius, float amount) => new(BodyDamageTextures.ChannelDirt, radius, amount, BodyDamageTextures.FluidMud);
+        /// <summary>Dry earthy dirt / dust coating in the bottom layer.</summary>
+        public static Stroke Dirt(float radius, float amount) => new(BodyDamageTextures.ChannelDirt, radius, amount, BodyDamageTextures.FluidDirt);
+        /// <summary>Snow clump coating in the bottom layer.</summary>
+        public static Stroke Snow(float radius, float amount) => new(BodyDamageTextures.ChannelDirt, radius, amount, BodyDamageTextures.FluidSnow);
+        /// <summary>Ash / soot coating in the bottom layer.</summary>
+        public static Stroke Ash(float radius, float amount) => new(BodyDamageTextures.ChannelDirt, radius, amount, BodyDamageTextures.FluidAsh);
+        /// <summary>Oil / sludge coating on top.</summary>
+        public static Stroke Oil(float radius, float amount) => new(BodyDamageTextures.ChannelFluid, radius, amount, BodyDamageTextures.FluidOil);
     }
 
     // One scratch mesh shared by wound, landing and paint queries. Palettes mutate in place.
@@ -144,27 +157,36 @@ public sealed partial class BodyDamageSystem : EntitySystem
                 float length = CirculationSystem.CutLength(ev.Damage) * ((ev.Flags & HitFlags.Glancing) != 0 ? 0.5f : 1f);
                 Vector3 axis = ev.CutAxis.LengthSquared() > 1e-6f ? Vector3.Normalize(ev.CutAxis) : Vector3.UnitX;
                 var half = (axis * (length * 0.5f)).ToDouble();
-                PaintHit(ev.Target, ev.Point - half, ev.Point + half,
+                Stroke[] strokes =
+                [
                     new Stroke(BodyDamageTextures.ChannelDamage, 0.022f + 0.01f * spread, 0.12f * spread),
                     new Stroke(BodyDamageTextures.ChannelDamage, 0.006f + 0.008f * spread, 0.25f + 0.75f * severity),
-                    Stroke.Blood(0.025f + 0.02f * spread, 0.35f + 0.55f * open));
+                    Stroke.Blood(0.025f + 0.02f * spread, 0.35f + 0.55f * open)
+                ];
+                PaintHit(ev.Target, ev.Point - half, ev.Point + half, strokes);
+                PaintWornClothing(ev.Target, ev.Point - half, ev.Point + half, maxSnap: 0.14f, strokes);
                 break;
             }
             case WoundKind.Piercing:
             {
                 // A small deep hole with a bruised ring.
-                PaintHit(ev.Target, ev.Point,
+                Stroke[] strokes =
+                [
                     new Stroke(BodyDamageTextures.ChannelDamage, 0.03f + 0.015f * spread, 0.15f * spread),
                     new Stroke(BodyDamageTextures.ChannelDamage, 0.01f + 0.01f * spread, 0.35f + 0.65f * severity),
-                    Stroke.Blood(0.03f + 0.02f * spread, 0.3f + 0.4f * open));
+                    Stroke.Blood(0.03f + 0.02f * spread, 0.3f + 0.4f * open)
+                ];
+                PaintHit(ev.Target, ev.Point, strokes);
+                PaintWornClothing(ev.Target, ev.Point, ev.Point, maxSnap: 0.14f, strokes);
                 break;
             }
             default:
             {
                 // A bruise: as deep as the blow was hard, no blood. Repeated blows deepen it into open flesh, and a blow
                 // past a heavy one (a very strong fighter) can split the skin on its own.
-                PaintHit(ev.Target, ev.Point,
-                    new Stroke(BodyDamageTextures.ChannelDamage, 0.03f + 0.05f * spread, BruiseDepthPerSeverity * severity));
+                Stroke[] strokes = [new Stroke(BodyDamageTextures.ChannelDamage, 0.03f + 0.05f * spread, BruiseDepthPerSeverity * severity)];
+                PaintHit(ev.Target, ev.Point, strokes);
+                PaintWornClothing(ev.Target, ev.Point, ev.Point, maxSnap: 0.12f, strokes);
                 break;
             }
         }
@@ -181,18 +203,90 @@ public sealed partial class BodyDamageSystem : EntitySystem
     /// <summary>Severity of the last blow painted (tests, debug).</summary>
     public float LastHitSeverity;
 
+    private static readonly QueryDescription WornClothQuery = new QueryDescription().WithAll<WornClothComponent, RenderMeshComponent, TransformComponent>();
+    private readonly List<Entity> _wornClothHits = new();
+
+    /// <summary>
+    /// Propagates localized cuts, punctures, blood, and impact scuffs onto any worn soft clothing meshes
+    /// (<see cref="WornClothComponent"/>) whose skinned 3D surface sits within <paramref name="maxSnap"/> meters of
+    /// the hit — handles both body-hugging cloth and loose/flared hems, sleeves, and mail skirts!
+    /// </summary>
+    internal void PaintWornClothing(Entity target, Vector3D<double> worldA, Vector3D<double> worldB, float maxSnap, params Stroke[] strokes)
+    {
+        _wornClothHits.Clear();
+        Core.World.Query(in WornClothQuery, (Entity cloth, ref WornClothComponent worn) =>
+        {
+            if (worn.Skin == target) _wornClothHits.Add(cloth);
+        });
+        for (int i = 0; i < _wornClothHits.Count; i++)
+        {
+            var cloth = _wornClothHits[i];
+            if (worldA == worldB) PaintHit(cloth, worldA, maxSnap, strokes);
+            else PaintHit(cloth, worldA, worldB, maxSnap, strokes);
+        }
+    }
+
+    /// <summary>Collects all live <see cref="WornClothComponent"/> visual meshes worn by <paramref name="target"/>.</summary>
+    internal void CollectWornClothing(Entity target, List<Entity> dst)
+    {
+        dst.Clear();
+        Core.World.Query(in WornClothQuery, (Entity cloth, ref WornClothComponent worn) =>
+        {
+            if (worn.Skin == target) dst.Add(cloth);
+        });
+    }
+
+    /// <summary>
+    /// Paints wet MGS Delta-style mud (Bottom = Mud + Top = Water) onto both skin and worn clothing at a ground contact
+    /// point. As Top Water evaporates on the GPU, the mud transitions smoothly from dark glossy swamp mud to cracked matte dry mud.
+    /// </summary>
+    public bool PaintWetMud(Entity target, Vector3D<double> worldPoint, float radius, float mudAmount, float waterAmount, float maxSnap = 0.28f)
+    {
+        Stroke[] strokes = waterAmount > 0.01f
+            ? [Stroke.BottomMud(radius, mudAmount), Stroke.Water(radius * 1.15f, waterAmount)]
+            : [Stroke.Mud(radius, mudAmount)];
+        bool ok = PaintHit(target, worldPoint, maxSnap, strokes);
+        PaintWornClothing(target, worldPoint, worldPoint, maxSnap + 0.08f, strokes);
+        return ok;
+    }
+
+    /// <summary>
+    /// Immersion wash at a submerged contact point: <paramref name="fluid"/> (Water, Blood, Oil, etc.) rinses away
+    /// conflicting top and bottom coatings on both skin and worn clothing, leaving that fluid behind.
+    /// </summary>
+    public bool WashAt(Entity target, Vector3D<double> worldPoint, float radius, byte fluid, float amount, float maxSnap = 0.35f)
+    {
+        if (fluid == BodyDamageTextures.FluidNone || amount <= 0f) return false;
+        Stroke[] strokes = [new Stroke(BodyDamageTextures.ChannelFluid, radius, amount, fluid)];
+        bool ok = PaintHit(target, worldPoint, maxSnap, strokes);
+        if (ok) _textures.MarkWashOnUpload(target);
+        _wornClothHits.Clear();
+        CollectWornClothing(target, _wornClothHits);
+        for (int i = 0; i < _wornClothHits.Count; i++)
+        {
+            var cloth = _wornClothHits[i];
+            if (PaintHit(cloth, worldPoint, maxSnap + 0.08f, strokes))
+                _textures.MarkWashOnUpload(cloth);
+        }
+        return ok;
+    }
+
     /// <summary>
     /// Paints <paramref name="strokes"/> along a cut from <paramref name="worldA"/> to <paramref name="worldB"/>, both
     /// snapped to the skin (see <see cref="PaintHit(Entity, Vector3D{double}, Stroke[])"/>).
     /// </summary>
-    public bool PaintHit(Entity entity, Vector3D<double> worldA, Vector3D<double> worldB, params Stroke[] strokes)
+    public bool PaintHit(Entity entity, Vector3D<double> worldA, Vector3D<double> worldB, params Stroke[] strokes) =>
+        PaintHit(entity, worldA, worldB, MaxSnapDistance, strokes);
+
+    /// <summary><see cref="PaintHit(Entity, Vector3D{double}, Vector3D{double}, Stroke[])"/> with its own snap distance (m).</summary>
+    public bool PaintHit(Entity entity, Vector3D<double> worldA, Vector3D<double> worldB, float maxSnap, params Stroke[] strokes)
     {
         if (!TryPrepare(entity, out var mesh, out var toLocal, out float scale)) return false;
         int count = mesh.SkinSourceVertices!.Length;
         Vector3 a = Vector3.Transform(Relative(entity, worldA), toLocal), b = Vector3.Transform(Relative(entity, worldB), toLocal);
         Vector3 mid = (a + b) * 0.5f;
         int nm = NearestVertex(mid, count, out float distance);
-        if (nm < 0 || distance * scale > MaxSnapDistance) return false;
+        if (nm < 0 || distance * scale > maxSnap) return false;
         // The cut keeps its length and direction, moved onto the skin; each end then settles onto the nearest skin.
         Vector3 shift = _skinned[nm] - mid;
         int na = NearestVertex(a + shift, count, out float da), nb = NearestVertex(b + shift, count, out float db);
@@ -235,11 +329,14 @@ public sealed partial class BodyDamageSystem : EntitySystem
     {
         float severity = Math.Clamp(ev.Damage / MathF.Max(1f, ImpactFullDamage), 0.1f, 1f);
         float radius = 0.05f + 0.07f * severity;
-        if (!PaintHit(ev.Target, ev.Point, ImpactMaxSnapDistance,
-                // R is depth now: a slam bruises (shallow), like a blunt blow; slams that keep landing on one spot add up.
-                new Stroke(BodyDamageTextures.ChannelDamage, radius, 0.1f + 0.25f * severity),
-                new Stroke(BodyDamageTextures.ChannelDirt, radius * 1.4f, 0.2f + 0.4f * severity)))
+        Stroke[] impactStrokes =
+        [
+            new Stroke(BodyDamageTextures.ChannelDamage, radius, 0.1f + 0.25f * severity),
+            new Stroke(BodyDamageTextures.ChannelDirt, radius * 1.4f, 0.2f + 0.4f * severity)
+        ];
+        if (!PaintHit(ev.Target, ev.Point, ImpactMaxSnapDistance, impactStrokes))
             return false;
+        PaintWornClothing(ev.Target, ev.Point, ev.Point, maxSnap: 0.18f, impactStrokes);
         LastImpactPaint = (ev.Target, ev.Bone, severity);
         return true;
     }
@@ -295,6 +392,8 @@ public sealed partial class BodyDamageSystem : EntitySystem
         Span<byte> pixels = _textures.Acquire(entity);
         byte value = (byte)Math.Clamp(amount * 255f + 0.5f, 0f, 255f);
         for (int i = channel; i < pixels.Length; i += 4) pixels[i] = value;
+        if (channel == BodyDamageTextures.ChannelDirt)
+            _textures.SetBottomOnUpload(entity);
         _textures.MarkDirty(entity, 0, 0, BodyDamageTextures.Size, BodyDamageTextures.Size);
         return true;
     }
@@ -453,18 +552,32 @@ public sealed partial class BodyDamageSystem : EntitySystem
                     if (f <= 0f) continue;
                     _stamp[i] = 0f;
                     float noise = 0.7f + 0.3f * Hash(x, y, stroke.Channel);
-                    int p = i * 4 + stroke.Channel;
+                    int baseIdx = i * 4;
+                    int p = baseIdx + stroke.Channel;
                     float add = stroke.Amount * f * noise * 255f;
-                    if (!fluid) { pixels[p] = (byte)Math.Min(255f, pixels[p] + add); continue; }
+                    if (!fluid)
+                    {
+                        pixels[p] = (byte)Math.Min(255f, pixels[p] + add);
+                        // Explicit bottom-layer coating ID (Mud/Dirt/Snow/Ash) packs into high nibble of A;
+                        // legacy ChannelDirt (FluidNone) leaves high nibble 0 so A stays pure topID!
+                        if (stroke.Channel == BodyDamageTextures.ChannelDirt && stroke.Fluid != BodyDamageTextures.FluidNone)
+                        {
+                            byte curA = pixels[baseIdx + BodyDamageTextures.ChannelFluidType];
+                            pixels[baseIdx + BodyDamageTextures.ChannelFluidType] = BodyDamageTextures.PackTypes(BodyDamageTextures.TopType(curA), stroke.Fluid);
+                        }
+                        continue;
+                    }
 
                     int have = pixels[p];
                     int put = Math.Min(255 - have, (int)(add + 0.5f));
                     spilled += add - put;
                     if (put <= 0) continue;
-                    byte type = pixels[p + 1];
-                    if (have == 0 || type == stroke.Fluid || put >= have) type = stroke.Fluid; // one fluid per texel: the larger share
+                    byte curTypes = pixels[baseIdx + BodyDamageTextures.ChannelFluidType];
+                    byte topType = BodyDamageTextures.TopType(curTypes);
+                    byte botType = BodyDamageTextures.BottomType(curTypes);
+                    if (have == 0 || topType == stroke.Fluid || put >= have) topType = stroke.Fluid;
                     pixels[p] = (byte)(have + put);
-                    pixels[p + 1] = type;
+                    pixels[baseIdx + BodyDamageTextures.ChannelFluidType] = BodyDamageTextures.PackTypes(topType, botType);
                 }
             }
             _textures.MarkDirty(entity, sx0, sy0, sx1, sy1);

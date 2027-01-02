@@ -1,0 +1,159 @@
+# Reusable individual belt hardware & attachments extracted from the five belt items.
+# Each attachment is centered at its own local origin with +Z facing outward from the waist so it can be stuck onto any
+# procedural Belt (or garment) in the Clothing Workshop and snaps cleanly outward with "Move with mouse".
+
+- type: entity
+  id: BeltBuckle
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/belt_buckle.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.30, 0.20, 0.12], colorB: [0.24, 0.16, 0.096], colorC: [0.18, 0.12, 0.072] }
+    - { type: Leather, colorA: [0.16, 0.10, 0.06], colorB: [0.128, 0.08, 0.048], colorC: [0.096, 0.06, 0.036] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: ScabbardHanger
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/scabbard_hanger.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.30, 0.20, 0.12], colorB: [0.24, 0.16, 0.096], colorC: [0.18, 0.12, 0.072] }
+    - { type: Leather, colorA: [0.16, 0.10, 0.06], colorB: [0.128, 0.08, 0.048], colorC: [0.096, 0.06, 0.036] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: KnifeSheath
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/knife_sheath.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.36, 0.24, 0.15], colorB: [0.288, 0.192, 0.12], colorC: [0.216, 0.144, 0.09] }
+    - { type: Leather, colorA: [0.20, 0.13, 0.08], colorB: [0.16, 0.104, 0.064], colorC: [0.12, 0.078, 0.048] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: LeatherHolster
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/leather_holster.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.36, 0.24, 0.15], colorB: [0.288, 0.192, 0.12], colorC: [0.216, 0.144, 0.09] }
+    - { type: Leather, colorA: [0.20, 0.13, 0.08], colorB: [0.16, 0.104, 0.064], colorC: [0.12, 0.078, 0.048] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: BeltPouch
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/belt_pouch.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.36, 0.24, 0.15], colorB: [0.288, 0.192, 0.12], colorC: [0.216, 0.144, 0.09] }
+    - { type: Leather, colorA: [0.20, 0.13, 0.08], colorB: [0.16, 0.104, 0.064], colorC: [0.12, 0.078, 0.048] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: M1911Holster
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/m1911_holster.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.10, 0.065, 0.045], colorB: [0.08, 0.052, 0.036], colorC: [0.06, 0.039, 0.027] }
+    - { type: Leather, colorA: [0.055, 0.035, 0.025], colorB: [0.044, 0.028, 0.02], colorC: [0.033, 0.021, 0.015] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: PythonHolster
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/python_holster.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.10, 0.065, 0.045], colorB: [0.08, 0.052, 0.036], colorC: [0.06, 0.039, 0.027] }
+    - { type: Leather, colorA: [0.055, 0.035, 0.025], colorB: [0.044, 0.028, 0.02], colorC: [0.033, 0.021, 0.015] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: MagPouch
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/mag_pouch.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.10, 0.065, 0.045], colorB: [0.08, 0.052, 0.036], colorC: [0.06, 0.039, 0.027] }
+    - { type: Leather, colorA: [0.055, 0.035, 0.025], colorB: [0.044, 0.028, 0.02], colorC: [0.033, 0.021, 0.015] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: SpeedloaderPouch
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/speedloader_pouch.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.10, 0.065, 0.045], colorB: [0.08, 0.052, 0.036], colorC: [0.06, 0.039, 0.027] }
+    - { type: Leather, colorA: [0.055, 0.035, 0.025], colorB: [0.044, 0.028, 0.02], colorC: [0.033, 0.021, 0.015] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: ToolLoopShort
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/tool_loop_short.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.45, 0.30, 0.16], colorB: [0.36, 0.24, 0.128], colorC: [0.27, 0.18, 0.096] }
+    - { type: Leather, colorA: [0.25, 0.16, 0.09], colorB: [0.20, 0.128, 0.072], colorC: [0.15, 0.096, 0.054] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: ToolLoopLong
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/tool_loop_long.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.45, 0.30, 0.16], colorB: [0.36, 0.24, 0.128], colorC: [0.27, 0.18, 0.096] }
+    - { type: Leather, colorA: [0.25, 0.16, 0.09], colorB: [0.20, 0.128, 0.072], colorC: [0.15, 0.096, 0.054] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+- type: entity
+  id: BeltSatchel
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/belt_satchel.glb"
+  - type: Material
+    slots:
+    - { type: Leather, colorA: [0.30, 0.20, 0.12], colorB: [0.24, 0.16, 0.096], colorC: [0.18, 0.12, 0.072] }
+    - { type: Leather, colorA: [0.16, 0.10, 0.06], colorB: [0.128, 0.08, 0.048], colorC: [0.096, 0.06, 0.036] }
+    - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
+    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }

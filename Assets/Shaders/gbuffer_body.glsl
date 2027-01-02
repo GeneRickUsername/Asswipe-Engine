@@ -26,11 +26,13 @@ layout(std430, set = 2, binding = 0) readonly buffer MaterialSlotBuffer {
 layout(set = 2, binding = 1) uniform sampler2DArray u_SurfaceDetail;
 // Effect masks sampled on UV0. Layer 0 = dirt, layer 1 = damage.
 layout(set = 2, binding = 2) uniform sampler2DArray u_EffectMasks;
-// Per-body damage textures (BodyDamageTextures), one layer per body that was hit, sampled on UV0.
-// R = damage (cuts, scratches), G = dirt, B = fluid amount (1 = a full film), A = fluid type (FLUID_*, as a byte).
-// Blood running down the body (BloodFlowPass) is written straight into B and A. Layer 0 is blank and never read.
+// Per-body 2-layer damage & coating textures (BodyDamageTextures), one layer per body, sampled on UV0:
+//   R = damage (0..1), G = bottom coating amount (0..1), B = top coating/fluid amount (0..1),
+//   A = packed 4-bit substance IDs: low nibble (A & 15) = topID, high nibble (A >> 4) = bottomID.
+//   Legacy bottomID == 0 with G > 0 aliases earthy Dirt/Mud. Layer 0 is blank and never read.
 layout(set = 2, binding = 3) uniform sampler2DArray u_BodyDamage;
-const uint FLUID_WATER = 1u, FLUID_BLOOD = 2u, FLUID_OTHER = 3u; // BodyDamageTextures.Fluid*
+const uint FLUID_NONE = 0u, FLUID_WATER = 1u, FLUID_BLOOD = 2u, FLUID_OTHER = 3u;
+const uint FLUID_MUD  = 4u, FLUID_DIRT  = 5u, FLUID_SNOW  = 6u, FLUID_ASH   = 7u, FLUID_OIL = 8u;
 
 // Keep in step with SurfaceMaterial.cs
 const uint SURFACE_FLESH   = 0u;
@@ -77,6 +79,16 @@ struct SurfaceResult {
     float roughness;
     float metallic;
     float specular;
+    float coatBump; // >0 when thick mud/snow/clumped coating should add 3D micro-bump normal relief
+};
+
+// Unpacked 2-layer body coating state (bilinear-filtered per substance ID so 4-bit IDs never corrupt across borders).
+struct BodyCoat {
+    float damage;
+    // Bottom layer amounts per substance
+    float bWater, bBlood, bMud, bDirt, bSnow, bAsh, bOil, bOther;
+    // Top layer amounts per substance
+    float tWater, tBlood, tMud, tDirt, tSnow, tAsh, tOil, tOther;
 };
 
 float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -88,22 +100,48 @@ float effectMask(float mask, float amount) {
     return smoothstep(t, t + 0.12, mask);
 }
 
-// This body's damage texture at this pixel (all zero when it has none), unpacked to R damage, G dirt, B water, A blood.
-// The fluid type can't be filtered (between blood = 2 and none = 0 lies water = 1), so the 2x2 texels a bilinear read
-// would blend are gathered, and each fluid's amount is filtered on its own from the texels that hold it.
-vec4 bodyDamageAt(vec2 uv) {
-    if (v_DamageLayer == 0u) return vec4(0.0);
+// Unpacks this body's 2-layer damage & coating texture at uv using textureGather on G, B, A so 4-bit IDs are never
+// interpolated by hardware filtering, then bilinearly blends each substance's bottom and top layer independently.
+BodyCoat bodyDamageAt(vec2 uv) {
+    BodyCoat c;
+    c.damage = 0.0;
+    c.bWater = 0.0; c.bBlood = 0.0; c.bMud = 0.0; c.bDirt = 0.0; c.bSnow = 0.0; c.bAsh = 0.0; c.bOil = 0.0; c.bOther = 0.0;
+    c.tWater = 0.0; c.tBlood = 0.0; c.tMud = 0.0; c.tDirt = 0.0; c.tSnow = 0.0; c.tAsh = 0.0; c.tOil = 0.0; c.tOther = 0.0;
+    if (v_DamageLayer == 0u) return c;
+
     vec3 at = vec3(uv, float(v_DamageLayer));
-    vec2 rg = texture(u_BodyDamage, at).rg;
-    vec4 amount = textureGather(u_BodyDamage, at, 2);
-    uvec4 type = uvec4(textureGather(u_BodyDamage, at, 3) * 255.0 + 0.5);
+    c.damage = texture(u_BodyDamage, at).r;
+    vec4 botAmt = textureGather(u_BodyDamage, at, 1);
+    vec4 topAmt = textureGather(u_BodyDamage, at, 2);
+    uvec4 packed = uvec4(textureGather(u_BodyDamage, at, 3) * 255.0 + 0.5);
+    uvec4 topId = packed & uvec4(15u);
+    uvec4 botId = (packed >> 4u) & uvec4(15u);
+    // Legacy ChannelDirt compatibility: bottomID == 0 with bottomAmt > 0 aliases FLUID_DIRT
+    botId = mix(botId, uvec4(FLUID_DIRT), equal(botId, uvec4(0u)));
+
     vec2 f = fract(uv * vec2(textureSize(u_BodyDamage, 0).xy) - 0.5);
-    // Gather order: (0,1), (1,1), (1,0), (0,0) of the footprint.
     vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
-    vec4 a = amount * w;
-    float water = dot(a, vec4(equal(type, uvec4(FLUID_WATER))) + vec4(equal(type, uvec4(FLUID_OTHER)))); // any other one looks wet
-    float blood = dot(a, vec4(equal(type, uvec4(FLUID_BLOOD))));
-    return vec4(rg, water, blood);
+    vec4 ba = botAmt * w;
+    vec4 ta = topAmt * w;
+
+    c.bWater = dot(ba, vec4(equal(botId, uvec4(FLUID_WATER))));
+    c.bBlood = dot(ba, vec4(equal(botId, uvec4(FLUID_BLOOD))));
+    c.bMud   = dot(ba, vec4(equal(botId, uvec4(FLUID_MUD))));
+    c.bDirt  = dot(ba, vec4(equal(botId, uvec4(FLUID_DIRT))));
+    c.bSnow  = dot(ba, vec4(equal(botId, uvec4(FLUID_SNOW))));
+    c.bAsh   = dot(ba, vec4(equal(botId, uvec4(FLUID_ASH))));
+    c.bOil   = dot(ba, vec4(equal(botId, uvec4(FLUID_OIL))));
+    c.bOther = dot(ba, vec4(equal(botId, uvec4(FLUID_OTHER))));
+
+    c.tWater = dot(ta, vec4(equal(topId, uvec4(FLUID_WATER))));
+    c.tBlood = dot(ta, vec4(equal(topId, uvec4(FLUID_BLOOD))));
+    c.tMud   = dot(ta, vec4(equal(topId, uvec4(FLUID_MUD))));
+    c.tDirt  = dot(ta, vec4(equal(topId, uvec4(FLUID_DIRT))));
+    c.tSnow  = dot(ta, vec4(equal(topId, uvec4(FLUID_SNOW))));
+    c.tAsh   = dot(ta, vec4(equal(topId, uvec4(FLUID_ASH))));
+    c.tOil   = dot(ta, vec4(equal(topId, uvec4(FLUID_OIL))));
+    c.tOther = dot(ta, vec4(equal(topId, uvec4(FLUID_OTHER))));
+    return c;
 }
 
 // Damage texture R is how deep the flesh is hurt, 0..1 over this many metres (BodyDamageSystem.DamageDepthMeters).
@@ -156,26 +194,122 @@ vec3 detailMicroNormal(vec3 N, uint surfaceType, vec2 uv2, float strength) {
     return normalize(N - surfGrad);
 }
 
-// Water and blood from the body damage texture, over any surface: wet darkens porous surfaces and makes them glossy,
-// blood paints a dark wet red that browns as it thins out.
-void applyWetAndBlood(inout vec3 base, inout float roughness, inout float metallic, inout float specular, vec4 bd) {
-    float wet = clamp(bd.b, 0.0, 1.0);
-    if (wet > 0.0) {
-        base *= mix(1.0, 0.62, wet * (1.0 - metallic));
-        roughness = mix(roughness, 0.08, wet);
-        specular = mix(specular, 0.9, wet);
+// Applies one coating layer (bottom first, then top over it) with MGS Delta / RDR2 organic clump breakup,
+// wet-to-dry mud transitions, and porous fabric wicking/soaking on SURFACE_CLOTH!
+void applyCoatLayer(
+    inout vec3 base, inout float roughness, inout float metallic, inout float specular, inout float coatBump,
+    uint surfaceType, float clodNoise, float clodFine, float waterOnTop,
+    float water, float blood, float mud, float dirt, float snow, float ash, float oil, float other)
+{
+    bool isCloth = (surfaceType == SURFACE_CLOTH);
+
+    // 1. Dry Dirt / Dust (warm earthy matte scuffs with ragged organic clod edges)
+    if (dirt > 0.01) {
+        float dMask = smoothstep(0.06, 0.52, dirt * (0.68 + 0.62 * clodNoise));
+        vec3 dirtCol = vec3(0.29, 0.22, 0.145) * (0.76 + 0.48 * clodFine);
+        float dirtWet = clamp(waterOnTop * 1.4, 0.0, 1.0);
+        dirtCol *= mix(1.0, 0.46, dirtWet);
+        base = mix(base, dirtCol, dMask);
+        roughness = mix(roughness, mix(0.96, 0.20, dirtWet), dMask);
+        metallic = mix(metallic, 0.0, dMask);
+        specular = mix(specular, mix(0.14, 0.72, dirtWet), dMask);
+        coatBump = max(coatBump, dMask * 0.45);
     }
-    float blood = smoothstep(0.03, 0.55, bd.a);
-    if (blood > 0.0) {
-        vec3 bloodColour = mix(vec3(0.30, 0.04, 0.03), vec3(0.20, 0.005, 0.01), smoothstep(0.4, 1.0, bd.a));
-        base = mix(base, bloodColour, blood);
-        roughness = mix(roughness, 0.22, blood);
-        metallic = mix(metallic, 0.0, blood);
-        specular = mix(specular, 0.75, blood);
+
+    // 2. Mud (MGS Delta / RDR2: chunky wet swamp mud when wet -> chalky cracked dried mud as top water evaporates!)
+    if (mud > 0.01) {
+        float clump = clodNoise * 0.68 + clodFine * 0.32;
+        // Organic chunky breakup: edges fracture into clumps instead of airbrushed circles
+        float mMask = smoothstep(0.08, 0.42, mud + (clump - 0.52) * 0.38) * smoothstep(0.02, 0.14, mud);
+        float wet = clamp(waterOnTop * 1.55, 0.0, 1.0);
+        // Dry mud cracks slightly in crevices when dried out
+        float dryCrack = (1.0 - wet) * smoothstep(0.68, 0.90, clodFine) * 0.22;
+        mMask = clamp(mMask - dryCrack * (1.0 - mud), 0.0, 1.0);
+
+        vec3 dryMudCol = vec3(0.30, 0.235, 0.165) * (0.78 + 0.42 * clodFine);
+        vec3 wetMudCol = vec3(0.075, 0.055, 0.036) * (0.72 + 0.55 * clodFine);
+        vec3 mudCol = mix(dryMudCol, wetMudCol, wet);
+        base = mix(base, mudCol, mMask);
+        roughness = mix(roughness, mix(0.95, 0.13 + (1.0 - clodFine) * 0.10, wet), mMask);
+        metallic = mix(metallic, 0.0, mMask);
+        specular = mix(specular, mix(0.15, 0.86, wet), mMask);
+        // Raised 3D mud clump normal relief (strongest on thick wet clumps so shoulders/thighs catch wet rim gleam!)
+        coatBump = max(coatBump, mMask * mix(0.65, 1.15, wet));
+    }
+
+    // 3. Ash / Soot (matte charcoal)
+    if (ash > 0.01) {
+        float aMask = smoothstep(0.06, 0.50, ash * (0.75 + 0.5 * clodNoise));
+        base = mix(base, vec3(0.08, 0.08, 0.085) * (0.8 + 0.35 * clodFine), aMask);
+        roughness = mix(roughness, 0.97, aMask);
+        metallic = mix(metallic, 0.0, aMask);
+        specular = mix(specular, 0.08, aMask);
+    }
+
+    // 4. Snow (crystalline white powder clumps; slushier when water is present)
+    if (snow > 0.01) {
+        float sMask = smoothstep(0.10, 0.46, snow + (clodNoise - 0.5) * 0.34) * smoothstep(0.02, 0.12, snow);
+        float slush = clamp(waterOnTop * 1.4, 0.0, 1.0);
+        vec3 snowCol = mix(vec3(0.86, 0.90, 0.96), vec3(0.62, 0.68, 0.76), slush);
+        base = mix(base, snowCol, sMask);
+        roughness = mix(roughness, mix(0.58, 0.18, slush), sMask);
+        metallic = mix(metallic, 0.0, sMask);
+        specular = mix(specular, mix(0.32, 0.78, slush), sMask);
+        coatBump = max(coatBump, sMask * 0.55);
+    }
+
+    // 5. Oil / Sludge (pitch-black viscous gloss)
+    if (oil > 0.01) {
+        float oMask = smoothstep(0.05, 0.45, oil);
+        base = mix(base, vec3(0.025, 0.022, 0.020), oMask);
+        roughness = mix(roughness, 0.09, oMask);
+        metallic = mix(metallic, 0.0, oMask);
+        specular = mix(specular, 0.92, oMask);
+    }
+
+    // 6. Water & Other clear/wet fluids (fabric soaks dark matte first, glossy only when drenched!)
+    float wetAmt = clamp(water + other, 0.0, 1.0);
+    if (wetAmt > 0.01) {
+        if (isCloth) {
+            float soak = smoothstep(0.06, 0.55, wetAmt);
+            float drench = smoothstep(0.55, 0.95, wetAmt);
+            base *= mix(1.0, 0.48, soak);
+            roughness = mix(roughness, 0.74, soak * 0.6);
+            roughness = mix(roughness, 0.24, drench);
+            specular = mix(specular, 0.62, drench);
+        } else {
+            base *= mix(1.0, 0.60, wetAmt * (1.0 - metallic));
+            roughness = mix(roughness, 0.08, wetAmt);
+            specular = mix(specular, 0.90, wetAmt);
+        }
+    }
+
+    // 7. Blood (fabric wicks/soaks matte & preserves weave at low-mid amounts, turns deep wet crimson only when saturated!)
+    if (blood > 0.01) {
+        if (isCloth) {
+            // Fabric absorbs blood: takes more volume to show fully; stays matte & woven while wicking!
+            float wick = smoothstep(0.10, 0.62, blood);
+            float saturated = smoothstep(0.52, 0.94, blood);
+            // Multiplicative absorption keeps thread weave visible through bloodstain
+            vec3 stainedCloth = base * mix(vec3(1.0), vec3(0.36, 0.055, 0.045), wick);
+            vec3 soakedCrimson = vec3(0.17, 0.008, 0.010);
+            base = mix(stainedCloth, soakedCrimson, saturated * 0.88);
+            roughness = mix(roughness, 0.82, wick * 0.5);
+            roughness = mix(roughness, 0.26, saturated);
+            metallic = mix(metallic, 0.0, wick);
+            specular = mix(specular, 0.58, saturated);
+        } else {
+            float bMask = smoothstep(0.03, 0.55, blood);
+            vec3 bloodColour = mix(vec3(0.28, 0.035, 0.025), vec3(0.18, 0.005, 0.008), smoothstep(0.4, 1.0, blood));
+            base = mix(base, bloodColour, bMask);
+            roughness = mix(roughness, 0.20, bMask);
+            metallic = mix(metallic, 0.0, bMask);
+            specular = mix(specular, 0.78, bMask);
+        }
     }
 }
 
-SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2, vec2 effectUV) {
+SurfaceResult resolveSurface(MaterialSlot m, BodyCoat bd, vec2 uv0, vec2 uv2, vec2 effectUV) {
     uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
     float dirty = m.params.x;
     float damage = m.params.y;
@@ -183,28 +317,37 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2, vec2 e
 
     vec4 detail = texture(u_SurfaceDetail, vec3(uv2, float(type)));
 
+    // Anti-moire fade for fine woven cloth at mid/far distance (eliminates diagonal striations on curved limbs!)
+    float detailBlendR = detail.r;
+    if (type == SURFACE_CLOTH) {
+        float weaveFootprint = max(length(dFdx(uv2)), length(dFdy(uv2)));
+        float weaveFade = 1.0 - smoothstep(0.008, 0.026, weaveFootprint);
+        detailBlendR = mix(0.28, detail.r, weaveFade);
+    }
+
     // Three colours, blended through the detail texture's masks; grain modulates brightness around 1.
-    vec3 base = mix(mix(m.colorA.rgb, m.colorB.rgb, detail.r), m.colorC.rgb, detail.g);
+    vec3 base = mix(mix(m.colorA.rgb, m.colorB.rgb, detailBlendR), m.colorC.rgb, detail.g);
     float grain = detail.b * 2.0;          // 1.0 = neutral
     float roughVar = detail.a - 0.5;       // -0.5 .. 0.5
 
     SurfaceResult r;
     r.metallic = 0.0;            // only a hint inside this shader (wet metal doesn't darken); metalness comes from the LUT
+    r.coatBump = 0.0;
     float baseSpecular = m.colorA.a; // the surface's specular from the lighting LUT (SurfaceLighting.yml)
     r.specular = baseSpecular;
 
     float worn = effectMask(texture(u_EffectMasks, vec3(effectUV, 1.0)).r, damage);
     // Hits painted into this body's damage texture (R) cut / scratch / dent exactly where they landed.
-    float damageMask = max(worn, smoothstep(0.05, 0.5, bd.r));
+    float damageMask = max(worn, smoothstep(0.05, 0.5, bd.damage));
 
     if (type == SURFACE_FLESH) {
         base *= mix(1.0, grain, 0.6);
         r.roughness = 0.55 + roughVar * 0.2;
         // R is depth: a shallow hurt is a bruise (purple, the skin still whole and matte), a deep one splits open into
         // wet red tissue. Bruises add up, so a spot hit again and again goes from purple to red.
-        float bruise = smoothstep(0.015, 0.16, bd.r);
-        float open = max(worn, smoothstep(0.3, 0.6, bd.r));
-        vec3 bruised = mix(base * vec3(0.52, 0.32, 0.56), vec3(0.22, 0.07, 0.25), smoothstep(0.08, 0.3, bd.r));
+        float bruise = smoothstep(0.015, 0.16, bd.damage);
+        float open = max(worn, smoothstep(0.3, 0.6, bd.damage));
+        vec3 bruised = mix(base * vec3(0.52, 0.32, 0.56), vec3(0.22, 0.07, 0.25), smoothstep(0.08, 0.3, bd.damage));
         base = mix(base, bruised, bruise * 0.85);
         base = mix(base, vec3(0.32, 0.015, 0.02), open);
         r.roughness = mix(r.roughness, 0.2, open);
@@ -258,12 +401,15 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2, vec2 e
         base = mix(base, mix(vec3(luminance(base)), base, 0.6) * 1.35 + 0.02, damageMask * 0.8);
         r.roughness = mix(r.roughness, 0.98, damageMask);
     } else if (type == SURFACE_MAIL) {
-        base *= mix(1.0, grain, 0.95);
+        // 3D interlocking 4-in-1 iron links: bright polished crowns over darker tucked-under rings;
+        // open holes are discarded in gbuffer_cutout.frag up close and fall back to dark cavity iron at distance.
+        float ringDepthShade = mix(0.42, 1.12, smoothstep(0.16, 0.88, detail.b));
+        base *= ringDepthShade;
         r.metallic = 1.0;
-        r.roughness = clamp(0.42 + roughVar * 0.6, 0.15, 0.95);
-        // Broken rings leave holes.
-        base = mix(base, m.colorB.rgb * 0.5, damageMask * 0.85);
-        r.roughness = mix(r.roughness, 0.95, damageMask);
+        r.roughness = clamp(0.36 + roughVar * 0.55, 0.14, 0.92);
+        // Broken rings around combat tears darken & dull slightly before opening into full alpha holes.
+        base = mix(base, m.colorB.rgb * 0.45, damageMask * 0.72);
+        r.roughness = mix(r.roughness, 0.92, damageMask * 0.75);
     } else { // SURFACE_PLASTIC
         base *= mix(1.0, grain, 0.2);
         r.roughness = 0.4 + roughVar * 0.1;
@@ -282,16 +428,31 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2, vec2 e
         r.specular *= 1.0 - g * 0.5;
     }
 
-    // Dirt: caked mud wherever the dirt mask passes the amount. Fully covers the surface (no metal shine underneath).
-    float mud = texture(u_EffectMasks, vec3(effectUV, 0.0)).r;
-    float dirtMask = max(effectMask(mud, dirt), smoothstep(0.05, 0.6, bd.g)); // + dirt painted on this body (G)
-    vec3 mudColour = vec3(0.24, 0.18, 0.12) * (0.75 + 0.5 * mud);
-    base = mix(base, mudColour, dirtMask);
-    r.roughness = mix(r.roughness, 0.97, dirtMask);
-    r.metallic = mix(r.metallic, 0.0, dirtMask);
-    r.specular = mix(r.specular, 0.15, dirtMask);
+    // Material-level caked dirt (from MaterialSlot.params.z)
+    float mudMaskTex = texture(u_EffectMasks, vec3(effectUV, 0.0)).r;
+    if (dirt > 0.0) {
+        float slotDirt = effectMask(mudMaskTex, dirt);
+        vec3 mudColour = vec3(0.24, 0.18, 0.12) * (0.75 + 0.5 * mudMaskTex);
+        base = mix(base, mudColour, slotDirt);
+        r.roughness = mix(r.roughness, 0.97, slotDirt);
+        r.metallic = mix(r.metallic, 0.0, slotDirt);
+        r.specular = mix(r.specular, 0.15, slotDirt);
+    }
 
-    applyWetAndBlood(base, r.roughness, r.metallic, r.specular, bd);
+    // Per-body 2-layer coating stack: evaluate BOTTOM coating first, then TOP coating/fluid over it!
+    if (v_DamageLayer != 0u) {
+        float clodFine = texture(u_SurfaceDetail, vec3(uv2 * 1.45, float(SURFACE_MUD))).b;
+        // Bottom layer sees top water for wet-mud / slush transitions!
+        applyCoatLayer(base, r.roughness, r.metallic, r.specular, r.coatBump,
+            type, mudMaskTex, clodFine, bd.tWater,
+            bd.bWater, bd.bBlood, bd.bMud, bd.bDirt, bd.bSnow, bd.bAsh, bd.bOil, bd.bOther);
+        // Top layer sits over bottom (e.g. Mud over Blood, Blood over Mud, Water rinsing over Mud!)
+        // When top is Mud alone (fresh wet mud painted on top), give it subtle inherent damp sheen until water dries out!
+        float topWetHint = max(bd.tWater, bd.bWater);
+        applyCoatLayer(base, r.roughness, r.metallic, r.specular, r.coatBump,
+            type, mudMaskTex, clodFine, topWetHint,
+            bd.tWater, bd.tBlood, bd.tMud, bd.tDirt, bd.tSnow, bd.tAsh, bd.tOil, bd.tOther);
+    }
 
     r.albedo = clamp(base, 0.0, 1.0);
     r.roughness = clamp(r.roughness, 0.04, 1.0);
@@ -434,7 +595,7 @@ void sampleTrimPairStochastic(
 
 void main() {
 #ifndef GBUFFER_OPAQUE
-    // Bayer Matrix Dither Alpha Test (only needed on cutout/dithered meshes, skipped on opaque path!)
+    // Bayer Matrix Dither Alpha Test (Fox Engine LOD fade-in/out, mail cutout, mud edges, & combat cloth tears!)
     ivec2 screenCoord = ivec2(gl_FragCoord.xy) % 8;
     float bayerValue = texelFetch(u_BayerMatrixMap, screenCoord, 0).r;
 #endif
@@ -443,6 +604,14 @@ void main() {
     float camDist = length(v_WorldPos);
     vec3 V = camDist > 1e-4 ? (-v_WorldPos / camDist) : vec3(0.0, 0.0, 1.0);
     vec3 tint = v_Color.a > 0.001 ? clamp(v_Color.rgb, 0.0, 1.0) : vec3(1.0);
+
+#ifndef GBUFFER_OPAQUE
+    // Fox Engine 8x8 Bayer-dithered distance LOD fade-out (eliminates hard pop-in/out on distant skinned characters!)
+    if (camDist > 192.0 && v_TriangleData.y < -0.5) {
+        float lodFade = 1.0 - smoothstep(192.0, 220.0, camDist);
+        if (lodFade <= bayerValue) discard;
+    }
+#endif
 
     // Compute screen-space derivatives in uniform control flow (required by GLSL/SPIR-V & Mesa lavapipe)
     vec2 uv0Dx = dFdx(v_UV);
@@ -477,15 +646,17 @@ void main() {
         }
 
         // Close-range POM + micro-relief normal:
-        // If a real trim/normal+height map is bound on set 0 binding 1 (>16 px), run SPOM/POM + tangent normal + crevice AO from it;
-        // otherwise fall back to u_SurfaceDetail.b micro-relief (skin pores, leather pebble, wood grain).
+        // Only run the 2K architectural/road trim-sheet path on actual trim-sheet textures (>= 1024 px) and architectural
+        // surface types; characters (Flesh), Clothing (Cloth/Mail), Leather, and default-material meshes ALWAYS use
+        // u_SurfaceDetail micro-relief so they never get misrouted into the cobblestone/stone shader!
         vec2 uv2 = v_UV2;
         float pomCreviceAO = 1.0;
         float trimHeight = 1.0;
         vec4 trimMask = vec4(0.5, 0.0, 1.0, 0.5);
         float trimWinTileX = 0.0;
-        bool hasTrimNormal = textureSize(u_NormalMap, 0).x > 16;
-        bool hasTrimMask = hasTrimNormal && textureSize(u_AlbedoMap, 0).x > 16;
+        bool isTrimSurface = (type == SURFACE_PLASTER || type == SURFACE_STONE || type == SURFACE_MUD || type == SURFACE_WOOD || type == SURFACE_METAL);
+        bool hasTrimNormal = isTrimSurface && textureSize(u_NormalMap, 0).x >= 1024;
+        bool hasTrimMask = hasTrimNormal && textureSize(u_AlbedoMap, 0).x >= 1024;
         if (hasTrimNormal) {
             // Crisp SPOM/POM on close/mid streets (4..10 m plaster, 14..32 m stone/wood/mud);
             // beyond 32 m the 2K trim normal map + cavity AO carries full detail at 0 POM cost!
@@ -570,25 +741,60 @@ void main() {
         } else {
             float detailPomFade = 1.0 - smoothstep(12.0, 32.0, camDist);
             if (detailPomFade > 0.01) {
-                float pomScale = (type == SURFACE_WOOD) ? 0.016
+                float pomScale = (type == SURFACE_MAIL) ? 0.022
+                               : (type == SURFACE_WOOD) ? 0.016
                                : (type == SURFACE_LEATHER) ? 0.014
-                               : (type == SURFACE_FLESH || type == SURFACE_MAIL) ? 0.008
+                               : (type == SURFACE_CLOTH) ? 0.005
+                               : (type == SURFACE_FLESH) ? 0.0025
                                : (type == SURFACE_METAL ? 0.006 : 0.004);
-                float normalStr = (type == SURFACE_WOOD) ? 0.0038
+                float normalStr = (type == SURFACE_MAIL) ? 0.0048
+                                : (type == SURFACE_WOOD) ? 0.0038
                                 : (type == SURFACE_LEATHER) ? 0.0034
-                                : (type == SURFACE_MAIL) ? 0.0034
-                                : (type == SURFACE_FLESH) ? 0.0018
+                                : (type == SURFACE_CLOTH) ? 0.0022
+                                : (type == SURFACE_FLESH) ? 0.0008
                                 : 0.0012;
+                int detailSteps = (type == SURFACE_MAIL) ? 12 : 8;
                 mat3 tbn2 = pomCotangentFrame(N, v_WorldPos, uv2);
                 vec3 viewTS2 = normalize(transpose(tbn2) * V);
                 float hitD = 0.0;
-                uv2 = pomRaymarchDetailB(u_SurfaceDetail, float(type), uv2, uv2Dx, uv2Dy, viewTS2, pomScale * detailPomFade, 8, hitD);
+                uv2 = pomRaymarchDetailB(u_SurfaceDetail, float(type), uv2, uv2Dx, uv2Dy, viewTS2, pomScale * detailPomFade, detailSteps, hitD);
                 N = detailMicroNormal(N, type, uv2, normalStr * detailPomFade);
-                pomCreviceAO = mix(1.0, 0.88, hitD * detailPomFade);
+                pomCreviceAO = mix(1.0, (type == SURFACE_FLESH ? 0.96 : (type == SURFACE_MAIL ? 0.58 : 0.88)), hitD * detailPomFade);
             }
         }
 
-        vec4 bd = bodyDamageAt(uv0);
+        BodyCoat bd = bodyDamageAt(uv0);
+
+#ifndef GBUFFER_OPAQUE
+        // See-through 3D interlocking chainmail holes (after POM raymarch, so grazing angles close naturally
+        // and looking straight on reveals skin, undershirt, or the inside back wall of hanging skirts!)
+        if (type == SURFACE_MAIL) {
+            float mailCutFade = 1.0 - smoothstep(9.0, 18.0, camDist);
+            if (mailCutFade > 0.01) {
+                vec4 mailTex = texture(u_SurfaceDetail, vec3(uv2, float(SURFACE_MAIL)));
+                float wireSolid = clamp(1.0 - mailTex.r, 0.0, 1.0);
+                // Hard-discard open centers, Bayer-dither sub-pixel rims, and smoothly close past 10-18 m (zero shimmer!)
+                if (wireSolid < 0.14 * mailCutFade || mailTex.b < 0.08 * mailCutFade) discard;
+                if (wireSolid < mix(0.12, 0.46, bayerValue) * mailCutFade) discard;
+                // Extra under-ring AO makes overlapping 4-in-1 ring weave pop cleanly
+                pomCreviceAO *= mix(0.45, 1.0, smoothstep(0.18, 0.82, mailTex.b));
+            }
+        }
+
+        // Progressive combat damage tears: frayed/broken edges open into real alpha-cutout holes in cloth & mail!
+        if (type == SURFACE_CLOTH || type == SURFACE_MAIL) {
+            float dmgAmount = max(m.params.y, smoothstep(0.08, 0.65, bd.damage));
+            if (dmgAmount > 0.25) {
+                float dmgNoise = texture(u_EffectMasks, vec3(uv0, 1.0)).r;
+                float fineWeave = texture(u_SurfaceDetail, vec3(uv2, float(type))).b;
+                float tearField = dmgNoise * 0.78 + fineWeave * 0.22;
+                float tearCut = smoothstep(0.32, 0.94, dmgAmount) - (1.0 - tearField) * 0.58;
+                if (tearCut > mix(0.10, 0.24, bayerValue)) discard;
+                // Darken/fray the immediate ragged rim bordering a tear hole
+                if (tearCut > -0.06) pomCreviceAO *= mix(0.68, 1.0, smoothstep(0.12, -0.06, tearCut));
+            }
+        }
+#endif
         // Fast-path: trim-sheeted architecture & roads (Plaster/Wood/Mud/Stone) compute their full albedo/roughness/specular
         // from trimMask + procedural noise below; skip the 4 wasted u_SurfaceDetail/u_EffectMasks fetches in resolveSurface()
         // when no body damage, grime, dirt, or wear params are active!
@@ -600,13 +806,20 @@ void main() {
             s.roughness = 0.8;
             s.metallic = 0.0;
             s.specular = m.colorA.a;
+            s.coatBump = 0.0;
         } else {
             vec2 effectUV = hasTrimNormal ? (uv2 * 0.45) : uv0;
             s = resolveSurface(m, bd, uv0, uv2, effectUV);
+            // Chunky mud/snow clump 3D normal relief so wet mud catches specular rim highlights (MGS Delta / RDR2 look!)
+            if (s.coatBump > 0.02) {
+                float coatFade = 1.0 - smoothstep(10.0, 28.0, camDist);
+                if (coatFade > 0.01)
+                    N = detailMicroNormal(N, SURFACE_MUD, uv2 * 1.45, 0.0055 * s.coatBump * coatFade);
+            }
         }
 
         // Pixel-exact Material-Mask + Isotropic 2D Perlin Noise + Sharp Height-Blend for trim-sheeted architecture & roads!
-        if (hasTrimNormal && type != SURFACE_METAL) {
+        if (hasTrimNormal && (type == SURFACE_PLASTER || type == SURFACE_WOOD || type == SURFACE_MUD || type == SURFACE_STONE)) {
             float stoneId   = trimMask.r; // 100% locked to exact stone / tile / plank borders!
             float edgeChip  = trimMask.g; // curvature-based chiseled edge wear highlight
             float solidMask = trimMask.b; // 1 = solid rock/plank/plaster top-coat, 0 = deep mortar/seam/raw daub
@@ -701,7 +914,7 @@ void main() {
                     pomCreviceAO = mix(pomCreviceAO, 1.0, puddlePool * 0.92);
                 }
                 tint = vec3(1.0); // vertex alpha drives Perlin edge dissolve, not flat tint
-            } else {
+            } else if (type == SURFACE_STONE) {
                 // Cobblestones, Flagstones, Fractured Fieldstone & Clay Barrel Roofs (matching Reference Photos 1-4!):
                 // 1) Pixel-exact per-stone geological rock identity (dark basalt / silver granite / warm iron-oxide ochre!)
                 vec3 rockBase;
@@ -760,8 +973,12 @@ void main() {
         out_RT0 = vec4(s.albedo * tint * pomCreviceAO, GlowCode(max(v_Glow, m.extra.x)));
         out_RT1 = vec4(N * 0.5 + 0.5, clamp(m.colorC.a, 0.0, 1.0)); // view-dependent roughness of the surface
         // B: surface type + 1 (0 stays "no surface material" so the lighting pass leaves those pixels as before).
-        // SSS translucency of the surface; blood and mud on top stop light from scattering through.
-        float translucency = clamp(m.colorB.a, 0.0, 1.0) * (1.0 - smoothstep(0.05, 0.6, max(bd.a, bd.g)));
+        // SSS translucency of the surface; opaque coatings (blood, mud, dirt, ash, oil, snow) stop light scattering through.
+        float opaqueCoat = max(
+            max(max(bd.tBlood, bd.bBlood), max(bd.tMud, bd.bMud)),
+            max(max(bd.tDirt, bd.bDirt), max(max(bd.tAsh, bd.bAsh), max(bd.tOil, bd.bOil)))
+        );
+        float translucency = clamp(m.colorB.a, 0.0, 1.0) * (1.0 - smoothstep(0.05, 0.6, opaqueCoat));
         out_RT2 = vec4(s.roughness, clamp(s.specular, 0.0, 1.0), float(type + 1u) / 255.0, translucency);
         return;
     }
@@ -805,16 +1022,22 @@ void main() {
     }
 #endif
 
-    // A damage texture on a mesh without surface materials still shows its dirt, water and blood on the albedo.
+    // A damage texture on a mesh without surface materials still shows its 2-layer coatings, mud, water and blood.
     vec3 albedo = albedoSample.rgb * tint * legacyAO;
+    float legacyRoughness = u_Material.roughness, legacyMetallic = 0.0, legacySpecular = 0.5, legacyCoatBump = 0.0;
     if (v_DamageLayer != 0u) {
-        vec4 bd = bodyDamageAt(uv0);
-        float legacyRoughness = u_Material.roughness, legacyMetallic = 0.0, legacySpecular = 1.0;
-        albedo = mix(albedo, vec3(0.24, 0.18, 0.12), smoothstep(0.05, 0.6, bd.g));
-        applyWetAndBlood(albedo, legacyRoughness, legacyMetallic, legacySpecular, bd);
+        BodyCoat bd = bodyDamageAt(uv0);
+        float clodN = texture(u_EffectMasks, vec3(uv0, 0.0)).r;
+        float clodF = texture(u_SurfaceDetail, vec3(uv0 * 4.0, float(SURFACE_MUD))).b;
+        applyCoatLayer(albedo, legacyRoughness, legacyMetallic, legacySpecular, legacyCoatBump,
+            SURFACE_FLESH, clodN, clodF, bd.tWater,
+            bd.bWater, bd.bBlood, bd.bMud, bd.bDirt, bd.bSnow, bd.bAsh, bd.bOil, bd.bOther);
+        applyCoatLayer(albedo, legacyRoughness, legacyMetallic, legacySpecular, legacyCoatBump,
+            SURFACE_FLESH, clodN, clodF, max(bd.tWater, bd.bWater),
+            bd.tWater, bd.tBlood, bd.tMud, bd.tDirt, bd.tSnow, bd.tAsh, bd.tOil, bd.tOther);
     }
 
     out_RT0 = vec4(albedo, GlowCode(v_Glow)); // RT0
     out_RT1 = vec4(N * 0.5 + 0.5, 0.0);     // RT1: no view-dependent roughness
-    out_RT2 = vec4(u_Material.roughness, 0.5, float(u_Material.materialID) / 255.0, 0.0); // RT2: specular 0.5, no SSS
+    out_RT2 = vec4(legacyRoughness, legacySpecular, float(u_Material.materialID) / 255.0, 0.0); // RT2
 }

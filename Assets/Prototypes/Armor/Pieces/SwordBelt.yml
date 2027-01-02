@@ -9,16 +9,16 @@
     money: OldEnglish
     amount: 2.4
   - type: Transform
-  # The waist belt strap sits rigidly on hips; the hanging scabbard (sword_scabbard.glb) is simulated dynamically
-  # around its hip hanger hinge by ScabbardPhysicsSystem with live thigh/leg collision avoidance!
-  - type: LoadMesh
-    meshPath: "Assets/Models/Armor/Placeholders/sword_belt_strap.glb"
-  - type: Material
-    slots:
-    - { type: Leather, colorA: [0.3, 0.2, 0.12], colorB: [0.24, 0.16, 0.096], colorC: [0.18, 0.12, 0.072] }
-    - { type: Leather, colorA: [0.16, 0.1, 0.06], colorB: [0.128, 0.08, 0.048], colorC: [0.096, 0.06, 0.036] }
-    - { type: Metal, colorA: [0.55, 0.42, 0.2], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
-    - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+  # Procedural waist leather strap (Clothing) + reusable hard buckle & scabbard hanger rings; the hanging scabbard
+  # (sword_scabbard.glb) is simulated dynamically around its hip hanger hinge by ScabbardPhysicsSystem!
+  - type: Clothing
+    layer: 3
+    soft:
+      "Strap": { kind: Belt, surface: Leather, color: [0.24, 0.15, 0.09], accent: [0.14, 0.085, 0.05], material: Leather, thicknessMm: 4, thickness: 0.004, width: 0.045, loose: 0.004, height: -0.01 }
+    hard:
+      "Buckle": { entity: BeltBuckle, bone: hips, offset: [0.012, 0.083, 0.168], scale: [0.9, 0.9, 0.9], material: MildSteel, thicknessMm: 3 }
+      "Hanger front": { entity: ScabbardHanger, bone: hips, offset: [0.205, 0.082, 0.075], rotation: [0.0, 0.7071, 0.0, 0.7071], material: MildSteel, thicknessMm: 2 }
+      "Hanger back": { entity: ScabbardHanger, bone: hips, offset: [0.205, 0.082, 0.032], rotation: [0.0, 0.7071, 0.0, 0.7071], material: MildSteel, thicknessMm: 2 }
   - type: ArmorPiece
     name: "Sword belt"
     socket: "Waist"

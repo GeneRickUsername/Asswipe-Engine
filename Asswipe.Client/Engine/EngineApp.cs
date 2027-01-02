@@ -1519,6 +1519,117 @@ public abstract class EngineApp : EngineClass, IDisposable
                 break;
             case 5:
                 Save("04_clothing_helmet_over_coif.png");
+                shop.Load("SwordBelt");
+                shop.WearWith("BlueJeans");
+                shop.View.Yaw = -0.55f;
+                shop.View.Pitch = 0.14f;
+                shop.View.Distance = 1.85f;
+                _clothingCaptureStep = 6;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 6:
+                Save("05_belt_sword.png");
+                shop.Load("LeatherBelt");
+                shop.WearWith("BlueJeans");
+                shop.View.Yaw = 0.65f;
+                shop.View.Pitch = 0.14f;
+                shop.View.Distance = 1.85f;
+                _clothingCaptureStep = 7;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 7:
+                Save("06_belt_leather.png");
+                shop.Load("GunBelt");
+                shop.WearWith("BlueJeans");
+                shop.View.Yaw = 0.50f;
+                shop.View.Pitch = 0.14f;
+                shop.View.Distance = 1.85f;
+                _clothingCaptureStep = 8;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 8:
+                Save("07_belt_gun.png");
+                shop.Load("ToolBelt");
+                shop.WearWith("BlueJeans");
+                shop.View.Yaw = -0.50f;
+                shop.View.Pitch = 0.14f;
+                shop.View.Distance = 1.85f;
+                _clothingCaptureStep = 9;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 9:
+                Save("08_belt_tool.png");
+                shop.Load("Bag");
+                shop.WearWith("BlueJeans");
+                shop.View.Yaw = -0.75f;
+                shop.View.Pitch = 0.14f;
+                shop.View.Distance = 1.85f;
+                _clothingCaptureStep = 10;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 10:
+                Save("09_belt_bag.png");
+                // Showcase MGS Delta wet mud, dried mud, blood-over-mud, and porous cloth blood soaking on jeans + white shirt + skin!
+                shop.Load("BlueJeans");
+                shop.WearWith("WhiteTShirt");
+                shop.View.Yaw = 0.25f;
+                shop.View.Pitch = 0.12f;
+                shop.View.Distance = 2.05f;
+                _clothingCaptureStep = 11;
+                _clothingCaptureWaitFrames = 18;
+                break;
+            case 11:
+                {
+                    var dmg = IoCManager.Resolve<Asswipe.Client.Systems.Body.BodyDamageSystem>();
+                    Arch.Core.Entity body = Arch.Core.Entity.Null;
+                    Core.World.Query(new Arch.Core.QueryDescription().WithAll<Asswipe.Shared.Components.Bones.SkinnedMeshComponent, Asswipe.Shared.Components.TransformComponent>()
+                        .WithNone<Asswipe.Client.Components.WornClothComponent>(), (Arch.Core.Entity e) => { if (body == Arch.Core.Entity.Null) body = e; });
+                    if (body != Arch.Core.Entity.Null && dmg.IsPaintable(body))
+                    {
+                        var bones = Asswipe.Shared.Engine.SkeletonHierarchy.BoneMap(body);
+                        bool BoneAt(string n, out Silk.NET.Maths.Vector3D<double> p)
+                        {
+                            p = default;
+                            if (!bones.TryGetValue(n, out var b) || !Asswipe.Shared.Engine.SkeletonHierarchy.IsAlive(b)) return false;
+                            var wm = Asswipe.Shared.Engine.SkeletonHierarchy.ComputeWorldMatrix(b);
+                            p = new Silk.NET.Maths.Vector3D<double>(wm.M41, wm.M42, wm.M43);
+                            return true;
+                        }
+                        // Left thigh/knee + belly: heavy glossy WET MGS Delta swamp mud (Bottom=Mud + Top=Water)!
+                        if (BoneAt("thigh.L", out var thL)) dmg.PaintWetMud(body, thL, 0.24f, 0.92f, 0.95f);
+                        if (BoneAt("shin.L", out var shL)) dmg.PaintWetMud(body, shL, 0.22f, 0.88f, 0.90f);
+                        if (BoneAt("hips", out var hips)) dmg.PaintWetMud(body, hips + new Silk.NET.Maths.Vector3D<double>(0.08, 0.06, 0.12), 0.22f, 0.85f, 0.90f);
+                        // Right thigh + shoulder: DRIED cracked matte mud (Bottom=Mud, no Water)!
+                        if (BoneAt("thigh.R", out var thR))
+                        {
+                            var dryMud = new[] { Asswipe.Client.Systems.Body.BodyDamageSystem.Stroke.BottomMud(0.24f, 0.88f) };
+                            dmg.PaintHit(body, thR, 0.30f, dryMud);
+                            dmg.PaintWornClothing(body, thR, thR, 0.36f, dryMud);
+                        }
+                        // Chest right side: light-to-saturated blood soaking into WhiteTShirt + blood streaming over mud on left chest!
+                        if (BoneAt("chest", out var ch))
+                        {
+                            var chestBlood = new[] { Asswipe.Client.Systems.Body.BodyDamageSystem.Stroke.Blood(0.16f, 0.55f), Asswipe.Client.Systems.Body.BodyDamageSystem.Stroke.Blood(0.08f, 0.95f) };
+                            dmg.PaintHit(body, ch + new Silk.NET.Maths.Vector3D<double>(-0.10, 0.04, 0.12), 0.30f, chestBlood);
+                            dmg.PaintWornClothing(body, ch + new Silk.NET.Maths.Vector3D<double>(-0.10, 0.04, 0.12), ch + new Silk.NET.Maths.Vector3D<double>(-0.10, 0.04, 0.12), 0.36f, chestBlood);
+                            // Left chest/shoulder: mud underneath + bright red blood layered ON TOP!
+                            var mudUnder = new[] { Asswipe.Client.Systems.Body.BodyDamageSystem.Stroke.BottomMud(0.20f, 0.85f) };
+                            var bloodOver = new[] { Asswipe.Client.Systems.Body.BodyDamageSystem.Stroke.Blood(0.10f, 0.90f) };
+                            var spot = ch + new Silk.NET.Maths.Vector3D<double>(0.12, 0.08, 0.10);
+                            dmg.PaintHit(body, spot, 0.30f, mudUnder);
+                            dmg.PaintWornClothing(body, spot, spot, 0.36f, mudUnder);
+                            dmg.PaintHit(body, spot, 0.30f, bloodOver);
+                            dmg.PaintWornClothing(body, spot, spot, 0.36f, bloodOver);
+                        }
+                        // Forearm.L: wet mud on bare skin!
+                        if (BoneAt("forearm.L", out var faL)) dmg.PaintWetMud(body, faL, 0.18f, 0.90f, 0.95f);
+                    }
+                }
+                _clothingCaptureStep = 12;
+                _clothingCaptureWaitFrames = 12;
+                break;
+            case 12:
+                Save("10_mud_blood_cloth_verify.png");
                 _clothingCaptureDir = null;
                 RequestClose();
                 break;

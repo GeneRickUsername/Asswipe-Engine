@@ -8,14 +8,14 @@
   temperature: 15
   foliage:
     - species: OakTree
-      densityPerHectare: 68
+      densityPerHectare: 72
       clusterScale: 170
       clusterThreshold: 0.22
       tint: [0.95, 1.02, 0.90, 1.0]
     - species: PineTree
-      densityPerHectare: 16
+      densityPerHectare: 24
       clusterScale: 190
-      clusterThreshold: 0.38
+      clusterThreshold: 0.34
       tint: [0.92, 0.98, 0.92, 1.0]
     - species: ForestBush
       densityPerHectare: 95

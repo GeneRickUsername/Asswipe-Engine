@@ -235,6 +235,16 @@ public sealed class ClothMesh
         var open = OpenEdges();
         var normals = ClothBody.Normals(_at, _triangles);
         var write = new ClothWriter(_body, _part);
+
+        float maxY = float.MinValue, minY = float.MaxValue;
+        for (int i = 0; i < _at.Count; i++)
+        {
+            if (_at[i].Y > maxY) maxY = _at[i].Y;
+            if (_at[i].Y < minY) minY = _at[i].Y;
+        }
+        float ySpan = MathF.Max(0.15f, maxY - minY);
+        float looseBoost = Math.Clamp(_part.Loose / 0.025f, 0f, 1f);
+
         foreach (var (a, b, c) in _triangles)
         {
             write.Triangle(Corner(a, 0f, false), Corner(b, 0f, false), Corner(c, 0f, false));
@@ -253,7 +263,18 @@ public sealed class ClothMesh
         }
         return write.Done();
 
-        ClothWriter.Corner Corner(int i, float deep, bool lining) =>
-            new(_at[i] - normals[i] * deep, lining ? -normals[i] : normals[i], _skin[i]);
+        ClothWriter.Corner Corner(int i, float deep, bool lining)
+        {
+            // Pin top seams/shoulders/waistband (near maxY) and ramp mobility smoothly toward open hems, flared cuffs,
+            // hanging skirts, and coif mantles so vertex wind/sag looks alive without detaching seams or clipping!
+            float fromTop = Math.Clamp((maxY - _at[i].Y) / MathF.Min(0.28f, ySpan * 0.45f), 0f, 1f);
+            float edgeFree = 1f - Math.Clamp(_inside[i] / 0.24f, 0f, 1f);
+            float hangFree = _at[i].Y < _cut.Bottom ? Math.Clamp((_cut.Bottom - _at[i].Y) / 0.28f, 0f, 1f) : 0f;
+            float baseRipple = 0.05f + 0.14f * looseBoost;
+            float mob = Math.Clamp(fromTop * MathF.Max(baseRipple, MathF.Max(edgeFree * edgeFree * 0.85f, hangFree * 0.95f)), 0f, 1f);
+            // Negative sign on inner lining tells gbuffer.vert to flip back to the outward body normal so outer & inner
+            // cloth layers move in 100% lockstep and clamp strictly outward (zero body clipping!).
+            return new(_at[i] - normals[i] * deep, lining ? -normals[i] : normals[i], _skin[i], lining ? -mob : mob);
+        }
     }
 }

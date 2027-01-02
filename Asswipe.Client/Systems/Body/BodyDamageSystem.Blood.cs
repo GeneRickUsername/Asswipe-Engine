@@ -253,18 +253,24 @@ public sealed partial class BodyDamageSystem
     }
 
     /// <summary>What a fluid is on the skin (<see cref="BodyDamageTextures"/>).</summary>
-    private byte TypeOf(string fluid) => fluid == Water ? BodyDamageTextures.FluidWater
+    public byte TypeOf(string fluid) => fluid == Water ? BodyDamageTextures.FluidWater
+        : fluid == Mud ? BodyDamageTextures.FluidMud
+        : fluid == Oil ? BodyDamageTextures.FluidOil
         : fluid is ParticleSystem.VenousBlood or ParticleSystem.ArterialBlood || Proto.TryIndex<FluidPrototype>(fluid)?.Tags.Contains("Blood") == true ? BodyDamageTextures.FluidBlood
         : BodyDamageTextures.FluidOther;
 
     private string NameOf(Entity entity, byte type) => type switch
     {
         BodyDamageTextures.FluidWater => Water,
+        BodyDamageTextures.FluidMud or BodyDamageTextures.FluidDirt => Mud,
+        BodyDamageTextures.FluidOil => Oil,
         BodyDamageTextures.FluidOther when _blood.TryGetValue(entity, out var body) => body.Other,
         _ => ParticleSystem.VenousBlood,
     };
 
     public const string Water = "Water";
+    public const string Mud = "Mud";
+    public const string Oil = "Oil";
 
     /// <summary>It has a skin that can be painted and that fluids can run on.</summary>
     public bool IsPaintable(Entity entity) => entity.IsAlive() && entity.Has<RenderMeshComponent>() && entity.Has<TransformComponent>()
@@ -344,6 +350,7 @@ public sealed partial class BodyDamageSystem
 
     private readonly Dictionary<(Entity Body, Entity With, byte Fluid, int X, int Y, int Z), BloodFlowPass.Drip> _runoff = new();
     private readonly List<(Entity Body, BloodFlowPass.Drip Drop)> _transfers = new();
+    private readonly List<int> _residentLayersScratch = new();
 
     private void StepBloodInner(float deltaTime)
     {
@@ -354,6 +361,8 @@ public sealed partial class BodyDamageSystem
         _bloodPass.ParcelLife = ParcelLife;
         _bloodPass.GravityOf = DownAt;
         _bloodPass.Enabled = BloodFlow;
+        _textures.CopyResidentLayers(_residentLayersScratch);
+        _bloodPass.QueueDryLayers(_residentLayersScratch);
 
         // Drips the GPU saw run off the skin, a few frames ago, with the blood they still carried.
         // Combine nearby runoff before transforming points or searching a recipient mesh.

@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
+using Asswipe.Shared.Prototypes.Nature;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
@@ -295,8 +296,8 @@ public sealed class GrassSystem : EntitySystem
         for (int i = 0; i < entries.Length && count < packed.Length; i++)
         {
             ref readonly var z = ref entries[i];
-            bool affectsGrass = z.Excludes("MeadowGrass")
-                || z.Promotes("MeadowGrass")
+            bool affectsGrass = z.Excludes("MeadowGrass", FoliageCategory.Grass)
+                || z.Promotes("MeadowGrass", FoliageCategory.Grass)
                 || ((z.PromoteSpecies == null || z.PromoteSpecies.Length == 0) && (z.ExcludeSpecies == null || z.ExcludeSpecies.Length == 0))
                 || z.DensityMultiplier < 0.999f;
             if (!affectsGrass) continue;
@@ -305,7 +306,7 @@ public sealed class GrassSystem : EntitySystem
             double maxR = patchRadius + z.BoundingRadius;
             if ((double)rel.LengthSquared() > maxR * maxR) continue;
 
-            float effDensity = z.Excludes("MeadowGrass") ? 0f : z.DensityMultiplier;
+            float effDensity = z.Excludes("MeadowGrass", FoliageCategory.Grass) ? 0f : z.DensityMultiplier;
             packed[count++] = new GrassPass.GpuGrassMaskZone
             {
                 CenterAndBoundR = new Vector4(rel, z.BoundingRadius),

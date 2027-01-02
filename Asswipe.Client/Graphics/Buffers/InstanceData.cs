@@ -24,5 +24,9 @@ public struct InstanceData
 
     /// <summary>How brightly it shines in its own colour (<see cref="Asswipe.Shared.Components.Graphics.GlowComponent"/>).</summary>
     public float Glow;
-    private readonly Vector3 _padding;
+
+    /// <summary>World-space cloth wind vector XZ (m/s) and signed cloth clock (+time = soft cloth, -time = heavy mail, 0 = rigid).</summary>
+    public float ClothWindX;
+    public float ClothWindZ;
+    public float ClothTime;
 }
