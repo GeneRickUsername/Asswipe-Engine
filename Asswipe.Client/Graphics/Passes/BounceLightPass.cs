@@ -33,7 +33,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     [Dependency] private SceneRayTracingManager _ray = default!;
 
     private const string TraceShader = "Assets/Shaders/probe_trace.comp", MarkShader = "Assets/Shaders/probe_mark.comp";
-    private const int ProbeBytes = 64, ChunkBytes = ProbeKey.Probes * ProbeBytes, RaysPerProbe = 32;
+    private const int ProbeBytes = 64, ChunkBytes = ProbeKey.Probes * ProbeBytes, RaysPerProbe = 64;
     private const int MostJobs = 1024, MarkTile = 8;
     /// <summary>Bytes before the frames in probes.glsl's ProbePlaces.</summary>
     private static readonly int PlacesHead = 32 + sizeof(SeaLight);
@@ -234,13 +234,13 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         _mouths.Write(_mouthSets.GetMappedSpan<byte>().Slice((int)region * MouthTable.Size, MouthTable.Size), _through, _seen, _lens, _lightRadii, Rules.LeastBend);
         if (traces)
         {
-            // Full ray budget while unseen near chunks are warming up; once steady, trace every 4th frame at 1/3 jobs
-            // (~15 Hz smooth diffuse GI convergence -> cuts steady-state Bounced light compute down to ~0.7 ms!)
+            // Full ray budget while unseen/disturbed near chunks are warming up; once steady, trace every 2nd frame at 1/2 jobs
+            // so indoor rooms & alleys converge quickly and smoothly without saturating GPU compute.
             bool urgent = Cache.HasUrgent(_time);
-            if (urgent || (_frame & 3) == 0)
+            if (urgent || (_frame & 1) == 0)
             {
                 int fullJobs = Math.Clamp((int)(Rules.RaysPerFrame * Effort) / (RaysPerProbe * ProbeKey.Probes), 1, MostJobs);
-                int jobs = urgent ? fullJobs : Math.Max(1, fullJobs / 3);
+                int jobs = urgent ? fullJobs : Math.Max(1, fullJobs / 2);
                 Cache.Take(jobs, _time, space => _eyes.TryGetValue(space, out var eye) ? eye : null, _taken);
             }
             else _taken.Clear();

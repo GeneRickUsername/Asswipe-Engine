@@ -76,7 +76,7 @@ Lamp LampAt(uint i) {
 #define LIGHT_FAST_OPAQUE
 #include "bounce.glsl"
 
-const int RAYS = 32;
+const int RAYS = 64;
 const float PI = 3.14159265359;
 
 // The straight light that comes out of the mouths near a surface, irradiance / pi. As in LightAt, one lamp stands for all.

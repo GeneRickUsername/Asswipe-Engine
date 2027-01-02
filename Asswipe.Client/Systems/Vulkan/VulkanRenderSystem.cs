@@ -247,8 +247,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
             _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, eye, swapchain.Extent);
-            // Half-resolution (0.5x) RT sun shadow pre-pass: deferred_lighting.frag reuses uniform tiles & refines only ~6% edge pixels at 1080p!
-            _deferred.RecordSunShadow(cmd, frameIndex, lightingPush.InvViewProj, eye, clusterRegion * LightClusterGrid.RegionUints, lightingPush.ClusterParams.W);
 
             RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
                 _deferred.HdrTarget.ImageView,

@@ -128,11 +128,16 @@ float ProbeLightIn(int frame, vec3 there, vec3 facing, out vec3 irradiance) {
     float share = ownKnown * (first < PROBE_LEVELS - 1 ? 1.0 - ProbeBlend(level) : 1.0);
     irradiance = own * share;
     rest -= share;
-    // Cap cascade fallback to at most 1 coarser level (or 1 finer if completely empty) so partially loaded borders
-    // never cascade across all 5 levels (was up to 40 probes = 160 SSBO reads per pixel!).
+    // Cap cascade fallback to at most 2 coarser levels (or 1 finer if mostly empty) so newly approached indoor rooms
+    // always fall back smoothly to ready coarser chunks without cascading across all 5 levels!
 #ifndef PROBE_SINGLE_LEVEL
     if (rest > 0.08 && first + 1 < PROBE_LEVELS) {
         float known = ProbeSample(frame, first + 1, there, facing, light) * rest;
+        irradiance += light * known;
+        rest -= known;
+    }
+    if (rest > 0.08 && first + 2 < PROBE_LEVELS) {
+        float known = ProbeSample(frame, first + 2, there, facing, light) * rest;
         irradiance += light * known;
         rest -= known;
     }
