@@ -335,6 +335,222 @@
         text: Show all
       - type: WidgetClickAction
         action: profiler:more
+    - widget: SmallButton
+      name: GpuGraphButton
+      components:
+      - type: WidgetText
+        text: GPU Graph
+      - type: WidgetClickAction
+        action: visualizer:toggle:GpuProfiler
+
+# --- GPU profiler -----------------------------------------------------------------------------------
+
+- type: widget
+  id: GpuProfilerRow
+  components:
+  - type: WidgetRect
+    size: [0, 20]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 0
+    crossAlignment: Center
+    padding: [6, 0, 6, 0]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.09, 0.09, 0.10, 1.0]
+    hovered: [0.18, 0.18, 0.21, 1.0]
+    pressed: [0.07, 0.07, 0.08, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: gpuprofiler:select
+  - type: ListRow
+    list: gpupasses
+  children:
+  - widget: MonoLabel
+    name: NameCell
+    components:
+    - type: WidgetRect
+      size: [300, 0]
+  - widget: MonoLabel
+    name: LastCell
+    components:
+    - type: WidgetRect
+      size: [68, 0]
+  - widget: MonoLabel
+    name: AvgCell
+    components:
+    - type: WidgetRect
+      size: [68, 0]
+  - widget: MonoLabel
+    name: MaxCell
+    components:
+    - type: WidgetRect
+      size: [68, 0]
+  - widget: MonoLabel
+    name: PercentCell
+    components:
+    - type: WidgetRect
+      size: [58, 0]
+
+- type: widget
+  id: GpuProfilerLegendRow
+  components:
+  - type: WidgetRect
+    size: [0, 18]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 6
+    crossAlignment: Center
+    padding: [4, 0, 4, 0]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.06, 0.06, 0.07, 0.0]
+    hovered: [0.15, 0.15, 0.17, 1.0]
+    pressed: [0.07, 0.07, 0.08, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: gpuprofiler:select
+  - type: ListRow
+    list: gpulegend
+  children:
+  - name: Swatch
+    components:
+    - type: WidgetRect
+      size: [12, 12]
+    - type: WidgetPanel
+      color: [0.5, 0.5, 0.5, 1.0]
+      cornerRadius: 2
+  - widget: MonoLabel
+    name: NameCell
+    components:
+    - type: WidgetRect
+      size: [400, 18]
+  - widget: MonoLabel
+    name: MaxCell
+    components:
+    - type: WidgetRect
+      size: [130, 18]
+    - type: WidgetText
+      horizontalAlignment: End
+
+- type: widget
+  id: GpuProfiler
+  parent: DebugWindow
+  components:
+  - type: WidgetRect
+    position: [650, 200]
+    size: [600, 0]
+  - type: UiVisualizer
+    visualizerId: GpuProfiler
+    title: GPU profiler
+  children:
+  - widget: MonoLabel
+    name: Summary
+  - widget: GraphPanel
+    name: FrameGraphView
+    components:
+    - type: WidgetRect
+      size: [0, 110]
+  - widget: DimMonoLabel
+    name: LegendHeader
+    components:
+    - type: WidgetText
+      text: "Each column = one rendered GPU frame, stacked by pass; max = peak shown"
+      fontSize: 12
+  - name: Legend
+    components:
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 0
+  - widget: DimMonoLabel
+    name: SelectedLabel
+    components:
+    - type: WidgetText
+      text: Click a GPU pass to graph its history
+  - widget: GraphPanel
+    name: PassGraph
+    components:
+    - type: WidgetRect
+      size: [0, 50]
+    - type: WidgetGraph
+      barColor: [0.35, 0.6, 0.95, 1.0]
+      targetLine: 0
+      warnThreshold: 4
+  - widget: HRow
+    name: Header
+    components:
+    - type: WidgetLayout
+      spacing: 0
+      padding: [6, 0, 6, 0]
+    children:
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+      - type: WidgetText
+        text: GPU Pass
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [68, 0]
+      - type: WidgetText
+        text: Last
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [68, 0]
+      - type: WidgetText
+        text: Avg
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [68, 0]
+      - type: WidgetText
+        text: Max
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [58, 0]
+      - type: WidgetText
+        text: "%"
+  - name: Rows
+    components:
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 1
+  - widget: HRow
+    children:
+    - widget: SmallButton
+      name: SortButton
+      components:
+      - type: WidgetText
+        text: "Sort: avg"
+      - type: WidgetClickAction
+        action: gpuprofiler:sort
+    - widget: SmallButton
+      name: PauseButton
+      components:
+      - type: WidgetText
+        text: Pause
+      - type: WidgetClickAction
+        action: gpuprofiler:pause
+    - widget: SmallButton
+      components:
+      - type: WidgetText
+        text: Reset
+      - type: WidgetClickAction
+        action: gpuprofiler:reset
+    - widget: SmallButton
+      name: BypassButton
+      components:
+      - type: WidgetText
+        text: "Bypass: ON"
+      - type: WidgetClickAction
+        action: gpuprofiler:bypass
 
 # --- Entity profiler --------------------------------------------------------------------------------
 

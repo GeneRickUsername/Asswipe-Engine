@@ -84,7 +84,8 @@ public sealed class SurfaceInteractionSystem : EntitySystem
             LogInfo($"[GroundDebug] F9 overlay -> Mode {_pass.DebugVisualizeMode}: {label}");
         }
 
-        float dt = Math.Clamp(deltaTime, 0.001f, 0.05f);
+        float effDt = RenderFrameContext.SimComputeDeltaTime > 0f ? RenderFrameContext.SimComputeDeltaTime : deltaTime;
+        float dt = Math.Clamp(effDt, 0.001f, 0.05f);
         _pass.BeginStage(dt);
 
         var eye = RenderFrameContext.Eye;

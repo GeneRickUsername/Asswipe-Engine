@@ -107,7 +107,7 @@ public sealed class LocalFluidPass : EngineClass, IDisposable
         _windTerrainStaging = _buffer.CreateBuffer(terrBytes, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         ulong uboBytes = (ulong)Marshal.SizeOf<LocalFluidParamsUbo>();
-        ParamsUbo = _buffer.CreateBuffer(uboBytes, BufferUsageFlags.UniformBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        ParamsUbo = _buffer.CreateBuffer(uboBytes, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
         ParamsUbo.GetMappedSpan<LocalFluidParamsUbo>()[0] = new LocalFluidParamsUbo
         {
             SeaAnchorAndSize = new Vector4(0f, 0f, 0f, SeaSpanMeters),
@@ -202,7 +202,7 @@ public sealed class LocalFluidPass : EngineClass, IDisposable
     }
 
     /// <summary>Runs the local sea + local wind GPU compute simulations outside any rendering pass (~0.07 ms GPU).</summary>
-    public unsafe void Record(CommandBuffer cmd, uint frameIndex)
+    public unsafe void Record(CommandBuffer cmd, uint frameIndex, bool allowTerrainUpload = true)
     {
         var vk = _vulkan.Vk;
         if (!_initializedImages)
@@ -219,14 +219,14 @@ public sealed class LocalFluidPass : EngineClass, IDisposable
             }
         }
 
-        // Upload terrain height/slope snapshots when anchor shifts (async-built on background thread -> 0 CPU stall)
-        if (_seaTerrainDirty && _pendingSeaTerrain != null)
+        // Upload terrain height/slope snapshots when anchor shifts (skip on compute-bypass submits so staging never races with in-flight graphics!)
+        if (allowTerrainUpload && _seaTerrainDirty && _pendingSeaTerrain != null)
         {
             _seaTerrainDirty = false;
             _pendingSeaTerrain.AsSpan().CopyTo(_seaTerrainStaging.GetMappedSpan<Vector2>());
             UploadGrid(cmd, _seaTerrainStaging.Handle, _seaTerrainTex.Image);
         }
-        if (_windTerrainDirty && _pendingWindTerrain != null)
+        if (allowTerrainUpload && _windTerrainDirty && _pendingWindTerrain != null)
         {
             _windTerrainDirty = false;
             _pendingWindTerrain.AsSpan().CopyTo(_windTerrainStaging.GetMappedSpan<Vector2>());
@@ -236,7 +236,20 @@ public sealed class LocalFluidPass : EngineClass, IDisposable
         uint f = frameIndex % _framesInFlight;
         var ubo = _stagedParams;
         ubo.PlanetInfo.W = _stagedSeaImpulses.Count;
-        ParamsUbo.GetMappedSpan<LocalFluidParamsUbo>()[0] = ubo;
+        // GPU-timeline-ordered inline UBO update (zero host-write race with in-flight graphics frames during compute bypass!)
+        vk.CmdUpdateBuffer(cmd, ParamsUbo.Handle, 0, (ulong)Marshal.SizeOf<LocalFluidParamsUbo>(), &ubo);
+        BufferMemoryBarrier uboBar = new()
+        {
+            SType = StructureType.BufferMemoryBarrier,
+            SrcAccessMask = AccessFlags.TransferWriteBit,
+            DstAccessMask = AccessFlags.UniformReadBit,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Buffer = ParamsUbo.Handle,
+            Offset = 0,
+            Size = Vk.WholeSize
+        };
+        vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit, 0, 0, null, 1, &uboBar, 0, null);
 
         var seaDst = _seaImpulseSsbo.GetMappedSpan<GpuFluidImpulse>().Slice((int)(f * MaxImpulses), MaxImpulses);
         for (int i = 0; i < _stagedSeaImpulses.Count; i++) seaDst[i] = _stagedSeaImpulses[i];

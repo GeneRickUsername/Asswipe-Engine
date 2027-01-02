@@ -60,6 +60,7 @@ public sealed class LocalFluidSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        if (RenderFrameContext.SimComputeDeltaTime > 0f) deltaTime = RenderFrameContext.SimComputeDeltaTime;
         _time += Math.Clamp(deltaTime, 0f, 0.05f);
 
         // Drain any completed async terrain height/slope snapshots

@@ -32,6 +32,8 @@ public static class RenderFrameContext
     public static float CameraFar = 5000f;
     public static float CameraFovY = 1f;
     public static float CameraAspect = 16f / 9f;
+    /// <summary>When &gt; 0, overrides deltaTime for simulation compute systems (LocalFluid / SurfaceInteraction) so render-bypass frames never double-step or drop sim time.</summary>
+    public static float SimComputeDeltaTime;
 
     /// <summary>What the camera sees, for places measured from a point near it. Far from the world's origin floats are too coarse for world places
     /// (<see cref="ViewProjectionMatrix"/>): what is drawn with those shakes.</summary>

@@ -107,6 +107,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private double _secFrameSum, _secLogicSum, _secRenderSum;
     private int _secFrames, _lastLogSec;
     private double _renderBeginMs, _renderTickMs, _renderEndMs;
+    private float _pendingRenderDt, _pendingSimComputeDt;
 
     private string? _netTestAddress, _netTestUser, _netTestPass;
     private float _netTestDurationSec, _netTestMoveX, _netTestElapsedSec;
@@ -361,10 +362,11 @@ public abstract class EngineApp : EngineClass, IDisposable
         PuddlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         FoliagePass = new FoliageRenderPass();
         FoliagePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        uint simFramesInFlight = Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight + 1u;
         SurfaceInteraction = new SurfaceInteractionPass();
-        SurfaceInteraction.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        SurfaceInteraction.Initialize(simFramesInFlight);
         LocalFluid = new LocalFluidPass();
-        LocalFluid.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        LocalFluid.Initialize(simFramesInFlight);
         GrassPass = new GrassPass();
         GrassPass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Wormholes = new WormholePass();
@@ -406,9 +408,50 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (Window.FramebufferSize.X <= 0 || Window.FramebufferSize.Y <= 0) return;
 
         var swapchain = Vulkan.PrimaryTarget.Swapchain;
+        bool deterministicMode = FixedFrameDelta != null || _screenshotOutPath != null || _animCaptureDir != null || _editorCaptureDir != null || _benchMap != null;
+        bool bypassEnabled = !deterministicMode && (IoCManager.TryResolve<Asswipe.Client.Systems.GraphicsSettingsSystem>()?.Current.RenderBypass ?? false);
+
         long tr0 = Stopwatch.GetTimestamp();
-        if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
+        if (!swapchain.BeginFrame(out CommandBuffer cmd, waitIfBusy: !bypassEnabled))
+        {
+            _renderBeginMs = Stopwatch.GetElapsedTime(tr0).TotalMilliseconds;
+            _pendingRenderDt = MathF.Min(_pendingRenderDt + deltaTime, 0.25f);
+
+            // Keep viewport dimensions fresh for UI layout/input even on bypassed render ticks
+            RenderFrameContext.ViewportHeight = (int)swapchain.Extent.Height;
+            RenderFrameContext.ViewportWidth = (int)swapchain.Extent.Width;
+
+            // Never skip stateful simulation compute (local water waves, local wind PDE, footstep/surface interaction)!
+            bool ranCompute = false;
+            if (!RenderFrameContext.MapEditorView && swapchain.TryBeginComputeBypass(out CommandBuffer computeCmd))
+            {
+                float simDt = MathF.Min(_pendingSimComputeDt + deltaTime, 0.10f);
+                _pendingSimComputeDt = 0f;
+                RenderFrameContext.SimComputeDeltaTime = simDt;
+                IoCManager.TryResolve<Asswipe.Client.Systems.Ground.SurfaceInteractionSystem>()?.Update(simDt);
+                IoCManager.TryResolve<Asswipe.Client.Systems.Ground.LocalFluidSystem>()?.Update(simDt);
+                RenderFrameContext.SimComputeDeltaTime = 0f;
+
+                SurfaceInteraction.Record(computeCmd, swapchain.ComputeBypassSlot);
+                LocalFluid.Record(computeCmd, swapchain.ComputeBypassSlot, allowTerrainUpload: false);
+                swapchain.EndComputeBypass(computeCmd);
+                ranCompute = true;
+            }
+            else
+            {
+                _pendingSimComputeDt = MathF.Min(_pendingSimComputeDt + deltaTime, 0.25f);
+            }
+
+            GpuTimers.RecordRenderDecision(rendered: false, ranComputeBypass: ranCompute);
+            return;
+        }
         _renderBeginMs = Stopwatch.GetElapsedTime(tr0).TotalMilliseconds;
+
+        float renderDt = MathF.Min(_pendingRenderDt + deltaTime, 0.25f);
+        float fullSimDt = MathF.Min(_pendingSimComputeDt + deltaTime, 0.10f);
+        _pendingRenderDt = 0f;
+        _pendingSimComputeDt = 0f;
+        GpuTimers.RecordRenderDecision(rendered: true);
 
         Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
         Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
@@ -435,10 +478,12 @@ public abstract class EngineApp : EngineClass, IDisposable
         // LightGatherSystem writes the exact ActiveLightCount after gathering lights.
 
         long tr1 = Stopwatch.GetTimestamp();
-        Core.TickRender(deltaTime);
+        RenderFrameContext.SimComputeDeltaTime = fullSimDt;
+        Core.TickRender(renderDt);
+        RenderFrameContext.SimComputeDeltaTime = 0f;
 
         // Screen-space overlays (widgets) composite on top of the lit swapchain image
-        Core.TickOverlay(deltaTime);
+        Core.TickOverlay(renderDt);
         GpuTimers.Mark(cmd, "Menus and labels");
         _renderTickMs = Stopwatch.GetElapsedTime(tr1).TotalMilliseconds;
 
