@@ -21,6 +21,10 @@ public enum SurfaceMaterial : uint
     Stone = 7,
     /// <summary>Trodden village mud and damp alley dirt (matte clods interspersed with glossy wet puddle ruts).</summary>
     Mud = 8,
+    /// <summary>Woven threads: shirts, pants, bags.</summary>
+    Cloth = 9,
+    /// <summary>Rings of iron through each other. Colour B is the dark between them.</summary>
+    Mail = 10,
 }
 
 

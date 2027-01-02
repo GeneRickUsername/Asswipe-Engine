@@ -417,6 +417,9 @@ public sealed class DamageSystem : EntitySystem
             Vector3 dir = Vector3.Normalize(direction);
             var from = hit.Point - (dir * PieceSearchDistance).ToDouble();
             _pieces.CollectPanels(hit.Target, from, dir, PieceSearchDistance + PieceInsideDepth, _panels);
+            var through = new WornLayersHitEvent(hit, from, dir, PieceSearchDistance + PieceInsideDepth, _panels);
+            foreach (var piece in _pieces.Worn(hit.Target)) EventBus.Raise(piece, ref through);
+            ArmorPieceSystem.SortByDistance(_panels);
             foreach (var ph in _panels)
             {
                 float integrity = 1f;

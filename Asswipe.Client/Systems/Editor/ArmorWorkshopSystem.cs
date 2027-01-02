@@ -51,7 +51,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
         public Vector3 Scale = Vector3.One;
         public Vector3 BaseHalfExtents = new(0.14f, 0.16f, 0.04f);
         public float ThicknessMm = 12f;
-        public string MaterialId = "Steel";
+        public string MaterialId = "MildSteel";
         public Vector4 Color = new(0.32f, 0.36f, 0.42f, 1f);
         public Entity LivePiece = Entity.Null;
         public int MirrorPartner = -1;
@@ -71,14 +71,14 @@ public sealed class ArmorWorkshopSystem : EntitySystem
         ("Full Helmet",     "FullHelmet", "head",        ArmorZoneFlags.FullHelmet, new(0f, 0.04f,  0.01f), new(0.13f, 0.14f, 0.14f), 14f, new(0.26f, 0.30f, 0.38f, 1f)),
         ("Chest Plate",     "ChestPlate", "chest",       ArmorZoneFlags.TorsoFront, new(0f, 0.04f,  0.14f), new(0.18f, 0.20f, 0.04f), 18f, new(0.32f, 0.36f, 0.42f, 1f)),
         ("Back Plate",      "BackPlate",  "chest",       ArmorZoneFlags.TorsoBack,  new(0f, 0.04f, -0.14f), new(0.18f, 0.20f, 0.04f), 16f, new(0.30f, 0.33f, 0.38f, 1f)),
-        ("Pauldron",        "Pauldron",   "UpperArm.L",  ArmorZoneFlags.ShoulderL,  new(0.05f, 0.06f, 0f),  new(0.10f, 0.10f, 0.11f), 12f, new(0.36f, 0.40f, 0.46f, 1f)),
-        ("Forearm Bracer",  "LimbGuard",  "Forearm.L",   ArmorZoneFlags.ArmL,       new(0.02f, 0.0f,  0f),  new(0.06f, 0.13f, 0.06f), 10f, new(0.34f, 0.37f, 0.42f, 1f)),
-        ("Shin Greave",     "LimbGuard",  "Shin.L",      ArmorZoneFlags.LegL,       new(0f, 0.0f,   0.06f), new(0.07f, 0.18f, 0.06f), 12f, new(0.34f, 0.37f, 0.42f, 1f)),
+        ("Pauldron",        "Pauldron",   "upper_arm.L", ArmorZoneFlags.ShoulderL,  new(0.05f, 0.06f, 0f),  new(0.10f, 0.10f, 0.11f), 12f, new(0.36f, 0.40f, 0.46f, 1f)),
+        ("Forearm Bracer",  "LimbGuard",  "forearm.L",   ArmorZoneFlags.ArmL,       new(0.02f, 0.0f,  0f),  new(0.06f, 0.13f, 0.06f), 10f, new(0.34f, 0.37f, 0.42f, 1f)),
+        ("Shin Greave",     "LimbGuard",  "shin.L",      ArmorZoneFlags.LegL,       new(0f, 0.0f,   0.06f), new(0.07f, 0.18f, 0.06f), 12f, new(0.34f, 0.37f, 0.42f, 1f)),
         ("Shield Node",     "ShieldNode", "chest",       ArmorZoneFlags.None,       new(0f, 0.10f, -0.18f), new(0.07f, 0.07f, 0.05f),  5f, new(0.48f, 0.24f, 0.72f, 1f))
     ];
 
     private static readonly string[] PoseNames = ["Idle", "Aim", "Crouch", "Sprint"];
-    private static readonly string[] MaterialIds = ["Steel", "Titanium", "Ceramic", "Composite", "Kevlar"];
+    private static readonly string[] MaterialIds = ["MildSteel", "HardenedSteel", "Ceramic", "Aramid", "Leather", "Mail"];
 
     private static readonly Vector4 HullColor = new(0.35f, 0.85f, 1.0f, 0.85f);
     private static readonly Vector4 SelectedColor = new(1.0f, 0.82f, 0.22f, 1.0f);
@@ -420,7 +420,7 @@ public sealed class ArmorWorkshopSystem : EntitySystem
             Rotation = Quaternion.Identity,
             Size = new Vector2(halfExtents.X * 2f, halfExtents.Y * 2f),
             Color = color,
-            Layers = [new ArmorLayerDefinition { Material = "Steel", ThicknessMm = mm }]
+            Layers = [new ArmorLayerDefinition { Material = "MildSteel", ThicknessMm = mm }]
         };
         var part = new ArmorHarnessPart
         {

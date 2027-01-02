@@ -39,7 +39,7 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     public DescriptorSet DefaultBoneDescriptorSet { get; private set; }
 
     /// <summary>File names (without .png) of the detail layers in Assets/Textures/Materials, in <see cref="SurfaceMaterial"/> order.</summary>
-    public static readonly string[] SurfaceMaterialNames = { "flesh", "metal", "leather", "wood", "plastic", "glass", "plaster", "stone", "mud" };
+    public static readonly string[] SurfaceMaterialNames = { "flesh", "metal", "leather", "wood", "plastic", "glass", "plaster", "stone", "mud", "cloth", "mail" };
 
     /// <summary>File names of the effect mask layers in Assets/Textures/Materials (layer 0 = dirt, 1 = damage).</summary>
     public static readonly string[] EffectMaskNames = { "effect_dirt", "effect_damage" };

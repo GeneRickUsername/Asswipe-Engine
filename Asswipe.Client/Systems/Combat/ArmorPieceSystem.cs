@@ -331,7 +331,7 @@ public sealed class ArmorPieceSystem : EntitySystem
 
     /// <summary>True when the piece entity has a model of its own or is hidden inside a bag (then its panels are not drawn as boxes).</summary>
     public static bool HasModel(Entity piece) =>
-        piece.Has<LoadMeshComponent>() || piece.Has<RenderMeshComponent>() || piece.Has<Asswipe.Shared.Components.Inventory.StoredMeshComponent>();
+        piece.Has<ClothingComponent>() || piece.Has<GarmentComponent>() || piece.Has<LoadMeshComponent>() || piece.Has<RenderMeshComponent>() || piece.Has<Asswipe.Shared.Components.Inventory.StoredMeshComponent>();
 
     // =========================================================================================================
     // Ray tracing (DamageSystem, Armor Editor)
@@ -345,6 +345,11 @@ public sealed class ArmorPieceSystem : EntitySystem
     {
         into.Clear();
         foreach (var piece in Worn(wearer)) AddPanels(piece, origin, direction, maxDistance, into);
+        SortByDistance(into);
+    }
+
+    public static void SortByDistance(List<ArmorPanelHit> into)
+    {
         into.Sort((a, b) => a.Distance.CompareTo(b.Distance));
     }
 

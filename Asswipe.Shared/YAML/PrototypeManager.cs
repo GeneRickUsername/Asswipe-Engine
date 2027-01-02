@@ -246,6 +246,8 @@ public sealed partial class PrototypeManager : EngineClass
 
     private void BuildBlueprint(EntityPrototype bp)
     {
+        foreach (var (key, fields) in bp.Components)
+            if (Merges(key)) bp.Own[key] = fields;
         if (!string.IsNullOrEmpty(bp.Parent) && _prototypes.TryGetValue(bp.Parent, out EntityPrototype? parentBp))
         {
             foreach (var (compKey, compVal) in parentBp.Components)
@@ -253,6 +255,10 @@ public sealed partial class PrototypeManager : EngineClass
                 if (!bp.Components.ContainsKey(compKey))
                 {
                     bp.Components[compKey] = compVal;
+                }
+                else if (bp.Own.TryGetValue(compKey, out var own))
+                {
+                    bp.Components[compKey] = Merged(compVal, own);
                 }
             }
         }

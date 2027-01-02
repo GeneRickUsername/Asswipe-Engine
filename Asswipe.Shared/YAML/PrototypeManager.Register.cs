@@ -42,6 +42,7 @@ public sealed partial class PrototypeManager
             string? key = parsed.Components.Keys.FirstOrDefault(k => string.Equals(k, componentType, StringComparison.OrdinalIgnoreCase));
             if (key == null) return false;
             var fresh = parsed.Components[key];
+            if (Merges(key)) { TakeMerging(cached, key, fresh); return true; }
 
             string? cachedKey = cached.Components.Keys.FirstOrDefault(k => string.Equals(k, componentType, StringComparison.OrdinalIgnoreCase));
             if (cachedKey == null) { cached.Components[key] = fresh; return true; }
@@ -85,8 +86,10 @@ public sealed partial class PrototypeManager
             if (parsed == null) continue;
             ids.Add(parsed.ID);
             if (!_prototypes.TryGetValue(parsed.ID, out var cached)) { BuildBlueprint(parsed); continue; }
+            if (parsed.Components.Keys.Any(Merges)) cached.Parent = parsed.Parent;
             foreach (var (key, fresh) in parsed.Components)
             {
+                if (Merges(key)) { TakeMerging(cached, key, fresh); continue; }
                 string? cachedKey = cached.Components.Keys.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
                 if (cachedKey == null) { cached.Components[key] = fresh; continue; }
                 var target = cached.Components[cachedKey];
