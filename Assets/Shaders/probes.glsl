@@ -44,8 +44,12 @@ vec3 ProbeTurn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) +
 int ProbeFrameOf(vec3 p, out vec3 there) {
     int count = int(u_ProbePlaces.look.y);
     for (int i = 0; i < count; i++) {
-        there = ProbeTurn(u_ProbePlaces.frames[i].turn, p) + u_ProbePlaces.frames[i].offset.xyz;
-        if (u_ProbePlaces.frames[i].offset.w < 0.5 || all(greaterThan(there, u_ProbePlaces.frames[i].low.xyz)) && all(lessThan(there, u_ProbePlaces.frames[i].high.xyz))) return i;
+        vec4 fTurn = u_ProbePlaces.frames[i].turn;
+        vec4 fOff = u_ProbePlaces.frames[i].offset;
+        vec3 fLow = u_ProbePlaces.frames[i].low.xyz;
+        vec3 fHigh = u_ProbePlaces.frames[i].high.xyz;
+        there = ProbeTurn(fTurn, p) + fOff.xyz;
+        if (fOff.w < 0.5 || all(greaterThan(there, fLow)) && all(lessThan(there, fHigh))) return i;
     }
     return -1;
 }
@@ -85,13 +89,17 @@ float ProbeSample(int frame, int level, vec3 there, vec3 n, out vec3 irradiance)
         ivec3 o = ivec3(i & 1, (i >> 1) & 1, i >> 2), cell = base + o, chunk = cell >> 2;
         if (chunk != last) {
             int entry = ProbeEntry(frame, level, chunk);
-            slot = entry < 0 ? 0u : u_ProbeTable[entry];
-            trust = slot == 0u ? 0.0 : u_ProbeTrust[slot - 1u];
+            uint tableVal = u_ProbeTable[uint(max(entry, 0))];
+            slot = entry < 0 ? 0u : tableVal;
+            float trustVal = u_ProbeTrust[max(slot, 1u) - 1u];
+            trust = slot == 0u ? 0.0 : trustVal;
             last = chunk;
         }
         if (slot == 0u) continue;
         vec3 ww = mix(1.0 - w, w, vec3(o));
         float share = ww.x * ww.y * ww.z;
+        // Skip near-zero trilinear corners (< 2% weight): cuts scattered 64-byte SSBO probe reads nearly in half!
+        if (share < 0.02) continue;
         known += share * trust;
         ivec3 at = cell & (PROBE_SIDE - 1);
         uint probe = ((slot - 1u) * uint(PROBE_SIDE * PROBE_SIDE * PROBE_SIDE) + uint((at.z * PROBE_SIDE + at.y) * PROBE_SIDE + at.x)) * 4u;
@@ -120,20 +128,25 @@ float ProbeLightIn(int frame, vec3 there, vec3 facing, out vec3 irradiance) {
     float share = ownKnown * (first < PROBE_LEVELS - 1 ? 1.0 - ProbeBlend(level) : 1.0);
     irradiance = own * share;
     rest -= share;
-    for (int next = first + 1; next < PROBE_LEVELS && rest > 0.004; next++) {
-        float known = ProbeSample(frame, next, there, facing, light) * rest;
+    // Cap cascade fallback to at most 2 coarser levels (or 1 finer if mostly empty) so newly approached indoor rooms
+    // always fall back smoothly to ready coarser chunks without cascading across all 5 levels!
+#ifndef PROBE_SINGLE_LEVEL
+    if (rest > 0.08 && first + 1 < PROBE_LEVELS) {
+        float known = ProbeSample(frame, first + 1, there, facing, light) * rest;
         irradiance += light * known;
         rest -= known;
     }
-    if (rest > 0.004) {
-        irradiance += own * (ownKnown * rest);
-        rest *= 1.0 - ownKnown;
-        for (int next = first - 1; next >= 0 && rest > 0.004; next--) {
-            float known = ProbeSample(frame, next, there, facing, light) * rest;
-            irradiance += light * known;
-            rest -= known;
-        }
+    if (rest > 0.08 && first + 2 < PROBE_LEVELS) {
+        float known = ProbeSample(frame, first + 2, there, facing, light) * rest;
+        irradiance += light * known;
+        rest -= known;
     }
+    if (rest > 0.5 && first - 1 >= 0) {
+        float known = ProbeSample(frame, first - 1, there, facing, light) * rest;
+        irradiance += light * known;
+        rest -= known;
+    }
+#endif
     float found = 1.0 - rest;
     if (found <= 0.0) return 0.0;
     irradiance /= found;
@@ -151,8 +164,9 @@ float ProbeLight(vec3 p, vec3 n, out vec3 irradiance) {
 // The same for a surface on some side of a wormhole. `side`: 0 one nothing is known of, 1 the camera's, 2 and up those that are seen through it.
 float ProbeLightOn(int side, vec3 p, vec3 n, out vec3 irradiance) {
     irradiance = vec3(0.0);
-    if (side < 1 || u_ProbePlaces.look.y < 0.5) return 0.0;
-    return side == 1 ? ProbeLight(p, n, irradiance) : ProbeLightIn(PROBE_SIGHTS + side - 2, p, n, irradiance);
+    float frameCount = u_ProbePlaces.look.y;
+    if (side < 1 || frameCount < 0.5) return 0.0;
+    return side == 1 ? ProbeLight(p, n, irradiance) : ProbeLightIn(clamp(PROBE_SIGHTS + side - 2, 0, PROBE_FRAMES - 1), p, n, irradiance);
 }
 
 // A chunk that a surface needs, in the coordinates of a frame: one of those round it, picked by three random numbers. -1: none.

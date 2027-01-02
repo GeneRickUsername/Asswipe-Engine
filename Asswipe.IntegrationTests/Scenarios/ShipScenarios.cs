@@ -17,7 +17,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Walks aboard the shuttle of the Dock map, flies it by its levers, runs it into a tower and steps off.</summary>
-[Scenario("ship")]
+[Scenario("ship", Renders = true)]
 public static class ShipScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

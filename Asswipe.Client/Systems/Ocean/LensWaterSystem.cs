@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Graphics;
 using Asswipe.Shared.Systems.Gravity;
+using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Ocean;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
@@ -20,6 +21,7 @@ public sealed class LensWaterSystem : EntitySystem
 {
     [Dependency] private OceanDrawSystem _ocean = default!;
     [Dependency] private GravitySystem _gravity = default!;
+    [Dependency] private GroundSystem _ground = default!;
     [Dependency] private SeaSystem _sea = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
@@ -50,7 +52,9 @@ public sealed class LensWaterSystem : EntitySystem
             water = new LensWater(new Vector4(murk, ocean.Murk), new Vector4(ocean.Absorbs, 0f), new Vector4(sea.Up, sea.Over), default, default, default);
             // Whole waves going over the camera mustn't make the sea round it deeper.
             float still = _sea.SeenFrom(eye, false)?.Over ?? sea.Over;
-            light = new SeaLight(new Vector4(eye.ToFloat(), (float)SeaSystem.Level(sea.Planet.Get<PlanetComponent>())), new Vector4(sea.Up, still), new Vector4(ocean.Absorbs, ocean.Murk), new Vector4(murk, 0f));
+            var pComp = sea.Planet.Get<PlanetComponent>();
+            double localSeaRadius = SeaSystem.Level(pComp, _ground.Soon(pComp));
+            light = new SeaLight(new Vector4(eye.ToFloat(), (float)localSeaRadius), new Vector4(sea.Up, still), new Vector4(ocean.Absorbs, ocean.Murk), new Vector4(murk, 0f));
             clear = sea.Planet;
         }
         (_bounce.Sea, _ocean.Clear) = (light, clear);

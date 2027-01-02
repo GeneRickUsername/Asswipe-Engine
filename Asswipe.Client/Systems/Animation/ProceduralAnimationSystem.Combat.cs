@@ -203,12 +203,14 @@ public sealed partial class ProceduralAnimationSystem
         var m = GetRigBodyMetrics(rig, bones, ev.RestPose);
         MeasureLiveLimbLengths(rig, bones, working, m.ArmLength, m.LegLength, out float armLen, out float legLen);
 
-        // Compute exact support hand offset from live weapon sockets if available
+        // Compute exact grip & support hand offsets from live weapon sockets if available
         float supportOffsetZ = style.GripStyle == WeaponGripStyle.HalfSword ? 0.24f : -0.107f;
-        if (weapon != null && Proto.TryIndex<WeaponDefinitionPrototype>(weapon.ID) is { } wdef)
+        Vector3 primaryGripLocalPos = new(-0.02468f, -0.03082f, -0.00226f); // Sword.yml default
+        if (Proto.TryIndex<WeaponDefinitionPrototype>(weapon?.ID ?? "Sword") is { } wdef)
         {
             var gripSock = wdef.FindSocket(WeaponSocketKind.Grip);
             Vector3 gripPos = gripSock?.Position ?? Vector3.Zero;
+            primaryGripLocalPos = gripPos;
             if (style.GripStyle == WeaponGripStyle.HalfSword)
             {
                 var choke = wdef.Sockets.FirstOrDefault(s => s.Kind == WeaponSocketKind.SupportHand && s.Position.Z > gripPos.Z + 0.02f);
@@ -284,7 +286,8 @@ public sealed partial class ProceduralAnimationSystem
             ? (fullBodyMove ? w : w * (1f - 0.85f * strideAmount))
             : 0f;
 
-        ApplyCombatSample(rig, rootBone, hips, bones, working, ev.RestPose, in sample, w, legW, mirror, style.PreviewOverride);
+        var scabbardCtrl = ScabbardPhysicsModel.ComputeActiveDrawControl(technique, style.DrawStyle, phase, mirror);
+        ApplyCombatSample(rig, rootBone, hips, bones, working, ev.RestPose, in sample, in scabbardCtrl, primaryGripLocalPos, w, legW, mirror, style.PreviewOverride);
         _combatOwnership[rig] = (true, legW > 0.45f, w > 0.05f);
     }
 
@@ -292,7 +295,8 @@ public sealed partial class ProceduralAnimationSystem
         Entity rig, Entity rootBone, Entity hips,
         Dictionary<string, Entity> bones, Dictionary<string, BonePoseSample> working,
         IReadOnlyDictionary<string, BonePoseSample>? rest,
-        in ParametricCombatSample sample, float upperW, float legW, bool mirror, bool resetFromRest)
+        in ParametricCombatSample sample, in ScabbardHandControl scabbardCtrl, Vector3 primaryGripLocalPos,
+        float upperW, float legW, bool mirror, bool resetFromRest)
     {
         // When in full-body combat (e.g. stationary stance, kick, throw, or preview), blend pelvis offset/rotation cleanly.
         float pelvisW = MathF.Max(legW, upperW * 0.45f);
@@ -342,10 +346,12 @@ public sealed partial class ProceduralAnimationSystem
             }
         }
 
-        // 4. Primary arm (2-bone IK) + exact weapon hand orientation from BladeDir & EdgeNormal!
+        // 4. Primary arm (clavicle protraction on cross-body reach + 2-bone IK + exact weapon hand orientation!)
+        string primShoulder = mirror ? "shoulder.L" : "shoulder.R";
         string primUpper = mirror ? "upper_arm.L" : "upper_arm.R";
         string primFore = mirror ? "forearm.L" : "forearm.R";
         string primHandName = mirror ? "hand.L" : "hand.R";
+        string suppShoulder = mirror ? "shoulder.R" : "shoulder.L";
         string suppUpper = mirror ? "upper_arm.R" : "upper_arm.L";
         string suppFore = mirror ? "forearm.R" : "forearm.L";
         string suppHandName = mirror ? "hand.R" : "hand.L";
@@ -353,44 +359,134 @@ public sealed partial class ProceduralAnimationSystem
         var primLimb = mirror ? sample.LeftArm : sample.RightArm;
         var suppLimb = mirror ? sample.RightArm : sample.LeftArm;
 
-        Vector3 primaryGripSocketChar = primLimb.EndTarget;
+        Vector3 primTarget = primLimb.EndTarget;
+        Vector3 suppTarget = suppLimb.EndTarget;
+        Vector3 activeBladeDir = sample.BladeDir;
+
+        // Exact Live-Bore Scabbard Coupling: read the EXACT post-TransformRoot hips bone matrix AND worn SwordBelt
+        // piece fit (WornOffset, WornRotation, WornScale) — bit-for-bit identical to ScabbardPhysicsSystem!
+        if (scabbardCtrl.Active && (sample.PinBladeToLiveBore || sample.PinMuneToLiveMouth || sample.PinOffHandToLiveMouth))
+        {
+            Matrix4x4 hipsCharM = RigPoseMath.CharMatrix(rig, hips, working);
+            if (Matrix4x4.Decompose(hipsCharM, out _, out Quaternion hipsCharRot, out Vector3 hipsCharPos))
+            {
+                hipsCharRot = Quaternion.Normalize(hipsCharRot);
+                TryGetWornScabbardFit(rig, out Vector3 wornOffset, out Quaternion wornRot, out Vector3 wornScale);
+                Vector3 pieceCharPos = hipsCharPos + Vector3.Transform(wornOffset, hipsCharRot);
+                Quaternion pieceCharRot = Quaternion.Normalize(Quaternion.Concatenate(wornRot, hipsCharRot));
+
+                Vector3 baseHinge = mirror
+                    ? new Vector3(-ScabbardPhysicsModel.DefaultHingeLocal.X, ScabbardPhysicsModel.DefaultHingeLocal.Y, ScabbardPhysicsModel.DefaultHingeLocal.Z)
+                    : ScabbardPhysicsModel.DefaultHingeLocal;
+                Vector3 scaledHinge = (baseHinge + scabbardCtrl.HingeShiftLocal) * wornScale;
+                Vector3 liveHingePos = pieceCharPos + Vector3.Transform(scaledHinge, pieceCharRot);
+
+                Quaternion deltaRot = ScabbardPhysicsModel.ComposeDeltaRotation(scabbardCtrl.PitchRad, scabbardCtrl.RollRad, scabbardCtrl.YawRad);
+                Quaternion scabbardCharRot = Quaternion.Normalize(Quaternion.Concatenate(deltaRot, pieceCharRot));
+                Vector3 liveMouth = liveHingePos + Vector3.Transform(ScabbardPhysicsModel.MouthOffsetLocal, scabbardCharRot);
+                Vector3 livePull = Vector3.Normalize(Vector3.Transform(-ScabbardPhysicsModel.RestTubeDirLocal, scabbardCharRot));
+
+                if (sample.PinOffHandToLiveMouth)
+                    suppTarget = liveMouth + livePull * sample.OffHandMouthOffset;
+
+                if (sample.PinBladeToLiveBore)
+                {
+                    primTarget = liveMouth + livePull * sample.LiveBoreDistance;
+                    activeBladeDir = -livePull;
+                }
+                else if (sample.PinMuneToLiveMouth)
+                {
+                    Vector3 toMouth = liveMouth - primTarget;
+                    if (toMouth.LengthSquared() > 1e-4f)
+                        activeBladeDir = Vector3.Normalize(toMouth);
+                }
+            }
+        }
+
+        // Anatomical clavicle protraction: when an arm reaches across the torso (cross-draw hip grab, re-sheathing,
+        // or two-hand Pflug/Vom Tag pommel lock), protract the clavicle forward (+Z) so the shoulder clears the ribcage!
+        static void ProtractClavicleForCrossReach(
+            Entity rigE, Dictionary<string, Entity> bMap, Dictionary<string, BonePoseSample> work,
+            string shName, string upName, Vector3 target, float sideSign, float weight)
+        {
+            if (weight <= 1e-3f || !bMap.TryGetValue(shName, out var shBone) || !bMap.TryGetValue(upName, out var upBone))
+                return;
+            Vector3 upPos = RigPoseMath.CharPosition(rigE, upBone, work);
+            // Cross-body reach occurs when target crosses past the shoulder toward the opposite side (-sideSign)
+            float cross = Math.Clamp((-(target.X - upPos.X) * sideSign - 0.14f) / 0.24f, 0f, 1f);
+            if (cross <= 0.02f) return;
+            // Right-handed +Y yaw: z' = -x*sin(yaw), so Right shoulder (-X, sideSign=-1) needs +yaw and Left shoulder (+X, sideSign=+1) needs -yaw to protract FORWARD (+Z)!
+            float yaw = -sideSign * 0.48f * cross * weight;
+            RigPoseMath.RotateBoneInCharSpace(rigE, shBone, work, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
+        }
+
+        float primSideSign = mirror ? +1f : -1f;
+        ProtractClavicleForCrossReach(rig, bones, working, primShoulder, primUpper, primTarget, primSideSign, upperW);
+
+        Vector3 primaryGripSocketChar = primTarget;
         Quaternion desiredWeaponRot = Quaternion.Identity;
 
         if (bones.TryGetValue(primUpper, out var pua) && bones.TryGetValue(primFore, out var pfa) && bones.TryGetValue(primHandName, out var pha))
         {
-            RigPoseMath.SolveTwoBoneInCharSpace(rig, pua, pfa, pha, working, primLimb.EndTarget, primLimb.PoleDir, upperW);
-
-            if (sample.HasBladeOrientation && sample.BladeDir.LengthSquared() > 1e-4f)
+            if (sample.HasBladeOrientation && activeBladeDir.LengthSquared() > 1e-4f)
             {
-                Vector3 bDir = Vector3.Normalize(sample.BladeDir);
+                Vector3 bDir = Vector3.Normalize(activeBladeDir);
                 Vector3 eNorm = sample.EdgeNormal.LengthSquared() > 1e-4f ? Vector3.Normalize(sample.EdgeNormal) : Vector3.UnitY;
                 desiredWeaponRot = HolsterSystem.LookRotation(bDir, eNorm);
                 TryGetEffectorSocket(rig, primHandName, out Vector3 sockPos, out Quaternion sockRot);
                 Quaternion desiredHandCharRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(sockRot), desiredWeaponRot));
+
+                // When AlignWeaponOriginToTarget is set (Draw/Stow/Nukitsuke), solve wrist position so the sword's ACTUAL
+                // blade centerline origin (handPos + Rotate(sockPos, handRot) - Rotate(gripLocal, weaponRot)) lands
+                // DEAD-CENTER on primTarget (0.0 mm radial offset inside the scabbard tube!).
+                Vector3 wristSolveTarget = primTarget;
+                if (sample.AlignWeaponOriginToTarget)
+                {
+                    Vector3 gripOff = mirror ? new Vector3(-primaryGripLocalPos.X, primaryGripLocalPos.Y, primaryGripLocalPos.Z) : primaryGripLocalPos;
+                    wristSolveTarget = primTarget + Vector3.Transform(gripOff, desiredWeaponRot) - Vector3.Transform(sockPos, desiredHandCharRot);
+                }
+
+                RigPoseMath.SolveTwoBoneInCharSpace(rig, pua, pfa, pha, working, wristSolveTarget, primLimb.PoleDir, upperW);
                 SetBoneCharRotation(rig, pha, working, desiredHandCharRot, upperW);
 
-                // Measure live grip socket position in character space after wrist orientation so support hand locks accurately!
                 Vector3 handBonePos = RigPoseMath.CharPosition(rig, pha, working);
                 primaryGripSocketChar = handBonePos + Vector3.Transform(sockPos, desiredHandCharRot);
+            }
+            else
+            {
+                RigPoseMath.SolveTwoBoneInCharSpace(rig, pua, pfa, pha, working, primTarget, primLimb.PoleDir, upperW);
             }
         }
 
         // 5. Support arm (either locked physically onto pommel/choke socket on the sword, or independent guard/saya-biki/boxing arm!)
         if (bones.TryGetValue(suppUpper, out var sua) && bones.TryGetValue(suppFore, out var sfa) && bones.TryGetValue(suppHandName, out var sha))
         {
-            Vector3 suppTarget = suppLimb.EndTarget;
-            if (sample.LockSupportToWeapon && sample.HasBladeOrientation && sample.BladeDir.LengthSquared() > 1e-4f)
+            if (sample.LockSupportToWeapon && sample.HasBladeOrientation && activeBladeDir.LengthSquared() > 1e-4f)
             {
-                Vector3 bDir = Vector3.Normalize(sample.BladeDir);
+                Vector3 bDir = Vector3.Normalize(activeBladeDir);
                 TryGetEffectorSocket(rig, suppHandName, out Vector3 suppSockPos, out Quaternion suppSockRot);
                 Quaternion suppHandCharRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(suppSockRot), desiredWeaponRot));
                 Vector3 desiredSuppSocket = primaryGripSocketChar + bDir * sample.SupportOffsetAlongBlade;
                 suppTarget = desiredSuppSocket - Vector3.Transform(suppSockPos, suppHandCharRot);
+                ProtractClavicleForCrossReach(rig, bones, working, suppShoulder, suppUpper, suppTarget, -primSideSign, upperW);
                 RigPoseMath.SolveTwoBoneInCharSpace(rig, sua, sfa, sha, working, suppTarget, suppLimb.PoleDir, upperW);
                 SetBoneCharRotation(rig, sha, working, suppHandCharRot, upperW);
             }
             else
             {
+                // When off-hand grips the scabbard mouth, offset wrist by palm length (~0.075 m) so palm wraps around mouth cleanly!
+                if (sample.PinOffHandToLiveMouth)
+                {
+                    TryGetEffectorSocket(rig, suppHandName, out Vector3 suppSockPos, out _);
+                    float palmOff = suppSockPos.Length();
+                    if (palmOff > 0.01f && palmOff < 0.14f)
+                    {
+                        Vector3 shPos = RigPoseMath.CharPosition(rig, sua, working);
+                        Vector3 toMouth = suppTarget - shPos;
+                        if (toMouth.LengthSquared() > 1e-4f)
+                            suppTarget -= Vector3.Normalize(toMouth) * (palmOff * 0.72f);
+                    }
+                }
                 RigPoseMath.SolveTwoBoneInCharSpace(rig, sua, sfa, sha, working, suppTarget, suppLimb.PoleDir, upperW);
             }
         }
@@ -398,6 +494,36 @@ public sealed partial class ProceduralAnimationSystem
         // 6. Procedural grip/fist finger closure
         if (sample.LeftHandCurl > 0.01f) CurlOneHand(working, ".L", 1f, sample.LeftHandCurl * upperW);
         if (sample.RightHandCurl > 0.01f) CurlOneHand(working, ".R", -1f, sample.RightHandCurl * upperW);
+    }
+
+    private static void TryGetWornScabbardFit(Entity rig, out Vector3 offset, out Quaternion rot, out Vector3 scale)
+    {
+        // Default Waist socket fit from PlayerEntity.yml / PlayerCharacter.yml
+        offset = new Vector3(0f, 0.1227f, 0f);
+        rot = Quaternion.Identity;
+        scale = new Vector3(1.275f, 1.0f, 1.3f);
+
+        if (!rig.Has<WornArmorComponent>() || rig.Get<WornArmorComponent>().Pieces is not { } pieces)
+            return;
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var piece = pieces[i];
+            if (!SkeletonHierarchy.IsAlive(piece) || !piece.Has<ArmorPieceComponent>() || !piece.Has<Asswipe.Shared.Components.Inventory.ContainerComponent>())
+                continue;
+            var slots = piece.Get<Asswipe.Shared.Components.Inventory.ContainerComponent>().Slots;
+            if (slots == null) continue;
+            for (int si = 0; si < slots.Count; si++)
+            {
+                if (slots[si].Name.Contains("Scabbard", StringComparison.OrdinalIgnoreCase))
+                {
+                    ref readonly var ap = ref piece.Get<ArmorPieceComponent>();
+                    offset = ap.WornOffset;
+                    rot = ap.WornRotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(ap.WornRotation) : Quaternion.Identity;
+                    scale = Asswipe.Shared.Components.Inventory.ArmorSocket.SafeScaleOf(ap.WornScale);
+                    return;
+                }
+            }
+        }
     }
 
     private static void TryGetEffectorSocket(Entity rig, string handBone, out Vector3 pos, out Quaternion rot)

@@ -24,7 +24,7 @@ using Silk.NET.Vulkan;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Holds glass in front of a white board with a glowing spot on it, close to the camera in the Station map.</summary>
-[Scenario("glass")]
+[Scenario("glass", Renders = true)]
 public static class GlassScenarios
 {
     public static IEnumerator Run()
@@ -35,7 +35,9 @@ public static class GlassScenarios
         settings.DepthOfField = settings.HeatHaze = settings.Bloom = settings.LensFlares = settings.LampHalos = false;
         bool playing = ScenarioApp.Sys<SinglePlayerSystem>().PlayOnGround("Station");
         IEnumerable Wait(int frames) { for (int i = 0; i < frames; i++) yield return null; }
-        foreach (var _ in Wait(25)) yield return null;
+        // Let CharacterRigSystem finish its ArenaBlend / posture settle (0.5 s simulated, not just 25 fast Release frames).
+        for (float t = 0; t < 0.7f; t += ScenarioApp.LastDelta) yield return null;
+        foreach (var _ in Wait(5)) yield return null;
         EffectScenarios.Picture Lit() => EffectScenarios.Take(deferred.HdrTarget, ImageLayout.ShaderReadOnlyOptimal);
 
         // Everything is placed from where the camera is now: x right, y up, z away from it.

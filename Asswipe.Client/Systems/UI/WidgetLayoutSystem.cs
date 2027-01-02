@@ -25,6 +25,7 @@ public sealed class WidgetLayoutSystem : EntitySystem
 
     private readonly List<Entity> _roots = new();
     private readonly Dictionary<Entity, Vector2> _preferredSizeCache = new();
+    private readonly Dictionary<(string Font, float Size, string Text), Vector2> _textMeasureCache = new(256);
 
     public override void Update(float deltaTime)
     {
@@ -211,7 +212,15 @@ public sealed class WidgetLayoutSystem : EntitySystem
         if (widget.Has<WidgetTextComponent>())
         {
             var text = widget.Get<WidgetTextComponent>();
-            Vector2 measured = _fonts.MeasureString(text.Font, text.FontSize, text.Text);
+            string str = text.Text ?? string.Empty;
+            string fontKey = text.Font ?? string.Empty;
+            var cacheKey = (fontKey, text.FontSize, str);
+            if (!_textMeasureCache.TryGetValue(cacheKey, out var measured))
+            {
+                if (_textMeasureCache.Count > 1024) _textMeasureCache.Clear();
+                measured = _fonts.MeasureString(text.Font, text.FontSize, str);
+                _textMeasureCache[cacheKey] = measured;
+            }
             return measured + new Vector2(text.Padding.X + text.Padding.Z, text.Padding.Y + text.Padding.W);
         }
 

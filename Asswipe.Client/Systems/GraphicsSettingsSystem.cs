@@ -1,11 +1,12 @@
 using System.Globalization;
 using Asswipe.Client.Graphics;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Client.Systems;
 
-/// <summary>The player's graphics choices, and the console commands <c>graphics</c> and <c>gpu</c>.</summary>
+/// <summary>The player's graphics choices, and the console commands <c>graphics</c>, <c>gpu</c>, and <c>gpugraph</c>.</summary>
 public sealed class GraphicsSettingsSystem : EntitySystem
 {
     [Dependency] private DevConsoleSystem _console = default!;
@@ -44,12 +45,19 @@ public sealed class GraphicsSettingsSystem : EntitySystem
             }
             ctx.Print($"Graphics: {Current.Quality}. " + string.Join(", ", GraphicsSettings.Effects.Select(e => $"{e.Id} {(e.Get(Current) ? "on" : "off")}")) + ", " + string.Join(", ", GraphicsSettings.Limits.Select(l => $"{l.Id} {l.Shown(Current).ToLowerInvariant()}")) + ".");
         });
-        _console.Commands.Register("gpu", "gpu", "How long the graphics card takes for each part of a frame.", ctx =>
+        _console.Commands.Register("gpu", "gpu [graph]", "How long the graphics card takes for each part of a frame ('gpu graph' opens the live GPU profiler graph).", ctx =>
         {
+            if (ctx.Args.Length > 0 && ctx.Args[0].ToLowerInvariant() is "graph" or "g" or "ui" or "profiler")
+            {
+                UiRequests.ToggleVisualizer(Core.World, GpuProfilerViewSystem.VisualizerId, ctx.Rest(1));
+                return;
+            }
             if (_timers.Milliseconds.Count == 0) { ctx.Error("This graphics card doesn't say."); return; }
             foreach (var (part, took) in _timers.Milliseconds.OrderByDescending(p => p.Value))
                 ctx.Print(string.Create(CultureInfo.InvariantCulture, $"{took,7:0.00} ms  {part}"));
-            ctx.Print(string.Create(CultureInfo.InvariantCulture, $"{_timers.Milliseconds.Values.Sum(),7:0.00} ms  all of it"));
+            ctx.Print(string.Create(CultureInfo.InvariantCulture, $"{_timers.Milliseconds.Values.Sum(),7:0.00} ms  all of it  (use 'gpu graph' for live graph)"));
         });
+        _console.Commands.Register("gpugraph", "gpugraph [pass]", "Toggle the live GPU profiler graph window.",
+            ctx => UiRequests.ToggleVisualizer(Core.World, GpuProfilerViewSystem.VisualizerId, ctx.Rest(0)), "gpuprofiler", "gpug");
     }
 }

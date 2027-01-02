@@ -1,4 +1,4 @@
-﻿using Xunit;
+using Xunit;
 
 namespace Asswipe.IntegrationTests;
 
@@ -7,7 +7,6 @@ namespace Asswipe.IntegrationTests;
 /// the Arena is hit and has to deal with it.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Game")] // one game at a time: two at once on a software renderer starve each other (and the balance timing)
 public sealed class BalanceTests : IClassFixture<BalanceRun>
 {
     private readonly ScenarioRun _run;

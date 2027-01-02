@@ -26,7 +26,7 @@ using Asswipe.Systems.Physics;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Plays the Sky map and has the player stand, walk and fall on the ground of its small planet, and go to another part of it through a wormhole.</summary>
-[Scenario("planet")]
+[Scenario("planet", Renders = true)]
 public static class PlanetScenarios
 {
     static IEnumerable Wait(float seconds)
@@ -64,19 +64,23 @@ public static class PlanetScenarios
 
         // Physics, rays and a server without physics have the same ground.
         var bepu = ScenarioApp.Sys<BepuPhysicsSystem>();
+        var groundColliders = ScenarioApp.Sys<GroundColliderSystem>();
         IWorldQuery server = new MapCollisionQuery(World.Create()) { Ground = () => ground };
         var random = new Random(4);
         int hits = 0;
         float worst = 0f;
-        for (int i = 0; i < 200; i++)
+        for (int i = 0; i < 600 && hits < 200; i++)
         {
             Vector3 from = Feet() + new Vector3(random.NextSingle() * 40 - 20, 25, random.NextSingle() * 40 - 20);
             Vector3 way = Vector3.Normalize(new Vector3(random.NextSingle() - 0.5f, -1.5f, random.NextSingle() - 0.5f));
-            if (!bepu.RaycastWorld(from.ToDouble(), way, 60, out var solid) || !server.RaycastWorld(from, way, 60, out var told)) continue;
+            if (!bepu.RaycastWorld(from.ToDouble(), way, 60, out var solid)) continue;
+            // Ignore non-ground static obstacles in Sky.yml (e.g., Parkour stamp props and streamed tree trunks).
+            if (solid.Collidable.Mobility != BepuPhysics.Collidables.CollidableMobility.Static || !groundColliders.IsGround(solid.Collidable.StaticHandle)) continue;
+            if (!server.RaycastWorld(from, way, 60, out var told)) continue;
             hits++;
             worst = MathF.Max(worst, MathF.Abs(solid.Distance - told.Distance));
         }
-        Report.Check("agree", hits == 200 && worst < 0.01f, $"{hits} of 200 rays hit both, at most {worst * 1000:0.0} mm apart, {ScenarioApp.Sys<GroundColliderSystem>().Solid} solid tiles");
+        Report.Check("agree", hits == 200 && worst < 0.01f, $"{hits} of 200 rays hit both, at most {worst * 1000:0.0} mm apart, {groundColliders.Solid} solid tiles");
 
         Vector3 Feet() => player.Get<TransformComponent>().Position.ToFloat();
         bool Stands() => player.Get<CombatMovementComponent>().Grounded && player.Get<RagdollComponent>().Mode == RagdollMode.Animated && Math.Abs(ground.Over(Feet().ToDouble())) < 0.06;
@@ -156,15 +160,20 @@ public static class PlanetScenarios
             }
         }
 
-        ScenarioApp.Sys<HitReactionSystem>().KnockDown(player, 0.05f);
+        ScenarioApp.Sys<HitReactionSystem>().ToggleRagdoll(player);
         foreach (var _ in Wait(2f)) yield return null;
         var (physics, places) = (ScenarioApp.C.PhysicsContext.Simulation.Bodies, ScenarioApp.C.PhysicsContext.Places);
         double low = double.MaxValue, high = double.MinValue;
-        for (int i = 0; i < physics.ActiveSet.Count; i++)
+        for (int s = 0; s < physics.Sets.Length; s++)
         {
-            double off = ground.Over(places.Out(physics[physics.ActiveSet.IndexToHandle[i]].Pose.Position));
-            if (off > 5) continue;
-            (low, high) = (Math.Min(low, off), Math.Max(high, off));
+            ref var set = ref physics.Sets[s];
+            if (!set.Allocated) continue;
+            for (int i = 0; i < set.Count; i++)
+            {
+                double off = ground.Over(places.Out(set.SolverStates[i].Motion.Pose.Position));
+                if (off > 5) continue;
+                (low, high) = (Math.Min(low, off), Math.Max(high, off));
+            }
         }
         Report.Check("lie", low > -0.02 && low < 0.3 && high < 1.2, $"its parts lie {low:0.00} to {high:0.00} m over the ground");
         sp.Leave();

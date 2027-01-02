@@ -3,6 +3,9 @@
 - type: entity
   id: PlaneCockpit
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 192.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -30,6 +33,10 @@
 - type: entity
   id: PlaneWingMain
   components:
+  - type: AttachNodes
+    nodes:
+    - { name: left, at: [-1, 0, 0], facing: [-1, 0, 0] }
+    - { name: right, at: [1, 0, 0], facing: [1, 0, 0] }
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -47,6 +54,10 @@
 - type: entity
   id: PlaneWingDelta
   components:
+  - type: AttachNodes
+    nodes:
+    - { name: left, at: [-1, 0, 0], facing: [-1, 0, 0] }
+    - { name: right, at: [1, 0, 0], facing: [1, 0, 0] }
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -64,6 +75,10 @@
 - type: entity
   id: PlaneTailHorizontal
   components:
+  - type: AttachNodes
+    nodes:
+    - { name: left, at: [-1, 0, 0], facing: [-1, 0, 0] }
+    - { name: right, at: [1, 0, 0], facing: [1, 0, 0] }
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -81,6 +96,9 @@
 - type: entity
   id: PlaneTailVertical
   components:
+  - type: AttachNodes
+    nodes:
+    - { name: bottom, at: [0, -1, 0], facing: [0, -1, 0] }
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -98,6 +116,10 @@
 - type: entity
   id: PlanePropEngine
   components:
+  - type: AttachNodes
+    nodes:
+    - { name: front, at: [0, 0, -1], facing: [0, 0, -1] }
+    - { name: back, at: [0, 0, 1], facing: [0, 0, 1] }
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -108,6 +130,11 @@
 - type: entity
   id: PlaneJetEngine
   components:
+  - type: AttachNodes
+    nodes:
+    - { name: front, at: [0, 0, -1], facing: [0, 0, -1] }
+    - { name: back, at: [0, 0, 1], facing: [0, 0, 1] }
+    - { name: top, at: [0, 1, 0], facing: [0, 1, 0] }
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -162,6 +189,10 @@
 - type: entity
   id: ShipRocketThruster
   components:
+  - type: AttachNodes
+    nodes:
+    - { name: front, at: [0, 0, -1], facing: [0, 0, -1] }
+    - { name: top, at: [0, 1, 0], facing: [0, 1, 0] }
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -173,6 +204,9 @@
 - type: entity
   id: ShipAirlockHatch
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 96.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]

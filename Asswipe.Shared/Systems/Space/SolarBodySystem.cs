@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Planet;
@@ -24,6 +25,7 @@ public sealed class SolarBodySystem : EntitySystem
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private SolarSystemSystem _solar = default!;
     [Dependency] private RailsSystem _rails = default!;
+    [Dependency] private GroundSystem _ground = default!;
     [Dependency] private MapSystem _maps = default!;
 
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<SolarBodyComponent>();
@@ -44,10 +46,17 @@ public sealed class SolarBodySystem : EntitySystem
         Core.World.Query(in Bodies, (Entity e, ref SolarBodyComponent _) =>
         {
             if (!e.Has<PlanetComponent>()) return;
-            _spaces.Map.Hold(_spaces.SlotOf(e), e.Get<TransformComponent>().Position, e.Get<PlanetComponent>().Radius + Shell);
+            float r = e.Get<PlanetComponent>().Radius;
+            _spaces.Map.Hold(_spaces.SlotOf(e), e.Get<TransformComponent>().Position, Reach(r), r - Deepest(e.Get<PlanetComponent>().MaxElevationInMeters));
         });
         KeepTime();
     }
+
+    /// <summary>How far from the middle of a planet everything is part of it (m).</summary>
+    private static double Reach(float radius) => Math.Max(radius + Shell, radius * 1.15);
+
+    /// <summary>Deeper under its radius than this there is only rock (m). Its ground goes down about as far as it goes up (<see cref="Asswipe.Shared.Data.Ground.PlanetGround.Lowest"/>).</summary>
+    public static double Deepest(float relief) => relief * 1.3 + 200;
 
     /// <summary>The sky over a moon goes at the pace of the map's.</summary>
     private void KeepTime()
@@ -149,6 +158,153 @@ public sealed class SolarBodySystem : EntitySystem
         return names;
     }
 
+    /// <summary>Every celestial body in the active solar system (stars, planets, moons — orbitable even without ground).</summary>
+    public IEnumerable<string> AllBodies()
+    {
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (TrySky(out var system, out _, out _))
+        {
+            foreach (var b in system.Bodies)
+                if (seen.Add(b.Id)) names.Add(b.Id);
+        }
+        foreach (var b in Landable())
+            if (seen.Add(b)) names.Add(b);
+        return names;
+    }
+
+    /// <summary>
+    /// World pose on a celestial body's surface at (<paramref name="latitude"/>, <paramref name="longitude"/>, <paramref name="height"/> over ground)
+    /// oriented upright to the planet normal and turned by <paramref name="heading"/> degrees.
+    /// </summary>
+    public bool TrySurfacePose(string body, double latitude, double longitude, double height, float heading,
+        out int slot, out Vector3D<double> at, out Quaternion turn, bool openIfNeeded = false)
+    {
+        (slot, at, turn) = (0, default, Quaternion.Identity);
+        if (string.IsNullOrWhiteSpace(body) || !double.IsFinite(latitude + longitude + height)) return false;
+        var planet = PlanetOf(body);
+        if (planet == Entity.Null && openIfNeeded && MarkerOf(body) != Entity.Null)
+        {
+            if (Open(body) >= 0) planet = PlanetOf(body);
+        }
+        var leans = MapMath.Euler(new Vector3(0f, -heading, 0f));
+        var level = SolarSystem.Level(latitude, longitude);
+        if (planet != Entity.Null)
+        {
+            slot = _spaces.SlotOf(planet);
+            var ground = _ground.Of(planet.Get<PlanetComponent>());
+            var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+            var dir = Vector3D.Transform(Vector3D<double>.UnitY, level);
+            double over = ground.Radius + ground.Underfoot(dir) + height;
+            at = frame.Out(dir * over);
+            turn = Quaternion.Normalize(new SpacePose(default, frame.Turn * level).TurnFloat * leans);
+            return true;
+        }
+        if (!TrySky(out var system, out double time, out _) || system.IndexOf(body) is var idx && idx < 0) return false;
+        if (!TryChartFrame(0, system, out int home, out var here)) return false;
+        var toHere = Quaternion<double>.Normalize(here.Turn * Quaternion<double>.Conjugate(system.Turned(home, time)));
+        var standing = system.Standing(idx, latitude, longitude, time);
+        var from = system.Between(home, idx, time) + Vector3D.Transform(Vector3D<double>.UnitY * (system.Bodies[idx].Radius * 1000.0 + height), standing);
+        at = here.Middle + Vector3D.Transform(from, toHere);
+        turn = Quaternion.Normalize(new SpacePose(default, toHere * standing).TurnFloat * leans);
+        return true;
+    }
+
+    /// <summary>
+    /// Analytical ray-sphere (and terrain-refined when loaded) intersection against celestial bodies in space 0.
+    /// Works from any zoom distance (close surface, Planet view, or System view).
+    /// </summary>
+    public bool TryRayBody(in Vector3D<double> origin, Vector3 ray,
+        out string body, out double latitude, out double longitude, out Vector3D<double> hit, out Quaternion upright,
+        bool landableOnly = false)
+    {
+        (body, latitude, longitude, hit, upright) = (string.Empty, 0.0, 0.0, default, Quaternion.Identity);
+        if (!TrySky(out var system, out double time, out _)) return false;
+        if (!TryChartFrame(0, system, out int home, out var here)) return false;
+
+        HashSet<string>? allowed = landableOnly ? new HashSet<string>(Landable(), StringComparer.Ordinal) : null;
+        var dir = Vector3D.Normalize(ray.ToDouble());
+        var chart = _rails.Chart(0, 0);
+        double bestT = double.PositiveInfinity;
+        int bestIdx = -1;
+        Vector3D<double> bestCentre = default;
+        double bestRadius = 0.0;
+
+        foreach (var (b, centre, _) in chart)
+        {
+            if (allowed != null && !allowed.Contains(b.Id)) continue;
+            int idx = system.IndexOf(b.Id);
+            if (idx < 0) continue;
+            var planet = PlanetOf(b.Id);
+            double r = planet != Entity.Null
+                ? planet.Get<PlanetComponent>().Radius + planet.Get<PlanetComponent>().MaxElevationInMeters * 0.35
+                : b.Radius * 1000.0;
+            if (r < 1.0) continue;
+            var oc = origin - centre;
+            double bProj = Vector3D.Dot(oc, dir);
+            double cVal = oc.LengthSquared - r * r;
+            double disc = bProj * bProj - cVal;
+            if (disc < 0.0) continue;
+            double t = -bProj - Math.Sqrt(disc);
+            if (t <= 0.0) continue;
+            if (t < bestT) { bestT = t; bestIdx = idx; bestCentre = centre; bestRadius = r; }
+        }
+        if (bestIdx < 0) return false;
+
+        body = system.Bodies[bestIdx].Id;
+        var rawHit = origin + dir * bestT;
+        var loaded = PlanetOf(body);
+        if (loaded != Entity.Null && _spaces.SlotOf(loaded) == 0)
+        {
+            var pComp = loaded.Get<PlanetComponent>();
+            var frame = GroundSystem.FrameOf(loaded.Get<TransformComponent>());
+            var local = frame.In(rawHit);
+            var localDir = Vector3D.Normalize(local);
+            // Refine onto true terrain surface if ground is ready.
+            double rSurf = pComp.Radius;
+            if (_ground.Soon(pComp) is { } ground) rSurf = ground.Radius + ground.Underfoot(localDir);
+            (latitude, longitude) = SolarSystem.Coordinates(localDir);
+            hit = frame.Out(localDir * rSurf);
+            var worldUp = Vector3.Normalize(frame.OutWay(localDir).ToFloat());
+            upright = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, worldUp);
+            return true;
+        }
+
+        // Distant moon or star in system chart coordinates: convert hit into the body's rotating frame.
+        var toHere = Quaternion<double>.Normalize(here.Turn * Quaternion<double>.Conjugate(system.Turned(home, time)));
+        var bodyRotInMap0 = Quaternion<double>.Normalize(toHere * system.Turned(bestIdx, time));
+        var fromCentre = rawHit - bestCentre;
+        var localVec = Vector3D.Transform(fromCentre, Quaternion<double>.Conjugate(bodyRotInMap0));
+        var unitLocal = Vector3D.Normalize(localVec);
+        (latitude, longitude) = SolarSystem.Coordinates(unitLocal);
+        hit = bestCentre + Vector3D.Normalize(fromCentre) * (system.Bodies[bestIdx].Radius * 1000.0);
+        var up = Vector3.Normalize(fromCentre.ToFloat());
+        upright = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up);
+        return true;
+    }
+
+    /// <summary>Returns the centre, rotating frame, radius (m), and max terrain elevation (m) of a body in space 0.</summary>
+    public bool TryBodyPoseInSpace0(string body, out Vector3D<double> centre, out Quaternion<double> rotation, out double radiusMeters, out double maxElevMeters)
+    {
+        (centre, rotation, radiusMeters, maxElevMeters) = (default, Quaternion<double>.Identity, 0.0, 0.0);
+        var planet = PlanetOf(body);
+        if (planet != Entity.Null && _spaces.SlotOf(planet) == 0)
+        {
+            var pComp = planet.Get<PlanetComponent>();
+            var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+            (centre, rotation, radiusMeters, maxElevMeters) = (frame.Middle, frame.Turn, pComp.Radius, pComp.MaxElevationInMeters);
+            return true;
+        }
+        if (!TrySky(out var system, out double time, out _) || system.IndexOf(body) is var idx && idx < 0) return false;
+        if (!TryChartFrame(0, system, out int home, out var here)) return false;
+        var toHere = Quaternion<double>.Normalize(here.Turn * Quaternion<double>.Conjugate(system.Turned(home, time)));
+        centre = here.Middle + Vector3D.Transform(system.Between(home, idx, time), toHere);
+        rotation = Quaternion<double>.Normalize(toHere * system.Turned(idx, time));
+        radiusMeters = system.Bodies[idx].Radius * 1000.0;
+        if (planet != Entity.Null) maxElevMeters = planet.Get<PlanetComponent>().MaxElevationInMeters;
+        return true;
+    }
+
     /// <summary>Where the middle of a body is in the map's own space.</summary>
     public bool TryMiddle(string body, out Vector3D<double> middle)
     {
@@ -165,9 +321,11 @@ public sealed class SolarBodySystem : EntitySystem
         var marker = MarkerOf(body);
         if (marker == Entity.Null || !TrySky(out var system, out _, out _) || system.IndexOf(body) < 0) return -1;
         _spaces.Look();
-        int slot = _spaces.Map.Free();
+        string ground = marker.Get<SolarBodyComponent>().Ground;
+        float radius = Proto.TryGetEntityPrototype(ground) is { } bp && Radius(bp) is > 0f and var r ? r : 500f;
+        int slot = _spaces.Map.FreeFor(Reach(radius));
         if (slot < 0) { LogWarning($"There is no space left for {body}."); return -1; }
-        string ground = marker.Get<SolarBodyComponent>().Ground, mapId = marker.Has<MapEntityComponent>() ? marker.Get<MapEntityComponent>().MapId : string.Empty;
+        string mapId = marker.Has<MapEntityComponent>() ? marker.Get<MapEntityComponent>().MapId : string.Empty;
 
         var level = new MapDocument();
         level.Add(ground);
@@ -180,7 +338,6 @@ public sealed class SolarBodySystem : EntitySystem
             var sky = _solar.PlaceOf(0).Get<SkyPlaceComponent>();
             (sky.Body, sky.Latitude, sky.Longitude, sky.Height) = (body, 90.0, -90.0, 0.0);
             AddComponent(space, sky);
-            float radius = Proto.TryGetEntityPrototype(ground) is { } bp && Radius(bp) is > 0f and var r ? r : 500f;
             AddComponent(space, new ShipComponent { Around = 0, HullSize = new Vector3(radius * 2f * Hull) });
             AddComponent(space, new RailsComponent { Body = body });
         });

@@ -8,11 +8,20 @@ vec3 GlassBend(vec3 dir, vec3 n, float index) {
     return dot(bent, bent) < 0.5 ? dir : normalize(bent);
 }
 
+// Hardware-only opaque shadow query (zero candidate-triangle software loop -> maximum RT-core throughput).
+vec3 LightThroughOpaqueMasked(vec3 from, float near, vec3 dir, float far, uint cullMask) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, GLASS_SCENE, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, cullMask, from, near, dir, far);
+    while (rayQueryProceedEXT(q)) {}
+    return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT ? vec3(0.0) : vec3(1.0);
+}
+
 // What of a lamp's light arrives, by colour: nothing past something solid. It goes straight on: which way it would have to leave the lamp to
 // be bent to here isn't known. Only things with glass on them are looked at closely (SceneRayTracingManager.cs), all others end the ray at once.
-vec3 LightThrough(vec3 from, float near, vec3 dir, float far) {
+vec3 LightThroughMasked(vec3 from, float near, vec3 dir, float far, uint cullMask) {
+    if (GLASS_PASSES <= 0) return LightThroughOpaqueMasked(from, near, dir, far, cullMask);
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, GLASS_SCENE, gl_RayFlagsTerminateOnFirstHitEXT, 0xFF, from, near, dir, far);
+    rayQueryInitializeEXT(q, GLASS_SCENE, gl_RayFlagsTerminateOnFirstHitEXT, cullMask, from, near, dir, far);
     // Triangles come in any order. A pane has a front and a back, a single sheet only one of them.
     vec3 fronts = vec3(1.0), backs = vec3(1.0), color;
     int front = 0, back = 0;
@@ -27,6 +36,10 @@ vec3 LightThrough(vec3 from, float near, vec3 dir, float far) {
     }
     if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) return vec3(0.0);
     return front >= back ? fronts : backs;
+}
+
+vec3 LightThrough(vec3 from, float near, vec3 dir, float far) {
+    return LightThroughMasked(from, near, dir, far, 0xFFu);
 }
 
 struct GlassRay {

@@ -110,6 +110,7 @@ public sealed partial class ProceduralAnimationSystem
             SettleBlend = hasMove ? Math.Clamp(move.ProneSettleBlend, 0f, 1f) : 0f,
             HeadDownBlend = hasMove ? Math.Clamp(move.ProneHeadDownBlend, 0f, 1f) : 0f,
             SlowCrawlBlend = slowCrawl,
+            IdleLeadSign = loco.IdleLeadSign < 0f ? -1f : 1f,
         };
 
         var trunkSample = ParametricCrawlModel.Evaluate(
@@ -117,15 +118,18 @@ public sealed partial class ProceduralAnimationSystem
             new Vector3(0.18f, 0.25f, 0.25f), new Vector3(-0.18f, 0.25f, 0.25f),
             new Vector3(0.12f, 0.17f, -0.15f), new Vector3(-0.12f, 0.17f, -0.15f));
 
-        // 1. Orient trunk prone (+77 deg) or supine (SpineRoll=180 deg + pitch +66 deg -> HEAD STAYS AT +Z, FEET STAY AT -Z!).
+        // 1. Orient trunk prone (+85 deg) or supine (SpineRoll=180 deg + pitch +86 deg -> HEAD STAYS AT +Z, FEET STAY AT -Z!).
+        //    Account for SpineRoll flipping pre-existing idle forward lean (curPitch * cos(SpineRoll)) so supine lies FLAT on the ground!
         Vector3 hipAt = RigPoseMath.CharPosition(rig, hips, working);
         Vector3 along = RigPoseMath.CharPosition(rig, chest, working) - hipAt;
         float curPitch = MathF.Atan2(along.Z, along.Y);
-        float deltaPitch = (trunkSample.TrunkPitchRad - curPitch) * weight;
+        float rollAngleApplied = trunkSample.SpineRollRad * weight;
+        float curPitchAfterRoll = curPitch * MathF.Cos(rollAngleApplied);
+        float deltaPitch = (trunkSample.TrunkPitchRad - curPitchAfterRoll) * weight;
 
         // Apply longitudinal spine roll FIRST (around standing +Y), then pitch flat onto ground (+X), so head & feet NEVER swap!
-        Quaternion spineRollQ = MathF.Abs(trunkSample.SpineRollRad) > 1e-4f
-            ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, trunkSample.SpineRollRad * weight)
+        Quaternion spineRollQ = MathF.Abs(rollAngleApplied) > 1e-4f
+            ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, rollAngleApplied)
             : Quaternion.Identity;
         Quaternion pitchYawRollQ = ComposeCharEuler(deltaPitch, trunkSample.TrunkYawRad * weight, trunkSample.TrunkRollRad * weight);
         Quaternion rootRotDelta = Quaternion.Normalize(Quaternion.Concatenate(spineRollQ, pitchYawRollQ));
@@ -141,13 +145,23 @@ public sealed partial class ProceduralAnimationSystem
         if (bones.TryGetValue("neck", out var neck))
             RigPoseMath.RotateBoneInCharSpace(rig, neck, working,
                 Quaternion.CreateFromAxisAngle(Vector3.UnitX, trunkSample.NeckPitchRad * weight));
-        // Gentle atlanto-occipital head lift during active low crawl (higher in fast ladder crawl, lower in silent walk crawl!)
-        if (bones.TryGetValue("head", out var crawlHead) && supine < 0.5f && !crawlInput.BarrelRolling)
+        // Gentle atlanto-occipital head lift during active low crawl (higher in fast ladder crawl, lower in silent walk crawl!),
+        // and natural forward chin-tuck when supine so eyes look forward over knees instead of straight at the sky!
+        if (bones.TryGetValue("head", out var crawlHead) && !crawlInput.BarrelRolling)
         {
-            float baseHeadLift = float.Lerp(-22f, -11f, slowCrawl);
-            float headLookUp = baseHeadLift * (MathF.PI / 180f) * (1f - Math.Clamp(crawlInput.HeadDownBlend, 0f, 1f)) * (1f - supine * 2f) * weight;
-            if (MathF.Abs(headLookUp) > 1e-4f)
-                RigPoseMath.RotateBoneInCharSpace(rig, crawlHead, working, Quaternion.CreateFromAxisAngle(Vector3.UnitX, headLookUp));
+            if (supine < 0.5f)
+            {
+                float baseHeadLift = float.Lerp(-22f, -11f, slowCrawl);
+                float headLookUp = baseHeadLift * (MathF.PI / 180f) * (1f - Math.Clamp(crawlInput.HeadDownBlend, 0f, 1f)) * (1f - supine * 2f) * weight;
+                if (MathF.Abs(headLookUp) > 1e-4f)
+                    RigPoseMath.RotateBoneInCharSpace(rig, crawlHead, working, Quaternion.CreateFromAxisAngle(Vector3.UnitX, headLookUp));
+            }
+            else
+            {
+                float supineChinTuck = -14f * (MathF.PI / 180f) * ((supine - 0.5f) * 2f) * weight;
+                if (MathF.Abs(supineChinTuck) > 1e-4f)
+                    RigPoseMath.RotateBoneInCharSpace(rig, crawlHead, working, Quaternion.CreateFromAxisAngle(Vector3.UnitX, supineChinTuck));
+            }
         }
 
         // 3. Re-read exact live shoulder and hip anchor positions after trunk rotation, then evaluate exact limb targets!

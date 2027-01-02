@@ -53,7 +53,7 @@ public sealed class SoundAirSystem : EntitySystem
     {
         if (_body is not { } body || (body - source).Length <= _comms.Rules.Touch) return 1f;
         float here = _comms.Rules.Share(_here, _here);
-        return here <= 0f || _network.IsConnected ? here : MathF.Min(here, _comms.Rules.Share(_here, _air.AirAt(source).Pressure));
+        return here <= 0f || _network.IsConnected ? here : MathF.Min(here, _comms.Rules.Share(_here, _air.AirAt(source, waves: false).Pressure));
     }
 
     /// <summary>The same for a sound that comes through the ship or ground the player is on: the air there passes it on, and else their feet do.</summary>

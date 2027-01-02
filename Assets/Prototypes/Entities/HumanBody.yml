@@ -118,10 +118,10 @@
     outTime: 3
   # Organs (BodySystem): one entity per organ, parented to its bone, with an ellipsoid hitbox in the bone's frame
   # (offset and halfExtents in metres; +X is the character's left, +Z its front on the spine bones).
+  # The eyes are seen: shows is the loose part that is in the socket, showsAt how far its middle is from the hitbox's.
+  # Turned to look ahead, as the head bone leans.
+  # Eyes and ears (Body/Senses.yml) come before the brain, so that a wound that reached both says the brain.
   - type: Body
-    # The eyes are seen: shows is the loose part that is in the socket, showsAt how far its middle is from the hitbox's.
-    # Turned to look ahead, as the head bone leans.
-    # Eyes and ears (Body/Senses.yml) come before the brain, so that a wound that reached both says the brain.
     organs:
     - { id: EyeL, kind: Eye, bone: head, offset: [0.0477, 0.1315, 0.0779], halfExtents: [0.014, 0.014, 0.014], rotation: [-0.19795, 0, 0, 0.98021], shows: EyePart, showsAt: [0, 0, -0.0288], maxHealth: 40, pain: 1.0, bleed: 0.0005 }
     - { id: EyeR, kind: Eye, bone: head, offset: [-0.0477, 0.1315, 0.0779], halfExtents: [0.014, 0.014, 0.014], rotation: [-0.19795, 0, 0, 0.98021], shows: EyePart, showsAt: [0, 0, -0.0288], maxHealth: 40, pain: 1.0, bleed: 0.0005 }

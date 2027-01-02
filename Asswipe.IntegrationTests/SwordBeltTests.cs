@@ -1,4 +1,4 @@
-﻿using Asswipe.IntegrationTests.Scenarios;
+using Asswipe.IntegrationTests.Scenarios;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
@@ -8,7 +8,6 @@ namespace Asswipe.IntegrationTests;
 /// sword.obj with all three of its objects; they still start with their fists, and the bug wears no belt.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class SwordBeltTests : IClassFixture<SwordBeltRun>
 {
     private readonly ScenarioRun _run;

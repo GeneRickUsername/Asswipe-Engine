@@ -20,7 +20,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>A creature that is joined from parts, in the Arena: it is shot, bleeds from one part onto the next, and falls. Every check prints a RESULT line.</summary>
-[Scenario("creature-body", Small = true)]
+[Scenario("creature-body", Small = true, Renders = true)]
 public static class CreatureBodyScenarios
 {
     private static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -92,8 +92,6 @@ public static class CreatureBodyScenarios
         Report.Check("body.heart-shot", chest is { Hit.Bone: "chest" } && Heart() < before && grub.Get<WoundsComponent>().List.All.Count() >= 2, $"{chest?.Hit.Bone}: {chest?.Result}, heart {before} to {Heart()}");
 
         // It falls, and lies still in one piece.
-        // The engine holds physics off for its first 10 s.
-        for (float t = 0; t < 7f; t += ScenarioApp.LastDelta) yield return null;
         var ragdolls = Sys<RagdollSystem>();
         bool limp = ragdolls.EnterLimp(grub);
         float speed = 0f, stretch = 0f;

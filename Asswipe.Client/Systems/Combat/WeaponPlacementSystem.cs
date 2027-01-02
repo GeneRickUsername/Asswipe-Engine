@@ -319,14 +319,25 @@ public sealed class WeaponPlacementSystem : EntitySystem
     internal static bool TryGetAttachment(Entity gun, WeaponAttachmentKind kind, out WeaponAttachmentComponent attachment)
     {
         attachment = default;
+        if (!TryGetAttachmentEntity(gun, kind, out var child)) return false;
+        attachment = child.Get<WeaponAttachmentComponent>();
+        return true;
+    }
+
+    internal static bool TryGetAttachmentEntity(Entity gun, WeaponAttachmentKind kind, out Entity attachmentEntity)
+    {
+        attachmentEntity = Entity.Null;
         if (!SkeletonHierarchy.IsAlive(gun) || !gun.Has<ChildrenComponent>() ||
             gun.Get<ChildrenComponent>().Entities is not { } children) return false;
         foreach (var child in children)
         {
             if (SkeletonHierarchy.IsAlive(child) && child.Has<WeaponAttachmentComponent>())
             {
-                var att = child.Get<WeaponAttachmentComponent>();
-                if (att.Kind == kind) { attachment = att; return true; }
+                if (child.Get<WeaponAttachmentComponent>().Kind == kind)
+                {
+                    attachmentEntity = child;
+                    return true;
+                }
             }
         }
         return false;
@@ -384,6 +395,15 @@ public sealed class WeaponPlacementSystem : EntitySystem
                 ref var ct = ref child.Get<TransformComponent>();
                 ct.Position = localPos.ToDouble();
                 ct.Rotation = localRot;
+                // When a RifleSling attachment is mounted on a carried rifle, WeaponSlingSystem renders the live 2-point
+                // dynamic strap between SlingFront and SlingRear, so hide the compact folded pickup mesh until detached!
+                if (att.Kind == WeaponAttachmentKind.Sling && rig != item)
+                {
+                    ct.Scale = Vector3.Zero;
+                    ct.WorldMatrix = Matrix4X4.CreateScale(0d);
+                    continue;
+                }
+                if (ct.Scale.LengthSquared() < 1e-4f) ct.Scale = Vector3.One;
                 var cw = ct;
                 cw.Position = origin + Vector3.Transform(mirror ? FlipX(localPos) : localPos, rot).ToDouble();
                 cw.Rotation = Quaternion.Normalize(Quaternion.Concatenate(localRot, rot));

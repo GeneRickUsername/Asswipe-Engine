@@ -1028,6 +1028,9 @@
 - type: entity
   id: TankTurretTop
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 240.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -1067,6 +1070,9 @@
 - type: entity
   id: TankCannonBarrel
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 192.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -1153,6 +1159,9 @@
 - type: entity
   id: FactoryTerminal
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 96.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -1171,6 +1180,9 @@
 - type: entity
   id: WorkbenchStation
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 48.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -1190,6 +1202,9 @@
 - type: entity
   id: ArmorWorkshopStation
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 64.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -1209,6 +1224,9 @@
 - type: entity
   id: PlanetaryArtilleryGun
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 480.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]

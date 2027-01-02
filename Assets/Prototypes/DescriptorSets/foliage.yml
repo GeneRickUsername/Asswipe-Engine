@@ -1,0 +1,18 @@
+- type: descriptorSet
+  id: foliage
+  bindings:
+    # Per-frame GPU foliage/impostor instance SSBO (GpuFoliageInstance)
+    - binding: 0
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: VertexBit | FragmentBit
+    # Albedo + Alpha texture array (layer 0)
+    - binding: 1
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    # Normal + Height (or Impostor Normal + Depth) texture array (layer 0)
+    - binding: 2
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit

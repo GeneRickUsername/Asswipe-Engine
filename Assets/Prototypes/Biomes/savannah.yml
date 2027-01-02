@@ -1,8 +1,19 @@
 - type: biome
   id: savannah
   ground: Grass
-  colorB: [0.76, 0.62, 0.30, 1.0]
-  colorC: [0.58, 0.35, 0.20, 1.0]
-  color: [0.70, 0.68, 0.38, 1.0]
+  color: [0.24, 0.22, 0.10, 1.0]
+  colorB: [0.30, 0.24, 0.10, 1.0]
+  colorC: [0.18, 0.11, 0.06, 1.0]
   precipitation: 0.50
   temperature: 105
+  foliage:
+    - species: AcaciaTree
+      densityPerHectare: 18
+      clusterScale: 165
+      clusterThreshold: 0.38
+      tint: [1.02, 0.96, 0.76, 1.0]
+    - species: RockBoulder
+      densityPerHectare: 9
+      clusterScale: 115
+      clusterThreshold: 0.44
+      tint: [1.00, 0.88, 0.74, 1.0]

@@ -1,6 +1,6 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 16 }
+meta: { format: 3, nextUid: 17 }
 entities:
 - proto: MapSettings
   entities:
@@ -12,7 +12,7 @@ entities:
   entities:
   - uid: 2
     components:
-    - { type: Transform, position: [0, -3025.877, 0], rotation: [-120, 0, 0] }
+    - { type: Transform, position: [0, -60820, 0], rotation: [-120, 0, 0] }
 - proto: LightSun
   entities:
   - uid: 3
@@ -28,6 +28,7 @@ entities:
   - uid: 5
     components:
     - { type: Transform, position: [42, -20, 500], rotation: [0, 180, 0] }
+    - { type: SpawnPoint, kind: Player, on: Home, latitude: -39.075, longitude: -87.625, height: 1.5, heading: 180 }
 - proto: Moon
   entities:
   - uid: 6
@@ -41,33 +42,39 @@ entities:
   - uid: 8
     components:
     - { type: MapName, name: arena }
-    - { type: LevelStamp, level: Arena, on: Home, latitude: 24.99583, longitude: -60.44607, height: 180.292, heading: -3.26719 }
+    - { type: LevelStamp, level: Arena, on: Home, latitude: 25.03899, longitude: -62.35806, height: -4.668, heading: -3.48406 }
   - uid: 9
     components:
     - { type: MapName, name: dock }
-    - { type: LevelStamp, level: Dock, on: Home, latitude: -40.20669, longitude: -88.36727, height: 4.559, heading: -0.38519 }
+    - { type: LevelStamp, level: Dock, on: Home, latitude: -39, longitude: -87.81534, height: 1.559, heading: -0.48897 }
   - uid: 10
     components:
     - { type: MapName, name: station }
-    - { type: LevelStamp, level: Station, on: Home, latitude: -29.9977, longitude: -109.99763, height: 324.968, velocity: [165.8, 0, 0] }
+    - { type: LevelStamp, level: Station, on: Home, latitude: -29.9977, longitude: -109.99763, height: 6500, velocity: [728.7, 0, 0] }
   - uid: 11
     components:
     - { type: MapName, name: ring }
-    - { type: LevelStamp, level: Ring, on: NearMoon, latitude: 0, longitude: 0, height: 200, velocity: [32.4, 0, 0] }
+    - { type: LevelStamp, level: Ring, on: NearMoon, latitude: 0, longitude: 0, height: 2500, velocity: [153.4, 0, 0] }
   - uid: 13
     components:
     - { type: MapName, name: parkour }
-    - { type: Transform, position: [42, -24, 526], rotation: [0, 180, 0] }
-    - { type: LevelStamp, level: Parkour }
+    - { type: Transform, position: [253.00079, -24, 9528], rotation: [0, 180, 0] }
+    - { type: LevelStamp, level: Parkour, on: Home, height: 4, latitude: -38.92602, longitude: -87.59057, heading: 17.36479 }
 - proto: MapSpace
   entities:
   - uid: 14
     components:
     - { type: MapName, name: solarBargeA }
-    - { type: Transform, position: [36, -9.8, 526], rotation: [0, 180, 0] }
+    - { type: Transform, position: [36, -9.8, 525], rotation: [0, -180, 0] }
     - { type: MapSpace, map: ParkourBarge }
   - uid: 15
     components:
     - { type: MapName, name: solarBargeB }
     - { type: Transform, position: [26.4, -9.6, 524.5], rotation: [0, 202, 0] }
     - { type: MapSpace, map: ParkourBarge }
+- proto: MapSettlement
+  entities:
+  - uid: 16
+    components:
+    - { type: MapName, name: town1 }
+    - { type: Settlement, on: Home, roadWidth: 6.8, density: 0.82, seed: 4076, nodes: [{ id: 1, latitude: -39.07099, longitude: -87.62087, x: 98.4, z: 482.37 }, { id: 2, latitude: -39.07099, longitude: -87.56183, x: 146.4, z: 482.37 }, { id: 3, latitude: -39.07099, longitude: -87.67499, x: 54.4, z: 482.37 }, { id: 4, latitude: -39.03279, longitude: -87.61349, x: 104.4, z: 522.37 }, { id: 5, latitude: -39.10537, longitude: -87.62579, x: 94.4, z: 446.37 }, { id: 6, latitude: -39.03470, longitude: -87.56429, x: 144.4, z: 520.37 }], edges: [{ a: 1, b: 2, width: 0 }, { a: 1, b: 3, width: 0 }, { a: 1, b: 4, width: 0 }, { a: 1, b: 5, width: 0 }, { a: 2, b: 6, width: 0 }, { a: 4, b: 6, width: 0 }] }

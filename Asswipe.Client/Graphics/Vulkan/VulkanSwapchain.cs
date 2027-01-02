@@ -27,6 +27,8 @@ public class VulkanSwapchain : IDisposable
     // Index by CurrentFrame (Frames-in-Flight)
     private Semaphore[] _imageAvailableSemaphores = Array.Empty<Semaphore>();
     private Fence[] _inFlightFences = Array.Empty<Fence>();
+    private CommandBuffer _computeCommandBuffer;
+    private Fence _computeFence;
 
     // Index by ImageIndex (Swapchain Images Count)
     private Semaphore[] _renderFinishedSemaphores = Array.Empty<Semaphore>();
@@ -34,6 +36,8 @@ public class VulkanSwapchain : IDisposable
     public uint CurrentFrame { get; private set; }
     public uint ImageIndex { get; private set; }
     public uint MaxFramesInFlight = 2;
+    /// <summary>Dedicated staging slot reserved for non-blocking simulation-compute bypass submissions.</summary>
+    public uint ComputeBypassSlot => MaxFramesInFlight;
 
     public bool IsSizeDirty { get; set; } = false;
 
@@ -293,6 +297,20 @@ public class VulkanSwapchain : IDisposable
                 throw new Exception("[VulkanSwapchain] Failed to allocate Command Buffers.");
             }
         }
+
+        CommandBufferAllocateInfo computeAlloc = new CommandBufferAllocateInfo
+        {
+            SType = StructureType.CommandBufferAllocateInfo,
+            CommandPool = CommandPool,
+            Level = CommandBufferLevel.Primary,
+            CommandBufferCount = 1
+        };
+        CommandBuffer computeCb = default;
+        if (_context.Vk.AllocateCommandBuffers(_context.Device, &computeAlloc, &computeCb) != Result.Success)
+        {
+            throw new Exception("[VulkanSwapchain] Failed to allocate Compute Bypass Command Buffer.");
+        }
+        _computeCommandBuffer = computeCb;
     }
 
     private unsafe void CreateSyncObjects()
@@ -314,6 +332,11 @@ public class VulkanSwapchain : IDisposable
             {
                 throw new Exception("[VulkanSwapchain] Failed to create frame sync objects.");
             }
+        }
+
+        if (_context.Vk.CreateFence(_context.Device, &fenceInfo, null, out _computeFence) != Result.Success)
+        {
+            throw new Exception("[VulkanSwapchain] Failed to create compute bypass fence.");
         }
 
         RecreateRenderFinishedSemaphores();
@@ -339,7 +362,7 @@ public class VulkanSwapchain : IDisposable
         }
     }
 
-    public unsafe bool BeginFrame(out CommandBuffer cmd)
+    public unsafe bool BeginFrame(out CommandBuffer cmd, bool waitIfBusy = true)
     {
         cmd = default;
 
@@ -350,16 +373,28 @@ public class VulkanSwapchain : IDisposable
         }
 
         Fence fence = _inFlightFences[CurrentFrame];
-        _context.Vk.WaitForFences(_context.Device, 1, &fence, true, ulong.MaxValue);
+        if (!waitIfBusy)
+        {
+            // Non-blocking GPU readiness probe: skip heavy graphics rendering while GPU is busy so CPU logic never stalls.
+            if (_context.Vk.GetFenceStatus(_context.Device, fence) == Result.NotReady)
+                return false;
+        }
+        else
+        {
+            _context.Vk.WaitForFences(_context.Device, 1, &fence, true, ulong.MaxValue);
+        }
 
         uint imgIndex = 0;
         Result result = _khrSwapchain.AcquireNextImage(
             _context.Device,
             Swapchain,
-            ulong.MaxValue,
+            waitIfBusy ? ulong.MaxValue : 0UL,
             _imageAvailableSemaphores[CurrentFrame],
             default,
             &imgIndex);
+
+        if (!waitIfBusy && (result == Result.NotReady || result == Result.Timeout))
+            return false;
 
         if (result == Result.ErrorOutOfDateKhr)
         {
@@ -385,6 +420,42 @@ public class VulkanSwapchain : IDisposable
 
         _context.Vk.BeginCommandBuffer(cmd, &beginInfo);
         return true;
+    }
+
+    /// <summary>
+    /// Non-blocking compute-only command buffer acquisition used when graphics rendering is bypassed because the GPU is busy.
+    /// Allows simulation compute passes (water/wind/surface interaction) to keep stepping without blocking the CPU.
+    /// </summary>
+    public unsafe bool TryBeginComputeBypass(out CommandBuffer cmd)
+    {
+        cmd = default;
+        if (_computeFence.Handle == 0 || _computeCommandBuffer.Handle == 0) return false;
+        if (_context.Vk.GetFenceStatus(_context.Device, _computeFence) == Result.NotReady) return false;
+
+        Fence f = _computeFence;
+        _context.Vk.ResetFences(_context.Device, 1, &f);
+        cmd = _computeCommandBuffer;
+        _context.Vk.ResetCommandBuffer(cmd, 0);
+        CommandBufferBeginInfo beginInfo = new CommandBufferBeginInfo
+        {
+            SType = StructureType.CommandBufferBeginInfo,
+            Flags = CommandBufferUsageFlags.OneTimeSubmitBit
+        };
+        _context.Vk.BeginCommandBuffer(cmd, &beginInfo);
+        return true;
+    }
+
+    /// <summary>Submits the simulation-compute-only bypass command buffer to the graphics/compute queue (no present).</summary>
+    public unsafe void EndComputeBypass(CommandBuffer cmd)
+    {
+        _context.Vk.EndCommandBuffer(cmd);
+        SubmitInfo submitInfo = new SubmitInfo
+        {
+            SType = StructureType.SubmitInfo,
+            CommandBufferCount = 1,
+            PCommandBuffers = &cmd
+        };
+        _context.Vk.QueueSubmit(_context.GraphicsQueue, 1, &submitInfo, _computeFence);
     }
 
     public unsafe void EndFrame(CommandBuffer cmd)
@@ -445,6 +516,9 @@ public class VulkanSwapchain : IDisposable
             _context.Vk.DestroySemaphore(_context.Device, _imageAvailableSemaphores[i], null);
             _context.Vk.DestroyFence(_context.Device, _inFlightFences[i], null);
         }
+
+        if (_computeFence.Handle != 0)
+            _context.Vk.DestroyFence(_context.Device, _computeFence, null);
 
         foreach (var sem in _renderFinishedSemaphores)
         {

@@ -99,6 +99,9 @@ public sealed unsafe class EntityIconSystem : EntitySystem
         return true;
     }
 
+    /// <summary>The model of a prototype in its own axes.</summary>
+    public IReadOnlyList<IconTriangle> ModelOf(string id) => Triangles(id);
+
     /// <summary>The prototype's model as it spawns: its own mesh, a direct <c>mesh:</c> path, a <c>block:</c> or <c>pipe:</c>, or a machine's controls and indicators.</summary>
     private List<IconTriangle> Triangles(string id)
     {

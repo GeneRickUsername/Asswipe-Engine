@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>The Weapon Editor draws weapons from their saved .obj models and uses the shared drop-downs.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class WeaponEditorModelTests : IClassFixture<WeaponEditorModelRun>
 {
     private readonly ScenarioRun _run;

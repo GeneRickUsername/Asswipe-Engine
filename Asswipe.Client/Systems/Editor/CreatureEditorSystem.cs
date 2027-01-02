@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -96,7 +97,7 @@ public sealed class CreatureEditorSystem : EntitySystem
         _view = new EditorViewport(this, Proto, StagePlace, "EditorOverlayDot");
         _drops = new EditorDropdowns(Proto, _interaction, "cre");
         _table = new PropertyTable(Proto, _interaction, "cre", visibleRows: 8, nameWidth: 190f, valueWidth: 92f);
-        _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => LoadCreature(_creatures[i]));
+        _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_changed, _creatures[i], SetStatus, LoadCreature));
         _drops.Add("organ", "OrganLabel", () => _organs.All.Select(Describe).ToList(), () => _selected, Select);
         _drops.Add("kind", "KindLabel", () => _rules.Organs.Select(o => o.Id).ToList(), () => _kind, PickKind);
         _drops.Add("bone", "BoneLabel", () => _boneNames, () => _boneNames.IndexOf(Selected?.Bone ?? string.Empty), i => MoveToBone(_boneNames[i]));
@@ -128,6 +129,7 @@ public sealed class CreatureEditorSystem : EntitySystem
                 _uiStale = true;
             }
         }
+        Edits.Update(busy: !_ready || _placing != null);
         Draw();
         if (_uiStale) RefreshUi();
         _drops.Sync();
@@ -140,7 +142,7 @@ public sealed class CreatureEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _widgets.Clear();
         foreach (string name in new[] { "StatusLabel", "CreatureLabel", "OrganLabel", "KindLabel", "BoneLabel", "PlaceButton", "SpaceButton", "MirrorButton",
@@ -191,6 +193,7 @@ public sealed class CreatureEditorSystem : EntitySystem
         _boneNames.Clear();
         _placing = null;
         (_ready, _changed, _selected, _uiStale) = (false, false, -1, true);
+        Edits.Reset();
         if (!_view.LoadPreview(id, out string error)) { SetStatus(error); return; }
 
         TakeOrgans();
@@ -232,6 +235,29 @@ public sealed class CreatureEditorSystem : EntitySystem
     public void OnWidgetClicked(ref WidgetClickedEvent ev)
     {
         if (ev.Action.StartsWith("cre:", StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_organs.All], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        _organs.All.Clear();
+        _organs.All.AddRange((List<OrganDefinition>)was[0]!);
+        Select(Math.Min(_selected, _organs.All.Count - 1));
+        _changed = Edits.Changed;
+        _clipsStale = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_changed)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]
@@ -409,6 +435,7 @@ public sealed class CreatureEditorSystem : EntitySystem
                 LoadCreature(id);
             }
             _changed = false;
+            Edits.Saved();
             SetStatus($"Saved {id} in {Path.GetFileName(path)}. The next one that appears has these organs.");
             return true;
         }

@@ -35,7 +35,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// floor), tiny puddles drying up, and fluid on the skin (damage texture B = amount, A = type): it fills each texel only
 /// up to full and throws the rest off as drops. Every check prints a RESULT line (see <see cref="FluidTests"/>).
 /// </summary>
-[Scenario("fluids")]
+[Scenario("fluids", Renders = true)]
 public static class FluidScenarios
 {
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
@@ -62,8 +62,6 @@ public static class FluidScenarios
 
         // ------------------------------------------------------------------ fluid entity effects (nutrients in the blood)
         foreach (var step in FluidEffects(foe)) yield return step;
-        // The engine holds physics off for its first 10 s: no ragdoll bodies before then.
-        for (float w = 0; w < 10.5f; w += ScenarioApp.LastDelta) yield return null;
 
         var spot = Pos(p) + new Vector3(-1.2f, 0, 0.9f);
         Sys<WoundCareSystem>().Enabled = false;

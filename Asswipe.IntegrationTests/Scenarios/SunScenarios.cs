@@ -13,7 +13,7 @@ using Asswipe.Shared.Systems.Space;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Waits in the Sky map until the sun is in view, and looks at how far its light spreads in the lens.</summary>
-[Scenario("sun")]
+[Scenario("sun", Renders = true)]
 public static class SunScenarios
 {
     public static IEnumerator Run()

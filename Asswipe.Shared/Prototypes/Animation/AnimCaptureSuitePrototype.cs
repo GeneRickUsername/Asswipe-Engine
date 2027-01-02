@@ -33,4 +33,6 @@ public sealed class AnimCaptureShot
     public Vector3 Focus = new(0f, 1.00f, 0f);
     public float Phase = -1f;
     public float ActionT = -1f;
+    /// <summary>Idle lead leg sign (+1 = Left lead, -1 = Right lead).</summary>
+    public float Lead = 1f;
 }

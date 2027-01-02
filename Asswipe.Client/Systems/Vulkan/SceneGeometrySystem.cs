@@ -44,33 +44,45 @@ public sealed class SceneGeometrySystem : EntitySystem
     [Dependency] private GBufferRenderPass _gbuffer = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
+    [Dependency] private SurfaceInteractionPass _interaction = default!;
 
     private const int MaxInstancesPerBatch = 512;
-    private const string MeshPipeline = "gbuffer", GlassPipeline = "glass", GroundPipeline = "terrain";
+    private const string MeshPipeline = "gbuffer", MeshCutoutPipeline = "gbuffer_cutout", GlassPipeline = "glass", GroundPipeline = "terrain";
     /// <summary>A whole number of ground texture tiles (m).</summary>
     private const double TexturePeriod = 16384;
 
-    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass);
+    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass, bool GlassOnly, bool Cutout, DescriptorSet Material);
     private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius, Planet Planet, Vector3D<double> At, double Width);
 
     /// <param name="Pose">Where its space lies in the one that is drawn.</param>
     private sealed record Planet(GroundTree Tree, PlanetFrame Frame, SpacePose Pose);
 
     /// <param name="origin">What its places are measured from.</param>
-    private sealed class Scene(Vector3D<double> origin)
+    private sealed class Scene
     {
-        public readonly Vector3D<double> Origin = origin;
+        public Vector3D<double> Origin;
         public readonly List<Batch> Batches = [];
         public readonly List<Patch> Patches = [];
         /// <summary>Those that aren't behind the horizon from <see cref="Eye"/>.</summary>
         public readonly List<Patch> Above = [];
         public Vector3D<double>? Eye;
+
+        public void Reset(in Vector3D<double> origin)
+        {
+            Origin = origin;
+            Batches.Clear();
+            Patches.Clear();
+            Above.Clear();
+            Eye = null;
+        }
     }
 
     [Dependency] private Animation.AnimationEvaluationSystem _animation = default!;
     private static readonly QueryDescription Meshes = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
 
     private readonly Dictionary<int, Scene> _scenes = new();
+    private readonly Stack<Scene> _scenePool = new();
+    private readonly Dictionary<Entity, (int Count, GpuBiomeData[] Data)> _biomeCache = new();
     private uint _frame, _bones;
     private int _materialSlots, _patches;
     private uint _biomes;
@@ -80,8 +92,10 @@ public sealed class SceneGeometrySystem : EntitySystem
     public void Begin(uint frame)
     {
         _frame = frame;
+        foreach (var s in _scenes.Values) _scenePool.Push(s);
         _scenes.Clear();
         _uploadedPalettes.Clear();
+        _uploadedSlots.Clear();
         // Slot 0 of the region is the reserved identity (offset 0 = unskinned), so palettes start at 1.
         _bones = 1;
         _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>()[_gbuffer.BoneRegionBase(frame)] = Matrix4x4.Identity;
@@ -94,8 +108,12 @@ public sealed class SceneGeometrySystem : EntitySystem
     public int CulledMeshesLastFrame { get; private set; }
 
     private readonly Dictionary<Matrix4x4[], uint> _uploadedPalettes = new(ReferenceEqualityComparer.Instance);
-    private readonly List<(Entity Entity, uint MeshId, SpacePose? Pose)> _items = new();
+    private readonly Dictionary<List<MaterialSlot>, (uint Offset, uint Count)> _uploadedSlots = new(ReferenceEqualityComparer.Instance);
+    private readonly List<(Entity Entity, uint MeshId, SpacePose? Pose, DescriptorSet Material, bool GlassOnly, bool Cutout, int DistBucket)> _items = new();
+    private readonly List<Batch> _opaqueBatches = new();
+    private readonly List<Batch> _cutoutBatches = new();
     private readonly List<Batch> _glassBatches = new();
+    private readonly List<(Patch Patch, float DistSq)> _visiblePatches = new();
 
     /// <summary>Uploads what is in a space, unless it already was this frame.</summary>
     /// <param name="from">Where it is seen from. Places go to the graphics card measured from there: as world places, floats are too coarse far from the
@@ -103,7 +121,9 @@ public sealed class SceneGeometrySystem : EntitySystem
     public void Gather(int slot, in Vector3D<double> from)
     {
         if (_scenes.ContainsKey(slot)) return;
-        var scene = _scenes[slot] = new Scene(from);
+        var scene = _scenePool.Count > 0 ? _scenePool.Pop() : new Scene();
+        scene.Reset(from);
+        _scenes[slot] = scene;
         _items.Clear();
         var viewOrigin = from;
         const double MaxSkinnedDistSq = 220.0 * 220.0;
@@ -125,7 +145,10 @@ public sealed class SceneGeometrySystem : EntitySystem
             }
 
             bool isSkinned = e.Has<SkinnedMeshComponent>();
-            if (isSkinned && (worldPos - viewOrigin).LengthSquared > MaxSkinnedDistSq) return;
+            double distSq = (worldPos - viewOrigin).LengthSquared;
+            if (isSkinned && distSq > MaxSkinnedDistSq) return;
+            // Cull tiny architectural window glass panes beyond 115 m so distant towns skip unnecessary glass draws.
+            if (e.Has<Asswipe.Shared.Components.Maps.BreakableWindowComponent>() && distSq > 115.0 * 115.0) return;
 
             // Frustum cull off-screen meshes from G-buffer rasterization & bone uploads.
             // Ray-traced reflections, shadows, and GI trace the independent TLAS in SceneRayTracingManager, so they stay unaffected!
@@ -154,23 +177,65 @@ public sealed class SceneGeometrySystem : EntitySystem
             if (isSkinned)
                 UploadBones(e, ref e.Get<SkinnedMeshComponent>());
 
-            _items.Add((e, mesh.MeshId, pose));
+            var matSet = _material.DefaultMaterialDescriptorSet;
+            bool glassOnly = false;
+            bool cutout = true;
+            if (e.Has<MaterialComponent>())
+            {
+                ref var mc = ref e.Get<MaterialComponent>();
+                if (mc.DescriptorSet.Handle != 0) matSet = mc.DescriptorSet;
+                if (mc.Slots is { Count: > 0 } sl)
+                {
+                    if (sl.Count == 1 && sl[0].IsGlass) glassOnly = true;
+                    // Pure opaque surface-material meshes (no glass slots, no Bayer-dithered mud roads) use the
+                    // zero-discard gbuffer.frag with layout(early_fragment_tests) in; for native single-pass Early-Z!
+                    cutout = glassOnly;
+                    if (!cutout)
+                    {
+                        for (int si = 0; si < sl.Count; si++)
+                        {
+                            if (sl[si].IsGlass || sl[si].Type == SurfaceMaterial.Mud)
+                            {
+                                cutout = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            // Coarse 20 m front-to-back distance bucket preserves instancing while drawing foreground roads/houses first!
+            int distBucket = Math.Min((int)(Math.Sqrt(distSq) * (1.0 / 20.0)), 64);
+            _items.Add((e, mesh.MeshId, pose, matSet, glassOnly, cutout, distBucket));
         });
         if (useFrustum) CulledMeshesLastFrame = culled;
-        // Materials are per-instance data, so all instances of a mesh draw in one call.
-        _items.Sort((a, b) => a.MeshId.CompareTo(b.MeshId));
+        // Sort by (GlassOnly, Cutout, DistBucket, Material, MeshId): opaque front-to-back first, then cutout, then glass.
+        _items.Sort((a, b) =>
+        {
+            int g = a.GlassOnly.CompareTo(b.GlassOnly);
+            if (g != 0) return g;
+            int k = a.Cutout.CompareTo(b.Cutout);
+            if (k != 0) return k;
+            int d = a.DistBucket.CompareTo(b.DistBucket);
+            if (d != 0) return d;
+            int c = a.Material.Handle.CompareTo(b.Material.Handle);
+            return c != 0 ? c : a.MeshId.CompareTo(b.MeshId);
+        });
 
         var instances = _gbuffer.InstanceSsbo.GetMappedSpan<InstanceData>();
         int region = _gbuffer.InstanceRegionBase(_frame);
         for (int start = 0; start < _items.Count;)
         {
             uint mesh = _items[start].MeshId, first = (uint)region + RenderFrameContext.GlobalInstanceOffset;
+            var mat = _items[start].Material;
+            bool batchGlassOnly = _items[start].GlassOnly;
+            bool batchCutout = _items[start].Cutout;
+            int batchBucket = _items[start].DistBucket;
             int count = 0;
-            bool glass = false;
-            for (; start + count < _items.Count && _items[start + count].MeshId == mesh && count < MaxInstancesPerBatch
+            bool glass = batchGlassOnly;
+            for (; start + count < _items.Count && _items[start + count].GlassOnly == batchGlassOnly && _items[start + count].Cutout == batchCutout && _items[start + count].DistBucket == batchBucket && _items[start + count].MeshId == mesh && _items[start + count].Material.Handle == mat.Handle && count < MaxInstancesPerBatch
                    && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame; count++, RenderFrameContext.GlobalInstanceOffset++)
             {
-                glass |= HasGlass(_items[start + count].Entity);
+                if (!glass) glass |= HasGlass(_items[start + count].Entity);
                 instances[region + (int)RenderFrameContext.GlobalInstanceOffset] = InstanceOf(_items[start + count].Entity, _items[start + count].Pose, scene.Origin);
             }
             if (count == 0)
@@ -178,7 +243,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 Warn(ref _instanceOverflowWarned, $"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
                 break;
             }
-            scene.Batches.Add(new Batch(mesh, (uint)count, first, glass));
+            scene.Batches.Add(new Batch(mesh, (uint)count, first, glass, batchGlassOnly, batchCutout, mat));
             start += count;
         }
         GatherGround(slot, scene);
@@ -223,17 +288,22 @@ public sealed class SceneGeometrySystem : EntitySystem
     private InstanceData InstanceOf(Entity e, in SpacePose? pose, in Vector3D<double> origin)
     {
         var world = pose is { } there ? e.Get<TransformComponent>().WorldMatrix * there.Matrix : e.Get<TransformComponent>().WorldMatrix;
-        // Per-instance surface materials: copy this entity's slots into the frame's region of the slot SSBO.
+        // Per-instance surface materials: deduplicate shared List<MaterialSlot> references (e.g. 180 windows, roads, doors)!
         uint slotOffset = 0, slotCount = 0;
         if (e.Has<MaterialComponent>() && e.Get<MaterialComponent>().Slots is { Count: > 0 } slots)
         {
-            if (_materialSlots + slots.Count <= GBufferRenderPass.MaxMaterialSlotsPerFrame)
+            if (_uploadedSlots.TryGetValue(slots, out var cachedSlot))
+            {
+                (slotOffset, slotCount) = cachedSlot;
+            }
+            else if (_materialSlots + slots.Count <= GBufferRenderPass.MaxMaterialSlotsPerFrame)
             {
                 slotOffset = (uint)(_gbuffer.MaterialSlotRegionBase(_frame) + _materialSlots);
                 slotCount = (uint)slots.Count;
                 var mapped = _gbuffer.MaterialSlotSsbo.GetMappedSpan<GpuMaterialSlot>();
                 for (int s = 0; s < slots.Count; s++) mapped[(int)slotOffset + s] = GpuMaterialSlot.From(slots[s], _lut.Defaults(slots[s].Type));
                 _materialSlots += slots.Count;
+                _uploadedSlots[slots] = (slotOffset, slotCount);
             }
             else Warn(ref _materialSlotOverflowWarned, $"Material slot SSBO full ({GBufferRenderPass.MaxMaterialSlotsPerFrame} slots per frame); extra meshes draw without materials.");
         }
@@ -252,46 +322,81 @@ public sealed class SceneGeometrySystem : EntitySystem
     private void GatherGround(int slot, Scene scene)
     {
         int region = (int)_frame * GBufferRenderPass.MaxGroundPatchesPerFrame;
+        var biomes = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
+        var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
         foreach (var (planet, tree) in _ground.Trees)
         {
-            if (!_ships.Between(_spaces.SlotOf(planet), slot, out var pose) || tree.Visible.Count == 0 || !planet.Has<MaterialComponent>() || planet.Get<MaterialComponent>().DescriptorSet.Handle == 0) continue;
+            if (tree.Visible.Count == 0 || !_ships.Between(_spaces.SlotOf(planet), slot, out var pose) || !planet.Has<MaterialComponent>()) continue;
+            var matDesc = planet.Get<MaterialComponent>().DescriptorSet;
+            if (matDesc.Handle == 0) continue;
+
             var settings = planet.Get<PlanetComponent>();
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             var ground = new Planet(tree, frame, pose);
-            var biomes = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
-            uint firstBiome = _biomes;
-            foreach (var id in settings.BiomeList)
+
+            // Cache static GpuBiomeData[] per planet to avoid per-frame Proto.Index string lookups!
+            int bCount = settings.BiomeList.Count;
+            if (!_biomeCache.TryGetValue(planet, out var cachedB) || cachedB.Count != bCount)
             {
-                if (_biomes >= biomes.Length) break;
-                var biome = Proto.Index(id);
-                biomes[(int)_biomes++] = new GpuBiomeData
+                var arr = new GpuBiomeData[bCount];
+                for (int bi = 0; bi < bCount; bi++)
                 {
-                    Color = biome.Color,
-                    Precipitation = biome.Precipitation,
-                    Temperature = biome.Temperature,
-                    GroundLayer = (uint)biome.Ground,
-                    ColorB = biome.ColorB,
-                    ColorC = biome.ColorC
-                };
+                    var biome = Proto.Index(settings.BiomeList[bi]);
+                    arr[bi] = new GpuBiomeData
+                    {
+                        Color = biome.Color,
+                        Precipitation = biome.Precipitation,
+                        Temperature = biome.Temperature,
+                        GroundLayer = (uint)biome.Ground,
+                        ColorB = biome.ColorB,
+                        ColorC = biome.ColorC
+                    };
+                }
+                cachedB = (bCount, arr);
+                _biomeCache[planet] = cachedB;
             }
-            var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-            foreach (var (meshId, at, width, ball) in tree.Visible)
+
+            uint firstBiome = _biomes;
+            int copyBiomes = Math.Min(cachedB.Count, biomes.Length - (int)_biomes);
+            if (copyBiomes > 0)
             {
+                cachedB.Data.AsSpan(0, copyBiomes).CopyTo(biomes.Slice((int)_biomes, copyBiomes));
+                _biomes += (uint)copyBiomes;
+            }
+            uint planetBiomeCount = _biomes - firstBiome;
+
+            // Hoist ALL planet-invariant values outside the per-patch loop!
+            var turn = Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat);
+            var turnVec = new Vector4(turn.X, turn.Y, turn.Z, turn.W);
+            float oceanFlag = _ocean.Drawn(planet) ? 1f : 0f;
+            uint interactionTiles = _interaction.PackTilesAndDebug(tree.Ground);
+            uint seedHash = SurfaceInteractionPass.PlanetHashOf(settings.Seed);
+            float waterRatio = tree.Ground.SeaLevelRatio;
+            float planetRadius = settings.Radius;
+            float planetRelief = settings.MaxElevationInMeters;
+
+            var visible = tree.Visible;
+            for (int vIdx = 0; vIdx < visible.Count; vIdx++)
+            {
+                var (meshId, at, width, ball) = visible[vIdx];
                 if (_patches >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) == null) continue;
                 // Textures repeat, so they only need the last few kilometres of where they are.
-                float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
-                var turn = Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat);
+                static float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
                 var middle = (pose.Of(frame.Out(at)) - scene.Origin).ToFloat();
                 patches[region + _patches] = new TerrainInstanceData
                 {
-                    Middle = new Vector4(middle, settings.WaterLevelRatio),
-                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), _ocean.Drawn(planet) ? 1f : 0f),
-                    Turn = new Vector4(turn.X, turn.Y, turn.Z, turn.W),
+                    Middle = new Vector4(middle, waterRatio),
+                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), oceanFlag),
+                    Turn = turnVec,
                     Up = Vector3.Normalize(at.ToFloat()),
                     BiomeBufferOffset = firstBiome,
-                    BiomeCount = _biomes - firstBiome
+                    BiomeCount = planetBiomeCount,
+                    PlanetRadius = planetRadius,
+                    InteractionTilesPerSide = interactionTiles,
+                    PlanetSeedHash = seedHash,
+                    PlanetRelief = planetRelief
                 };
-                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));
+                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), matDesc, middle + Vector3.Transform(ball.Middle, turn), ball.Radius, ground, at, width));
             }
         }
     }
@@ -319,15 +424,40 @@ public sealed class SceneGeometrySystem : EntitySystem
     {
         if (!_scenes.TryGetValue(slot, out var scene)) return;
         var viewProjection = (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat();
-        if (scene.Batches.Count > 0) DrawMeshes(cmd, MeshPipeline, scene.Batches, viewProjection);
+        if (scene.Batches.Count > 0)
+        {
+            _opaqueBatches.Clear();
+            _cutoutBatches.Clear();
+            for (int i = 0; i < scene.Batches.Count; i++)
+            {
+                var b = scene.Batches[i];
+                if (b.GlassOnly) continue;
+                if (b.Cutout) _cutoutBatches.Add(b);
+                else _opaqueBatches.Add(b);
+            }
+            if (_opaqueBatches.Count > 0) DrawMeshes(cmd, MeshPipeline, _opaqueBatches, viewProjection, skipGlassOnly: true);
+            if (_cutoutBatches.Count > 0) DrawMeshes(cmd, MeshCutoutPipeline, _cutoutBatches, viewProjection, skipGlassOnly: true);
+        }
         if (scene.Patches.Count == 0) return;
+        var bounds = new ViewBounds(viewProjection);
+        var eyeRelOrigin = (eye - scene.Origin).ToFloat();
+        _visiblePatches.Clear();
+        var above = Above(scene, eye);
+        for (int i = 0; i < above.Count; i++)
+        {
+            var patch = above[i];
+            if (!bounds.Shows(patch.Middle, patch.Radius)) continue;
+            _visiblePatches.Add((patch, Vector3.DistanceSquared(patch.Middle, eyeRelOrigin)));
+        }
+        if (_visiblePatches.Count == 0) return;
+        // Front-to-back terrain patch sort + layout(early_fragment_tests) rejects occluded hills/ground in hardware!
+        _visiblePatches.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
         var ground = Bind(cmd, GroundPipeline, &viewProjection);
         DescriptorSet bound = default;
         Buffer indices = default;
-        var bounds = new ViewBounds(viewProjection);
-        foreach (var patch in Above(scene, eye))
+        for (int i = 0; i < _visiblePatches.Count; i++)
         {
-            if (!bounds.Shows(patch.Middle, patch.Radius)) continue;
+            var patch = _visiblePatches[i].Patch;
             if (patch.Material.Handle != bound.Handle)
             {
                 bound = patch.Material;
@@ -360,10 +490,11 @@ public sealed class SceneGeometrySystem : EntitySystem
             DrawMeshes(cmd, GlassPipeline, _glassBatches, (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat());
     }
 
-    private unsafe void DrawMeshes(CommandBuffer cmd, string shader, List<Batch> batches, Matrix4x4 viewProjection)
+    private unsafe void DrawMeshes(CommandBuffer cmd, string shader, List<Batch> batches, Matrix4x4 viewProjection, bool skipGlassOnly = false)
     {
+        DescriptorSet boundMat = _material.DefaultMaterialDescriptorSet;
         DescriptorSet* sets = stackalloc DescriptorSet[3];
-        sets[0] = _material.DefaultMaterialDescriptorSet;
+        sets[0] = boundMat;
         sets[1] = _gbuffer.SkinningDescriptorSet;
         sets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
         var pipeline = Bind(cmd, shader, &viewProjection);
@@ -372,15 +503,22 @@ public sealed class SceneGeometrySystem : EntitySystem
         for (int i = 0; i < batches.Count; i++)
         {
             var batch = batches[i];
+            if (skipGlassOnly && batch.GlassOnly) continue;
+            if (batch.Material.Handle != boundMat.Handle && batch.Material.Handle != 0)
+            {
+                boundMat = batch.Material;
+                var m = boundMat;
+                _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &m, 0, null);
+            }
             DrawMesh(cmd, batch.MeshId, batch.Count, batch.FirstInstance, ref indexed);
         }
     }
 
-    private unsafe VulkanPipelineBuilder Bind(CommandBuffer cmd, string id, Matrix4x4* viewProjection)
+    private unsafe VulkanPipelineBuilder Bind(CommandBuffer cmd, string id, Matrix4x4* viewProjection, ShaderStageFlags pushStages = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit)
     {
         var pipeline = _pipeline.GetPipeline(id);
         _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
-        _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Matrix4x4), viewProjection);
+        _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, pushStages, 0, (uint)sizeof(Matrix4x4), viewProjection);
         return pipeline;
     }
 

@@ -37,10 +37,10 @@ public static class WaterFallScenarios
         for (int i = 0; i < 10; i++) yield return null;
         var planet = ground.Nearest(default, out var frame);
         var shape = ground.Of(planet.Get<PlanetComponent>());
-        double level = SeaSystem.Level(planet.Get<PlanetComponent>());
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>(), shape);
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
-        double Depth(Vector3D<double> way) => level - shape.Radius - shape.At(way).Height;
+        double Depth(Vector3D<double> way) => shape.WaterDepthAt(way);
         Vector3D<double> Find(double from, double to) => Enumerable.Range(0, 40000).Select(_ => Vector3D.Normalize(here + new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
             .Where(d => Depth(d) > from && Depth(d) < to).MaxBy(d => Vector3D.Dot(d, here));
         var player = sp.PlayerEntity;
@@ -54,13 +54,17 @@ public static class WaterFallScenarios
             ref var reaction = ref player.Get<HitReactionComponent>();
             (reaction.KnockedDown, reaction.HeldDown) = (false, false);
             for (int i = 0; i < 5; i++) systems.RunMain(BepuPhysicsSystem.FixedStep);
+            double waterR = shape.Radius + shape.WaterLevelAt(way);
             Vector3 up = Vector3.Normalize(frame.OutWay(way).ToFloat());
             // Some way up, for it to flail as it does in a long fall.
             var stands = Quaternion.Normalize(QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up));
-            ScenarioApp.Sys<SpaceSystem>().Cross(player, frame.Out(way * (level + 1.5 + speed * 0.5)), Quaternion.Concatenate(Quaternion.Conjugate(player.Get<TransformComponent>().Rotation), stands));
+            float dropLead = speed >= 15f ? 0.25f : 0.5f;
+            ScenarioApp.Sys<SpaceSystem>().Cross(player, frame.Out(way * (waterR + 1.5 + speed * dropLead)), Quaternion.Concatenate(Quaternion.Conjugate(player.Get<TransformComponent>().Rotation), stands));
             player.Get<CombatMovementComponent>().Mode = MovementMode.Airborne;
             player.Get<CombatMovementComponent>().Grounded = false;
             player.Get<CombatMovementComponent>().Velocity = -up * speed;
+            if (speed >= 15f)
+                ScenarioApp.Sys<Asswipe.Client.Systems.Movement.FallSystem>().StartFlail(player, -up * speed);
             ragdolls.RecentImpacts.Clear();
             float damage = 0f, brakes = 0f, deepest = 0f, last = speed, before = 0f;
             for (int i = 0; i < 60 * 4; i++)
@@ -70,7 +74,7 @@ public static class WaterFallScenarios
                 systems.RunPostPhysics(BepuPhysicsSystem.FixedStep);
                 bool limp = player.Get<RagdollComponent>().Mode != RagdollMode.Animated;
                 float down = -Vector3.Dot(limp ? ragdolls.RootBodyVelocity(player) : player.Get<CombatMovementComponent>().Velocity, up);
-                float over = (float)(frame.In(limp && ragdolls.TryGetRootBodyPose(player, out var p, out _) ? p : player.Get<TransformComponent>().Position).Length - level);
+                float over = (float)(frame.In(limp && ragdolls.TryGetRootBodyPose(player, out var p, out _) ? p : player.Get<TransformComponent>().Position).Length - waterR);
                 if (over > 1.5f) before = down;
                 if (over < 1.5f) brakes = MathF.Max(brakes, (last - down) * 60f / 9.81f);
                 (last, deepest) = (down, MathF.Max(deepest, -over));

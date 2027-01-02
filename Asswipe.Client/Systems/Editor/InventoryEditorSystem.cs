@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -136,6 +137,7 @@ public sealed class InventoryEditorSystem : EntitySystem
 
         _view.UpdateCamera(blockMouse: Gizmo.Dragging);
         if (_rigReady) UpdateHover();
+        Edits.Update(busy: Gizmo.Dragging);
         DrawOverlay();
         if (_uiDirty) RefreshUi();
         _drops?.Sync();
@@ -149,7 +151,7 @@ public sealed class InventoryEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         Entity W(string name) => Proto.FindWidget(root, name);
         _overlay = W("Overlay"); _status = W("StatusLabel"); _protoLabel = W("ProtoLabel"); _invLabel = W("InvLabel");
         _socketLabel = W("SocketLabel"); _armorLabel = W("ArmorLabel"); _containerLabel = W("ContainerLabel"); _slotLabel = W("SlotLabel");
@@ -178,8 +180,8 @@ public sealed class InventoryEditorSystem : EntitySystem
     private EditorDropdowns MakeDropdowns()
     {
         var drops = new EditorDropdowns(Proto, _interaction, "inv");
-        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => LoadPrototype(_protoIds[i]));
-        drops.Add("inv", "InvLabel", () => _invIds, () => _invIds.IndexOf(_working.ID), i => LoadInventory(_invIds[i]));
+        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty || _socketsDirty || _containerDirty.Count > 0, _protoIds[i], SetStatus, LoadPrototype));
+        drops.Add("inv", "InvLabel", () => _invIds, () => _invIds.IndexOf(_working.ID), i => _leaveGuard.Switch(_dirty || _containerDirty.Count > 0, _invIds[i], SetStatus, LoadInventory));
         drops.Add("socket", "SocketLabel", () => _sockets.Select(s => $"{s.Name} ({s.Bone})").ToList(), () => _socket, i => { _socket = i; SyncSelection(fromArmor: false); });
         drops.Add("armor", "ArmorLabel", () => _working.Armor.Select(a => $"{a.Item} @ {a.Socket}").ToList(), () => _armor, SelectArmor);
         drops.Add("slot", "SlotLabel", () => CurrentContainer?.Slots.Select(s => $"{s.Name}: {ItemIn(CurrentArmor!.Socket, s.Name)?.Item ?? "empty"}").ToList() ?? new(), () => _slot, SelectSlot);
@@ -235,6 +237,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         _containers.Clear();
         _containerDirty.Clear();
         _dirty = false;
+        Edits.Reset();
         _armor = _working.Armor.Count > 0 ? 0 : -1;
         _slot = -1;
         SetText(_invInput, id);
@@ -305,6 +308,40 @@ public sealed class InventoryEditorSystem : EntitySystem
     public void OnWidgetClicked(ref WidgetClickedEvent ev)
     {
         if (IsMine(ev.Action)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_working, _sockets, _containers.Where(c => _containerDirty.Contains(c.Key)).ToDictionary(c => c.Key, c => c.Value.Slots)], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        (_working, _sockets) = ((InventoryPrototype)was[0]!, (List<ArmorSocket>)was[1]!);
+        // One that wasn't touched then is read from its prototype again.
+        foreach (string piece in _containerDirty) _containers.Remove(piece);
+        _containerDirty.Clear();
+        foreach (var (piece, slots) in (Dictionary<string, List<ContainerSlot>>)was[2]!)
+        {
+            _containers[piece] = new ContainerComponent { Slots = slots };
+            _containerDirty.Add(piece);
+        }
+        _dirty = Edits.PartChanged(0);
+        _socketsDirty = Edits.PartChanged(1);
+        _armor = Math.Min(_armor, _working.Armor.Count - 1);
+        _socket = Math.Min(_socket, _sockets.Count - 1);
+        _slot = Math.Min(_slot, (CurrentContainer?.Slots.Count ?? 0) - 1);
+        RebuildRows();
+        _applyPending = _uiDirty = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_dirty || _socketsDirty || _containerDirty.Count > 0)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]
@@ -530,6 +567,7 @@ public sealed class InventoryEditorSystem : EntitySystem
             string path = InventoryAuthoring.SaveContainer(a.Item, c, out _);
             Proto.RegisterEntityText(File.ReadAllText(path));
             _containerDirty.Remove(a.Item);
+            Edits.SavedPart(2);
             SetStatus($"Saved {c.Slots.Count} slots of '{a.Item}' to {path}");
         }
         catch (Exception ex)
@@ -574,6 +612,7 @@ public sealed class InventoryEditorSystem : EntitySystem
             Proto.RegisterDataPrototype(InventoryAuthoring.Clone(_working));
             RefreshInventoryList(id);
             _dirty = false;
+            Edits.SavedPart(0);
             SetText(_invInput, id);
             string sockets = _socketsDirty && SaveSocketsCore(out string sp) ? $" Sockets saved to {Path.GetFileName(sp)}." : string.Empty;
             string unsaved = _containerDirty.Count > 0 ? $" Container slots of {string.Join(", ", _containerDirty)} are not saved yet (Save slots)." : string.Empty;
@@ -602,6 +641,7 @@ public sealed class InventoryEditorSystem : EntitySystem
             path = InventoryAuthoring.SaveSockets(entity, _sockets, out _);
             Proto.RegisterEntityText(File.ReadAllText(path));
             _socketsDirty = false;
+            Edits.SavedPart(1);
             return true;
         }
         catch (Exception ex)

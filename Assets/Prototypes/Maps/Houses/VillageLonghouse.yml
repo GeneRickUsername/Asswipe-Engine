@@ -1,0 +1,43 @@
+- type: settlementBuilding
+  id: VillageLonghouse
+  displayName: Timber Longhouse
+  trimStyle: ArchVillage
+  footprint: [9, 6]
+  height: 6.8
+  styles: [Village, Town]
+  minDensity: 0.0
+  maxDensity: 0.90
+  maxSlopeDeg: 25
+  cornerPreferred: false
+  weight: 1.5
+  house:
+    plinth: 0.28
+    floors:
+      - width: 9.4
+        depth: 6.2
+        height: 3.15
+        brackets: 6
+        sideBrackets: 4
+    openings:
+      - {kind: Door, along: -2.85, width: 1.28, height: 2.34, top: Keystone}
+      - {along: -0.2, sill: 0.78, width: 1.48, height: 1.68, top: Keystone}
+      - {along: 2.7, sill: 0.7, width: 1.95, height: 1.6}
+      - {side: Back, along: -2.1, sill: 0.85, width: 1.35, height: 1.45}
+      - {side: Back, along: 2.1, sill: 0.85, width: 1.35, height: 1.45}
+      - {side: Right, sill: 0.9, width: 1.4, height: 1.45, top: Keystone}
+      - {side: Left, sill: 0.9, width: 1.3, height: 1.4, top: Keystone}
+    roof:
+      height: 3.05
+      overhang: 0.58
+      lift: 0.23
+      mouldingLift: 0
+      mouldingHeight: 0.26
+      mouldingOver: 0.44
+      dormers:
+        - {along: -1.6, width: 1.65}
+        - {along: 2.2, width: 1.65}
+    parts:
+      - {kind: Sign, along: -3.85, up: 2.68}
+      - {kind: Porch, along: -0.2, up: 2.86, width: 2.35, out: 0.82}
+      - {kind: Bay, along: 2.7, up: 0.1, width: 2.45, height: 2.2, out: 0.78}
+      - {kind: Chimney, along: -3.384, forward: -0.868, up: 0.95, height: 2.75}

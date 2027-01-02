@@ -5,15 +5,32 @@ namespace Asswipe.Shared.Combat;
 /// <summary>Live collision capsule (e.g. thigh, shin, pelvis) expressed in the belt/hips local frame.</summary>
 public readonly record struct ScabbardColliderCapsule(Vector3 A, Vector3 B, float Radius);
 
+/// <summary>
+/// Hand-controlled scabbard pose override shared as a single source of truth between <see cref="ScabbardPhysicsModel"/>
+/// (rendered scabbard mesh) and <see cref="Asswipe.Shared.Animation.ParametricCombatModel"/> (sword &amp; hand IK) so the
+/// blade stays 100% collinear with the scabbard bore during Western Cross-Draw/Stow and Eastern Iaido Nukitsuke/Noto!
+/// </summary>
+public readonly record struct ScabbardHandControl(
+    bool Active,
+    float Weight,
+    Vector3 HingeShiftLocal,
+    float PitchRad,
+    float RollRad,
+    float YawRad);
+
 /// <summary>Per-wearer dynamic 2-DOF pendulum state for a hip-hung scabbard (angles in hip-local frame, radians).</summary>
 public struct ScabbardSpringState
 {
     /// <summary>Fore/aft swing around hip +X (+ tilts chape further back/up; - lets chape hang forward/down).</summary>
     public float PitchRad;
     public float PitchVel;
-    /// <summary>Outward/inward swing around hip +Z (negative swings chape outward toward -X away from right leg!).</summary>
+    /// <summary>Outward/inward swing around hip +Z (+ swings chape outward toward +X away from left leg; - away from right leg).</summary>
     public float RollRad;
     public float RollVel;
+    /// <summary>Optional off-hand yaw around hip +Y (angles scabbard mouth across toward drawing hand during draw/Noto).</summary>
+    public float YawRad;
+    /// <summary>Optional off-hand longitudinal/lateral belt slide (Saya-biki / HEMA scabbard pullback, m in hip-local frame).</summary>
+    public Vector3 HingeShiftLocal;
     /// <summary>Previous frame hip world position &amp; velocity for inertial acceleration kicks.</summary>
     public Vector3 LastHipPos;
     public Vector3 LastHipVel;
@@ -22,35 +39,128 @@ public struct ScabbardSpringState
 
 /// <summary>
 /// Pure-math dynamic hip-scabbard pendulum &amp; thigh/leg capsule collision solver:
-/// simulates gravity hang, locomotion/sprint/spin inertia, Western draw tilt, Iaido Saya-biki counter-pull,
-/// and exact iterative push-out against thigh, shin, and pelvis capsules so the scabbard NEVER clips into the leg!
+/// simulates gravity hang, locomotion/sprint/spin inertia, Western left-hip cross-draw pullback,
+/// Eastern Iaido Saya-biki counter-pull &amp; Noto alignment, and exact iterative push-out against thigh, shin, and pelvis capsules!
 /// </summary>
 public static class ScabbardPhysicsModel
 {
-    /// <summary>Default hip-piece-local hanger hinge matching <c>sword_scabbard.glb</c> origin.</summary>
-    public static readonly Vector3 DefaultHingeLocal = new(-0.185f, 0.020f, 0.010f);
+    /// <summary>Default hip-piece-local hanger hinge on the front-left hip (+X, +Z) for right-handed cross-draw &amp; Iaido.</summary>
+    public static readonly Vector3 DefaultHingeLocal = new(+0.165f, +0.010f, +0.060f);
 
-    /// <summary>Rest unit axis from belt hinge down to chape in hip-local frame (+X left, +Y up, +Z forward).</summary>
-    public static readonly Vector3 RestTubeDirLocal = Vector3.Normalize(new Vector3(-0.010f, -0.904f, -0.427f));
+    /// <summary>Uniform scale applied to sword_scabbard.glb so bore length (0.812 m) and width cleanly enclose the 0.765 m blade with zero poke-out or tilt distortion.</summary>
+    public const float ScabbardMeshScale = 1.18f;
 
-    /// <summary>Scabbard tube length (hinge to chape, m) and outer shell radius (m).</summary>
-    public const float TubeLength = 0.80f;
-    public const float TubeRadius = 0.036f;
+    /// <summary>Exact mouth collar centerline offset from the belt hanger ring origin in scabbard-local space.</summary>
+    public static readonly Vector3 MouthOffsetLocal = new Vector3(-0.0056f, -0.1250f, -0.0120f) * ScabbardMeshScale;
 
-    /// <summary>Composes the scabbard's hip-local delta rotation from <paramref name="pitchRad"/> (+X) and <paramref name="rollRad"/> (+Z).</summary>
-    public static Quaternion ComposeDeltaRotation(float pitchRad, float rollRad)
+    /// <summary>Exact measured tube unit axis of sword_scabbard.glb from top mouth to bottom chape (24.6 deg from -Y).</summary>
+    public static readonly Vector3 RestTubeDirLocal = Vector3.Normalize(new Vector3(-0.0200f, -0.9090f, -0.4165f));
+
+    /// <summary>Scabbard tube length (mouth to chape, m) and outer shell radius (m).</summary>
+    public const float TubeLength = 0.812f;
+    public const float TubeRadius = 0.038f;
+
+    private static float Smooth01(float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    /// <summary>Composes the scabbard's hip-local delta rotation from Pitch (+X), Roll (+Z), and optional Yaw (+Y).</summary>
+    public static Quaternion ComposeDeltaRotation(float pitchRad, float rollRad, float yawRad = 0f)
     {
         Quaternion qPitch = Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitchRad);
         Quaternion qRoll = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, rollRad);
-        return Quaternion.Normalize(Quaternion.Concatenate(qPitch, qRoll));
+        Quaternion q = Quaternion.Concatenate(qPitch, qRoll);
+        if (MathF.Abs(yawRad) > 1e-5f)
+            q = Quaternion.Concatenate(q, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawRad));
+        return Quaternion.Normalize(q);
     }
 
-    /// <summary>Unit direction from hinge to scabbard chape in hip-local space for a given (Pitch, Roll).</summary>
-    public static Vector3 TubeDirLocal(float pitchRad, float rollRad) =>
-        Vector3.Normalize(Vector3.Transform(RestTubeDirLocal, ComposeDeltaRotation(pitchRad, rollRad)));
+    /// <summary>Unit direction from hinge to scabbard chape in hip-local space for a given (Pitch, Roll, Yaw).</summary>
+    public static Vector3 TubeDirLocal(float pitchRad, float rollRad, float yawRad = 0f) =>
+        Vector3.Normalize(Vector3.Transform(RestTubeDirLocal, ComposeDeltaRotation(pitchRad, rollRad, yawRad)));
 
     /// <summary>
-    /// Advances the 2-DOF pendulum spring with gravity, hip acceleration inertia, draw/Saya-biki forces,
+    /// Computes the exact off-hand-controlled scabbard pose during Western Cross-Draw/Stow and Eastern Iaido
+    /// Nukitsuke (Saya-biki) / Noto so BOTH the rendered scabbard and the sword/hand IK share one exact 3D bore ray!
+    /// </summary>
+    public static ScabbardHandControl ComputeActiveDrawControl(
+        CombatTechniqueKind technique, WeaponDrawStyle drawStyle, float phase, bool mirror = false)
+    {
+        if (technique is not (CombatTechniqueKind.DrawWeapon or CombatTechniqueKind.StowWeapon or CombatTechniqueKind.Nukitsuke))
+            return default;
+
+        float p = Math.Clamp(phase, 0f, 1f);
+        float side = mirror ? -1f : 1f; // +1 = Left hip carry (right-handed), -1 = Right hip carry (left-handed)
+        bool isStow = technique == CombatTechniqueKind.StowWeapon;
+        bool isIaido = technique == CombatTechniqueKind.Nukitsuke || drawStyle == WeaponDrawStyle.IaidoNukitsuke;
+
+        if (isIaido && !isStow)
+        {
+            // Iaido Nukitsuke (ref: real_iaido_1..3.jpg):
+            // Saya sits high in the obi at waist height (+0.075 Y) at front-left waist (+0.095 -> scaled +0.20 m Z)
+            // so right hand reaches tsuka effortlessly with slack (zero max-reach clamp!), then Saya-biki yanks it 0.195 m back!
+            float pullU = Smooth01((p - 0.20f) / 0.36f);
+            float w = 1f - Smooth01((p - 0.94f) / 0.06f);
+            return new ScabbardHandControl(
+                Active: true,
+                Weight: w,
+                HingeShiftLocal: new Vector3(side * 0.018f, +0.075f, float.Lerp(+0.095f, -0.055f, pullU)),
+                PitchRad: float.Lerp(0.62f, 0.92f, pullU),
+                RollRad: side * 0.18f,
+                YawRad: -side * float.Lerp(0.45f, 0.56f, pullU));
+        }
+
+        if (isIaido && isStow)
+        {
+            // Iaido Noto (ref: real_iaido_4.jpg & real_iaido_5.jpg):
+            // Left hand holds koiguchi high at obi waist level (+0.070 Y) clearly IN FRONT of left hip (+0.085 -> +0.115 Z)
+            // so the horizontal mune-slide blade glides cleanly IN FRONT of the belt buckle and seats 100% flush!
+            float seatU = Smooth01((p - 0.58f) / 0.38f);
+            float w = Smooth01(p / 0.10f) * (1f - Smooth01((p - 0.97f) / 0.03f));
+            return new ScabbardHandControl(
+                Active: true,
+                Weight: MathF.Max(0.96f, w),
+                HingeShiftLocal: new Vector3(side * 0.025f, +0.070f, float.Lerp(+0.085f, +0.115f, seatU)),
+                PitchRad: float.Lerp(0.76f, 0.54f, seatU),
+                RollRad: side * 0.20f,
+                YawRad: -side * float.Lerp(0.72f, 0.42f, seatU));
+        }
+
+        if (!isStow)
+        {
+            // Western / HEMA Left-Hip Cross-Draw (ref: western_draw_2.jpg):
+            // Left hand lifts scabbard throat slightly (+0.045 Y) at front-left waist (+0.095 Z) for easy hilt acquisition,
+            // then pulls back-down (-0.060 Z, -0.015 Y) at classic steep diagonal pitch so right fist draws HIGH UP-RIGHT!
+            float pullU = Smooth01((p - 0.20f) / 0.42f);
+            float releaseW = 1f - Smooth01((p - 0.66f) / 0.26f);
+            return new ScabbardHandControl(
+                Active: releaseW > 0.01f,
+                Weight: releaseW,
+                HingeShiftLocal: new Vector3(side * 0.015f, float.Lerp(+0.045f, -0.015f, pullU), float.Lerp(+0.095f, -0.060f, pullU)),
+                PitchRad: float.Lerp(0.18f, 0.10f, pullU),
+                RollRad: side * float.Lerp(0.20f, 0.28f, pullU),
+                YawRad: -side * float.Lerp(0.32f, 0.36f, pullU));
+        }
+        else
+        {
+            // Western / HEMA Left-Hip Re-Sheathing (ref: real_western_1.jpg):
+            // Off-hand braces steep diagonal scabbard throat (-0.055 m Z, -0.015 Y) while right hand lifts HIGH above
+            // right shoulder to index tip straight into mouth, then lifts slightly (+0.045 Y, +0.095 Z) as crossguard seats home!
+            float slideU = Smooth01((p - 0.42f) / 0.50f);
+            return new ScabbardHandControl(
+                Active: true,
+                Weight: 1f,
+                HingeShiftLocal: new Vector3(side * 0.015f, float.Lerp(-0.015f, +0.045f, slideU), float.Lerp(-0.055f, +0.095f, slideU)),
+                PitchRad: float.Lerp(0.10f, 0.18f, slideU),
+                RollRad: side * float.Lerp(0.28f, 0.20f, slideU),
+                YawRad: -side * float.Lerp(0.36f, 0.30f, slideU));
+        }
+    }
+
+    /// <summary>
+    /// Advances the 2-DOF pendulum spring with gravity, hip acceleration inertia, active off-hand draw/Saya-biki control,
     /// and exact capsule collision avoidance against thighs, shins, and pelvis.
     /// </summary>
     public static Quaternion Step(
@@ -62,7 +172,8 @@ public static class ScabbardPhysicsModel
         float drawTiltRad,
         float sayaBiki01,
         ReadOnlySpan<ScabbardColliderCapsule> legCapsulesInHipSpace,
-        Vector3? hingeOverrideLocal = null)
+        Vector3? hingeOverrideLocal = null,
+        ScabbardHandControl handControl = default)
     {
         dt = Math.Clamp(dt, 1e-4f, 0.04f);
         Vector3 hinge = hingeOverrideLocal ?? DefaultHingeLocal;
@@ -121,10 +232,31 @@ public static class ScabbardPhysicsModel
             ? Math.Clamp(state.RollRad + state.RollVel * dt, -1.45f, -0.02f)
             : Math.Clamp(state.RollRad + state.RollVel * dt, +0.02f, +1.45f);
 
-        // 5. Exact iterative thigh / shin / pelvis capsule push-out (GUARANTEES ZERO LEG CLIPPING!)
-        ResolveLegCollisions(ref state, hinge, legCapsulesInHipSpace);
+        // 5. Active off-hand scabbard control (Western Cross-Draw / Iaido Saya-biki & Noto):
+        //    When the swordsman's off-hand is gripping & steering the scabbard, lock seamlessly to the exact shared bore!
+        if (handControl.Active && handControl.Weight > 0.01f)
+        {
+            float hw = Math.Clamp(handControl.Weight, 0f, 1f);
+            state.PitchRad = float.Lerp(state.PitchRad, handControl.PitchRad, hw);
+            state.RollRad = float.Lerp(state.RollRad, handControl.RollRad, hw);
+            state.YawRad = float.Lerp(state.YawRad, handControl.YawRad, hw);
+            state.HingeShiftLocal = Vector3.Lerp(state.HingeShiftLocal, handControl.HingeShiftLocal, hw);
+            state.PitchVel *= (1f - hw);
+            state.RollVel *= (1f - hw);
+            if (hw < 0.75f)
+                ResolveLegCollisions(ref state, hinge + state.HingeShiftLocal, legCapsulesInHipSpace);
+            return ComposeDeltaRotation(state.PitchRad, state.RollRad, state.YawRad);
+        }
 
-        return ComposeDeltaRotation(state.PitchRad, state.RollRad);
+        // Smoothly bleed yaw & Saya-biki belt slide back to 0 when off-hand releases scabbard
+        float decay = MathF.Exp(-12f * dt);
+        state.YawRad *= decay;
+        state.HingeShiftLocal *= decay;
+
+        // 6. Exact iterative thigh / shin / pelvis capsule push-out (GUARANTEES ZERO LEG CLIPPING!)
+        ResolveLegCollisions(ref state, hinge + state.HingeShiftLocal, legCapsulesInHipSpace);
+
+        return ComposeDeltaRotation(state.PitchRad, state.RollRad, state.YawRad);
     }
 
     /// <summary>

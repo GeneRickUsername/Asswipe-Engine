@@ -43,8 +43,10 @@ float MouthRead(uint set, bool through, float share) { return MouthReadAt(set, t
 
 // Which mouths there are on a side of a wormhole (as for ProbeLightOn): x the first, y how many.
 ivec2 MouthsOn(uint set, int side) {
-    if (side == 1) return ivec2(0, int(u_Mouths[set].count.x));
-    return side < 2 || u_Mouths[set].count.z < 0.5 ? ivec2(0) : ivec2(MOUTH_MOST + 3 - side, 1);
+    float countX = u_Mouths[set].count.x;
+    float hasSeen = u_Mouths[set].count.z;
+    if (side == 1) return ivec2(0, int(countX));
+    return side < 2 || hasSeen < 0.5 ? ivec2(0) : ivec2(MOUTH_MOST + 3 - side, 1);
 }
 
 // Whether a ray that would go straight on for `reach` meets one of those mouths before that, and where it goes from there.

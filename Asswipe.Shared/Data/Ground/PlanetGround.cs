@@ -30,6 +30,38 @@ public sealed class PlanetGround
     private readonly (double Size, float Steep)[] _hills;
     private ConcurrentDictionary<long, float[]> _tiles = new(), _older = new();
 
+    private sealed class GradeGroup
+    {
+        public readonly Vector3D<double> Dir;
+        public readonly double MinDot;
+        public readonly TerrainGradePad[] Pads; // sorted by Priority ascending
+
+        public GradeGroup(TerrainGradePad[] pads, double planetRadius)
+        {
+            Pads = pads;
+            Array.Sort(Pads, (a, b) => a.Priority.CompareTo(b.Priority));
+            Vector3D<double> sum = default;
+            for (int i = 0; i < pads.Length; i++) sum += pads[i].CenterDir;
+            Dir = sum.LengthSquared > 1e-12 ? Vector3D.Normalize(sum) : Vector3D<double>.UnitY;
+            double maxAngle = 0.0;
+            for (int i = 0; i < pads.Length; i++)
+            {
+                double dot = Math.Clamp(Vector3D.Dot(Dir, pads[i].CenterDir), -1.0, 1.0);
+                double a = Math.Acos(dot) + (pads[i].OuterRadius + 6.0) / Math.Max(planetRadius, 10.0);
+                if (a > maxAngle) maxAngle = a;
+            }
+            MinDot = maxAngle >= Math.PI * 0.5 ? -1.0 : Math.Cos(maxAngle);
+        }
+    }
+
+    private readonly object _gradeLock = new();
+    private readonly Dictionary<int, TerrainGradePad[]> _gradeOwners = new();
+    private volatile GradeGroup[] _gradeGroups = Array.Empty<GradeGroup>();
+    private volatile int _gradeVersion;
+
+    /// <summary>Monotonic revision incremented whenever terrain grading pads are added, updated, or removed.</summary>
+    public int GradeVersion => _gradeVersion;
+
     public double Radius { get; }
 
     /// <summary>How many steps the ground that is stood on has along a side of the cube. It is a whole power of two times
@@ -43,7 +75,16 @@ public sealed class PlanetGround
     public float Highest { get; }
     public float Lowest { get; }
 
-    public PlanetGround(double radius, float relief, float seaLevel, int plates, int cells, int seed, GroundRulesPrototype rules)
+    /// <summary>Space-derived deterministic global climate and basin hydrology map for this planet.</summary>
+    public PlanetClimate Climate { get; }
+
+    /// <summary>Resolved physical ocean surface elevation (m over radius) computed from the planet's water volume percentage, or <c>Lowest - 100</c> when bone-dry.</summary>
+    public float SeaLevelMeters { get; }
+
+    /// <summary>Resolved sea level as a ratio of <c>MaxElevationInMeters</c> (passed to terrain shaders and RT look tables).</summary>
+    public float SeaLevelRatio { get; }
+
+    public PlanetGround(double radius, float relief, float seaLevel, int plates, int cells, int seed, GroundRulesPrototype rules, ClimateInputs? climate = null)
     {
         (Radius, _relief, _sea, _rules, _seed) = (Math.Max(radius, 10.0), relief, seaLevel, rules, (uint)seed * 0x9E3779B9u);
         double side = Radius * Math.PI / 2;
@@ -77,7 +118,14 @@ public sealed class PlanetGround
         _hills = hills.ToArray();
         float most = 0f;
         foreach (var (size, steep) in _hills) most += MathF.Min((float)size * MathF.Max(steep, rules.Rugged), relief * rules.HillShare);
-        (Highest, Lowest) = (highest * 1.1f + most, -most - relief * 0.1f);
+        float coastPad = seaLevel > 0f ? MathF.Min(8f, relief * 0.08f) : 0f;
+        (Highest, Lowest) = (highest * 1.1f + most + coastPad, -most - relief * 0.1f - coastPad);
+
+        // Solve deterministic planetary climate & basin hydrology from orbital/stellar inputs and plate topography (~5-10 ms once off-thread)
+        var climateInputs = climate ?? ClimateInputs.EarthLike(seaLevel);
+        Climate = new PlanetClimate(climateInputs, dir => Map(dir), relief, seaLevel, _seed);
+        SeaLevelMeters = Climate.HasWater ? Climate.ResolvedSeaMeters : (Lowest - 100f);
+        SeaLevelRatio = SeaLevelMeters / MathF.Max(_relief, 1f);
     }
 
     /// <summary>The ground in a direction from the middle of the planet, a unit vector. <paramref name="smallest"/> leaves out hills
@@ -85,20 +133,131 @@ public sealed class PlanetGround
     public GroundPoint At(in Vector3D<double> direction, double smallest = 0)
     {
         float height = HeightOf(direction, out float rugged, smallest);
-
-        // The same climate as ever: cold at the poles and up high, and rain in bands and on mountains.
-        float north = MathF.Abs(MathF.Asin(Math.Clamp((float)direction.Y, -1f, 1f))) / (MathF.PI / 2f);
-        float wander = GroundNoise.At(direction * 5.0, _seed ^ 0xC1u) * 0.08f;
-        float above = MathF.Max(0f, height / MathF.Max(_relief, 1f) - _sea);
-        float warmth = (Math.Clamp(110f - 220f * MathF.Pow(Math.Clamp(north + wander, 0f, 1f), 1.25f) - above * 100f, -150f, 150f) + 150f) / 300f;
-        float rain = Math.Clamp(MathF.Sin(Math.Clamp(north + wander, 0f, 1f) * MathF.PI * 1.2f), 0f, 1f) * 0.6f + Math.Clamp(rugged * 0.5f + above * 0.3f, 0f, 1f) * 0.4f + GroundNoise.At(direction * 9.0, _seed ^ 0xC2u) * 0.1f;
-        return new GroundPoint(height, Math.Clamp(rain, 0f, 1f), warmth);
+        Climate.Sample(direction, height, rugged, out float rain, out float warmth, out _);
+        return new GroundPoint(height, rain, warmth);
     }
 
-    /// <summary>Only the height of <see cref="At"/> (m over the radius), which is quicker.</summary>
+    /// <summary>Annual mean surface temperature (°C) at unit direction <paramref name="direction"/> and surface or specified elevation.</summary>
+    public float TemperatureCelsiusAt(in Vector3D<double> direction, float? heightMeters = null) =>
+        Climate.TemperatureCelsiusAt(direction, heightMeters ?? HeightOf(direction));
+
+    /// <summary>Annual mean surface temperature (°F) at unit direction <paramref name="direction"/>.</summary>
+    public float TemperatureFahrenheitAt(in Vector3D<double> direction, float? heightMeters = null) =>
+        Climate.TemperatureFahrenheitAt(direction, heightMeters ?? HeightOf(direction));
+
+    /// <summary>Local basin water surface elevation (m over radius), or <see cref="float.NaN"/> inside arid dry basins (including sub-sea-level deserts).</summary>
+    public float WaterLevelAt(in Vector3D<double> direction) => Climate.WaterLevelAt(direction);
+
+    /// <summary>Local water depth (m) at unit direction <paramref name="direction"/> (&gt; 0 underwater, &lt;= 0 dry).</summary>
+    public float WaterDepthAt(in Vector3D<double> direction, float? heightMeters = null) =>
+        Climate.WaterDepthAt(direction, heightMeters ?? HeightOf(direction));
+
+    /// <summary>Effective elevation for <c>terrain.frag</c> shoreline/seabed masking across dry sub-sea-level basins and elevated highland seas.</summary>
+    public float EffectiveHeightForTerrainShader(in Vector3D<double> direction, float heightMeters) =>
+        Climate.EffectiveHeightForTerrainShader(direction, heightMeters);
+
+    /// <summary>Replaces all terrain grading pads owned by <paramref name="ownerId"/> and invalidates cached ground tiles.</summary>
+    public void SetGradePads(int ownerId, IReadOnlyList<TerrainGradePad> pads)
+    {
+        if (pads == null || pads.Count == 0)
+        {
+            ClearGradePads(ownerId);
+            return;
+        }
+        var copy = new TerrainGradePad[pads.Count];
+        for (int i = 0; i < pads.Count; i++) copy[i] = pads[i];
+        lock (_gradeLock)
+        {
+            _gradeOwners[ownerId] = copy;
+            RebuildGradeSnapshotLocked();
+        }
+    }
+
+    /// <summary>Removes all terrain grading pads owned by <paramref name="ownerId"/> and invalidates cached ground tiles.</summary>
+    public void ClearGradePads(int ownerId)
+    {
+        lock (_gradeLock)
+        {
+            if (!_gradeOwners.Remove(ownerId)) return;
+            RebuildGradeSnapshotLocked();
+        }
+    }
+
+    private void RebuildGradeSnapshotLocked()
+    {
+        if (_gradeOwners.Count == 0)
+        {
+            _gradeGroups = Array.Empty<GradeGroup>();
+        }
+        else
+        {
+            var groups = new GradeGroup[_gradeOwners.Count];
+            int idx = 0;
+            foreach (var kv in _gradeOwners)
+                groups[idx++] = new GradeGroup(kv.Value, Radius);
+            _gradeGroups = groups;
+        }
+        // Clear cached tile heights atomically so Underfoot/HeightAt/Raycasts immediately reflect graded cuts
+        _tiles = new ConcurrentDictionary<long, float[]>();
+        _older = new ConcurrentDictionary<long, float[]>();
+        Interlocked.Increment(ref _gradeVersion);
+    }
+
+    /// <summary>Unmodified natural height of <see cref="At"/> (m over the radius), ignoring any settlement or stamp grading pads.</summary>
+    public float RawHeightOf(in Vector3D<double> direction) => RawHeightOf(direction, out _);
+
+    /// <summary>Only the height of <see cref="At"/> (m over the radius), including any cut-and-fill grading pads.</summary>
     public float HeightOf(in Vector3D<double> direction) => HeightOf(direction, out _);
 
     private float HeightOf(in Vector3D<double> direction, out float rugged, double smallest = 0)
+    {
+        float height = RawHeightOf(direction, out rugged, smallest);
+        var groups = _gradeGroups;
+        if (groups.Length > 0)
+            height = ApplyGradePads(direction, height, groups);
+        return height;
+    }
+
+    private float ApplyGradePads(in Vector3D<double> direction, float naturalHeight, GradeGroup[] groups)
+    {
+        double h = naturalHeight;
+        for (int gi = 0; gi < groups.Length; gi++)
+        {
+            var grp = groups[gi];
+            if (Vector3D.Dot(direction, grp.Dir) < grp.MinDot) continue;
+
+            var pads = grp.Pads;
+            int i = 0;
+            while (i < pads.Length)
+            {
+                byte prio = pads[i].Priority;
+                double sumW = 0.0;
+                double sumWH = 0.0;
+                double maxW = 0.0;
+                while (i < pads.Length && pads[i].Priority == prio)
+                {
+                    if (pads[i].TryEvaluate(direction, Radius, out double padH, out double w))
+                    {
+                        // Full inside a pad, so the bank of a neighbor cannot tilt the flat ground of this one.
+                        double clampedW = Math.Clamp(w, 0.0, 1.0);
+                        double share = clampedW / (1.0 - clampedW + 1e-6);
+                        sumW += share;
+                        sumWH += share * padH;
+                        if (clampedW > maxW) maxW = clampedW;
+                    }
+                    i++;
+                }
+                if (sumW > 1e-6)
+                {
+                    double target = sumWH / sumW;
+                    h += (target - h) * maxW;
+                }
+            }
+        }
+        return (float)h;
+    }
+
+    private float RawHeightOf(in Vector3D<double> direction, out float rugged, double smallest = 0)
     {
         (float land, rugged) = Map(direction);
         var from = direction * Radius;
@@ -118,6 +277,41 @@ public sealed class PlanetGround
             float shape = bump + (crest - bump) * rugged * (own > 0f ? 0f : 0.7f);
             slope += rise * (float)(high / size);
             height += shape * high / (1f + slope.LengthSquared() * _rules.Erosion * 10f);
+        }
+
+        // Geomorphic coastline shaping (O(1), C-infinity, exact zero-crossing at sea level, fine/medium LOD only):
+        // sheltered/low-ruggedness bays form gentle sandy beach foreshores & nearshore shelves,
+        // while exposed/rugged headlands form wave-cut submerged benches below steep coastal cliffs.
+        if (_sea > 0f && Climate != null && Climate.HasWater && smallest <= 16.0)
+        {
+            float seaM = SeaLevelMeters;
+            float rel = height - seaM;
+            float band = MathF.Min(13.5f, _relief * 0.18f);
+            if (MathF.Abs(rel) < band)
+            {
+                float u = rel / band;
+                float env = (1f - u * u);
+                env *= env;
+
+                // Regional coastline character (LOD-independent: ~65% sandy bays/beaches, ~35% dramatic rocky headlands/cliffs)
+                float headNoise = GroundNoise.At(direction * 22.0, _seed ^ 0xC0A5u) * 0.5f + 0.5f;
+                float cliffRaw = Math.Clamp(rugged * 0.65f + (headNoise - 0.55f) * 1.65f, 0f, 1f);
+                float cliff = cliffRaw * cliffRaw * (3f - 2f * cliffRaw);
+
+                // Depositional sandy beach: gentler foreshore slope right around waterline (-4.5m..+4.5m)
+                float beachScale = MathF.Min(4.5f, band * 0.36f);
+                float beachDelta = -0.32f * rel * MathF.Exp(-(rel * rel) / (beachScale * beachScale));
+
+                // Erosional rocky headland: submerged wave-cut shelf below 0m, steep coastal bluff rising above 0m
+                float shelfScale = MathF.Min(3.2f, band * 0.26f);
+                float cliffScale = MathF.Min(7.2f, band * 0.55f);
+                float wAbove = 0.5f + 0.5f * MathF.Tanh(rel * 1.4f);
+                float shelfDelta = -0.30f * rel * MathF.Exp(-(rel * rel) / (shelfScale * shelfScale));
+                float bluffDelta = 0.72f * rel * MathF.Exp(-(rel * rel) / (cliffScale * cliffScale));
+                float cliffDelta = shelfDelta + (bluffDelta - shelfDelta) * wAbove;
+
+                height += env * (beachDelta + (cliffDelta - beachDelta) * cliff);
+            }
         }
         return height;
     }

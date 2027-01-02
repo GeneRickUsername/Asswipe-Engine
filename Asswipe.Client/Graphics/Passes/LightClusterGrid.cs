@@ -53,10 +53,12 @@ public sealed class LightClusterGrid : EngineClass, IDisposable
     private readonly uint[] _staging = new uint[RegionUints];
     private readonly int[] _counts = new int[ClusterCount];
     private readonly List<(int light, int x0, int x1, int y0, int y1, int z0, int z1)> _spans = new();
+    private bool[] _regionEmpty = Array.Empty<bool>();
 
     public void Initialize(uint framesInFlight)
     {
         FrameRegionCount = Math.Max(1u, framesInFlight);
+        _regionEmpty = new bool[FrameRegionCount];
         Buffer = _buffer.CreateBuffer(FrameRegionCount * RegionBytes, BufferUsageFlags.StorageBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
     }
@@ -78,10 +80,10 @@ public sealed class LightClusterGrid : EngineClass, IDisposable
         float tanY = MathF.Tan(RenderFrameContext.CameraFovY * 0.5f);
         float tanX = tanY * RenderFrameContext.CameraAspect;
 
-        Array.Clear(_counts);
         _spans.Clear();
         int dirCount = 0;
         bool overflow = false;
+        bool anyPointOrSpot = false;
 
         for (int i = 0; i < lightCount; i++)
         {
@@ -93,6 +95,7 @@ public sealed class LightClusterGrid : EngineClass, IDisposable
                 else overflow = true;
                 continue;
             }
+            if (!anyPointOrSpot) { Array.Clear(_counts); anyPointOrSpot = true; }
 
             float radius = light.DirectionWS.W;
             if (!(radius > 0f)) continue;
@@ -129,38 +132,55 @@ public sealed class LightClusterGrid : EngineClass, IDisposable
             }
         }
 
-        // Offsets, then fill.
-        int total = 0, maxPer = 0;
-        for (int c = 0; c < ClusterCount; c++)
-        {
-            int n = _counts[c];
-            if (total + n > MaxIndices) { n = Math.Max(0, MaxIndices - total); overflow = true; }
-            _staging[ClusterBase + c * 2] = (uint)total;
-            _staging[ClusterBase + c * 2 + 1] = 0;
-            _counts[c] = n; // capacity
-            total += n;
-            if (n > maxPer) maxPer = n;
-        }
-        foreach (var s in _spans)
-        {
-            for (int z = s.z0; z <= s.z1; z++)
-                for (int y = s.y0; y <= s.y1; y++)
-                    for (int x = s.x0; x <= s.x1; x++)
-                    {
-                        int c = (z * TilesY + y) * TilesX + x;
-                        uint used = _staging[ClusterBase + c * 2 + 1];
-                        if (used >= _counts[c]) continue;
-                        _staging[IndexBase + _staging[ClusterBase + c * 2] + used] = (uint)s.light;
-                        _staging[ClusterBase + c * 2 + 1] = used + 1;
-                    }
-        }
         _staging[0] = (uint)dirCount;
         // Header [1 .. 14): the camera basis the lights were binned with, as float bits. The shader projects its pixel's
         // world position with the same numbers, so CPU and GPU always agree on the cluster (no screen-flip conventions).
         WriteFloats(1, right.X, right.Y, right.Z, up.X, up.Y, up.Z, fwd.X, fwd.Y, fwd.Z, tanX, tanY, logScale, near);
 
-        int usedUints = IndexBase + total;
-        _staging.AsSpan(0, usedUints).CopyTo(Buffer.GetMappedSpan<uint>().Slice((int)(region * RegionUints), usedUints));
+        var gpuRegion = Buffer.GetMappedSpan<uint>().Slice((int)(region * RegionUints), RegionUints);
+        int total = 0, maxPer = 0;
+        if (_spans.Count == 0)
+        {
+            // Fast path when no point/spot lights are in view (e.g. outdoor sunlight): avoid clearing/copying 28 KB every frame!
+            int headerUints = DirectionalBase + dirCount;
+            _staging.AsSpan(0, headerUints).CopyTo(gpuRegion.Slice(0, headerUints));
+            if (!_regionEmpty[region])
+            {
+                gpuRegion.Slice(ClusterBase, ClusterCount * 2).Clear();
+                _regionEmpty[region] = true;
+            }
+        }
+        else
+        {
+            _regionEmpty[region] = false;
+            // Offsets, then fill.
+            for (int c = 0; c < ClusterCount; c++)
+            {
+                int n = _counts[c];
+                if (total + n > MaxIndices) { n = Math.Max(0, MaxIndices - total); overflow = true; }
+                _staging[ClusterBase + c * 2] = (uint)total;
+                _staging[ClusterBase + c * 2 + 1] = 0;
+                _counts[c] = n; // capacity
+                total += n;
+                if (n > maxPer) maxPer = n;
+            }
+            for (int si = 0; si < _spans.Count; si++)
+            {
+                var s = _spans[si];
+                for (int z = s.z0; z <= s.z1; z++)
+                    for (int y = s.y0; y <= s.y1; y++)
+                        for (int x = s.x0; x <= s.x1; x++)
+                        {
+                            int c = (z * TilesY + y) * TilesX + x;
+                            uint used = _staging[ClusterBase + c * 2 + 1];
+                            if (used >= _counts[c]) continue;
+                            _staging[IndexBase + _staging[ClusterBase + c * 2] + used] = (uint)s.light;
+                            _staging[ClusterBase + c * 2 + 1] = used + 1;
+                        }
+            }
+            int usedUints = IndexBase + total;
+            _staging.AsSpan(0, usedUints).CopyTo(gpuRegion.Slice(0, usedUints));
+        }
 
         LastLightCount = lightCount;
         LastDirectionalCount = dirCount;
@@ -184,9 +204,21 @@ public sealed class LightClusterGrid : EngineClass, IDisposable
         return span.Slice(IndexBase + (int)offset, (int)count).ToArray();
     }
 
-    private void WriteFloats(int start, params float[] values)
+    private void WriteFloats(int start, float f0, float f1, float f2, float f3, float f4, float f5, float f6, float f7, float f8, float f9, float f10, float f11, float f12)
     {
-        for (int i = 0; i < values.Length; i++) _staging[start + i] = BitConverter.SingleToUInt32Bits(values[i]);
+        _staging[start + 0]  = BitConverter.SingleToUInt32Bits(f0);
+        _staging[start + 1]  = BitConverter.SingleToUInt32Bits(f1);
+        _staging[start + 2]  = BitConverter.SingleToUInt32Bits(f2);
+        _staging[start + 3]  = BitConverter.SingleToUInt32Bits(f3);
+        _staging[start + 4]  = BitConverter.SingleToUInt32Bits(f4);
+        _staging[start + 5]  = BitConverter.SingleToUInt32Bits(f5);
+        _staging[start + 6]  = BitConverter.SingleToUInt32Bits(f6);
+        _staging[start + 7]  = BitConverter.SingleToUInt32Bits(f7);
+        _staging[start + 8]  = BitConverter.SingleToUInt32Bits(f8);
+        _staging[start + 9]  = BitConverter.SingleToUInt32Bits(f9);
+        _staging[start + 10] = BitConverter.SingleToUInt32Bits(f10);
+        _staging[start + 11] = BitConverter.SingleToUInt32Bits(f11);
+        _staging[start + 12] = BitConverter.SingleToUInt32Bits(f12);
     }
 
     private static float SliceStart(int z, float near, float logScale) => near * MathF.Exp(z / logScale);

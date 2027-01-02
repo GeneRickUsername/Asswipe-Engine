@@ -4,6 +4,9 @@
 - type: entity
   id: ToolBelt
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 2.40
   - type: Transform
   # The model is in the piece's own frame, made for the waist's scale. The panels are what gets hit; they aren't drawn.
   - type: LoadMesh

@@ -49,9 +49,13 @@ vec3 LinearToSrgb(vec3 c) {
 }
 
 void main() {
-    vec3 hdr = max(texelFetch(u_Hdr, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));
+    vec3 hdr = texelFetch(u_Hdr, ivec2(gl_FragCoord.xy), 0).rgb;
+    if (any(isnan(hdr)) || any(isinf(hdr))) hdr = vec3(0.0);
+    hdr = max(hdr, vec3(0.0));
     vec2 size = vec2(textureSize(u_Hdr, 0)), uv = gl_FragCoord.xy / size;
     vec3 bloom = textureLod(u_Bloom, uv, 0.0).rgb, flare = textureLod(u_Flare, uv, 0.0).rgb;
+    if (any(isnan(bloom)) || any(isinf(bloom))) bloom = vec3(0.0);
+    if (any(isnan(flare)) || any(isinf(flare))) flare = vec3(0.0);
     float dirt = textureLod(u_Dirt, uv, 0.0).r;
     hdr += bloom * pc.lens.x + (bloom + flare) * dirt * pc.lens.y + flare * pc.lens.z * (0.6 + dirt * 0.8);
     vec2 off = uv - 0.5;

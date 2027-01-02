@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -213,6 +214,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             UpdateTarget(deltaTime);
             WriteChain();
         }
+        Edits.Update(busy: Gizmo.Dragging);
         DrawOverlay();
 
         _uiDirty |= _rigReady; // readouts follow the live solve
@@ -227,7 +229,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _protoLabel = Proto.FindWidget(root, "ProtoLabel");
@@ -263,7 +265,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     private EditorDropdowns MakeDropdowns()
     {
         var drops = new EditorDropdowns(Proto, _interaction, "ik");
-        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => LoadPrototype(_protoIds[i]));
+        drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty, _protoIds[i], SetStatus, LoadPrototype));
         drops.Add("chain", "ChainLabel", () => _chains.Select(c => $"{Or(c.SourceBone, "?")} > {c.EndEffectorBone}").ToList(), () => _chain, SelectChain);
         // Every link of the chain takes a limit: source, middle joints and end.
         drops.Add("joint", "JointLabel", () => Enumerable.Range(0, JointCount).Select(JointName).ToList(), () => _joint, i => { _joint = i; RebuildProps(); });
@@ -330,6 +332,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         _chain = 0;
         _joint = 1;
         _dirty = false;
+        Edits.Reset();
         _mode = TargetMode.Free;
         _sweepT = 0f;
         RebuildProps();
@@ -388,6 +391,46 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     {
         if (ev.Action.StartsWith("ik:", StringComparison.Ordinal))
             _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_chains, _chainOrigins, _constraints], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        _chains = (List<FabrikChainSpec>)was[0]!;
+        _chainOrigins.Clear();
+        _chainOrigins.AddRange((List<string?>)was[1]!);
+        _constraints = (List<IKBoneConstraint>)was[2]!;
+        var preview = _view.Preview;
+        _chain = Math.Clamp(_chain, 0, Math.Max(0, _chains.Count - 1));
+        if (SkeletonHierarchy.IsAlive(preview) && preview.Has<FabrikChainSourceComponent>())
+        {
+            ref var source = ref preview.Get<FabrikChainSourceComponent>();
+            source.Constraints = _constraints;
+            source.Chains = _chain < _chains.Count ? new List<FabrikChainSpec> { _chains[_chain] } : new List<FabrikChainSpec>();
+        }
+        _chainInfo.Clear();
+        if (_rigReady)
+        {
+            var frame = PoseAuthoring.GetRigFrame(preview);
+            foreach (var spec in _chains) _chainInfo.Add(ResolveRest(spec, frame));
+        }
+        _joint = Math.Clamp(_joint, 0, Math.Max(0, JointCount - 1));
+        RebuildProps();
+        _dirty = Edits.Changed;
+        _uiDirty = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_dirty)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]
@@ -511,6 +554,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             string path = IkConstraintAuthoring.Save(_view.PreviewPrototype, _chains, _constraints, out string definingId, out string text, _chainOrigins);
             bool reloaded = Proto.ReloadEntityComponent(definingId, IkConstraintAuthoring.ComponentName, text);
             _dirty = false;
+            Edits.Saved();
             for (int i = 0; i < _chains.Count && i < _chainOrigins.Count; i++) _chainOrigins[i] = _chains[i].EndEffectorBone;
             string where = string.Equals(definingId, _view.PreviewPrototype, StringComparison.OrdinalIgnoreCase) ? "" : $" (inherited from '{definingId}')";
             SetStatus($"Saved {_constraints.Count} joint limits and {_chains.Count} chains{where} to {path}" + (reloaded ? "" : " (restart to reload)"));

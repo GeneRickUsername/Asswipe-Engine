@@ -11,4 +11,7 @@ public sealed class ScenarioAttribute(string name) : Attribute
 
     /// <summary>Plays in a tiny window, for a scenario that looks at no pixel (see <see cref="ScenarioApp"/>).</summary>
     public bool Small { get; init; }
+
+    /// <summary>When true, renders every frame through Vulkan (for scenarios that inspect pixels, GPU passes, or Render-phase systems). Otherwise skips rendering after initial warmup.</summary>
+    public bool Renders { get; init; }
 }

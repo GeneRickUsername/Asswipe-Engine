@@ -57,7 +57,7 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     private const double Near = 2.0;
     /// <summary>An eye that moved less than this (m) sees the same patches.</summary>
     private const double Still = 0.05;
-    private const int MostAtOnce = 3, UploadsPerFrame = 6;
+    private const int MostAtOnce = 12, UploadsPerFrame = 3;
     /// <summary>Patches that nobody looked at for so many frames go once there are more than <see cref="Kept"/>. Until then they stay, since one often
     /// looks back, as at a wormhole.</summary>
     private const int KeptFrames = 240, Kept = 800;
@@ -72,6 +72,7 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
         public bool Making;
         /// <summary>0 until it is made.</summary>
         public uint Mesh;
+        public int Version = -1;
         public (Vector3 Middle, float Radius) Ball;
         public int Used;
     }
@@ -81,12 +82,16 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     private readonly record struct Eye(Vector3D<double> Place, Vector3D<double> Level, double Over, GroundHorizon Horizon, GroundHorizon.Limit[] Limits);
 
     private readonly Node[] _sides = [.. Enumerable.Range(0, CubeSphere.Sides).Select(side => NodeOf(ground, new GroundPatch(side, 0, 0, 0)))];
-    private readonly ConcurrentQueue<(Node Node, GroundVertex[] Vertices, (Vector3 Middle, float Radius) Ball)> _done = new();
+    private readonly ConcurrentQueue<(Node Node, int Version, GroundVertex[] Vertices, (Vector3 Middle, float Radius) Ball)> _done = new();
     private readonly List<Eye> _eyes = [];
     private int _making, _frame, _made;
+    private int _gradeVersion = ground.GradeVersion;
+    private double _maxPatchRange = double.PositiveInfinity;
+    private double _lastMaxPatchRange = double.PositiveInfinity;
 
     /// <summary>What to draw this frame.</summary>
     public List<GroundPiece> Visible { get; } = [];
+    public PlanetGround Ground => ground;
 
     /// <summary>Everything the camera should see is there.</summary>
     public bool Settled { get; private set; }
@@ -96,21 +101,37 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
 
     /// <param name="eyes">The camera and wherever else the planet is looked at from, from its middle.</param>
     /// <param name="cmd">Where new patches are made ready for the rays, outside any rendering pass.</param>
-    public void Look(IReadOnlyList<Vector3D<double>> eyes, CommandBuffer cmd)
+    /// <param name="maxPatchRange">Maximum distance (m) from any eye to keep terrain patches; 0 skips all patches (SPOM orbital tier).</param>
+    public void Look(IReadOnlyList<Vector3D<double>> eyes, CommandBuffer cmd, double maxPatchRange = double.PositiveInfinity)
     {
-        if (Settled && _done.IsEmpty && Same(eyes)) return;
+        int gv = ground.GradeVersion;
+        if (gv != _gradeVersion)
+        {
+            _gradeVersion = gv;
+            Settled = false;
+        }
+        bool rangeChanged = Math.Abs(maxPatchRange - _lastMaxPatchRange) > 250.0
+            || (maxPatchRange <= 0.0) != (_lastMaxPatchRange <= 0.0)
+            || double.IsInfinity(maxPatchRange) != double.IsInfinity(_lastMaxPatchRange);
+        if (!rangeChanged && Settled && _done.IsEmpty && Same(eyes)) return;
         _frame++;
+        _maxPatchRange = maxPatchRange;
+        _lastMaxPatchRange = maxPatchRange;
         for (int i = 0; i < UploadsPerFrame && _done.TryDequeue(out var done); i++)
         {
             _making--;
+            done.Node.Making = false;
+            if (done.Version != _gradeVersion) continue;
+            if (done.Node.Mesh != 0) Unload(done.Node);
             _made++;
-            (done.Node.Mesh, done.Node.Ball, done.Node.Making) = (meshes.UploadPatch(done.Vertices, GroundMesher.Indices, cmd), done.Ball, false);
+            (done.Node.Mesh, done.Node.Version, done.Node.Ball) = (meshes.UploadPatch(done.Vertices, GroundMesher.Indices, cmd), done.Version, done.Ball);
         }
         Visible.Clear();
         Settled = true;
         _eyes.Clear();
         foreach (var eye in eyes) _eyes.Add(EyeAt(eye));
-        foreach (var side in _sides) if (!Hidden(side)) Look(side);
+        if (maxPatchRange > 0.0)
+            foreach (var side in _sides) if (!Hidden(side)) Look(side);
 
         if (_made > Kept && _frame % SweepEvery == 0) foreach (var side in _sides) Sweep(side);
     }
@@ -141,20 +162,20 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
         return x * x + y * y + z * z;
     }
 
-    private bool Ready(Node node)
+    private bool Ready(Node node, bool allowRebuild = true)
     {
-        if (node.Mesh == 0)
+        if (node.Mesh == 0 || (allowRebuild && node.Version != _gradeVersion))
         {
             Settled = false;
-            if (!node.Making)
+            if (!node.Making && _making < MostAtOnce)
             {
-                if (_making >= MostAtOnce) return false;
                 _making++;
                 node.Making = true;
+                int ver = _gradeVersion;
                 Task.Run(() =>
                 {
                     var vertices = GroundMesher.Build(ground, node.Patch, relief);
-                    _done.Enqueue((node, vertices, GroundMesher.Ball(vertices)));
+                    _done.Enqueue((node, ver, vertices, GroundMesher.Ball(vertices)));
                 });
             }
         }
@@ -165,8 +186,11 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     /// <summary>Takes a patch that isn't hidden, or those that replace it.</summary>
     private void Look(Node node)
     {
-        if (!Ready(node)) return;
-        if (node.Patch.Level < ground.Levels && Close(node))
+        bool split = node.Patch.Level < ground.Levels && Close(node);
+        // When terrain grading changes (_gradeVersion), skip queuing invisible coarse parent patches and
+        // rebuild the visible leaf patches directly under the camera/settlement FIRST (1-2 frames instead of ~100)!
+        if (!Ready(node, allowRebuild: !split)) return;
+        if (split)
         {
             var quarters = node.Quarters ??= [.. Enumerable.Range(0, 4).Select(i => NodeOf(ground, node.Patch.Quarter(i)))];
             bool all = true;
@@ -175,7 +199,8 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
             {
                 if (Hidden(quarters[i])) continue;
                 seen |= 1 << i;
-                all &= Ready(quarters[i]);
+                bool childWillSplit = quarters[i].Patch.Level < ground.Levels && Close(quarters[i]);
+                all &= Ready(quarters[i], allowRebuild: !childWillSplit);
             }
             if (all)
             {
@@ -196,7 +221,19 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
 
     private bool Hidden(Node node)
     {
-        foreach (var eye in _eyes) if (!eye.Horizon.Hides(node.Middle, eye.Limits[node.Patch.Level])) return false;
+        bool limited = double.IsFinite(_maxPatchRange);
+        double reachSq = 0.0;
+        if (limited)
+        {
+            double reach = _maxPatchRange + node.Width * 0.85 + Math.Max(0.0, ground.Highest - ground.Lowest);
+            reachSq = reach * reach;
+        }
+        foreach (var eye in _eyes)
+        {
+            if (eye.Horizon.Hides(node.Middle, eye.Limits[node.Patch.Level])) continue;
+            if (limited && Apart(eye.Place, node.Middle) > reachSq) continue;
+            return false;
+        }
         return true;
     }
 

@@ -45,7 +45,9 @@ public sealed class GroundColliderSystem : EntitySystem
     }
 
     private readonly Dictionary<(Entity Planet, GroundPatch Patch), Tile> _tiles = new();
-    private readonly ConcurrentQueue<(Entity Planet, GroundPatch Patch, GroundVertex[] Vertices)> _done = new();
+    private readonly HashSet<StaticHandle> _solidHandles = new();
+    private readonly Dictionary<Entity, int> _planetGradeVersions = new();
+    private readonly ConcurrentQueue<(Entity Planet, GroundPatch Patch, int GradeVersion, GroundVertex[] Vertices)> _done = new();
     private readonly List<(Entity, GroundPatch)> _old = [];
     private readonly HashSet<(int X, int Y, int Z)> _visitedCells = new();
     private int _frameTick;
@@ -55,10 +57,13 @@ public sealed class GroundColliderSystem : EntitySystem
     /// <summary>How many tiles are solid now.</summary>
     public int Solid => _tiles.Values.Count(t => t.Solid);
 
+    /// <summary>Whether a Bepu static handle belongs to a streamed planet ground tile.</summary>
+    public bool IsGround(StaticHandle handle) => _solidHandles.Contains(handle);
+
     public override void Update(float deltaTime)
     {
         _frameTick++;
-        for (int i = 0; i < MostPerFrame && _done.TryDequeue(out var done); i++) Add(done.Planet, done.Patch, done.Vertices);
+        for (int i = 0; i < MostPerFrame && _done.TryDequeue(out var done); i++) Add(done.Planet, done.Patch, done.GradeVersion, done.Vertices);
         foreach (var tile in _tiles.Values) tile.Unused += deltaTime;
 
         // Deduplicate character terrain queries to a 32 m grid so 300 soldiers in 30 squads share tile lookups!
@@ -90,7 +95,9 @@ public sealed class GroundColliderSystem : EntitySystem
         foreach (var (key, tile) in _tiles) if (tile.Solid && (tile.Unused > Kept || !Core.World.IsAlive(key.Planet))) _old.Add(key);
         foreach (var key in _old)
         {
-            _bepu.RemoveStatic(_tiles[key].Handle);
+            var handle = _tiles[key].Handle;
+            _solidHandles.Remove(handle);
+            _bepu.RemoveStatic(handle);
             _tiles.Remove(key);
         }
     }
@@ -113,6 +120,16 @@ public sealed class GroundColliderSystem : EntitySystem
         if (_ground.Nearest(point, out var frame) is var planet && planet == Entity.Null) return;
         var settings = planet.Get<PlanetComponent>();
         var ground = _ground.Of(settings);
+        int gv = ground.GradeVersion;
+        if (!_planetGradeVersions.TryGetValue(planet, out int knownGv))
+        {
+            _planetGradeVersions[planet] = gv;
+        }
+        else if (knownGv != gv)
+        {
+            _planetGradeVersions[planet] = gv;
+            EvictPlanetTiles(planet);
+        }
         var from = frame.In(point);
         double height = from.Length - ground.Radius;
         if (height > ground.Highest + around || height < ground.Lowest - around) return;
@@ -132,17 +149,35 @@ public sealed class GroundColliderSystem : EntitySystem
             if (_tiles.TryGetValue((planet, patch), out var tile)) { tile.Unused = 0f; continue; }
             _tiles[(planet, patch)] = new Tile();
             float relief = settings.MaxElevationInMeters;
-            Make(planet, ground, patch, relief);
+            Make(planet, ground, patch, gv, relief);
+        }
+    }
+
+    private void EvictPlanetTiles(Entity planet)
+    {
+        _old.Clear();
+        foreach (var (key, tile) in _tiles)
+            if (key.Planet == planet) _old.Add(key);
+        foreach (var key in _old)
+        {
+            if (_tiles[key].Solid)
+            {
+                var handle = _tiles[key].Handle;
+                _solidHandles.Remove(handle);
+                _bepu.RemoveStatic(handle);
+            }
+            _tiles.Remove(key);
         }
     }
 
     // Apart from Under, which would make room for all this every time it looks.
-    private void Make(Entity planet, PlanetGround ground, GroundPatch patch, float relief) =>
-        Task.Run(() => _done.Enqueue((planet, patch, GroundMesher.Build(ground, patch, relief))));
+    private void Make(Entity planet, PlanetGround ground, GroundPatch patch, int gradeVersion, float relief) =>
+        Task.Run(() => _done.Enqueue((planet, patch, gradeVersion, GroundMesher.Build(ground, patch, relief))));
 
-    private void Add(Entity planet, GroundPatch patch, GroundVertex[] vertices)
+    private void Add(Entity planet, GroundPatch patch, int gradeVersion, GroundVertex[] vertices)
     {
         if (!_tiles.TryGetValue((planet, patch), out var tile) || !Core.World.IsAlive(planet)) { _tiles.Remove((planet, patch)); return; }
+        if (_planetGradeVersions.TryGetValue(planet, out int curGv) && curGv != gradeVersion) { _tiles.Remove((planet, patch)); return; }
         const int Triangles = GroundMesher.Points * GroundMesher.Points * 2;
         _physics.BufferPool.Take<Triangle>(Triangles, out var triangles);
         for (int i = 0; i < Triangles; i++)
@@ -156,5 +191,6 @@ public sealed class GroundColliderSystem : EntitySystem
         var at = frame.Out(GroundMesher.Middle(_ground.Of(planet.Get<PlanetComponent>()), patch));
         tile.Handle = _physics.Places.AddStatic(at, frame.TurnFloat, shape);
         tile.Solid = true;
+        _solidHandles.Add(tile.Handle);
     }
 }

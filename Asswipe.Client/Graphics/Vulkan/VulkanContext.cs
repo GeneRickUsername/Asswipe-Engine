@@ -25,9 +25,12 @@ public unsafe class VulkanContext : EngineClass, IDisposable
     public uint GraphicsQueueFamilyIndex { get; private set; }
     public uint PresentQueueFamilyIndex { get; private set; }
 
-    // Expose CommandPool and DescriptorPool
+    // Expose CommandPool, DescriptorPool, and shared PipelineCache
     public CommandPool CommandPool { get; private set; }
     public DescriptorPool DescriptorPool { get; private set; }
+    public PipelineCache PipelineCache { get; private set; }
+    private string? _pipelineCachePath;
+    private int _pipelineCacheInitialSize;
 
     private readonly List<WindowTarget> _targets = new();
     public IReadOnlyList<WindowTarget> Targets => _targets;
@@ -241,17 +244,10 @@ public unsafe class VulkanContext : EngineClass, IDisposable
             PNext = &asFeatures,
         };
 
-        PhysicalDeviceRayTracingPipelineFeaturesKHR rayTracingFeatures = new()
-        {
-            SType = StructureType.PhysicalDeviceRayTracingPipelineFeaturesKhr,
-            RayTracingPipeline = true,
-            PNext = &bufferDeviceAddressFeatures
-        };
-
         DeviceCreateInfo deviceCreateInfo = new()
         {
             SType = StructureType.DeviceCreateInfo,
-            PNext = &rayTracingFeatures,
+            PNext = &bufferDeviceAddressFeatures,
             QueueCreateInfoCount = (uint)uniqueQueueFamilies.Count,
             PQueueCreateInfos = queueCreateInfos,
             EnabledExtensionCount = 4,
@@ -313,6 +309,64 @@ public unsafe class VulkanContext : EngineClass, IDisposable
             throw new Exception("[Vulkan Context] Failed to create Descriptor Pool.");
         }
         DescriptorPool = descPool;
+
+        InitPipelineCache();
+    }
+
+    private void InitPipelineCache()
+    {
+        Vk.GetPhysicalDeviceProperties(PhysicalDevice, out var props);
+        // Mesa lavapipe (CPU software Vulkan) is unstable with shared on-disk VkPipelineCache binaries across parallel processes;
+        // SPIR-V compilation is already cached on disk in RuntimeShaderCompiler.
+        if (props.DeviceType == PhysicalDeviceType.Cpu) return;
+        string? env = Environment.GetEnvironmentVariable("ASSWIPE_SHADER_CACHE");
+        string dir = !string.IsNullOrWhiteSpace(env) ? env : Path.Combine(Path.GetTempPath(), "asswipe-shader-cache");
+        try { Directory.CreateDirectory(dir); } catch { }
+        _pipelineCachePath = Path.Combine(dir, $"vk-pipeline-cache-{props.VendorID:X4}-{props.DeviceID:X4}-{props.DriverVersion:X8}.bin");
+
+        byte[] initialData = Array.Empty<byte>();
+        try
+        {
+            if (File.Exists(_pipelineCachePath))
+                initialData = File.ReadAllBytes(_pipelineCachePath);
+        }
+        catch { initialData = Array.Empty<byte>(); }
+        _pipelineCacheInitialSize = initialData.Length;
+
+        fixed (byte* pData = initialData)
+        {
+            PipelineCacheCreateInfo cacheInfo = new()
+            {
+                SType = StructureType.PipelineCacheCreateInfo,
+                InitialDataSize = (nuint)initialData.Length,
+                PInitialData = initialData.Length > 0 ? pData : null
+            };
+            if (Vk.CreatePipelineCache(Device, &cacheInfo, null, out var cache) == Result.Success)
+                PipelineCache = cache;
+        }
+    }
+
+    /// <summary>Persists compiled Vulkan pipeline binaries to disk so subsequent launches skip driver/LLVM JIT compilation.</summary>
+    public void SavePipelineCache()
+    {
+        if (PipelineCache.Handle == 0 || string.IsNullOrEmpty(_pipelineCachePath)) return;
+        try
+        {
+            nuint size = 0;
+            if (Vk.GetPipelineCacheData(Device, PipelineCache, &size, null) != Result.Success || size == 0) return;
+            // Avoid redundant disk writes if cache hasn't grown beyond what we loaded.
+            if ((int)size <= _pipelineCacheInitialSize && File.Exists(_pipelineCachePath)) return;
+            byte[] data = new byte[size];
+            fixed (byte* pData = data)
+            {
+                if (Vk.GetPipelineCacheData(Device, PipelineCache, &size, pData) != Result.Success) return;
+            }
+            string tmp = $"{_pipelineCachePath}.{Environment.ProcessId}.tmp";
+            File.WriteAllBytes(tmp, data);
+            File.Move(tmp, _pipelineCachePath, overwrite: true);
+            _pipelineCacheInitialSize = data.Length;
+        }
+        catch { /* best-effort cache save */ }
     }
 
     /// <summary>
@@ -404,6 +458,8 @@ public unsafe class VulkanContext : EngineClass, IDisposable
         }
         unsafe
         {
+            SavePipelineCache();
+            if (PipelineCache.Handle != 0) Vk.DestroyPipelineCache(Device, PipelineCache, null);
             if (DescriptorPool.Handle != 0) Vk.DestroyDescriptorPool(Device, DescriptorPool, null);
             if (CommandPool.Handle != 0) Vk.DestroyCommandPool(Device, CommandPool, null);
             if (Device.Handle != 0) Vk.DestroyDevice(Device, null);

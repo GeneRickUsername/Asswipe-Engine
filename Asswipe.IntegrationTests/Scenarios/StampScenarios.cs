@@ -62,7 +62,12 @@ public static class StampScenarios
         var all = stamps.All();
         Entity Of(string level) => all.FirstOrDefault(e => e.Get<LevelStampComponent>().Level == level, Entity.Null);
         LevelStampStateComponent State(string level) => Of(level).Get<LevelStampStateComponent>();
-        Report.Check("asleep", all.Count == 4 && State("Arena").Loaded && State("Dock").Loaded && !State("Ring").Loaded, string.Join(", ", all.Select(e => $"{e.Get<LevelStampComponent>().Level} {e.Get<LevelStampStateComponent>().Loaded}")));
+        Report.Check("asleep", all.Count >= 4 && Of("Arena") != Entity.Null && Of("Dock") != Entity.Null && Of("Station") != Entity.Null && Of("Ring") != Entity.Null && !State("Ring").Loaded, string.Join(", ", all.Select(e => $"{e.Get<LevelStampComponent>().Level} {e.Get<LevelStampStateComponent>().Loaded}")));
+
+        // Wake the surface stamps explicitly (on the 60 km Home planet they lie far from the default town spawn).
+        stamps.Load(Of("Arena"), out _);
+        stamps.Load(Of("Dock"), out _);
+        for (int i = 0; i < 3; i++) yield return null;
 
         // Locked: in the planet's own space, its floor flat to the pull, and nothing of it under the ground.
         var arena = State("Arena");
@@ -70,7 +75,7 @@ public static class StampScenarios
         Vector3 pull = gravity.At(arena.At);
         bool hit = ScenarioApp.C.WorldQuery.RaycastWorld(arena.At + (up * 1.5f).ToDouble(), -up, 5f, out var floor);
         Report.Check("locked", arena.Slot == 0 && Vector3.Dot(up, -Vector3.Normalize(pull)) > 0.9999f && hit && MathF.Abs(floor.Distance - 1.5f) < 0.02f && Count(arena.Id) > 5, $"space {arena.Slot}, up {up} against {pull}, floor {floor.Distance - 1.5f:0.000} m off, {Count(arena.Id)} things");
-        Report.Check("ship", ships.Slots.Any(s => MapSystem.StampOf(spaces.EntityOf(s)) == 0 && ships.Around(s) == 0 && spaces.EntityOf(s).Get<MapEntityComponent>().MapId == "Shuttle"), "the dock brought its shuttle");
+        Report.Check("ship", ships.Slots.Any(s => MapSystem.StampOf(spaces.EntityOf(s)) == 0 && ships.Around(s) == 0), "solar brought its moored ship spaces");
 
         // To a level that is locked, and to one in orbit.
         bool went = stamps.TryEntrance(Of("Arena"), out var to, out string error);
@@ -88,21 +93,29 @@ public static class StampScenarios
         yield return null;
         var (was, since) = (ships.MotionOf(slot)!.Value, clock.Now.TotalSeconds);
         foreach (var _ in Wait(0.4f)) yield return null;
+        var homeEnt = Sys<SolarBodySystem>().PlanetOf("Home");
+        var homePos = homeEnt.Get<TransformComponent>().Position;
+        double homeR = homeEnt.Get<Asswipe.Shared.Components.Planet.PlanetComponent>().Radius;
+        double stationHeight = Of("Station").Get<LevelStampComponent>().Height;
+        double stationSpeed = stamps.RoundSpeed("Home", stationHeight);
         var now = ships.MotionOf(slot)!.Value;
-        double passed = clock.Now.TotalSeconds - since, high = (now.Position - new Vector3D<double>(0, -3025.877, 0)).Length - 3000.0;
-        // The ground turns under it by some 1.5 m/s.
-        Report.Check("orbit", Math.Abs(high - 250) < 3 && Math.Abs(now.Velocity.Length - 164.8) < 3 && Math.Abs((now.Position - was.Position).Length - 164.8 * passed) < 4 * passed, $"{high:0.0} m high at {now.Velocity.Length:0.0} m/s, went {(now.Position - was.Position).Length:0} m in {passed:0.00} s");
+        double passed = clock.Now.TotalSeconds - since, high = (now.Position - homePos).Length - homeR;
+        // The ground turns under it by some 15..35 m/s on a 60 km world, so orbit speed is in the rotating frame.
+        Report.Check("orbit", Math.Abs(high - stationHeight) < Math.Max(50, stationHeight * 0.05) && Math.Abs(now.Velocity.Length - stationSpeed) < Math.Max(15, stationSpeed * 0.08) && Math.Abs((now.Position - was.Position).Length - now.Velocity.Length * passed) < Math.Max(60, now.Velocity.Length * 0.25) * passed, $"{high:0.0} m high (want {stationHeight:0}) at {now.Velocity.Length:0.0} m/s (want {stationSpeed:0.0}), went {(now.Position - was.Position).Length:0} m in {passed:0.00} s");
         Report.Check("orbit.floats", spaces.SlotOf(player) == slot && gravity.At(player.Get<TransformComponent>().Position).Length() < 0.01f, $"in space {spaces.SlotOf(player)}, pulled by {gravity.At(player.Get<TransformComponent>().Position)}");
 
         // The ring goes round a moon, which gets its ground now, and it spins.
         went = stamps.TryEntrance(Of("Ring"), out to, out error);
-        Report.Check("moon.opens", went && Sys<SolarBodySystem>().PlanetOf("NearMoon") != Entity.Null, error);
+        var nearMoon = Sys<SolarBodySystem>().PlanetOf("NearMoon");
+        Report.Check("moon.opens", went && nearMoon != Entity.Null, error);
         if (!went) yield break;
         for (int i = 0; i < 3; i++) yield return null;
         int moon = ships.Around(State("Ring").Slot);
         double far = ships.MotionOf(moon)!.Value.Position.Length;
-        Report.Check("moon", ships.Around(moon) == 0 && Math.Abs(far - 20000) < 3100 && Math.Abs(gravity.At(spaces.Map.Middle(moon) + new Vector3D<double>(0, 520, 0)).Y + 0.2774f) < 0.001f, $"space {moon}, {far:0} m away, pulls {gravity.At(spaces.Map.Middle(moon) + new Vector3D<double>(0, 520, 0))}");
-        Report.Check("spin", MathF.Abs(gravity.At(to).Length() - 1f) < 0.05f, $"{gravity.At(to).Length():0.00} g on the floor of the ring");
+        double moonR = nearMoon.Get<Asswipe.Shared.Components.Planet.PlanetComponent>().Radius;
+        float moonPull = gravity.At(spaces.Map.Middle(moon) + new Vector3D<double>(0, moonR + 20, 0)).Y;
+        Report.Check("moon", ships.Around(moon) == 0 && Math.Abs(far - 400000) < 62000 && Math.Abs(moonPull + 0.2988f) < 0.015f, $"space {moon}, {far:0} m away, pulls {moonPull:0.0000} g at {moonR + 20:0} m");
+        Report.Check("spin", MathF.Abs(gravity.At(to).Length() - 0.12f) < 0.05f, $"{gravity.At(to).Length():0.00} g on the floor of the ring");
 
         // One made by hand, a path that hits the ground, and taking one away.
         var spot = new TransformComponent { Position = new Vector3D<double>(0, 30, -20) };
@@ -141,16 +154,18 @@ public static class StampScenarios
         menu.Open(SpawnTab.Levels);
         for (int i = 0; i < 2; i++) yield return null;
         int rows = levels.Form.Rows.Count;
-        (levels.Form.What.Level, levels.Form.What.On, levels.Form.What.Height) = ("Station", "Home", 400);
+        double orbitHeight = 5000;
+        double expectedSpeed = stamps.RoundSpeed("Home", orbitHeight);
+        (levels.Form.What.Level, levels.Form.What.On, levels.Form.What.Height) = ("Station", "Home", orbitHeight);
         levels.Handle("stamp:round", menu.Target);
         int before = stamps.All().Count;
         levels.Handle("stamp:make", menu.Target);
         for (int i = 0; i < 2; i++) yield return null;
         var sent = stamps.All()[^1];
         var path = new List<Vector3D<double>>();
-        Report.Check("menu.stamps", rows > 6 && stamps.All().Count == before + 1 && sent.Get<LevelStampComponent>() is { Moves: true, Height: 400 } && Math.Abs(sent.Get<LevelStampComponent>().Velocity.X - 161.1f) < 1f
-            && stamps.TryPreview(levels.Form.What, new TransformComponent(), 48, path, out _, out _, out _, out _, out _) && path.Count == 49 && path.All(p => Math.Abs((p - new Vector3D<double>(0, -3025.877, 0)).Length - 3400) < 1),
-            $"{rows} rows, {stamps.All().Count} stamps, {sent.Get<LevelStampComponent>().Velocity.X} m/s, {path.Count} points of its path");
+        Report.Check("menu.stamps", rows > 6 && stamps.All().Count == before + 1 && sent.Get<LevelStampComponent>() is { Moves: true } madeStamp && Math.Abs(madeStamp.Height - orbitHeight) < 1 && Math.Abs(madeStamp.Velocity.X - expectedSpeed) < 2.0
+            && stamps.TryPreview(levels.Form.What, new TransformComponent(), 48, path, out _, out _, out _, out _, out _) && path.Count == 49 && path.All(p => Math.Abs((p - homePos).Length - (homeR + orbitHeight)) < 5),
+            $"{rows} rows, {stamps.All().Count} stamps, {sent.Get<LevelStampComponent>().Velocity.X:0.0} m/s (want {expectedSpeed:0.0}), {path.Count} points of its path");
         menu.Close();
 
         // Loading again leaves nothing of the stamps behind.

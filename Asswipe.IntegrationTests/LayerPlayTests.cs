@@ -10,7 +10,6 @@ public sealed class LayerRun
 
 /// <summary>Blows and shots on a real body: see <see cref="Scenarios.LayerScenarios"/>.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class LayerPlayTests(LayerRun fixture) : IClassFixture<LayerRun>
 {
     private readonly ScenarioRun _run = fixture.Run;

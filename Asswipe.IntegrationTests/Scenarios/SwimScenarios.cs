@@ -35,15 +35,15 @@ namespace Asswipe.IntegrationTests.Scenarios;
 [Scenario("swim", Small = true)]
 public static class SwimScenarios
 {
-    /// <summary>Plays on without drawing, as <see cref="BuoyancyScenarios"/> does.</summary>
+    /// <summary>Plays on without drawing, advancing the network clock virtually so waves advance without wall-clock sleeps.</summary>
     static void Play(double seconds, Action? each = null)
     {
         var systems = ScenarioApp.C.SystemRegistry;
+        var clock = ScenarioApp.C.NetworkMessageManager.Clock;
         const float step = BepuPhysicsSystem.FixedStep;
-        var watch = Stopwatch.StartNew();
         for (int i = 0; i < seconds / step; i++)
         {
-            while (watch.Elapsed.TotalSeconds < i * step) Thread.Sleep(1);
+            clock.AdvanceVirtual(step);
             systems.RunMain(step);
             systems.RunPhysics(step);
             systems.RunPostPhysics(step);
@@ -60,10 +60,10 @@ public static class SwimScenarios
         for (int i = 0; i < 10; i++) yield return null;
         var planet = ground.Nearest(default, out var frame);
         var shape = ground.Of(planet.Get<PlanetComponent>());
-        double level = SeaSystem.Level(planet.Get<PlanetComponent>());
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>(), shape);
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
-        double Depth(Vector3D<double> way) => level - shape.Radius - shape.At(way).Height;
+        double Depth(Vector3D<double> way) => shape.WaterDepthAt(way);
         Vector3D<double> Find(double from, double to) => Enumerable.Range(0, 40000).Select(_ => Vector3D.Normalize(here + new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
             .Where(d => Depth(d) > from && Depth(d) < to).MaxBy(d => Vector3D.Dot(d, here));
         var player = sp.PlayerEntity;

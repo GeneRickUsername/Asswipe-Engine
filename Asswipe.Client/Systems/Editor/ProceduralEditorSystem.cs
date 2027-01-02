@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -20,6 +21,7 @@ using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
+using Asswipe.Shared.YAML;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Systems.Movement;
 using Silk.NET.Maths;
@@ -41,6 +43,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     [Dependency] private WidgetInteractionSystem _interaction = default!;
     [Dependency] private WeaponGripSystem _weaponGrips = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private EntityHierarchySystem _hierarchy = default!;
     [Dependency] private ScabbardPhysicsSystem _scabbards = default!;
     [Dependency] private WeaponSlingSystem _slings = default!;
 
@@ -144,6 +147,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
         FrontCrawl,
         WalkCrawl,
         BackCrawl,
+        ProneIdle,
+        SupineIdle,
         Walk,
         Jog,
         Run,
@@ -182,6 +187,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private HolsterSlot? _previewSwordHolster;
     private bool _previewSwordSpawned;
     private Entity _previewRifle = Entity.Null;
+    private Entity _previewRifleSling = Entity.Null;
     private string _previewProto = string.Empty;
     private bool _rigReady;
     private readonly List<string> _protoIds = new();
@@ -244,7 +250,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     /// <summary>Configures an isolated, clean side/rear reference capture frame in the Procedural Motion Editor.</summary>
     public void SetCapturePose(
         PreviewMode mode, float yaw, float pitch, float distance, Vector3 focusOffset,
-        float forcedCyclePhase = -1f, float forcedActionTime = -1f, bool hideUi = true)
+        float forcedCyclePhase = -1f, float forcedActionTime = -1f, bool hideUi = true, float forcedLeadSign = 1f)
     {
         _mode = mode;
         _modeTimer = forcedActionTime >= 0f ? forcedActionTime : 0.01f;
@@ -278,7 +284,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 _ => 0f,
             };
             bool snapCrouch = mode is PreviewMode.Crouch or PreviewMode.CrouchWalk or PreviewMode.CrouchRun;
-            bool snapCrawl = mode is PreviewMode.FrontCrawl or PreviewMode.WalkCrawl or PreviewMode.BackCrawl;
+            bool snapCrawl = mode is PreviewMode.FrontCrawl or PreviewMode.WalkCrawl or PreviewMode.BackCrawl or PreviewMode.ProneIdle or PreviewMode.SupineIdle;
             _simVel = Vector3.UnitZ * snapSpd;
             mv.Velocity = _simVel;
             mv.Crouch = snapCrouch ? 1f : 0f;
@@ -287,8 +293,9 @@ public sealed class ProceduralEditorSystem : EntitySystem
             mv.SlowWalkActive = mode == PreviewMode.WalkCrawl;
             mv.CrawlHeld = snapCrawl;
             mv.CrawlWeight = snapCrawl ? 1f : 0f;
-            mv.CrawlSupine = mode == PreviewMode.BackCrawl;
-            mv.CrawlSupineBlend = mode == PreviewMode.BackCrawl ? 1f : 0f;
+            mv.CrawlSupine = mode is PreviewMode.BackCrawl or PreviewMode.SupineIdle;
+            mv.CrawlSupineBlend = mv.CrawlSupine ? 1f : 0f;
+            mv.ProneSettleBlend = mode == PreviewMode.ProneIdle ? 1f : 0f;
             mv.Tilt = Vector2.Zero;
             _procedural.PreviewAirGroundDist.Remove(_preview);
             _procedural.PreviewFallRecovery.Remove(_preview);
@@ -318,7 +325,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 wh.HasSolvedWeaponPose = false;
             }
             SyncPreviewSword(IsSwordPreviewMode(mode));
-            SyncPreviewRifle(IsWeaponHandlingPreviewMode(mode));
+            SyncPreviewRifle(IsWeaponHandlingPreviewMode(mode), IsSlingPreviewMode(mode));
             bool isAirFlip = mode is PreviewMode.AirFrontFlip or PreviewMode.AirBackFlip or PreviewMode.AirSideFlip;
             bool isAirOther = mode is PreviewMode.AirFreefallArch or PreviewMode.AirPreImpactBrace or PreviewMode.ZeroGFloat or PreviewMode.FallFlail or PreviewMode.FallHeadShield or PreviewMode.FallUkemiBrace;
             if (isAirFlip || isAirOther)
@@ -391,6 +398,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 l.SmoothedSpeed = snapSpd;
                 l.StrideAmount = snapSpd > 0.1f ? 1f : 0f;
                 l.Sneak = mv.Crouch;
+                l.IdleLeadSign = forcedLeadSign < 0f ? -1f : 1f;
                 if (forcedCyclePhase >= 0f) l.CurrentPhase = forcedCyclePhase;
             }
         }
@@ -439,6 +447,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 _modeTimer = _forcedActionTime;
         }
 
+        Edits.Update(busy: !_rigReady);
         if (!_captureHideUi) DrawOverlay();
 
         _uiDirty |= _rigReady;
@@ -453,7 +462,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _protoLabel = Proto.FindWidget(root, "ProtoLabel");
@@ -513,7 +522,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private void DespawnPreview()
     {
         SyncPreviewSword(false);
-        SyncPreviewRifle(false);
+        SyncPreviewRifle(false, false);
         if (SkeletonHierarchy.IsAlive(_preview)) DespawnEntity(_preview);
         _preview = Entity.Null;
         _rigReady = false;
@@ -565,6 +574,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
 
         _preview = e;
         _previewProto = id;
+        Edits.Reset();
         _rigReady = false;
         _modeTimer = 0f;
         _treadmillScroll = 0f;
@@ -643,7 +653,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             cs.ClinchMove = CombatTechniqueKind.None;
         }
         SyncPreviewSword(IsSwordPreviewMode(_mode));
-        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode), IsSlingPreviewMode(_mode));
         if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
         {
             ref var wh = ref _preview.Get<WeaponHandlingComponent>();
@@ -859,6 +869,16 @@ public sealed class ProceduralEditorSystem : EntitySystem
                 wantCrawl = true;
                 wantSupine = true;
                 break;
+            case PreviewMode.ProneIdle:
+                targetSpeed = 0f;
+                wantCrawl = true;
+                mv.ProneSettleBlend = 1f;
+                break;
+            case PreviewMode.SupineIdle:
+                targetSpeed = 0f;
+                wantCrawl = true;
+                wantSupine = true;
+                break;
             case PreviewMode.Handstand:
                 if (mv.Handstand == HandstandPhase.None && _modeTimer > 0.25f)
                 {
@@ -976,11 +996,15 @@ public sealed class ProceduralEditorSystem : EntitySystem
         or PreviewMode.WeaponRelaxedCarry or PreviewMode.WeaponPatrolSling or PreviewMode.WeaponBackSling
         or PreviewMode.WeaponShoulderSling or PreviewMode.WeaponDonSling or PreviewMode.WeaponSwimToBack;
 
+    private static bool IsSlingPreviewMode(PreviewMode mode) => mode is
+        PreviewMode.WeaponPatrolSling or PreviewMode.WeaponBackSling or PreviewMode.WeaponShoulderSling
+        or PreviewMode.WeaponDonSling or PreviewMode.WeaponSwimToBack;
+
     private static void ConfigureWeaponHandlingPreview(ref WeaponHandlingComponent wh, PreviewMode mode, float phase)
     {
         wh.PreviewOverride = true;
         wh.PreviewWeaponId = "M16";
-        wh.HasSling = true;
+        wh.HasSling = IsSlingPreviewMode(mode);
         wh.ActionPhase = Math.Clamp(phase, 0f, 1f);
         wh.ActiveAction = WeaponHandlingAction.None;
         switch (mode)
@@ -1004,27 +1028,61 @@ public sealed class ProceduralEditorSystem : EntitySystem
         }
     }
 
-    private void SyncPreviewRifle(bool wantRifle)
+    private void SyncPreviewRifle(bool wantRifle, bool wantSling)
     {
         if (!SkeletonHierarchy.IsAlive(_preview))
         {
+            if (SkeletonHierarchy.IsAlive(_previewRifleSling)) DespawnEntity(_previewRifleSling);
+            _previewRifleSling = Entity.Null;
             if (SkeletonHierarchy.IsAlive(_previewRifle)) DespawnEntity(_previewRifle);
             _previewRifle = Entity.Null;
             return;
         }
         if (wantRifle)
         {
-            if (SkeletonHierarchy.IsAlive(_previewRifle) && new WeaponView(_preview).Held == _previewRifle) return;
-            if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
-            if (HandsSystem.All(_preview).Length == 0) return;
-            if (_weaponGrips.Give(_preview, "M16"))
-                _previewRifle = new WeaponView(_preview).Held;
+            if (!SkeletonHierarchy.IsAlive(_previewRifle) || new WeaponView(_preview).Held != _previewRifle)
+            {
+                if (!_preview.Has<NaturalWeaponsComponent>()) AddComponent(_preview, new NaturalWeaponsComponent());
+                if (HandsSystem.All(_preview).Length == 0) return;
+                if (_weaponGrips.Give(_preview, "M16"))
+                    _previewRifle = new WeaponView(_preview).Held;
+            }
+            if (SkeletonHierarchy.IsAlive(_previewRifle))
+            {
+                if (wantSling)
+                {
+                    if (!SkeletonHierarchy.IsAlive(_previewRifleSling))
+                    {
+                        var sling = Proto.SpawnFromPrototype("RifleSling");
+                        if (SkeletonHierarchy.IsAlive(sling))
+                        {
+                            _hierarchy.AttachChild(_previewRifle, sling);
+                            _previewRifleSling = sling;
+                        }
+                    }
+                }
+                else if (SkeletonHierarchy.IsAlive(_previewRifleSling))
+                {
+                    _hierarchy.DetachChild(_previewRifle, _previewRifleSling);
+                    DespawnEntity(_previewRifleSling);
+                    _previewRifleSling = Entity.Null;
+                }
+            }
         }
-        else if (SkeletonHierarchy.IsAlive(_previewRifle))
+        else
         {
-            _hands.LetGo(_preview, _previewRifle);
-            DespawnEntity(_previewRifle);
-            _previewRifle = Entity.Null;
+            if (SkeletonHierarchy.IsAlive(_previewRifleSling))
+            {
+                if (SkeletonHierarchy.IsAlive(_previewRifle)) _hierarchy.DetachChild(_previewRifle, _previewRifleSling);
+                DespawnEntity(_previewRifleSling);
+                _previewRifleSling = Entity.Null;
+            }
+            if (SkeletonHierarchy.IsAlive(_previewRifle))
+            {
+                _hands.LetGo(_preview, _previewRifle);
+                DespawnEntity(_previewRifle);
+                _previewRifle = Entity.Null;
+            }
         }
     }
 
@@ -1057,7 +1115,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             sw.Weight = Vector2.Zero;
         }
         SyncPreviewSword(false);
-        SyncPreviewRifle(true);
+        SyncPreviewRifle(true, IsSlingPreviewMode(_mode));
         if (!_preview.Has<WeaponHandlingComponent>())
             AddComponent(_preview, WeaponHandlingComponent.Default);
         ref var wh = ref _preview.Get<WeaponHandlingComponent>();
@@ -1265,7 +1323,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
         }
 
         SyncPreviewSword(IsSwordPreviewMode(_mode));
-        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode), IsSlingPreviewMode(_mode));
         if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
         {
             ref var wh = ref _preview.Get<WeaponHandlingComponent>();
@@ -1314,7 +1372,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
             cs.ClinchMove = CombatTechniqueKind.None;
         }
         SyncPreviewSword(IsSwordPreviewMode(_mode));
-        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode));
+        SyncPreviewRifle(IsWeaponHandlingPreviewMode(_mode), IsSlingPreviewMode(_mode));
         if (_preview.Has<WeaponHandlingComponent>() && !IsWeaponHandlingPreviewMode(_mode))
         {
             ref var wh = ref _preview.Get<WeaponHandlingComponent>();
@@ -2254,6 +2312,89 @@ public sealed class ProceduralEditorSystem : EntitySystem
             _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
     }
 
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_rigReady ? _preview.Get<ProceduralMotionConfigComponent>() : null, _rigReady ? MoveFields.ToDictionary(f => f.Name, f => (float)f.GetValue(_preview.Get<CombatMovementComponent>())!) : null], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        if (!_rigReady || was[0] is not ProceduralMotionConfigComponent config || was[1] is not Dictionary<string, float> move) return;
+        _preview.Get<ProceduralMotionConfigComponent>() = config;
+        object moving = _preview.Get<CombatMovementComponent>();
+        foreach (var field in MoveFields) field.SetValue(moving, move[field.Name]);
+        _preview.Get<CombatMovementComponent>() = (CombatMovementComponent)moving;
+        _uiDirty = true;
+    }
+
+    private static readonly System.Reflection.FieldInfo[] MoveFields = new[]
+    {
+        nameof(CombatMovementComponent.WalkSpeed), nameof(CombatMovementComponent.RunSpeed), nameof(CombatMovementComponent.RollMinSpeed),
+        nameof(CombatMovementComponent.RollMaxSpeed), nameof(CombatMovementComponent.RollFriction), nameof(CombatMovementComponent.RollRadius),
+        nameof(CombatMovementComponent.RollRunSpeed), nameof(CombatMovementComponent.CrouchFrequency), nameof(CombatMovementComponent.CrouchDamping),
+        nameof(CombatMovementComponent.PushAccel), nameof(CombatMovementComponent.BrakeAccel),
+    }.Select(name => typeof(CombatMovementComponent).GetField(name)!).ToArray();
+
+    /// <summary>Writes the values that were changed into the character's file.</summary>
+    public bool Save()
+    {
+        if (!_rigReady) { SetStatus("The character isn't ready yet."); return false; }
+        var fresh = Proto.SpawnFromPrototype(_previewProto);
+        var config = fresh.Has<ProceduralMotionConfigComponent>() ? fresh.Get<ProceduralMotionConfigComponent>() : ProceduralMotionConfigComponent.Default;
+        var move = fresh.Has<CombatMovementComponent>() ? fresh.Get<CombatMovementComponent>() : new CombatMovementComponent();
+        DespawnEntity(fresh);
+        try
+        {
+            string path = string.Empty;
+            int count = SaveChanges("ProceduralMotionConfig", typeof(ProceduralMotionConfigComponent).GetFields(), config, _preview.Get<ProceduralMotionConfigComponent>(), ref path)
+                + SaveChanges("CombatMovement", MoveFields, move, _preview.Get<CombatMovementComponent>(), ref path);
+            Edits.Saved();
+            SetStatus(count == 0 ? "Nothing was changed." : $"Saved {count} values of '{_previewProto}' to {Path.GetFileName(path)}. The next one that appears has them.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogError($"Saving the motion of '{_previewProto}' failed: {ex.Message}");
+            SetStatus($"Save failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private int SaveChanges(string component, IEnumerable<System.Reflection.FieldInfo> fields, object saved, object now, ref string path)
+    {
+        var changed = new Dictionary<string, string>();
+        foreach (var f in fields)
+        {
+            if (f.IsStatic || f.IsLiteral) continue;
+            if (f.FieldType != typeof(float) && f.FieldType != typeof(int) && f.FieldType != typeof(bool)) continue;
+            var sVal = f.GetValue(saved);
+            var nVal = f.GetValue(now);
+            if (Equals(sVal, nVal) || nVal == null) continue;
+            string key = YamlDotNet.Serialization.NamingConventions.CamelCaseNamingConvention.Instance.Apply(f.Name);
+            changed[key] = nVal switch
+            {
+                float fl => PrototypeFileWriter.F(fl),
+                bool b => b ? "true" : "false",
+                _ => Convert.ToString(nVal, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty
+            };
+        }
+        if (changed.Count == 0) return 0;
+        // A component of its own stands in for the parent's, so it starts with what the parent's has.
+        var inherited = Proto.TryGetEntityPrototype(_previewProto)?.Components.FirstOrDefault(c => string.Equals(c.Key, component, StringComparison.OrdinalIgnoreCase)).Value;
+        path = EntityFieldAuthoring.Save(_previewProto, component, changed, inherited, out string text);
+        Proto.ReloadEntityComponent(_previewProto, component, text);
+        return changed.Count;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(Edits.Changed)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
+    }
+
     [Event]
     public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
     {
@@ -2268,7 +2409,8 @@ public sealed class ProceduralEditorSystem : EntitySystem
         if (_table != null && _table.TryHandle(action, widget, text, _props, out int row, out bool changed))
         {
             _propIndex = row;
-            if (changed) SetStatus($"Updated {_props[row].Name} -> {_props[row].Show()}");
+            if (!changed) return;
+            SetStatus($"Updated {_props[row].Name} -> {_props[row].Show()}");
             return;
         }
 
@@ -2314,6 +2456,9 @@ public sealed class ProceduralEditorSystem : EntitySystem
                     SetStatus("Reset ProceduralMotionConfig to defaults.");
                 }
                 break;
+            case "proc:save":
+                Save();
+                break;
             case "proc:apply-world":
                 ApplyConfigToLiveWorld();
                 break;
@@ -2351,7 +2496,7 @@ public sealed class ProceduralEditorSystem : EntitySystem
     private EditorDropdowns MakeDropdowns()
     {
         var d = new EditorDropdowns(Proto, _interaction, "proc");
-        d.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_previewProto), i => LoadPrototype(_protoIds[i]));
+        d.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_previewProto), i => _leaveGuard.Switch(Edits.Changed, _protoIds[i], SetStatus, LoadPrototype));
         d.Add("mode", "ModeLabel", Enum.GetNames<PreviewMode>, () => (int)_mode, i => { _mode = (PreviewMode)i; RestartMode(); });
         d.Add("cat", "CategoryLabel", Enum.GetNames<ParamCategory>, () => (int)_category, i => { _category = (ParamCategory)i; RebuildProps(); });
         return d;

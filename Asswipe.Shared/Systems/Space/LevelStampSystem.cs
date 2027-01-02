@@ -44,6 +44,7 @@ public sealed class LevelStampSystem : EntitySystem
     private readonly Dictionary<string, (DateTime Written, MapDocument Level, ShipHull Hull)> _levels = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>The levels a stamp is in, outermost first, by its number. Its own is the last.</summary>
     private readonly Dictionary<int, string[]> _chains = new();
+    private readonly Dictionary<int, (PlanetGround Ground, int OwnerId)> _gradedStamps = new();
     private int _last;
     private float _waited;
 
@@ -67,7 +68,13 @@ public sealed class LevelStampSystem : EntitySystem
     }
 
     [Event]
-    public void OnMapUnloaded(ref MapUnloadedEvent ev) => _chains.Clear();
+    public void OnMapUnloaded(ref MapUnloadedEvent ev)
+    {
+        foreach (var (_, graded) in _gradedStamps)
+            graded.Ground.ClearGradePads(graded.OwnerId);
+        _gradedStamps.Clear();
+        _chains.Clear();
+    }
 
     public override void Update(float deltaTime)
     {
@@ -174,7 +181,7 @@ public sealed class LevelStampSystem : EntitySystem
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             var level = SolarSystem.Level(what.Latitude, what.Longitude);
             double over = ground.Radius + what.Height;
-            if (!what.Moves) over = Highest(ground, level, leans, hull) + what.Height - hull.Center.Y + hull.Half.Y;
+            if (!what.Moves) over = GradeBase(ground, level, leans, hull) + what.Height - hull.Center.Y + hull.Half.Y;
             at = frame.Out(Vector3D.Transform(Vector3D<double>.UnitY * over, level));
             turn = Quaternion.Normalize(new SpacePose(default, frame.Turn * level).TurnFloat * leans);
             return true;
@@ -190,11 +197,16 @@ public sealed class LevelStampSystem : EntitySystem
         return true;
     }
 
-    /// <summary>How far from the planet's middle the origin of a level has to be so that its own y = 0 clears the ground under all of it.</summary>
-    private static double Highest(PlanetGround ground, Quaternion<double> level, Quaternion leans, in ShipHull hull)
+    /// <summary>
+    /// Balanced cut-and-fill base elevation (55th percentile of unmodified <see cref="PlanetGround.RawHeightOf"/> under the
+    /// stamp footprint) so static surface stamps embed cleanly into hillsides with uphill cuts and downhill fills instead of
+    /// floating on stilts above the highest corner.
+    /// </summary>
+    private static double GradeBase(PlanetGround ground, Quaternion<double> level, Quaternion leans, in ShipHull hull)
     {
         var up = Vector3D.Transform(Vector3D<double>.UnitY, level);
-        double highest = double.NegativeInfinity;
+        Span<double> samples = stackalloc double[Probes * Probes];
+        int n = 0;
         for (int i = 0; i < Probes; i++)
         for (int j = 0; j < Probes; j++)
         {
@@ -202,9 +214,10 @@ public sealed class LevelStampSystem : EntitySystem
             side.Y = 0f;
             var out_ = up * ground.Radius + Vector3D.Transform(Vector3.Transform(side, leans).ToDouble(), level);
             var way = Vector3D.Normalize(out_);
-            highest = Math.Max(highest, Vector3D.Dot(way * (ground.Radius + ground.Underfoot(way)), up));
+            samples[n++] = Vector3D.Dot(way * (ground.Radius + ground.RawHeightOf(way)), up);
         }
-        return highest;
+        samples[..n].Sort();
+        return samples[(int)((n - 1) * 0.55)];
     }
 
     /// <summary>The path of a satellite. Null rails, and true, where nothing pulls: it only drifts.</summary>
@@ -270,6 +283,86 @@ public sealed class LevelStampSystem : EntitySystem
         return true;
     }
 
+    /// <summary>
+    /// Detailed orbital preview for editors: computes the path points, periapsis/apoapsis positions in space <paramref name="slot"/>,
+    /// prograde velocity direction, inclination, eccentricity, and whether the orbit clears terrain — even when it impacts the body!
+    /// </summary>
+    public bool TryOrbitDetails(in LevelStampComponent what, in TransformComponent stands, int points, List<Vector3D<double>> path,
+        out int slot, out Vector3D<double> at, out Quaternion turn, out ShipHull hull,
+        out double lowOverRadius, out double highOverRadius, out double maxTerrainElev, out double period,
+        out double eccentricity, out double inclinationDeg,
+        out Vector3D<double> periPos, out Vector3D<double> apoPos, out Vector3D<double> velWorld, out bool crashes)
+    {
+        path.Clear();
+        (slot, at, turn, hull) = (0, default, Quaternion.Identity, default);
+        (lowOverRadius, highOverRadius, maxTerrainElev, period, eccentricity, inclinationDeg) = (0, 0, 0, 0, 0, 0);
+        (periPos, apoPos, velWorld, crashes) = (default, default, default, false);
+
+        if (!TryLevel(what.Level, out _, out hull, out _)) return false;
+        if (!TryStart(what, stands, hull, out slot, out at, out turn, out _)) return false;
+        if (!what.Moves || !_bodies.TrySky(out var system, out double now, out _) || !_bodies.TryPlanet(slot, out string home, out var frame)) return false;
+
+        int from = system.IndexOf(home);
+        int body = what.On.Length > 0 ? system.IndexOf(what.On) : from;
+        if (from < 0 || body < 0) return false;
+
+        double mu = system.Bodies[body].Mu * 1e9;
+        double radius = system.Bodies[body].Radius * 1000.0;
+        if (_bodies.PlanetOf(system.Bodies[body].Id) is var planet && planet != Entity.Null)
+            maxTerrainElev = _ground.Of(planet.Get<PlanetComponent>()).Highest;
+
+        Quaternion<double> toSystem;
+        Vector3D<double> place;
+        if (body == from)
+        {
+            toSystem = Quaternion<double>.Normalize(system.Turned(body, now) * Quaternion<double>.Conjugate(frame.Turn));
+            place = Vector3D.Transform(at - frame.Middle, toSystem);
+        }
+        else
+        {
+            var standing = system.Standing(body, what.Latitude, what.Longitude, now);
+            place = Vector3D.Transform(Vector3D<double>.UnitY * (radius + what.Height), standing);
+            var wasHere = Quaternion<double>.Normalize(frame.Turn * Quaternion<double>.Conjugate(system.Turned(from, now)));
+            toSystem = Quaternion<double>.Conjugate(wasHere);
+        }
+
+        var up = Vector3D.Normalize(place);
+        var north = Vector3D.Transform(Vector3D<double>.UnitY, system.Turned(body, now));
+        var east = Vector3D.Cross(north, up);
+        east = east.Length < 1e-9 ? Vector3D.Normalize(Vector3D.Cross(up, Vector3D<double>.UnitX)) : Vector3D.Normalize(east);
+        var localNorth = Vector3D.Cross(up, east);
+        var speed = east * what.Velocity.X + up * what.Velocity.Y + localNorth * what.Velocity.Z;
+
+        var orb = new Orbit(place, speed, mu, now);
+        var (low, high) = orb.Range;
+        lowOverRadius = low - radius;
+        highOverRadius = double.IsFinite(high) ? high - radius : double.PositiveInfinity;
+        period = orb.Period;
+        crashes = low < radius + maxTerrainElev;
+
+        double rLen = place.Length;
+        var eVec = (place * (speed.LengthSquared / mu - 1.0 / rLen)) - speed * (Vector3D.Dot(place, speed) / mu);
+        eccentricity = eVec.Length;
+        var hVec = Vector3D.Cross(place, speed);
+        inclinationDeg = hVec.Length > 1e-9
+            ? Math.Acos(Math.Clamp(Vector3D.Dot(Vector3D.Normalize(hVec), Vector3D.Normalize(north)), -1.0, 1.0)) * (180.0 / Math.PI)
+            : 0.0;
+
+        var rails = new RailsComponent { Body = system.Bodies[body].Id, Position = place, Velocity = speed, Mu = mu, Since = now, Turn = Quaternion<double>.Identity };
+        if (points > 0) _rails.Trace(rails, slot, points, path);
+
+        // Convert periapsis, apoapsis, and velocity back into space `slot`.
+        var fromSystem = Quaternion<double>.Conjugate(toSystem);
+        var bodyMiddle = body == from
+            ? frame.Middle
+            : frame.Middle + Vector3D.Transform(system.Between(from, body, now), fromSystem);
+        var periDir = eccentricity > 1e-5 ? Vector3D.Normalize(eVec) : Vector3D.Normalize(place);
+        periPos = bodyMiddle + Vector3D.Transform(periDir * low, fromSystem);
+        apoPos = double.IsFinite(high) ? bodyMiddle + Vector3D.Transform(-periDir * high, fromSystem) : default;
+        velWorld = Vector3D.Transform(speed, fromSystem);
+        return true;
+    }
+
     // ------------------------------------------------------------------ stamping
 
     /// <summary>Whether a stamp can go where it says, in the map as it is.</summary>
@@ -329,6 +422,7 @@ public sealed class LevelStampSystem : EntitySystem
         bool ship = level.Settings is { } settings && (Proto.Has<ShipComponent>(settings) || Proto.Has<SpinComponent>(settings));
         if (!what.Moves && !ship)
         {
+            GradeSurfaceForStamp(state.Id, what, at, turn, hull);
             stamp.Get<LevelStampStateComponent>() = state with { Loaded = true, Slot = slot, At = at, Turn = turn, Hull = hull };
             Pin(stamp, at, turn);
             Begun(_maps.Stamp(level, what.Level, state.MapInit, new StampPlace(at, turn, state.Id), slot, own: false), state.MapInit);
@@ -366,6 +460,33 @@ public sealed class LevelStampSystem : EntitySystem
         Begun(spawned, state.MapInit);
         LogInfo($"Stamped '{what.Level}' as space {made}, {(rails == null ? "drifting" : $"around {rails.Value.Body}")}.");
         return true;
+    }
+
+    private void GradeSurfaceForStamp(int stampId, in LevelStampComponent what, in Vector3D<double> at, Quaternion turn, in ShipHull hull)
+    {
+        if (what.On.Length == 0 || what.Height > 4.0) return;
+        var planet = _bodies.PlanetOf(what.On);
+        if (planet == Entity.Null) return;
+        var ground = _ground.Of(planet.Get<PlanetComponent>());
+        var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+
+        var invTurn = Quaternion.Inverse(frame.TurnFloat);
+        var bottomWorld = at + Vector3.Transform(new Vector3(hull.Center.X, hull.Center.Y - hull.Half.Y, hull.Center.Z), turn).ToDouble();
+        var localRot = Quaternion.Normalize(invTurn * turn);
+        var axX = Vector3.Transform(Vector3.UnitX, localRot).ToDouble();
+        var axY = Vector3.Transform(Vector3.UnitY, localRot).ToDouble();
+        var axZ = Vector3.Transform(Vector3.UnitZ, localRot).ToDouble();
+        var localCenter = frame.In(bottomWorld) - axY * 0.05;
+
+        double halfX = Math.Max(2.0, hull.Half.X + 1.4);
+        double halfZ = Math.Max(2.0, hull.Half.Z + 1.4);
+        double blend = Math.Clamp(Math.Max(halfX, halfZ) * 0.38, 4.5, 16.0);
+        double corner = Math.Clamp(Math.Min(halfX, halfZ) * 0.25, 0.8, 4.0);
+        var pad = new TerrainGradePad(localCenter, axY, axX, axZ, halfX, halfZ, blend, ground.Radius, TerrainGradePad.PriorityStamp, corner);
+
+        int ownerId = (stampId & 0x0FFFFFFF) | 0x40000000;
+        ground.SetGradePads(ownerId, new[] { pad });
+        _gradedStamps[stampId] = (ground, ownerId);
     }
 
     /// <summary>The marker stands where the level is, so that whoever lists or picks stamps finds it.</summary>
@@ -429,7 +550,12 @@ public sealed class LevelStampSystem : EntitySystem
                 if (!e.Has<ParentComponent>() && !e.Has<GhostComponent>() && slots.Contains(_spaces.SlotOf(e)) && !(e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().PlayerControlled)) gone.Add(e);
             });
         foreach (var e in gone) if (e.IsAlive()) DespawnEntity(e);
-        foreach (int id in ids) _chains.Remove(id);
+        foreach (int id in ids)
+        {
+            _chains.Remove(id);
+            if (_gradedStamps.Remove(id, out var graded))
+                graded.Ground.ClearGradePads(graded.OwnerId);
+        }
         _bodies.Look();
         return true;
     }

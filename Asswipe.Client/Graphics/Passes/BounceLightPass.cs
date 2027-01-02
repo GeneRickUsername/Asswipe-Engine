@@ -232,18 +232,43 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
             if (_eyes.TryAdd(_beyond[i].Space, _beyond[i].Eye)) Own(_beyond[i].Space, false);
         }
         _mouths.Write(_mouthSets.GetMappedSpan<byte>().Slice((int)region * MouthTable.Size, MouthTable.Size), _through, _seen, _lens, _lightRadii, Rules.LeastBend);
-        if (traces) Cache.Take(Math.Clamp((int)(Rules.RaysPerFrame * Effort) / (RaysPerProbe * ProbeKey.Probes), 1, MostJobs), _time, space => _eyes.TryGetValue(space, out var eye) ? eye : null, _taken);
+        if (traces)
+        {
+            // Full ray budget while unseen/disturbed near chunks are warming up; once steady, trace every 2nd frame at 1/2 jobs
+            // so indoor rooms & alleys converge quickly and smoothly without saturating GPU compute.
+            bool urgent = Cache.HasUrgent(_time);
+            if (urgent || (_frame & 1) == 0)
+            {
+                int fullJobs = Math.Clamp((int)(Rules.RaysPerFrame * Effort) / (RaysPerProbe * ProbeKey.Probes), 1, MostJobs);
+                int jobs = urgent ? fullJobs : Math.Max(1, fullJobs / 2);
+                Cache.Take(jobs, _time, space => _eyes.TryGetValue(space, out var eye) ? eye : null, _taken);
+            }
+            else _taken.Clear();
+        }
         else _taken.Clear();
         foreach (var key in Cache.Gone) Table.Set(key, null);
         Cache.Gone.Clear();
         foreach (var chunk in _taken) if (chunk.Passes == 0) Table.Set(chunk.Key, chunk.Slot);
 
-        Barrier(cmd, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit);
-        SendTable(cmd, region);
-        SendPlaces(cmd, region, sky, openSky);
-        Barrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
-        if (_taken.Count > 0) Trace(cmd, region, sky);
-        Barrier(cmd, PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit);
+        if (_taken.Count > 0 || Table.Changed.Count > 0)
+        {
+            Barrier(cmd, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit);
+            SendTable(cmd, region);
+            SendPlaces(cmd, region, sky, openSky);
+            if (_taken.Count > 0)
+            {
+                Barrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit);
+                Trace(cmd, region, sky);
+            }
+            Barrier(cmd, PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit);
+        }
+        else
+        {
+            // Light-weight places update only (no trace dispatch, no Fragment/Compute pre-stall!)
+            Barrier(cmd, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit);
+            SendPlaces(cmd, region, sky, openSky);
+            Barrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit);
+        }
     }
 
     /// <summary>Asks the picture which chunks it needs: outside any rendering pass, once its depth and normals can be read.</summary>
@@ -278,22 +303,41 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     /// <summary>Takes in what was asked for when this frame's memory was last used. The card is done with that.</summary>
     private void Hear(int region)
     {
-        var marks = _marks.GetMappedSpan<uint>().Slice(region * Marks, Marks);
         var asked = _asked[region];
-        if (asked.Any)
+        if (!asked.Any) return;
+
+        // Scan 64 bits (2 uints) at a time and only zero out non-zero entries: avoids writing 82 KB of redundant
+        // zeroes across PCIe every frame when >98% of the mark buffer is already zero!
+        var marks = _marks.GetMappedSpan<uint>().Slice(region * Marks, Marks);
+        var marks64 = MemoryMarshal.Cast<uint, ulong>(marks);
+        const int pixel64 = PixelMarks / 2;
+        const int light64 = LightMarks / 2;
+
+        for (int part = 0; part < 3; part++)
         {
-            for (int part = 0; part < 3; part++)
+            _once.Clear();
+            int start64 = part switch { 0 => 0, 1 => pixel64, _ => pixel64 + light64 };
+            int end64   = part switch { 0 => pixel64, 1 => pixel64 + light64, _ => marks64.Length };
+            bool isPixel = part != 1;
+            for (int i = start64; i < end64; i++)
             {
-                _once.Clear();
-                foreach (uint mark in part switch { 0 => marks[..PixelMarks], 1 => marks.Slice(PixelMarks, LightMarks), _ => marks[(PixelMarks + LightMarks)..] })
+                ulong pair = marks64[i];
+                if (pair == 0) continue;
+                marks64[i] = 0;
+                uint m0 = (uint)pair;
+                if (m0 != 0 && m0 <= ProbeTable.Size && _once.Add(m0))
                 {
-                    if (mark == 0 || mark > ProbeTable.Size || !_once.Add(mark)) continue;
-                    var key = ProbeTable.Read((int)mark - 1, asked.Spaces, asked.Bases);
-                    if (key.Space >= 0) Cache.See(key, pixel: part != 1, _time);
+                    var key = ProbeTable.Read((int)m0 - 1, asked.Spaces, asked.Bases);
+                    if (key.Space >= 0) Cache.See(key, pixel: isPixel, _time);
+                }
+                uint m1 = (uint)(pair >> 32);
+                if (m1 != 0 && m1 <= ProbeTable.Size && _once.Add(m1))
+                {
+                    var key = ProbeTable.Read((int)m1 - 1, asked.Spaces, asked.Bases);
+                    if (key.Space >= 0) Cache.See(key, pixel: isPixel, _time);
                 }
             }
         }
-        marks.Clear();
         asked.Any = false;
     }
 

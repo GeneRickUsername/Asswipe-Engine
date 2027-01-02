@@ -17,5 +17,11 @@ public struct TerrainInstanceData
     public Vector3 Up;
     public uint BiomeBufferOffset;
     public uint BiomeCount;
-    private readonly uint _a, _b, _c;
+    public float PlanetRadius;
+    public uint InteractionTilesPerSide;
+    public uint PlanetSeedHash;
+    public float PlanetRelief;
+    public float _pad0;
+    public float _pad1;
+    public float _pad2;
 }

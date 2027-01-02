@@ -276,9 +276,15 @@ public sealed class WidgetRenderSystem : EntitySystem
         var font = _fonts.GetFont(text.Font, text.FontSize);
         if (font == null) return;
 
-        Vector2 textSize = FontManager.MeasureText(font, text.Text);
         Vector2 innerPos = rect.ComputedPosition + new Vector2(text.Padding.X, text.Padding.Y);
         Vector2 innerSize = rect.ComputedSize - new Vector2(text.Padding.X + text.Padding.Z, text.Padding.Y + text.Padding.W);
+
+        // Skip expensive FontStashSharp MeasureText shaping pass whenever alignment only needs single-line height!
+        bool needWidth = text.HorizontalAlignment != WidgetAlignment.Start;
+        bool needHeight = text.VerticalAlignment != WidgetAlignment.Start && text.Text.IndexOf('\n') >= 0;
+        Vector2 textSize = (needWidth || needHeight)
+            ? FontManager.MeasureText(font, text.Text)
+            : new Vector2(0f, font.LineHeight);
 
         float x = text.HorizontalAlignment switch
         {

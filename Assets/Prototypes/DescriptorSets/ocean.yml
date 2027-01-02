@@ -24,3 +24,16 @@
       descriptorType: CombinedImageSampler
       count: 1
       stageFlags: VertexBit | FragmentBit
+    # Local 2D shallow-water sea wake/foam/wet-sand sim & local 2D advected wind sim (LocalFluidPass)
+    - binding: 5
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: VertexBit | FragmentBit
+    - binding: 6
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: VertexBit | FragmentBit
+    - binding: 7
+      descriptorType: UniformBuffer
+      count: 1
+      stageFlags: VertexBit | FragmentBit

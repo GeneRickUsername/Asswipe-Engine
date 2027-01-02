@@ -1,14 +1,19 @@
 using System.Globalization;
+using Arch.Core.Extensions;
 using Asswipe.Client.Systems.UI;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Maps;
+using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>Edits the state at map start in the system axes, relative to the body's parent.</summary>
-internal sealed class MapOrbitProperties(SolarSystem system, SkyPlaceComponent sky, MapEntity settings, int index)
+internal sealed class MapOrbitProperties(SolarSystem system, SkyPlaceComponent sky, MapEntity settings, int index, SolarBodySystem? bodies = null, GroundSystem? ground = null)
 {
     private readonly double _epoch = sky.Hours * 3600;
     private readonly List<SkyOrbit> _states = [.. sky.Orbits ?? []];
@@ -19,6 +24,27 @@ internal sealed class MapOrbitProperties(SolarSystem system, SkyPlaceComponent s
         int parent = system.Around(index);
         yield return new("Relative to", () => parent < 0 ? "System origin" : system.Bodies[parent].Id);
         yield return new("Radius (km)", () => Format(body.Radius));
+        if (body.Star)
+        {
+            double tK = ClimateInputs.InferStarTemperatureK(body);
+            yield return new("Star Temp", () => $"{tK:0} K");
+        }
+        else if (bodies != null && ground != null)
+        {
+            var planetEnt = bodies.PlanetOf(body.Id);
+            var loadedGround = planetEnt != Entity.Null ? ground.Soon(planetEnt.Get<PlanetComponent>()) : null;
+            if (loadedGround != null)
+            {
+                var cl = loadedGround.Climate;
+                yield return new("Insolation", () => $"{cl.MeanInsolationWm2:0} W/m2");
+                yield return new("Climate Temp", () => $"{cl.MeanTemperatureC:0.#} C ({cl.MinTemperatureC:0}..{cl.MaxTemperatureC:0})");
+                yield return new("Mean Rain", () => cl.Inputs.HasAtmosphere ? $"{cl.MeanRain * 100f:0}%" : "Airless (0%)");
+                yield return new("Water Cover", () => cl.HasWater ? $"{cl.OceanCoverageFraction * 100f:0.#}% ({loadedGround.SeaLevelMeters:0.#} m)" : "0% (Dry)");
+                yield return new("Circulation", () => cl.TidallyLockedToStar ? "Eyeball (locked)" : cl.CirculationCells > 0 ? $"{cl.CirculationCells}-cell" : "None");
+                if (cl.DrySubSeaBasinCount > 0 || cl.ElevatedLakeBasinCount > 0)
+                    yield return new("Hydrology", () => $"{cl.DrySubSeaBasinCount} dry low, {cl.ElevatedLakeBasinCount} high lake");
+            }
+        }
         foreach (bool speed in new[] { false, true })
         foreach (int axis in new[] { 0, 1, 2 })
         {

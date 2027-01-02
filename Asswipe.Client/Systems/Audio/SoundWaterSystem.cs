@@ -16,12 +16,14 @@ public sealed class SoundWaterSystem : EntitySystem
     public float Ear { get; private set; }
 
     /// <summary>SoundSystem says where the listener is before it places the sounds.</summary>
-    public void Listen(in Vector3D<double> at) => Ear = Under(at);
+    public void Listen(in Vector3D<double> at) => Ear = Under(at, waves: true);
 
     /// <summary>How much of a point is under water (0..1). It is soft at the surface, so that nothing clicks when waves go over it.
     /// Aboard something the sea is that around it, and only a closed room keeps it out.</summary>
-    public float Under(in Vector3D<double> at) =>
-        _sea.Any && _sea.SeenFrom(at, true) is { } sea && sea.Over < Edge && !_sea.Dry(at) ? Math.Clamp(0.5f - sea.Over / (2f * Edge), 0f, 1f) : 0f;
+    public float Under(in Vector3D<double> at) => Under(at, waves: Ear > 0f);
+
+    private float Under(in Vector3D<double> at, bool waves) =>
+        _sea.Any && _sea.SeenFrom(at, waves) is { } sea && sea.Over < Edge && !_sea.Dry(at) ? Math.Clamp(0.5f - sea.Over / (2f * Edge), 0f, 1f) : 0f;
 
     private float Edge => MathF.Max(_scene.Settings.SurfaceEdge, 1e-3f);
 

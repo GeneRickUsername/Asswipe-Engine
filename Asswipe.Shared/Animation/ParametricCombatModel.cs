@@ -73,6 +73,20 @@ public struct ParametricCombatSample
 
     public float LeftHandCurl;
     public float RightHandCurl;
+
+    // --- Live Scabbard Bore Coupling (shared single source of truth with ScabbardPhysicsSystem!) ---
+    /// <summary>When true, ProceduralAnimationSystem aligns the sword's actual blade centerline origin (accounting for hand socket &amp; Grip offset) onto primary EndTarget.</summary>
+    public bool AlignWeaponOriginToTarget;
+    /// <summary>When true, primary weapon origin &amp; BladeDir lock directly onto the live hips-mounted scabbard bore ray at <see cref="LiveBoreDistance"/>.</summary>
+    public bool PinBladeToLiveBore;
+    /// <summary>Distance (m) from live scabbard mouth out along pullDir (0.090m = crossguard flush on mouth; 0.870m = tip completely clear!).</summary>
+    public float LiveBoreDistance;
+    /// <summary>When true (Iaido Noto mune-slide phase), aims BladeDir directly from primary EndTarget through the live scabbard mouth / left thumb V-bridge!</summary>
+    public bool PinMuneToLiveMouth;
+    /// <summary>When true, pins the off-hand directly onto the live scabbard mouth + pullDir * <see cref="OffHandMouthOffset"/>.</summary>
+    public bool PinOffHandToLiveMouth;
+    /// <summary>Signed offset (m) along pullDir from live scabbard mouth for the gripping off-hand (e.g. -0.04m on throat / 0.00m koiguchi thumb bridge).</summary>
+    public float OffHandMouthOffset;
 }
 
 /// <summary>
@@ -242,10 +256,10 @@ public static class ParametricCombatModel
                 break;
 
             case CombatGuardKind.Pflug:
-                // Low-mid centerline guard (Talhoffer): hilt tucked by right hip/ribs, point threatening chest/throat!
+                // Low-mid centerline guard (Talhoffer): hilt held cleanly forward of right hip/ribs so pommel hand clears torso!
                 dropY = -0.15f * sH; pelvPitch = 12f * Deg; pelvYaw = -34f * Deg; chestYaw = 16f * Deg;
                 leftFootZ = +0.36f * sH; rightFootZ = -0.30f * sH; stanceX = hipX + 0.09f * sH;
-                rHand = new(-0.16f * sH, 1.00f * sH, 0.26f * sH);
+                rHand = new(-0.14f * sH, 1.04f * sH, 0.38f * sH);
                 rArmPole = NormalizeSafe(new(-0.75f, -0.45f, -0.48f), -Vector3.UnitX);
                 bladeDir = NormalizeSafe(new(+0.16f, +0.44f, +0.88f), Vector3.UnitZ);
                 edgeNorm = NormalizeSafe(new(-0.12f, +0.89f, -0.44f), Vector3.UnitY);
@@ -688,7 +702,9 @@ public static class ParametricCombatModel
     }
 
     // =========================================================================================================
-    // 3. DRAW & STOW (Western Cross-Draw vs Eastern Iaido Nukitsuke Saya-Biki & Reverse Thumb-Guided Noto!)
+    // 3. DRAW & STOW (Authentic Left-Hip Western Cross-Draw/Stow & Eastern Iaido Nukitsuke Saya-Biki / Noto!)
+    //    Uses ScabbardPhysicsModel.ComputeActiveDrawControl as a SINGLE SOURCE OF TRUTH with ScabbardPhysicsSystem
+    //    so the sword blade stays 100% collinear inside the live scabbard bore (0.090m guard-flush .. 0.870m tip-clear)!
     // =========================================================================================================
 
     private static ParametricCombatSample EvaluateDrawOrStow(
@@ -700,193 +716,286 @@ public static class ParametricCombatModel
         bool isStow = input.Technique == CombatTechniqueKind.StowWeapon;
         bool isIaido = input.Technique == CombatTechniqueKind.Nukitsuke || input.DrawStyle == WeaponDrawStyle.IaidoNukitsuke;
 
-        // Compute the LIVE scabbard mouth & extraction bore in character space from this pose's actual PelvisOffset,
-        // PelvisYawRad, PelvisPitchRad, and dynamic tilt so crouching/turning NEVER misaligns the sword from the scabbard!
-        static (Vector3 Mouth, Vector3 PullDir) LiveScabbardBore(
-            float baseHipY, float sHScale, Vector3 pelOff, float pelYaw, float pelPitch,
-            bool leftHip, float extraPitchRad, float extraRollRad)
+        // Exact Sword.yml dimensions: Crossguard at Z = +0.090m (flush with mouth when seated), Tip at Z = +0.855m -> clears at 0.875m!
+        const float GuardFlushDist = 0.090f;
+        const float TipClearDist = 0.875f;
+
+        // Compute fallback character-space scabbard mouth & extraction bore from the EXACT shared ScabbardPhysicsModel!
+        // (At runtime on a live rig, ProceduralAnimationSystem.Combat reads the exact posed hips bone matrix using this same ctrl!)
+        var ctrl = ScabbardPhysicsModel.ComputeActiveDrawControl(input.Technique, input.DrawStyle, p, mirror: false);
+
+        // Shared exact scabbard mouth & bore pull vector (matching ScabbardPhysicsSystem + Waist socket fit!)
+        static (Vector3 Mouth, Vector3 PullDir) ComputeScabbardBore(
+            float baseHipY, Vector3 pelOff, float pelYaw, float pelPitch, in ScabbardHandControl sc)
         {
-            float sx = (leftHip ? +0.205f : -0.205f) * sHScale;
-            Quaternion qPel = Quaternion.Concatenate(
+            Quaternion qPel = Quaternion.Normalize(Quaternion.Concatenate(
                 Quaternion.CreateFromAxisAngle(Vector3.UnitX, pelPitch),
-                Quaternion.CreateFromAxisAngle(Vector3.UnitY, pelYaw));
+                Quaternion.CreateFromAxisAngle(Vector3.UnitY, pelYaw)));
             Vector3 hipPos = new Vector3(0f, baseHipY, 0f) + pelOff;
-            // Scabbard mouth sits just below/forward of the belt hinge matching SwordBelt.yml (±0.21, 0.0, +0.05)
-            Vector3 mouth = hipPos + Vector3.Transform(new Vector3(sx, -0.01f * sHScale, +0.045f * sHScale), qPel);
-            Quaternion qDyn = Quaternion.Concatenate(
-                Quaternion.CreateFromAxisAngle(Vector3.UnitX, extraPitchRad),
-                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, extraRollRad));
-            Vector3 restTube = NormalizeSafe(new Vector3(leftHip ? +0.02f : -0.02f, -0.84f, -0.54f), -Vector3.UnitY);
-            Vector3 tubeLocal = NormalizeSafe(Vector3.Transform(restTube, qDyn), -Vector3.UnitY);
-            Vector3 pullDir = NormalizeSafe(Vector3.Transform(-tubeLocal, qPel), Vector3.UnitZ);
+            // Default Waist socket fit (PlayerEntity.yml): offset=(0, 0.1227, 0), scale=(1.275, 1.0, 1.3)
+            Vector3 piecePos = hipPos + Vector3.Transform(new Vector3(0f, 0.1227f, 0f), qPel);
+            Vector3 scaledHinge = (ScabbardPhysicsModel.DefaultHingeLocal + sc.HingeShiftLocal) * new Vector3(1.275f, 1.0f, 1.3f);
+            Vector3 hingePos = piecePos + Vector3.Transform(scaledHinge, qPel);
+            Quaternion deltaRot = ScabbardPhysicsModel.ComposeDeltaRotation(sc.PitchRad, sc.RollRad, sc.YawRad);
+            Quaternion scabbardRot = Quaternion.Normalize(Quaternion.Concatenate(deltaRot, qPel));
+            Vector3 mouth = hingePos + Vector3.Transform(ScabbardPhysicsModel.MouthOffsetLocal, scabbardRot);
+            Vector3 pullDir = NormalizeSafe(Vector3.Transform(-ScabbardPhysicsModel.RestTubeDirLocal, scabbardRot), Vector3.UnitZ);
             return (mouth, pullDir);
         }
 
         var s = guard;
         s.HasBladeOrientation = true;
-        s.LockSupportToWeapon = false; // Off-hand actively works the scabbard (saya-biki / koiguchi guide)!
+        s.AlignWeaponOriginToTarget = true;
+        s.LockSupportToWeapon = false;
 
         if (isIaido && !isStow)
         {
-            // --- IAIDO NUKITSUKE (Saya-biki off-hand scabbard pullback + explosive horizontal draw-cut!) ---
-            // 0.00..0.24: Drop hips deeply, right hand grips tsuka on left hip, left hand grips koiguchi (blade seated in bore!)
-            // 0.24..0.52: SAYA-BIKI! Left hand pulls scabbard sharply BACK behind left hip while right hand pulls blade out along bore!
-            // 0.52..0.84: Tip clears koiguchi and whips into explosive horizontal Nukitsuke slash to extended right Zanshin!
-            // 0.84..1.00: Crisp finish / Zanshin!
-            float gripU = Smooth01(p / 0.24f);
-            float drawU = Smooth01((p - 0.24f) / 0.28f);
-            float whipU = Smooth01((p - 0.48f) / 0.14f);
-            float slashU = Smooth01((p - 0.52f) / 0.32f);
-            float drop = (-0.18f * Smooth01(p / 0.45f) + 0.08f * Smooth01((p - 0.72f) / 0.28f)) * sH;
+            // --- EASTERN IAIDO NUKITSUKE (Ref: real_iaido_1..3.jpg, Iaido_drawing_06..09.jpg) ---
+            // 0.00..0.20: Koiguchi-o-kiru — drop hips into low stance, left hand wraps koiguchi at front-left waist,
+            //             right hand acquires tsuka cleanly IN FRONT of belly (zero torso clipping)!
+            // 0.20..0.56: SAYA-BIKI! Left hand yanks scabbard 0.21m back along belt while right hand extracts blade
+            //             100% collinearly along the live bore from 0.090m (seated) -> 0.875m (sayabanare)!
+            // 0.56..0.86: Explosive horizontal Nukitsuke draw-cut sweeping right-front with hip drive (+10° -> -22°)!
+            // 0.86..1.00: Crisp Zanshin extension with left fist anchored on horizontal saya at left hip!
+            float gripU = Smooth01(p / 0.20f);
+            float drawU = Smooth01((p - 0.20f) / 0.36f);
+            float slashU = Smooth01((p - 0.56f) / 0.30f);
+            float drop = (-0.17f * Smooth01(p / 0.40f) + 0.06f * Smooth01((p - 0.78f) / 0.22f)) * sH;
 
-            s.PelvisOffset = new Vector3(0f, drop, 0.10f * drawU * sH);
-            s.PelvisYawRad = float.Lerp(+18f * Deg, -28f * Deg, slashU);
-            s.ChestYawRad = float.Lerp(+12f * Deg, -18f * Deg, slashU);
+            s.PelvisOffset = new Vector3(0f, drop, (0.01f + 0.02f * drawU) * sH);
+            s.PelvisYawRad = float.Lerp(+8f * Deg, -22f * Deg, slashU);
+            s.ChestYawRad = float.Lerp(+8f * Deg, -22f * Deg, slashU);
             s.PelvisPitchRad = 9f * Deg;
             s.SpinePitchRad = 3f * Deg;
             s.ChestPitchRad = 2f * Deg;
             s.RightLeg.EndTarget = new Vector3(-hipX - 0.08f * sH, footY, +0.34f * sH);
             s.LeftLeg.EndTarget = new Vector3(+hipX + 0.08f * sH, footY, -0.32f * sH);
 
-            // Live left-hip scabbard bore accounting for Saya-biki pitch (+0.34 rad) & slight outward roll (+0.14 rad)!
-            float sayaEnv = Pulse(p, 0.16f, 0.46f, 0.88f);
-            var (iaidoMouth, iaidoPull) = LiveScabbardBore(hipY, sH, s.PelvisOffset, s.PelvisYawRad, s.PelvisPitchRad, leftHip: true, extraPitchRad: 0.32f * sayaEnv, extraRollRad: +0.14f * sayaEnv);
-            Vector3 iaidoBladeInBore = -iaidoPull;
+            var (mouth, pullDir) = ComputeScabbardBore(hipY, s.PelvisOffset, s.PelvisYawRad, s.PelvisPitchRad, in ctrl);
+            float boreDist = float.Lerp(GuardFlushDist, TipClearDist, drawU);
 
-            Vector3 rGrip = iaidoMouth + iaidoPull * (0.04f * sH);
-            Vector3 rExit = iaidoMouth + iaidoPull * (0.56f * sH);
-            Vector3 rSlashEnd = new(-0.56f * sH, 1.20f * sH, 0.62f * sH); // Wide right-front horizontal Nukitsuke Zanshin!
+            Vector3 rHilt = mouth + pullDir * GuardFlushDist;
+            Vector3 rClear = mouth + pullDir * TipClearDist;
+            Vector3 rSlashEnd = new(-0.56f * sH, 1.18f * sH, 0.58f * sH);
 
-            // Right hand: reach -> straight bore pull -> explosive horizontal whip out to right-front!
-            s.RightArm.EndTarget = p < 0.24f
-                ? Vector3.Lerp(new Vector3(-0.18f * sH, (hipY + drop) + 0.04f * sH, 0.18f * sH), rGrip, gripU)
-                : (p < 0.52f ? Vector3.Lerp(rGrip, rExit, drawU) : QuadBezier(rExit, new Vector3(-0.10f * sH, 1.22f * sH, 0.78f * sH), rSlashEnd, slashU));
-            s.RightArm.PoleDir = NormalizeSafe(new(-0.76f, -0.46f, +0.44f), -Vector3.UnitX);
+            if (p < 0.56f)
+            {
+                s.PinBladeToLiveBore = true;
+                s.LiveBoreDistance = p < 0.20f ? GuardFlushDist : boreDist;
+                s.RightArm.EndTarget = p < 0.20f
+                    ? Vector3.Lerp(new Vector3(-0.14f * sH, (hipY + drop) + 0.08f * sH, 0.26f * sH), rHilt, gripU)
+                    : (mouth + pullDir * boreDist);
+                s.BladeDir = -pullDir;
+                s.EdgeNormal = Vector3.UnitY;
+            }
+            else
+            {
+                s.PinBladeToLiveBore = false;
+                Vector3 rSlashMid = new(-0.24f * sH, 1.18f * sH, 0.72f * sH);
+                s.RightArm.EndTarget = QuadBezier(rClear, rSlashMid, rSlashEnd, slashU);
+                Vector3 bClear = -pullDir;
+                Vector3 bSlashMid = NormalizeSafe(new(+0.06f, +0.04f, +0.99f), Vector3.UnitZ);
+                Vector3 bSlashEnd = NormalizeSafe(new(-0.62f, +0.02f, +0.78f), Vector3.UnitZ);
+                s.BladeDir = NormalizeSafe(QuadBezier(bClear, bSlashMid, bSlashEnd, slashU), Vector3.UnitZ);
+                s.EdgeNormal = NormalizeSafe(Vector3.Lerp(Vector3.UnitY, new Vector3(-0.85f, +0.35f, +0.38f), slashU), Vector3.UnitY);
+            }
 
-            // Left hand (SAYA-BIKI): grips scabbard mouth on left hip, then yanks sharply backward behind left hip!
-            Vector3 sayaFront = iaidoMouth - iaidoPull * (0.04f * sH);
-            Vector3 sayaBack = new(+0.28f * sH, (hipY + drop) - 0.02f * sH, -0.18f * sH);
-            s.LeftArm.EndTarget = Vector3.Lerp(sayaFront, sayaBack, Smooth01((p - 0.24f) / 0.34f));
-            s.LeftArm.PoleDir = NormalizeSafe(new(+0.80f, -0.36f, -0.48f), Vector3.UnitX);
+            // Push right elbow cleanly OUTWARD & FORWARD (-X, +Z) during cross-body hip grab so upper arm NEVER grazes ribs!
+            Vector3 rPoleHip = NormalizeSafe(new(-0.72f, -0.22f, +0.66f), -Vector3.UnitX);
+            Vector3 rPoleOut = NormalizeSafe(new(-0.80f, -0.32f, +0.50f), -Vector3.UnitX);
+            s.RightArm.PoleDir = NormalizeSafe(Vector3.Lerp(rPoleHip, rPoleOut, Smooth01((p - 0.22f) / 0.34f)), Vector3.UnitZ);
 
-            // Blade stays pointed DOWN-BACK INSIDE the scabbard bore while extracting, then whips forward-right into Nukitsuke!
-            Vector3 bClearSnap = NormalizeSafe(new(+0.22f, +0.08f, +0.97f), Vector3.UnitZ);
-            Vector3 bSlashMid = NormalizeSafe(new(+0.04f, +0.06f, +0.99f), Vector3.UnitZ);
-            Vector3 bSlashEnd = NormalizeSafe(new(-0.62f, +0.04f, +0.78f), Vector3.UnitZ);
-            s.BladeDir = p < 0.48f
-                ? iaidoBladeInBore
-                : (p < 0.62f
-                    ? NormalizeSafe(Vector3.Lerp(iaidoBladeInBore, bClearSnap, whipU), Vector3.UnitZ)
-                    : NormalizeSafe(QuadBezier(bClearSnap, bSlashMid, bSlashEnd, slashU), Vector3.UnitZ));
-            s.EdgeNormal = NormalizeSafe(Vector3.Lerp(Vector3.UnitY, new Vector3(-0.85f, +0.35f, +0.38f), slashU), Vector3.UnitY);
+            // Left hand physically grips the live koiguchi mouth the ENTIRE Saya-biki & Zanshin (ref: real_iaido_3.jpg)!
+            s.PinOffHandToLiveMouth = true;
+            s.OffHandMouthOffset = -0.02f;
+            s.LeftArm.EndTarget = mouth + pullDir * s.OffHandMouthOffset;
+            s.LeftArm.PoleDir = NormalizeSafe(new(+0.82f, -0.34f, -0.46f), Vector3.UnitX);
         }
         else if (isIaido && isStow)
         {
-            // --- IAIDO NOTO (Reverse thumb-guided koiguchi sheathing into dynamic left-hip scabbard!) ---
-            // 0.00..0.34: Right hand sweeps blade out to right-horizontal; left hand forms thumb V-funnel at koiguchi!
-            // 0.34..0.66: Spine slides across left thumb funnel until kissaki drops cleanly into mouth!
-            // 0.66..1.00: Right hand glides smoothly down bore until tsuba seats home with crisp click!
-            float prepU = Smooth01(p / 0.34f);
-            float guideU = Smooth01((p - 0.34f) / 0.32f);
-            float seatU = Smooth01((p - 0.66f) / 0.34f);
+            // --- EASTERN IAIDO NOTO (Ref: real_iaido_4.jpg & real_iaido_5.jpg, Iaido_drawing_07.jpg) ---
+            // 0.00..0.24: Bring blade flat/horizontal across front so mune (spine near guard) contacts left thumb/index V at koiguchi!
+            // 0.24..0.58: MUNE SLIDE! Right arm sweeps WIDE RIGHT-FRONT while BladeDir stays LOCKED through the
+            //             live koiguchi mouth until right hand reaches TipClearDist (0.875m) and kissaki drops into mouth!
+            // 0.58..1.00: BILATERAL BORE SEATING! Blade locks collinearly inside bore (0.875m -> 0.090m) while left hand
+            //             pushes saya forward to front-left waist until tsuba clicks cleanly home (real_iaido_5.jpg)!
+            float prepU = Smooth01(p / 0.24f);
+            float muneU = Smooth01((p - 0.24f) / 0.34f);
+            float seatU = Smooth01((p - 0.58f) / 0.42f);
 
-            s.PelvisOffset = new Vector3(0f, -0.08f * sH, 0f);
-            s.PelvisYawRad = float.Lerp(-12f * Deg, +10f * Deg, guideU);
-            s.ChestYawRad = float.Lerp(-8f * Deg, +12f * Deg, guideU);
+            s.PelvisOffset = new Vector3(0f, -0.07f * sH, 0f);
+            s.PelvisYawRad = float.Lerp(-16f * Deg, +6f * Deg, Smooth01((p - 0.35f) / 0.60f));
+            s.ChestYawRad = float.Lerp(-12f * Deg, +6f * Deg, Smooth01((p - 0.35f) / 0.60f));
+            s.PelvisPitchRad = 5f * Deg;
+            s.RightLeg.EndTarget = new Vector3(-hipX - 0.05f * sH, footY, +0.20f * sH);
+            s.LeftLeg.EndTarget = new Vector3(+hipX + 0.05f * sH, footY, -0.18f * sH);
 
-            // Live left-hip scabbard mouth & bore after crouch drop + pelvis yaw!
-            var (iaidoMouth, iaidoPull) = LiveScabbardBore(hipY, sH, s.PelvisOffset, s.PelvisYawRad, s.PelvisPitchRad, leftHip: true, extraPitchRad: 0.14f, extraRollRad: +0.08f);
-            Vector3 iaidoBladeInBore = -iaidoPull;
+            var (mouth, pullDir) = ComputeScabbardBore(hipY, s.PelvisOffset, s.PelvisYawRad, s.PelvisPitchRad, in ctrl);
 
-            Vector3 rOut = new(-0.42f * sH, 1.14f * sH, 0.24f * sH);
-            Vector3 rMouthLead = iaidoMouth + iaidoPull * (0.50f * sH);
-            Vector3 rSeated = iaidoMouth + iaidoPull * (0.04f * sH);
+            // Start of mune slide: clearly IN FRONT of belly (Z >= +0.40 m) so horizontal blade clears belt buckle cleanly!
+            Vector3 rMuneStart = mouth + pullDir * 0.28f + new Vector3(-0.08f * sH, +0.05f * sH, +0.22f * sH);
+            Vector3 rTipEntry = mouth + pullDir * TipClearDist;
+            Vector3 rSeated = mouth + pullDir * GuardFlushDist;
 
-            s.RightArm.EndTarget = p < 0.34f
-                ? Vector3.Lerp(guard.RightArm.EndTarget, rOut, prepU)
-                : (p < 0.66f ? Vector3.Lerp(rOut, rMouthLead, guideU) : Vector3.Lerp(rMouthLead, rSeated, seatU));
-            s.RightArm.PoleDir = NormalizeSafe(new(-0.80f, -0.42f, +0.42f), -Vector3.UnitX);
-            s.LeftArm.EndTarget = iaidoMouth + new Vector3(0.02f * sH, 0.01f * sH, 0.02f * sH); // Left thumb holding koiguchi funnel!
-            s.LeftArm.PoleDir = NormalizeSafe(new(+0.78f, -0.52f, -0.30f), Vector3.UnitX);
+            if (p < 0.24f)
+            {
+                s.PinMuneToLiveMouth = true;
+                s.RightArm.EndTarget = Vector3.Lerp(new Vector3(-0.26f * sH, 1.18f * sH, 0.50f * sH), rMuneStart, prepU);
+                s.BladeDir = NormalizeSafe(mouth - s.RightArm.EndTarget, -pullDir);
+                s.EdgeNormal = Vector3.Normalize(new Vector3(0f, +0.35f, +0.94f)); // Edge turned safely away/flat during mune contact!
+            }
+            else if (p < 0.58f)
+            {
+                // Right arm sweeps smoothly wide right-front along the mune until kissaki drops straight into liveMouth (real_iaido_4.jpg)!
+                s.PinMuneToLiveMouth = true;
+                s.RightArm.EndTarget = Vector3.Lerp(rMuneStart, rTipEntry, muneU);
+                s.BladeDir = NormalizeSafe(mouth - s.RightArm.EndTarget, -pullDir);
+                s.EdgeNormal = Vector3.Normalize(Vector3.Lerp(new Vector3(0f, +0.35f, +0.94f), Vector3.UnitY, muneU));
+            }
+            else
+            {
+                // Tip has entered koiguchi -> 100% collinear linear bore glide until tsuba seats flush (real_iaido_5.jpg)!
+                s.PinBladeToLiveBore = true;
+                s.LiveBoreDistance = float.Lerp(TipClearDist, GuardFlushDist, seatU);
+                s.RightArm.EndTarget = Vector3.Lerp(rTipEntry, rSeated, seatU);
+                s.BladeDir = -pullDir;
+                s.EdgeNormal = Vector3.UnitY;
+            }
 
-            s.BladeDir = p < 0.66f
-                ? NormalizeSafe(Vector3.Lerp(new Vector3(-0.35f, -0.10f, +0.92f), iaidoBladeInBore, guideU), iaidoBladeInBore)
-                : iaidoBladeInBore;
-            s.EdgeNormal = Vector3.UnitY;
+            Vector3 rPoleWide = NormalizeSafe(new(-0.76f, -0.32f, +0.56f), -Vector3.UnitX);
+            Vector3 rPoleHip = NormalizeSafe(new(-0.72f, -0.22f, +0.66f), -Vector3.UnitX);
+            s.RightArm.PoleDir = NormalizeSafe(Vector3.Lerp(rPoleWide, rPoleHip, seatU), Vector3.UnitZ);
+            s.PinOffHandToLiveMouth = true;
+            s.OffHandMouthOffset = 0.00f; // Left thumb & index form V-funnel right on the koiguchi mouth!
+            s.LeftArm.EndTarget = mouth;
+            s.LeftArm.PoleDir = NormalizeSafe(new(+0.80f, -0.46f, -0.38f), Vector3.UnitX);
         }
         else if (!isStow)
         {
-            // --- WESTERN HIP DRAW (Right-hip scabbard: grip -> draw straight along tilted bore -> clear -> present guard!) ---
-            float reachU = Smooth01(p / 0.24f);
-            float pullU = Smooth01((p - 0.24f) / 0.44f);
-            float guardU = Smooth01((p - 0.68f) / 0.32f);
+            // --- WESTERN / HEMA LEFT-HIP CROSS-DRAW (Ref: western_draw_2.jpg) ---
+            // 0.00..0.20: Left hand grasps left-hip scabbard throat at front-left waist; right hand acquires hilt cleanly IN FRONT of belly!
+            // 0.20..0.64: Counter-pull! Left hand pulls scabbard back while right arm draws HIGH UP-RIGHT-FORWARD along ONE
+            //             unbroken steep diagonal bore line to shoulder/head height (0.875m, matching western_draw_2.jpg)!
+            // 0.64..1.00: Blade clears throat -> arcs cleanly into active Western guard as left hand swings FORWARD onto pommel!
+            float reachU = Smooth01(p / 0.20f);
+            float pullU = Smooth01((p - 0.20f) / 0.44f);
+            float guardU = Smooth01((p - 0.64f) / 0.36f);
 
-            s.PelvisOffset = new Vector3(0f, (-0.07f + 0.03f * guardU) * sH, 0.03f * pullU * sH);
-            s.PelvisYawRad = float.Lerp(-8f * Deg, guard.PelvisYawRad, guardU);
-            s.ChestYawRad = float.Lerp(-12f * Deg, guard.ChestYawRad, guardU);
-            s.PelvisPitchRad = 6f * Deg;
+            s.PelvisOffset = new Vector3(0f, (-0.07f + 0.02f * guardU) * sH, 0.03f * pullU * sH);
+            s.PelvisYawRad = float.Lerp(+6f * Deg, guard.PelvisYawRad, guardU);
+            s.ChestYawRad = float.Lerp(+8f * Deg, guard.ChestYawRad, guardU);
+            s.PelvisPitchRad = 5f * Deg;
             s.RightLeg.EndTarget = new Vector3(-hipX - 0.05f * sH, footY, -0.18f * sH);
             s.LeftLeg.EndTarget = new Vector3(+hipX + 0.05f * sH, footY, +0.26f * sH);
 
-            float tiltEnv = Pulse(p, 0.12f, 0.48f, 0.85f);
-            var (westMouth, westPull) = LiveScabbardBore(hipY, sH, s.PelvisOffset, s.PelvisYawRad, s.PelvisPitchRad, leftHip: false, extraPitchRad: 0.28f * tiltEnv, extraRollRad: -0.08f);
-            Vector3 westBladeInBore = -westPull;
+            var (mouth, pullDir) = ComputeScabbardBore(hipY, s.PelvisOffset, s.PelvisYawRad, s.PelvisPitchRad, in ctrl);
+            float boreDist = float.Lerp(GuardFlushDist, TipClearDist, pullU);
+            Vector3 rHilt = mouth + pullDir * GuardFlushDist;
+            Vector3 rClear = mouth + pullDir * TipClearDist;
 
-            Vector3 rStart = new(-0.26f * sH, (hipY + s.PelvisOffset.Y) - 0.02f * sH, 0.14f * sH);
-            Vector3 rHilt = westMouth + westPull * (0.04f * sH);
-            Vector3 rClear = westMouth + westPull * (0.58f * sH);
+            if (p < 0.64f)
+            {
+                s.PinBladeToLiveBore = true;
+                s.LiveBoreDistance = p < 0.20f ? GuardFlushDist : boreDist;
+                s.RightArm.EndTarget = p < 0.20f
+                    ? Vector3.Lerp(new Vector3(-0.14f * sH, (hipY + s.PelvisOffset.Y) + 0.14f * sH, +0.26f * sH), rHilt, reachU)
+                    : (mouth + pullDir * boreDist);
+                s.BladeDir = -pullDir;
+                s.EdgeNormal = Vector3.UnitY;
+            }
+            else
+            {
+                s.PinBladeToLiveBore = false;
+                s.AlignWeaponOriginToTarget = false;
+                Vector3 rArcMid = Vector3.Lerp(rClear, guard.RightArm.EndTarget, 0.5f) + new Vector3(-0.08f * sH, +0.06f * sH, +0.10f * sH);
+                s.RightArm.EndTarget = QuadBezier(rClear, rArcMid, guard.RightArm.EndTarget, guardU);
+                Vector3 bClearArc = NormalizeSafe(new(-0.08f, +0.42f, +0.90f), Vector3.UnitZ);
+                s.BladeDir = NormalizeSafe(QuadBezier(-pullDir, bClearArc, guard.BladeDir, guardU), Vector3.UnitZ);
+                s.EdgeNormal = NormalizeSafe(Vector3.Lerp(Vector3.UnitY, guard.EdgeNormal, guardU), Vector3.UnitY);
+            }
 
-            s.RightArm.EndTarget = p < 0.24f
-                ? Vector3.Lerp(rStart, rHilt, reachU)
-                : (p < 0.68f ? Vector3.Lerp(rHilt, rClear, pullU) : Vector3.Lerp(rClear, guard.RightArm.EndTarget, guardU));
-            s.RightArm.PoleDir = NormalizeSafe(new(-0.82f, -0.35f, -0.45f), -Vector3.UnitX);
+            Vector3 rPoleHip = NormalizeSafe(new(-0.72f, -0.22f, +0.66f), -Vector3.UnitX);
+            Vector3 rPoleHigh = NormalizeSafe(new(-0.78f, -0.18f, +0.60f), -Vector3.UnitX);
+            s.RightArm.PoleDir = NormalizeSafe(Vector3.Lerp(rPoleHip, rPoleHigh, pullU), Vector3.UnitZ);
 
-            Vector3 lSteady = new(+0.06f * sH, (hipY + s.PelvisOffset.Y) + 0.06f * sH, +0.20f * sH);
+            // Off-hand grips & pulls the left-hip scabbard throat during extraction, then swings FORWARD onto pommel!
+            s.PinOffHandToLiveMouth = p < 0.68f;
+            s.OffHandMouthOffset = -0.05f;
+            Vector3 lScabbard = mouth + pullDir * s.OffHandMouthOffset;
+            float leftGuardU = Smooth01((p - 0.68f) / 0.24f);
             s.LeftArm.EndTarget = p < 0.68f
-                ? Vector3.Lerp(new Vector3(+0.22f * sH, (hipY + s.PelvisOffset.Y) + 0.04f * sH, +0.16f * sH), lSteady, Smooth01(p / 0.35f))
-                : Vector3.Lerp(lSteady, guard.LeftArm.EndTarget, guardU);
-            s.LeftArm.PoleDir = NormalizeSafe(new(+0.78f, -0.50f, +0.36f), Vector3.UnitX);
+                ? lScabbard
+                : Vector3.Lerp(lScabbard, guard.LeftArm.EndTarget, leftGuardU);
+            Vector3 lPoleScab = NormalizeSafe(new(+0.80f, -0.44f, -0.40f), Vector3.UnitX);
+            Vector3 lPoleGuard = NormalizeSafe(new(+0.46f, -0.46f, +0.76f), Vector3.UnitZ);
+            s.LeftArm.PoleDir = NormalizeSafe(Vector3.Lerp(lPoleScab, lPoleGuard, leftGuardU), Vector3.UnitX);
             s.LockSupportToWeapon = p >= 0.84f;
-
-            Vector3 bClearArc = NormalizeSafe(new(+0.08f, +0.35f, +0.93f), Vector3.UnitZ);
-            s.BladeDir = p < 0.68f
-                ? westBladeInBore
-                : NormalizeSafe(QuadBezier(westBladeInBore, bClearArc, guard.BladeDir, guardU), Vector3.UnitZ);
-            s.EdgeNormal = NormalizeSafe(Vector3.Lerp(Vector3.UnitY, guard.EdgeNormal, guardU), Vector3.UnitY);
         }
         else
         {
-            // --- WESTERN HIP STOW: Lift & index tip cleanly into right-hip scabbard mouth -> slide home along bore! ---
-            float aimU = Smooth01(p / 0.40f);
-            float slideU = Smooth01((p - 0.40f) / 0.60f);
+            // --- WESTERN / HEMA LEFT-HIP RE-SHEATHING (Ref: real_western_1.jpg) ---
+            // 0.00..0.42: Left hand grips left-hip scabbard throat & braces steep diagonal; right arm lifts HIGH above right
+            //             shoulder onto the exact bore ray (0.875m) so blade tip indexes straight into throat!
+            // 0.42..0.94: Strict linear collinear insertion down-left along bore (0.875m -> 0.090m) until crossguard clicks home!
+            // 0.94..1.00: Seated settle cleanly in front of left waist!
+            float aimU = Smooth01(p / 0.42f);
+            float slideU = Smooth01((p - 0.42f) / 0.52f);
 
             s.PelvisOffset = new Vector3(0f, -0.05f * sH, 0f);
-            s.PelvisYawRad = float.Lerp(guard.PelvisYawRad, -6f * Deg, aimU);
-            s.ChestYawRad = float.Lerp(guard.ChestYawRad, -10f * Deg, aimU);
+            s.PelvisYawRad = float.Lerp(guard.PelvisYawRad, +6f * Deg, aimU);
+            s.ChestYawRad = float.Lerp(guard.ChestYawRad, +8f * Deg, aimU);
+            s.PelvisPitchRad = 5f * Deg;
+            s.RightLeg.EndTarget = new Vector3(-hipX - 0.05f * sH, footY, -0.16f * sH);
+            s.LeftLeg.EndTarget = new Vector3(+hipX + 0.05f * sH, footY, +0.22f * sH);
 
-            var (westMouth, westPull) = LiveScabbardBore(hipY, sH, s.PelvisOffset, s.PelvisYawRad, s.PelvisPitchRad, leftHip: false, extraPitchRad: 0.14f, extraRollRad: -0.08f);
-            Vector3 westBladeInBore = -westPull;
+            var (mouth, pullDir) = ComputeScabbardBore(hipY, s.PelvisOffset, s.PelvisYawRad, s.PelvisPitchRad, in ctrl);
+            Vector3 rClear = mouth + pullDir * TipClearDist;
+            Vector3 rHilt = mouth + pullDir * GuardFlushDist;
 
-            Vector3 rClear = westMouth + westPull * (0.56f * sH);
-            Vector3 rHilt = westMouth + westPull * (0.04f * sH);
+            if (p < 0.42f)
+            {
+                s.PinBladeToLiveBore = false;
+                s.RightArm.EndTarget = Vector3.Lerp(guard.RightArm.EndTarget, rClear, aimU);
+                s.BladeDir = NormalizeSafe(Vector3.Lerp(guard.BladeDir, -pullDir, aimU), -pullDir);
+                s.EdgeNormal = Vector3.UnitY;
+            }
+            else
+            {
+                s.PinBladeToLiveBore = true;
+                s.LiveBoreDistance = float.Lerp(TipClearDist, GuardFlushDist, slideU);
+                s.RightArm.EndTarget = Vector3.Lerp(rClear, rHilt, slideU);
+                s.BladeDir = -pullDir;
+                s.EdgeNormal = Vector3.UnitY;
+            }
 
-            s.RightArm.EndTarget = p < 0.40f
-                ? Vector3.Lerp(guard.RightArm.EndTarget, rClear, aimU)
-                : Vector3.Lerp(rClear, rHilt, slideU);
-            s.RightArm.PoleDir = NormalizeSafe(new(-0.82f, -0.35f, -0.45f), -Vector3.UnitX);
-            s.LeftArm.EndTarget = new Vector3(+0.08f * sH, (hipY + s.PelvisOffset.Y) + 0.05f * sH, +0.18f * sH);
-            s.LeftArm.PoleDir = NormalizeSafe(new(+0.78f, -0.52f, +0.34f), Vector3.UnitX);
-            s.BladeDir = p < 0.40f
-                ? NormalizeSafe(Vector3.Lerp(guard.BladeDir, westBladeInBore, aimU), westBladeInBore)
-                : westBladeInBore;
-            s.EdgeNormal = Vector3.UnitY;
+            Vector3 rPoleHigh = NormalizeSafe(new(-0.78f, -0.18f, +0.60f), -Vector3.UnitX);
+            Vector3 rPoleHip = NormalizeSafe(new(-0.72f, -0.22f, +0.66f), -Vector3.UnitX);
+            s.RightArm.PoleDir = NormalizeSafe(Vector3.Lerp(rPoleHigh, rPoleHip, slideU), Vector3.UnitZ);
+            s.PinOffHandToLiveMouth = true;
+            s.OffHandMouthOffset = -0.04f;
+            s.LeftArm.EndTarget = mouth + pullDir * s.OffHandMouthOffset;
+            s.LeftArm.PoleDir = NormalizeSafe(new(+0.80f, -0.44f, -0.40f), Vector3.UnitX);
         }
 
+        // Gaze discipline: Iaido maintains forward Zanshin eyes UP (real_iaido_1..4.jpg);
+        // Western sheathing glances briefly down-left to visually index the tip into the throat!
         float ty = s.PelvisYawRad + s.ChestYawRad;
-        s.NeckYawRad = -ty * 0.55f;
-        s.HeadYawRad = -ty * 0.45f;
+        if (!isIaido && isStow)
+        {
+            float glance = Pulse(p, 0.15f, 0.48f, 0.85f);
+            s.NeckYawRad = -ty * 0.40f + 10f * Deg * glance;
+            s.HeadYawRad = -ty * 0.30f + 12f * Deg * glance;
+            s.NeckPitchRad = 10f * Deg * glance;
+            s.HeadPitchRad = 12f * Deg * glance;
+        }
+        else
+        {
+            s.NeckYawRad = -ty * 0.55f;
+            s.HeadYawRad = -ty * 0.45f;
+        }
+
         s.RightHandCurl = 0.90f;
-        s.LeftHandCurl = 0.72f;
+        s.LeftHandCurl = 0.78f;
         return s;
     }
 

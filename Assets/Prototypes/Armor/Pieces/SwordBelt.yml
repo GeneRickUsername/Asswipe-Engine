@@ -64,4 +64,4 @@
         thicknessMm: 4
   - type: Container
     slots:
-    - { name: "Scabbard", position: [-0.21, 0.0, 0.05], rotation: [0.8949344, 0.0, 0.0, 0.4461978], accepts: [Blade] }
+    - { name: "Scabbard", position: [0.21, 0.0, 0.05], rotation: [0.8949344, 0.0, 0.0, 0.4461978], accepts: [Blade] }

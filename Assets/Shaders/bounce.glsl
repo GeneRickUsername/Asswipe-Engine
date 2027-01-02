@@ -33,7 +33,11 @@ vec3 LightAt(vec3 p, vec3 n, uint count, float random) {
         LAMP light = LAMP_AT(i);
         if (light.position.w < 0.5) {
             vec3 L = normalize(-light.direction.xyz), share = SunShare(p, L) * max(dot(n, L), 0.0);
+#ifdef LIGHT_FAST_OPAQUE
+            if (share.x + share.y + share.z > 0.0) sum += light.color.rgb * light.color.a * share * LightThroughOpaqueMasked(p + n * 0.05, 0.001, L, 1000.0, 0xFFu);
+#else
             if (share.x + share.y + share.z > 0.0) sum += light.color.rgb * light.color.a * share * LightThrough(p + n * 0.05, 0.001, L, 10000.0);
+#endif
             continue;
         }
         vec3 gives = LampOn(light, p, n);
@@ -50,7 +54,11 @@ vec3 LightAt(vec3 p, vec3 n, uint count, float random) {
     if (strength > 0.0) {
         vec3 toLight = LAMP_AT(lamp).position.xyz - p;
         float dist = length(toLight);
+#ifdef LIGHT_FAST_OPAQUE
+        sum += picked * (total / strength) * LightThroughOpaqueMasked(p + n * 0.05, 0.001, toLight / dist, max(dist - 0.1, 0.0), 0xFFu);
+#else
         sum += picked * (total / strength) * LightThrough(p + n * 0.05, 0.001, toLight / dist, max(dist - 0.1, 0.0));
+#endif
     }
     return sum;
 }

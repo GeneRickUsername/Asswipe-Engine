@@ -17,3 +17,19 @@
       descriptorType: CombinedImageSampler
       count: 1
       stageFlags: FragmentBit
+    - binding: 5
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 6
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 7
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 8
+      descriptorType: UniformBuffer
+      count: 1
+      stageFlags: FragmentBit

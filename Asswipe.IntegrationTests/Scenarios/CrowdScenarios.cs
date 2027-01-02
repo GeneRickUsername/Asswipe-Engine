@@ -62,8 +62,6 @@ public static class CrowdScenarios
         var planet = ground.Nearest(default, out var frame);
         Report.Check("planet", playing && planet != Entity.Null, sp.LastError ?? "");
         if (!playing || planet == Entity.Null) yield break;
-        // The engine holds physics off for its first 10 s; there is nothing to wait for here.
-        typeof(Core).GetField("_elapsedTime", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ScenarioApp.C, 11.0);
         var systems = (Dictionary<ExecutionPhase, List<IEntitySystem>>)typeof(SystemRegistry)
             .GetField("_phaseSystems", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ScenarioApp.C.SystemRegistry)!;
 

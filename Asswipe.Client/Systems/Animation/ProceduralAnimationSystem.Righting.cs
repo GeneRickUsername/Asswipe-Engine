@@ -144,12 +144,19 @@ public sealed partial class ProceduralAnimationSystem
         float dt = MathF.Max(0.001f, ev.DeltaTime);
 
         // 1. Orient pelvis & trunk around hips and place pelvis height/shift cleanly.
+        //    Apply longitudinal body roll FIRST (before trunk pitch), accounting for roll flipping pre-existing lean!
         Vector3 hipAt = RigPoseMath.CharPosition(rig, hips, working);
         Vector3 along = RigPoseMath.CharPosition(rig, chest, working) - hipAt;
         float curPitch = MathF.Atan2(along.Z, along.Y);
-        float deltaPitch = (sample.TrunkPitchRad - curPitch) * weight;
+        float longRollApplied = sample.TrunkLongitudinalRollRad * weight;
+        float curPitchAfterRoll = curPitch * MathF.Cos(longRollApplied);
+        float deltaPitch = (sample.TrunkPitchRad - curPitchAfterRoll) * weight;
 
-        Quaternion rootRotDelta = ComposeCharEuler(deltaPitch, sample.TrunkYawRad * weight, sample.TrunkRollRad * weight);
+        Quaternion longRollQ = MathF.Abs(longRollApplied) > 1e-4f
+            ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, longRollApplied)
+            : Quaternion.Identity;
+        Quaternion pitchYawRollQ = ComposeCharEuler(deltaPitch, sample.TrunkYawRad * weight, sample.TrunkRollRad * weight);
+        Quaternion rootRotDelta = Quaternion.Normalize(Quaternion.Concatenate(longRollQ, pitchYawRollQ));
         Vector3 hipShift = (sample.HipPosChar - hipAt) * weight;
         RigPoseMath.TransformRoot(rig, rootBone, working, rootRotDelta, hipAt, hipShift);
 

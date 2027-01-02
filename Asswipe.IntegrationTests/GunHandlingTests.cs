@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>The player's guns, from the holster to the last round.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class GunHandlingTests(GunHandlingRun fixture) : IClassFixture<GunHandlingRun>
 {
     private readonly ScenarioRun _run = fixture.Run;

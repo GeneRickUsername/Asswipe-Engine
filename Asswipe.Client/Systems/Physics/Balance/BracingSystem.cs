@@ -1,6 +1,7 @@
 using System.Numerics;
 using Silk.NET.Maths;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
@@ -64,7 +65,7 @@ public sealed class BracingSystem : EntitySystem
     private void Step(Entity e, float dt)
     {
         ref var m = ref e.Get<BalanceMetricsComponent>();
-        m.CountFrom(_bepu.Origin);
+        m.CountFrom(_bepu.OriginFor(e.Get<TransformComponent>().Position));
         ref var rig = ref e.Get<ActiveRagdollRigComponent>();
         if (!_ragdolls.TryGetCenterOfMass(e, out var com, out var vel, out float mass) || mass <= 1f) return;
         Vector3 gravity = _bepu.GravityAt(_bepu.Out(com));

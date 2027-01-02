@@ -87,7 +87,9 @@ public static class FoxPipelineFactory
             Binding(13, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // sky view
             Binding(14, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // how far each chunk of light probes is shown yet (BounceLightPass)
             Binding(15, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // what a ray has hit (SceneHitTable)
-            Binding(16, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // wormholes near the camera (MouthTable)
+            Binding(16, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // wormholes near the camera (MouthTable)
+            Binding(17, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit), // planet SPOM albedo+roughness map
+            Binding(18, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit)); // planet SPOM height+water+slope map
 
     // =========================================================================
     // PIPELINE CREATION BUILDER WRAPPER
@@ -129,7 +131,8 @@ public static class FoxPipelineFactory
         Vk vk, Device device, byte[] vertSpirv, byte[]? fragSpirv,
         Format[] colorFormats, Format depthFormat,
         PipelineConfig config, DescriptorSetLayout[]? layouts = null,
-        VertexInputBindingDescription? binding = null, VertexInputAttributeDescription[]? attribs = null)
+        VertexInputBindingDescription? binding = null, VertexInputAttributeDescription[]? attribs = null,
+        PipelineCache cache = default)
     {
         var builder = new VulkanPipelineBuilder(vk, device)
             .SetShaderStages(vertSpirv, fragSpirv)
@@ -160,7 +163,7 @@ public static class FoxPipelineFactory
         if (layouts != null)
             foreach (var layout in layouts) builder.AddDescriptorSetLayout(layout);
 
-        return builder.Build();
+        return builder.Build(cache);
     }
 
     // Standard Preset Pass Wrappers
@@ -203,7 +206,7 @@ public static class FoxPipelineFactory
     // COMPUTE PIPELINE CREATION
     // =========================================================================
 
-    public static unsafe Pipeline CreateComputePipeline(Vk vk, Device device, PipelineLayout pipelineLayout, byte[] computeShaderSpirv)
+    public static unsafe Pipeline CreateComputePipeline(Vk vk, Device device, PipelineLayout pipelineLayout, byte[] computeShaderSpirv, PipelineCache cache = default)
     {
         fixed (byte* codePtr = computeShaderSpirv)
         {
@@ -222,7 +225,7 @@ public static class FoxPipelineFactory
                 };
 
                 Pipeline pipeline;
-                Result result = vk.CreateComputePipelines(device, default, 1, &pipelineCreateInfo, null, &pipeline);
+                Result result = vk.CreateComputePipelines(device, cache, 1, &pipelineCreateInfo, null, &pipeline);
                 SilkMarshal.Free((nint)mainSymbol);
 
                 if (result != Result.Success)

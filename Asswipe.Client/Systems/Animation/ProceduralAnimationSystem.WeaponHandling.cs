@@ -60,15 +60,25 @@ public sealed partial class ProceduralAnimationSystem
             return;
         }
 
-        // Resolve active weapon definition (preview override OR live held/stowed long weapon!)
+        // Resolve active weapon definition & actual mounted RifleSling attachment (never assumed on by default!)
         string? weaponId = wh.PreviewOverride ? wh.PreviewWeaponId : null;
-        if (string.IsNullOrEmpty(weaponId) && rig.Has<NaturalWeaponsComponent>())
+        Entity activeItem = Entity.Null;
+        if (rig.Has<NaturalWeaponsComponent>())
         {
             var wv = new WeaponView(rig);
-            if (wv.Current >= 0) weaponId = wv.IdAt(wv.Current);
+            if (wv.Current >= 0)
+            {
+                if (string.IsNullOrEmpty(weaponId)) weaponId = wv.IdAt(wv.Current);
+                activeItem = wv.ItemAt(wv.Current) ?? Entity.Null;
+            }
+            if (activeItem == Entity.Null) activeItem = wv.Held;
         }
         var def = !string.IsNullOrEmpty(weaponId) ? Proto.TryIndex<WeaponDefinitionPrototype>(weaponId) : null;
         var geom = WeaponHandlingGeometry.Resolve(def);
+        bool mountedSling = SkeletonHierarchy.IsAlive(activeItem)
+            && WeaponPlacementSystem.TryGetAttachment(activeItem, WeaponAttachmentKind.Sling, out _);
+        bool hasSling = wh.PreviewOverride ? (wh.HasSling || mountedSling) : mountedSling;
+        if (!wh.PreviewOverride) wh.HasSling = hasSling;
 
         // Live aim pitch & posture selection when not in explicit editor preview
         float aimPitch = 0f;
@@ -98,7 +108,7 @@ public sealed partial class ProceduralAnimationSystem
             ActionPhase = wh.ActionPhase,
             AimPitchRad = aimPitch,
             Geometry = geom,
-            HasSling = wh.HasSling || geom.HasTwoPointSling,
+            HasSling = hasSling,
             Mirror = mirror,
             HipY = m.HipY,
             HipX = m.HipX,

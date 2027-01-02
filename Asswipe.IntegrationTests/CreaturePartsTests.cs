@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>The body part editor in the game: putting parts on, changing them, and what comes out.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class CreaturePartsTests : IClassFixture<CreaturePartsRun>
 {
     private readonly ScenarioRun _run;

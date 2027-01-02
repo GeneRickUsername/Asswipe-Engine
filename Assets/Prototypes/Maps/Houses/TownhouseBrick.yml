@@ -1,0 +1,45 @@
+- type: settlementBuilding
+  id: TownhouseBrick
+  displayName: Brick Townhouse
+  trimStyle: ArchTown
+  footprint: [6, 7]
+  height: 8.8
+  styles: [Town, City]
+  minDensity: 0.25
+  maxDensity: 1.0
+  maxSlopeDeg: 24
+  cornerPreferred: false
+  weight: 2.4
+  house:
+    plinth: 0.26
+    floors:
+      - width: 6.2
+        depth: 7
+        height: 3.1
+        brackets: 4
+        sideBrackets: 4
+        stairs: {x: -2.2, z: -2.7, width: 1.15, run: 4.2}
+      - width: 6.9
+        depth: 7.7
+        height: 2.95
+    openings:
+      - {kind: Door, along: -1.25, width: 1.28, height: 2.34, top: Keystone}
+      - {along: 1.25, sill: 0.72, width: 1.55, height: 1.65, top: Keystone}
+      - {side: Back, sill: 0.85, width: 1.45, height: 1.5}
+      - {side: Right, along: 0.6, sill: 0.9, width: 1.35, height: 1.45}
+      - {side: Left, along: -0.6, sill: 0.9, width: 1.35, height: 1.45}
+      - {floor: 1, along: -1.95, sill: 0.77, width: 1.15, height: 1.5, top: Keystone}
+      - {floor: 1, along: 1.95, sill: 0.77, width: 1.15, height: 1.5, top: Keystone}
+      - {floor: 1, side: Back, sill: 0.82, width: 1.45, height: 1.45}
+      - {floor: 1, side: Right, sill: 0.82, width: 1.35, height: 1.45, top: Keystone}
+      - {floor: 1, side: Left, sill: 0.82, width: 1.35, height: 1.45}
+    roof:
+      height: 2.85
+      overhang: 0.5
+      lift: 0.22
+      mouldingLift: -0.02
+      mouldingHeight: 0.28
+      mouldingOver: 0.42
+    parts:
+      - {kind: Bay, floor: 1, up: 0.04, width: 2.05, height: 2.15, out: 0.72}
+      - {kind: Chimney, along: 1.932, forward: -1.155, up: 0.72, height: 2.65}

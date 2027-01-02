@@ -1,10 +1,9 @@
-﻿using Xunit;
+using Xunit;
 
 namespace Asswipe.IntegrationTests;
 
 /// <summary>The Animation Editor's weapon button shows a weapon in the preview's hand; its prototype and bone buttons are drop-downs.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class AnimationEditorWeaponTests : IClassFixture<AnimationEditorWeaponRun>
 {
     private readonly ScenarioRun _run;

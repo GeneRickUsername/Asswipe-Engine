@@ -52,6 +52,8 @@ public struct ParametricRightingSample
 
     // Pelvis / trunk orientation in character space (+X left, +Y up, +Z forward)
     public Vector3 HipPosChar;
+    /// <summary>Longitudinal body roll applied BEFORE trunk pitch (0 = prone/upright, ±PI = supine with head staying at +Z and feet at -Z!).</summary>
+    public float TrunkLongitudinalRollRad;
     public float TrunkPitchRad;
     public float TrunkYawRad;
     public float TrunkRollRad;
@@ -415,129 +417,139 @@ public static class ParametricRightingModel
     }
 
     // =========================================================================================================
-    // 2. Supine <-> Stand/Crouch (Supine -> Elbow Side-Roll -> Hand Half-Sit & Knee Sweep -> Half-Kneel -> Stand)
+    // 2. Supine <-> Stand/Crouch (Grounded Supine w/ Head at +Z -> Smooth Longitudinal Side-Roll -> Quadruped -> Half-Kneel -> Stand)
+    //    CRITICAL: K0 matches ParametricCrawlModel.EvaluateBack (SpineRoll = ±PI, TrunkPitch = +86°, HEAD at +Z, FEET at -Z),
+    //    rolling smoothly around the spine axis (SpineRoll: ±PI -> 0°) without EVER flipping head<->feet 180°!
     // =========================================================================================================
 
     private static ParametricRightingSample EvaluateSupineToStand(
         float p, float s, float footY, float hipX, float hipY, float shW, float endHipY, bool endCrouch, bool descending = false)
     {
-        // K0 (0.00): Supine back crawl rest (rear elbows propped, bent knees high, heels grounded)
-        // K1 (0.30): Asymmetric shoulder/elbow roll-to-side (near elbow locked under shoulder, far hand crosses chest to floor, far foot pushes hip roll!)
-        // K2 (0.56): Elbow-to-hand half-sit & trail knee sweep underneath (both hands on floor, trail knee locks under hip!)
-        // K3 (0.80): Asymmetric half-kneeling (trail knee + trail hand locked, lead foot locked ahead, lead hand braced on lead thigh!)
-        // K4 (1.00): Upright stand / crouch
-        float t01 = Segment(p, 0.00f, 0.30f);
-        float t12 = Segment(p, 0.30f, 0.56f);
-        float t23 = Segment(p, 0.56f, 0.80f);
-        float t34 = Segment(p, 0.80f, 1.00f);
+        // K0 (0.00): Grounded supine rest (SpineRoll = s*PI, TrunkPitch = +86°, head at +Z, feet at -Z!)
+        // K1 (0.28): Lateral shoulder/hip roll onto side (SpineRoll = s*92°, near elbow & far hand plant on floor; head STILL at +Z!)
+        // K2 (0.54): Hands-and-knees quadruped facing +Z (SpineRoll = 0°, knees drawn under CoM!)
+        // K3 (0.78): Asymmetric half-kneeling facing +Z (lead foot planted ahead, trail knee low, lead hand braced on thigh!)
+        // K4 (1.00): Upright stand or crouch facing +Z (ZERO head<->feet flip!)
+        float t01 = Segment(p, 0.00f, 0.28f);
+        float t12 = Segment(p, 0.28f, 0.54f);
+        float t23 = Segment(p, 0.54f, 0.78f);
+        float t34 = Segment(p, 0.78f, 1.00f);
 
-        Vector3 hip0 = new(0f, 0.170f, 0f);
+        Vector3 hip0 = new(0f, 0.130f, 0f);
         Vector3 hip1 = new(-s * 0.05f, 0.21f, -0.02f);
-        Vector3 hip2 = new(-s * 0.06f, 0.44f, 0.02f);
-        Vector3 hip3 = new(-s * 0.04f, 0.62f, 0.05f);
+        Vector3 hip2 = new(-s * 0.04f, 0.46f, -0.06f);
+        Vector3 hip3 = new(-s * 0.04f, 0.62f, 0.04f);
         Vector3 hip4 = new(0f, endHipY, endCrouch ? -0.14f : 0f);
         Vector3 hip = Chain5(hip0, hip1, hip2, hip3, hip4, t01, t12, t23, t34);
 
-        // Supine (-62°) rolls asymmetrically over the side (-s roll ~ 68°!) instead of doing a robotic sit-up!
-        float pitch = Chain5(-62f, -24f, 32f, 26f, endCrouch ? 5f : 0f, t01, t12, t23, t34) * Deg;
-        float roll = Chain5(0f, -s * 62f, -s * 34f, -s * 8f, 0f, t01, t12, t23, t34) * Deg;
-        float yaw = Chain5(0f, -s * 28f, -s * 22f, -s * 12f, 0f, t01, t12, t23, t34) * Deg;
+        // Smooth longitudinal roll from Supine (s*180°) -> Side (s*92°) -> Prone/Quadruped (0°): head ALWAYS stays at +Z!
+        float spineRoll = Chain5(s * 180f, s * 92f, 0f, 0f, 0f, t01, t12, t23, t34) * Deg;
+        float pitch = Chain5(86f, 80f, 66f, 28f, endCrouch ? 5f : 0f, t01, t12, t23, t34) * Deg;
+        float roll = Chain5(0f, -s * 8f, -s * 4f, -s * 6f, 0f, t01, t12, t23, t34) * Deg;
+        float yaw = Chain5(0f, -s * 10f, -s * 8f, -s * 12f, 0f, t01, t12, t23, t34) * Deg;
 
-        float spPitch = Chain5(12f, 16f, 18f, 18f, endCrouch ? 32f : 0f, t01, t12, t23, t34) * Deg;
-        float chPitch = Chain5(10f, 14f, 16f, 14f, endCrouch ? 22f : 0f, t01, t12, t23, t34) * Deg;
-        float spRoll = Chain5(0f, s * 16f, s * 12f, 0f, 0f, t01, t12, t23, t34) * Deg;
-        float neckPitch = Chain5(36f, 18f, -18f, -22f, endCrouch ? -42f : 0f, t01, t12, t23, t34) * Deg;
-        float neckYaw = Chain5(0f, -s * 22f, -s * 12f, 0f, 0f, t01, t12, t23, t34) * Deg;
+        // Negative X pitches shoulders/head UP off the ground when supine & prone; smoothly transitions to crouch flexion!
+        float spPitch = Chain5(-4.5f, -4f, 8f, 18f, endCrouch ? 32f : 0f, t01, t12, t23, t34) * Deg;
+        float chPitch = Chain5(-8.0f, -6f, 6f, 14f, endCrouch ? 22f : 0f, t01, t12, t23, t34) * Deg;
+        float spRoll = Chain5(0f, s * 10f, 0f, 0f, 0f, t01, t12, t23, t34) * Deg;
+        float neckPitch = Chain5(-26f, -22f, -40f, -22f, endCrouch ? -40f : 0f, t01, t12, t23, t34) * Deg;
+        float neckYaw = Chain5(0f, -s * 12f, -s * 6f, 0f, 0f, t01, t12, t23, t34) * Deg;
 
-        // --- ARMS ---
-        // Near/Trail arm (-s): starts as rear elbow prop -> bears weight on LOCKED ELBOW during side-roll -> extends to LOCKED HAND in half-sit & half-kneel -> lifts!
-        Vector3 nearElbow0 = new(-s * 0.27f, 0.068f, -0.36f);
-        Vector3 nearElbow1 = new(-s * 0.34f, 0.068f, -0.14f); // Elbow locked on floor propping side-roll!
-        Vector3 nearElbow2 = new(-s * 0.32f, 0.32f, 0.06f);
-        Vector3 nearElbow3 = new(-s * 0.30f, 0.44f, 0.18f);
+        // --- ARMS (Remember: at K0 SpineRoll = s*PI puts +s anatomical shoulder at -s*X! Rotate limb anchors smoothly WITH spineRoll during K0->K2!) ---
+        // Near/Trail arm (-s): starts grounded at +s*0.29 in K0 -> rolls under torso to -s*0.24 elbow/hand prop in K1 -> quadruped hand lock in K2 -> tripod in K3 -> stand/crouch!
+        Vector3 nearElbow0 = new( s * 0.29f, 0.074f, 0.22f);
+        Vector3 nearElbow1 = new(-s * 0.16f, 0.078f, 0.28f); // Elbow bearing weight during roll-over!
+        Vector3 nearElbow2 = new(-s * 0.22f, 0.34f, 0.34f);
+        Vector3 nearElbow3 = new(-s * 0.28f, 0.44f, 0.18f);
         Vector3 nearElbow4 = new(-s * (shW + 0.06f), endCrouch ? 0.78f : 1.12f, endCrouch ? 0.14f : -0.04f);
 
-        Vector3 nearHand0 = new(-s * 0.30f, 0.055f, -0.12f);
-        Vector3 nearHand1 = new(-s * 0.38f, 0.055f, 0.08f);
-        Vector3 nearHand2 = new(-s * 0.30f, 0.055f, 0.12f); // Hand planted flat pushing up out of half-sit!
-        Vector3 nearHand3 = new(-s * 0.26f, 0.065f, 0.24f); // Tripod support hand!
+        Vector3 nearHand0 = new( s * 0.25f, 0.068f, -0.02f);
+        Vector3 nearHand1 = new(-s * 0.22f, 0.060f, 0.32f);
+        Vector3 nearHand2 = new(-s * 0.20f, 0.055f, 0.40f);
+        Vector3 nearHand3 = new(-s * 0.26f, 0.065f, 0.24f);
         Vector3 nearHand4 = new(-s * (shW + 0.05f), endCrouch ? 0.82f : 0.86f, endCrouch ? 0.34f : 0.05f);
 
         Vector3 nearElbow = Chain5(nearElbow0, nearElbow1, nearElbow2, nearElbow3, nearElbow4, t01, t12, t23, t34);
         Vector3 nearHand = Chain5(nearHand0, nearHand1, nearHand2, nearHand3, nearHand4, t01, t12, t23, t34);
-        bool nearElbowGrounded = p < 0.38f;
-        bool nearHandGrounded = p < 0.78f;
-        bool nearArmExplicit = p < 0.38f;
-        Vector3 nearArmPole = Vector3.Normalize(new Vector3(-s * 0.65f, -0.30f, -0.70f));
+        bool nearElbowGrounded = p < 0.32f;
+        bool nearHandGrounded = p < 0.76f;
+        bool nearArmExplicit = p < 0.30f;
+        Vector3 nearArmPole = Vector3.Normalize(new Vector3(-s * 0.65f, -0.25f, -0.72f));
 
-        // Far/Lead arm (+s): starts rear elbow -> REACHES ACROSS CHEST planting hand on floor to drive side-roll -> posts on floor -> braces on LEAD KNEE/THIGH -> lifts!
-        Vector3 farElbow0 = new(s * 0.27f, 0.068f, -0.36f);
-        Vector3 farElbow1 = new(-s * 0.02f, 0.32f, 0.04f);
-        Vector3 farElbow2 = new(s * 0.14f, 0.36f, 0.28f);
-        Vector3 farElbow3 = new(s * 0.32f, 0.68f, 0.26f);
-        Vector3 farElbow4 = new(s * (shW + 0.06f), endCrouch ? 0.78f : 1.12f, endCrouch ? 0.14f : -0.04f);
+        // Far/Lead arm (+s): starts grounded at -s*0.27 in K0 -> sweeps over chest planting hand to push roll in K1 -> quadruped hand lock in K2 -> braces on lead thigh in K3 -> stand/crouch!
+        Vector3 farElbow0 = new(-s * 0.27f, 0.074f, 0.28f);
+        Vector3 farElbow1 = new( s * 0.10f, 0.30f, 0.34f);
+        Vector3 farElbow2 = new( s * 0.22f, 0.34f, 0.36f);
+        Vector3 farElbow3 = new( s * 0.32f, 0.68f, 0.26f);
+        Vector3 farElbow4 = new( s * (shW + 0.06f), endCrouch ? 0.78f : 1.12f, endCrouch ? 0.14f : -0.04f);
 
-        Vector3 farHand0 = new(s * 0.30f, 0.055f, -0.12f);
-        Vector3 farHand1 = new(-s * 0.14f, 0.060f, 0.18f); // Reaches across torso & plants hand to push roll!
-        Vector3 farHand2 = new(s * 0.16f, 0.055f, 0.34f);  // Posts hand ahead!
-        Vector3 farHand3 = new(s * 0.17f, 0.50f, 0.34f);   // Braces on lead thigh/knee!
-        Vector3 farHand4 = new(s * (shW + 0.05f), endCrouch ? 0.82f : 0.86f, endCrouch ? 0.34f : 0.05f);
+        Vector3 farHand0 = new(-s * 0.21f, 0.068f, 0.04f);
+        Vector3 farHand1 = new( s * 0.16f, 0.060f, 0.42f);
+        Vector3 farHand2 = new( s * 0.20f, 0.055f, 0.42f);
+        Vector3 farHand3 = new( s * 0.17f, 0.50f, 0.34f);
+        Vector3 farHand4 = new( s * (shW + 0.05f), endCrouch ? 0.82f : 0.86f, endCrouch ? 0.34f : 0.05f);
 
         Vector3 farElbow = Chain5(farElbow0, farElbow1, farElbow2, farElbow3, farElbow4, t01, t12, t23, t34);
         Vector3 farHand = Chain5(farHand0, farHand1, farHand2, farHand3, farHand4, t01, t12, t23, t34);
-        bool farElbowGrounded = p < 0.14f;
-        bool farHandGrounded = p < 0.14f || (p >= 0.24f && p < 0.62f);
-        bool farArmExplicit = p < 0.14f;
-        Vector3 farArmPole = Vector3.Normalize(new Vector3(s * 0.55f, -0.15f, -0.82f));
+        bool farElbowGrounded = p < 0.12f;
+        bool farHandGrounded = p < 0.12f || (p >= 0.24f && p < 0.58f);
+        bool farArmExplicit = p < 0.12f;
+        Vector3 farArmPole = Vector3.Normalize(new Vector3(s * 0.60f, -0.20f, -0.78f));
 
-        // --- LEGS ---
-        // Lead/Far leg (+s): bent knee & grounded heel -> pushes side-roll -> stays planted as LEAD FOOT in half-kneeling -> drives upright!
-        Vector3 leadKnee0 = new(s * 0.22f, 0.42f, 0.26f);
-        Vector3 leadKnee1 = new(s * 0.18f, 0.40f, 0.28f);
-        Vector3 leadKnee2 = new(s * 0.18f, 0.42f, 0.32f);
-        Vector3 leadKnee3 = new(s * 0.17f, 0.45f, 0.34f);
-        Vector3 leadKnee4 = new(s * hipX, endCrouch ? 0.44f : 0.50f, endCrouch ? 0.24f : 0.02f);
+        // --- LEGS (K0 feet are at -Z matching Supine crawl! Roll smoothly with hips into quadruped K2 -> half-kneel K3 -> stand/crouch K4!) ---
+        // Lead leg (+s): starts bent supine at -s*0.16 (anatomical +s under SpineRoll=PI) -> rolls over hip to +s knee -> steps forward to lead foot in half-kneeling!
+        Vector3 leadKnee0 = new(-s * 0.19f, 0.38f, -0.26f);
+        Vector3 leadKnee1 = new( s * 0.08f, 0.26f, -0.22f);
+        Vector3 leadKnee2 = new( s * 0.15f, 0.078f, 0.02f);
+        Vector3 leadKnee3 = new( s * 0.15f, 0.43f, 0.28f);
+        Vector3 leadKnee4 = new( s * hipX, endCrouch ? 0.44f : 0.50f, endCrouch ? 0.24f : 0.02f);
 
-        Vector3 leadFoot0 = new(s * 0.19f, 0.072f, 0.48f);
-        Vector3 leadFoot1 = new(s * 0.20f, 0.078f, 0.42f); // Planted push-foot driving the side roll!
-        Vector3 leadFoot2 = new(s * 0.18f, footY, 0.36f);
-        Vector3 leadFoot3 = new(s * 0.16f, footY, 0.32f);  // Locked lead foot in half-kneeling!
-        Vector3 leadFoot4 = new(s * hipX, footY, 0.04f);
+        Vector3 leadFoot0 = new(-s * 0.16f, 0.072f, -0.46f);
+        Vector3 leadFoot1 = new( s * 0.06f, 0.075f, -0.46f);
+        Vector3 leadFoot2 = new( s * 0.15f, 0.064f, -0.32f);
+        Vector3 leadFoot3 = new( s * 0.14f, footY, 0.24f);
+        Vector3 leadFoot4 = new( s * hipX, footY, endCrouch ? 0.24f : 0.04f);
 
         Vector3 leadKnee = Chain5(leadKnee0, leadKnee1, leadKnee2, leadKnee3, leadKnee4, t01, t12, t23, t34);
         Vector3 leadFoot = Chain5(leadFoot0, leadFoot1, leadFoot2, leadFoot3, leadFoot4, t01, t12, t23, t34);
-        Vector3 leadKneePole = Vector3.Normalize(new Vector3(s * 0.22f, float.Lerp(0.85f, 0.25f, t23), float.Lerp(0.45f, 0.92f, t23)));
+        float leadStepArc = MathF.Sin(t23 * MathF.PI) * (1f - t34);
+        leadFoot.Y += 0.085f * leadStepArc;
+        leadFoot.X += s * 0.06f * leadStepArc;
+        bool leadKneeGrounded = p >= 0.42f && p < 0.58f;
+        bool leadFootGrounded = p < 0.26f || p >= 0.72f;
+        bool leadExplicit = p >= 0.42f && p < 0.58f;
+        Vector3 leadKneePole = Vector3.Normalize(new Vector3(s * float.Lerp(-0.22f, 0.22f, t12), float.Lerp(0.92f, 0.25f, t12), float.Lerp(-0.14f, 0.92f, t12)));
 
-        // Trail/Near leg (-s): supine bent knee -> drops outer knee onto floor -> SWEEPS UNDERNEATH into kneeling -> steps up to stand!
-        Vector3 trailKnee0 = new(-s * 0.22f, 0.42f, 0.26f);
-        Vector3 trailKnee1 = new(-s * 0.26f, 0.12f, 0.18f);  // Outer knee settles onto floor during side-roll!
-        Vector3 trailKnee2 = new(-s * 0.18f, 0.078f, -0.04f); // Sweeps under hip to bear weight!
-        Vector3 trailKnee3 = new(-s * 0.15f, 0.078f, -0.10f); // Half-kneeling trail knee!
-        Vector3 trailKnee4 = new(-s * hipX, endCrouch ? 0.44f : 0.50f, endCrouch ? 0.20f : -0.01f);
+        // Trail leg (-s): starts relaxed supine at +s*0.23 -> rolls onto floor knee in K1/K2 -> stays as trail knee in half-kneel K3 -> stands/crouches!
+        Vector3 trailKnee0 = new( s * 0.27f, 0.21f, -0.36f);
+        Vector3 trailKnee1 = new(-s * 0.14f, 0.10f, -0.28f);
+        Vector3 trailKnee2 = new(-s * 0.14f, 0.078f, -0.02f);
+        Vector3 trailKnee3 = new(-s * 0.14f, 0.105f, -0.06f);
+        Vector3 trailKnee4 = new(-s * hipX, endCrouch ? 0.16f : 0.50f, endCrouch ? -0.04f : -0.01f);
 
-        Vector3 trailFoot0 = new(-s * 0.19f, 0.072f, 0.48f);
-        Vector3 trailFoot1 = new(-s * 0.26f, 0.068f, 0.14f);
-        Vector3 trailFoot2 = new(-s * 0.18f, 0.068f, -0.36f);
-        Vector3 trailFoot3 = new(-s * 0.15f, 0.068f, -0.44f);
-        Vector3 trailFoot4 = new(-s * hipX, footY, -0.05f);
+        Vector3 trailFoot0 = new( s * 0.23f, 0.072f, -0.68f);
+        Vector3 trailFoot1 = new(-s * 0.14f, 0.068f, -0.60f);
+        Vector3 trailFoot2 = new(-s * 0.15f, 0.064f, -0.34f);
+        Vector3 trailFoot3 = new(-s * 0.14f, 0.072f, -0.34f);
+        Vector3 trailFoot4 = new(-s * hipX, footY, endCrouch ? -0.32f : -0.05f);
 
         Vector3 trailKnee = Chain5(trailKnee0, trailKnee1, trailKnee2, trailKnee3, trailKnee4, t01, t12, t23, t34);
         Vector3 trailFoot = Chain5(trailFoot0, trailFoot1, trailFoot2, trailFoot3, trailFoot4, t01, t12, t23, t34);
         trailFoot.Y += 0.065f * MathF.Sin(t34 * MathF.PI);
-        bool trailKneeGrounded = p >= 0.26f && p < 0.80f;
-        bool trailFootGrounded = p < 0.26f || p >= 0.86f;
-        bool trailExplicit = p >= 0.26f && p < 0.80f;
-        Vector3 trailKneePole = Vector3.Normalize(new Vector3(-s * 0.35f, float.Lerp(0.85f, 0.22f, t12), float.Lerp(0.45f, 0.90f, t12)));
+        bool trailKneeGrounded = p >= 0.28f && p < 0.80f;
+        bool trailFootGrounded = p < 0.24f || p >= 0.86f;
+        bool trailExplicit = p >= 0.30f && p < 0.80f;
+        Vector3 trailKneePole = Vector3.Normalize(new Vector3(-s * float.Lerp(-0.40f, 0.25f, t12), float.Lerp(0.84f, 0.22f, t12), float.Lerp(-0.14f, 0.90f, t12)));
 
         if (descending)
         {
             float descMid = MathF.Sin(p * MathF.PI);
-            hip.Z -= 0.04f * descMid;
+            hip.Z -= 0.03f * descMid;
         }
 
         var leadArm = new RightingLimbTarget(farElbow, farHand, farArmPole, farElbowGrounded, farHandGrounded, farArmExplicit);
         var trailArm = new RightingLimbTarget(nearElbow, nearHand, nearArmPole, nearElbowGrounded, nearHandGrounded, nearArmExplicit);
-        var leadLeg = new RightingLimbTarget(leadKnee, leadFoot, leadKneePole, false, true, false);
+        var leadLeg = new RightingLimbTarget(leadKnee, leadFoot, leadKneePole, leadKneeGrounded, leadFootGrounded, leadExplicit);
         var trailLeg = new RightingLimbTarget(trailKnee, trailFoot, trailKneePole, trailKneeGrounded, trailFootGrounded, trailExplicit);
 
         return new ParametricRightingSample
@@ -546,6 +558,7 @@ public static class ParametricRightingModel
             Phase = descending ? 1f - p : p,
             ClearanceHeight = EvaluateClearanceHeight(descending ? PostureTransition.StandToSupine : PostureTransition.SupineToStand, descending ? 1f - p : p, endCrouch),
             HipPosChar = hip,
+            TrunkLongitudinalRollRad = spineRoll,
             TrunkPitchRad = pitch,
             TrunkYawRad = yaw,
             TrunkRollRad = roll,

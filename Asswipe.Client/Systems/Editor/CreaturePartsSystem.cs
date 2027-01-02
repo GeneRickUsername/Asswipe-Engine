@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -91,8 +92,8 @@ public sealed class CreaturePartsSystem : EntitySystem
         _assembly = new CreatureAssembly(Proto, path => _meshes.ReadFile(path));
         _view = new EditorViewport(this, Proto, StagePlace, "EditorOverlayDot");
         _drops = new EditorDropdowns(Proto, _interaction, "part");
-        _table = new PropertyTable(Proto, _interaction, "part", visibleRows: 8, nameWidth: 190f, valueWidth: 92f);
-        _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => LoadCreature(_creatures[i]));
+        _table = new PropertyTable(Proto, _interaction, "part", visibleRows: 4, nameWidth: 190f, valueWidth: 92f);
+        _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_changed, _creatures[i], SetStatus, LoadCreature));
         _drops.Add("joint", "JointLabel", () => _assembly.Joints.Select(Describe).ToList(), () => Index, i => Select(_assembly.Joints[i]));
         _drops.Add("kind", "KindLabel", () => _kinds, () => _kind, i => _kind = i);
         _drops.Add("bone", "BoneLabel", () => _boneNames, () => _boneNames.IndexOf(_selected?.Bone ?? string.Empty), i => MoveToBone(_boneNames[i]));
@@ -115,6 +116,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         Build();
         _view.UpdateCamera(blockMouse: Gizmo.Dragging || _handles.HasMouse);
         if (!Trying) UseMouse();
+        Edits.Update(busy: _placing != null || _handles.HasMouse);
         Draw();
         Animate();
         if (_uiStale) RefreshUi();
@@ -128,7 +130,7 @@ public sealed class CreaturePartsSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _widgets.Clear();
         foreach (string name in new[] { "StatusLabel", "CreatureLabel", "JointLabel", "KindLabel", "BoneLabel", "PlaceButton", "SpaceButton", "MirrorButton",
@@ -186,6 +188,7 @@ public sealed class CreaturePartsSystem : EntitySystem
 
         _organEditor.OpensWith = id;
         _assembly.Load(creature);
+        Edits.Reset();
         Select(_assembly.Joints.FirstOrDefault());
         SetText("CreatureInput", id);
         SetStatus($"{id} has {_assembly.Joints.Count} parts on its body.");
@@ -233,6 +236,29 @@ public sealed class CreaturePartsSystem : EntitySystem
     public void OnWidgetClicked(ref WidgetClickedEvent ev)
     {
         if (ev.Action.StartsWith("part:", StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_assembly.Creature], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        int at = Index;
+        _assembly.Change((CreaturePrototype)was[0]!);
+        Select(_assembly.Joints.ElementAtOrDefault(Math.Min(at, _assembly.Joints.Count - 1)));
+        Touch();
+        _changed = Edits.Changed;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_changed)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]
@@ -398,6 +424,7 @@ public sealed class CreaturePartsSystem : EntitySystem
                 LoadCreature(id);
             }
             _changed = false;
+            Edits.Saved();
             SetStatus($"Saved {(same ? loaded : id)} in {Path.GetFileName(path)}. The next one that appears has these parts.");
             return true;
         }

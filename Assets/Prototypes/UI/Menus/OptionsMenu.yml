@@ -70,6 +70,12 @@
     - widget: MenuButton
       components:
       - type: WidgetText
+        text: Toggle GPU Profiler
+      - type: WidgetClickAction
+        action: visualizer:toggle:GpuProfiler
+    - widget: MenuButton
+      components:
+      - type: WidgetText
         text: Toggle Entity Profiler
       - type: WidgetClickAction
         action: visualizer:toggle:EntityProfiler

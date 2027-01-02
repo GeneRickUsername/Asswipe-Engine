@@ -39,7 +39,7 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     public DescriptorSet DefaultBoneDescriptorSet { get; private set; }
 
     /// <summary>File names (without .png) of the detail layers in Assets/Textures/Materials, in <see cref="SurfaceMaterial"/> order.</summary>
-    public static readonly string[] SurfaceMaterialNames = { "flesh", "metal", "leather", "wood", "plastic", "glass" };
+    public static readonly string[] SurfaceMaterialNames = { "flesh", "metal", "leather", "wood", "plastic", "glass", "plaster", "stone", "mud" };
 
     /// <summary>File names of the effect mask layers in Assets/Textures/Materials (layer 0 = dirt, 1 = damage).</summary>
     public static readonly string[] EffectMaskNames = { "effect_dirt", "effect_damage" };
@@ -56,6 +56,8 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     /// <summary>Texture ids of the planet ground arrays (one layer per <see cref="GroundLayer"/>), 0 until first used.</summary>
     public uint GroundDetailArrayId { get; private set; }
     public uint GroundNormalHeightArrayId { get; private set; }
+
+    private readonly Dictionary<TrimSheetKind, DescriptorSet> _trimSets = new();
 
     public VulkanMaterialManager() { }
 
@@ -75,6 +77,61 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
         uint size = GroundTextureGenerator.Size;
         GroundDetailArrayId = _texture.CreateTextureArray(detail, size, size, Format.R8G8B8A8Unorm, mipmaps: true);
         GroundNormalHeightArrayId = _texture.CreateTextureArray(normalHeight, size, size, Format.R8G8B8A8Unorm, mipmaps: true);
+    }
+
+    /// <summary>
+    /// Builds and caches a Set-0 <see cref="DescriptorSet"/> for an X-seamless mega-material trim sheet
+    /// (<see cref="TrimSheetGenerator"/>): binding 0 carries the pixel-exact material mask (R = stone/tile/plank ID,
+    /// G = chipped edge wear, B = solid-vs-crevice mask, A = micro-roughness), binding 1 carries tangent-space
+    /// Normal + SPOM Heightmap. Zero baked albedo colors — all palette colors come from <see cref="MaterialSlot"/>!
+    /// </summary>
+    public unsafe DescriptorSet GetOrCreateTrimMaterial(TrimSheetKind kind)
+    {
+        if (_trimSets.TryGetValue(kind, out var existing) && existing.Handle != 0)
+            return existing;
+
+        var (maskBytes, normalHeightBytes) = TrimSheetGenerator.Build(kind);
+        uint size = TrimSheetGenerator.Size;
+        uint maskId = _texture.CreateTexture2D(maskBytes, size, size, Format.R8G8B8A8Unorm, mipmaps: true,
+            SamplerAddressMode.Repeat, SamplerAddressMode.ClampToEdge);
+        uint normalId = _texture.CreateTexture2D(normalHeightBytes, size, size, Format.R8G8B8A8Unorm, mipmaps: true,
+            SamplerAddressMode.Repeat, SamplerAddressMode.ClampToEdge);
+
+        var albedoTex = _texture.GetTexture(maskId)!;
+        var normalTex = _texture.GetTexture(normalId)!;
+        var ditherTex = _texture.Get(_defaultDitherId)!;
+
+        DescriptorSetLayout layout = _materialLayout;
+        DescriptorSetAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = _descriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &layout
+        };
+        _vk.AllocateDescriptorSets(_device, &allocInfo, out DescriptorSet set);
+
+        DescriptorImageInfo* images = stackalloc DescriptorImageInfo[3];
+        images[0] = new DescriptorImageInfo { ImageView = albedoTex.ImageView, Sampler = albedoTex.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        images[1] = new DescriptorImageInfo { ImageView = normalTex.ImageView, Sampler = normalTex.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        images[2] = new DescriptorImageInfo { ImageView = ditherTex.ImageView, Sampler = ditherTex.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3];
+        for (uint i = 0; i < 3; i++)
+        {
+            writes[i] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = set,
+                DstBinding = i,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.CombinedImageSampler,
+                PImageInfo = &images[i]
+            };
+        }
+        _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
+        _trimSets[kind] = set;
+        return set;
     }
 
     /// <summary>

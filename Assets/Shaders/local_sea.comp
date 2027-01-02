@@ -1,0 +1,166 @@
+#version 450
+
+// Performant 128x128 Local 2D Shallow-Water Sea, Wake, Churn Foam & Wet-Sand Hysteresis Compute Sim.
+// Two half-steps per frame (Ping -> Pong -> Ping) guarantee unconditional CFL stability even at 30 FPS
+// and leave SeaPing[0] permanently in ShaderReadOnlyOptimal with zero descriptor re-binding!
+//
+// Channels (RGBA16F):
+//   R = local wave height eta (m)
+//   G = vertical wave velocity v (m/s)
+//   B = local wake / splash / shore-churn foam [0..1]
+//   A = coastal wet-sand hysteresis memory [0..1] (instant wet on wave/wake wash, slow ~10s dry)
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_PrevState;
+layout(set = 0, binding = 1, rgba16f) writeonly uniform image2D u_NextState;
+layout(set = 0, binding = 2) uniform sampler2D u_TerrainHeight; // R = height above still sea level (m), G = slope [0..1]
+
+struct FluidImpulse {
+    vec4 posRadius;  // xy = tangent offset from grid anchor (m), z = radius (m), w = height above sea (m)
+    vec4 velMeta;    // xy = tangent velocity (m/s), z = vertical speed (m/s), w = strength & flags (>0 water wake, <0 wind-only)
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer ImpulseBuffer {
+    FluidImpulse impulses[];
+};
+
+layout(std140, set = 0, binding = 4) uniform LocalFluidParams {
+    vec4 seaAnchorAndSize;   // xyz = anchor planet-local, w = seaSpanMeters (64.0)
+    vec4 windAnchorAndSize;  // xyz = anchor planet-local, w = windSpanMeters (160.0)
+    vec4 tanU;               // xyz = planet-local +U unit tangent, w = seaLevelMeters
+    vec4 tanV;               // xyz = planet-local +V unit tangent, w = timeSeconds
+    vec4 upAndActive;        // xyz = planet-local unit up, w = activeFlag
+    vec4 baseWind;           // xy = prevailing wind (u, v) m/s, z = windSpeed, w = dt
+    vec4 scrollAndSubstep;   // xy = sea texel scroll (first substep only), z = wind texel scroll X, w = wind texel scroll Y
+    vec4 planetInfo;         // x = planetRadius, y = relief, z = seaLevelRatio, w = impulseCount
+} u;
+
+layout(push_constant) uniform SimPush {
+    uint substep;      // 0 = Ping->Pong (applies scroll + impulses), 1 = Pong->Ping (second wave half-step)
+    float subDt;       // dt * 0.5
+    float clearFlag;   // 1.0 = wipe state cleanly
+    uint impulseCount;
+} pc;
+
+const int GRID = 128;
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= GRID || gid.y >= GRID) return;
+
+    if (pc.clearFlag > 0.5 || u.upAndActive.w < 0.5) {
+        imageStore(u_NextState, gid, vec4(0.0));
+        return;
+    }
+
+    vec2 invGrid = vec2(1.0 / float(GRID));
+    vec2 uv = (vec2(gid) + 0.5) * invGrid;
+
+    // Integer texel scroll on substep 0 preserves wakes & wet-sand trails losslessly as camera walks!
+    vec2 scrollTex = (pc.substep == 0u) ? u.scrollAndSubstep.xy : vec2(0.0);
+    vec2 prevUv = uv + scrollTex * invGrid;
+    bool outOfBounds = prevUv.x < 0.004 || prevUv.x > 0.996 || prevUv.y < 0.004 || prevUv.y > 0.996;
+
+    vec4 cur = outOfBounds ? vec4(0.0) : textureLod(u_PrevState, prevUv, 0.0);
+    float eta = cur.r;
+    float vel = cur.g;
+    float foam = cur.b;
+    float wet = cur.a;
+
+    // Terrain elevation relative to still sea level (m): depth > 0 in water, depth < 0 on dry beach/cliff
+    vec2 terr = textureLod(u_TerrainHeight, uv, 0.0).rg;
+    float groundAboveSea = terr.r;
+    float depth = -groundAboveSea;
+    float slope = terr.g;
+
+    float span = u.seaAnchorAndSize.w;
+    float dx = span / float(GRID); // 0.5 m per texel
+    float dt = clamp(pc.subDt, 0.001, 0.016);
+
+    // 4-neighbor Laplacian with zero-flux solid-wall reflection at dry shorelines & cliffs
+    vec2 oX = vec2(invGrid.x, 0.0);
+    vec2 oY = vec2(0.0, invGrid.y);
+
+    float dL = -textureLod(u_TerrainHeight, clamp(prevUv - oX, 0.0, 1.0), 0.0).r;
+    float dR = -textureLod(u_TerrainHeight, clamp(prevUv + oX, 0.0, 1.0), 0.0).r;
+    float dD = -textureLod(u_TerrainHeight, clamp(prevUv - oY, 0.0, 1.0), 0.0).r;
+    float dU = -textureLod(u_TerrainHeight, clamp(prevUv + oY, 0.0, 1.0), 0.0).r;
+
+    float eL = (dL > -0.25 && !outOfBounds) ? textureLod(u_PrevState, clamp(prevUv - oX, 0.0, 1.0), 0.0).r : eta;
+    float eR = (dR > -0.25 && !outOfBounds) ? textureLod(u_PrevState, clamp(prevUv + oX, 0.0, 1.0), 0.0).r : eta;
+    float eD = (dD > -0.25 && !outOfBounds) ? textureLod(u_PrevState, clamp(prevUv - oY, 0.0, 1.0), 0.0).r : eta;
+    float eU = (dU > -0.25 && !outOfBounds) ? textureLod(u_PrevState, clamp(prevUv + oY, 0.0, 1.0), 0.0).r : eta;
+
+    // Shallow-water wave speed c = sqrt(g * h), capped for CFL stability (c * dt / dx < 0.55)
+    float effDepth = clamp(depth + 0.22, 0.06, 3.2);
+    float c = min(sqrt(9.81 * effDepth), 0.52 * dx / max(dt, 0.004));
+    float lap = (eL + eR + eD + eU - 4.0 * eta) / (dx * dx);
+
+    // Absorbing sponge layer near the 64 m outer border so wakes exit cleanly without bouncing back
+    float edgeDist = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    float sponge = 1.0 - smoothstep(0.0, 0.14, edgeDist);
+    float damp = mix(0.65, 5.5, sponge);
+
+    if (depth > -0.30) {
+        vel += (c * c * lap) * dt;
+        vel *= exp(-damp * dt);
+        eta += vel * dt;
+        eta *= exp(-0.18 * dt);
+        eta = clamp(eta, -0.85, 0.85);
+        vel = clamp(vel, -4.0, 4.0);
+    } else {
+        // Dry land above swash reach: rapidly relax wave height/velocity to zero
+        eta *= exp(-12.0 * dt);
+        vel *= exp(-12.0 * dt);
+    }
+
+    // Stamp dynamic water wakes, wading footsteps, splashes, and boats on substep 0
+    vec2 cellPos = (uv - 0.5) * span;
+    if (pc.substep == 0u) {
+        uint count = min(pc.impulseCount, 64u);
+        for (uint i = 0u; i < count; i++) {
+            FluidImpulse imp = impulses[i];
+            float str = imp.velMeta.w;
+            if (str <= 0.0) continue; // wind-only impulse
+            float rad = max(imp.posRadius.z, 0.35);
+            vec2 delta = cellPos - imp.posRadius.xy;
+            float dist2 = dot(delta, delta);
+            float cut = rad * 2.2;
+            if (dist2 > cut * cut) continue;
+
+            float rNorm = sqrt(dist2) / rad;
+            float speedH = length(imp.velMeta.xy);
+            float speedV = abs(imp.velMeta.z);
+
+            // Kelvin bow-wave / wading wake: push ahead of moving body, trough behind, plus radial splash ring
+            float gauss = exp(-rNorm * rNorm * 1.4);
+            float bow = 0.0;
+            if (speedH > 0.15) {
+                vec2 moveDir = imp.velMeta.xy / speedH;
+                bow = dot(delta / max(rad, 0.2), moveDir) * exp(-rNorm * rNorm * 1.1) * min(speedH * 0.45, 1.8);
+            }
+            float splash = (1.0 - rNorm * rNorm * 0.85) * gauss * min(speedV * 0.35 + speedH * 0.12, 1.6);
+            vel += (bow * 1.1 + splash * 1.4) * str;
+            // Generate frothy wake & splash churn foam directly behind wading legs, swimmers, and boats
+            foam = max(foam, gauss * clamp((speedH * 0.22 + speedV * 0.28) * str, 0.0, 0.92));
+        }
+    }
+
+    // Shore churn foam where local waves wash onto shallow beaches/rocks
+    float shoreWash = smoothstep(-0.32, 0.08, depth) * (1.0 - smoothstep(0.18, 0.85, depth));
+    float waveChurn = clamp((abs(vel) * 0.55 + max(eta, 0.0) * 1.2) * shoreWash, 0.0, 0.85);
+    foam = max(foam * exp(-0.85 * dt), waveChurn);
+
+    // Coastal wet-sand hysteresis memory:
+    //  - Instant wetting wherever water/swash covers sand (groundAboveSea <= eta + 0.16)
+    //  - Slow drying (~10 seconds) after water recedes -> authentic glossy receding wet-sand swash trails!
+    float swashReach = eta + 0.12 + clamp(abs(vel) * 0.08, 0.0, 0.22);
+    float wettedNow = 1.0 - smoothstep(swashReach - 0.05, swashReach + 0.18, groundAboveSea);
+    // Keep cliffs' spray zone responsive too, fade dry decay gently
+    float dryRate = mix(0.11, 0.18, slope);
+    wet = max(wet - dryRate * dt, wettedNow);
+    wet = clamp(wet, 0.0, 1.0);
+
+    imageStore(u_NextState, gid, vec4(eta, vel, clamp(foam, 0.0, 1.0), wet));
+}

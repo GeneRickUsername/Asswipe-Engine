@@ -20,15 +20,19 @@ public sealed class NetworkClock
     private readonly Stopwatch _local = Stopwatch.StartNew();
     private readonly Queue<(TimeSpan RoundTrip, TimeSpan Offset)> _samples = new();
     private TimeSpan _offset;
+    private double? _virtualSeconds;
 
     /// <summary>Seed of shared rolls: picked by the server, sent to each client with the first synchronization.</summary>
     public uint RollSeed { get; set; }
     /// <summary>A client has heard the server's time (always true where nothing needs it).</summary>
     public bool Synchronized => _samples.Count > 0;
-    /// <summary>This machine's own running time.</summary>
-    public TimeSpan Local => _local.Elapsed;
+    /// <summary>This machine's own running time (or virtual time when driven by <see cref="AdvanceVirtual"/>).</summary>
+    public TimeSpan Local => _virtualSeconds is { } v ? TimeSpan.FromSeconds(v) : _local.Elapsed;
     /// <summary>The server's time, as a whole number of simulation steps.</summary>
     public TimeSpan Now => FromStep(ToStep(Local + _offset));
+
+    /// <summary>Switches the clock to deterministic virtual time (for fast-forward simulation tests) and advances it by <paramref name="seconds"/>.</summary>
+    public void AdvanceVirtual(double seconds) => _virtualSeconds = (_virtualSeconds ?? _local.Elapsed.TotalSeconds) + seconds;
 
     public static uint ToStep(TimeSpan time) =>
         (uint)Math.Clamp((time.Ticks * StepsPerSecond + TimeSpan.TicksPerSecond / 2) / TimeSpan.TicksPerSecond, 0L, uint.MaxValue);

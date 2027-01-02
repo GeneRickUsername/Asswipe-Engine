@@ -35,7 +35,9 @@ public sealed class CurrentMap
     public ReadOnlySpan<Vector3> Flows => _flows;
 
     public CurrentMap(PlanetGround ground, double level, float relief, in CurrentSettings settings)
-        : this(direction => (float)(level - ground.At(direction, ground.Radius * Cell).Height), relief, settings) { }
+        : this(direction => ground.Climate.HasVariableWaterLevels
+            ? ground.WaterDepthAt(direction, ground.At(direction, ground.Radius * Cell).Height)
+            : (float)(level - ground.At(direction, ground.Radius * Cell).Height), relief, settings) { }
 
     /// <param name="depth">How deep the water is in a direction (m), 0 and less on land.</param>
     public CurrentMap(Func<Vector3D<double>, float> depth, float relief, in CurrentSettings settings)

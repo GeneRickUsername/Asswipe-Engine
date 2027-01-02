@@ -1,0 +1,42 @@
+- type: settlementBuilding
+  id: TownWarehouse
+  displayName: Stone Warehouse
+  trimStyle: ArchTown
+  footprint: [12, 8]
+  height: 7.8
+  styles: [Village, Town, City]
+  minDensity: 0.10
+  maxDensity: 0.95
+  maxSlopeDeg: 20
+  cornerPreferred: false
+  weight: 0.9
+  house:
+    plinth: 0.3
+    floors:
+      - width: 11.4
+        depth: 7.8
+        height: 4.45
+        brackets: 7
+        sideBrackets: 5
+    openings:
+      - {along: -3.45, sill: 1.25, width: 1.55, height: 1.65, top: Keystone}
+      - {kind: Door, width: 2.1, height: 2.85, top: Keystone}
+      - {along: 3.45, sill: 1.25, width: 1.55, height: 1.65, top: Keystone}
+      - {side: Back, along: -2.6, sill: 1.25, width: 1.5, height: 1.55}
+      - {side: Back, along: 2.6, sill: 1.25, width: 1.5, height: 1.55}
+      - {side: Right, along: -1.55, sill: 1.25, width: 1.45, height: 1.55, top: Keystone}
+      - {side: Right, along: 1.55, sill: 1.25, width: 1.45, height: 1.55, top: Keystone}
+      - {side: Left, along: -1.55, sill: 1.25, width: 1.45, height: 1.55, top: Keystone}
+      - {side: Left, along: 1.55, sill: 1.25, width: 1.45, height: 1.55, top: Keystone}
+    roof:
+      height: 3.05
+      overhang: 0.56
+      lift: 0.24
+      mouldingLift: -0.04
+      mouldingHeight: 0.3
+      mouldingOver: 0.46
+      dormers:
+        - {along: -2.4, width: 1.65}
+        - {along: 2.4, width: 1.65}
+    parts:
+      - {kind: Porch, up: 3.25, width: 2.95, out: 0.9}

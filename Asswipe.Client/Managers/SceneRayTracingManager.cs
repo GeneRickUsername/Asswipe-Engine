@@ -21,12 +21,18 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public VulkanTLAS Tlas { get; }
     /// <summary>The TLAS was rebuilt this frame from a non-empty scene (safe to trace).</summary>
     public bool HasSceneThisFrame { get; private set; }
+    /// <summary>True only when at least one non-opaque glass instance was added to this frame's TLAS (lets shadow rays use pure hardware-opaque traversal otherwise).</summary>
+    public bool HasGlassInTlas { get; private set; }
     public double LastBuildMs { get; private set; }
     private readonly SkinnedBlasCache _skinnedBlas;
     public VulkanMeshManager MeshManager;
     private const byte Everything = 0xFF;
+    /// <summary>TLAS mask bit reserved for tree leaf-card canopies so canopy pixels can skip opaque self-shadowing in hardware while still casting shadows onto ground, grass, trunks, and characters.</summary>
+    public const byte MaskCanopy = 0x02;
     /// <summary>The patches of planet ground drawn this frame: the mesh, where it is, and what it looks like.</summary>
     public List<(uint Mesh, Matrix4x4 Place, GroundLook Look)> Ground { get; } = [];
+    /// <summary>Nearby LOD0 trees and boulders submitted this frame for hardware ray-traced shadows and GI.</summary>
+    public List<(uint Mesh, Matrix4x4 Place, Vector3 Color, byte Mask)> Foliage { get; } = [];
     /// <summary>What there is to know about what a ray hits.</summary>
     public SceneHitTable Hits { get; private set; } = null!;
     private VulkanTextureManager? _textures;
@@ -119,6 +125,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         _instances.Clear();
         _dynamicBlasCandidates.Clear();
         _dynamicBlasAllowed.Clear();
+        bool anyGlassInTlas = false;
         var anim = _animation;
         var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
         // Count actual skinned character skeletons, NOT static world props/trees/ground patches!
@@ -158,6 +165,11 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         // 1. Collect standard meshes using Arch query
         world.Query(in _meshQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
         {
+            // Skip flat architectural window glass panes from the hardware TLAS: adding 180+ ForceNoOpaqueBitKhr window panes
+            // forces software any-hit ray traversal across every deferred shadow/GI/reflection ray, while sunlight passes
+            // naturally through window openings and GlassPass renders full Fresnel reflection, glints & tint from glass.frag!
+            if (world.Has<Asswipe.Shared.Components.Maps.BreakableWindowComponent>(e)) return;
+
             VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
             if (mesh == null || mesh.BlasDeviceAddress == 0) return;
 
@@ -197,6 +209,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             }
             float glow = world.Has<GlowComponent>(e) ? MathF.Max(world.Get<GlowComponent>(e).Strength, 0f) : 0f;
 
+            bool instanceGlass = HasGlass(slots);
+            if (instanceGlass) anyGlassInTlas = true;
             var instance = new AccelerationStructureInstanceKHR
             {
                 Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
@@ -204,7 +218,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
                 Mask = Everything,
                 InstanceShaderBindingTableRecordOffset = 0,
                 // Shadow rays look at each triangle of what has glass on it (glass.glsl). They end at anything else at once.
-                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr | (HasGlass(slots) ? GeometryInstanceFlagsKHR.ForceNoOpaqueBitKhr : 0),
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr | (instanceGlass ? GeometryInstanceFlagsKHR.ForceNoOpaqueBitKhr : 0),
                 AccelerationStructureReference = blasAddress
             };
             _instances.Add(instance);
@@ -228,7 +242,23 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             });
         }
 
+        // 3. Nearby LOD0 planetary trees & boulders for hardware ray-traced shadows and reflections
+        foreach (var (meshId, place, color, mask) in Foliage)
+        {
+            VulkanMeshAsset? mesh = MeshManager.GetMesh(meshId);
+            if (mesh == null || mesh.BlasDeviceAddress == 0) continue;
+            _instances.Add(new AccelerationStructureInstanceKHR
+            {
+                Transform = ConvertToVulkanMatrix(place),
+                InstanceCustomIndex = Hits.Add(mesh, 0, null, color, 0f),
+                Mask = mask,
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                AccelerationStructureReference = mesh.BlasDeviceAddress
+            });
+        }
+
         _lastCharacterCount = characterCount;
+        HasGlassInTlas = anyGlassInTlas;
         return CollectionsMarshal.AsSpan(_instances);
     }
 

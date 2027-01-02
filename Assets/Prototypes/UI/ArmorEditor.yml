@@ -220,6 +220,7 @@
         - type: WidgetTextInput
           placeholder: mm
           action: arm:thick-set
+          commitOnBlur: true
           maxLength: 12
     - widget: HRow
       children:
@@ -341,6 +342,8 @@
           pressed: [0.10, 0.24, 0.13, 1.0]
         - type: WidgetClickAction
           action: arm:save
+        - type: WidgetShortcut
+          key: S
     - widget: HRow
       name: ProfileOnly10
       children:
@@ -506,6 +509,8 @@
           text: "Save piece to its prototype"
         - type: WidgetClickAction
           action: arm:piece-save
+        - type: WidgetShortcut
+          key: S
   # KSP-style Modular Armor Harness Builder (ArmorEditorSystem.Harness.cs)
   - name: HarnessOnly1
     components:
@@ -626,6 +631,8 @@
           text: "Save Harness"
         - type: WidgetClickAction
           action: arm:h-save
+        - type: WidgetShortcut
+          key: S
   - widget: DimMonoLabel
     name: HelpLabel
     components:
@@ -635,4 +642,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick a panel (or a collider in profile mode) + test point   drag the gizmo to move / turn the panel"
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   LMB: pick a panel (or a collider in profile mode) + test point   drag the gizmo to move / turn the panel"

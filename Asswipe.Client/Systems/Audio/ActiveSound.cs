@@ -17,6 +17,8 @@ public sealed class ActiveSound
     public AudioBus Bus { get; init; } = AudioBus.Sfx;
     /// <summary>True when this voice is within the top-N Acoustic LOD budget for full multi-bounce raytracing.</summary>
     internal bool FullAcoustics;
+    /// <summary>Outdoor ambient/surf emitters that always use fast 1-ray occlusion instead of full multi-bounce room raytracing.</summary>
+    public bool LightAcoustics { get; init; }
     /// <summary>It comes through what the player stands on or sits in, which takes no air.</summary>
     public bool ThroughSolid { get; init; }
     public VoiceHandle Voice { get; internal set; }

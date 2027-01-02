@@ -26,7 +26,7 @@ public sealed class GraphicsSettings
     public GraphicsQuality Quality { get; set; } = GraphicsQuality.Medium;
 
     /// <summary>Lamps, the strongest at each place, that throw shadows there. The sun always does.</summary>
-    [YamlIgnore] public int ShadowedLamps => Quality == GraphicsQuality.Low ? 2 : AllShadows;
+    [YamlIgnore] public int ShadowedLamps => Quality == GraphicsQuality.Low ? 2 : 4;
     /// <summary>Share of the rays for bounced light that are traced in a frame.</summary>
     [YamlIgnore] public float BounceLightEffort => Quality == GraphicsQuality.Low ? 0.5f : 1f;
 
@@ -39,6 +39,8 @@ public sealed class GraphicsSettings
     public bool DepthOfField { get; set; } = true;
     public bool HeatHaze { get; set; } = true;
     public bool SmoothEdges { get; set; } = true;
+    /// <summary>When true, skips blocking graphics frames while the GPU is still busy (keeping CPU simulation &amp; water/surface compute running smoothly).</summary>
+    public bool RenderBypass { get; set; } = true;
 
     // ---- how far light is followed
     public const int Unlimited = -1, UsualGlassPasses = 2;
@@ -67,6 +69,7 @@ public sealed class GraphicsSettings
         new("focus", "Depth of field", s => s.DepthOfField, (s, on) => s.DepthOfField = on),
         new("heat", "Heat distortion", s => s.HeatHaze, (s, on) => s.HeatHaze = on),
         new("fxaa", "Smooth edges (FXAA)", s => s.SmoothEdges, (s, on) => s.SmoothEdges = on),
+        new("bypass", "Skip render when GPU busy", s => s.RenderBypass, (s, on) => s.RenderBypass = on),
     ];
 
     /// <summary>Where they are saved (tests point it elsewhere).</summary>

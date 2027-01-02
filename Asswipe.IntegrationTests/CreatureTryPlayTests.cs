@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>"Try it" in the body part editor.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class CreatureTryPlayTests : IClassFixture<CreatureTryRun>
 {
     private readonly ScenarioRun _run;

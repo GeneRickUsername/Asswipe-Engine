@@ -6,7 +6,7 @@ const float BRIGHTEST = 16.0;
 
 vec3 Sky(vec3 dir) {
     // The sun itself is already there as a highlight.
-    if (u_Air.sunLight.a > 0.5 || u_Air.space.w > 0.5) return min(SkyRadiance(dir, 0.002), vec3(4.0));
+    if (max(u_Air.sunLight.a, u_Air.space.w) > 0.5) return min(SkyRadiance(dir, 0.002), vec3(4.0));
     return u_View.ambient.rgb;
 }
 
@@ -19,8 +19,9 @@ vec3 Around(vec3 p, vec3 n) {
 
 // The light of a place the camera sees, from the picture. False when something else is in front of it.
 bool InPicture(vec3 p, vec3 n, out vec3 light) {
-    vec4 clip = u_View.viewProj * vec4(p - u_View.camera.xyz, 1.0);
-    if (clip.w <= 0.0 || dot(n, u_View.camera.xyz - p) <= 0.0) return false;
+    vec3 camPos = u_View.camera.xyz;
+    vec4 clip = u_View.viewProj * vec4(p - camPos, 1.0);
+    if (clip.w <= 0.0 || dot(n, camPos - p) <= 0.0) return false;
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return false;
     ivec2 pixel = ivec2(uv * vec2(textureSize(u_Depth, 0)));

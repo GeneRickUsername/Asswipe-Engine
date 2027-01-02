@@ -1,8 +1,26 @@
 - type: biome
   id: grassland
   ground: Grass
-  colorB: [0.45, 0.62, 0.22, 1.0]
-  colorC: [0.42, 0.32, 0.20, 1.0]
-  color: [0.30, 0.58, 0.25, 1.0]
+  # Calibrated linear HDR meadow hues matching the mean shaded luminance of the 3D Bezier grass ocean
+  # so distant rolling hills past 195 m blend seamlessly with zero visible fade-out band!
+  color: [0.052, 0.108, 0.042, 1.0]
+  colorB: [0.082, 0.140, 0.056, 1.0]
+  colorC: [0.055, 0.044, 0.028, 1.0]
   precipitation: 0.50
   temperature: 30
+  foliage:
+    - species: OakTree
+      densityPerHectare: 14
+      clusterScale: 160
+      clusterThreshold: 0.46
+      tint: [0.98, 1.04, 0.86, 1.0]
+    - species: ForestBush
+      densityPerHectare: 32
+      clusterScale: 85
+      clusterThreshold: 0.40
+      tint: [0.96, 1.02, 0.84, 1.0]
+    - species: RockBoulder
+      densityPerHectare: 6
+      clusterScale: 120
+      clusterThreshold: 0.48
+      tint: [0.92, 0.90, 0.86, 1.0]

@@ -43,6 +43,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private SpringRenderPass _springs = default!;
     [Dependency] private ParticleRenderPass _particles = default!;
     [Dependency] private PuddleRenderPass _puddles = default!;
+    [Dependency] private FoliageRenderPass _foliage = default!;
+    [Dependency] private SurfaceInteractionPass _interaction = default!;
+    [Dependency] private LocalFluidPass _localFluid = default!;
+    [Dependency] private GrassPass _grass = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private BounceLightPass _bounceLight = default!;
@@ -105,6 +109,14 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _bodyDamage.RecordUploads(cmd, frameIndex);
             // Blood running down the bodies (compute; the palettes above are this frame's).
             _bloodFlow.Record(cmd, frameIndex);
+            // CubeSphere Spatial-Hash SurfaceInteractionField -> Local 2D Sea & Wind Sims -> GPU Compute Grass culling/compaction
+            if (!RenderFrameContext.MapEditorView)
+            {
+                _interaction.Record(cmd, frameIndex);
+                _localFluid.Record(cmd, frameIndex);
+            }
+            _grass.RecordCompute(cmd, frameIndex);
+            _timers.Mark(cmd, "Interaction + fluid + grass");
 
             // Clustered light culling (CPU binning for this camera) and the bounced light (compute, ray queries).
             // Both feed the lighting pass; that must record outside a rendering pass, so they go here.
@@ -117,7 +129,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _ocean.Record(cmd, frameIndex, _eyes);
             OceanMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             _timers.Mark(cmd, "Waves");
-            _bounceLight.Effort = _settings.Current.BounceLightEffort;
+            _bounceLight.Effort = RenderFrameContext.MapEditorView
+                ? MathF.Min(_settings.Current.BounceLightEffort, 0.25f)
+                : _settings.Current.BounceLightEffort;
             _bounceLight.Limit(_settings.Current.LightBounces, _settings.Current.GlassPasses);
             _bounceLight.Record(cmd, frameIndex, eye, deltaTime, _bounce.Sky, _bounce.OpenSky);
             _timers.Mark(cmd, "Bounced light");
@@ -129,7 +143,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             lightingPush.CameraView.W = _settings.Current.ShadowedLamps;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
             lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _bounceLight.Enabled ? 1f : 0f,
-                _ray.HasSceneThisFrame ? 1f + _settings.Current.GlassPasses : 0f); // w: 0 when the TLAS isn't safe to trace this frame (no shadow rays)
+                _ray.HasSceneThisFrame ? 1f + (_ray.HasGlassInTlas ? _settings.Current.GlassPasses : 0) : 0f); // w: 0 = no TLAS, 1 = pure opaque RT fast-path, 1+N = glass passes
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
             _wormhole.GlassPasses = _settings.Current.GlassPasses;
@@ -142,10 +156,18 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             Format depthFormat = _deferred.DepthTarget.Format;
             ImageAspectFlags aspect = FoxPipelineFactory.GetDepthAspectFlags(depthFormat);
 
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, aspect);
+            // Batch all 4 G-buffer transitions into ONE pipeline barrier (saves 3 driver flushes/frame!)
+            ImageMemoryBarrier* gbufIn = stackalloc ImageMemoryBarrier[4];
+            var colorRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+            const AccessFlags gbufInSrcAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit | AccessFlags.TransferReadBit | AccessFlags.TransferWriteBit;
+            gbufIn[0] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.ColorAttachmentOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.GBufferRT0.Image, SubresourceRange = colorRange, SrcAccessMask = gbufInSrcAccess, DstAccessMask = AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit };
+            gbufIn[1] = gbufIn[0] with { Image = _deferred.GBufferRT1.Image };
+            gbufIn[2] = gbufIn[0] with { Image = _deferred.GBufferRT2.Image };
+            gbufIn[3] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.DepthStencilAttachmentOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.DepthTarget.Image, SubresourceRange = new ImageSubresourceRange(aspect, 0, 1, 0, 1), SrcAccessMask = AccessFlags.ShaderReadBit | AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.TransferReadBit, DstAccessMask = AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit };
+            _vulkan.Vk.CmdPipelineBarrier(cmd,
+                PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.TransferBit,
+                PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit,
+                0, 0, null, 0, null, 4, gbufIn);
 
             RenderingAttachmentInfo* attachments = stackalloc RenderingAttachmentInfo[3];
             ClearValue clearValue = new() { Color = new ClearColorValue(0f, 0f, 0f, 0f) };
@@ -177,9 +199,15 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdBeginRendering(cmd, &gbufferPassInfo);
 
             // =========================================================================
-            // 3. SOLID THINGS AND THE GROUND OF PLANETS
+            // 3. SOLID THINGS, PLANET GROUND, AND GPU-INSTANCED FOLIAGE / IMPOSTORS
             // =========================================================================
             _geometry.Draw(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye);
+            _timers.Mark(cmd, "Solid + terrain");
+            var fromEye = RenderFrameContext.ViewFromEye.ToFloat();
+            _foliage.Record(cmd, frameIndex, fromEye, _seconds);
+            _timers.Mark(cmd, "Foliage + impostors");
+            _grass.Draw(cmd, frameIndex, fromEye, _seconds);
+            _timers.Mark(cmd, "Grass blades (indirect)");
             bool seaClear = _ocean.ClearInSight && _seaThrough.Ready;
             if (seaClear)
             {
@@ -195,7 +223,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
             // =========================================================================
             // Puddles on the ground first, so drops in flight and fresh stains draw over them.
-            var fromEye = RenderFrameContext.ViewFromEye.ToFloat();
             _springs.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
             _puddles.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
             _particles.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
@@ -206,15 +233,20 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // =========================================================================
             // 4. PROCESS POST-PROCESS / LIGHTING PASSES
             // =========================================================================
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
+            // Batch all 4 G-buffer -> ShaderRead + HDR -> ColorAttachment transitions into ONE pipeline barrier!
+            ImageMemoryBarrier* gbufOut = stackalloc ImageMemoryBarrier[5];
+            gbufOut[0] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.ColorAttachmentOptimal, NewLayout = ImageLayout.ShaderReadOnlyOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.GBufferRT0.Image, SubresourceRange = colorRange, SrcAccessMask = AccessFlags.ColorAttachmentWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
+            gbufOut[1] = gbufOut[0] with { Image = _deferred.GBufferRT1.Image };
+            gbufOut[2] = gbufOut[0] with { Image = _deferred.GBufferRT2.Image };
+            gbufOut[3] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.DepthStencilAttachmentOptimal, NewLayout = ImageLayout.ShaderReadOnlyOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.DepthTarget.Image, SubresourceRange = new ImageSubresourceRange(aspect, 0, 1, 0, 1), SrcAccessMask = AccessFlags.DepthStencilAttachmentWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
+            gbufOut[4] = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.ColorAttachmentOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = _deferred.HdrTarget.Image, SubresourceRange = colorRange, SrcAccessMask = gbufInSrcAccess, DstAccessMask = AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit };
+            _vulkan.Vk.CmdPipelineBarrier(cmd,
+                PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.TransferBit,
+                PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit,
+                0, 0, null, 0, null, 5, gbufOut);
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
             _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, eye, swapchain.Extent);
-            // Lighting goes to the HDR target; PictureEffectsPass takes it to the swapchain below.
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
             RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
                 _deferred.HdrTarget.ImageView,

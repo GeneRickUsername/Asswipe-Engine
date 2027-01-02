@@ -14,7 +14,6 @@ public sealed class CrowdRun
 
 /// <summary>A big fight on a planet. What each system costs in it is in the run's output.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class CrowdTests(CrowdRun fixture) : IClassFixture<CrowdRun>
 {
     private readonly ScenarioRun _run = fixture.Run;

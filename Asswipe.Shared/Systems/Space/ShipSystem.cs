@@ -38,11 +38,13 @@ public sealed class ShipSystem : EntitySystem
     private static readonly QueryDescription Ships = new QueryDescription().WithAll<ShipComponent, SpaceComponent>();
     private readonly Dictionary<int, Ship> _ships = new();
     private readonly Dictionary<int, float> _reported = new();
+    private readonly Dictionary<int, int> _groundedCheckTick = new();
     private readonly List<Entity> _scratch = [];
     private readonly HashSet<int> _parents = [];
     private readonly Dictionary<int, List<SpaceLink>> _links = new();
     private static readonly List<SpaceLink> NoLinks = [];
     private ShipRulesPrototype? _rules;
+    private int _tick;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => -195;
@@ -59,6 +61,7 @@ public sealed class ShipSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        _tick++;
         _scratch.Clear();
         Core.World.Query(in Ships, (Entity e) => _scratch.Add(e));
         if (_scratch.Count == 0 && _ships.Count == 0) return;
@@ -251,7 +254,19 @@ public sealed class ShipSystem : EntitySystem
             Turning = e.Get<SpinComponent>().TurnsPerMinute * TurningFrame.TurnPerMinute, Fall = Vector3.Zero,
             Held = Vector3.Transform(-next.Fall, new SpacePose(default, now.Rotation).Back.TurnFloat)
         };
-        else next = Stopped(slot, ship, next, dt);
+        else if (ship.Held != Vector3.Zero && push == Vector3.Zero && turn == Vector3.Zero
+              && now.Velocity.LengthSquared < 1e-6 && now.Turning == Vector3.Zero
+              && _groundedCheckTick.TryGetValue(slot, out int lastChk) && _tick - lastChk < 15)
+        {
+            // Parked/landed ship resting on ground with zero thrust/turn: skip 16-48 hull terrain raycasts on intermediate frames!
+            next = now with { Push = Vector3.Zero, Turning = Vector3.Zero, Fall = Vector3.Zero, Held = ship.Held };
+        }
+        else
+        {
+            next = Stopped(slot, ship, next, dt);
+            if (next.Held != Vector3.Zero && next.Velocity.LengthSquared < 1e-6 && next.Turning == Vector3.Zero)
+                _groundedCheckTick[slot] = _tick;
+        }
 
         bool slides = next.Held != Vector3.Zero && ship.Held != Vector3.Zero;
         // The moment something begins or ends has to arrive. In between, the next report is as good as the last.

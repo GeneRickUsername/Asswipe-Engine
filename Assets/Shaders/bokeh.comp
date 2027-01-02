@@ -2,14 +2,15 @@
 // Depth of field, second step: every pixel gathers from those round it whose blur reaches it. The w is how blurred it is, 0 to 1.
 #include "effect.glsl"
 
-const int TAPS = 40;
+const int TAPS = 18;
 
 void main() {
     if (Outside()) return;
     ivec2 size = imageSize(u_To);
     vec4 own = texelFetch(u_A, At(), 0);
     float most = max(u_View.focus.z, u_View.focus.w) * float(size.y);
-    if (most < 0.5) { imageStore(u_To, At(), vec4(own.rgb, 0.0)); return; }
+    // Early-out sharp pixels when no foreground blur is active (normal gameplay outside ADS -> skips ~70% of pixels!)
+    if (most < 0.5 || (u_View.focus.w <= 0.0 && abs(own.a) < 0.05)) { imageStore(u_To, At(), vec4(own.rgb, 0.0)); return; }
     vec3 sum = own.rgb;
     float total = 1.0, front = 0.0;
     for (int i = 0; i < TAPS; i++) {

@@ -1,8 +1,29 @@
 - type: biome
   id: tropical_rainforest
   ground: LeafLitter
-  colorB: [0.28, 0.19, 0.09, 1.0]
-  colorC: [0.10, 0.33, 0.10, 1.0]
-  color: [0.05, 0.32, 0.12, 1.0]
+  color: [0.05, 0.18, 0.06, 1.0]
+  colorB: [0.14, 0.09, 0.04, 1.0]
+  colorC: [0.07, 0.16, 0.05, 1.0]
   precipitation: 0.95
   temperature: 120
+  foliage:
+    - species: PalmTree
+      densityPerHectare: 58
+      clusterScale: 140
+      clusterThreshold: 0.18
+      tint: [0.92, 1.05, 0.86, 1.0]
+    - species: OakTree
+      densityPerHectare: 48
+      clusterScale: 160
+      clusterThreshold: 0.20
+      tint: [0.76, 0.96, 0.74, 1.0]
+    - species: ForestBush
+      densityPerHectare: 140
+      clusterScale: 60
+      clusterThreshold: 0.18
+      tint: [0.78, 0.98, 0.74, 1.0]
+    - species: RockBoulder
+      densityPerHectare: 7
+      clusterScale: 110
+      clusterThreshold: 0.45
+      tint: [0.76, 0.82, 0.72, 1.0]

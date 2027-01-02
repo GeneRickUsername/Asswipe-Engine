@@ -192,7 +192,7 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
 
         Vector2 half = size * 0.5f;
         Vector4 linColor = ToLinear(color);
-        Vector4 linBorder = ToLinear(borderColor);
+        Vector4 linBorder = borderThickness > 0f ? ToLinear(borderColor) : default;
         Vector4 shapeParams = new(cornerRadius, borderThickness, UiVertex.ModeShape, 0f);
 
         WriteVertex(baseVertex + 0, position, Vector2.Zero, linColor, linBorder, new Vector4(-half.X, -half.Y, half.X, half.Y), shapeParams);
@@ -266,10 +266,12 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         if (!TryAllocateQuad(uiTexture, out int baseVertex)) return;
 
         Vector4 shapeParams = new(0f, 0f, UiVertex.ModeTextured, 0f);
-        WriteVertex(baseVertex + 0, new Vector2(topLeft.Position.X, topLeft.Position.Y), topLeft.TextureCoordinate, ToLinear(topLeft.Color), default, default, shapeParams);
-        WriteVertex(baseVertex + 1, new Vector2(topRight.Position.X, topRight.Position.Y), topRight.TextureCoordinate, ToLinear(topRight.Color), default, default, shapeParams);
-        WriteVertex(baseVertex + 2, new Vector2(bottomLeft.Position.X, bottomLeft.Position.Y), bottomLeft.TextureCoordinate, ToLinear(bottomLeft.Color), default, default, shapeParams);
-        WriteVertex(baseVertex + 3, new Vector2(bottomRight.Position.X, bottomRight.Position.Y), bottomRight.TextureCoordinate, ToLinear(bottomRight.Color), default, default, shapeParams);
+        // All 4 vertices of a FontStashSharp glyph share one uniform colour -> 1 LUT lookup instead of 12 MathF.Pow calls!
+        Vector4 linColor = ToLinear(topLeft.Color);
+        WriteVertex(baseVertex + 0, new Vector2(topLeft.Position.X, topLeft.Position.Y), topLeft.TextureCoordinate, linColor, default, default, shapeParams);
+        WriteVertex(baseVertex + 1, new Vector2(topRight.Position.X, topRight.Position.Y), topRight.TextureCoordinate, linColor, default, default, shapeParams);
+        WriteVertex(baseVertex + 2, new Vector2(bottomLeft.Position.X, bottomLeft.Position.Y), bottomLeft.TextureCoordinate, linColor, default, default, shapeParams);
+        WriteVertex(baseVertex + 3, new Vector2(bottomRight.Position.X, bottomRight.Position.Y), bottomRight.TextureCoordinate, linColor, default, default, shapeParams);
     }
 
     private bool TryAllocateQuad(UiTexture? texture, out int baseVertex)
@@ -310,15 +312,37 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         };
     }
 
-    private Vector4 ToLinear(FSColor color) => ToLinear(new Vector4(color.R, color.G, color.B, color.A) / 255f);
+    private static readonly float[] SrgbByteLut = BuildSrgbLut();
+    private static float[] BuildSrgbLut()
+    {
+        var lut = new float[256];
+        for (int i = 0; i < 256; i++)
+        {
+            float c = i / 255f;
+            lut[i] = c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
+        }
+        return lut;
+    }
+
+    private Vector4 ToLinear(FSColor color)
+    {
+        if (!_linearizeColors && !_inScene)
+            return new Vector4(color.R * (1f / 255f), color.G * (1f / 255f), color.B * (1f / 255f), color.A * (1f / 255f));
+        return new Vector4(SrgbByteLut[color.R], SrgbByteLut[color.G], SrgbByteLut[color.B], color.A * (1f / 255f));
+    }
 
     private Vector4 ToLinear(Vector4 srgb)
     {
         if (!_linearizeColors && !_inScene) return srgb;
-        return new Vector4(SrgbToLinear(srgb.X), SrgbToLinear(srgb.Y), SrgbToLinear(srgb.Z), srgb.W);
+        return new Vector4(SrgbToLinearFast(srgb.X), SrgbToLinearFast(srgb.Y), SrgbToLinearFast(srgb.Z), srgb.W);
     }
 
-    private static float SrgbToLinear(float c) => c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
+    private static float SrgbToLinearFast(float c)
+    {
+        if (c <= 0f) return 0f;
+        if (c >= 1f) return 1f;
+        return SrgbByteLut[(int)(c * 255f + 0.5f)];
+    }
 
     // =========================================================================
     // RECORDING

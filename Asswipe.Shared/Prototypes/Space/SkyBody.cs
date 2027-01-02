@@ -23,4 +23,12 @@ public sealed class SkyBody
     public Vector3 Color = new(0.5f);
     /// <summary>It shines by itself.</summary>
     public bool Star;
+    /// <summary>Optional effective surface temperature for a star (Kelvin). 0 infers it from <see cref="Color"/>.</summary>
+    public double Temperature;
+    /// <summary>Optional flux multiplier for a star (1 = pure Stefan-Boltzmann from radius and temperature). 0 uses 1.</summary>
+    public double Luminosity;
+    /// <summary>Optional planetary Bond albedo (0..0.95). 0 infers it from ocean, ice, and land cover.</summary>
+    public float Albedo;
+    /// <summary>Optional greenhouse optical depth override (&gt; 0). 0 derives it from the planet's atmosphere.</summary>
+    public float Greenhouse;
 }

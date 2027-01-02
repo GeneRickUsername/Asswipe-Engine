@@ -111,6 +111,7 @@ public sealed class MapSystem : EntitySystem
         var e = Proto.SpawnMapEntity(entry);
         if (e == Entity.Null || !e.IsAlive()) { LogWarning($"Map '{CurrentMapId}': entity {entry.Uid} has unknown prototype '{entry.Proto}'."); return Entity.Null; }
         if (e.Has<TransformComponent>() && !e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
+        ResolveSpawnPose(e, openIfNeeded: false);
         Tag(e, CurrentMapId, entry.Uid);
         EntitySpawned?.Invoke(e);
         return e;
@@ -170,6 +171,8 @@ public sealed class MapSystem : EntitySystem
         if (own && spawned.All(e => !e.Has<SpaceComponent>())) spawned.Add(MakeSpace(Proto.SpawnFromPrototype(MapDocument.SettingsPrototype), origin, slot, mapId, place.Stamp));
         if (own && dress != null) dress(spawned.First(e => e.Has<SpaceComponent>()));
         _spaces.Look();
+        // Resolve planetary lat/lon/height spawn points once planet entities & spaces exist.
+        foreach (var e in spawned) ResolveSpawnPose(e, openIfNeeded: mapInit);
         foreach (var e in spawned) EntitySpawned?.Invoke(e);
 
         if (mapInit)
@@ -202,11 +205,23 @@ public sealed class MapSystem : EntitySystem
         if (spawn.Kind == SpawnKind.Player) return;
         int uid = ent.Owner.Has<MapEntityComponent>() ? ent.Owner.Get<MapEntityComponent>().Uid : 0;
         if (string.IsNullOrWhiteSpace(spawn.Prototype)) { LogWarning($"Map '{ev.MapId}': {spawn.Kind} spawn {uid} has no prototype."); return; }
+        ResolveSpawnPose(ent.Owner, openIfNeeded: true);
         var t = ent.Owner.Get<TransformComponent>();
         var e = SpawnCharacter(spawn.Prototype, t.Position, YawOf(t.Rotation), playerControlled: false, ev.MapId);
         if (e == Entity.Null) return;
         if (ent.Owner.Has<MapEntityComponent>()) e.Get<MapEntityComponent>().Stamp = ent.Owner.Get<MapEntityComponent>().Stamp;
         EntitySpawned?.Invoke(e);
+    }
+
+    /// <summary>If <paramref name="e"/> is a planet-anchored spawn point (<see cref="SpawnPointComponent.On"/> set), resolves its world Transform.</summary>
+    private void ResolveSpawnPose(Entity e, bool openIfNeeded)
+    {
+        if (!e.IsAlive() || !e.Has<SpawnPointComponent>()) return;
+        var s = e.Get<SpawnPointComponent>();
+        if (string.IsNullOrWhiteSpace(s.On)) return;
+        var bodies = Core.SystemRegistry.GetSystem<SolarBodySystem>();
+        if (bodies != null && bodies.TrySurfacePose(s.On, s.Latitude, s.Longitude, s.Height, s.Heading, out _, out var at, out var turn, openIfNeeded))
+            Place(e, at, turn);
     }
 
     private static float YawOf(Quaternion rotation)
@@ -230,11 +245,25 @@ public sealed class MapSystem : EntitySystem
     public SpawnSite FindSpawn(SpawnKind kind = SpawnKind.Player, int slot = 0, int stamp = 0)
     {
         var found = new List<(int Order, SpawnSite Site)>();
+        var bodies = Core.SystemRegistry.GetSystem<SolarBodySystem>();
         Core.World.Query(in SpawnPoints, (Entity e, ref SpawnPointComponent s, ref TransformComponent t) =>
         {
-            if (s.Kind != kind || (stamp != 0 ? StampOf(e) != stamp : _spaces.SlotAt(t.Position) != slot || slot == 0 && StampOf(e) != 0)) return;
+            if (s.Kind != kind) return;
+            var pos = t.Position;
+            var rot = t.Rotation;
+            int spawnSlot = _spaces.SlotAt(pos);
+            if (!string.IsNullOrWhiteSpace(s.On) && bodies != null &&
+                bodies.TrySurfacePose(s.On, s.Latitude, s.Longitude, s.Height, s.Heading, out int bodySlot, out var at, out var turn, openIfNeeded: stamp == 0 && slot == 0))
+            {
+                (pos, rot, spawnSlot) = (at, turn, bodySlot);
+                Place(e, pos, rot);
+            }
+            bool matches = stamp != 0
+                ? StampOf(e) == stamp
+                : (spawnSlot == slot || (slot == 0 && !string.IsNullOrWhiteSpace(s.On) && StampOf(e) == 0)) && !(slot == 0 && StampOf(e) != 0);
+            if (!matches) return;
             int order = e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Uid : int.MaxValue;
-            found.Add((order, new SpawnSite(t.Position, YawOf(t.Rotation), s.Prototype ?? string.Empty, s.Team)));
+            found.Add((order, new SpawnSite(pos, YawOf(rot), s.Prototype ?? string.Empty, s.Team)));
         });
         // Uid order, so "the first player spawn" is the oldest one.
         var sites = found.OrderBy(x => x.Order).Select(x => x.Site).ToList();

@@ -9,7 +9,7 @@ public struct CameraComponent : IComponent
 {
     public float FieldOfView = 60.0f; // In degrees
     public float NearClip = 0.1f;
-    public float FarClip = 100000.0f;
+    public float FarClip = 100_000_000.0f;
     public bool IsActive = true;
 
     public Matrix4x4 ViewMatrix = Matrix4x4.Identity;

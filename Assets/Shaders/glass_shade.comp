@@ -96,6 +96,8 @@ vec3 ShadeBentGBuffer(vec3 worldPos, vec3 viewOrigin, vec4 rt0, vec4 rt1, vec4 r
 
     // 1. Direct lighting across active lights (matching deferred_lighting.frag BRDF + atmospheric sun + shadows)
     vec3 directAccum = vec3(0.0);
+    float airOn = u_Air.sunLight.a;
+    vec3 airCentre = u_Air.centre.xyz;
     uint count = min(u_Counts.activeLightCount, 256u);
     for (uint i = 0u; i < count; i++) {
         DirectLight light = lights[i];
@@ -138,8 +140,8 @@ vec3 ShadeBentGBuffer(vec3 worldPos, vec3 viewOrigin, vec4 rt0, vec4 rt1, vec4 r
         if (max(shadow.r, max(shadow.g, shadow.b)) <= 1e-4) continue;
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
-        if (lightType == 0u && u_Air.sunLight.a > 0.5) {
-            vec3 fromCentre = worldPos - u_Air.centre.xyz;
+        if (float(lightType == 0u) * airOn > 0.5) {
+            vec3 fromCentre = worldPos - airCentre;
             float r = length(fromCentre);
             radiance *= SunThroughAir(r, dot(fromCentre / max(r, 1e-4), L));
         }
@@ -235,7 +237,7 @@ void main() {
         bool traced = u_View.ambient.w > 0.5;
         float off = min(0.001 + away * 0.0002, 0.01);
 
-        if (traced && u_View.reflect_.w > 0.5) {
+        if (min(u_View.ambient.w, u_View.reflect_.w) > 0.5) {
             GlassRay ray = GlassRayFrom(p + n * off, mirrored);
             Seen(ray, u_View.reflect_.y, false, uvec3(at, 77u), back);
             back = min(back, vec3(BRIGHTEST));

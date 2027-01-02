@@ -1,0 +1,410 @@
+#version 450
+
+// Ghost of Tsushima / LabLeakInteractive-inspired 3-ring GPU-driven procedural grass compute shader.
+// Features:
+//  - Tight CPU-bounded camera frustum dispatch + 6-plane per-blade frustum culling
+//  - Graduated distance thinning + dynamic blade width compensation across Near (0-20m), Mid (17-68m), Far (60-195m)
+//  - Dual-scale Voronoi clumping (micro-tufts + macro meadow waves)
+//  - CubeSphere Spatial-Hash SurfaceInteractionField trampling (feet, shins, thighs, prone bodies, wheels)
+//  - Workgroup shared-memory stream compaction (1 global atomicAdd per 256 threads instead of 256!)
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+struct GpuGrassBlade {
+    vec4 posHeight;    // xyz = blade base relative to camera (m), w = height (m)
+    vec4 dirWidth;     // xy = facing cos,sin; z = width (m); w = packed (dryness + clumpShade)
+    vec4 upAndBend;    // xyz = world up normal, w = crush [0..1] from SurfaceInteractionField
+    vec4 pushPhase;    // xyz = world-space horizontal trampling push vector, w = world-anchored wind wave phase (rad)
+    vec4 windAndGust;  // xyz = world-space local wind vector (m/s) from LocalFluidPass, w = gust turbulence [0..1]
+};
+
+struct DrawIndirectCmd {
+    uint vertexCount;
+    uint instanceCount;
+    uint firstVertex;
+    uint firstInstance;
+};
+
+layout(std430, set = 0, binding = 0) writeonly buffer BladeBuffer {
+    GpuGrassBlade blades[];
+};
+
+layout(std430, set = 0, binding = 1) buffer IndirectBuffer {
+    DrawIndirectCmd cmds[3]; // [0] = Near 15v, [1] = Mid 9v, [2] = Far 3v
+};
+
+layout(set = 0, binding = 2) uniform sampler2D u_HeightTex; // RGB = planet-local pos rel to patch anchor, A = slopeDot
+layout(set = 0, binding = 3) uniform sampler2D u_BiomeTex;  // R = density (0..1), G = heightScale, B = dryness, A = shade
+
+#define INTERACTION_HASH_BINDING 4
+#define INTERACTION_ATLAS_BINDING 5
+#include "interaction.glsl"
+
+layout(std140, set = 0, binding = 6) uniform GrassCullParams {
+    vec4 frustumPlanes[6];   // camera-relative world-space frustum planes (xyz = inward normal, w = d)
+    vec4 patchAnchorRelCam;  // xyz = patchAnchorWorld - eyeWorld, w = snapshotSizeMeters (64m Near / 420m Far)
+    vec4 patchOriginInPlanet;// xyz = patchAnchor in planet-local space (m), w = planetRadius (m)
+    vec4 patchTanU;          // xyz = planet-space +U tangent of patch, w = ringMode (0 = Near, 1 = Mid, 2 = Far)
+    vec4 patchTanV;          // xyz = planet-space +V tangent of patch, w = spacingMeters
+    vec4 patchUp;            // xyz = planet-space unit up of patch, w = gridCountX
+    vec4 planetToWorldQuat;  // xyzw = quaternion turning planet axes -> camera world axes
+    vec4 gridSnappedOrigin;  // xy = world-snapped integer grid start (cell coords), zw = innerRadius, outerRadius
+    uvec4 interactMeta;      // x = interactionTilesPerSide, y = planetSeedHash, z = maxInstances, w = baseInstanceOffset
+    ivec4 dispatchMeta;      // x = gridCountX, y = gridCountY, z = worldHashOffsetX, w = worldHashOffsetY
+    uvec4 maskMeta;          // x = maskZoneCount
+} u;
+
+struct GpuGrassMaskZone {
+    vec4 centerAndBoundR;     // xyz = zone center relative to patchOriginInPlanet (m), w = boundingRadius
+    vec4 invRot;              // xyzw = inverse local rotation quaternion
+    vec4 halfExtentsAndShape; // xyz = halfExtents (m), w = shape (0=Sphere, 1=Cylinder, 2=Box)
+    vec4 params;              // x = radius, y = falloff, z = densityMultiplier, w = scaleMultiplier
+};
+
+layout(std430, set = 0, binding = 9) readonly buffer MaskZoneBuffer {
+    GpuGrassMaskZone zones[];
+} u_MaskZones;
+
+// 16x16 spatial tile grid per cascade: [0..255] Near (76 m), [256..511] Far (420 m), [512..] zone indices.
+// Header uint packs: count = hdr & 0x3FFu, offset = hdr >> 10u.
+layout(std430, set = 0, binding = 10) readonly buffer MaskGridBuffer {
+    uint data[];
+} u_MaskGrid;
+
+layout(set = 0, binding = 7) uniform sampler2D u_LocalWind;
+layout(std140, set = 0, binding = 8) uniform LocalFluidParams {
+    vec4 seaAnchorAndSize;
+    vec4 windAnchorAndSize;
+    vec4 tanU;
+    vec4 tanV;
+    vec4 upAndActive;
+    vec4 baseWind;
+    vec4 scrollAndSubstep;
+    vec4 planetInfo;
+} u_Fluid;
+
+shared uint s_wgCount;
+shared uint s_wgBase;
+
+vec3 qrot(vec4 q, vec3 v) {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+uint hash2u(ivec2 p) {
+    uvec2 q = uvec2(p) * uvec2(1597334677u, 3812015801u);
+    uint n = (q.x ^ q.y) * 1597334677u;
+    return n ^ (n >> 16u);
+}
+
+vec2 hash22(ivec2 p) {
+    uint h1 = hash2u(p);
+    uint h2 = hash2u(p + ivec2(137, 293));
+    return vec2(float(h1 & 0xFFFFu), float(h2 & 0xFFFFu)) / 65535.0;
+}
+
+void voronoiClump(vec2 posM, float scale, out float clumpRand, out vec2 toClump) {
+    vec2 scaled = posM * scale;
+    ivec2 base = ivec2(floor(scaled));
+    float bestD = 1e9;
+    ivec2 bestCell = base;
+    vec2 bestOffset = vec2(0.0);
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            ivec2 cell = base + ivec2(dx, dy);
+            vec2 jitter = hash22(cell);
+            vec2 delta = (vec2(cell) + jitter) - scaled;
+            float d2 = dot(delta, delta);
+            if (d2 < bestD) {
+                bestD = d2;
+                bestCell = cell;
+                bestOffset = delta;
+            }
+        }
+    }
+    clumpRand = float(hash2u(bestCell) & 0xFFFFu) / 65535.0;
+    toClump = bestOffset / scale;
+}
+
+void main() {
+    if (gl_LocalInvocationIndex == 0u) {
+        s_wgCount = 0u;
+        s_wgBase = 0u;
+    }
+    barrier();
+
+    uint ringMode = uint(u.patchTanU.w + 0.5);
+    bool alive = (gl_GlobalInvocationID.x < uint(u.dispatchMeta.x)) && (gl_GlobalInvocationID.y < uint(u.dispatchMeta.y));
+    GpuGrassBlade outBlade;
+
+    if (alive) {
+        ivec2 cellId = ivec2(floor(u.gridSnappedOrigin.xy)) + ivec2(gl_GlobalInvocationID.xy);
+        ivec2 worldCellId = cellId + u.dispatchMeta.zw; // invariant across re-anchors -> zero walking flicker/pop!
+        vec2 jitter = hash22(worldCellId);
+        float spacing = u.patchTanV.w;
+
+        vec2 rawMeters = (vec2(cellId) + jitter) * spacing;
+        vec2 worldMeters = (vec2(worldCellId) + jitter) * spacing;
+        float patchSize = u.patchAnchorRelCam.w;
+        vec2 rawUv = rawMeters / patchSize + 0.5;
+        if (rawUv.x <= 0.01 || rawUv.x >= 0.99 || rawUv.y <= 0.01 || rawUv.y >= 0.99) alive = false;
+
+        vec4 bio = vec4(0.0);
+        uint h = 0u;
+        float randA = 0.5, randB = 0.5;
+        float tuftRand = 0.5;
+        vec2 toTuft = vec2(0.0);
+        vec2 localMeters = rawMeters;
+        vec2 clumpMeters = worldMeters;
+        if (alive) {
+            bio = textureLod(u_BiomeTex, rawUv, 0.0);
+            if (bio.r <= 0.015) alive = false;
+            else {
+                h = hash2u(worldCellId ^ ivec2(733, 911));
+                randA = float((h >> 16u) & 0xFFu) / 255.0;
+                randB = float((h >> 24u) & 0xFFu) / 255.0;
+                // Compute clod/tuft membership FIRST so biome & mask thinning kills/keeps ENTIRE dense grass clods
+                // instead of leaving sparse lonely 1-2 strand blades!
+                if (ringMode < 2u) {
+                    voronoiClump(worldMeters, 3.0, tuftRand, toTuft); // ~33 cm dense natural grass clods (~18-25 blades/clod)
+                    // Clump-level survival with tiny per-blade jitter: sparse zones show full lush clods, zero stray strands!
+                    float clodKeep = fract(tuftRand * 1.6180339 + 0.13) + (randA - 0.5) * 0.09;
+                    if (clodKeep > bio.r) alive = false;
+                } else {
+                    float densityRoll = float(h & 0xFFFFu) / 65535.0;
+                    if (densityRoll > bio.r) alive = false;
+                }
+            }
+        }
+
+        vec4 hSample = vec4(0.0);
+        vec3 surfRelWorld = vec3(0.0);
+        float dist = 0.0;
+        float innerR = u.gridSnappedOrigin.z;
+        float outerR = u.gridSnappedOrigin.w;
+        if (alive) {
+            hSample = textureLod(u_HeightTex, rawUv, 0.0);
+            if (hSample.w < 0.70) alive = false;
+            else {
+                surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+                dist = length(surfRelWorld);
+                if (dist < innerR || dist > outerR) alive = false;
+            }
+        }
+
+        // 6-plane camera frustum cull (generous 1.4 m margin covers waist-high swaying arc + tuft offset)
+        if (alive) {
+            for (int i = 0; i < 6; i++) {
+                if (dot(u.frustumPlanes[i].xyz, surfRelWorld) + u.frustumPlanes[i].w < -1.4) {
+                    alive = false;
+                    break;
+                }
+            }
+        }
+
+        // Graduated distance thinning + smooth cross-ring handoff (Ghost of Tsushima / UE5 trick!)
+        float farFade = 1.0;
+        float widthComp = 1.0;
+        if (alive) {
+            float keepProb = 1.0;
+            if (ringMode == 0u) {
+                // Near (0..20 m): 100% ultra-dense up to 11 m, smoothly thins across 11..20 m as Mid ramps in
+                float tNear = smoothstep(11.0, outerR, dist);
+                keepProb = mix(1.0, 0.30, tNear);
+                widthComp = mix(1.0, 1.42, tNear);
+                farFade = 1.0 - smoothstep(outerR - 2.2, outerR, dist) * 0.15;
+            } else if (ringMode == 1u) {
+                // Mid (16..68 m): smoothly fades in across 16..20 m, thins gradually to 68 m while widening blades
+                float tMid = smoothstep(22.0, outerR, dist);
+                keepProb = mix(1.0, 0.34, tMid);
+                widthComp = mix(1.0, 1.95, tMid);
+                farFade = smoothstep(innerR, innerR + 3.0, dist) * (1.0 - smoothstep(outerR - 6.0, outerR, dist) * 0.22);
+            } else {
+                // Far (60..195 m): wide 3-vert horizon ocean tapering smoothly into color-matched distant hills
+                float tFar = smoothstep(75.0, outerR, dist);
+                keepProb = mix(1.0, 0.26, tFar);
+                widthComp = mix(1.0, 2.25, tFar);
+                farFade = smoothstep(innerR, innerR + 8.0, dist) * (1.0 - smoothstep(outerR - 40.0, outerR, dist));
+            }
+            float gradRoll = float(((h >> 8u) ^ (h * 2654435761u)) & 0xFFFFu) / 65535.0;
+            if (gradRoll > keepProb || farFade <= 0.03) alive = false;
+        }
+
+        if (alive) {
+            // Adaptive clod pull: lush dense meadows overlap softly (no bare polka-dot gaps) while sparse/border edges
+            // pull tightly into distinct bushy multi-blade clods!
+            if (ringMode < 2u) {
+                float sparseEdge = 1.0 - smoothstep(0.55, 0.90, bio.r);
+                float nearPull = mix(mix(0.36, 0.62, randA), mix(0.64, 0.84, randA), sparseEdge);
+                float midPull  = mix(mix(0.28, 0.48, randA), mix(0.52, 0.70, randA), sparseEdge);
+                float pull = (ringMode == 0u) ? nearPull : midPull;
+                vec2 tuftShift = toTuft * pull;
+                localMeters = rawMeters + tuftShift;
+                clumpMeters = worldMeters + tuftShift;
+                vec2 patchUv = localMeters / patchSize + 0.5;
+                if (patchUv.x > 0.01 && patchUv.x < 0.99 && patchUv.y > 0.01 && patchUv.y < 0.99) {
+                    vec4 h2 = textureLod(u_HeightTex, patchUv, 0.0);
+                    if (h2.w >= 0.70) {
+                        hSample = h2;
+                        surfRelWorld = u.patchAnchorRelCam.xyz + qrot(u.planetToWorldQuat, hSample.xyz);
+                    }
+                }
+            }
+
+            // Blade-perfect (zero-texel-blur!) analytical 3D SDF masking against house walls, roads, town squares & mud paths,
+            // accelerated by O(1) 16x16 GPU spatial tile binning (empty cells do 0 zone reads, town edge cells check ~2-5 zones!).
+            float zoneDensity = 1.0;
+            float zoneScale = 1.0;
+            uint maskCount = u.maskMeta.x;
+            if (maskCount > 0u) {
+                vec2 maskUv = clamp(localMeters / patchSize + 0.5, 0.0, 0.9999);
+                uvec2 cell = uvec2(maskUv * 16.0);
+                uint gridBase = (ringMode == 0u) ? 0u : 256u;
+                uint hdr = u_MaskGrid.data[gridBase + cell.y * 16u + cell.x];
+                uint cellCount = hdr & 0x3FFu;
+                uint cellOffset = (hdr >> 10u) + 512u;
+                if (cellCount > 0u) {
+                    vec3 pRel = hSample.xyz; // exact blade root in planet-local meters relative to patchOriginInPlanet!
+                    for (uint k = 0u; k < cellCount; k++) {
+                        uint zi = u_MaskGrid.data[cellOffset + k];
+                        vec4 cbr = u_MaskZones.zones[zi].centerAndBoundR;
+                        vec3 d = pRel - cbr.xyz;
+                        if (dot(d, d) >= cbr.w * cbr.w) continue;
+
+                        vec4 hes = u_MaskZones.zones[zi].halfExtentsAndShape;
+                        vec4 prm = u_MaskZones.zones[zi].params;
+                        float signedDist;
+                        if (hes.w < 0.5) {
+                            signedDist = length(d) - prm.x;
+                        } else {
+                            vec3 rel = qrot(u_MaskZones.zones[zi].invRot, d);
+                            if (hes.w < 1.5) {
+                                float radial = length(rel.xz) - prm.x;
+                                float vertical = abs(rel.y) - hes.y;
+                                signedDist = length(max(vec2(radial, vertical), 0.0)) + min(max(radial, vertical), 0.0);
+                            } else {
+                                vec3 q = abs(rel) - hes.xyz;
+                                signedDist = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+                            }
+                        }
+
+                        if (signedDist <= 0.0) {
+                            zoneDensity = prm.z;
+                            zoneScale = prm.w;
+                            if (zoneDensity <= 0.005) { alive = false; break; }
+                        } else if (prm.y > 1e-4 && signedDist < prm.y) {
+                            float t = 1.0 - signedDist / prm.y;
+                            float w = t * t * (3.0 - 2.0 * t);
+                            zoneDensity = mix(zoneDensity, prm.z, w);
+                            // Naturally shorten grass blades right along stone walls & curbs so they nestle neatly without poking through!
+                            zoneScale = mix(zoneScale, prm.z < 0.5 ? 0.52 : prm.w, w);
+                        }
+                    }
+                    if (alive && zoneDensity < 0.999) {
+                        // Clump-coherent mask edge: whole dense clods step right up to house walls & curbs (zero stray single strands!)
+                        float zRoll = (ringMode < 2u)
+                            ? clamp(fract(tuftRand * 2.7182818 + 0.37) + (randB - 0.5) * 0.10, 0.0, 1.0)
+                            : float(((h >> 4u) ^ (h * 1597334677u)) & 0xFFFFu) / 65535.0;
+                        if (zRoll > zoneDensity) alive = false;
+                    }
+                }
+            }
+
+            float clumpRand;
+            vec2 toClump;
+            voronoiClump(clumpMeters, 0.38, clumpRand, toClump); // ~2.6 m sweeping meadow patches
+
+            // Waist-high Ghost of Tsushima wild meadow clods: tall inner tuft crown + arching outer blades!
+            float clodCore = 1.0 - clamp(length(toTuft) * 4.5, 0.0, 1.0);
+            float heightMix = clumpRand * 0.36 + tuftRand * 0.28 + clodCore * 0.18 + randA * 0.18;
+            float baseHeight = mix(0.42, 0.76, bio.g) * mix(0.64, 1.32, heightMix) * zoneScale;
+            baseHeight *= farFade;
+
+            // Width compensated cleanly across the 3 rings so clods read lush and full all the way to 195 m
+            float baseW = (ringMode == 0u) ? mix(0.028, 0.046, randB)
+                        : (ringMode == 1u) ? mix(0.060, 0.100, randB)
+                                           : mix(0.155, 0.265, randB);
+            float width = baseW * widthComp * mix(0.88, 1.18, bio.g);
+
+            vec3 planetPos = u.patchOriginInPlanet.xyz + hSample.xyz;
+            vec3 planetDir = normalize(planetPos);
+
+            // Query CubeSphere Spatial-Hash SurfaceInteractionField (Near + inner Mid rings where characters/vehicles exist)
+            float crush = 0.0;
+            vec3 pushWorld = vec3(0.0);
+            if (ringMode < 2u && dist < 48.0 && u.interactMeta.x > 0u) {
+                uint interactSide;
+                vec4 interact = sampleInteractionField(planetDir, u.interactMeta.x, u.interactMeta.y, interactSide);
+                crush = clamp(max(max(interact.b, 0.0), interact.a), 0.0, 1.0);
+                if (dot(interact.rg, interact.rg) > 1e-4) {
+                    vec3 axX, axY;
+                    interactionCubeTangents(interactSide, axX, axY);
+                    vec3 tU = normalize(axX - planetDir * dot(axX, planetDir));
+                    vec3 tV = normalize(axY - planetDir * dot(axY, planetDir));
+                    vec3 pushPlanet = tU * interact.r + tV * interact.g;
+                    pushWorld = qrot(u.planetToWorldQuat, pushPlanet);
+                }
+            }
+
+            vec3 worldUp = normalize(qrot(u.planetToWorldQuat, planetDir));
+            // Blades fan radially outward from each clod root like real bunchgrass tussocks!
+            float splayAngle = (ringMode < 2u) ? atan(-toTuft.y, -toTuft.x) : (clumpRand * 6.2831853);
+            float angle = splayAngle + (randB - 0.5) * (ringMode == 0u ? 1.35 : 2.1);
+
+            // Pack dryness (0..1) and clump shade (0..1) cleanly into a single float
+            float dry = clamp(bio.b + (clumpRand - 0.5) * 0.26 + (randA - 0.5) * 0.14, 0.0, 0.99);
+            float shade = clamp(0.78 + 0.22 * (clumpRand * 0.65 + tuftRand * 0.35), 0.5, 1.0);
+            float packedColor = floor(dry * 255.0) + shade * 0.5;
+
+            // Sample Local 2D Advected Wind Sim (1 bilinear fetch per surviving blade -> 0 fetches in grass.vert!)
+            vec3 localWindWorld = vec3(0.0);
+            float localGust = -1.0; // negative signals grass.vert to fall back to procedural breeze outside 160m box
+            if (min(u_Fluid.upAndActive.w, u_Fluid.windAnchorAndSize.w - 0.5) > 0.5) {
+                vec3 relW = planetPos - u_Fluid.windAnchorAndSize.xyz;
+                vec2 wUv = vec2(dot(relW, u_Fluid.tanU.xyz), dot(relW, u_Fluid.tanV.xyz)) / u_Fluid.windAnchorAndSize.w + 0.5;
+                if (wUv.x > 0.01 && wUv.x < 0.99 && wUv.y > 0.01 && wUv.y < 0.99) {
+                    float wEdge = smoothstep(0.01, 0.14, min(min(wUv.x, 1.0 - wUv.x), min(wUv.y, 1.0 - wUv.y)));
+                    vec4 ws = textureLod(u_LocalWind, wUv, 0.0);
+                    vec3 windPlanet = u_Fluid.tanU.xyz * ws.x + u_Fluid.tanV.xyz * ws.y;
+                    vec3 basePlanet = u_Fluid.tanU.xyz * u_Fluid.baseWind.x + u_Fluid.tanV.xyz * u_Fluid.baseWind.y;
+                    vec3 effWindPlanet = mix(basePlanet, windPlanet, wEdge);
+                    localWindWorld = qrot(u.planetToWorldQuat, effWindPlanet);
+                    localGust = mix(0.25, ws.z, wEdge);
+                }
+            }
+
+            // World-anchored wind wave phase (zero swimming when camera moves!)
+            float worldWavePhase = dot(planetPos, u.patchTanU.xyz) * 0.14 + dot(planetPos, u.patchTanV.xyz) * 0.09 + randA * 1.1;
+
+            outBlade.posHeight   = vec4(surfRelWorld - worldUp * 0.035, baseHeight);
+            outBlade.dirWidth    = vec4(cos(angle), sin(angle), width, packedColor);
+            outBlade.upAndBend   = vec4(worldUp, crush);
+            outBlade.pushPhase   = vec4(pushWorld, worldWavePhase);
+            outBlade.windAndGust = vec4(localWindWorld, localGust);
+        }
+    }
+
+    // Workgroup shared-memory compaction: 1 global atomicAdd per 256 threads!
+    uint localSlot = 0u;
+    if (alive) {
+        localSlot = atomicAdd(s_wgCount, 1u);
+    }
+    barrier();
+
+    if (gl_LocalInvocationIndex == 0u && s_wgCount > 0u) {
+        uint prev = atomicAdd(cmds[ringMode].instanceCount, s_wgCount);
+        s_wgBase = prev;
+        if (prev >= u.interactMeta.z) {
+            atomicMin(cmds[ringMode].instanceCount, u.interactMeta.z);
+        } else if (prev + s_wgCount > u.interactMeta.z) {
+            atomicMin(cmds[ringMode].instanceCount, u.interactMeta.z);
+        }
+    }
+    barrier();
+
+    if (alive) {
+        uint globalSlot = s_wgBase + localSlot;
+        if (globalSlot < u.interactMeta.z) {
+            blades[u.interactMeta.w + globalSlot] = outBlade;
+        }
+    }
+}

@@ -59,6 +59,22 @@ public static class MapFiles
         return list;
     }
 
+    /// <summary>Everything that can be stamped into a map: level modules, orbital/surface craft blueprints (Station, Ring, Dock, ...), and maps.</summary>
+    public static List<Entry> ListStampables(string directory = RuntimeDirectory)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<Entry>();
+        foreach (var e in ListLevels(directory))
+            if (seen.Add(e.Id)) list.Add(e);
+        if (string.Equals(directory, RuntimeDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var c in CraftFiles.List())
+                if (seen.Add(c.Id)) list.Add(c);
+        }
+        list.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.FileName, b.FileName));
+        return list;
+    }
+
     /// <summary>Path of a playable world map in <c>Assets/Maps</c> only (never resolves crafts or level modules).</summary>
     public static string? ResolvePlayable(string idOrPath, string directory = RuntimeDirectory)
     {

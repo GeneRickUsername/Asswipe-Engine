@@ -115,6 +115,25 @@ public sealed class EntitySocketEditing
         return path;
     }
 
+    /// <summary>What was written down, and which kinds are not saved yet.</summary>
+    public (List<EditedSocket> Written, HashSet<EntitySocketKind> Changed) State
+    {
+        get => (_written, _changed);
+        set
+        {
+            int at = SelectedIndex;
+            // Every kind that is different now has to be saved again.
+            _changed.UnionWith(value.Changed.Concat(_written.Concat(value.Written).Select(s => s.Kind)));
+            _written.Clear();
+            _written.AddRange(value.Written);
+            Together();
+            Select(Math.Min(at, All.Count - 1));
+        }
+    }
+
+    /// <summary>Marks all sockets clean (after undoing back to the saved state).</summary>
+    public void ClearDirty() => _changed.Clear();
+
     private void Together()
     {
         All.Clear();

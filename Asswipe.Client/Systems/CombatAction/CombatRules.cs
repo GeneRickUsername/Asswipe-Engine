@@ -103,6 +103,52 @@ public static class CombatRules
         return w.HasMoves ? w.Moves[Math.Clamp(a.ComboIndex, 0, w.Moves.Count - 1)] : null;
     }
 
+    /// <summary>The attack <paramref name="e"/> is running: its weapon's graph move, or without a graph the combat style's
+    /// technique (<see cref="CombatStyleComponent.ActiveTechnique"/>). Null when neither is out.</summary>
+    public static AttackDefinition? CurrentAttack(Entity e, CombatWeaponPrototype? w, in CombatActionComponent a)
+    {
+        if (CurrentAttack(w, a) is { } move) return move;
+        if (w == null || !TryStyleTechnique(e, out var spec)) return null;
+        return StyleAttack(spec, e.Get<CombatStyleComponent>().CurrentCost(w.Kind != WeaponKind.Unarmed));
+    }
+
+    public static bool TryStyleTechnique(Entity e, out CombatTechniqueSpec spec)
+    {
+        spec = default;
+        if (!e.Has<CombatStyleComponent>() || e.Get<CombatStyleComponent>().ActiveTechnique is not (not CombatTechniqueKind.None and var kind)) return false;
+        spec = CombatStyleCatalog.SpecOf(kind);
+        return true;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(CombatTechniqueKind, StyleFamiliarityCost), AttackDefinition> StyleAttacks = new();
+
+    private static AttackDefinition StyleAttack(in CombatTechniqueSpec spec, in StyleFamiliarityCost cost)
+    {
+        var kind = spec.Kind;
+        var costVal = cost;
+        return StyleAttacks.GetOrAdd((kind, costVal), static key =>
+        {
+            var s = CombatStyleCatalog.SpecOf(key.Item1);
+            var c = key.Item2;
+            return new AttackDefinition
+            {
+                Name = s.Kind.ToString(),
+                Windup = s.WindupSec * c.WindupMult,
+                Active = s.ActiveSec,
+                Recovery = s.RecoverySec * c.RecoveryMult,
+                Limb = s.Limb,
+                Height = s.Height,
+                DamageScale = s.DamageScale * c.DamageMult,
+                BalancePush = s.BalancePush * c.DamageMult,
+                Kind = MoveKind.Strike,
+                SpeedScale = 1f / MathF.Max(0.5f, c.WindupMult),
+            };
+        });
+    }
+
+    /// <summary>The attack has poses of its own to predict its path from (a combat style's technique has none).</summary>
+    public static bool HasPoses(AttackDefinition atk) => atk.Pose.IsValid || atk.HasChain || atk.Upper != null || atk.Lower != null;
+
     public static bool CanThrow(CombatWeaponPrototype? w) =>
         w != null && (w.Throwable || w.Kind is WeaponKind.Blade or WeaponKind.Blunt or WeaponKind.Throwable);
 

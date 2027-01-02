@@ -82,14 +82,22 @@ public sealed class SeaSystem : EntitySystem
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
 
-    /// <summary>How far the sea is from the middle of a planet (m).</summary>
-    public static double Level(in PlanetComponent planet) => planet.Radius + (double)planet.WaterLevelRatio * planet.MaxElevationInMeters;
+    /// <summary>How far the sea is from the middle of a planet (m), derived from its volumetric water percentage when ground is loaded.</summary>
+    public static double Level(in PlanetComponent planet, PlanetGround? ground = null) =>
+        ground != null && ground.Climate.HasWater
+            ? ground.Radius + ground.SeaLevelMeters
+            : planet.Radius + (double)planet.WaterLevelRatio * planet.MaxElevationInMeters;
 
     public override void Update(float deltaTime)
     {
         _seas.Clear();
         Core.World.Query(in Oceans, (Entity e, ref OceanComponent _, ref PlanetComponent planet, ref TransformComponent transform) =>
-            _seas.Add(new Sea(e, _spaces.SlotOf(e), GroundSystem.FrameOf(transform), Level(planet))));
+        {
+            if (planet.WaterLevelRatio <= 0.0005f) return;
+            var g = _ground.Soon(planet);
+            if (g != null && !g.Climate.HasWater) return;
+            _seas.Add(new Sea(e, _spaces.SlotOf(e), GroundSystem.FrameOf(transform), Level(planet, g)));
+        });
     }
 
     /// <summary>There is a sea somewhere.</summary>
@@ -111,7 +119,7 @@ public sealed class SeaSystem : EntitySystem
         var wanted = (ground, new CurrentSettings(ocean.CurrentSpeed, ocean.CurrentEdge, ocean.Eddies, ocean.Seed));
         if (!_currents.TryGetValue(wanted, out var made))
         {
-            var (level, relief) = (Level(settings) - settings.Radius, settings.MaxElevationInMeters);
+            var (level, relief) = (ground.SeaLevelMeters, settings.MaxElevationInMeters);
             _currents[wanted] = made = Task.Run(() => new CurrentMap(ground, level, relief, wanted.Item2));
         }
         return made.IsCompleted ? made.GetAwaiter().GetResult() : null;
@@ -175,11 +183,24 @@ public sealed class SeaSystem : EntitySystem
             // Halfway to the middle is no sea of this planet any more.
             if (far < sea.Level * 0.5 || far > sea.Level * 2) continue;
             var up = from / far;
-            float over = (float)(far - sea.Level);
+            var settings = sea.Planet.Get<PlanetComponent>();
+            var ground = _ground.Soon(settings);
+            if (ground != null && !ground.Climate.HasWater) continue;
+            double localLevel = Level(settings, ground);
+            if (ground != null && ground.Climate.HasVariableWaterLevels)
+            {
+                float wl = ground.WaterLevelAt(up);
+                if (float.IsNaN(wl)) continue; // arid sub-sea-level dry basin: no water!
+                localLevel = settings.Radius + wl;
+            }
+            float over = (float)(far - localLevel);
             var facing = sea.Frame.OutWay(up).ToFloat();
             var grid = WavesOf(sea.Planet);
             if (over > 0f && !Wavy(grid, over)) return new SeaPoint(sea.Planet, facing, over, Vector3.Zero);
-            return NearOf(sea, grid, up, over, waves && Wavy(grid, over))?.At(at, waves);
+            var near = NearOf(sea, grid, up, localLevel, over, waves && Wavy(grid, over));
+            if (near != null) return near.Value.At(at, waves);
+            // Standing on dry shore/beach above still sea level still sees the planet's sea (only underground below sea level is suppressed).
+            return over >= 0f ? new SeaPoint(sea.Planet, facing, over, Vector3.Zero) : null;
         }
         return null;
     }
@@ -254,21 +275,32 @@ public sealed class SeaSystem : EntitySystem
             var from = sea.Frame.In(at);
             double far = from.Length;
             if (far < sea.Level * 0.5 || far > sea.Level * 2) continue;
-            var (over, grid) = ((float)(far - sea.Level), WavesOf(sea.Planet));
-            return over > spare + (waves ? grid.Spectrum.SignificantHeight : 0f) ? null : NearOf(sea, grid, from / far, over, waves && Wavy(grid, MathF.Min(over + spare, 0f)));
+            var up = from / far;
+            var settings = sea.Planet.Get<PlanetComponent>();
+            var ground = _ground.Soon(settings);
+            if (ground != null && !ground.Climate.HasWater) continue;
+            double localLevel = Level(settings, ground);
+            if (ground != null && ground.Climate.HasVariableWaterLevels)
+            {
+                float wl = ground.WaterLevelAt(up);
+                if (float.IsNaN(wl)) continue;
+                localLevel = settings.Radius + wl;
+            }
+            var (over, grid) = ((float)(far - localLevel), WavesOf(sea.Planet));
+            return over > spare + (waves ? grid.Spectrum.SignificantHeight : 0f) ? null : NearOf(sea, grid, up, localLevel, over, waves && Wavy(grid, MathF.Min(over + spare, 0f)));
         }
         return null;
     }
 
     /// <param name="waves">Someone will ask for the waves too.</param>
-    private SeaNear? NearOf(in Sea sea, WaveGrid grid, in Vector3D<double> up, float over, bool waves)
+    private SeaNear? NearOf(in Sea sea, WaveGrid grid, in Vector3D<double> up, double localLevel, float over, bool waves)
     {
         var settings = sea.Planet.Get<PlanetComponent>();
         if (_ground.Soon(settings) is not { } ground) return null;
-        float depth = (float)(sea.Level - settings.Radius - ground.HeightOf(up));
+        float depth = (float)(localLevel - settings.Radius - ground.HeightOf(up));
         if (depth <= 0f) return null;
         if (waves) grid.MoveTo(Core.NetworkMessageManager.Clock.Now.TotalSeconds);
-        return new SeaNear(sea.Planet, sea.Frame, grid, sea.Level, depth, sea.Planet.Get<OceanComponent>().Choppiness, Flow(sea, up, over, depth));
+        return new SeaNear(sea.Planet, sea.Frame, grid, localLevel, depth, sea.Planet.Get<OceanComponent>().Choppiness, Flow(sea, up, over, depth));
     }
 
     /// <summary>Whether a place that far over the still sea (m) is close enough to it for waves to matter.</summary>

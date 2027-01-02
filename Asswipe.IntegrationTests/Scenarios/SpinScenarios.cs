@@ -22,7 +22,7 @@ using Vector3 = System.Numerics.Vector3;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Runs, jumps and turns on a gravity machine on the inside of a spinning ring.</summary>
-[Scenario("spin")]
+[Scenario("spin", Renders = true)]
 public static class SpinScenarios
 {
     static IEnumerable Wait(float seconds)

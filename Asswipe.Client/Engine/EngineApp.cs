@@ -11,6 +11,7 @@ using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Services;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Engine;
@@ -30,6 +31,10 @@ public abstract class EngineApp : EngineClass, IDisposable
     public SpringRenderPass SpringPass { get; private set; } = null!;
     public ParticleRenderPass ParticlePass { get; private set; } = null!;
     public PuddleRenderPass PuddlePass { get; private set; } = null!;
+    public FoliageRenderPass FoliagePass { get; private set; } = null!;
+    public SurfaceInteractionPass SurfaceInteraction { get; private set; } = null!;
+    public LocalFluidPass LocalFluid { get; private set; } = null!;
+    public GrassPass GrassPass { get; private set; } = null!;
     public WormholePass Wormholes { get; private set; } = null!;
     public BodyDamageTextures BodyDamage { get; private set; } = null!;
     public SurfaceLightingLut SurfaceLighting { get; private set; } = null!;
@@ -70,12 +75,26 @@ public abstract class EngineApp : EngineClass, IDisposable
     private string? _screenshotOutPath;
     private int _screenshotRemainingFrames;
     private bool _screenshotMapLoaded;
+    private bool _screenshotWormholeExit;
+    private bool _screenshotForest;
+    private bool _screenshotCoast;
+    private bool _screenshotOverlayColliders;
+    private bool _screenshotProfilers;
+    private bool _screenshotTeleported;
+    private double _screenshotWaitSeconds;
+    private double _screenshotElapsedSeconds;
+    private uint _screenshotDebugGround;
 
     private string? _animCaptureDir;
     private string? _animCaptureSuiteId;
     private bool _animCaptureOpened;
     private int _animCaptureStep;
     private int _animCaptureWaitFrames;
+
+    private string? _editorCaptureMap;
+    private string? _editorCaptureDir;
+    private int _editorCaptureStep;
+    private int _editorCaptureWaitFrames;
 
     private string? _benchMap;
     private string _benchProto = "BlueHeavyTrooper";
@@ -91,6 +110,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private double _secFrameSum, _secLogicSum, _secRenderSum;
     private int _secFrames, _lastLogSec;
     private double _renderBeginMs, _renderTickMs, _renderEndMs;
+    private float _pendingRenderDt, _pendingSimComputeDt;
 
     private string? _netTestAddress, _netTestUser, _netTestPass;
     private float _netTestDurationSec, _netTestMoveX, _netTestElapsedSec;
@@ -136,12 +156,21 @@ public abstract class EngineApp : EngineClass, IDisposable
     }
 
     /// <summary>Configures CLI screenshot mode: loads <paramref name="mapId"/>, renders <paramref name="frames"/> frames, saves PNG to <paramref name="outPath"/>, and exits.</summary>
-    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45)
+    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false, bool overlayColliders = false, bool coast = false, bool profilers = false)
     {
         _screenshotMap = mapId;
         _screenshotOutPath = outPath;
         _screenshotRemainingFrames = Math.Max(2, frames);
         _screenshotMapLoaded = false;
+        _screenshotWormholeExit = wormholeExit;
+        _screenshotForest = forest;
+        _screenshotCoast = coast;
+        _screenshotOverlayColliders = overlayColliders;
+        _screenshotProfilers = profilers;
+        _screenshotTeleported = false;
+        _screenshotDebugGround = debugGroundMode;
+        _screenshotWaitSeconds = profilers ? frames / 60.0 : 0.0;
+        _screenshotElapsedSeconds = 0.0;
     }
 
     public void ConfigureAnimCapture(string suiteId, string outDir)
@@ -152,6 +181,23 @@ public abstract class EngineApp : EngineClass, IDisposable
         _animCaptureStep = 0;
         _animCaptureWaitFrames = 18;
     }
+
+    public void ConfigureEditorCapture(string mapId, string outDir)
+    {
+        _editorCaptureMap = mapId;
+        _editorCaptureDir = outDir;
+        _editorCaptureStep = 0;
+        _editorCaptureWaitFrames = 12;
+    }
+
+    /// <summary>When false, skips the 60 FPS sleep cap (used by benchmarks and headless test scenarios).</summary>
+    protected virtual bool CapFrameRate => _benchMap == null;
+
+    /// <summary>When non-null, each main-loop iteration advances simulation by this fixed delta instead of wall-clock time.</summary>
+    protected virtual float? FixedFrameDelta => null;
+
+    /// <summary>When true, skips the Vulkan render/present pass for the current tick.</summary>
+    protected virtual bool SkipRenderThisFrame => false;
 
     public EngineApp(int width, int height, string title = "Asswipe Engine")
     {
@@ -184,11 +230,18 @@ public abstract class EngineApp : EngineClass, IDisposable
                 long deltaTicks = currentTicks - previousTicks;
                 previousTicks = currentTicks;
 
-                // Calculate precise delta time in seconds
-                float dt = (float)(deltaTicks / frequency);
-
-                // Prevent huge delta time spikes if execution pauses/breakpoints hit
-                if (dt > 0.1f) dt = 0.016f;
+                // Calculate delta time in seconds (or deterministic fixed step for scenarios)
+                float dt;
+                if (FixedFrameDelta is { } fixedDt)
+                {
+                    dt = fixedDt;
+                }
+                else
+                {
+                    dt = (float)(deltaTicks / frequency);
+                    // Prevent huge delta time spikes if execution pauses/breakpoints hit
+                    if (dt > 0.1f) dt = 0.016f;
+                }
 
                 // --- 1. MEASURE INDEPENDENT LOGIC LOOP TIME ---
                 logicStopwatch.Restart();
@@ -198,7 +251,16 @@ public abstract class EngineApp : EngineClass, IDisposable
 
                 // --- 2. MEASURE INDEPENDENT RENDER LOOP TIME ---
                 renderStopwatch.Restart();
-                InternalRender(dt);
+                if (SkipRenderThisFrame)
+                {
+                    var ext = Vulkan.PrimaryTarget.Swapchain.Extent;
+                    RenderFrameContext.ViewportWidth = (int)ext.Width;
+                    RenderFrameContext.ViewportHeight = (int)ext.Height;
+                }
+                else
+                {
+                    InternalRender(dt);
+                }
                 renderStopwatch.Stop();
                 TimeSpan renderElapsedTime = renderStopwatch.Elapsed;
 
@@ -209,8 +271,8 @@ public abstract class EngineApp : EngineClass, IDisposable
                 // Close the profiler frame (logic + render CPU time, excluding the frame-cap sleep)
                 Core.SystemRegistry.Profiler.EndFrame(logicElapsedTime.TotalMilliseconds + renderElapsedTime.TotalMilliseconds);
 
-                // Frame throttling / CPU yield (skip artificial 60 FPS sleep during --bench300 so true uncapped FPS is measured)
-                if (_benchMap == null)
+                // Frame throttling / CPU yield (skip artificial 60 FPS sleep when uncapped)
+                if (CapFrameRate)
                 {
                     long elapsedPerFrame = stopwatch.ElapsedTicks - currentTicks;
                     long targetTicksPerFrame = (long)(frequency / 60.0); // Target ~60 FPS cap
@@ -304,6 +366,15 @@ public abstract class EngineApp : EngineClass, IDisposable
         SpringPass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         PuddlePass = new PuddleRenderPass();
         PuddlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        FoliagePass = new FoliageRenderPass();
+        FoliagePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        uint simFramesInFlight = Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight + 1u;
+        SurfaceInteraction = new SurfaceInteractionPass();
+        SurfaceInteraction.Initialize(simFramesInFlight);
+        LocalFluid = new LocalFluidPass();
+        LocalFluid.Initialize(simFramesInFlight);
+        GrassPass = new GrassPass();
+        GrassPass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Wormholes = new WormholePass();
         Wormholes.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
 
@@ -312,6 +383,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);
+        Vulkan.SavePipelineCache();
 
         // Fonts (FontStashSharp) + widget renderer: must exist before systems register so [Dependency] resolves
         FontManager = new FontManager();
@@ -342,9 +414,53 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (Window.FramebufferSize.X <= 0 || Window.FramebufferSize.Y <= 0) return;
 
         var swapchain = Vulkan.PrimaryTarget.Swapchain;
+        bool deterministicMode = FixedFrameDelta != null || (_screenshotOutPath != null && !_screenshotProfilers) || _animCaptureDir != null || _editorCaptureDir != null || _benchMap != null;
+        bool bypassEnabled = !deterministicMode && (IoCManager.TryResolve<Asswipe.Client.Systems.GraphicsSettingsSystem>()?.Current.RenderBypass ?? false);
+
         long tr0 = Stopwatch.GetTimestamp();
-        if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
+        if (!swapchain.BeginFrame(out CommandBuffer cmd, waitIfBusy: !bypassEnabled))
+        {
+            _renderBeginMs = Stopwatch.GetElapsedTime(tr0).TotalMilliseconds;
+            _pendingRenderDt = MathF.Min(_pendingRenderDt + deltaTime, 0.25f);
+
+            // Keep viewport dimensions fresh for UI layout/input even on bypassed render ticks
+            RenderFrameContext.ViewportHeight = (int)swapchain.Extent.Height;
+            RenderFrameContext.ViewportWidth = (int)swapchain.Extent.Width;
+
+            // Never skip stateful simulation compute (local water waves, local wind PDE, footstep/surface interaction),
+            // but rate-limit bypass submits to ~60 Hz (16 ms) so 140+ Hz CPU ticks don't spam the graphics queue and
+            // cause WDDM preemption stalls on the in-flight graphics frame!
+            bool ranCompute = false;
+            float accumSimDt = _pendingSimComputeDt + deltaTime;
+            if (!RenderFrameContext.MapEditorView && accumSimDt >= 0.016f && swapchain.TryBeginComputeBypass(out CommandBuffer computeCmd))
+            {
+                float simDt = MathF.Min(accumSimDt, 0.10f);
+                _pendingSimComputeDt = 0f;
+                RenderFrameContext.SimComputeDeltaTime = simDt;
+                IoCManager.TryResolve<Asswipe.Client.Systems.Ground.SurfaceInteractionSystem>()?.Update(simDt);
+                IoCManager.TryResolve<Asswipe.Client.Systems.Ground.LocalFluidSystem>()?.Update(simDt);
+                RenderFrameContext.SimComputeDeltaTime = 0f;
+
+                SurfaceInteraction.Record(computeCmd, swapchain.ComputeBypassSlot);
+                LocalFluid.Record(computeCmd, swapchain.ComputeBypassSlot, allowTerrainUpload: false);
+                swapchain.EndComputeBypass(computeCmd);
+                ranCompute = true;
+            }
+            else
+            {
+                _pendingSimComputeDt = MathF.Min(accumSimDt, 0.25f);
+            }
+
+            GpuTimers.RecordRenderDecision(rendered: false, ranComputeBypass: ranCompute);
+            return;
+        }
         _renderBeginMs = Stopwatch.GetElapsedTime(tr0).TotalMilliseconds;
+
+        float renderDt = MathF.Min(_pendingRenderDt + deltaTime, 0.25f);
+        float fullSimDt = MathF.Min(_pendingSimComputeDt + deltaTime, 0.10f);
+        _pendingRenderDt = 0f;
+        _pendingSimComputeDt = 0f;
+        GpuTimers.RecordRenderDecision(rendered: true);
 
         Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
         Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
@@ -367,14 +483,16 @@ public abstract class EngineApp : EngineClass, IDisposable
             MaxLights = BufferManager.MaxLights,
             ActiveLightCount = 0
         };
-
-        BufferManager.UpdateCounts(0);
+        // Never zero HostCountsPtr here: Frame N-1 may still be reading CountsBuffer on the GPU!
+        // LightGatherSystem writes the exact ActiveLightCount after gathering lights.
 
         long tr1 = Stopwatch.GetTimestamp();
-        Core.TickRender(deltaTime);
+        RenderFrameContext.SimComputeDeltaTime = fullSimDt;
+        Core.TickRender(renderDt);
+        RenderFrameContext.SimComputeDeltaTime = 0f;
 
         // Screen-space overlays (widgets) composite on top of the lit swapchain image
-        Core.TickOverlay(deltaTime);
+        Core.TickOverlay(renderDt);
         GpuTimers.Mark(cmd, "Menus and labels");
         _renderTickMs = Stopwatch.GetElapsedTime(tr1).TotalMilliseconds;
 
@@ -389,30 +507,272 @@ public abstract class EngineApp : EngineClass, IDisposable
             if (!_screenshotMapLoaded && !string.IsNullOrEmpty(_screenshotMap))
             {
                 _screenshotMapLoaded = true;
+                SurfaceInteraction.DebugVisualizeMode = _screenshotDebugGround;
+                if (_screenshotOverlayColliders)
+                    IoCManager.Resolve<Asswipe.Client.Systems.Diagnostics.DebugOverlaySystem>().Layers |= Asswipe.Client.Systems.Diagnostics.DebugOverlayLayers.Colliders;
                 var sp = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.SinglePlayerSystem>();
                 if (!sp.Play(_screenshotMap))
                     LogError($"[Screenshot] Failed to load map '{_screenshotMap}': {sp.LastError}");
+                if (_screenshotProfilers)
+                {
+                    Asswipe.Client.Systems.UI.UiRequests.OpenVisualizer(Core.World, Asswipe.Client.Systems.UI.DevTools.SystemProfilerViewSystem.VisualizerId);
+                    Asswipe.Client.Systems.UI.UiRequests.OpenVisualizer(Core.World, Asswipe.Client.Systems.UI.DevTools.GpuProfilerViewSystem.VisualizerId);
+                }
             }
-            else if (--_screenshotRemainingFrames <= 0)
+            else
             {
-                try
+                if (_screenshotProfilers) _screenshotElapsedSeconds += renderDt;
+                if ((_screenshotWormholeExit || _screenshotForest || _screenshotCoast) && !_screenshotTeleported && _screenshotRemainingFrames > 10)
                 {
-                    var img = swapchain.SwapchainImages[swapchain.ImageIndex];
-                    TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, _screenshotOutPath);
-                    Console.WriteLine($"Saved screenshot to {Path.GetFullPath(_screenshotOutPath)}");
+                    bool didTeleport = false;
+                    Silk.NET.Maths.Vector3D<double> targetPos = default;
+                    System.Numerics.Quaternion targetRot = System.Numerics.Quaternion.Identity;
+                    string label = "";
+
+                    if (_screenshotWormholeExit)
+                    {
+                        var wh = IoCManager.Resolve<Asswipe.Shared.Systems.Wormholes.WormholeSystem>();
+                        if (wh.Open.Count > 0)
+                        {
+                            var end = wh.Open[0].Far;
+                            var outFwd = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, end.Facing);
+                            var outUp = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, end.Facing);
+                            targetPos = end.Center + new Silk.NET.Maths.Vector3D<double>(outFwd.X * 6.0 + outUp.X * 1.2, outFwd.Y * 6.0 + outUp.Y * 1.2, outFwd.Z * 6.0 + outUp.Z * 1.2);
+                            targetRot = end.Facing;
+                            label = "wormhole exit";
+                            didTeleport = true;
+                        }
+                    }
+                    else if (_screenshotForest)
+                    {
+                        var gSys = IoCManager.Resolve<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                        var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
+                        var eyeNow = Asswipe.Client.Context.RenderFrameContext.Eye;
+                        var planet = gSys.Nearest(eyeNow, out var pFrame);
+                        if (planet != Arch.Core.Entity.Null)
+                        {
+                            var pComp = Core.World.Get<Asswipe.Shared.Components.Planet.PlanetComponent>(planet);
+                            var g = gSys.Soon(pComp);
+                            if (g != null)
+                            {
+                                var biomes = pComp.BiomeList.Select(id => proto.TryIndex<Asswipe.Shared.Prototypes.BiomePrototype>(id.Id!)).Where(b => b != null).Cast<Asswipe.Shared.Prototypes.BiomePrototype>().ToArray();
+                                double seaM = g.SeaLevelMeters;
+                                var startDir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(eyeNow));
+                                var refAx = Math.Abs(startDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
+                                var tU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(refAx, startDir));
+                                var tV = Silk.NET.Maths.Vector3D.Cross(startDir, tU);
+
+                                // Spiral-search planet surface for the closest dense forest biome (LeafLitter / Taiga / TemperateForest / Rainforest)
+                                bool foundForest = false;
+                                Silk.NET.Maths.Vector3D<double> bestDir = startDir;
+                                double bestH = 0;
+                                string bestBiomeId = "";
+                                for (int ring = 1; ring <= 48 && !foundForest; ring++)
+                                {
+                                    double angDist = (ring * 120.0) / g.Radius;
+                                    int steps = Math.Max(16, ring * 6);
+                                    for (int s = 0; s < steps; s++)
+                                    {
+                                        double a = s * (Math.PI * 2.0) / steps;
+                                        var candDir = Silk.NET.Maths.Vector3D.Normalize(startDir + (tU * Math.Cos(a) + tV * Math.Sin(a)) * angDist);
+                                        var gp = g.At(candDir);
+                                        if (gp.Height < seaM + 5.0) continue;
+                                        // Find nearest biome
+                                        Asswipe.Shared.Prototypes.BiomePrototype? nearest = null;
+                                        float bestD2 = float.MaxValue;
+                                        foreach (var b in biomes)
+                                        {
+                                            float tn = Math.Clamp((b.Temperature + 150f) / 300f, 0f, 1f);
+                                            float dr = gp.Rain - b.Precipitation, dt = gp.Warmth - tn;
+                                            float d2 = dr * dr + dt * dt;
+                                            if (d2 < bestD2) { bestD2 = d2; nearest = b; }
+                                        }
+                                        if (nearest != null && (nearest.Ground == Asswipe.Shared.Prototypes.GroundLayer.LeafLitter || nearest.ID.Contains("forest", StringComparison.OrdinalIgnoreCase) || nearest.ID.Contains("taiga", StringComparison.OrdinalIgnoreCase)))
+                                        {
+                                            // Verify we're deep inside the forest (not just a 1-cell border sliver): step 250 m further along radial direction!
+                                            var deeper = Silk.NET.Maths.Vector3D.Normalize(startDir + (tU * Math.Cos(a) + tV * Math.Sin(a)) * ((ring * 120.0 + 280.0) / g.Radius));
+                                            var gpDeep = g.At(deeper);
+                                            if (gpDeep.Height >= seaM + 5.0)
+                                            {
+                                                bestDir = deeper;
+                                                bestH = gpDeep.Height;
+                                            }
+                                            else
+                                            {
+                                                bestDir = candDir;
+                                                bestH = gp.Height;
+                                            }
+                                            bestBiomeId = nearest.ID;
+                                            foundForest = true;
+                                            break;
+                                        }
+                                    }
+                                }
+
+                                if (foundForest)
+                                {
+                                    var surfLocal = bestDir * (g.Radius + bestH + 2.0);
+                                    targetPos = pFrame.Out(surfLocal);
+                                    var upD = pFrame.OutWay(bestDir);
+                                    var upW = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)upD.X, (float)upD.Y, (float)upD.Z));
+                                    var fwdW = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(MathF.Abs(upW.Y) < 0.9f ? System.Numerics.Vector3.UnitY : System.Numerics.Vector3.UnitX, upW));
+                                    var rightW = System.Numerics.Vector3.Cross(upW, fwdW);
+                                    targetRot = System.Numerics.Quaternion.CreateFromRotationMatrix(new System.Numerics.Matrix4x4(
+                                        rightW.X, rightW.Y, rightW.Z, 0, upW.X, upW.Y, upW.Z, 0, fwdW.X, fwdW.Y, fwdW.Z, 0, 0, 0, 0, 1));
+                                    label = $"closest forest '{bestBiomeId}'";
+                                    didTeleport = true;
+                                }
+                            }
+                        }
+                    }
+                    else if (_screenshotCoast)
+                    {
+                        var gSys = IoCManager.Resolve<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                        var eyeNow = Asswipe.Client.Context.RenderFrameContext.Eye;
+                        var planet = gSys.Nearest(eyeNow, out var pFrame);
+                        if (planet != Arch.Core.Entity.Null)
+                        {
+                            var pComp = Core.World.Get<Asswipe.Shared.Components.Planet.PlanetComponent>(planet);
+                            var g = gSys.Soon(pComp);
+                            if (g != null)
+                            {
+                                double seaM = g.SeaLevelMeters;
+                                var startDir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(eyeNow));
+                                var refAx = Math.Abs(startDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
+                                var tU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(refAx, startDir));
+                                var tV = Silk.NET.Maths.Vector3D.Cross(startDir, tU);
+
+                                // Find a scenic shoreline spot (+1.8..+4.5 m above sea) facing directly out over open sea + adjacent coastline!
+                                bool foundCoast = false;
+                                Silk.NET.Maths.Vector3D<double> bestDir = startDir, bestLookDir = tU;
+                                double bestH = seaM + 2.0;
+                                for (int ring = 1; ring <= 40 && !foundCoast; ring++)
+                                {
+                                    double angDist = (ring * 18.0) / g.Radius;
+                                    int steps = Math.Max(24, ring * 8);
+                                    for (int s = 0; s < steps; s++)
+                                    {
+                                        double a = s * (Math.PI * 2.0) / steps;
+                                        var candDir = Silk.NET.Maths.Vector3D.Normalize(startDir + (tU * Math.Cos(a) + tV * Math.Sin(a)) * angDist);
+                                        double h = g.HeightOf(candDir);
+                                        if (h < seaM + 1.4 || h > seaM + 4.5) continue;
+                                        // Check 8 compass directions at 35 m & 90 m to find open sea + adjacent shore
+                                        var cRef = Math.Abs(candDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
+                                        var cU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(cRef, candDir));
+                                        var cV = Silk.NET.Maths.Vector3D.Cross(candDir, cU);
+                                        for (int d = 0; d < 8; d++)
+                                        {
+                                            double da = d * (Math.PI * 0.25);
+                                            var dirOut = cU * Math.Cos(da) + cV * Math.Sin(da);
+                                            var dirRight = cU * Math.Cos(da + 0.55) + cV * Math.Sin(da + 0.55);
+                                            double h35 = g.HeightOf(Silk.NET.Maths.Vector3D.Normalize(candDir + dirOut * (35.0 / g.Radius)));
+                                            double h90 = g.HeightOf(Silk.NET.Maths.Vector3D.Normalize(candDir + dirOut * (90.0 / g.Radius)));
+                                            double hSide = g.HeightOf(Silk.NET.Maths.Vector3D.Normalize(candDir + dirRight * (45.0 / g.Radius)));
+                                            if (h35 < seaM - 1.5 && h90 < seaM - 4.0 && hSide > seaM + 2.5)
+                                            {
+                                                bestDir = candDir;
+                                                bestH = h;
+                                                // Look diagonally along the beach & out toward open ocean + adjacent headland!
+                                                bestLookDir = Silk.NET.Maths.Vector3D.Normalize(dirOut * 0.72 + dirRight * 0.69);
+                                                foundCoast = true;
+                                                break;
+                                            }
+                                        }
+                                        if (foundCoast) break;
+                                    }
+                                }
+                                if (foundCoast)
+                                {
+                                    var surfLocal = bestDir * (g.Radius + bestH + 1.2);
+                                    targetPos = pFrame.Out(surfLocal);
+                                    var upD = pFrame.OutWay(bestDir);
+                                    var lookD = pFrame.OutWay(bestLookDir);
+                                    var upW = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)upD.X, (float)upD.Y, (float)upD.Z));
+                                    var fwdW = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)lookD.X, (float)lookD.Y, (float)lookD.Z));
+                                    fwdW = System.Numerics.Vector3.Normalize(fwdW - upW * System.Numerics.Vector3.Dot(fwdW, upW));
+                                    var rightW = System.Numerics.Vector3.Cross(upW, fwdW);
+                                    targetRot = System.Numerics.Quaternion.CreateFromRotationMatrix(new System.Numerics.Matrix4x4(
+                                        rightW.X, rightW.Y, rightW.Z, 0, upW.X, upW.Y, upW.Z, 0, fwdW.X, fwdW.Y, fwdW.Z, 0, 0, 0, 0, 1));
+                                    label = $"scenic coast (+{bestH - seaM:F1}m)";
+                                    didTeleport = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if (didTeleport)
+                    {
+                        _screenshotTeleported = true;
+                        var plyQ = new Arch.Core.QueryDescription().WithAll<Asswipe.Shared.Components.Movement.CombatMovementComponent, Asswipe.Shared.Components.TransformComponent>();
+                        var phys = IoCManager.Resolve<Asswipe.Shared.Physics.PhysicsContext>();
+                        Core.World.Query(in plyQ, (Arch.Core.Entity pe, ref Asswipe.Shared.Components.Movement.CombatMovementComponent pm, ref Asswipe.Shared.Components.TransformComponent pt) =>
+                        {
+                            if (!pm.PlayerControlled) return;
+                            pt.Position = targetPos;
+                            pt.Rotation = targetRot;
+                            if (Core.World.Has<Asswipe.Shared.Components.RigidBodyComponent>(pe))
+                            {
+                                var body = Core.World.Get<Asswipe.Shared.Components.RigidBodyComponent>(pe);
+                                if (phys.Simulation.Bodies.BodyExists(body.Handle))
+                                {
+                                    var bRef = phys.Simulation.Bodies.GetBodyReference(body.Handle);
+                                    bRef.Pose.Position = phys.Places.In(targetPos);
+                                    bRef.Pose.Orientation = targetRot;
+                                    bRef.Velocity.Linear = System.Numerics.Vector3.Zero;
+                                    bRef.Velocity.Angular = System.Numerics.Vector3.Zero;
+                                    bRef.Awake = true;
+                                }
+                            }
+                        });
+                        Core.SystemRegistry.Profiler.Reset();
+                        Console.WriteLine($"[Screenshot] Teleported player to {label} ({targetPos.X:F1}, {targetPos.Y:F1}, {targetPos.Z:F1})");
+                    }
                 }
-                catch (Exception ex)
+
+                bool screenshotReady = _screenshotProfilers
+                    ? _screenshotElapsedSeconds >= _screenshotWaitSeconds
+                    : --_screenshotRemainingFrames <= 0;
+                if (screenshotReady)
                 {
-                    LogError($"[Screenshot] Failed to save '{_screenshotOutPath}': {ex.Message}");
+                    try
+                    {
+                        var img = swapchain.SwapchainImages[swapchain.ImageIndex];
+                        TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, _screenshotOutPath);
+                        Console.WriteLine($"Saved screenshot to {Path.GetFullPath(_screenshotOutPath)}");
+                        var (bypassPct, simPct) = GpuTimers.GetBypassStats();
+                        Console.WriteLine($"[Screenshot Bypass] Bypass={bypassPct:F1}% SimComputeKept={simPct:F1}% Elapsed={_screenshotElapsedSeconds:F2}s");
+                        double gpuSum = 0;
+                        Console.WriteLine($"[Screenshot GPU] Foliage: LOD0={FoliagePass.Lod0Drawn}, Impostors={FoliagePass.ImpostorsDrawn}, TLAS_Foliage={SceneRayTracingManager.Foliage.Count} | GrassBlades: Near={GrassPass.LastNearBladeCount}, Mid={GrassPass.LastMidBladeCount}, Far={GrassPass.LastFarBladeCount} | InteractTiles={SurfaceInteraction.ActiveTileCount}");
+                        foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
+                        {
+                            gpuSum += ms;
+                            Console.WriteLine($"  GPU {name,-24} {ms,7:F3} ms");
+                        }
+                        Console.WriteLine($"  GPU TOTAL                   {gpuSum,7:F3} ms ({(gpuSum > 0.001 ? 1000.0 / gpuSum : 0):F0} GPU FPS equiv)");
+                        var profiler = Core.SystemRegistry.Profiler;
+                        profiler.ComputeAggregates();
+                        Console.WriteLine("[Screenshot CPU] Top 10 Systems (Avg / Max ms):");
+                        foreach (var st in profiler.Systems.OrderByDescending(s => s.AverageMs).Take(10))
+                            Console.WriteLine($"  CPU {st.Name,-30} avg={st.AverageMs,6:F3} ms  max={st.MaxMs,6:F3} ms");
+                    }
+                    catch (Exception ex)
+                    {
+                        LogError($"[Screenshot] Failed to save '{_screenshotOutPath}': {ex.Message}");
+                    }
+                    _screenshotOutPath = null;
+                    RequestClose();
                 }
-                _screenshotOutPath = null;
-                RequestClose();
             }
         }
 
         if (_animCaptureDir != null)
         {
             StepAnimRefCapture(swapchain);
+        }
+
+        if (_editorCaptureDir != null)
+        {
+            StepEditorCapture(swapchain);
         }
 
         if (_benchMap != null)
@@ -750,6 +1110,265 @@ public abstract class EngineApp : EngineClass, IDisposable
         IoCManager.Clear();
     }
 
+    private void StepEditorCapture(VulkanSwapchain swapchain)
+    {
+        var screens = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.UiScreenSystem>();
+        var editor = IoCManager.Resolve<Asswipe.Client.Systems.Editor.MapEditorSystem>();
+        var spawn = IoCManager.Resolve<Asswipe.Client.Systems.UI.SpawnMenuSystem>();
+        var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
+
+        void Save(string name)
+        {
+            Directory.CreateDirectory(_editorCaptureDir!);
+            string path = Path.Combine(_editorCaptureDir!, name);
+            var img = swapchain.SwapchainImages[swapchain.ImageIndex];
+            TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, path);
+            Console.WriteLine($"[EditorCapture] Saved {Path.GetFullPath(path)}");
+        }
+
+        int FindStampUid(string level)
+        {
+            var e = editor.Document.Entities.FirstOrDefault(x =>
+                proto.Has<Asswipe.Shared.Components.Space.LevelStampComponent>(x) &&
+                string.Equals(proto.Get<Asswipe.Shared.Components.Space.LevelStampComponent>(x).Level, level, StringComparison.OrdinalIgnoreCase));
+            return e?.Uid ?? 0;
+        }
+
+        if (_editorCaptureStep == 0)
+        {
+            screens.Show(Asswipe.Client.Systems.Editor.MapEditorSystem.ScreenId);
+            _editorCaptureStep = 1;
+            _editorCaptureWaitFrames = 35;
+            return;
+        }
+        if (--_editorCaptureWaitFrames > 0) return;
+
+        switch (_editorCaptureStep)
+        {
+            case 1:
+                // Verify fresh startup loads Sky.yml (NOT a flat NewMap arena!).
+                Save("00_editor_startup_sky.png");
+                editor.LoadFile(_editorCaptureMap ?? "Solar");
+                _editorCaptureStep = 2;
+                _editorCaptureWaitFrames = 45;
+                break;
+            case 2:
+                Save("01_editor_solar_default.png");
+                int arenaUid = FindStampUid("Arena");
+                if (arenaUid != 0) editor.Select(arenaUid);
+                editor.Handle("map:view-planet");
+                _editorCaptureStep = 3;
+                _editorCaptureWaitFrames = 14;
+                break;
+            case 3:
+                Save("02_editor_planet_arena.png");
+                int stationUid = FindStampUid("Station");
+                if (stationUid != 0) editor.Select(stationUid);
+                _editorCaptureStep = 4;
+                _editorCaptureWaitFrames = 10;
+                break;
+            case 4:
+                Save("03_editor_planet_station.png");
+                editor.Handle("map:view-system");
+                _editorCaptureStep = 5;
+                _editorCaptureWaitFrames = 10;
+                break;
+            case 5:
+                Save("04_editor_system.png");
+                // Test planet-anchored PlayerSpawn + Inspector
+                editor.Handle("map:view-planet");
+                var spawnEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SpawnPointComponent>(x));
+                if (spawnEnt != null)
+                {
+                    editor.Select(spawnEnt.Uid);
+                    editor.Handle("map:spawn-lock-planet");
+                }
+                _editorCaptureStep = 6;
+                _editorCaptureWaitFrames = 12;
+                break;
+            case 6:
+                Save("05_editor_planet_spawn.png");
+                // Focus the existing settlement in Solar.yml (town1) if present; otherwise create a starter town.
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    if (townEnt != null)
+                    {
+                        editor.Select(townEnt.Uid);
+                        editor.Handle("map:focus");
+                    }
+                    else
+                    {
+                        editor.CreateStarterSettlement(Asswipe.Shared.Components.Maps.SettlementStyle.Town);
+                    }
+                }
+                Core.SystemRegistry.Profiler.Reset();
+                _editorCaptureStep = 7;
+                _editorCaptureWaitFrames = 90;
+                break;
+            case 7:
+                Save("07_settlement_town_overview.png");
+                // Frame the 4-way intersection hub & sidewalks of town1 (plus simulate brief panning for live CPU/GPU check)
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan) && plan.Hubs.Count > 0)
+                    {
+                        editor.Select(0); // clear gizmo so road/sidewalk caps are completely unobstructed!
+                        editor.View.PreciseFocus = plan.Hubs[0].Position;
+                    }
+                }
+                editor.View.Distance = 24f;
+                editor.View.Pitch = 0.85f;
+                editor.View.Yaw = 0.35f;
+                Core.SystemRegistry.Profiler.Reset();
+                _editorCaptureStep = 8;
+                _editorCaptureWaitFrames = 60;
+                break;
+            case 8:
+                Save("08_settlement_town_street.png");
+                {
+                    double gpuSum = 0;
+                    Console.WriteLine("=== [EditorCapture] GPU Timers (ms) at Town Street View ===");
+                    foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
+                    {
+                        gpuSum += ms;
+                        Console.WriteLine($"  GPU {name,-28} {ms,7:F3} ms");
+                    }
+                    Console.WriteLine($"  GPU {"TOTAL",-28} {gpuSum,7:F3} ms");
+                    Console.WriteLine($"  RenderSplit: Begin={_renderBeginMs:F2}ms TLAS={SceneRayTracingManager.LastBuildMs:F2}ms Tick={_renderTickMs:F2}ms End={_renderEndMs:F2}ms");
+                    var prof = Core.SystemRegistry.Profiler;
+                    prof.ComputeAggregates();
+                    Console.WriteLine("=== [EditorCapture] Top 15 CPU Systems (ms) ===");
+                    foreach (var st in prof.Systems.OrderByDescending(s => s.AverageMs).Take(15))
+                        Console.WriteLine($"  CPU {st.Name,-34} {st.Phase,-11} Avg={st.AverageMs,6:F3}ms Max={st.MaxMs,6:F3}ms");
+                }
+                // Frame the Town Square corner & hillside buildings!
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan))
+                    {
+                        var cornerHub = plan.Hubs.Count > 5 ? plan.Hubs[5] : plan.Hubs[^1];
+                        editor.View.PreciseFocus = cornerHub.Position;
+                        editor.View.Distance = 28f;
+                        editor.View.Pitch = 0.72f;
+                        editor.View.Yaw = -0.6f;
+                    }
+                }
+                _editorCaptureStep = 9;
+                _editorCaptureWaitFrames = 20;
+                break;
+            case 9:
+                Save("09_settlement_square_corner.png");
+                // Frame any side entrance or building gap to verify safe terrace & no cliff alleys!
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan))
+                    {
+                        var target = plan.Buildings.FirstOrDefault(b => b.SideDoor != null);
+                        if (string.IsNullOrEmpty(target.LotKey) && plan.Buildings.Count > 0) target = plan.Buildings[0];
+                        editor.View.PreciseFocus = target.Position;
+                        editor.View.Distance = 22f;
+                        editor.View.Pitch = 0.68f;
+                        editor.View.Yaw = 1.1f;
+                    }
+                }
+                _editorCaptureStep = 10;
+                _editorCaptureWaitFrames = 20;
+                break;
+            case 10:
+                Save("10_settlement_side_and_houses.png");
+                // Audit PR #426 House Editor: pick a VillageCottage in town1 and open Edit House!
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan))
+                    {
+                        var picked = plan.Buildings.FirstOrDefault(b => b.BuildingId == "VillageCottage");
+                        if (string.IsNullOrEmpty(picked.LotKey) && plan.Buildings.Count > 0) picked = plan.Buildings[0];
+                        var facing = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, picked.Rotation);
+                        var up = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, picked.Rotation);
+                        var eye = picked.Position + new Silk.NET.Maths.Vector3D<double>(up.X * 3.0 + facing.X * 8.0, up.Y * 3.0 + facing.Y * 8.0, up.Z * 3.0 + facing.Z * 8.0);
+                        if (editor.Pick(eye, System.Numerics.Vector3.Normalize(-facing - up * 0.1f), new System.Numerics.Vector2(-9999f), out int uid))
+                        {
+                            editor.Select(uid);
+                            editor.Handle("map:house-edit");
+                        }
+                    }
+                }
+                _editorCaptureStep = 11;
+                _editorCaptureWaitFrames = 20;
+                break;
+            case 11:
+                Save("11_house_editor_open.png");
+                // Switch the picked house design to Storybook crookedness + round-arched doors/windows + shutters!
+                editor.SetProperty("Crookedness", Asswipe.Shared.Maps.HouseDesigns.Presets[^1].Name);
+                {
+                    var bProto = proto.TryIndex<Asswipe.Shared.Prototypes.Maps.SettlementBuildingPrototype>(editor.Houses.Id);
+                    if (bProto != null)
+                    {
+                        foreach (var op in bProto.House.Openings)
+                        {
+                            op.Top = Asswipe.Shared.Prototypes.Maps.HouseTop.Round;
+                            if (op.Kind == Asswipe.Shared.Prototypes.Maps.HouseOpeningKind.Window) op.Shutters = true;
+                        }
+                        IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>().DesignChanged(bProto.ID);
+                    }
+                }
+                editor.SetProperty("Edit", "Doors and windows");
+                _editorCaptureStep = 12;
+                _editorCaptureWaitFrames = 25;
+                break;
+            case 12:
+                Save("12_house_editor_storybook_round.png");
+                // Switch EVERY house design in town1 to Storybook + Round arches and measure full crooked-town GPU/CPU cost!
+                editor.Handle("map:house-close");
+                {
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    foreach (var bp in proto.EnumeratePrototypes<Asswipe.Shared.Prototypes.Maps.SettlementBuildingPrototype>())
+                    {
+                        bp.House.Shape = Asswipe.Shared.Maps.HouseDesigns.WithSeed(Asswipe.Shared.Maps.HouseDesigns.Presets[^1].Shape, bp.House.Shape.Seed);
+                        foreach (var op in bp.House.Openings)
+                        {
+                            op.Top = Asswipe.Shared.Prototypes.Maps.HouseTop.Round;
+                            if (op.Kind == Asswipe.Shared.Prototypes.Maps.HouseOpeningKind.Window) op.Shutters = true;
+                        }
+                        settSys.DesignChanged(bp.ID);
+                    }
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan) && plan.Hubs.Count > 0)
+                    {
+                        editor.Select(0);
+                        editor.View.PreciseFocus = plan.Hubs[0].Position;
+                        editor.View.Distance = 26f;
+                        editor.View.Pitch = 0.52f;
+                        editor.View.Yaw = 0.35f;
+                    }
+                }
+                Core.SystemRegistry.Profiler.Reset();
+                _editorCaptureStep = 13;
+                _editorCaptureWaitFrames = 45;
+                break;
+            case 13:
+                Save("13_house_editor_crooked_town.png");
+                {
+                    double gpuSum = 0;
+                    Console.WriteLine("=== [EditorCapture] GPU Timers (ms) at FULL CROOKED STORYBOOK TOWN ===");
+                    foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
+                    {
+                        gpuSum += ms;
+                        Console.WriteLine($"  GPU {name,-28} {ms,7:F3} ms");
+                    }
+                    Console.WriteLine($"  GPU {"TOTAL",-28} {gpuSum,7:F3} ms");
+                }
+                editor.Houses.Revert();
+                _editorCaptureDir = null;
+                RequestClose();
+                break;
+        }
+    }
+
     private void StepAnimRefCapture(VulkanSwapchain swapchain)
     {
         var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
@@ -793,7 +1412,7 @@ public abstract class EngineApp : EngineClass, IDisposable
             mode = Asswipe.Client.Systems.Editor.ProceduralEditorSystem.PreviewMode.Idle;
         if (_animCaptureWaitFrames == waitPerShot)
         {
-            editor.SetCapturePose(mode, s.Yaw, s.Pitch, s.Dist, s.Focus, s.Phase, s.ActionT, hideUi: true);
+            editor.SetCapturePose(mode, s.Yaw, s.Pitch, s.Dist, s.Focus, s.Phase, s.ActionT, hideUi: true, forcedLeadSign: s.Lead);
         }
         if (--_animCaptureWaitFrames <= 0)
         {

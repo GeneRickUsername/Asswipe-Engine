@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Globalization;
 using System.Numerics;
 using System.Reflection;
 using Asswipe.Shared.Components;
@@ -52,17 +54,26 @@ public static class MapComponents
     {
         string name = NameOf<T>();
         T before = prototypes.Get<T>(e);
+        var fields = ComponentMember.Of(typeof(T));
+        // Snapshot encoded values BEFORE invoking edit so in-place list mutations on shallow struct copies are still detected.
+        var encodedBefore = new object?[fields.Count];
+        for (int i = 0; i < fields.Count; i++)
+            encodedBefore[i] = EncodeOrNull(fields[i].GetValue(before));
+
         T after = before;
         edit(ref after);
         object baseline = Build<T>(prototypes, e.Proto, null);
         bool inPrototype = FromPrototype(prototypes, e.Proto, name) != null;
         if (!inPrototype && e.Component(name) == null) e.Components.Add(new Dictionary<string, object> { ["type"] = name });
-        foreach (var field in ComponentMember.Of(typeof(T)))
+        for (int i = 0; i < fields.Count; i++)
         {
-            object? was = field.GetValue(before), now = field.GetValue(after);
-            if (Equals(was, now) || now == null) continue;
-            if (inPrototype && Equals(now, field.GetValue(baseline))) e.RemoveOverride(name, Camel(field.Name), dropEmpty: true);
-            else e.SetOverride(name, Camel(field.Name), Encode(now));
+            var field = fields[i];
+            object? now = field.GetValue(after);
+            object? encodedNow = EncodeOrNull(now);
+            if (EncodedEqual(encodedBefore[i], encodedNow) || encodedNow == null) continue;
+            if (inPrototype && EncodedEqual(encodedNow, EncodeOrNull(field.GetValue(baseline))))
+                e.RemoveOverride(name, Camel(field.Name), dropEmpty: true);
+            else e.SetOverride(name, Camel(field.Name), encodedNow);
         }
         e.Cache.Clear();
     }
@@ -88,18 +99,81 @@ public static class MapComponents
 
     private static string Camel(string s) => s.Length == 0 ? s : char.ToLowerInvariant(s[0]) + s[1..];
 
-    /// <summary>A field value in the shape parsed YAML has (strings and lists of strings).</summary>
-    private static object Encode(object value) => value switch
+    private static object? EncodeOrNull(object? value) => value == null ? null : Encode(value);
+
+    /// <summary>A field value in the shape parsed YAML has (strings, lists, and camelCase maps).</summary>
+    private static object Encode(object value)
     {
-        float f => F(f),
-        double d => D(d),
-        bool b => b ? "true" : "false",
-        Vector3 v => List(v.X, v.Y, v.Z),
-        Vector3D<double> v => new List<object> { D(v.X), D(v.Y), D(v.Z) },
-        Vector4 v => List(v.X, v.Y, v.Z, v.W),
-        Quaternion q => List(q.X, q.Y, q.Z, q.W),
-        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty
-    };
+        switch (value)
+        {
+            case string s: return s;
+            case float f: return F(f);
+            case double d: return D(d);
+            case bool b: return b ? "true" : "false";
+            case Vector3 v: return List(v.X, v.Y, v.Z);
+            case Vector3D<double> v: return new List<object> { D(v.X), D(v.Y), D(v.Z) };
+            case Vector4 v: return List(v.X, v.Y, v.Z, v.W);
+            case Quaternion q: return List(q.X, q.Y, q.Z, q.W);
+            case Enum e: return e.ToString();
+            case IList list:
+            {
+                var outList = new List<object>(list.Count);
+                foreach (var item in list)
+                    if (item != null) outList.Add(Encode(item));
+                return outList;
+            }
+            case IDictionary dict:
+            {
+                var outMap = new Dictionary<string, object>();
+                foreach (DictionaryEntry de in dict)
+                    if (de.Key != null && de.Value != null)
+                        outMap[Convert.ToString(de.Key, CultureInfo.InvariantCulture) ?? string.Empty] = Encode(de.Value);
+                return outMap;
+            }
+        }
+
+        Type t = value.GetType();
+        if (t.IsPrimitive || value is decimal)
+            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+
+        // Structured POCO/record/struct (e.g. SettlementNode, SettlementEdge, SkyOrbit): encode public fields & properties.
+        var map = new Dictionary<string, object>();
+        foreach (var fi in t.GetFields(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (fi.GetValue(value) is { } fv)
+                map[Camel(fi.Name)] = Encode(fv);
+        }
+        foreach (var pi in t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!pi.CanRead || !pi.CanWrite || pi.GetIndexParameters().Length != 0) continue;
+            if (pi.GetValue(value) is { } pv)
+                map[Camel(pi.Name)] = Encode(pv);
+        }
+        if (map.Count > 0) return map;
+
+        return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    private static bool EncodedEqual(object? a, object? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a == null || b == null) return false;
+        if (a is IList la && b is IList lb)
+        {
+            if (la.Count != lb.Count) return false;
+            for (int i = 0; i < la.Count; i++)
+                if (!EncodedEqual(la[i], lb[i])) return false;
+            return true;
+        }
+        if (a is IDictionary da && b is IDictionary db)
+        {
+            if (da.Count != db.Count) return false;
+            foreach (DictionaryEntry de in da)
+                if (!db.Contains(de.Key) || !EncodedEqual(de.Value, db[de.Key])) return false;
+            return true;
+        }
+        return Equals(a, b);
+    }
 
     /// <summary>To a hundredth of a millimetre, however far out it is.</summary>
     private static string D(double d) => d.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture);

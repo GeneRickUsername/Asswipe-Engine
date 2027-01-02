@@ -25,6 +25,9 @@ public static class SurfaceTextureGenerator
         SurfaceMaterial.Leather => Build(size, Leather),
         SurfaceMaterial.Wood => Build(size, Wood),
         SurfaceMaterial.Glass => Build(size, (_, _) => new Vector4(0f, 0f, 0.5f, 0.5f)),
+        SurfaceMaterial.Plaster => Build(size, Plaster),
+        SurfaceMaterial.Stone => Build(size, Stone),
+        SurfaceMaterial.Mud => Build(size, Mud),
         _ => Build(size, Plastic),
     };
 
@@ -98,13 +101,81 @@ public static class SurfaceTextureGenerator
 
     private static Vector4 Wood(float u, float v)
     {
-        // Growth rings: stripes along U, bent by low-frequency noise. Knots: a few dark round spots.
-        float warp = Fbm(u, v, 3, 3, 13) * 3.5f;
-        float rings = 0.5f + 0.5f * MathF.Sin((v * 9f + warp) * MathF.Tau);
-        float ringMask = Smooth(0.55f, 0.95f, rings);
-        float knots = Smooth(0.82f, 0.9f, Fbm(u, v, 3, 2, 14));
-        float fibre = 0.5f + (Fbm(u * 0.08f, v, 48, 2, 15) - 0.5f) * 0.3f;
-        return new Vector4(ringMask, knots, fibre, 0.5f + (rings - 0.5f) * 0.3f);
+        // Alternating staggered rustic planks with per-plank grain phase, gnarly knot swirls, and drying checks/splits!
+        const int plankRows = 6;
+        int row = Wrap((int)MathF.Floor(v * plankRows), plankRows);
+        float pv = v * plankRows - MathF.Floor(v * plankRows);
+        float stagger = Hash(row, 19, 101) * 0.85f;
+        float puRaw = u * 2f + stagger;
+        int col = Wrap((int)MathF.Floor(puRaw), 2);
+        float pu = puRaw - MathF.Floor(puRaw);
+
+        float plankSeedA = Hash(col, row, 107);
+        float plankSeedB = Hash(col, row, 113);
+        float plankEdge = Smooth(0f, 0.06f, pv) * Smooth(0f, 0.06f, 1f - pv) * Smooth(0f, 0.03f, pu) * Smooth(0f, 0.03f, 1f - pu);
+
+        // Localized gnarly wood knot (elliptical swirl pushing growth rings outward around it!)
+        float kx = 0.25f + plankSeedA * 0.55f;
+        float ky = 0.25f + plankSeedB * 0.50f;
+        float dkx = (pu - kx) * 2.2f;
+        float dky = (pv - ky) * 4.5f;
+        float kDist = MathF.Sqrt(dkx * dkx + dky * dky);
+        float knotSwirl = MathF.Exp(-kDist * kDist * 2.2f) * 2.8f;
+        float knotDark = Smooth(0.42f, 0.08f, kDist) * (plankSeedA > 0.35f ? 1f : 0f);
+
+        // Gnarled grain rings with per-plank phase offset so adjacent planks never look identical!
+        float gnarl = Fbm(u + plankSeedA * 3.7f, v + plankSeedB * 2.3f, 4, 4, 13) * 4.2f + knotSwirl;
+        float rings = 0.5f + 0.5f * MathF.Sin(((pv + plankSeedB) * 6.5f + gnarl) * MathF.Tau);
+        float ringMask = Smooth(0.48f, 0.92f, rings) * (0.55f + 0.45f * plankSeedA);
+
+        // Occasional longitudinal drying check/crack + subtle weathered plank darkening
+        float checkCrack = Smooth(0.92f, 0.985f, Fbm(u * 0.35f + plankSeedB, v * 4f, 12, 2, 17));
+        float knotAndCrack = Math.Clamp(MathF.Max(knotDark, checkCrack * 0.85f) + (1f - plankEdge) * 0.75f, 0f, 1f);
+        float fibre = 0.46f + (Fbm(u * 0.12f + plankSeedA, v, 48, 3, 15) - 0.5f) * 0.32f - (1f - plankEdge) * 0.22f + (plankSeedA - 0.5f) * 0.12f;
+        float rough = 0.48f + (rings - 0.5f) * 0.28f + (1f - plankEdge) * 0.30f;
+        return new Vector4(ringMask, knotAndCrack, Math.Clamp(fibre, 0.05f, 0.98f), Math.Clamp(rough, 0.08f, 0.98f));
+    }
+
+    private static Vector4 Plaster(float u, float v)
+    {
+        // Hand-troweled adobe / lime stucco (Kalkputz): sweeping trowel arcs, sand grit, and tiny chopped straw flecks!
+        float warpX = (Fbm(u, v, 3, 3, 51) - 0.5f) * 0.28f;
+        float warpY = (Fbm(u, v, 3, 3, 53) - 0.5f) * 0.28f;
+        // Curved trowel fan sweeps (completely organic, zero linear wood streaks!)
+        float sweep = Fbm(u + warpX, v + warpY, 5, 4, 57);
+        float trowelRidge = 1f - MathF.Abs(sweep * 2f - 1f);
+        float mottling = Smooth(0.32f, 0.78f, Fbm(u, v, 4, 4, 61));
+        float mineralGrit = Value(u, v, 64, 63) * 0.65f + Value(u, v, 128, 67) * 0.35f;
+        // Sparse dark earthy clay pockets & fine chopped straw binder specks
+        float daubPatch = Smooth(0.68f, 0.88f, Fbm(u, v, 6, 3, 71));
+        float grain = 0.48f + (trowelRidge - 0.5f) * 0.22f + (mineralGrit - 0.5f) * 0.18f;
+        float rough = 0.74f + (mineralGrit - 0.5f) * 0.22f + daubPatch * 0.16f;
+        return new Vector4(mottling, daubPatch, Math.Clamp(grain, 0.1f, 0.95f), Math.Clamp(rough, 0.4f, 0.99f));
+    }
+
+    private static Vector4 Stone(float u, float v)
+    {
+        // Quarry-cut granite / sandstone / terracotta mineral grain with sedimentary veins & pitted speckles
+        float warp = Fbm(u, v, 4, 3, 73) * 0.35f;
+        float vein = Smooth(0.55f, 0.85f, 1f - MathF.Abs(Fbm(u + warp, v - warp * 0.6f, 6, 4, 79) * 2f - 1f));
+        float mossPits = Smooth(0.66f, 0.88f, Fbm(u, v, 8, 4, 83));
+        float crystal = Cellular(u, v, 36, 89) * 0.55f + Value(u, v, 96, 97) * 0.45f;
+        float grain = 0.44f + crystal * 0.22f + (vein - 0.5f) * 0.12f;
+        float rough = 0.55f + (1f - crystal) * 0.30f + mossPits * 0.15f;
+        return new Vector4(vein, mossPits, Math.Clamp(grain, 0.1f, 0.95f), Math.Clamp(rough, 0.2f, 0.98f));
+    }
+
+    private static Vector4 Mud(float u, float v)
+    {
+        // Heavily trodden muddy village alleyway: churned clay clods + glossy water-logged puddle pockets in A!
+        float clods = Fbm(u, v, 8, 5, 103);
+        float tracks = Fbm(u * 0.4f, v * 2.2f, 6, 3, 109);
+        float wetness = Smooth(0.46f, 0.72f, tracks * 0.65f + (1f - clods) * 0.35f);
+        float pebbles = Smooth(0.74f, 0.90f, Cellular(u, v, 28, 113));
+        float grain = 0.42f + clods * 0.26f + pebbles * 0.14f;
+        // Low A = glossy wet puddle mud; High A = matte rough dried mud clods
+        float rough = 0.92f - wetness * 0.76f;
+        return new Vector4(Smooth(0.35f, 0.75f, clods), pebbles, Math.Clamp(grain, 0.1f, 0.95f), Math.Clamp(rough, 0.08f, 0.98f));
     }
 
     private static Vector4 Plastic(float u, float v)

@@ -4,7 +4,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>Out of guard, binds and grapples in play (Arena), each alone and all three at once.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")] // one game at a time: two at once on a software renderer starve each other
 public sealed class CloseQuartersTests : IClassFixture<CloseQuartersRun>
 {
     private readonly ScenarioRun _run;

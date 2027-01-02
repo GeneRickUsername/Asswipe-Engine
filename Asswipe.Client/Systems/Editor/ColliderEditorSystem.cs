@@ -1,3 +1,4 @@
+using Asswipe.Shared.Editor;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -124,10 +125,10 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         _sockets = new EntitySocketEditing(_view, Gizmo, _boneLookup);
         _table = new PropertyTable(Proto, _interaction, "col", visibleRows: 9, nameWidth: 116f, valueWidth: 170f);
         _drops = new EditorDropdowns(Proto, _interaction, "col");
-        _drops.Add("mode", "ModeLabel", () => ModeNames, () => (int)_editing, i => Edit((Editing)i));
+        _drops.Add("mode", "ModeLabel", () => ModeNames, () => (int)_editing, i => _leaveGuard.Switch(_dirty || _sockets.Dirty, ModeNames[i], SetStatus, _ => Edit((Editing)i)));
         _drops.Add("filter", "FilterLabel", () => MeshEntityFilter.All.Select(f => f.Name).ToList(), () => _filter, SetFilter);
-        _drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => PickPrototype(_protoIds[i]));
-        _drops.Add("profile", "ProfileLabel", () => ProfileIds, () => ProfileIds.IndexOf(ProfileId), i => LoadProfileOrSet(ProfileIds[i]));
+        _drops.Add("proto", "ProtoLabel", () => _protoIds, () => _protoIds.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_dirty || _sockets.Dirty, _protoIds[i], SetStatus, PickPrototype));
+        _drops.Add("profile", "ProfileLabel", () => ProfileIds, () => ProfileIds.IndexOf(ProfileId), i => _leaveGuard.Switch(_dirty || _sockets.Dirty, ProfileIds[i], SetStatus, LoadProfileOrSet));
         _drops.Add("bone", "BoneLabel", BoneNames, () => _boneIndex, i => SelectBone(i));
         _drops.Add("body", "BodyLabel", ListNames, ListIndex, SelectListed);
     }
@@ -166,6 +167,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
                 break;
         }
 
+        Edits.Update(busy: Gizmo.Dragging);
         _drops.Sync();
         if (_uiDirty) RefreshUi();
         _table.Sync(_propTable, _props, _propIndex);
@@ -177,7 +179,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _filterLabel = Proto.FindWidget(root, "FilterLabel");
@@ -261,6 +263,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         _skeletal = prototype != null && MeshEntityFilter.IsSkeletal(prototype);
         // Before anything has run on it: loading the model takes the component off, and a machine's sockets get the model's mixed in.
         _sockets.Load(_view.Preview, _skeletal);
+        Edits.Reset();
         Measure(another);
         HoldStill();
 
@@ -322,6 +325,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         _working = saved != null ? RagdollAuthoring.Clone(saved) : new RagdollProfilePrototype { ID = id, Skeleton = _view.PreviewPrototype };
         _selected = _working.Bodies.Count > 0 ? 0 : -1;
         _dirty = false;
+        Edits.Reset();
         SetText(_profileInput, id);
         RebuildProps();
         SetStatus(saved != null ? $"Profile '{id}': {_working.Bodies.Count} bodies." : $"'{id}' is new: press Auto-fit to build colliders from the skeleton.");
@@ -353,6 +357,34 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     {
         if (ev.Action.StartsWith("col:", StringComparison.Ordinal))
             _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    private readonly UnsavedGuard _leaveGuard = new();
+
+    private EditorUndo? _edits;
+    /// <summary>What Ctrl+Z takes back.</summary>
+    public EditorUndo Edits => _edits ??= new EditorUndo(() => [_working, _set, _sockets.State.Written], PutBack, SetStatus);
+
+    private void PutBack(object?[] was)
+    {
+        (_working, _set) = ((RagdollProfilePrototype)was[0]!, (ColliderSetPrototype)was[1]!);
+        var sockets = (List<EditedSocket>)was[2]!;
+        if (!StateCopy.Same(_sockets.State.Written, sockets))
+            _sockets.State = (sockets, new HashSet<EntitySocketKind>());
+        if (!Edits.PartChanged(2)) _sockets.ClearDirty();
+        _dirty = Edits.PartChanged(0) || Edits.PartChanged(1);
+        if (_editing == Editing.Shapes) SelectShape(Math.Min(_shape, _set.Colliders.Count - 1));
+        else if (_editing == Editing.Bones) SelectBody(Math.Min(_selected, _working.Bodies.Count - 1));
+        RebuildProps();
+        _uiDirty = true;
+    }
+
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_dirty || _sockets.Dirty)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
     }
 
     [Event]
@@ -552,6 +584,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
             Proto.RegisterDataPrototype(RagdollAuthoring.Clone(_working));
             RefreshProfileList(id);
             _dirty = false;
+            Edits.SavedPart(0);
             SetText(_profileInput, id);
             SetStatus($"Saved '{id}' ({_working.Bodies.Count} bodies) to {path}");
         }
@@ -687,6 +720,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
         try
         {
             string path = _sockets.Save(Proto, _view.PreviewPrototype);
+            Edits.SavedPart(2);
             SetStatus($"Saved the sockets of '{_view.PreviewPrototype}' to {path}");
         }
         catch (Exception ex)

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Numerics;
+using Asswipe.Client.Systems.Spawning;
 using Asswipe.Client.Systems.UI;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
@@ -51,7 +53,8 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
         if (solar.Find(sky) is not { } system) return;
         int index = system.IndexOf(id);
         if (index < 0) return;
-        var orbit = new MapOrbitProperties(system, sky, settings, index);
+        var ground = editor.Core.SystemRegistry.GetSystem<Asswipe.Shared.Systems.Ground.GroundSystem>();
+        var orbit = new MapOrbitProperties(system, sky, settings, index, bodies, ground);
         _props.AddRange(orbit.Rows());
     }
 
@@ -74,7 +77,10 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
         void Yaw() => _props.Add(Prop("Yaw", () => F(Euler().Y), v => SetEuler(Euler() with { Y = v })));
         // An optional readable name; the uid is what identifies the entity.
         _props.Add(Prop("Name", () => MapEditorSystem.NameOf(e).Length == 0 ? "(none)" : MapEditorSystem.NameOf(e), null, t => { editor.SetName(e, t.Trim()); return true; }));
-        if (kind != MapObjectKind.Stamp || Proto.Get<LevelStampComponent>(e).On.Length == 0) Vec("Position", () => editor.PositionOf(e), v => editor.SetPosition(e, v));
+        bool anchored = (kind == MapObjectKind.Stamp && Proto.Get<LevelStampComponent>(e).On.Length > 0)
+            || (kind == MapObjectKind.Spawn && !string.IsNullOrWhiteSpace(Proto.Get<SpawnPointComponent>(e).On))
+            || kind == MapObjectKind.Settlement;
+        if (!anchored) Vec("Position", () => editor.PositionOf(e), v => editor.SetPosition(e, v));
 
         switch (kind)
         {
@@ -126,7 +132,40 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
                 SpawnPointComponent S() => Proto.Get<SpawnPointComponent>(e);
                 void Set(ComponentEdit<SpawnPointComponent> edit) => Proto.Edit(e, edit);
                 void Team(int v) => Set((ref SpawnPointComponent s) => s.Team = Math.Clamp(v, 0, 8));
-                Yaw();
+                string FD(double v, string fmt = "0.#####") => v.ToString(fmt, CultureInfo.InvariantCulture);
+
+                var onList = bodies.Landable().ToList();
+                const string stands = "(where it stands)";
+                if (onList.Count > 0 || !string.IsNullOrWhiteSpace(S().On))
+                {
+                    _props.Add(PropertyTable.Row.Of("On", () => string.IsNullOrWhiteSpace(S().On) ? stands : S().On, () => onList.Prepend(stands).ToList(), v =>
+                    {
+                        string target = v == stands ? string.Empty : v;
+                        if (target.Length > 0 && string.IsNullOrWhiteSpace(S().On))
+                        {
+                            // Auto-convert current Cartesian position onto the chosen planet's lat/lon if possible.
+                            var curPos = editor.PositionOf(e).ToDouble();
+                            if (bodies.TryCoordinates(curPos, out string hitBody, out double lat, out double lon, out _) && hitBody == target)
+                                Set((ref SpawnPointComponent s) => { s.On = target; s.Latitude = Math.Round(lat, 6); s.Longitude = Math.Round(lon, 6); s.Height = 0.0; });
+                            else
+                                Set((ref SpawnPointComponent s) => { s.On = target; s.Height = 0.0; });
+                        }
+                        else Set((ref SpawnPointComponent s) => s.On = target);
+                    }));
+                }
+
+                if (!string.IsNullOrWhiteSpace(S().On))
+                {
+                    _props.Add(Prop("Latitude", () => FD(S().Latitude), v => Set((ref SpawnPointComponent s) => s.Latitude = Math.Clamp(Math.Round(v, 6), -90.0, 90.0))));
+                    _props.Add(Prop("Longitude", () => FD(S().Longitude), v => Set((ref SpawnPointComponent s) => s.Longitude = Math.Round(Math.IEEERemainder(v, 360.0), 6))));
+                    _props.Add(Prop("Height", () => FD(S().Height, "0.###"), v => Set((ref SpawnPointComponent s) => s.Height = Math.Round(v, 3))));
+                    _props.Add(Prop("Heading", () => FD(S().Heading, "0.##"), v => Set((ref SpawnPointComponent s) => s.Heading = (float)Math.IEEERemainder(v, 360.0))));
+                }
+                else
+                {
+                    Yaw();
+                }
+
                 _props.Add(PropertyTable.Row.Of("Kind", () => S().Kind, v => Set((ref SpawnPointComponent s) => s.Kind = v)));
                 _props.Add(Prop("Team", () => S().Team.ToString(), v => Team((int)MathF.Round(v))));
                 const string usual = "(default)";
@@ -138,6 +177,35 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
             case MapObjectKind.Stamp:
                 Stamp(e);
                 break;
+            case MapObjectKind.Settlement:
+            {
+                SettlementComponent St() => Proto.Get<SettlementComponent>(e);
+                void Set(ComponentEdit<SettlementComponent> edit) => Proto.Edit(e, edit);
+                _props.Add(Prop("On", () => string.IsNullOrWhiteSpace(St().On) ? "(flat map)" : St().On));
+                if (SettlementPlacement.TryMiddle(St(), out _))
+                {
+                    (double Latitude, double Longitude) Middle() => SettlementPlacement.TryMiddle(St(), out var way) ? Asswipe.Shared.Data.Space.SolarSystem.Coordinates(way) : default;
+                    void Put(double latitude, double longitude) => Set((ref SettlementComponent s) => SettlementPlacement.MoveTo(ref s, SettlementPlacement.Direction(Math.Clamp(latitude, -89.0, 89.0), longitude)));
+                    _props.Add(Prop("Latitude", () => Middle().Latitude.ToString("0.#####", CultureInfo.InvariantCulture), v => Put(v, Middle().Longitude)));
+                    _props.Add(Prop("Longitude", () => Middle().Longitude.ToString("0.#####", CultureInfo.InvariantCulture), v => Put(Middle().Latitude, v)));
+                }
+                _props.Add(PropertyTable.Row.Of("Style", () => St().Style, v => Set((ref SettlementComponent s) =>
+                {
+                    s.Style = v;
+                    s.RoadClass = v == SettlementStyle.Village ? SettlementRoadClass.Dirt
+                        : v == SettlementStyle.Town ? SettlementRoadClass.Cobble : SettlementRoadClass.Asphalt;
+                    s.RoadWidth = v == SettlementStyle.Village ? 5.5f : v == SettlementStyle.Town ? 7.0f : 9.5f;
+                })));
+                _props.Add(PropertyTable.Row.Of("Road", () => St().RoadClass, v => Set((ref SettlementComponent s) => s.RoadClass = v)));
+                _props.Add(Prop("Road width", () => F(St().RoadWidth), v => Set((ref SettlementComponent s) => s.RoadWidth = Math.Clamp(v, 3f, 18f))));
+                _props.Add(Prop("Density", () => F(St().Density), v => Set((ref SettlementComponent s) => s.Density = Math.Clamp(v, 0.1f, 1.0f))));
+                _props.Add(Prop("Seed", () => St().Seed.ToString(), v => Set((ref SettlementComponent s) => s.Seed = (int)MathF.Round(v))));
+                _props.Add(PropertyTable.Row.Flag("Auto route", () => St().AutoRoute, v => Set((ref SettlementComponent s) => s.AutoRoute = v)));
+                _props.Add(Prop("Road graph", () => $"{St().Nodes?.Count ?? 0} nodes, {St().Edges?.Count ?? 0} roads"));
+                _props.Add(Prop("Generated", () => editor.SettlementSummary(e)));
+                _props.Add(Prop("Picked lot", () => editor.SelectedLotSummary()));
+                break;
+            }
             case MapObjectKind.Prop:
             {
                 Vector3 Scale() => Proto.Get<TransformComponent>(e).Scale;
@@ -155,27 +223,48 @@ public sealed class MapEditorProperties(MapEditorSystem editor, PrototypeManager
     {
         LevelStampComponent S() => Proto.Get<LevelStampComponent>(e);
         void Set(ComponentEdit<LevelStampComponent> edit) => Proto.Edit(e, edit);
-        string F(double v) => v.ToString("0.#######", CultureInfo.InvariantCulture);
-        void Row(string name, Func<double> get, Action<double> set) => _props.Add(Prop(name, () => F(get()), v => set(v)));
-        float Around(double v) => (float)Math.IEEERemainder(v, 360.0);
+        string F(double v, string fmt = "0.###") => Math.Round(v, 5).ToString(fmt, CultureInfo.InvariantCulture);
+        void Row(string name, Func<double> get, Action<double> set, string fmt = "0.###") => _props.Add(Prop(name, () => F(get(), fmt), v => set(v)));
+        float Around(double v) => (float)Math.Round(Math.IEEERemainder(v, 360.0), 3);
 
-        var levels = MapFiles.ListLevels().Where(f => f.Valid && f.Id != editor.MapId).Select(f => f.Id).ToList();
+        var levels = MapFiles.ListStampables().Where(f => f.Valid && !f.Id.Equals(editor.MapId, StringComparison.OrdinalIgnoreCase)).Select(f => f.Id).ToList();
         _props.Add(PropertyTable.Row.Of("Level", () => S().Level, () => levels, v => Set((ref LevelStampComponent s) => s.Level = v)));
-        var on = bodies.Landable().ToList();
+        var on = bodies.AllBodies().ToList();
         const string stands = "(where it stands)";
         _props.Add(PropertyTable.Row.Of("On", () => S().On.Length == 0 ? stands : S().On, () => on.Prepend(stands).ToList(),
             v => Set((ref LevelStampComponent s) => s.On = v == stands ? string.Empty : v)));
         if (S().On.Length > 0)
         {
-            Row("Latitude", () => S().Latitude, v => Set((ref LevelStampComponent s) => s.Latitude = Math.Clamp(v, -90.0, 90.0)));
-            Row("Longitude", () => S().Longitude, v => Set((ref LevelStampComponent s) => s.Longitude = Math.IEEERemainder(v, 360.0)));
-            Row("Height", () => S().Height, v => Set((ref LevelStampComponent s) => s.Height = v));
+            Row("Latitude", () => S().Latitude, v => Set((ref LevelStampComponent s) => s.Latitude = Math.Clamp(Math.Round(v, 6), -90.0, 90.0)), "0.#####");
+            Row("Longitude", () => S().Longitude, v => Set((ref LevelStampComponent s) => s.Longitude = Math.Round(Math.IEEERemainder(v, 360.0), 6)), "0.#####");
+            Row("Height", () => S().Height, v => Set((ref LevelStampComponent s) => s.Height = Math.Round(v, 3)));
         }
-        Row("Heading", () => S().Heading, v => Set((ref LevelStampComponent s) => s.Heading = Around(v)));
-        Row("Tilt up", () => S().Pitch, v => Set((ref LevelStampComponent s) => s.Pitch = Around(v)));
-        Row("Tilt over", () => S().Roll, v => Set((ref LevelStampComponent s) => s.Roll = Around(v)));
-        Row("Speed east", () => S().Velocity.X, v => Set((ref LevelStampComponent s) => s.Velocity.X = (float)v));
-        Row("Speed up", () => S().Velocity.Y, v => Set((ref LevelStampComponent s) => s.Velocity.Y = (float)v));
-        Row("Speed north", () => S().Velocity.Z, v => Set((ref LevelStampComponent s) => s.Velocity.Z = (float)v));
+        Row("Heading", () => S().Heading, v => Set((ref LevelStampComponent s) => s.Heading = Around(v)), "0.##");
+        Row("Tilt up", () => S().Pitch, v => Set((ref LevelStampComponent s) => s.Pitch = Around(v)), "0.##");
+        Row("Tilt over", () => S().Roll, v => Set((ref LevelStampComponent s) => s.Roll = Around(v)), "0.##");
+        Row("Speed east", () => S().Velocity.X, v => Set((ref LevelStampComponent s) => s.Velocity.X = MathF.Round((float)v, 3)), "0.###");
+        Row("Speed up", () => S().Velocity.Y, v => Set((ref LevelStampComponent s) => s.Velocity.Y = MathF.Round((float)v, 3)), "0.###");
+        Row("Speed north", () => S().Velocity.Z, v => Set((ref LevelStampComponent s) => s.Velocity.Z = MathF.Round((float)v, 3)), "0.###");
+
+        // Live orbital telemetry (read-only status rows).
+        var stamps = editor.Core.SystemRegistry.GetSystem<EditorStampSystem>();
+        if (stamps != null && stamps.TryTelemetry(e, out var tel))
+        {
+            string mode = tel.Crashes ? "IMPACT! (too low)"
+                : tel.Escapes ? "Escape trajectory"
+                : tel.Eccentricity < 0.02 ? "Circular orbit"
+                : $"Elliptical (e={tel.Eccentricity:0.00})";
+            _props.Add(Prop("Orbit", () => mode));
+            _props.Add(Prop("Periapsis (Pe)", () => StampForm.Metres(tel.LowMeters) + (tel.Crashes ? " !" : "")));
+            _props.Add(Prop("Apoapsis (Ap)", () => StampForm.Metres(tel.HighMeters)));
+            _props.Add(Prop("Period", () => double.IsFinite(tel.PeriodSeconds)
+                ? (tel.PeriodSeconds >= 3600 ? $"{tel.PeriodSeconds / 3600.0:0.##} h" : $"{tel.PeriodSeconds / 60.0:0.#} min")
+                : "unbound"));
+            _props.Add(Prop("Inclination", () => $"{tel.InclinationDegrees:0.#} deg  ({tel.SpeedMetersPerSec:0.#} m/s)"));
+        }
+        else if (S().On.Length > 0)
+        {
+            _props.Add(Prop("Orbit", () => "Surface locked"));
+        }
     }
 }

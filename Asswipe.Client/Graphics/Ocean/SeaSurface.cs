@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Shared.Data.Ocean;
@@ -18,7 +19,7 @@ public sealed unsafe class SeaSurface : IDisposable
     public DescriptorSet Set => _set;
 
     /// <param name="views">Where the <see cref="GpuSea"/>s are.</param>
-    public SeaSurface(VulkanContext vulkan, VulkanBufferManager buffers, WaveSpectrum spectrum, Half[] depths, CurrentMap? currents, VulkanBuffer views, DescriptorSetLayout layout, Sampler repeats)
+    public SeaSurface(VulkanContext vulkan, VulkanBufferManager buffers, WaveSpectrum spectrum, Half[] depths, CurrentMap? currents, VulkanBuffer views, LocalFluidPass fluid, DescriptorSetLayout layout, Sampler repeats)
     {
         _vulkan = vulkan;
         Waves = new OceanWaves(vulkan, buffers, spectrum);
@@ -27,18 +28,20 @@ public sealed unsafe class SeaSurface : IDisposable
         DescriptorSetAllocateInfo alloc = new() { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = vulkan.DescriptorPool, DescriptorSetCount = 1, PSetLayouts = &layout };
         if (vulkan.Vk.AllocateDescriptorSets(vulkan.Device, &alloc, out _set) != Result.Success) throw new Exception("[SeaSurface] Failed to allocate the descriptor set.");
         DescriptorBufferInfo buffer = new() { Buffer = views.Handle, Range = Vk.WholeSize };
-        var pictures = stackalloc DescriptorImageInfo[4];
+        DescriptorBufferInfo fluidUbo = new() { Buffer = fluid.ParamsUbo.Handle, Offset = 0, Range = fluid.ParamsUbo.Size };
+        var pictures = stackalloc DescriptorImageInfo[6];
         pictures[0] = new DescriptorImageInfo(repeats, Waves.Shift.View, ImageLayout.ShaderReadOnlyOptimal);
         pictures[1] = new DescriptorImageInfo(repeats, Waves.Slope.View, ImageLayout.ShaderReadOnlyOptimal);
         pictures[2] = new DescriptorImageInfo(repeats, _depth.View, ImageLayout.ShaderReadOnlyOptimal);
         pictures[3] = new DescriptorImageInfo(repeats, _flow.View, ImageLayout.ShaderReadOnlyOptimal);
-        var writes = stackalloc WriteDescriptorSet[2];
+        pictures[4] = new DescriptorImageInfo(fluid.SeaTexture.Sampler, fluid.SeaTexture.ImageView, ImageLayout.ShaderReadOnlyOptimal);
+        pictures[5] = new DescriptorImageInfo(fluid.WindTexture.Sampler, fluid.WindTexture.ImageView, ImageLayout.ShaderReadOnlyOptimal);
+        var writes = stackalloc WriteDescriptorSet[8];
         writes[0] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &buffer };
-        for (uint i = 0; i < 4; i++)
-        {
-            writes[1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = i + 1, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &pictures[i] };
-            vulkan.Vk.UpdateDescriptorSets(vulkan.Device, 2, writes, 0, null);
-        }
+        for (uint i = 0; i < 6; i++)
+            writes[i + 1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = i + 1, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &pictures[i] };
+        writes[7] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 7, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &fluidUbo };
+        vulkan.Vk.UpdateDescriptorSets(vulkan.Device, 8, writes, 0, null);
     }
 
     /// <param name="near">Somebody is near enough to see waves.</param>

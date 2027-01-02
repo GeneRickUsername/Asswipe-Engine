@@ -60,7 +60,7 @@ public sealed unsafe class ComputeProgram : IDisposable
                 SType = StructureType.ComputePipelineCreateInfo, Layout = _layout,
                 Stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = module, PName = entry },
             };
-            var result = vk.CreateComputePipelines(device, default, 1, &info, null, out made);
+            var result = vk.CreateComputePipelines(device, _vulkan.PipelineCache, 1, &info, null, out made);
             Marshal.FreeHGlobal((IntPtr)entry);
             vk.DestroyShaderModule(device, module, null);
             if (result != Result.Success) throw new Exception($"[ComputeProgram] Failed to create the pipeline of {path}.");
@@ -71,8 +71,14 @@ public sealed unsafe class ComputeProgram : IDisposable
     /// <summary>Binds a buffer in every set.</summary>
     public void Bind(uint binding, Silk.NET.Vulkan.Buffer buffer, ulong size = Vk.WholeSize)
     {
+        for (uint set = 0; set < Sets.Length; set++) Bind(set, binding, buffer, size);
+    }
+
+    /// <summary>Binds a buffer in one set.</summary>
+    public void Bind(uint set, uint binding, Silk.NET.Vulkan.Buffer buffer, ulong size = Vk.WholeSize)
+    {
         DescriptorBufferInfo info = new() { Buffer = buffer, Range = size };
-        foreach (var set in Sets) Write(set, new WriteDescriptorSet { DstBinding = binding, DescriptorType = _types[binding], PBufferInfo = &info });
+        Write(Sets[set], new WriteDescriptorSet { DstBinding = binding, DescriptorType = _types[binding], PBufferInfo = &info });
     }
 
     /// <summary>Binds a picture in every set.</summary>
@@ -97,21 +103,41 @@ public sealed unsafe class ComputeProgram : IDisposable
         Write(Sets[set], new WriteDescriptorSet { DstBinding = binding, DescriptorType = _types[binding], PNext = &info });
     }
 
-    /// <summary>Runs a shader with what is bound in a set, after all that was written before.</summary>
-    public void Run<T>(CommandBuffer cmd, uint set, string path, T push, uint x, uint y = 1) where T : unmanaged
+    /// <summary>Runs a shader with what is bound in a set. Set <paramref name="barrier"/> to false when chaining independent dispatches in parallel.</summary>
+    public void Run<T>(CommandBuffer cmd, uint set, string path, T push, uint x, uint y = 1, uint z = 1, bool barrier = true) where T : unmanaged
     {
         var vk = _vulkan.Vk;
         var bound = Sets[set];
-        const AccessFlags srcAccess = AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit | AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.TransferWriteBit | AccessFlags.AccelerationStructureWriteBitKhr;
-        const AccessFlags dstAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit;
-        MemoryBarrier before = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = srcAccess, DstAccessMask = dstAccess };
-        vk.CmdPipelineBarrier(cmd,
-            PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.TransferBit | PipelineStageFlags.AccelerationStructureBuildBitKhr,
-            PipelineStageFlags.ComputeShaderBit, 0, 1, &before, 0, null, 0, null);
+        if (barrier)
+        {
+            const AccessFlags srcAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit | AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.TransferWriteBit | AccessFlags.AccelerationStructureWriteBitKhr;
+            const AccessFlags dstAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit;
+            MemoryBarrier before = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = srcAccess, DstAccessMask = dstAccess };
+            vk.CmdPipelineBarrier(cmd,
+                PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.TransferBit | PipelineStageFlags.AccelerationStructureBuildBitKhr,
+                PipelineStageFlags.ComputeShaderBit, 0, 1, &before, 0, null, 0, null);
+        }
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, _layout, 0, 1, &bound, 0, null);
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, Load(path));
         vk.CmdPushConstants(cmd, _layout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(T), &push);
-        vk.CmdDispatch(cmd, x, y, 1);
+        vk.CmdDispatch(cmd, x, y, z);
+    }
+
+    /// <summary>Runs a shader via GPU-generated indirect dispatch dimensions (x, y, z uvec3 at <paramref name="offset"/>).</summary>
+    public void RunIndirect<T>(CommandBuffer cmd, uint set, string path, T push, Silk.NET.Vulkan.Buffer indirect, ulong offset = 0) where T : unmanaged
+    {
+        var vk = _vulkan.Vk;
+        var bound = Sets[set];
+        const AccessFlags srcAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.ColorAttachmentWriteBit | AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.TransferWriteBit | AccessFlags.AccelerationStructureWriteBitKhr;
+        const AccessFlags dstAccess = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.IndirectCommandReadBit;
+        MemoryBarrier before = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = srcAccess, DstAccessMask = dstAccess };
+        vk.CmdPipelineBarrier(cmd,
+            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.LateFragmentTestsBit | PipelineStageFlags.TransferBit | PipelineStageFlags.AccelerationStructureBuildBitKhr,
+            PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.DrawIndirectBit, 0, 1, &before, 0, null, 0, null);
+        vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, _layout, 0, 1, &bound, 0, null);
+        vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, Load(path));
+        vk.CmdPushConstants(cmd, _layout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(T), &push);
+        vk.CmdDispatchIndirect(cmd, indirect, offset);
     }
 
     private void Write(DescriptorSet set, WriteDescriptorSet write)

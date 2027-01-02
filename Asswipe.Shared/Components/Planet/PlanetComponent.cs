@@ -13,7 +13,7 @@ public struct PlanetComponent : IComponent
     public float GravityReach;
     /// <summary>From the lowest ground to the highest, roughly (m).</summary>
     public float MaxElevationInMeters;
-    /// <summary>How high the sea is, as a share of <see cref="MaxElevationInMeters"/>.</summary>
+    /// <summary>Planetary water volume percentage in [0, 1]: 0 = completely dry world, 1 = entire planet submerged several meters above its highest peak.</summary>
     public float WaterLevelRatio;
     /// <summary>How many plates its crust has, and how many small cells they are made of.</summary>
     public int TectonicPointCount;

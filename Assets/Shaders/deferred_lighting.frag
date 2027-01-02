@@ -60,6 +60,8 @@ layout(std430, set = 0, binding = 8) readonly buffer LightClusters { uint u_Clus
 #define SKY_PARAMS 11
 #define SKY_TRANSMITTANCE 12
 #define SKY_VIEW 13
+#define PLANET_SPOM_ALBEDO 17
+#define PLANET_SPOM_HEIGHT 18
 #include "sky.glsl"
 #include "glow.glsl"
 #define MOUTHS 16
@@ -131,7 +133,7 @@ uint FindCluster(uint base, vec3 worldPos) {
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
 // How much of the light arrives, by colour.
-vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
+vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam, uint materialId, uint cullMask) {
     // No scene in the TLAS this frame (it may still reference freed BLASes): unshadowed.
     if (pc.clusterParams.w < 0.5) return vec3(1.0);
     // Surface normal facing relative to camera view
@@ -144,10 +146,23 @@ vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistanc
     float normalCoeff = 0.05 * distBias * angleBias;
     float dirCoeff    = 0.02 * distBias;
 
+    // Foliage (id 13: grass blades & leaf canopies) sits rooted right against/slightly inside the terrain TLAS mesh;
+    // lifting shadow origins by a 26 cm ground-clearance floor prevents false planet-floor self-shadowing up close
+    // while preserving crisp shadows from characters, trees, rocks, and buildings!
+    if (materialId == 13u) {
+        normalCoeff = max(normalCoeff, 0.26);
+        dirCoeff    = max(dirCoeff, 0.12);
+    }
+
     vec3 rayOrigin = worldPos + (N * normalCoeff) + (rayDir * dirCoeff);
 
-    // The start is small since rayOrigin was already moved, and the end moves with it.
-    return LightThrough(rayOrigin, 0.001, rayDir, maxDistance - (dirCoeff * 2.0));
+    // Use pure hardware-opaque traversal (zero candidate-triangle loop) beyond 45 m or on foliage/grass where
+    // colored glass transmission shadows are invisible; keep full multi-pane glass shadows up close (< 45 m).
+    float rayFar = max(maxDistance - (dirCoeff * 2.0), 0.0);
+    if (distToCam > 45.0 || materialId == 13u) {
+        return LightThroughOpaqueMasked(rayOrigin, 0.001, rayDir, rayFar, cullMask);
+    }
+    return LightThroughMasked(rayOrigin, 0.001, rayDir, rayFar, cullMask);
 }
 
 // =============================================================================
@@ -180,8 +195,18 @@ void main() {
     // Background / Sky Handling (reversed Z: nothing drawn leaves the cleared 0)
     if (depth <= 0.0) {
         out_Color = texelFetch(u_RT0, pixelCoord, 0);
-        if (u_Air.sunLight.a > 0.5 || u_Air.space.w > 0.5) {
-            vec3 viewDir = normalize(FromCamera(uv, 1.0));
+        vec3 viewDir = normalize(FromCamera(uv, 1.0));
+        // Origin-tiered far-planet SPOM fallback: single-scalar gate (no short-circuit &&/|| between SSBO loads
+        // so spirv-opt/nir_opt_sink cannot sink a second SSBO load into an empty-exec-mask block on Mesa lavapipe).
+        if (u_Air.spomSunColor.a > 0.5) {
+            vec3 spomColor;
+            if (TracePlanetSpom(viewDir, spomColor)) {
+                if (any(isnan(spomColor)) || any(isinf(spomColor))) spomColor = vec3(0.0);
+                out_Color = vec4(spomColor * pc.ambientFallback.w, 1.0);
+                return;
+            }
+        }
+        if (max(u_Air.sunLight.a, u_Air.space.w) > 0.5) {
             vec3 below = normalize(FromCamera(uv + vec2(0.0, 1.0 / float(textureSize(u_DepthMap, 0).y)), 1.0));
             out_Color.rgb += min(SkyRadiance(viewDir, length(below - viewDir)) * pc.ambientFallback.w, vec3(60000.0)); // as much as the picture can hold
         }
@@ -217,6 +242,12 @@ void main() {
     bool hasSpecular = dot(F0, vec3(1.0)) > 1e-4;
     float shininess = clamp(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0, 2048.0);
 
+    // Tree/bush canopy leaves write viewRoughness > 0.2 (grass writes 0.0) so hardware RT skips MaskCanopy (0x02) on
+    // canopy pixels — eliminating opaque leaf-card self-shadow cutouts AND speeding up forest shadow ray traversal
+    // while preserving full tree shadows cast onto grass, ground, trunks, and characters!
+    bool isCanopyLeaf = (materialId == 13u && viewRoughness > 0.2);
+    uint shadowMask = isCanopyLeaf ? 0xFDu : 0xFFu;
+
     // Sub-surface scattering: light wraps past the terminator, tinted by the LUT's scatter colour.
     float wrap = translucency * lut.scatter.a;
 
@@ -246,6 +277,7 @@ void main() {
 
         if (lightType == 0) { // Directional Light
             L = normalize(-light.direction.xyz);
+            maxDistance = distToCam < 80.0 ? 350.0 : (distToCam < 250.0 ? 800.0 : 2000.0);
         } 
         else if (lightType == 1) { // Point Light
             vec3 lightVec = light.position.xyz - worldPos;
@@ -271,28 +303,38 @@ void main() {
             attenuation *= spotIntensity;
         }
 
-        // Early backface culling: skip raytracing if the surface faces away from the light (and the scattering wrap)
+        vec3 radiance = light.color.rgb * light.color.a * attenuation;
+        // Early backface & negligible-radiance culling: skip RT shadow ray if facing away or at negligible falloff tail
         float NdotLRaw = dot(N, L);
         float NdotL = max(NdotLRaw, 0.0);
         float wrapped = wrap > 0.0 ? max((NdotLRaw + wrap) / (1.0 + wrap), 0.0) : NdotL;
         vec3 shadowFactor = vec3(0.0);
 
-        if (wrapped > 0.0) {
-            bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
-            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam) : vec3(1.0);
+        float radPeak = max(radiance.r, max(radiance.g, radiance.b));
+        if ((wrapped > 0.0 || isCanopyLeaf) && (lightType == 0u || radPeak * max(wrapped, 0.25) > 0.004)) {
+            bool farGrass = (materialId == 13u && !isCanopyLeaf && distToCam > 55.0);
+            bool traced = !farGrass && (lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough);
+            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam, materialId, shadowMask) : vec3(1.0);
         }
 
-        vec3 radiance = light.color.rgb * light.color.a * attenuation;
         // Sunlight comes through the planet's air: redder and weaker when low, gone once the planet is in the way.
-        if (lightType == 0 && u_Air.sunLight.a > 0.5) {
-            vec3 fromCentre = worldPos - u_Air.centre.xyz;
+        // Uses camera-relative (u_Air.camera.xyz + fromCamera) to stay exact even on 6,371 km Earth-scale planets!
+        if (float(lightType == 0u) * u_Air.sunLight.a > 0.5) {
+            vec3 fromCentre = u_Air.camera.xyz + fromCamera;
             float r = length(fromCentre);
-            radiance *= SunThroughAir(r, dot(fromCentre / r, L));
+            radiance *= SunThroughAir(r, dot(fromCentre / max(r, 1.0), L));
         }
-        if (lightType == 0 && materialId != WATER) radiance *= SeaLeavesSun(worldPos, L);
+        vec3 seaSun = SeaLeavesSun(worldPos, L);
+        if (lightType == 0 && materialId != WATER) radiance *= seaSun;
         // Diffuse, plus the scattered light past the plain N.L, tinted by the LUT's scatter colour.
         vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
-        directAccumulation += albedo * radiance * diffuse * shadowFactor * diffuseWeight;
+        vec3 directShade = diffuse * shadowFactor;
+        if (isCanopyLeaf && translucency > 0.01) {
+            // Fast backlit canopy translucency + soft dappled transmission through shadowed leaves (tree/bush canopies only)
+            float backLit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.42 + 0.14;
+            directShade += lut.scatter.rgb * (translucency * backLit) * mix(vec3(0.28), vec3(1.0), shadowFactor);
+        }
+        directAccumulation += albedo * radiance * directShade * diffuseWeight;
 
         if (hasSpecular && NdotL > 0.0 && any(greaterThan(shadowFactor, vec3(0.0)))) {
             // Normalised Blinn-Phong highlight with Schlick fresnel; F0 already carries the pixel's specular.
@@ -313,9 +355,9 @@ void main() {
             if (!MouthShine(mouthSet, mouth, i, worldPos, shine)) continue;
             float facing = dot(N, shine.way), NdotL = max(facing, 0.0), wrapped = max((facing + wrap) / (1.0 + wrap), 0.0);
             if (wrapped <= 0.0) continue;
-            vec3 arrives = shine.light * TraceShadowRay(worldPos, N, V, shine.way, shine.far, distToCam);
+            vec3 arrives = shine.light * TraceShadowRay(worldPos, N, V, shine.way, shine.far, distToCam, materialId, shadowMask);
             if (arrives == vec3(0.0)) continue;
-            arrives *= TraceShadowRay(shine.from, shine.back, shine.back, shine.back, shine.farBack, 0.0);
+            arrives *= TraceShadowRay(shine.from, shine.back, shine.back, shine.back, shine.farBack, 0.0, 0u, 0xFFu);
             directAccumulation += albedo * arrives * (vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb) * diffuseWeight;
             if (hasSpecular && NdotL > 0.0) {
                 vec3 H = normalize(shine.way + V);
@@ -333,7 +375,8 @@ void main() {
         ambient = mix(min(ambient, open), open, smoothstep(0.7, 1.0, distToCam / (u_ProbePlaces.look.x * float(1 << PROBE_LEVELS))));
         if (materialId != WATER) ambient *= SeaLeavesSky(worldPos);
     }
-    if (pc.clusterParams.z > 0.5) {
+    // Skip expensive 3D probe SSBO fetches past 110 m in open daylight (outdoor hills use fast sky ambient!)
+    if (pc.clusterParams.z > 0.5 && (distToCam < 110.0 || u_ProbePlaces.skyLight.a <= 0.5)) {
         float known = ProbeLight(worldPos, N, bounced);
         ambient = mix(ambient, bounced / PI, known);
     }
@@ -345,6 +388,11 @@ void main() {
     // debugColor = directAccumulation;
     // debugColor = indirectLighting;
     debugColor = directAccumulation + indirectLighting + albedo * GlowOf(texelFetch(u_RT0, pixelCoord, 0).a);
+    // Physical aerial perspective, planetary cloud layer, and cloud shadows (0 extra passes; crisp up close, rich from air & orbit!)
+    if (u_Air.sunLight.a * step(1.0, distToCam) > 0.5)
+        debugColor = ApplyAerialPerspectiveAndClouds(debugColor, fromCamera, distToCam);
+    // Guard against any NaN/Inf pixel from G-buffer geometry poisoning the 7-mip bloom pyramid & blacking out the frame!
+    if (any(isnan(debugColor)) || any(isinf(debugColor))) debugColor = vec3(0.0);
     // Linear HDR, pre-exposed (Fox Engine style: fp16 keeps precision where the image lives); tonemap.frag resolves it.
     out_Color = vec4(debugColor * pc.ambientFallback.w, 1.0);
 }

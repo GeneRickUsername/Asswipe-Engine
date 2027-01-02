@@ -2,7 +2,8 @@
 # - Suppressors (muzzle socket): reduce acoustic gunshot volume, flash, and recoil.
 # - Optical Scopes (optic socket): physical ray-traced light-bending Glass lenses (ior 2.0 / 4.0) +
 #   procedurally generated magnification-scaled ballistic/mil-dot reticle ticks.
-# - Rifle Sling (sling socket): attaches to rifles and wraps diagonally around the wearer like a bandolier.
+# - Rifle Sling (sling socket): attaches to any rifle with a Sling socket and drives the dynamic 2-point webbing
+#   strap (WeaponSlingSystem) between SlingFront and SlingRear swivels.
 
 - type: entity
   id: M16Suppressor
@@ -115,11 +116,11 @@
     meshPath: "Assets/Models/Weapons/Attachments/rifle_sling.glb"
   - type: Material
     slots:
-    - { type: Cloth, colorA: [0.18, 0.19, 0.14], colorB: [0.144, 0.152, 0.112], colorC: [0.108, 0.114, 0.084] }
-    - { type: Metal, colorA: [0.18, 0.185, 0.195], colorB: [0.144, 0.148, 0.156], colorC: [0.108, 0.111, 0.117] }
+    - { type: Leather, colorA: [0.24, 0.25, 0.16], colorB: [0.19, 0.20, 0.13], colorC: [0.14, 0.15, 0.10] }
+    - { type: Metal, colorA: [0.18, 0.19, 0.21], colorB: [0.14, 0.15, 0.17], colorC: [0.10, 0.11, 0.12] }
   - type: Item
     size: Small
   - type: WeaponAttachment
     kind: Sling
     socket: "Sling"
-    compatibleWeapons: ["M16"]
+    compatibleWeapons: []

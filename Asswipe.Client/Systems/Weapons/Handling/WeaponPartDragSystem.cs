@@ -69,9 +69,11 @@ public sealed class WeaponPartDragSystem : EntitySystem
             Closer(origin + Vector3.Transform(mount.Position, turn).ToDouble(), ref reach) && ToggleBlade(player, gun)) return;
         foreach (var sock in def.Sockets)
         {
-            if (sock.Kind != WeaponSocketKind.Attachment && sock.Kind != WeaponSocketKind.Muzzle) continue;
+            bool isSlingSwivel = sock.Kind is WeaponSocketKind.SlingFront or WeaponSocketKind.SlingRear;
+            if (sock.Kind != WeaponSocketKind.Attachment && sock.Kind != WeaponSocketKind.Muzzle && !isSlingSwivel) continue;
             if (sock.Name == "Bayonet") continue;
-            if (Closer(origin + Vector3.Transform(sock.Position, turn).ToDouble(), ref reach) && ToggleAttachment(player, gun, def, sock.Name)) return;
+            string targetSocket = isSlingSwivel ? "Sling" : sock.Name;
+            if (Closer(origin + Vector3.Transform(sock.Position, turn).ToDouble(), ref reach) && ToggleAttachment(player, gun, def, targetSocket)) return;
         }
         if (NearestWell(player, gun, def, origin, turn, ref reach) is { } well)
         {
@@ -155,6 +157,11 @@ public sealed class WeaponPartDragSystem : EntitySystem
         var hands = HandsSystem.SelectFree(player, mounted);
         if (hands.Length == 0) return false;
         _hierarchy.DetachChild(gun, mounted);
+        if (mounted.Has<Asswipe.Shared.Components.TransformComponent>())
+        {
+            ref var mt = ref mounted.Get<Asswipe.Shared.Components.TransformComponent>();
+            if (mt.Scale.LengthSquared() < 1e-4f) mt.Scale = Vector3.One;
+        }
         if (!_hands.Grip(player, mounted, hands)) _hierarchy.AttachChild(gun, mounted);
         else PlayPartSound(player, "GunClick", 0.45f, 0.92f);
         return true;

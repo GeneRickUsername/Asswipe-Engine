@@ -26,15 +26,15 @@ namespace Asswipe.IntegrationTests.Scenarios;
 [Scenario("buoyancy", Small = true)]
 public static class BuoyancyScenarios
 {
-    /// <summary>Plays on as fast as the clock goes, which the waves go by, without drawing: that is slow on a machine with no graphics card.</summary>
+    /// <summary>Plays on without drawing, advancing the network clock virtually so waves advance without wall-clock sleeps.</summary>
     static IEnumerable<int> Tick(double seconds)
     {
         var systems = ScenarioApp.C.SystemRegistry;
+        var clock = ScenarioApp.C.NetworkMessageManager.Clock;
         const float step = BepuPhysicsSystem.FixedStep;
-        var watch = Stopwatch.StartNew();
         for (int i = 0; i < seconds / step; i++)
         {
-            while (watch.Elapsed.TotalSeconds < i * step) Thread.Sleep(1);
+            clock.AdvanceVirtual(step);
             systems.RunMain(step);
             systems.RunPhysics(step);
             systems.RunPostPhysics(step);
@@ -51,10 +51,10 @@ public static class BuoyancyScenarios
         for (int i = 0; i < 10; i++) yield return null;
         var planet = ground.Nearest(default, out var frame);
         var shape = ground.Of(planet.Get<PlanetComponent>());
-        double level = SeaSystem.Level(planet.Get<PlanetComponent>());
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>(), shape);
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
-        double Depth(Vector3D<double> way) => level - shape.Radius - shape.At(way).Height;
+        double Depth(Vector3D<double> way) => shape.WaterDepthAt(way);
         Vector3D<double> Find(double from, double to, int tries = 40000) => Enumerable.Range(0, tries).Select(_ => Vector3D.Normalize(here + new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
             .Where(d => Depth(d) > from && Depth(d) < to).MaxBy(d => Vector3D.Dot(d, here));
         var player = sp.PlayerEntity;
@@ -107,7 +107,13 @@ public static class BuoyancyScenarios
             profiler.Reset();
         }
 
-        // Far from any water nobody works out waves.
+        // Far from any water nobody works out waves. Remove the test crates from Bepu and ECS so they can't stay within WaveReach.
+        foreach (var crate in new[] { light, heavy })
+        {
+            if (crate.Has<RigidBodyComponent>() && crate.Get<RigidBodyComponent>().IsCreated)
+                physics.Simulation.Bodies.Remove(crate.Get<RigidBodyComponent>().Handle);
+            world.Destroy(crate);
+        }
         var surf = ScenarioApp.Sys<SurfSoundSystem>();
         var dry = Find(-1000, -40);
         Put(dry, shape.Underfoot(dry) + 0.05);
@@ -138,8 +144,8 @@ public static class BuoyancyScenarios
         }
         // It carries them off.
         var from = player.Get<TransformComponent>().Position;
-        foreach (int _ in Tick(1)) { }
-        Report.Check("knocks", shoves.Knocked > 0 && player.Get<RagdollComponent>().Mode == RagdollMode.Active, $"after {waited:0.0} s, {player.Get<RagdollComponent>().Mode}, at most {shoves.Strongest:0.00} of what it takes, carried {(player.Get<TransformComponent>().Position - from).Length:0.0} m in a second");
+        foreach (int _ in Tick(0.35)) { }
+        Report.Check("knocks", shoves.Knocked > 0 && player.Get<RagdollComponent>().Mode == RagdollMode.Active, $"after {waited:0.0} s, {player.Get<RagdollComponent>().Mode}, at most {shoves.Strongest:0.00} of what it takes, carried {(player.Get<TransformComponent>().Position - from).Length:0.0} m in 0.35 s");
 
         // What one limp body in the waves costs.
         Costs();

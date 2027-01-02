@@ -30,11 +30,34 @@
   - type: Ocean
 
 
-# The ground of the bodies of the small systems (Assets/Prototypes/Space/Twin.yml and Simple.yml), which have to say the same radius.
+# The ground of the bodies of the Twin system (Assets/Prototypes/Space/Twin.yml), scaled to realistic planetary dimensions.
 - type: entity
   id: HomePlanet
   parent: Planet
   components:
+  - type: Transform
+    position: [0.0, -60800.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Planet
+    radius: 60000
+    waterLevelRatio: 0.4
+    tectonicPointCount: 12
+    plateCellCount: 500
+    maxElevationInMeters: 1800
+    seed: 24
+    biomeList:
+    - desert
+    - grassland
+    - mediterranean
+    - polar
+    - savannah
+    - steppe
+    - taiga
+    - temperate_forest
+    - tropical_rainforest
+    - tundra
+  - type: Atmosphere
+    scaleHeight: 1800
   - type: SolarBody
     body: Home
 
@@ -44,12 +67,12 @@
   - type: Transform
     position: [0, 0, 0]
   - type: Planet
-    radius: 500
+    radius: 10000
     gravity: 0.3
     waterLevelRatio: 0
-    tectonicPointCount: 8
-    plateCellCount: 300
-    maxElevationInMeters: 25
+    tectonicPointCount: 10
+    plateCellCount: 400
+    maxElevationInMeters: 500
     seed: 7
     biomeList: [desert]
 
@@ -59,11 +82,65 @@
   - type: Transform
     position: [0, 0, 0]
   - type: Planet
-    radius: 300
+    radius: 6000
     gravity: 0.2
     waterLevelRatio: 0
-    tectonicPointCount: 6
-    plateCellCount: 200
-    maxElevationInMeters: 15
+    tectonicPointCount: 8
+    plateCellCount: 300
+    maxElevationInMeters: 300
     seed: 11
     biomeList: [desert]
+
+# True 1:1 Earth & Mars planetary presets for Sol-scale worlds (R = 6,371 km / 3,389.5 km)
+- type: entity
+  id: EarthPlanet
+  parent: Planet
+  components:
+  - type: Transform
+    position: [0.0, -6371000.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Planet
+    radius: 6371000
+    waterLevelRatio: 0.48
+    tectonicPointCount: 24
+    plateCellCount: 1200
+    maxElevationInMeters: 8848
+    seed: 42
+    biomeList:
+    - desert
+    - grassland
+    - mediterranean
+    - polar
+    - savannah
+    - steppe
+    - taiga
+    - temperate_forest
+    - tropical_rainforest
+    - tundra
+  - type: Atmosphere
+    scaleHeight: 8500
+  - type: SolarBody
+    body: Earth
+
+- type: entity
+  id: MarsPlanet
+  components:
+  - type: Transform
+    position: [0.0, -3389500.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Planet
+    radius: 3389500
+    gravity: 0.38
+    waterLevelRatio: 0
+    tectonicPointCount: 12
+    plateCellCount: 800
+    maxElevationInMeters: 14000
+    seed: 99
+    biomeList: [desert, polar]
+  - type: Atmosphere
+    surfacePressure: 0.65
+    scaleHeight: 11100
+    dust: 0.35
+    airColor: [0.018, 0.010, 0.006]
+  - type: SolarBody
+    body: Mars

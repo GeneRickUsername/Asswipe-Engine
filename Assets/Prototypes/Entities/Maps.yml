@@ -75,3 +75,17 @@
   - type: Transform
     position: [0, 0, 0]
   - type: SolarBody
+
+# Semi-procedural village, town, or city: road graph + auto-picked trim-sheeted buildings + anchored overrides.
+- type: entity
+  id: MapSettlement
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: Settlement
+    style: Town
+    roadClass: Cobble
+    roadWidth: 6.5
+    density: 0.8
+    seed: 1337
+    autoRoute: true

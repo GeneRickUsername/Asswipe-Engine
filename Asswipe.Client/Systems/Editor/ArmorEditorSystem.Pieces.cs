@@ -259,6 +259,7 @@ public sealed partial class ArmorEditorSystem
         _panel = authored.Panels.Count > 0 ? 0 : -1;
         _layer = 0;
         _pieceDirty = !isPiece;
+        Edits.Reset();
         _testPoint = null;
         RefreshPieceList(isPiece ? null : id);
         if (_pieceMode) FramePiece();
@@ -277,6 +278,8 @@ public sealed partial class ArmorEditorSystem
             string path = ArmorPieceAuthoring.Save(_pieceId, Piece, out _);
             Proto.RegisterEntityText(File.ReadAllText(path));
             _pieceDirty = false;
+            Edits.SavedPart(1);
+            Edits.SavedPart(2);
             RefreshPieceList(null);
             float mass = Piece.Panels.Sum(p => ArmorPieceAuthoring.PanelMassKg(p, _damage.Material));
             SetStatus($"Saved piece '{_pieceId}' ({Piece.Panels.Count} panels, ~{mass:0.0} kg) to {path}");
@@ -323,12 +326,13 @@ public sealed partial class ArmorEditorSystem
             {
                 string id = (text.Length > 0 ? text : GetText(_pieceInput)).Trim();
                 if (id.Length == 0) { SetStatus("Type an entity id to import, or a new piece id."); return true; }
-                if (LoadPiece(id) && !_pieceMode)
+                _leaveGuard.Switch(_pieceDirty, id, SetStatus, piece =>
                 {
+                    if (!LoadPiece(piece) || _pieceMode) return;
                     string status = _statusText;
                     SetPieceMode(true);
                     SetStatus(status);
-                }
+                });
                 return true;
             }
             case "arm:piece-focus":

@@ -14,17 +14,40 @@ public class Program
             return;
         }
 
-        // GameApp owns the GLFW window, the Vulkan context and the main loop.
-        using var app = new GameApp(1280, 720);
+        // Writes the X-seamless PBR trim sheets (arch_village, arch_town, road_trim) to a folder and exits.
+        int trimArg = Array.IndexOf(args, "--bake-trims");
+        if (trimArg >= 0)
+        {
+            string folder = trimArg + 1 < args.Length ? args[trimArg + 1] : Graphics.TrimSheetGenerator.Folder;
+            Graphics.TrimSheetGenerator.Bake(folder);
+            Console.WriteLine($"Baked X-seamless trim sheets to {Path.GetFullPath(folder)}");
+            return;
+        }
 
-        // CLI screenshot mode: --screenshot <mapId> <out.png> [frames]
+        int winW = 1280, winH = 720;
+        int sizeArg = Array.IndexOf(args, "--size");
+        if (sizeArg >= 0 && sizeArg + 2 < args.Length && int.TryParse(args[sizeArg + 1], out int w) && int.TryParse(args[sizeArg + 2], out int h))
+            (winW, winH) = (Math.Clamp(w, 640, 3840), Math.Clamp(h, 480, 2160));
+
+        // GameApp owns the GLFW window, the Vulkan context and the main loop.
+        using var app = new GameApp(winW, winH);
+
+        // CLI screenshot mode: --screenshot <mapId> <out.png> [frames] [--wormhole-exit] [--forest] [--coast] [--overlay-colliders] [--profilers] [--debug-ground <0|1|2>]
         int shotArg = Array.IndexOf(args, "--screenshot");
         if (shotArg >= 0)
         {
             string mapId = shotArg + 1 < args.Length ? args[shotArg + 1] : "Sky";
             string outPath = shotArg + 2 < args.Length ? args[shotArg + 2] : "screenshot.png";
             int frames = shotArg + 3 < args.Length && int.TryParse(args[shotArg + 3], out int f) ? f : 45;
-            app.ConfigureScreenshot(mapId, outPath, frames);
+            bool wormholeExit = Array.IndexOf(args, "--wormhole-exit") >= 0;
+            bool forest = Array.IndexOf(args, "--forest") >= 0;
+            bool coast = Array.IndexOf(args, "--coast") >= 0;
+            bool overlayColliders = Array.IndexOf(args, "--overlay-colliders") >= 0;
+            bool profilers = Array.IndexOf(args, "--profilers") >= 0;
+            uint debugGround = 0u;
+            int dgArg = Array.IndexOf(args, "--debug-ground");
+            if (dgArg >= 0 && dgArg + 1 < args.Length && uint.TryParse(args[dgArg + 1], out uint dg)) debugGround = dg;
+            app.ConfigureScreenshot(mapId, outPath, frames, wormholeExit, debugGround, forest, overlayColliders, coast, profilers);
         }
 
         // CLI 300-player live benchmark mode: --bench300 <mapId> [seconds] [proto] [mode]
@@ -58,6 +81,15 @@ public class Program
             string suiteId = suiteArg + 1 < args.Length ? args[suiteArg + 1] : "AnimRefs";
             string outDir = suiteArg + 2 < args.Length ? args[suiteArg + 2] : suiteId.ToLowerInvariant();
             app.ConfigureAnimCapture(suiteId, outDir);
+        }
+
+        // Map Editor visual capture mode: --capture-editor <mapId> <outDir>
+        int edArg = Array.IndexOf(args, "--capture-editor");
+        if (edArg >= 0)
+        {
+            string mapId = edArg + 1 < args.Length ? args[edArg + 1] : "Solar";
+            string outDir = edArg + 2 < args.Length ? args[edArg + 2] : "editor_shots";
+            app.ConfigureEditorCapture(mapId, outDir);
         }
 
         app.InitializeAndRun();

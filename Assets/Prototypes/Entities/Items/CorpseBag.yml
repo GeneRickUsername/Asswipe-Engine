@@ -3,6 +3,9 @@
 - type: entity
   id: CorpseBag
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 0.96
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.35, 1.35, 1.35]

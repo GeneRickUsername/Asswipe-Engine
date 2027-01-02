@@ -284,6 +284,35 @@ public sealed class HandAndFactoryTests
         Assert.NotNull(MapFiles.Resolve("Shuttle"));
         Assert.NotNull(MapFiles.Resolve("Arena"));
         Assert.Null(MapFiles.ResolvePlayable("Shuttle"));
+
+        // MapFiles.ListStampables exposes modules AND orbital/surface crafts (Station, Ring, Dock) to the Map Editor & F7 Levels tab.
+        var stampableIds = MapFiles.ListStampables().Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("Arena", stampableIds);
+        Assert.Contains("Station", stampableIds);
+        Assert.Contains("Ring", stampableIds);
+        Assert.Contains("Dock", stampableIds);
+    }
+
+    [Fact]
+    public void SpawnPointComponent_SupportsPlanetaryCoordinatesRoundTrip()
+    {
+        var doc = new MapDocument();
+        var ent = doc.Add("PlayerSpawn");
+        ent.SetOverride("SpawnPoint", "on", "Home");
+        ent.SetOverride("SpawnPoint", "latitude", "12.5");
+        ent.SetOverride("SpawnPoint", "longitude", "-45.25");
+        ent.SetOverride("SpawnPoint", "height", "2.5");
+        ent.SetOverride("SpawnPoint", "heading", "90");
+
+        string yaml = MapSerializer.Write(doc);
+        var parsed = MapSerializer.Parse(yaml);
+        var found = parsed.Find(ent.Uid);
+        Assert.NotNull(found);
+        Assert.Equal("Home", found!.GetOverride("SpawnPoint", "on"));
+        Assert.Equal("12.5", found.GetOverride("SpawnPoint", "latitude"));
+        Assert.Equal("-45.25", found.GetOverride("SpawnPoint", "longitude"));
+        Assert.Equal("2.5", found.GetOverride("SpawnPoint", "height"));
+        Assert.Equal("90", found.GetOverride("SpawnPoint", "heading"));
     }
 
     [Fact]

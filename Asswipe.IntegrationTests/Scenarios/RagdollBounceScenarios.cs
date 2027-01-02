@@ -38,8 +38,6 @@ public static class RagdollBounceScenarios
         var foes = new List<Entity>();
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatMovementComponent>(), (Entity e) => { if (e != player) foes.Add(e); });
         foreach (var foe in foes) foe.Remove<AiComponent>();
-        // The engine holds physics off for its first 10 s: no ragdoll bodies before then.
-        foreach (var _ in Wait(10f)) yield return null;
 
         var ragdolls = ScenarioApp.Sys<RagdollSystem>();
         var falls = ScenarioApp.Sys<FallSystem>();

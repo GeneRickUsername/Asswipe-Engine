@@ -38,6 +38,8 @@ public struct BatterySlotComponent : IComponent
     public float OutputKw = 4.0f;
     public float Level = 1.2f;
     public bool HasBattery = true;
+    /// <summary>What the battery puts on its net now: <see cref="Level"/> while it holds charge, 0 once drained or taken out.</summary>
+    [YamlIgnore] public float Gives;
 
     public BatterySlotComponent() { }
 }

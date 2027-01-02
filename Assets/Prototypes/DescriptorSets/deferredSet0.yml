@@ -76,3 +76,12 @@
       descriptorType: StorageBuffer
       count: 1
       stageFlags: FragmentBit
+    # Planet SPOM far-horizon / orbital fallback maps (AtmospherePass: equirectangular albedo+roughness & height+water+slope)
+    - binding: 17
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 18
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit

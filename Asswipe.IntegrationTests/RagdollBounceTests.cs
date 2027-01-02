@@ -5,7 +5,6 @@ namespace Asswipe.IntegrationTests;
 
 /// <summary>Bodies thrown at the ground in the real game: hard hits bounce, soft ones settle.</summary>
 [Trait("Category", "Integration")]
-[Collection("Game")]
 public sealed class RagdollBounceTests(RagdollBounceRun fixture) : IClassFixture<RagdollBounceRun>
 {
     [Fact] public void ASoftDropSettles() { fixture.Run.Assert("load"); fixture.Run.Assert("soft"); }

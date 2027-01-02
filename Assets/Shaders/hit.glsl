@@ -43,8 +43,8 @@ vec4 HitSlotSurface(HitFloats points, uvec4 rows, uint corner) {
 // Whether a triangle is glass, and its colour.
 bool HitGlass(uint thing, uint triangle, out vec3 color) {
     color = vec3(1.0);
-    uvec4 at = u_Things[thing * 4u], rows = u_Things[thing * 4u + 1u];
-    if (rows.w == 0u || u_Things[thing * 4u + 3u].x == 1u) return false;
+    uvec4 at = u_Things[thing * 4u], rows = u_Things[thing * 4u + 1u], kind = u_Things[thing * 4u + 3u];
+    if (rows.w == 0u || kind.x == 1u) return false;
     vec4 row = HitSlot(HitFloats(at.xy), rows, HitUints(at.zw).v[triangle * 3u]);
     color = row.rgb;
     return row.a < 0.0;
@@ -103,6 +103,7 @@ Hit HitOf(uint thing, uint triangle, vec2 bary, mat4x3 toObject, vec3 dir, vec3 
         }
         float border = clamp(0.5 - (second - nearest) / 0.04, 0.0, 0.5);
         hit.color = (more.w > 1u && border > 0.0) ? mix(colA, colB, border) : colA;
+#ifndef HIT_FAST_GROUND
         // Triplanar multi-scale terrain grain (works identically at poles AND planet equators - never assumes +Y is up!)
         vec3 triW = pow(abs(hit.normal), vec3(4.0));
         triW /= max(triW.x + triW.y + triW.z, 1e-5);
@@ -124,6 +125,7 @@ Hit HitOf(uint thing, uint triangle, vec2 bary, mat4x3 toObject, vec3 dir, vec3 
         vec3 t2 = cross(hit.normal, t1);
         vec3 reliefN = normalize(hit.normal + t1 * ((nMid - 0.5) * 0.18) + t2 * ((nFine - 0.5) * 0.16));
         hit.normal = dot(reliefN, dir) > 0.0 ? -reliefN : reliefN;
+#endif
         hit.roughness = 0.86;
         hit.specular = 0.24;
         hit.materialId = 4u; // stone/wood matte dielectric LUT row

@@ -6,17 +6,28 @@ namespace Asswipe.Client.Graphics.Vulkan;
 public sealed unsafe class StorageImage(VulkanContext vulkan, Extent2D extent, Format format) : VulkanRenderTarget(vulkan.Vk, vulkan.Device, vulkan.PhysicalDevice, extent, format,
     ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit | ImageUsageFlags.StorageBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit, ImageAspectFlags.ColorBit)
 {
-    /// <summary>Waits for all that was done with the picture so far, and gets it ready for all that follows.</summary>
+    /// <summary>Waits for prior graphics/compute/transfer work on this image and transitions its layout cleanly (without AllCommandsBit full-GPU stalls).</summary>
     public void Move(CommandBuffer cmd, ImageLayout from, ImageLayout to)
     {
-        const AccessFlags all = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
+        static (PipelineStageFlags Stage, AccessFlags Access) ForLayout(ImageLayout layout, bool isSrc) => layout switch
+        {
+            ImageLayout.Undefined => (PipelineStageFlags.TopOfPipeBit, 0),
+            ImageLayout.ColorAttachmentOptimal => (PipelineStageFlags.ColorAttachmentOutputBit, AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit),
+            ImageLayout.ShaderReadOnlyOptimal => (PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit),
+            ImageLayout.TransferSrcOptimal => (PipelineStageFlags.TransferBit, AccessFlags.TransferReadBit),
+            ImageLayout.TransferDstOptimal => (PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit),
+            _ => (PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.TransferBit,
+                  isSrc ? AccessFlags.ShaderWriteBit | AccessFlags.TransferWriteBit : AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.TransferReadBit | AccessFlags.TransferWriteBit)
+        };
+        var (srcStage, srcAccess) = ForLayout(from, isSrc: true);
+        var (dstStage, dstAccess) = ForLayout(to, isSrc: false);
         ImageMemoryBarrier barrier = new()
         {
-            SType = StructureType.ImageMemoryBarrier, SrcAccessMask = all, DstAccessMask = all, OldLayout = from, NewLayout = to,
+            SType = StructureType.ImageMemoryBarrier, SrcAccessMask = srcAccess, DstAccessMask = dstAccess, OldLayout = from, NewLayout = to,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = Image,
             SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
         };
-        Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 0, null, 0, null, 1, &barrier);
+        Vk.CmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, null, 0, null, 1, &barrier);
     }
 
     /// <summary>Makes it black, in the General layout.</summary>

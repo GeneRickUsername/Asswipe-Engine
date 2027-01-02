@@ -173,6 +173,31 @@
         font: stencil
         fontSize: 13
         color: [0.40, 0.85, 1.0, 1.0]
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: PartSearchInput
+        components:
+        - type: WidgetRect
+          size: [176, 26]
+        - type: WidgetText
+          text: ""
+          fontSize: 12
+          padding: [6, 3, 6, 3]
+        - type: WidgetTextInput
+          placeholder: "Search parts"
+          action: factory:search
+          maxLength: 32
+      - widget: MenuButton
+        name: AllThingsButton
+        components:
+        - type: WidgetRect
+          size: [84, 26]
+        - type: WidgetText
+          text: "All things"
+          fontSize: 10
+        - type: WidgetClickAction
+          action: factory:all-things
     # Category Domain Filter Strip
     - widget: HRow
       children:
@@ -230,6 +255,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:0
       - widget: MenuButton
@@ -243,6 +270,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:1
       - widget: MenuButton
@@ -256,6 +285,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:2
       - widget: MenuButton
@@ -269,6 +300,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:3
     - widget: HRow
@@ -284,6 +317,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:4
       - widget: MenuButton
@@ -297,6 +332,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:5
       - widget: MenuButton
@@ -310,6 +347,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:6
       - widget: MenuButton
@@ -323,6 +362,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:7
     - widget: HRow
@@ -338,6 +379,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:8
       - widget: MenuButton
@@ -351,6 +394,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:9
       - widget: MenuButton
@@ -364,6 +409,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:10
       - widget: MenuButton
@@ -377,6 +424,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:11
     - widget: HRow
@@ -392,6 +441,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:12
       - widget: MenuButton
@@ -405,6 +456,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:13
       - widget: MenuButton
@@ -418,6 +471,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:14
       - widget: MenuButton
@@ -431,6 +486,8 @@
         - type: WidgetText
           text: ""
           fontSize: 8
+          verticalAlignment: End
+          padding: [1, 0, 1, 2]
         - type: WidgetClickAction
           action: factory:slot:15
     # Page Navigation
@@ -458,6 +515,98 @@
           padding: [6, 0, 6, 0]
         - type: WidgetClickAction
           action: factory:page-next
+
+  # What is done with the craft as a whole
+  - name: TopBar
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [404, 12]
+      size: [0, 0]
+    - type: WidgetLayout
+      direction: Horizontal
+      spacing: 4
+      padding: [6, 6, 6, 6]
+    - type: WidgetPanel
+      color: [0.06, 0.07, 0.09, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.30, 0.42, 0.55, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: MenuButton
+      name: NewButton
+      components:
+      - type: WidgetRect
+        size: [56, 28]
+      - type: WidgetText
+        text: "New"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: factory:new-craft
+    - widget: MenuButton
+      name: LoadDesignButton
+      components:
+      - type: WidgetRect
+        size: [76, 28]
+      - type: WidgetText
+        text: "Load"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: factory:load-dropdown
+    - widget: PrimaryMenuButton
+      name: SaveCraftButton
+      components:
+      - type: WidgetRect
+        size: [60, 28]
+      - type: WidgetText
+        text: "Save"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: factory:save-craft
+      - type: WidgetShortcut
+        key: S
+    - widget: MenuButton
+      name: UndoButton
+      components:
+      - type: WidgetRect
+        size: [60, 28]
+      - type: WidgetText
+        text: "Undo"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: factory:undo
+    - widget: MenuButton
+      name: RedoButton
+      components:
+      - type: WidgetRect
+        size: [60, 28]
+      - type: WidgetText
+        text: "Redo"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: factory:redo
+    - widget: PrimaryMenuButton
+      name: RollOutButton
+      components:
+      - type: WidgetRect
+        size: [80, 28]
+      - type: WidgetText
+        text: "Launch"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: factory:rollout
+    - widget: MenuButton
+      name: CloseButton
+      components:
+      - type: WidgetRect
+        size: [56, 28]
+      - type: WidgetText
+        text: "Exit"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: factory:close
 
   # Right-anchored Factory Floor Controls Panel (keeps center 3D viewport wide open!)
   - name: Panel
@@ -500,7 +649,7 @@
         name: CraftNameInput
         components:
         - type: WidgetRect
-          size: [184, 26]
+          size: [236, 26]
         - type: WidgetText
           text: "CustomCraft"
           fontSize: 12
@@ -508,17 +657,9 @@
         - type: WidgetTextInput
           placeholder: "Type new craft name..."
           action: factory:set-name
+          commitOnBlur: true
           maxLength: 48
           selectAllOnFocus: true
-      - widget: MenuButton
-        components:
-        - type: WidgetRect
-          size: [50, 26]
-        - type: WidgetText
-          text: "+ New"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:new-craft
     - widget: Label
       name: DesignLabel
       components:
@@ -526,36 +667,6 @@
         text: "Browse: CustomCraft"
         fontSize: 10
         color: [0.75, 0.82, 0.90, 1.0]
-    - widget: HRow
-      children:
-      - widget: MenuButton
-        components:
-        - type: WidgetRect
-          size: [54, 24]
-        - type: WidgetText
-          text: "< Prev"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:design-prev
-      - widget: PrimaryMenuButton
-        name: LoadDesignButton
-        components:
-        - type: WidgetRect
-          size: [168, 24]
-        - type: WidgetText
-          text: "Load Design"
-          fontSize: 11
-        - type: WidgetClickAction
-          action: factory:design-load
-      - widget: MenuButton
-        components:
-        - type: WidgetRect
-          size: [54, 24]
-        - type: WidgetText
-          text: "Next >"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:design-next
     - widget: Label
       name: StatsLabel
       components:
@@ -586,6 +697,7 @@
         - type: WidgetTextInput
           placeholder: "1.0 or x,y,z"
           action: factory:set-scale
+          commitOnBlur: true
           maxLength: 24
           selectAllOnFocus: true
       - widget: MenuButton
@@ -621,6 +733,7 @@
         - type: WidgetTextInput
           placeholder: "m"
           action: factory:set-grid
+          commitOnBlur: true
           maxLength: 8
           selectAllOnFocus: true
       - widget: MenuButton
@@ -653,6 +766,7 @@
         - type: WidgetTextInput
           placeholder: "deg"
           action: factory:set-angle
+          commitOnBlur: true
           maxLength: 8
           selectAllOnFocus: true
       - widget: MenuButton
@@ -668,12 +782,54 @@
     - widget: HRow
       children:
       - widget: MenuButton
+        name: ToolPlaceButton
+        components:
+        - type: WidgetRect
+          size: [66, 28]
+        - type: WidgetText
+          text: "1 Place"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: factory:tool:place
+      - widget: MenuButton
+        name: ToolOffsetButton
+        components:
+        - type: WidgetRect
+          size: [66, 28]
+        - type: WidgetText
+          text: "2 Offset"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: factory:tool:offset
+      - widget: MenuButton
+        name: ToolRotateButton
+        components:
+        - type: WidgetRect
+          size: [66, 28]
+        - type: WidgetText
+          text: "3 Rotate"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: factory:tool:rotate
+      - widget: MenuButton
+        name: ToolRootButton
+        components:
+        - type: WidgetRect
+          size: [66, 28]
+        - type: WidgetText
+          text: "4 Root"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: factory:tool:root
+    - widget: HRow
+      children:
+      - widget: MenuButton
         name: SymmetryButton
         components:
         - type: WidgetRect
           size: [140, 26]
         - type: WidgetText
-          text: "Sym: 2x Mirror (X)"
+          text: "Sym: 1x Single (X)"
           fontSize: 11
         - type: WidgetClickAction
           action: factory:symmetry
@@ -700,91 +856,101 @@
         - type: WidgetClickAction
           action: factory:node-snap
       - widget: MenuButton
-        name: ToolButton
-        components:
-        - type: WidgetRect
-          size: [140, 26]
-        - type: WidgetText
-          text: "Tool: Pick-Up (1/2)"
-          fontSize: 11
-        - type: WidgetClickAction
-          action: factory:tool-toggle
-    - widget: HRow
-      children:
-      - widget: PrimaryMenuButton
-        name: HullSculptButton
-        components:
-        - type: WidgetRect
-          size: [140, 24]
-        - type: WidgetText
-          text: "Sculpt Hull: OFF (H)"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:hull-sculpt
-      - widget: MenuButton
-        name: HullSubdivButton
-        components:
-        - type: WidgetRect
-          size: [140, 24]
-        - type: WidgetText
-          text: "Hull: Smooth/Hard (U)"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:hull-subdiv
-    - widget: HRow
-      children:
-      - widget: MenuButton
-        name: HullPaintMatButton
-        components:
-        - type: WidgetRect
-          size: [140, 24]
-        - type: WidgetText
-          text: "Paint UV1: Steel (P)"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:hull-paint-mat
-      - widget: MenuButton
-        name: HullSectorButton
-        components:
-        - type: WidgetRect
-          size: [140, 24]
-        - type: WidgetText
-          text: "Face Sector/Hatch (O)"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:hull-sector
-    - widget: HRow
-      children:
-      - widget: MenuButton
-        components:
-        - type: WidgetRect
-          size: [140, 24]
-        - type: WidgetText
-          text: "Armor -10mm"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:hull-thick-dn
-      - widget: MenuButton
-        components:
-        - type: WidgetRect
-          size: [140, 24]
-        - type: WidgetText
-          text: "Armor +10mm"
-          fontSize: 10
-        - type: WidgetClickAction
-          action: factory:hull-thick-up
-    - widget: HRow
-      children:
-      - widget: MenuButton
         name: OverlaysButton
         components:
         - type: WidgetRect
-          size: [140, 28]
+          size: [140, 26]
         - type: WidgetText
           text: "CoM/CoL/CoT: ON"
           fontSize: 11
         - type: WidgetClickAction
           action: factory:overlays
+    - widget: MenuButton
+      name: HullPanelButton
+      components:
+      - type: WidgetRect
+        size: [288, 28]
+      - type: WidgetText
+        text: "Hull and armour  +"
+        fontSize: 11
+      - type: WidgetClickAction
+        action: factory:panel-hull
+    - name: HullRows
+      components:
+      - type: Widget
+        visible: false
+      - type: WidgetRect
+        size: [288, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 5
+      children:
+      - widget: HRow
+        children:
+        - widget: PrimaryMenuButton
+          name: HullSculptButton
+          components:
+          - type: WidgetRect
+            size: [140, 24]
+          - type: WidgetText
+            text: "Sculpt Hull: OFF (H)"
+            fontSize: 10
+          - type: WidgetClickAction
+            action: factory:hull-sculpt
+        - widget: MenuButton
+          name: HullSubdivButton
+          components:
+          - type: WidgetRect
+            size: [140, 24]
+          - type: WidgetText
+            text: "Hull: Smooth/Hard (U)"
+            fontSize: 10
+          - type: WidgetClickAction
+            action: factory:hull-subdiv
+      - widget: HRow
+        children:
+        - widget: MenuButton
+          name: HullPaintMatButton
+          components:
+          - type: WidgetRect
+            size: [140, 24]
+          - type: WidgetText
+            text: "Paint UV1: Steel (P)"
+            fontSize: 10
+          - type: WidgetClickAction
+            action: factory:hull-paint-mat
+        - widget: MenuButton
+          name: HullSectorButton
+          components:
+          - type: WidgetRect
+            size: [140, 24]
+          - type: WidgetText
+            text: "Face Sector/Hatch (O)"
+            fontSize: 10
+          - type: WidgetClickAction
+            action: factory:hull-sector
+      - widget: HRow
+        children:
+        - widget: MenuButton
+          components:
+          - type: WidgetRect
+            size: [140, 24]
+          - type: WidgetText
+            text: "Armor -10mm"
+            fontSize: 10
+          - type: WidgetClickAction
+            action: factory:hull-thick-dn
+        - widget: MenuButton
+          components:
+          - type: WidgetRect
+            size: [140, 24]
+          - type: WidgetText
+            text: "Armor +10mm"
+            fontSize: 10
+          - type: WidgetClickAction
+            action: factory:hull-thick-up
+    - widget: HRow
+      children:
       - widget: MenuButton
         name: DeletePartButton
         components:
@@ -795,6 +961,16 @@
           fontSize: 11
         - type: WidgetClickAction
           action: factory:clear-all
+      - widget: MenuButton
+        name: SaveProtoButton
+        components:
+        - type: WidgetRect
+          size: [140, 28]
+        - type: WidgetText
+          text: "Save as prototype"
+          fontSize: 11
+        - type: WidgetClickAction
+          action: factory:save-proto
     - widget: HRow
       children:
       - widget: PrimaryMenuButton
@@ -817,37 +993,6 @@
           fontSize: 11
         - type: WidgetClickAction
           action: factory:spawn-menu
-    - widget: HRow
-      children:
-      - widget: PrimaryMenuButton
-        name: SaveCraftButton
-        components:
-        - type: WidgetRect
-          size: [140, 32]
-        - type: WidgetText
-          text: "Save Craft Map"
-          fontSize: 12
-        - type: WidgetClickAction
-          action: factory:save-craft
-      - widget: MenuButton
-        name: SaveProtoButton
-        components:
-        - type: WidgetRect
-          size: [140, 32]
-        - type: WidgetText
-          text: "Save Prototype"
-          fontSize: 12
-        - type: WidgetClickAction
-          action: factory:save-proto
-    - widget: PrimaryMenuButton
-      name: RollOutButton
-      components:
-      - type: WidgetRect
-        size: [284, 32]
-      - type: WidgetText
-        text: "Roll-Out Test"
-      - type: WidgetClickAction
-        action: factory:rollout
     - widget: Label
       name: StatusLabel
       components:
@@ -855,15 +1000,6 @@
         text: "Ready."
         fontSize: 11
         color: [0.75, 0.85, 0.78, 1.0]
-    - widget: MenuButton
-      name: CloseButton
-      components:
-      - type: WidgetRect
-        size: [284, 30]
-      - type: WidgetText
-        text: "Back to Hub (Esc)"
-      - type: WidgetClickAction
-        action: factory:close
 
   # Floating Hover Tooltip for visual part tiles (non-interactable so it never steals hover)
   - name: HoverTooltip

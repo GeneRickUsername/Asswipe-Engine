@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Data.Ground;
 
 namespace Asswipe.Shared.Data.Atmosphere;
 
@@ -20,16 +21,20 @@ public readonly record struct AtmosphereOptics(float Ground, float Top, Vector3 
     /// <summary>Base terrain radius. Sea level sets gas density, but dry terrain can be lower.</summary>
     public float SurfaceRadius { get; init; }
 
-    public static AtmosphereOptics Of(in PlanetComponent planet, in AtmosphereComponent air)
+    public static AtmosphereOptics Of(in PlanetComponent planet, in AtmosphereComponent air, PlanetGround? planetGround = null)
     {
         float scale = MathF.Max(air.ScaleHeight, 1f);
         float dustHeight = scale * DustHeightShare;
         // Thickness is set looking straight up, at Earth's pressure; less gas scatters less.
         float amount = MathF.Max(air.SurfacePressure, 0f) / EarthPressure;
         float dust = MathF.Max(air.Dust, 0f) * amount / dustHeight;
-        float ground = (float)AirModel.SeaRadius(planet);
-        return new AtmosphereOptics(ground, ground + AirModel.TopInScaleHeights * scale, air.AirColor * (amount / scale), scale,
-            dust * DustAlbedo, dust, dustHeight, 0.8f) { SurfaceRadius = MathF.Min(ground, planet.Radius) };
+        // Use the planet's actual volumetric sea level (and deepest dry sub-sea floor for SurfaceRadius) when loaded!
+        float seaR = planetGround != null
+            ? (float)(planetGround.Climate.HasWater ? planetGround.Radius + planetGround.SeaLevelMeters : planetGround.Radius)
+            : (float)AirModel.SeaRadius(planet);
+        float surfR = seaR;
+        return new AtmosphereOptics(seaR, seaR + AirModel.TopInScaleHeights * scale, air.AirColor * (amount / scale), scale,
+            dust * DustAlbedo, dust, dustHeight, 0.8f) { SurfaceRadius = surfR };
     }
 
     /// <summary>Share of the light left along the ray from radius <paramref name="r"/> out of the air, at

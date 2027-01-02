@@ -272,7 +272,7 @@ public unsafe class VulkanPipelineBuilder
         return this;
     }
 
-    public VulkanPipelineBuilder Build()
+    public VulkanPipelineBuilder Build(PipelineCache cache = default)
     {
         // 1. Pipeline Layout Creation
         var layoutsArray = _descriptorSetLayouts.ToArray();
@@ -353,7 +353,7 @@ public unsafe class VulkanPipelineBuilder
                 };
 
                 Pipeline pipeline;
-                Result result = _vk.CreateGraphicsPipelines(_device, default, 1, &pipelineInfo, null, &pipeline);
+                Result result = _vk.CreateGraphicsPipelines(_device, cache, 1, &pipelineInfo, null, &pipeline);
                 if (result != Result.Success)
                     throw new Exception($"[VulkanPipelineBuilder] Failed to build Graphics Pipeline! Result: {result}");
 

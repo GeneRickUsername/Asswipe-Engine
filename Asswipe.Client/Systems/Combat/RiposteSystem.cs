@@ -29,7 +29,7 @@ public sealed class RiposteSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(attacker) || !attacker.Has<CombatActionComponent>()) return;
         var weapon = _weaponry.CurrentWeapon(attacker);
         ref var a = ref attacker.Get<CombatActionComponent>();
-        var atk = CombatRules.CurrentAttack(weapon, a);
+        var atk = CombatRules.CurrentAttack(attacker, weapon, a);
         if (!SkeletonHierarchy.IsAlive(defender) || !defender.Has<CombatActionComponent>()) return;
         var cfg = Config(defender);
         ref var d = ref defender.Get<CombatActionComponent>();

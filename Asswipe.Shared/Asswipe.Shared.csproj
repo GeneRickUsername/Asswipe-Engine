@@ -13,11 +13,4 @@
   <ItemGroup>
     <ProjectReference Include="../Asswipe.Engine/Asswipe.Engine.csproj" />
   </ItemGroup>
-
-  <ItemGroup>
-    <None Include="..\Assets\**\*">
-      <Link>Assets\%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
 </Project>

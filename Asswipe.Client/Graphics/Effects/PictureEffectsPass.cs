@@ -31,7 +31,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     [Dependency] private EffectViewBuffer _view = default!;
 
     public const int MostHotAirs = 16, MostGlares = 48;
-    private const int Blooms = 7;
+    private const int Blooms = 5;
     private const uint FocusSet = 0, BokehSet = 1, ShapeSet = 2, DownSet = 3, UpSet = DownSet + Blooms, FlareSet = UpSet + Blooms, DirtSet = FlareSet + 1, GlareSet = DirtSet + 1, SetCount = GlareSet + 1;
 
     /// <summary>What air is hot this frame, the nearest first.</summary>
@@ -60,7 +60,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     private DescriptorSet _toneSet, _edgeSet;
     private DescriptorPool _pool;
     private Sampler _linear;
-    private bool _fresh, _cleared;
+    private bool _fresh, _cleared, _hadHotAirs;
 
     public void Initialize()
     {
@@ -147,11 +147,14 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
             Run(cmd, DirtSet, "lens_dirt", _dirt!, default);
         }
         _fresh = false;
-        bool bloom = settings.Bloom || settings.LensFlares;
+        bool flares = settings.LensFlares && !Asswipe.Client.Context.RenderFrameContext.MapEditorView;
+        bool bloom = settings.Bloom || flares;
         if (!bloom && !_cleared) foreach (var image in _blooms.Append(_flare!)) image.Clear(cmd, fresh: false);
         _cleared = !bloom;
 
-        Send(cmd, _hot, HotAirs, MostHotAirs);
+        bool hasHot = HotAirs.Count > 0;
+        if (hasHot || _hadHotAirs || _fresh) Send(cmd, _hot, HotAirs, MostHotAirs);
+        _hadHotAirs = hasHot;
         bool glares = settings.Bloom && Glares.Count > 0;
         if (glares) Send(cmd, _glares, Glares, MostGlares);
         if (Focus.Z > 0f || Focus.W > 0f)
@@ -170,14 +173,14 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
                 _program.Run(cmd, GlareSet, Path("glare_sight"), how, 1);
                 Run(cmd, GlareSet, "glare", _blooms[1], how);
             }
-            if (settings.LensFlares) Run(cmd, FlareSet, "flare", _flare!, new Vector4(MathF.Max(rules.FlareFrom - rules.BloomFrom, 0f), rules.FlareMost, 0f, 0f));
+            if (flares) Run(cmd, FlareSet, "flare", _flare!, new Vector4(MathF.Max(rules.FlareFrom - rules.BloomFrom, 0f), rules.FlareMost, 0f, 0f));
             for (int i = Blooms - 2; i >= 0; i--) Run(cmd, UpSet + (uint)i, "bloom_up", _blooms[i], new Vector4(rules.BloomSpread, 0f, 0f, 0f));
         }
 
         var swapchain = _vulkan.PrimaryTarget.Swapchain;
         var screen = swapchain.SwapchainImages[swapchain.ImageIndex];
         _shown!.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
-        float lens = settings.LensFlares ? 1f : 0f;
+        float lens = flares ? 1f : 0f;
         Vector4* tones = stackalloc Vector4[7];
         (tones[0], tones[1], tones[2]) = (curve.A, curve.B, new Vector4(settings.Bloom ? rules.Bloom : 0f, rules.LensDirt * lens, rules.Flare * lens, rules.DarkCorners));
         tones[3] = new Vector4(Body.Eyes.Left, Body.Eyes.Right, rules.OneEyeReach, rules.OneEyeSoftness);
@@ -206,7 +209,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         for (int i = 0; i < count; i++) ((T*)(data + 16))[i] = what[i];
         const AccessFlags all = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
         MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = all, DstAccessMask = all };
-        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
+        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
         _vulkan.Vk.CmdUpdateBuffer(cmd, to.Handle, 0, (ulong)(16 + count * sizeof(T)), data);
     }
 

@@ -17,19 +17,23 @@ void main() {
     Sea sea = seas[gl_InstanceIndex];
     uint row = sea.grid.y + 1u;
     float ring = float(gl_VertexIndex / row), spoke = float(gl_VertexIndex % row), radius = sea.east.w;
-    float high = max(abs(sea.up.w), 1.5), wide = asinh(radius * sea.north.w / high) / float(sea.grid.x);
+    float eyeOff = textureLod(u_Depth, sea.up.xyz, 0.0).g;
+    float high = max(abs(sea.up.w - eyeOff), 1.5), wide = asinh(radius * sea.north.w / high) / float(sea.grid.x);
     float far = high * sinh(ring * wide), angle = far / radius, turned = spoke / float(sea.grid.y) * TAU;
     vec3 way = sea.east.xyz * cos(turned) + sea.north.xyz * sin(turned);
     float half_ = sin(angle * 0.5);
     vec3 n = normalize(sea.up.xyz * cos(angle) + way * sin(angle));
     vec3 offset = way * radius * sin(angle) - sea.up.xyz * radius * 2.0 * half_ * half_;
+    // RG16F depth cubemap: R = local water depth (m; -20 in dry sub-sea-level basins), G = basin water surface offset vs global sea level (m)
+    vec2 depthAndOff = textureLod(u_Depth, n, 0.0).rg;
+    offset += n * depthAndOff.y;
     vec3 place = offset - sea.up.xyz * sea.up.w;
     float away = length(place);
 
     vec3 shift = vec3(0.0);
     float crash = 0.0;
     if (away < sea.look.y) {
-        float depth = textureLod(u_Depth, n, 0.0).r, apart = max(far * TAU / float(sea.grid.y), wide * sqrt(high * high + far * far));
+        float depth = depthAndOff.x, apart = max(far * TAU / float(sea.grid.y), wide * sqrt(high * high + far * far));
         vec3 weights = Sides(n), u, v;
 
         // Track the un-damped base swell/mid waves near shore so shallow water can exaggerate & crash them instead of killing them.
@@ -61,36 +65,61 @@ void main() {
             }
         }
 
-        // Shallow-water shoaling & terrain crash driven strictly by the real incoming FFT base waves (no synthetic shore rings).
+        // Shallow-water shoaling, slope-aware beach swash vs. cliff surge (strictly clamped so triangles never fold!).
         if (shoalBand > 0.001) {
-            float eps = 2.0 / max(radius, 1.0);
+            // Smooth central-difference depth gradient spanning cubemap texels -> clean shoreDir & seabed slope!
+            float eps = max(5.0, radius * 0.0022) / max(radius, 1.0);
             vec3 t1 = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
             vec3 t2 = cross(n, t1);
-            float d1 = textureLod(u_Depth, normalize(n + t1 * eps), 0.0).r;
-            float d2 = textureLod(u_Depth, normalize(n + t2 * eps), 0.0).r;
-            vec3 gradD = t1 * (d1 - depth) + t2 * (d2 - depth);
+            float d1p = textureLod(u_Depth, normalize(n + t1 * eps), 0.0).r;
+            float d1m = textureLod(u_Depth, normalize(n - t1 * eps), 0.0).r;
+            float d2p = textureLod(u_Depth, normalize(n + t2 * eps), 0.0).r;
+            float d2m = textureLod(u_Depth, normalize(n - t2 * eps), 0.0).r;
+            vec3 gradD = t1 * (d1p - d1m) + t2 * (d2p - d2m);
             float gLen = length(gradD);
             vec3 shoreDir = gLen > 1e-4 ? -gradD / gLen : vec3(0.0);
+            // Seabed slope (rise/run): gentle sandy beaches (~0.02..0.10) vs. steep rocky sea cliffs (~0.20+)
+            float shoreSlope = gLen / max(2.0 * eps * max(radius, 1.0), 1.0);
+            float isCliff = smoothstep(0.10, 0.28, shoreSlope);
 
-            // Positive crest of the real incoming base wave.
-            float crest = max(swellH, 0.0);
-            float steepCrest = pow(clamp(crest * 1.35, 0.0, 1.8), 1.55);
-            // Boost waves whose horizontal displacement is pushing toward the terrain.
-            float shorePush = max(dot(swellHoriz, shoreDir), 0.0);
+            // Positive crest of the real incoming base wave (smoothly capped so coarse rings never fold/self-intersect).
+            float crest = clamp(swellH, 0.0, 1.0);
+            float steepCrest = pow(crest, 1.40);
+            float shorePush = clamp(dot(swellHoriz, shoreDir), 0.0, 1.0);
 
-            // Mid-shallow breaker (0.3..5.5 m): real wave crests rear up sharply and pitch forward toward the shore.
-            float breakerZone = smoothstep(0.15, 1.1, depth) * (1.0 - smoothstep(2.0, 5.5, depth));
-            float rearUp = steepCrest * 1.15 * breakerZone;
-            float pitchFwd = (steepCrest * 0.95 + shorePush * 0.65) * breakerZone;
+            // Shore-parallel refracted surf pulse on gentle beaches, modulated by real FFT swell groups (no robotic sine rings!)
+            float t = sea.cascade[1].z;
+            float swellGroup = 0.35 + 0.65 * clamp(crest * 1.15 + shorePush * 0.75, 0.0, 1.0);
+            float beachWavePhase = sqrt(max(depth + 0.35, 0.05)) * 4.4 + t * 1.25;
+            float beachPulse = pow(0.5 + 0.5 * sin(beachWavePhase), 2.2) * swellGroup * (1.0 - isCliff) * farFade;
 
-            // Waterline run-up (-0.30..1.4 m): when a real wave crest hits the terrain, it surges up the slope; troughs recede.
-            float runupZone = smoothstep(-0.32, 0.12, depth) * (1.0 - smoothstep(0.6, 1.8, depth));
-            float surge = (crest * 0.55 + shorePush * 0.35) * runupZone;
+            float breakerZone = smoothstep(0.25, 1.4, depth) * (1.0 - smoothstep(2.4, 5.8, depth));
+            float runupZone = smoothstep(-0.28, 0.14, depth) * (1.0 - smoothstep(0.75, 1.9, depth));
 
-            shift += n * (rearUp + surge * 0.28) + shoreDir * (pitchFwd + surge * 0.85);
+            // Gentle beaches: lower crest + longer horizontal swash runup; Steep cliffs: vertical wave-slap surge, minimal horizontal runup
+            float maxHoriz = min(0.36, apart * 0.28);
+            float beachVert = steepCrest * 0.34 * breakerZone + (crest * 0.14 + beachPulse * 0.15) * runupZone;
+            float cliffVert = (steepCrest * 0.44 + shorePush * 0.22) * (breakerZone * 0.65 + runupZone);
+            float vertPush = min(0.45, mix(beachVert, cliffVert, isCliff));
 
-            // Crash energy for whitewater foam: strongest where a tall, steep base wave crest pitches into shallow terrain.
-            crash = clamp((steepCrest * 1.25 + shorePush * 0.85) * (breakerZone * 0.95 + runupZone * 1.1), 0.0, 1.0);
+            float beachHoriz = (steepCrest * 0.28 + shorePush * 0.24 + beachPulse * 0.18) * breakerZone
+                             + (crest * 0.20 + shorePush * 0.18 + beachPulse * 0.22) * runupZone;
+            float cliffHoriz = shorePush * 0.10 * breakerZone;
+            float horizPush = min(maxHoriz, mix(beachHoriz, cliffHoriz, isCliff));
+            shift += n * vertPush + shoreDir * horizPush;
+
+            // Organic crash foam energy: frothy bore on sandy beaches, dense whitewater surge apron against rocky cliffs
+            float beachCrash = (steepCrest * 0.58 + shorePush * 0.40 + beachPulse * 0.38) * (breakerZone * 0.72 + runupZone * 0.88);
+            float cliffCrash = (steepCrest * 0.70 + shorePush * 0.58 + 0.18 * farFade) * (breakerZone * 0.65 + runupZone * 1.10);
+            crash = clamp(mix(beachCrash, cliffCrash, isCliff), 0.0, 0.84);
+        }
+
+        // Local 2D shallow-water wake & splash displacement (LocalFluidPass, 64 m around camera)
+        vec2 lSeaUv;
+        float lSeaFade;
+        if (away < 42.0 && LocalSeaUv(n, radius, lSeaUv, lSeaFade)) {
+            float localEta = textureLod(u_LocalSea, lSeaUv, 0.0).r;
+            shift += n * clamp(localEta * lSeaFade, -0.45, 0.45);
         }
     }
     v_Offset = offset;

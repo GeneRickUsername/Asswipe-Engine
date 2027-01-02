@@ -16,7 +16,14 @@ public abstract class EngineClass
         }
     }
 
-    public void LogInfo(string message) => Console.WriteLine($"[{GetType().Name}] {message}");
+    /// <summary>When true, suppresses verbose <see cref="LogInfo"/> output (used by automated test scenarios).</summary>
+    public static bool SuppressInfoLogs { get; set; }
+
+    public void LogInfo(string message)
+    {
+        if (!SuppressInfoLogs)
+            Console.WriteLine($"[{GetType().Name}] {message}");
+    }
 
     public void LogWarning(string message)
     {

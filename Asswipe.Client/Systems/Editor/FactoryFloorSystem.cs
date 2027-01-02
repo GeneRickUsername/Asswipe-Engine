@@ -18,6 +18,7 @@ using Asswipe.Shared.Components.Craft;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Components.UI;
@@ -55,7 +56,11 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     [Dependency] private WidgetInteractionSystem _interaction = default!;
     [Dependency] private Asswipe.Shared.Systems.Craft.CraftInteriorSystem _craftInterior = default!;
 
+    [Dependency] private Asswipe.Client.Systems.Craft.CraftLaunchSystem _launch = default!;
+
     public const string ScreenId = "FactoryFloor";
+    /// <summary>Uid 1 is the settings of a new craft.</summary>
+    private const int FirstPartId = 2;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -58;
@@ -68,6 +73,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         Radial4 = 3,
         Radial6 = 4
     }
+
+    /// <summary>The KSP tools, on keys 1 to 4.</summary>
+    private enum BuildTool { Place, Offset, Rotate, Root }
 
     private enum PartKind : byte
     {
@@ -92,16 +100,20 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         /// <summary>Intrinsic Transform.Scale of the underlying entity/cube before multiplying by UserScale.</summary>
         public Vector3 BaseProtoScale = Vector3.One;
         public bool HasMeshModel;
+        /// <summary>A part crafts are built from. Everything else only shows in a search or under "All things".</summary>
+        public bool ForCraft;
         public Vector4 Color = new(0.55f, 0.58f, 0.62f, 1f);
         public string? MirrorPairId;
         public List<SnapSocketDef> Nodes = new();
+        /// <summary>The nodes still have to be moved from the sides of its box onto its model.</summary>
+        public bool FitNodes;
     }
 
-    private sealed class PlacedPart
+    /// <summary>A part in the bay. Its id is its uid in the saved craft.</summary>
+    private sealed class PlacedPart : CraftNode
     {
-        public int PartId;
-        /// <summary>Stable <see cref="PartId"/> of the parent part this piece was stuck/snapped onto (-1 = root on hangar floor).</summary>
-        public int ParentPartId = -1;
+        /// <summary>The map entity it was loaded from: fields the Factory Floor doesn't edit are saved back as they were.</summary>
+        public MapEntity? Source;
         public string ProtoId = string.Empty;
         public int CatalogIndex;
         public PartKind Kind;
@@ -121,21 +133,26 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         public float MassKg = 120f;
         public float ThrustN;
         public float LiftN;
+        /// <summary>How it was turned in the hand when it was attached; null once it was turned in another way.</summary>
+        public Quaternion? AttachRotation;
+
+        public PlacedPart Copy() => (PlacedPart)MemberwiseClone();
     }
 
-    /// <summary>Descendant child captured during a KSP-style cascading sub-assembly pick-up.</summary>
-    private sealed class HeldChildSubpart
+    /// <summary>A part below the one in the hand.</summary>
+    private sealed class HeldChild
     {
-        public int OldPartId;
-        public int OldParentPartId;
-        public int CatalogIndex;
-        public string ProtoId = string.Empty;
+        public required PlacedPart Part;
+        /// <summary>All of its state, with what was edited on the live part.</summary>
+        public MapEntity? Record;
         public Vector3 RelPosition;
         public Quaternion RelRotation = Quaternion.Identity;
-        public Vector3 UserScale = Vector3.One;
-        public bool MirroredX;
-        public Entity GhostEntity = Entity.Null;
+        /// <summary>One for each symmetry copy of the branch.</summary>
+        public readonly List<Entity> Ghosts = new();
     }
+
+    /// <summary>The whole bay at one moment (undo, putting a held part back).</summary>
+    private sealed record BaySnapshot(MapDocument Craft, List<PlacedPart> Metaballs, string Name, int Root, int Selected, bool Unsaved);
 
     // Curated vehicle, aircraft, tank, mech, station, and utility entity parts (augmented dynamically with ALL BlockPrototypes & PipePartPrototypes!)
     private static readonly (string Id, string Label, string Bucket, string Faction, float Mass, float Thrust, float Lift, Vector3 Size, Vector4 Color, bool IsGrid, string? MirrorPair)[] CuratedEntities =
@@ -245,16 +262,24 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null, _categoryRail = Entity.Null, _partPalette = Entity.Null;
-    private Entity _statusLabel, _designLabel, _loadDesignBtn, _aghostBtn, _symLabel, _axisLabel, _nodeSnapLabel, _gridLabel, _snapLabel, _toolLabel, _statsLabel, _overlaysLabel, _bucketTitleLabel;
+    private Entity _statusLabel, _designLabel, _loadDesignBtn, _aghostBtn, _symLabel, _axisLabel, _nodeSnapLabel, _gridLabel, _snapLabel, _statsLabel, _overlaysLabel, _bucketTitleLabel;
     private Entity _craftNameInput, _scaleInput, _gridInput, _angleInput, _mirrorBtn, _hoverTooltip, _tooltipTitle, _tooltipSub;
     private Entity _hullSculptBtn, _hullSubdivBtn, _hullMatBtn, _hullSectorBtn;
     private HullMaterialKind _paintMaterial = HullMaterialKind.RolledHomogeneousArmor;
     private bool _hullSculptMode;
     private int _sculptVertexIdx = -1;
     private int _sculptFaceIdx = -1;
-    private int _nextPartId = 1;
+    private int _nextPartId = FirstPartId;
+    private int _rootId = -1;
     private int _ghostParentPartId = -1;
-    private readonly List<HeldChildSubpart> _heldChildren = new();
+    private readonly List<HeldChild> _heldChildren = new();
+    private MapEntity? _heldRecord;
+    private SymmetryMode _symmetryBeforeHold;
+    private readonly EditHistory<BaySnapshot> _history = new();
+    private readonly UnsavedGuard _leaveGuard = new();
+    private bool _unsaved;
+    /// <summary>Entities of the loaded craft that are not parts: its settings, sky and spawns. Saved back as they were.</summary>
+    private readonly List<MapEntity> _notParts = new();
     private Entity _aghost = Entity.Null;
     private bool _aghostMode;
     private readonly List<DesignEntry> _designs = new();
@@ -267,16 +292,23 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     private string _activeTypeFilter = "All";
     private string _activeFactionFilter = "All";
     private int _pageIndex;
-    private readonly Queue<string> _pending = new();
+    private string _search = string.Empty;
+    private bool _allThings;
+    private bool _hullPanel;
+    private readonly Entity[] _toolButtons = new Entity[4];
+    private Entity _searchInput, _allThingsBtn, _hullPanelBtn, _hullRows;
+    private EditorDropdowns? _drops;
+    private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
     private readonly List<PlacedPart> _parts = new();
     private readonly List<Entity> _ghostEntities = new();
+    private readonly List<(int Part, Vector3 At)> _usedNodes = new();
     private readonly List<FactorySnapMath.SymmetryPlacement> _ghostTransforms = new(8);
     private Entity _hullMetaballEntity = Entity.Null;
     private int _catalogIndex;
     private int _selectedPart = -1;
     private int _nextSymmetryGroupId = 1;
-    private SymmetryMode _symmetry = SymmetryMode.Mirror2;
+    private SymmetryMode _symmetry = SymmetryMode.Single;
     private bool _radialAxisY; // false = Z-axis (aircraft/ship), true = Y-axis (vertical tower/station)
     private bool _nodeSnapEnabled = true;
     private int _gridStepIndex = 1; // default 0.50m
@@ -284,7 +316,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     private float _customGridStep = 0.50f;
     private float _customAngleSnapDeg = 15f;
     private float _buildPlaneY = 0.5f;
-    private bool _gizmoMode;
+    private BuildTool _tool = BuildTool.Place;
     private bool _placing;
     private bool _pickedUpExisting;
     private bool _mirrorHeldX;
@@ -301,7 +333,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     private bool _uiDirty = true;
     private bool _hullMetaballDirty;
 
-    public TransformGizmo Gizmo { get; } = new() { ShowScale = true, Local = true, MoveSnap = 0.5f, RotateSnapDegrees = 15f };
+    public TransformGizmo Gizmo { get; } = new() { Local = true, MoveSnap = 0.5f, RotateSnapDegrees = 15f };
 
     public override void RegisterSystem()
     {
@@ -329,7 +361,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         if (!ev.Widget.IsAlive() || !ev.Widget.Has<WidgetClickActionComponent>()) return;
         string? action = ev.Widget.Get<WidgetClickActionComponent>().Action;
         if (string.IsNullOrEmpty(action) || !action.StartsWith("factory:", StringComparison.Ordinal)) return;
-        _pending.Enqueue(action);
+        _pending.Enqueue((action, ev.Widget, string.Empty));
     }
 
     [Event]
@@ -359,6 +391,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                     {
                         var part = _parts[_selectedPart];
                         var pSpec = _catalog[part.CatalogIndex];
+                        Remember();
                         part.UserScale = scl;
                         part.Scale = ComputeEntityScale(pSpec, part.UserScale, part.MirroredX);
                         SyncPartTransform(part);
@@ -405,7 +438,13 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
         if (_root != _screens.CurrentRoot) Attach(_screens.CurrentRoot);
 
-        while (_pending.Count > 0) HandleAction(_pending.Dequeue());
+        while (_pending.Count > 0)
+        {
+            var (action, widget, text) = _pending.Dequeue();
+            if (_drops?.TryHandle(action, widget, text) != true) HandleAction(action);
+        }
+        _drops?.Sync();
+        FollowSearch();
 
         if (_aghostMode)
         {
@@ -423,9 +462,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             return;
         }
 
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _spawnMenu.IsOpen || _spawnMenu.Placing);
-        if (!_spawnMenu.IsOpen && !_spawnMenu.Placing && !_spawnMenu.Took) HandleInput();
-        if (_placing) UpdatePlacementGhosts();
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _drops?.IsOpen == true || _spawnMenu.IsOpen || _spawnMenu.Placing);
+        if (!_spawnMenu.IsOpen && !_spawnMenu.Placing && !_spawnMenu.Took && _drops?.IsOpen != true) HandleInput();
+        if (_placing && EditorViewport.TryMouseRay(out var mouse, out var way)) UpdatePlacementGhosts((mouse - _view.Origin).ToFloat(), way);
         if (_hullMetaballDirty) RebuildHullMetaballMesh();
         DrawOverlay();
         UpdateHoverTooltip();
@@ -434,7 +473,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
     private void Attach(Entity root)
     {
-        _root = root;
+        _root = _view.Screen = root;
         _overlay = Proto.FindWidget(root, "Overlay");
         _categoryRail = Proto.FindWidget(root, "CategoryRail");
         _partPalette = Proto.FindWidget(root, "PartPalette");
@@ -447,7 +486,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         _nodeSnapLabel = Proto.FindWidget(root, "NodeSnapButton");
         _gridLabel = Proto.FindWidget(root, "GridButton");
         _snapLabel = Proto.FindWidget(root, "SnapButton");
-        _toolLabel = Proto.FindWidget(root, "ToolButton");
+        for (int i = 0; i < _toolButtons.Length; i++) _toolButtons[i] = Proto.FindWidget(root, $"Tool{(BuildTool)i}Button");
         _statsLabel = Proto.FindWidget(root, "StatsLabel");
         _overlaysLabel = Proto.FindWidget(root, "OverlaysButton");
         _bucketTitleLabel = Proto.FindWidget(root, "BucketTitleLabel");
@@ -463,6 +502,11 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         _hullSubdivBtn = Proto.FindWidget(root, "HullSubdivButton");
         _hullMatBtn = Proto.FindWidget(root, "HullPaintMatButton");
         _hullSectorBtn = Proto.FindWidget(root, "HullSectorButton");
+        _searchInput = Proto.FindWidget(root, "PartSearchInput");
+        _allThingsBtn = Proto.FindWidget(root, "AllThingsButton");
+        _hullPanelBtn = Proto.FindWidget(root, "HullPanelButton");
+        _hullRows = Proto.FindWidget(root, "HullRows");
+        (_search, _hullPanel) = (string.Empty, false);
         for (int i = 0; i < _paletteSlots.Length; i++)
             _paletteSlots[i] = Proto.FindWidget(root, $"PaletteSlot{i}");
         SetText(_craftNameInput, _designName);
@@ -474,6 +518,13 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
         BuildCatalog();
         BuildDesignBrowser();
+        if (_drops == null)
+        {
+            _drops = new EditorDropdowns(Proto, _interaction, "factory");
+            _drops.Add("load", "LoadDesignButton", () => _designs.Select(d => d.KindTag == "CRAFT" ? d.Name : $"{d.Name} ({d.KindTag.ToLowerInvariant()})").ToList(), () => -1,
+                i => { if (i >= 0 && i < _designs.Count) { _designIndex = i; LoadSelectedDesign(); } });
+        }
+        _drops.Attach(root);
         _pageIndex = 0;
         RebuildBucketSlots();
 
@@ -501,8 +552,12 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         _spawnMenu.Leave();
         CancelPlacement();
         ClearStage();
+        _history.Clear();
+        _unsaved = false;
+        _drops?.Detach();
         _view.Close();
-        _root = _overlay = _categoryRail = _partPalette = _statusLabel = _designLabel = _loadDesignBtn = _aghostBtn = _symLabel = _axisLabel = _nodeSnapLabel = _gridLabel = _snapLabel = _toolLabel = _statsLabel = _overlaysLabel = _bucketTitleLabel = _craftNameInput = _scaleInput = _gridInput = _angleInput = _mirrorBtn = _hoverTooltip = _tooltipTitle = _tooltipSub = _hullSculptBtn = _hullSubdivBtn = _hullMatBtn = _hullSectorBtn = Entity.Null;
+        _searchInput = _allThingsBtn = _hullPanelBtn = _hullRows = Entity.Null;
+        _root = _overlay = _categoryRail = _partPalette = _statusLabel = _designLabel = _loadDesignBtn = _aghostBtn = _symLabel = _axisLabel = _nodeSnapLabel = _gridLabel = _snapLabel = _statsLabel = _overlaysLabel = _bucketTitleLabel = _craftNameInput = _scaleInput = _gridInput = _angleInput = _mirrorBtn = _hoverTooltip = _tooltipTitle = _tooltipSub = _hullSculptBtn = _hullSubdivBtn = _hullMatBtn = _hullSectorBtn = Entity.Null;
         Array.Clear(_paletteSlots);
     }
 
@@ -524,7 +579,8 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     private void EnterAghostMode()
     {
         if (_aghostMode) return;
-        CancelPlacement();
+        PutBack();
+        Remember();
         Vector3D<double> camPos = _view.Camera.IsAlive() && _view.Camera.Has<TransformComponent>()
             ? _view.Camera.Get<TransformComponent>().Position
             : _view.Origin + new Vector3D<double>(0, 2.2, 5.0);
@@ -597,7 +653,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
         // Absorb any loose entities dropped by Aghost or spawned onto the Factory Floor stage
         var looseQ = new QueryDescription().WithAll<TransformComponent, SpawnedFromComponent>()
-            .WithNone<WidgetRectComponent, ParentComponent, GhostComponent, AdminGhostComponent, StoredMeshComponent>();
+            .WithNone<WidgetRectComponent, ParentComponent, GhostComponent, AdminGhostComponent, StoredMeshComponent, Asswipe.Shared.Components.Space.StarSkyComponent>();
         var discovered = new List<(Entity Ent, string ProtoId, Vector3 Pos, Quaternion Rot, Vector3 Scale)>();
         Core.World.Query(in looseQ, (Entity e, ref TransformComponent t, ref SpawnedFromComponent sf) =>
         {
@@ -616,6 +672,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             Vector3 uScale = Vector3.Max(Vector3.Abs(d.Scale) / baseS, new Vector3(0.05f));
             _parts.Add(new PlacedPart
             {
+                PartId = _nextPartId++,
                 ProtoId = spec.Id,
                 CatalogIndex = cIdx,
                 Kind = PartKind.Entity,
@@ -635,6 +692,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 LiftN = spec.Lift
             });
         }
+        var found = _parts.Skip(_parts.Count - discovered.Count).Select(p => p.PartId).ToHashSet();
+        EnsureRoot();
+        AttachNearest(p => found.Contains(p.PartId) || p.ParentPartId >= 0 && CraftTree.Find(_parts, p.ParentPartId) == null);
     }
 
     // ISpawnTarget implementation so F7 Spawn Menu spawns directly into Factory Floor!
@@ -647,10 +707,15 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             said = $"Unknown prototype '{prototype}'.";
             return false;
         }
+        PutBack();
         int cIdx = EnsureCatalogEntryForEntity(prototype);
         Vector3 localPos = (spot.At - _view.Origin).ToFloat();
+        Remember();
         int idx = SpawnPart(cIdx, localPos, Quaternion.Normalize(spot.Turn), _nextSymmetryGroupId++, SymmetryMode.Single, 0);
-        if (idx < 0) { said = $"Could not spawn '{prototype}'."; return false; }
+        if (idx < 0) { Forget(); said = $"Could not spawn '{prototype}'."; return false; }
+        int id = _parts[idx].PartId;
+        EnsureRoot();
+        AttachNearest(p => p.PartId == id);
         _selectedPart = idx;
         _hullMetaballDirty = true;
         _uiDirty = true;
@@ -668,7 +733,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         string? path = MapFiles.Resolve(what.Level);
         if (path == null) { said = $"Craft or level '{what.Level}' not found."; return false; }
         Vector3 offset = (at.Position - _view.Origin).ToFloat();
+        PutBack();
         int before = _parts.Count;
+        Remember();
         LoadMapDesign(path, offset, Quaternion.Normalize(at.Rotation));
         int added = _parts.Count - before;
         _hullMetaballDirty = true;
@@ -695,6 +762,10 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             if (_catalogById.ContainsKey(part.Id)) return;
             if (part.Kind == PartKind.Entity)
                 ResolveEntityGeometry(part);
+            if (part.Kind == PartKind.Entity && Proto.TryGetEntityPrototype(part.Id)?.Components.TryGetValue("AttachNodes", out var nodeFields) == true
+                && Proto.TryCreateComponent("AttachNodes", nodeFields, part.Id, out var built) && built is AttachNodesComponent { Nodes.Count: > 0 } own)
+                part.Nodes = FactorySnapMath.FromAttachNodes(own.Nodes, part.LocalCenter, part.VisualSize, part.Bucket == "Wings" ? "wing" : "hull");
+            part.FitNodes = part.Nodes.Count == 0 && part.HasMeshModel;
             if (part.Nodes.Count == 0)
                 part.Nodes = FactorySnapMath.GenerateDefaultNodes(part.LocalCenter, part.VisualSize, isPipe: part.Bucket == "Pipes", isWing: part.Bucket == "Wings");
             _catalogById[part.Id] = _catalog.Count;
@@ -713,6 +784,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 Faction = c.Faction,
                 Kind = PartKind.Entity,
                 IsGridPiece = c.IsGrid,
+                ForCraft = IsCraftPart(c.Id, c.Bucket),
                 Mass = c.Mass,
                 Thrust = c.Thrust,
                 Lift = c.Lift,
@@ -888,6 +960,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         return false;
     }
 
+    private static bool IsCraftPart(string id, string bucket) => bucket != "Station" && !id.StartsWith("Board", StringComparison.Ordinal) && id is not ("CircuitBoard" or "WireSpool" or "JerryCan")
+        || id is "ShipAirlockHatch" or "BatteryBank" or "Light" or "CommConsole" or "GravityConsole" or "PowerConsole";
+
     private bool ShouldExcludeEntityFromCatalog(string id)
     {
         if (string.IsNullOrWhiteSpace(id) || char.IsLower(id[0])) return true;
@@ -1004,6 +1079,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         foreach (var p in _parts)
             DespawnHierarchy(p.Live);
         _parts.Clear();
+        _notParts.Clear();
+        _rootId = -1;
+        _nextPartId = FirstPartId;
         _selectedPart = -1;
         _hullMetaballDirty = false;
 
@@ -1076,55 +1154,131 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     // KSP-Style Live Ghost Placement, Node Snapping & Symmetry Deduplication
     // -------------------------------------------------------------------------
 
-    private void BeginPlacement(bool pickedUpExisting = false)
+    /// <summary>Takes a new part from the list into the hand.</summary>
+    private void BeginPlacement()
     {
-        CancelPlacement();
+        PutBack();
         if (_catalogIndex < 0 || _catalogIndex >= _catalog.Count) return;
+        _tool = BuildTool.Place;
+        _hullSculptMode = false;
         _placing = true;
-        _pickedUpExisting = pickedUpExisting;
         _ghostRotOffset = Quaternion.Identity;
         _ghostScaleOffset = Vector3.One;
         if (_catalog[_catalogIndex].Kind == PartKind.Metaball && _hullBlendStyle == ShellSpineStyle.None)
             _hullBlendStyle = ShellSpineStyle.Stamped;
         SpawnGhostEntities();
-        SetStatus($"Holding {_catalog[_catalogIndex].Label}: LMB place, Shift+LMB stamp, Q/E/W/S/A/D rotate, F nodes, G grid, X sym, PgUp/Dn plane.");
+        SetStatus(_parts.Count == 0
+            ? $"{_catalog[_catalogIndex].Label} will be the root part. Click to place it."
+            : $"Holding {_catalog[_catalogIndex].Label}. Click to attach it, Shift+click to keep placing, WASDQE turns it, Escape drops it.");
     }
 
+    /// <summary>
+    /// Takes a placed part into the hand with everything attached below it. The other parts of its symmetry group go with it
+    /// and come back when it is placed. With <paramref name="copy"/> the placed ones stay.
+    /// </summary>
+    private void PickUp(PlacedPart picked, bool copy)
+    {
+        var below = CraftTree.Branch(_parts, [picked.PartId]);
+        var record = Record(picked);
+        var children = new List<HeldChild>();
+        Quaternion unturn = Quaternion.Inverse(picked.Rotation);
+        foreach (var p in _parts)
+        {
+            if (p == picked || !below.Contains(p.PartId)) continue;
+            children.Add(new HeldChild
+            {
+                Part = p,
+                Record = Record(p),
+                RelPosition = Vector3.Transform(p.Position - picked.Position, unturn),
+                RelRotation = Quaternion.Normalize(unturn * p.Rotation)
+            });
+        }
+
+        var parent = CraftTree.Find(_parts, picked.ParentPartId);
+        Quaternion offset = parent != null ? Quaternion.Normalize(Quaternion.Inverse(parent.Rotation) * picked.Rotation) : picked.Rotation;
+        _symmetryBeforeHold = _symmetry;
+        if (!copy)
+        {
+            Remember();
+            var group = _parts.Where(p => p.SymmetryGroupId == picked.SymmetryGroupId).Select(p => p.PartId).ToList();
+            RemoveParts(CraftTree.Branch(_parts, group));
+        }
+
+        _selectedPart = -1;
+        _catalogIndex = picked.CatalogIndex;
+        _symmetry = picked.Symmetry;
+        _mirrorHeldX = picked.MirroredX;
+        _heldRecord = record;
+        _heldChildren.AddRange(children);
+        _placing = true;
+        _pickedUpExisting = !copy;
+        _ghostRotOffset = picked.AttachRotation ?? offset;
+        _ghostScaleOffset = picked.UserScale;
+        SpawnGhostEntities();
+        string with = children.Count > 0 ? $" with {children.Count} attached part(s)" : "";
+        SetStatus(copy
+            ? $"Holding a copy of {_catalog[_catalogIndex].Label}{with}. Click to attach it, Escape drops it."
+            : $"Picked up {_catalog[_catalogIndex].Label}{with}. Click to attach it, Escape puts it back, Delete removes it.");
+    }
+
+    /// <summary>Empties the hand. A part that was picked up is gone then: <see cref="PutBack"/> returns it.</summary>
     private void CancelPlacement()
     {
+        if (_heldRecord != null) _symmetry = _symmetryBeforeHold;
+        if (_heldRecord != null) _mirrorHeldX = false;
         _placing = false;
         _pickedUpExisting = false;
         _ghostNodeSnapped = false;
         _ghostParentPartId = -1;
-        for (int i = 0; i < _ghostEntities.Count; i++)
-            DespawnHierarchy(_ghostEntities[i]);
+        DespawnGhosts();
+        _heldChildren.Clear();
+        _heldRecord = null;
+        _uiDirty = true;
+    }
+
+    /// <summary>Calls off what is in the hand: a picked up part goes back where it was, a new one is dropped. True if it went back.</summary>
+    private bool PutBack()
+    {
+        bool picked = _placing && _pickedUpExisting;
+        CancelPlacement();
+        if (!picked || !_history.TryDrop(out var before)) return false;
+        Restore(before);
+        return true;
+    }
+
+    private void DespawnGhosts()
+    {
+        foreach (var ghost in _ghostEntities) DespawnHierarchy(ghost);
+        foreach (var child in _heldChildren)
+        {
+            foreach (var ghost in child.Ghosts) DespawnHierarchy(ghost);
+            child.Ghosts.Clear();
+        }
         _ghostEntities.Clear();
         _ghostTransforms.Clear();
-        for (int i = 0; i < _heldChildren.Count; i++)
-            DespawnHierarchy(_heldChildren[i].GhostEntity);
-        _heldChildren.Clear();
-        _uiDirty = true;
     }
 
     private void SpawnGhostEntities()
     {
-        for (int i = 0; i < _ghostEntities.Count; i++)
-            DespawnHierarchy(_ghostEntities[i]);
-        _ghostEntities.Clear();
+        DespawnGhosts();
         if (_catalogIndex < 0 || _catalogIndex >= _catalog.Count) return;
 
         var spec = _catalog[_catalogIndex];
         int count = SymmetryCount(_symmetry);
         for (int i = 0; i < count; i++)
         {
-            bool slotMirrored = _mirrorHeldX ^ (_symmetry == SymmetryMode.Mirror2 && i == 1);
-            Entity g = CreateVisualPartEntity(spec, isGhost: true, useMirrorPair: slotMirrored);
-            if (g.IsAlive()) _ghostEntities.Add(g);
+            bool mirrored = _symmetry == SymmetryMode.Mirror2 && i == 1;
+            Entity g = CreateVisualPartEntity(spec, isGhost: true, useMirrorPair: _mirrorHeldX ^ mirrored, _heldRecord);
+            if (!g.IsAlive()) return;
+            _ghostEntities.Add(g);
+            foreach (var child in _heldChildren)
+                child.Ghosts.Add(CreateVisualPartEntity(_catalog[child.Part.CatalogIndex], isGhost: true, child.Part.MirroredX ^ mirrored, child.Record));
         }
         _uiDirty = true;
     }
 
-    private Entity CreateVisualPartEntity(CatalogPart spec, bool isGhost, bool useMirrorPair = false)
+    /// <param name="record">What the part is made from when it isn't new: edits to its hull, wiring and so on.</param>
+    private Entity CreateVisualPartEntity(CatalogPart spec, bool isGhost, bool useMirrorPair = false, MapEntity? record = null)
     {
         if (spec.Kind == PartKind.Metaball)
         {
@@ -1149,11 +1303,11 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             ? spec.MirrorPairId!
             : spec.Id;
         if (!Proto.HasEntityPrototype(spawnId)) return Entity.Null;
-        Entity ent = Proto.SpawnFromPrototype(spawnId);
+        Entity ent = record != null && record.Proto == spawnId ? Proto.SpawnMapEntity(record) : Proto.SpawnFromPrototype(spawnId);
         if (!ent.IsAlive()) return Entity.Null;
 
         if (!ent.Has<LoadMeshComponent>() && !ent.Has<RenderMeshComponent>() && !ent.Has<HullCageComponent>() && !ent.Has<FrameGraphComponent>()
-            && !ent.Has<TrackAssemblyComponent>() && !ent.Has<WheelAssemblyComponent>() && !ent.Has<WingAssemblyComponent>())
+            && !ent.Has<TrackAssemblyComponent>() && !ent.Has<WheelAssemblyComponent>() && !ent.Has<WingAssemblyComponent>() && !ent.Has<MapBrushComponent>())
         {
             Vector4 col = isGhost ? Vector4.Lerp(spec.Color, new Vector4(0.30f, 1.0f, 0.55f, 1f), 0.35f) : spec.Color;
             uint mesh = _brushes.CubeMesh(col);
@@ -1176,12 +1330,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
     private Vector3 SymmetryOrigin()
     {
-        if (_parts.Count > 0)
-        {
-            // Anchor symmetry axis to the first root part's Y (for Z-Ship) or X/Z (for Y-Tower) when placed on center
-            var root = _parts[0];
-            return _radialAxisY ? new Vector3(0f, 0f, 0f) : new Vector3(0f, root.Position.Y, 0f);
-        }
+        // The craft turns round its root part.
+        if (CraftTree.Find(_parts, _rootId) is { } root)
+            return root.Position;
         return _radialAxisY ? Vector3.Zero : new Vector3(0f, _buildPlaneY, 0f);
     }
 
@@ -1190,13 +1341,11 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     private float CurrentGridStep => _customGridStep;
     private float CurrentAngleStepDeg => _customAngleSnapDeg;
 
-    private void UpdatePlacementGhosts()
+    private void UpdatePlacementGhosts(Vector3 rayOrigin, Vector3 rayDir)
     {
-        if (!_placing || _ghostEntities.Count == 0 || !_view.Camera.IsAlive() || _catalogIndex < 0 || _catalogIndex >= _catalog.Count) return;
-        if (!EditorViewport.TryMouseRay(out Vector3D<double> rayOriginW, out Vector3 rayDir)) return;
-
-        Vector3 rayOrigin = (rayOriginW - _view.Origin).ToFloat();
+        if (!_placing || _ghostEntities.Count == 0 || _catalogIndex < 0 || _catalogIndex >= _catalog.Count) return;
         var spec = _catalog[_catalogIndex];
+        FindUsedNodes();
         Vector3 effectiveSize = spec.VisualSize * _ghostScaleOffset;
 
         Vector3 mountPos = Vector3.Zero;
@@ -1210,7 +1359,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         // STAGE 1: KSP Defined Attach-Node Snapping (when enabled and cursor nears an open attach node on a placed part)
         if (_nodeSnapEnabled && _parts.Count > 0 && spec.Nodes.Count > 0)
         {
-            float captureRadius = Math.Clamp(0.28f + _view.Distance * 0.025f, 0.30f, 0.85f);
+            float captureRadius = Math.Clamp(0.15f + _view.Distance * 0.015f, 0.20f, 0.50f);
             float bestRayDist = captureRadius;
             float bestDepth = float.MaxValue;
             int bestPartIdx = -1;
@@ -1219,13 +1368,8 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             for (int i = 0; i < _parts.Count; i++)
             {
                 var p = _parts[i];
-                if (p.CatalogIndex < 0 || p.CatalogIndex >= _catalog.Count) continue;
-                var pSpec = _catalog[p.CatalogIndex];
-                var nodes = pSpec.Nodes;
-                for (int s = 0; s < nodes.Count; s++)
+                foreach (var (xSock, nodeWorld) in OpenNodes(p))
                 {
-                    var xSock = FactorySnapMath.TransformSocket(nodes[s], p.UserScale, p.MirroredX);
-                    Vector3 nodeWorld = p.Position + Vector3.Transform(xSock.LocalPosition, p.Rotation);
                     float d = FactorySnapMath.RayPointDistance(rayOrigin, rayDir, nodeWorld, out float along);
                     if (d < bestRayDist || (MathF.Abs(d - bestRayDist) < 0.04f && along < bestDepth))
                     {
@@ -1242,7 +1386,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 var parent = _parts[bestPartIdx];
                 _ghostParentPartId = parent.PartId;
                 // Scale & mirror child sockets identically to the ghost mesh so sockets meet flush at ANY scale!
-                var scaledChildNodes = FactorySnapMath.TransformSockets(spec.Nodes, _ghostScaleOffset, _mirrorHeldX);
+                var scaledChildNodes = FactorySnapMath.TransformSockets(NodesOf(spec), _ghostScaleOffset, _mirrorHeldX);
                 FactorySnapMath.ComputeNodeSnapTransform(
                     parent.Position, parent.Rotation, bestSocket, scaledChildNodes,
                     _ghostRotOffset, spec.IsGridPiece,
@@ -1252,12 +1396,13 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             }
         }
 
+        bool nodesOnly = Input.IsKeyDownRaw(Key.AltLeft) || Input.IsKeyDownRaw(Key.AltRight);
         // STAGE 2: Real 3D Face-Sticking onto actual hull/part faces (sloped glacis, curved turrets, fuselages, frames, boxes)
         if (!nodeSnapped)
         {
             float bestT = float.MaxValue;
             int hitPartIdx = -1;
-            for (int i = 0; i < _parts.Count; i++)
+            for (int i = 0; i < _parts.Count && !nodesOnly; i++)
             {
                 var p = _parts[i];
                 var pSpec = _catalog[p.CatalogIndex];
@@ -1328,12 +1473,11 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         _ghostHitNormal = hitNormal;
 
         // STAGE 3: Symmetry transform generation WITH dead-center & overlap deduplication!
-        // When holding a picked-up sub-assembly with attached children, move it as a single coherent subtree!
-        int effSymCount = _heldChildren.Count > 0 ? 1 : SymmetryCount(_symmetry);
-        bool effMirror = _heldChildren.Count == 0 && _symmetry == SymmetryMode.Mirror2;
+        // Like KSP, only what attaches to the craft is copied round it: the root part and loose parts are single.
+        bool attached = surfaceHit && _ghostParentPartId >= 0;
         FactorySnapMath.ComputeSymmetryDeduplicated(
             mountPos, finalRot, effectiveSize,
-            effSymCount, effMirror,
+            attached ? SymmetryCount(_symmetry) : 1, attached && _symmetry == SymmetryMode.Mirror2,
             SymmetryOrigin(), SymmetryAxis(), _ghostTransforms);
 
         // Update active ghosts AND hide any surplus ghosts when symmetry collapses dead-center into 1 piece!
@@ -1358,22 +1502,65 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             t.WorldMatrix = t.LocalMatrix;
         }
 
-        // Keep any cascading picked-up child ghosts rigidly locked to the held parent ghost!
-        if (_heldChildren.Count > 0 && _ghostTransforms.Count > 0)
-        {
-            Vector3 rootPos = _ghostTransforms[0].Position;
-            Quaternion rootRot = _ghostTransforms[0].Rotation;
-            for (int c = 0; c < _heldChildren.Count; c++)
+        foreach (var child in _heldChildren)
+            for (int i = 0; i < child.Ghosts.Count; i++)
             {
-                var ch = _heldChildren[c];
-                if (!ch.GhostEntity.IsAlive() || !ch.GhostEntity.Has<TransformComponent>()) continue;
-                ref var ct = ref ch.GhostEntity.Get<TransformComponent>();
-                ct.Position = _view.Origin + (rootPos + Vector3.Transform(ch.RelPosition, rootRot)).ToDouble();
-                ct.Rotation = Quaternion.Normalize(rootRot * ch.RelRotation);
-                ct.Scale = ComputeEntityScale(_catalog[ch.CatalogIndex], ch.UserScale, ch.MirroredX);
-                ct.WorldMatrix = ct.LocalMatrix;
+                Entity g = child.Ghosts[i];
+                if (!g.IsAlive() || !g.Has<TransformComponent>()) continue;
+                ref var t = ref g.Get<TransformComponent>();
+                if (i < _ghostTransforms.Count)
+                {
+                    var (at, turn) = PlaceChild(child, _ghostTransforms[i]);
+                    t.Position = _view.Origin + at.ToDouble();
+                    t.Rotation = turn;
+                    t.Scale = ComputeEntityScale(_catalog[child.Part.CatalogIndex], child.Part.UserScale, child.Part.MirroredX ^ _ghostTransforms[i].Mirrored);
+                }
+                else
+                {
+                    t.Position = _view.Origin + new Vector3D<double>(0, -10000, 0);
+                    t.Scale = Vector3.Zero;
+                }
+                t.WorldMatrix = t.LocalMatrix;
             }
+    }
+
+    private static (Vector3 Position, Quaternion Rotation) PlaceChild(HeldChild child, in FactorySnapMath.SymmetryPlacement parent)
+    {
+        var (at, turn) = parent.Mirrored ? FactorySnapMath.MirrorRelative(child.RelPosition, child.RelRotation) : (child.RelPosition, child.RelRotation);
+        return (parent.Position + Vector3.Transform(at, parent.Rotation), Quaternion.Normalize(parent.Rotation * turn));
+    }
+
+    private List<SnapSocketDef> NodesOf(CatalogPart spec)
+    {
+        if (spec.FitNodes)
+        {
+            spec.FitNodes = false;
+            spec.Nodes = FactorySnapMath.FitToSurface(spec.Nodes, _icons.ModelOf(spec.Id).Select(t => (t.A, t.B, t.C)).ToList());
         }
+        return spec.Nodes;
+    }
+
+    /// <summary>The attach nodes of a placed part that nothing is joined to yet.</summary>
+    private IEnumerable<(SnapSocketDef Socket, Vector3 At)> OpenNodes(PlacedPart part)
+    {
+        foreach (var node in NodesOf(_catalog[part.CatalogIndex]))
+        {
+            var socket = FactorySnapMath.TransformSocket(node, part.UserScale, part.MirroredX);
+            Vector3 at = part.Position + Vector3.Transform(socket.LocalPosition, part.Rotation);
+            if (!_usedNodes.Any(used => used.Part != part.PartId && Vector3.DistanceSquared(used.At, at) < 0.0025f)) yield return (socket, at);
+        }
+    }
+
+    /// <summary>Where the nodes of attached parts are; nodes of two parts in one place are joined. Kept while the parts stay put.</summary>
+    private void FindUsedNodes()
+    {
+        _usedNodes.Clear();
+        foreach (var part in _parts)
+            foreach (var node in NodesOf(_catalog[part.CatalogIndex]))
+            {
+                var socket = FactorySnapMath.TransformSocket(node, part.UserScale, part.MirroredX);
+                _usedNodes.Add((part.PartId, part.Position + Vector3.Transform(socket.LocalPosition, part.Rotation)));
+            }
     }
 
     private static Vector3 ComputeEntityScale(CatalogPart spec, Vector3 userScale, bool mirroredX = false)
@@ -1390,81 +1577,204 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     {
         if (!_placing || _ghostTransforms.Count == 0 || _catalogIndex < 0 || _catalogIndex >= _catalog.Count) return;
         var spec = _catalog[_catalogIndex];
-        int groupId = _nextSymmetryGroupId++;
-        SymmetryMode effectiveSym = _ghostTransforms.Count <= 1 ? SymmetryMode.Single : _symmetry;
-        int firstIdx = -1;
-        int mergedCount = 0;
-        int restoredChildren = 0;
+        if (!_pickedUpExisting) Remember();
+
+        var mode = _ghostTransforms.Count <= 1 ? SymmetryMode.Single : _symmetry;
+        int group = _nextSymmetryGroupId++;
         float mergeDist = FactorySnapMath.MergeRadius(spec.VisualSize * _ghostScaleOffset);
+        var childGroups = new Dictionary<int, int>();
+        PlacedPart? first = null;
+        int placed = 0;
 
         for (int i = 0; i < _ghostTransforms.Count; i++)
         {
-            var placement = _ghostTransforms[i];
-            bool slotMirrored = _mirrorHeldX ^ placement.Mirrored;
-            string effectiveProtoId = (slotMirrored && !string.IsNullOrEmpty(spec.MirrorPairId) && Proto.HasEntityPrototype(spec.MirrorPairId))
-                ? spec.MirrorPairId!
-                : spec.Id;
+            var at = _ghostTransforms[i];
+            bool mirrored = _mirrorHeldX ^ at.Mirrored;
+            // The same part right on top of itself would only be there twice.
+            if (_heldRecord == null && FindOverlappingSamePart(spec.Id, at.Position, mergeDist) >= 0) continue;
+            int idx = SpawnPart(_catalogIndex, at.Position, at.Rotation, group, mode, i, _ghostScaleOffset, mirrored, ParentFor(i, at.Position), _heldRecord);
+            if (idx < 0) continue;
+            var part = _parts[idx];
+            part.AttachRotation = _ghostRotOffset;
+            first ??= part;
+            placed++;
 
-            // Overlap deduplication: if an identical piece already sits right on top of this spot, merge into ONE!
-            int existingOverlap = FindOverlappingSamePart(effectiveProtoId, placement.Position, mergeDist);
-            if (existingOverlap >= 0)
+            // Its children come back with it, parents before children.
+            var ids = new Dictionary<int, int>();
+            foreach (var child in ParentsFirst(_heldChildren))
             {
-                var existing = _parts[existingOverlap];
-                existing.Position = placement.Position;
-                existing.Rotation = placement.Rotation;
-                existing.UserScale = _ghostScaleOffset;
-                existing.MirroredX = slotMirrored;
-                existing.Scale = ComputeEntityScale(spec, _ghostScaleOffset, slotMirrored);
-                existing.ParentPartId = _ghostParentPartId;
-                SyncPartTransform(existing);
-                if (firstIdx < 0) firstIdx = existingOverlap;
-                mergedCount++;
-                continue;
+                var (pos, turn) = PlaceChild(child, at);
+                bool copied = mode != SymmetryMode.Single;
+                // In a symmetric branch each child is the copy of its twin; in a single one pairs within the branch stay pairs.
+                int key = child.Part.SymmetryGroupId;
+                bool pair = !copied || _heldChildren.Count(c => c.Part.SymmetryGroupId == key) == 1;
+                if (!pair) key = -child.Part.PartId;
+                if (!childGroups.TryGetValue(key, out int childGroup)) childGroups[key] = childGroup = _nextSymmetryGroupId++;
+                int childIdx = SpawnPart(child.Part.CatalogIndex, pos, turn, childGroup, copied ? mode : child.Part.Symmetry, copied ? i : child.Part.SymmetrySlot,
+                    child.Part.UserScale, child.Part.MirroredX ^ at.Mirrored, ids.GetValueOrDefault(child.Part.ParentPartId, part.PartId), child.Record);
+                if (childIdx < 0) continue;
+                _parts[childIdx].AttachRotation = child.Part.AttachRotation;
+                ids[child.Part.PartId] = _parts[childIdx].PartId;
             }
-
-            int idx = SpawnPart(_catalogIndex, placement.Position, placement.Rotation, groupId, effectiveSym, i, _ghostScaleOffset, slotMirrored, _ghostParentPartId);
-            if (idx >= 0 && firstIdx < 0) firstIdx = idx;
         }
 
-        // Re-attach any cascading child sub-assembly that was picked up along with this parent!
-        if (_heldChildren.Count > 0 && firstIdx >= 0 && _ghostTransforms.Count > 0)
+        if (first == null)
         {
-            var rootPart = _parts[firstIdx];
-            var idRemap = new Dictionary<int, int>();
-            int oldRootId = _heldChildren[0].OldParentPartId;
-            // Find the root ID that all direct children pointed to (the picked parent's old ID)
-            foreach (var ch in _heldChildren)
-                if (!_heldChildren.Any(o => o.OldPartId == ch.OldParentPartId)) { oldRootId = ch.OldParentPartId; break; }
-            idRemap[oldRootId] = rootPart.PartId;
-
-            for (int c = 0; c < _heldChildren.Count; c++)
-            {
-                var ch = _heldChildren[c];
-                Vector3 childPos = rootPart.Position + Vector3.Transform(ch.RelPosition, rootPart.Rotation);
-                Quaternion childRot = Quaternion.Normalize(rootPart.Rotation * ch.RelRotation);
-                int mappedParent = idRemap.GetValueOrDefault(ch.OldParentPartId, rootPart.PartId);
-                int childIdx = SpawnPart(ch.CatalogIndex, childPos, childRot, _nextSymmetryGroupId++, SymmetryMode.Single, 0, ch.UserScale, ch.MirroredX, mappedParent);
-                if (childIdx >= 0)
-                {
-                    idRemap[ch.OldPartId] = _parts[childIdx].PartId;
-                    restoredChildren++;
-                }
-            }
+            if (!_pickedUpExisting) Forget();
+            SetStatus($"There already is a {spec.Label} there.");
+            return;
         }
 
-        if (firstIdx >= 0) _selectedPart = firstIdx;
+        bool newRoot = CraftTree.Find(_parts, _rootId) == null;
+        if (newRoot) _rootId = CraftTree.Top(_parts, first.PartId);
+        DropBrokenGroups();
+        _selectedPart = _parts.IndexOf(first);
         _hullMetaballDirty = true;
+        bool loose = !CraftTree.Branch(_parts, [_rootId]).Contains(first.PartId);
+        string with = _heldChildren.Count > 0 ? $" with {_heldChildren.Count} attached part(s)" : "";
 
-        if (!keepPlacing) CancelPlacement();
-        string symInfo = _ghostTransforms.Count == 1 && _symmetry != SymmetryMode.Single
-            ? "1x Center-Merged"
-            : SymmetryLabel(effectiveSym);
-        string mergeNote = mergedCount > 0 ? $" (merged {mergedCount} duplicate)" : "";
-        string childNote = restoredChildren > 0 ? $" + {restoredChildren} attached child{(restoredChildren == 1 ? "" : "ren")}" : "";
-        string hullTip = firstIdx >= 0 && _parts[firstIdx].Live.IsAlive() && _parts[firstIdx].Live.Has<HullCageComponent>()
-            ? " — Press H to Sculpt vertices/faces!"
-            : "";
-        SetStatus($"Placed {spec.Label} ({symInfo}){childNote}{mergeNote}.{hullTip}");
+        if (keepPlacing) _pickedUpExisting = false;
+        else CancelPlacement();
+
+        SetStatus(newRoot ? $"{spec.Label} is the root part. Attach the rest to it."
+            : loose ? $"{spec.Label}{with} is loose: it is not part of the craft until you attach it."
+            : placed > 1 ? $"Attached {placed} x {spec.Label}{with}."
+            : $"Attached {spec.Label}{with}.");
+    }
+
+    /// <summary>What a symmetry copy is attached to: the part under the cursor, or for the other copies its nearest twin.</summary>
+    private int ParentFor(int slot, Vector3 at)
+    {
+        if (CraftTree.Find(_parts, _ghostParentPartId) is not { } parent) return -1;
+        if (slot == 0 || parent.Symmetry == SymmetryMode.Single) return parent.PartId;
+        return _parts.Where(p => p.SymmetryGroupId == parent.SymmetryGroupId).MinBy(p => Vector3.DistanceSquared(p.Position, at))!.PartId;
+    }
+
+    private static IEnumerable<HeldChild> ParentsFirst(List<HeldChild> children)
+    {
+        var waiting = new List<HeldChild>(children);
+        while (waiting.Count > 0)
+        {
+            var ready = waiting.Where(c => !waiting.Any(o => o.Part.PartId == c.Part.ParentPartId)).ToList();
+            if (ready.Count == 0) ready = waiting.ToList();
+            foreach (var child in ready)
+            {
+                waiting.Remove(child);
+                yield return child;
+            }
+        }
+    }
+
+    /// <summary>Symmetry pairs that no longer stand across the craft from each other (their branch was moved) become single parts.</summary>
+    private void DropBrokenGroups()
+    {
+        foreach (var group in _parts.Where(p => p.Symmetry != SymmetryMode.Single).GroupBy(p => p.SymmetryGroupId).ToList())
+        {
+            var members = group.ToList();
+            var leader = members.MinBy(p => p.SymmetrySlot)!;
+            var places = SymmetryPlaces(leader);
+            bool whole = members.Count == SymmetryCount(leader.Symmetry) && members.All(p => p.SymmetrySlot < places.Count
+                && Vector3.Distance(places[p.SymmetrySlot].Position, p.Position) < 0.05f);
+            if (whole) continue;
+            foreach (var p in members)
+            {
+                p.Symmetry = SymmetryMode.Single;
+                p.SymmetrySlot = 0;
+                p.SymmetryGroupId = _nextSymmetryGroupId++;
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // The part tree and undo
+    // -------------------------------------------------------------------------
+
+    /// <summary>A craft always has a root part: without one the biggest part is it.</summary>
+    private void EnsureRoot()
+    {
+        if (_parts.Count == 0) { _rootId = -1; return; }
+        if (CraftTree.Find(_parts, _rootId) != null) return;
+        _rootId = CraftTree.Top(_parts, _parts.MaxBy(p => { var s = p.BaseVisualSize * Vector3.Abs(p.UserScale); return s.X * s.Y * s.Z; })!.PartId);
+    }
+
+    private void AttachNearest(Func<PlacedPart, bool> which) => CraftTree.AttachNearest(_parts, _rootId, which, BoxOf);
+
+    private (Vector3 Min, Vector3 Max) BoxOf(PlacedPart p)
+    {
+        Vector3 half = p.BaseVisualSize * Vector3.Abs(p.UserScale) * 0.5f;
+        Vector3 x = Vector3.Abs(Vector3.Transform(new Vector3(half.X, 0f, 0f), p.Rotation));
+        Vector3 y = Vector3.Abs(Vector3.Transform(new Vector3(0f, half.Y, 0f), p.Rotation));
+        Vector3 z = Vector3.Abs(Vector3.Transform(new Vector3(0f, 0f, half.Z), p.Rotation));
+        Vector3 center = _catalog[p.CatalogIndex].LocalCenter * p.UserScale;
+        if (p.MirroredX) center.X = -center.X;
+        center = p.Position + Vector3.Transform(center, p.Rotation);
+        return (center - x - y - z, center + x + y + z);
+    }
+
+    private void RemoveParts(HashSet<int> ids)
+    {
+        for (int i = _parts.Count - 1; i >= 0; i--)
+        {
+            if (!ids.Contains(_parts[i].PartId)) continue;
+            DespawnHierarchy(_parts[i].Live);
+            _parts.RemoveAt(i);
+        }
+        _hullMetaballDirty = true;
+    }
+
+    private BaySnapshot Snapshot() => new(
+        BuildCraft(withLoose: true, out _, out _),
+        _parts.Where(p => p.Kind == PartKind.Metaball).Select(p => p.Copy()).ToList(),
+        _designName, _rootId,
+        _selectedPart >= 0 && _selectedPart < _parts.Count ? _parts[_selectedPart].PartId : -1, _unsaved);
+
+    /// <summary>Keeps the bay as it is now for undo. Call it before every change.</summary>
+    private void Remember()
+    {
+        _history.Push(Snapshot());
+        _unsaved = true;
+    }
+
+    /// <summary>The change that was remembered didn't happen.</summary>
+    private void Forget()
+    {
+        if (_history.TryDrop(out var before)) _unsaved = before.Unsaved;
+    }
+
+    private void Restore(BaySnapshot to)
+    {
+        ClearStage();
+        LoadCraft(to.Craft, Vector3.Zero, Quaternion.Identity, import: false);
+        foreach (var ball in to.Metaballs)
+        {
+            int idx = SpawnPart(ball.CatalogIndex, ball.Position, ball.Rotation, ball.SymmetryGroupId, ball.Symmetry, ball.SymmetrySlot, ball.UserScale, ball.MirroredX, ball.ParentPartId);
+            if (idx >= 0) _parts[idx].PartId = ball.PartId;
+            _nextPartId = Math.Max(_nextPartId, ball.PartId + 1);
+        }
+        _rootId = to.Root;
+        _designName = to.Name;
+        SetText(_craftNameInput, _designName);
+        _selectedPart = _parts.FindIndex(p => p.PartId == to.Selected);
+        _unsaved = to.Unsaved;
+        _sculptVertexIdx = _sculptFaceIdx = -1;
+        _hullMetaballDirty = true;
+        _uiDirty = true;
+    }
+
+    private void Undo()
+    {
+        if (PutBack()) { SetStatus("Put it back."); return; }
+        if (!_history.TryUndo(Snapshot, out var state)) { SetStatus("Nothing to undo."); return; }
+        Restore(state);
+        SetStatus("Undone. Ctrl+Y does it again.");
+    }
+
+    private void Redo()
+    {
+        PutBack();
+        if (!_history.TryRedo(Snapshot, out var state)) { SetStatus("Nothing to redo."); return; }
+        Restore(state);
+        SetStatus("Done again.");
     }
 
     private int FindOverlappingSamePart(string protoId, Vector3 pos, float mergeDist)
@@ -1479,10 +1789,10 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         return -1;
     }
 
-    private int SpawnPart(int catalogIdx, Vector3 localPos, Quaternion rot, int symGroupId, SymmetryMode symMode, int symSlot, Vector3? userScaleOverride = null, bool mirroredX = false, int parentPartId = -1)
+    private int SpawnPart(int catalogIdx, Vector3 localPos, Quaternion rot, int symGroupId, SymmetryMode symMode, int symSlot, Vector3? userScaleOverride = null, bool mirroredX = false, int parentPartId = -1, MapEntity? record = null)
     {
         var spec = _catalog[catalogIdx];
-        Entity e = CreateVisualPartEntity(spec, isGhost: false, useMirrorPair: mirroredX);
+        Entity e = CreateVisualPartEntity(spec, isGhost: false, useMirrorPair: mirroredX, record);
         if (!e.IsAlive()) return -1;
 
         Vector3 userScale = userScaleOverride ?? _ghostScaleOffset;
@@ -1511,58 +1821,44 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             Scale = scale,
             UserScale = userScale,
             MirroredX = mirroredX,
-            BaseVisualSize = spec.VisualSize,
+            BaseVisualSize = SizeOf(e, spec),
+            Source = record,
             Live = e,
             SymmetryGroupId = symGroupId,
             Symmetry = symMode,
             SymmetrySlot = symSlot,
-            MassKg = spec.Mass,
+            MassKg = MassOf(e, record, spec),
             ThrustN = spec.Thrust,
             LiftN = spec.Lift
         });
         return _parts.Count - 1;
     }
 
-    /// <summary>Collects the PartIds of all descendants attached beneath the given seed PartIds (cascading parent->child).</summary>
-    private HashSet<int> CollectDescendantPartIds(IEnumerable<int> seedIds)
+    private static Vector3 SizeOf(Entity part, CatalogPart spec) => part.Has<MapBrushComponent>() ? part.Get<MapBrushComponent>().Size : spec.VisualSize;
+
+    /// <summary>A hull that was reshaped weighs what its plates weigh.</summary>
+    private static float MassOf(Entity part, MapEntity? record, CatalogPart spec)
     {
-        var ids = new HashSet<int>(seedIds);
-        bool added = true;
-        while (added)
-        {
-            added = false;
-            for (int i = 0; i < _parts.Count; i++)
-                if (_parts[i].ParentPartId >= 0 && ids.Contains(_parts[i].ParentPartId) && ids.Add(_parts[i].PartId))
-                    added = true;
-        }
-        return ids;
+        if (record?.GetOverride("HullCage", "data") == null || !part.Has<HullCageComponent>()) return spec.Mass;
+        ref var hull = ref part.Get<HullCageComponent>();
+        if (CraftDesign.ResolveHull(ref hull) is not { } cage) return spec.Mass;
+        cage.ComputeMassProperties(out float mass, out _, out _, out _);
+        return mass;
     }
 
     private void DeleteSelectedPart()
     {
         if (_selectedPart < 0 || _selectedPart >= _parts.Count) return;
-        int groupId = _parts[_selectedPart].SymmetryGroupId;
-        var seeds = new List<int>();
-        for (int i = 0; i < _parts.Count; i++)
-            if (_parts[i].SymmetryGroupId == groupId) seeds.Add(_parts[i].PartId);
-
-        var cascadeIds = CollectDescendantPartIds(seeds);
-        int removed = 0;
-        for (int i = _parts.Count - 1; i >= 0; i--)
-        {
-            if (cascadeIds.Contains(_parts[i].PartId))
-            {
-                DespawnHierarchy(_parts[i].Live);
-                _parts.RemoveAt(i);
-                removed++;
-            }
-        }
-
-        _selectedPart = Math.Min(_selectedPart, _parts.Count - 1);
+        var part = _parts[_selectedPart];
+        string label = _catalog[part.CatalogIndex].Label;
+        var ids = CraftTree.Branch(_parts, _parts.Where(p => p.SymmetryGroupId == part.SymmetryGroupId).Select(p => p.PartId).ToList());
+        Remember();
+        RemoveParts(ids);
+        EnsureRoot();
+        _selectedPart = -1;
         _sculptVertexIdx = -1;
         _sculptFaceIdx = -1;
-        _hullMetaballDirty = true;
-        SetStatus(removed > 1 ? $"Removed part + {removed - 1} attached/symmetry part(s) (cascading)." : "Removed part.");
+        SetStatus(ids.Count > 1 ? $"Deleted {label} and {ids.Count - 1} part(s) that went with it. Ctrl+Z brings them back." : $"Deleted {label}. Ctrl+Z brings it back.");
     }
 
     private bool TryPickPlacedPart()
@@ -1585,147 +1881,105 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             }
         }
 
-        if (bestIdx >= 0)
+        if (bestIdx < 0)
         {
-            if (!_gizmoMode)
-            {
-                var picked = _parts[bestIdx];
-                _catalogIndex = picked.CatalogIndex;
-                _symmetry = picked.Symmetry;
-                Quaternion savedRot = picked.Rotation;
-                Vector3 savedUserScale = picked.UserScale;
-                bool savedMirror = picked.MirroredX;
-                Vector3 pickedPos = picked.Position;
-                Quaternion invPickedRot = Quaternion.Inverse(picked.Rotation);
-
-                // Collect cascading descendant children of the picked part (and symmetry group siblings)
-                var rootSeeds = new List<int> { picked.PartId };
-                var symSeeds = new List<int>();
-                for (int i = 0; i < _parts.Count; i++)
-                    if (_parts[i].SymmetryGroupId == picked.SymmetryGroupId) symSeeds.Add(_parts[i].PartId);
-
-                var directSubtreeIds = CollectDescendantPartIds(rootSeeds);
-                var allRemovedIds = CollectDescendantPartIds(symSeeds);
-
-                // Snapshot every descendant child attached to the picked parent so they ride along as a live KSP sub-assembly!
-                var capturedChildren = new List<HeldChildSubpart>();
-                for (int i = 0; i < _parts.Count; i++)
-                {
-                    var p = _parts[i];
-                    if (p.PartId == picked.PartId || !directSubtreeIds.Contains(p.PartId)) continue;
-                    capturedChildren.Add(new HeldChildSubpart
-                    {
-                        OldPartId = p.PartId,
-                        OldParentPartId = p.ParentPartId,
-                        CatalogIndex = p.CatalogIndex,
-                        ProtoId = p.ProtoId,
-                        RelPosition = Vector3.Transform(p.Position - pickedPos, invPickedRot),
-                        RelRotation = Quaternion.Normalize(invPickedRot * p.Rotation),
-                        UserScale = p.UserScale,
-                        MirroredX = p.MirroredX
-                    });
-                }
-
-                for (int i = _parts.Count - 1; i >= 0; i--)
-                {
-                    if (allRemovedIds.Contains(_parts[i].PartId))
-                    {
-                        DespawnHierarchy(_parts[i].Live);
-                        _parts.RemoveAt(i);
-                    }
-                }
-                _selectedPart = -1;
-                _hullMetaballDirty = true;
-                _mirrorHeldX = savedMirror;
-                BeginPlacement(pickedUpExisting: true);
-                _ghostRotOffset = savedRot;
-                _ghostScaleOffset = savedUserScale;
-
-                // Spawn live visual ghost entities for every cascading child so you see the whole sub-assembly moving!
-                for (int c = 0; c < capturedChildren.Count; c++)
-                {
-                    var ch = capturedChildren[c];
-                    ch.GhostEntity = CreateVisualPartEntity(_catalog[ch.CatalogIndex], isGhost: true, useMirrorPair: ch.MirroredX);
-                    _heldChildren.Add(ch);
-                }
-
-                string subMsg = _heldChildren.Count > 0 ? $" (+{_heldChildren.Count} attached children)" : "";
-                SetStatus($"Picked up {_catalog[_catalogIndex].Label}{subMsg}: LMB to re-stick onto any face/node, Del to delete all.");
-            }
-            else
-            {
-                _selectedPart = bestIdx;
-                bool isHull = _parts[bestIdx].Live.IsAlive() && _parts[bestIdx].Live.Has<HullCageComponent>();
-                SetStatus(isHull
-                    ? $"Selected {_catalog[_parts[bestIdx].CatalogIndex].Label} (Gizmo mode). Drag arrows, or press H to Sculpt Hull vertices/faces!"
-                    : $"Selected {_catalog[_parts[bestIdx].CatalogIndex].Label} (Gizmo mode). Drag arrows (children follow), or press 1 for Pick-Up.");
-            }
-            return true;
+            if (_tool != BuildTool.Place) { _selectedPart = -1; _uiDirty = true; }
+            return false;
         }
-        return false;
+
+        UsePart(bestIdx, Input.IsKeyDownRaw(Key.AltLeft) || Input.IsKeyDownRaw(Key.AltRight));
+        return true;
     }
 
+    private void UsePart(int index, bool copy)
+    {
+        var part = _parts[index];
+        string label = _catalog[part.CatalogIndex].Label;
+        switch (_tool)
+        {
+            case BuildTool.Place:
+                PickUp(part, copy);
+                break;
+            case BuildTool.Root:
+                MakeRoot(part);
+                break;
+            default:
+                _selectedPart = index;
+                SetStatus($"{label}: drag the {(_tool == BuildTool.Offset ? "arrows to move" : "rings to turn")} it. What is attached to it follows.");
+                break;
+        }
+    }
+
+    private void MakeRoot(PlacedPart part)
+    {
+        string label = _catalog[part.CatalogIndex].Label;
+        if (part.PartId == _rootId) { SetStatus($"{label} already is the root part."); return; }
+        if (!CraftTree.Branch(_parts, [_rootId]).Contains(part.PartId)) { SetStatus($"{label} is loose. Attach it to the craft first."); return; }
+        Remember();
+        CraftTree.Reroot(_parts, part.PartId);
+        _rootId = part.PartId;
+        // The craft is symmetric round its root, and a root has no twin.
+        DropBrokenGroups();
+        _selectedPart = _parts.IndexOf(part);
+        SetStatus($"{label} is the root part now.");
+    }
+
+    /// <summary>Moves a part, and everything below it with it.</summary>
+    private void MoveBranch(PlacedPart part, Vector3 position, Quaternion rotation)
+    {
+        Quaternion turn = Quaternion.Normalize(rotation * Quaternion.Inverse(part.Rotation));
+        Vector3 from = part.Position;
+        var below = CraftTree.Branch(_parts, [part.PartId]);
+        foreach (var p in _parts)
+        {
+            if (p == part || !below.Contains(p.PartId)) continue;
+            p.Position = position + Vector3.Transform(p.Position - from, turn);
+            p.Rotation = Quaternion.Normalize(turn * p.Rotation);
+            SyncPartTransform(p);
+        }
+        part.Position = position;
+        part.Rotation = Quaternion.Normalize(rotation);
+        SyncPartTransform(part);
+    }
+
+    /// <summary>Where each part of a symmetry group stands, by slot, going by where one of them is.</summary>
+    private List<FactorySnapMath.SymmetryPlacement> SymmetryPlaces(PlacedPart from)
+    {
+        Vector3 origin = SymmetryOrigin();
+        Vector3 axis = SymmetryAxis();
+        int count = SymmetryCount(from.Symmetry);
+        Vector3 position = from.Position;
+        Quaternion rotation = from.Rotation;
+        var places = new List<FactorySnapMath.SymmetryPlacement>(count);
+        if (from.Symmetry == SymmetryMode.Mirror2)
+        {
+            bool second = from.SymmetrySlot == 1;
+            var twin = (position with { X = 2f * origin.X - position.X }, FactorySnapMath.MirrorQuaternionX(rotation));
+            var (here, there) = second ? (twin, (position, rotation)) : ((position, rotation), twin);
+            places.Add(new(here.Item1, here.Item2, false));
+            places.Add(new(there.Item1, there.Item2, true));
+            return places;
+        }
+        for (int slot = 0; slot < count; slot++)
+        {
+            Quaternion turn = Quaternion.CreateFromAxisAngle(axis, MathF.Tau * (slot - from.SymmetrySlot) / count);
+            places.Add(new(origin + Vector3.Transform(position - origin, turn), Quaternion.Normalize(turn * rotation), false));
+        }
+        return places;
+    }
+
+    /// <summary>The other parts of a symmetry group, and what hangs on them, follow the one that was moved.</summary>
     private void SyncSymmetryGroup(PlacedPart leader)
     {
         if (leader.Symmetry == SymmetryMode.Single) return;
-
-        Vector3 origin = SymmetryOrigin();
-        Vector3 axis = SymmetryAxis();
-        Vector3 basePos = leader.Position;
-        Quaternion baseRot = leader.Rotation;
-        if (leader.Symmetry == SymmetryMode.Mirror2 && leader.SymmetrySlot == 1)
+        var places = SymmetryPlaces(leader);
+        foreach (var twin in _parts.Where(p => p != leader && p.SymmetryGroupId == leader.SymmetryGroupId).ToList())
         {
-            basePos = basePos with { X = 2f * origin.X - basePos.X };
-            baseRot = FactorySnapMath.MirrorQuaternionX(baseRot);
-        }
-        else if (leader.SymmetrySlot > 0)
-        {
-            int n = SymmetryCount(leader.Symmetry);
-            float invAngle = -MathF.Tau * leader.SymmetrySlot / n;
-            Quaternion invQ = Quaternion.CreateFromAxisAngle(axis, invAngle);
-            Vector3 rel = basePos - origin;
-            basePos = Vector3.Transform(rel, invQ) + origin;
-            baseRot = Quaternion.Normalize(invQ * baseRot);
-        }
-
-        var targets = new List<FactorySnapMath.SymmetryPlacement>(6);
-        Vector3 size = leader.BaseVisualSize * leader.Scale;
-        FactorySnapMath.ComputeSymmetryDeduplicated(
-            basePos, baseRot, size,
-            SymmetryCount(leader.Symmetry), leader.Symmetry == SymmetryMode.Mirror2,
-            origin, axis, targets);
-
-        // If dragged dead-center so symmetry collapsed to 1 piece, collapse siblings into the leader!
-        if (targets.Count == 1)
-        {
-            leader.Position = targets[0].Position;
-            leader.Rotation = targets[0].Rotation;
-            leader.Symmetry = SymmetryMode.Single;
-            leader.SymmetrySlot = 0;
-            SyncPartTransform(leader);
-            for (int i = _parts.Count - 1; i >= 0; i--)
-            {
-                if (_parts[i] != leader && _parts[i].SymmetryGroupId == leader.SymmetryGroupId)
-                {
-                    DespawnHierarchy(_parts[i].Live);
-                    _parts.RemoveAt(i);
-                }
-            }
-            _selectedPart = _parts.IndexOf(leader);
-            SetStatus($"Collapsed overlapping symmetry group into 1 centered {_catalog[leader.CatalogIndex].Label}.");
-            return;
-        }
-
-        for (int i = 0; i < _parts.Count; i++)
-        {
-            var sibling = _parts[i];
-            if (sibling == leader || sibling.SymmetryGroupId != leader.SymmetryGroupId) continue;
-            if (sibling.SymmetrySlot < 0 || sibling.SymmetrySlot >= targets.Count) continue;
-            sibling.Position = targets[sibling.SymmetrySlot].Position;
-            sibling.Rotation = targets[sibling.SymmetrySlot].Rotation;
-            sibling.UserScale = leader.UserScale;
-            sibling.Scale = ComputeEntityScale(_catalog[sibling.CatalogIndex], sibling.UserScale, sibling.MirroredX);
-            SyncPartTransform(sibling);
+            if (twin.SymmetrySlot < 0 || twin.SymmetrySlot >= places.Count) continue;
+            twin.UserScale = leader.UserScale;
+            twin.Scale = ComputeEntityScale(_catalog[twin.CatalogIndex], twin.UserScale, twin.MirroredX);
+            twin.AttachRotation = leader.AttachRotation;
+            MoveBranch(twin, places[twin.SymmetrySlot].Position, places[twin.SymmetrySlot].Rotation);
         }
     }
 
@@ -1812,104 +2066,137 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         mt.WorldMatrix = mt.LocalMatrix;
     }
 
-    private void SaveAsCraftMap()
+    /// <summary>A part as the saved craft has it: what it was loaded from, with everything that was edited here.</summary>
+    private MapEntity? Record(PlacedPart part)
     {
-        _designName = ReadLiveCraftName();
-        SyncLivePartsFromStage();
+        if (part.Kind != PartKind.Entity || !Proto.HasEntityPrototype(part.ProtoId)) return null;
+        // Never allow LevelStamp/MapSpace inside a Craft Map (prevents map dependency chains!).
+        if (part.Live.IsAlive() && (part.Live.Has<LevelStampComponent>() || part.Live.Has<MapSpaceComponent>())) return null;
+
+        var pe = new MapEntity { Uid = part.PartId, Proto = part.ProtoId };
+        if (part.Source is { } source && source.Proto == part.ProtoId)
+            foreach (var c in source.Components) pe.Components.Add(new Dictionary<string, object>(c));
+        var pos = part.Position.ToDouble();
+        var scl = part.Scale;
+        Proto.Edit(pe, (ref TransformComponent t) => { t.Position = pos; t.Scale = scl; });
+        Proto.SetEuler(pe, QuaternionExtensions.ToEulerZYX(part.Rotation) * (180f / MathF.PI));
+        if (!part.Live.IsAlive()) return pe;
+
+        // Persist live circuit wiring & machine bus edits made while flying as Aghost!
+        if (part.Live.Has<BoardComponent>())
+        {
+            var liveBoard = part.Live.Get<BoardComponent>();
+            Proto.Edit(pe, (ref BoardComponent b) => { b.Parts = liveBoard.Parts; b.Wires = liveBoard.Wires; });
+        }
+        if (part.Live.Has<DataPortComponent>())
+        {
+            var dp = part.Live.Get<DataPortComponent>();
+            Proto.Edit(pe, (ref DataPortComponent c) => c = dp);
+        }
+        if (part.Live.Has<RadioTransceiverComponent>())
+        {
+            var rt = part.Live.Get<RadioTransceiverComponent>();
+            Proto.Edit(pe, (ref RadioTransceiverComponent c) => c = rt);
+        }
+        if (part.Live.Has<HullCageComponent>())
+        {
+            ref var hc = ref part.Live.Get<HullCageComponent>();
+            CraftDesign.SyncHullData(ref hc);
+            string? preset = hc.Preset;
+            string? data = hc.Data;
+            bool collide = hc.Collide;
+            Proto.Edit(pe, (ref HullCageComponent c) => { c.Preset = preset; c.Data = data; c.Collide = collide; });
+        }
+        if (part.Live.Has<FrameGraphComponent>())
+        {
+            ref var fg = ref part.Live.Get<FrameGraphComponent>();
+            CraftDesign.SyncFrameData(ref fg);
+            string? preset = fg.Preset;
+            string? data = fg.Data;
+            bool collide = fg.Collide;
+            Proto.Edit(pe, (ref FrameGraphComponent c) => { c.Preset = preset; c.Data = data; c.Collide = collide; });
+        }
+        if (part.Live.Has<ExteriorCameraPodComponent>())
+        {
+            var pod = part.Live.Get<ExteriorCameraPodComponent>();
+            Proto.Edit(pe, (ref ExteriorCameraPodComponent c) => c = pod);
+        }
+        if (part.Live.Has<InteriorViewScreenComponent>())
+        {
+            var scr = part.Live.Get<InteriorViewScreenComponent>();
+            Proto.Edit(pe, (ref InteriorViewScreenComponent c) => { c.Channel = scr.Channel; c.Label = scr.Label; c.Size = scr.Size; c.ShowReticle = scr.ShowReticle; c.PowerOn = scr.PowerOn; });
+        }
+        return pe;
+    }
+
+    /// <summary>The craft as a map: its part tree, and what the loaded craft had besides parts. Loose parts only when asked.</summary>
+    private MapDocument BuildCraft(bool withLoose, out int saved, out int loose)
+    {
+        saved = loose = 0;
         var doc = new MapDocument();
-        var settings = doc.Add(MapDocument.SettingsPrototype);
-        Proto.Edit(settings, (ref Asswipe.Shared.Components.Maps.MapInfoComponent info) => info.Name = _designName);
+        foreach (var other in _notParts)
+        {
+            var copy = new MapEntity { Uid = other.Uid, Proto = other.Proto };
+            foreach (var c in other.Components) copy.Components.Add(new Dictionary<string, object>(c));
+            doc.Entities.Add(copy);
+        }
+        var settings = doc.Settings;
+        if (settings == null) doc.Entities.Add(settings = new MapEntity { Uid = CraftTree.Find(_parts, 1) == null ? 1 : _nextPartId++, Proto = MapDocument.SettingsPrototype });
+        string name = _designName;
+        Proto.Edit(settings, (ref Asswipe.Shared.Components.Maps.MapInfoComponent info) => info.Name = name);
+
+        var attached = CraftTree.Branch(_parts, [_rootId]);
+        Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (var part in _parts)
+        {
+            bool inCraft = attached.Contains(part.PartId);
+            if (!inCraft) loose++;
+            if (!inCraft && !withLoose || Record(part) is not { } pe) continue;
+            var link = new CraftPartComponent
+            {
+                Parent = part.PartId == _rootId ? CraftPartComponent.Root : part.ParentPartId >= 0 ? part.ParentPartId : CraftPartComponent.Loose,
+                Group = part.SymmetryGroupId, Symmetry = (int)part.Symmetry, Slot = part.SymmetrySlot
+            };
+            Proto.Edit(pe, (ref CraftPartComponent c) => c = link);
+            doc.Entities.Add(pe);
+            saved++;
+            var (low, high) = BoxOf(part);
+            min = Vector3.Min(min, low);
+            max = Vector3.Max(max, high);
+        }
 
         // Compute tight hull bounds for ShipComponent so the saved Craft Map can be spawned cleanly via F7 -> Crafts!
-        if (_parts.Count > 0)
+        if (saved > 0)
         {
-            Vector3 min = new(float.MaxValue), max = new(float.MinValue);
-            foreach (var p in _parts)
-            {
-                Vector3 half = p.BaseVisualSize * p.Scale * 0.5f;
-                min = Vector3.Min(min, p.Position - half);
-                max = Vector3.Max(max, p.Position + half);
-            }
             Vector3 center = (min + max) * 0.5f;
             Vector3 size = Vector3.Max(max - min, Vector3.One);
             Proto.Edit(settings, (ref ShipComponent ship) => { ship.HullCenter = center; ship.HullSize = size; });
         }
+        doc.NextUid = Math.Max(_nextPartId, doc.Entities.Max(e => e.Uid) + 1);
+        return doc;
+    }
 
-        int savedEntities = 0;
-        int savedBoards = 0;
-        foreach (var part in _parts)
-        {
-            if (part.Kind != PartKind.Entity || !Proto.HasEntityPrototype(part.ProtoId)) continue;
-            // Never allow LevelStamp/MapSpace inside a Craft Map (prevents map dependency chains!).
-            if (part.Live.IsAlive() && (part.Live.Has<LevelStampComponent>() || part.Live.Has<MapSpaceComponent>())) continue;
-            var pe = doc.Add(part.ProtoId);
-            var pos = part.Position.ToDouble();
-            var scl = part.Scale;
-            Proto.Edit(pe, (ref TransformComponent t) => { t.Position = pos; t.Scale = scl; });
-            Proto.SetEuler(pe, QuaternionExtensions.ToEulerZYX(part.Rotation) * (180f / MathF.PI));
-
-            // Persist live circuit wiring & machine bus edits made while flying as Aghost!
-            if (part.Live.IsAlive())
-            {
-                if (part.Live.Has<BoardComponent>())
-                {
-                    var liveBoard = part.Live.Get<BoardComponent>();
-                    Proto.Edit(pe, (ref BoardComponent b) => { b.Parts = liveBoard.Parts; b.Wires = liveBoard.Wires; });
-                    savedBoards++;
-                }
-                if (part.Live.Has<DataPortComponent>())
-                {
-                    var dp = part.Live.Get<DataPortComponent>();
-                    Proto.Edit(pe, (ref DataPortComponent c) => c = dp);
-                }
-                if (part.Live.Has<RadioTransceiverComponent>())
-                {
-                    var rt = part.Live.Get<RadioTransceiverComponent>();
-                    Proto.Edit(pe, (ref RadioTransceiverComponent c) => c = rt);
-                }
-                if (part.Live.Has<HullCageComponent>())
-                {
-                    ref var hc = ref part.Live.Get<HullCageComponent>();
-                    CraftDesign.SyncHullData(ref hc);
-                    string? preset = hc.Preset;
-                    string? data = hc.Data;
-                    bool collide = hc.Collide;
-                    Proto.Edit(pe, (ref HullCageComponent c) => { c.Preset = preset; c.Data = data; c.Collide = collide; });
-                }
-                if (part.Live.Has<FrameGraphComponent>())
-                {
-                    ref var fg = ref part.Live.Get<FrameGraphComponent>();
-                    CraftDesign.SyncFrameData(ref fg);
-                    string? preset = fg.Preset;
-                    string? data = fg.Data;
-                    bool collide = fg.Collide;
-                    Proto.Edit(pe, (ref FrameGraphComponent c) => { c.Preset = preset; c.Data = data; c.Collide = collide; });
-                }
-                if (part.Live.Has<ExteriorCameraPodComponent>())
-                {
-                    var pod = part.Live.Get<ExteriorCameraPodComponent>();
-                    Proto.Edit(pe, (ref ExteriorCameraPodComponent c) => c = pod);
-                }
-                if (part.Live.Has<InteriorViewScreenComponent>())
-                {
-                    var scr = part.Live.Get<InteriorViewScreenComponent>();
-                    Proto.Edit(pe, (ref InteriorViewScreenComponent c) => { c.Channel = scr.Channel; c.Label = scr.Label; c.Size = scr.Size; c.ShowReticle = scr.ShowReticle; c.PowerOn = scr.PowerOn; });
-                }
-            }
-            savedEntities++;
-        }
-
+    private bool SaveAsCraftMap()
+    {
+        PutBack();
+        _designName = ReadLiveCraftName();
+        SyncLivePartsFromStage();
+        if (_parts.Count == 0) { SetStatus("There is nothing to save yet."); return false; }
+        var doc = BuildCraft(withLoose: false, out int saved, out int loose);
         if (!CraftFiles.TrySave(_designName, doc, Proto, out _, out string error))
         {
             SetStatus($"Craft save blocked: {error}");
-            return;
+            return false;
         }
+        _unsaved = false;
         BuildDesignBrowser();
-        SetStatus($"Saved Craft '{_designName}' -> Assets/Crafts ({savedEntities} entities, {savedBoards} wired boards). Callable in F7 -> Crafts!");
+        SetStatus($"Saved '{_designName}' ({saved} parts)." + (loose > 0 ? $" {loose} loose part(s) are not in it: attach them and save again." : ""));
+        return true;
     }
 
     private void SaveAsPrototype()
     {
+        PutBack();
         _designName = ReadLiveCraftName();
         var sb = new StringBuilder();
         sb.AppendLine("# Authored in the Factory Floor Editor (continuous HullCages, FrameGraphs, Running Gear & Parts).");
@@ -1924,7 +2211,8 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             sb.AppendLine($"    style: {_hullBlendStyle}");
         }
 
-        var entities = _parts.Where(p => p.Kind == PartKind.Entity).ToList();
+        var attached = CraftTree.Branch(_parts, [_rootId]);
+        var entities = _parts.Where(p => p.Kind == PartKind.Entity && attached.Contains(p.PartId)).ToList();
 
         if (entities.Count > 0)
         {
@@ -2013,6 +2301,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     {
         if (_designs.Count == 0) { SetStatus("No designs found to load."); return; }
         var design = _designs[_designIndex];
+        PutBack();
+        bool hadParts = _parts.Count > 0;
+        if (hadParts) Remember();
         ClearStage();
         _designName = design.Name;
         SetText(_craftNameInput, _designName);
@@ -2023,9 +2314,10 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         else LoadEntityDesign(design.Source);
 
         FrameLoadedCraft();
+        _unsaved = false;
         _hullMetaballDirty = true;
         _uiDirty = true;
-        SetStatus($"Loaded [{design.KindTag}] '{design.Name}' ({_parts.Count} editable parts). Click any part to pick up/edit.");
+        SetStatus($"Loaded '{design.Name}' ({_parts.Count} parts)." + (hadParts ? " Ctrl+Z goes back to what was here." : ""));
     }
 
     private void LoadEntityDesign(string protoId)
@@ -2055,6 +2347,8 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             var spec = _catalog[cIdx];
             SpawnPart(cIdx, new Vector3(0f, spec.VisualSize.Y * 0.5f, 0f), Quaternion.Identity, _nextSymmetryGroupId++, SymmetryMode.Single, 0);
         }
+        EnsureRoot();
+        AttachNearest(_ => true);
     }
 
     private void LoadMapDesign(string path, Vector3 importOffset, Quaternion importRot)
@@ -2064,13 +2358,28 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         try { doc = MapSerializer.Load(path); }
         catch (Exception ex) { SetStatus($"Failed to read map: {ex.Message}"); return; }
 
+        LoadCraft(doc, importOffset, importRot, import: _parts.Count > 0);
+    }
+
+    private static bool IsPart(string proto) => !string.IsNullOrWhiteSpace(proto) && proto is not ("MapSettings" or "PlayerSpawn" or "ArenaSpawn" or "Sun" or "LightSun" or "Sky" or "Planet");
+
+    /// <summary>Puts the parts of a craft in the bay with their tree. An import joins the craft that is there and gets new ids.</summary>
+    private void LoadCraft(MapDocument doc, Vector3 importOffset, Quaternion importRot, bool import)
+    {
+        int firstGroup = _nextSymmetryGroupId;
+        var ids = new Dictionary<int, int>();
+        var links = new List<(PlacedPart Part, CraftPartComponent? Link)>();
+        if (!import) _nextPartId = Math.Max(FirstPartId, doc.NextUid);
+
         foreach (var entry in doc.Entities)
         {
-            if (string.IsNullOrWhiteSpace(entry.Proto) || entry.Proto is "MapSettings" or "PlayerSpawn" or "ArenaSpawn" or "Sun" or "Sky" or "Planet")
-                continue;
             // Never import nested LevelStamp or MapSpace indirections into a Craft (prevents map dependency chains!).
             if (MapDependencyGuard.IsMapReference(entry, Proto)) continue;
-            if (!Proto.HasEntityPrototype(entry.Proto)) continue;
+            if (!IsPart(entry.Proto) || !Proto.HasEntityPrototype(entry.Proto))
+            {
+                if (!import) _notParts.Add(entry);
+                continue;
+            }
 
             Entity temp = Proto.SpawnMapEntity(entry, _view.Origin + importOffset.ToDouble(), importRot.IsIdentity ? null : importRot);
             if (!temp.IsAlive()) continue;
@@ -2083,15 +2392,18 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             int cIdx = EnsureCatalogEntryForEntity(entry.Proto);
             var spec = _catalog[cIdx];
             if (!temp.Has<LoadMeshComponent>() && !temp.Has<RenderMeshComponent>() && !temp.Has<HullCageComponent>() && !temp.Has<FrameGraphComponent>()
-                && !temp.Has<TrackAssemblyComponent>() && !temp.Has<WheelAssemblyComponent>() && !temp.Has<WingAssemblyComponent>())
+                && !temp.Has<TrackAssemblyComponent>() && !temp.Has<WheelAssemblyComponent>() && !temp.Has<WingAssemblyComponent>() && !temp.Has<MapBrushComponent>())
             {
                 uint mesh = _brushes.CubeMesh(spec.Color);
                 if (mesh != 0) AddComponent(temp, new RenderMeshComponent { MeshId = mesh });
             }
             Vector3 baseS = Vector3.Max(Vector3.Abs(spec.BaseProtoScale), new Vector3(0.01f));
             Vector3 uScale = Vector3.Max(Vector3.Abs(localScale) / baseS, new Vector3(0.05f));
-            _parts.Add(new PlacedPart
+            CraftPartComponent? link = entry.Component("CraftPart") != null ? Proto.Get<CraftPartComponent>(entry) : null;
+            var part = new PlacedPart
             {
+                PartId = import ? _nextPartId++ : entry.Uid,
+                Source = entry,
                 ProtoId = spec.Id,
                 CatalogIndex = cIdx,
                 Kind = PartKind.Entity,
@@ -2101,16 +2413,32 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 Scale = localScale,
                 UserScale = uScale,
                 MirroredX = localScale.X < 0f,
-                BaseVisualSize = spec.VisualSize,
+                BaseVisualSize = SizeOf(temp, spec),
                 Live = temp,
-                SymmetryGroupId = _nextSymmetryGroupId++,
-                Symmetry = SymmetryMode.Single,
-                SymmetrySlot = 0,
-                MassKg = spec.Mass,
+                SymmetryGroupId = link is { Group: > 0 } grouped ? firstGroup + grouped.Group : 0,
+                Symmetry = (SymmetryMode)Math.Clamp(link?.Symmetry ?? 0, 0, (int)SymmetryMode.Radial6),
+                SymmetrySlot = link?.Slot ?? 0,
+                MassKg = MassOf(temp, entry, spec),
                 ThrustN = spec.Thrust,
                 LiftN = spec.Lift
-            });
+            };
+            ids[entry.Uid] = part.PartId;
+            _parts.Add(part);
+            links.Add((part, link));
+            _nextSymmetryGroupId = Math.Max(_nextSymmetryGroupId, part.SymmetryGroupId + 1);
         }
+
+        foreach (var (part, link) in links)
+        {
+            if (part.SymmetryGroupId == 0) part.SymmetryGroupId = _nextSymmetryGroupId++;
+            if (link is { Parent: > 0 } child) part.ParentPartId = ids.GetValueOrDefault(child.Parent, -1);
+            else if (link is { Parent: CraftPartComponent.Root } && !import) _rootId = part.PartId;
+        }
+        EnsureRoot();
+        // Crafts saved before the tree was, parts added in a text editor, and the root of an import.
+        var unlinked = links.Where(l => l.Link == null || l.Link is { Parent: > 0 } && l.Part.ParentPartId < 0 || import && l.Link is { Parent: CraftPartComponent.Root })
+            .Select(l => l.Part.PartId).ToHashSet();
+        AttachNearest(p => unlinked.Contains(p.PartId));
     }
 
     private void FrameLoadedCraft()
@@ -2131,42 +2459,99 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
     private void RollOutToProvingGround()
     {
-        SaveAsCraftMap();
+        if (!SaveAsCraftMap()) return;
         Detach();
         _screens.Show(string.Empty);
-        _singlePlayer.Play("Sky");
-        SetStatus("Rolled out to Sky! Press F7 -> Crafts to spawn your saved craft.");
+        _launch.Launch(_designName);
     }
 
-    private void HandleAction(string action)
+    /// <summary>A part in the bay, for tests and status lines.</summary>
+    public readonly record struct PartView(int Id, int Parent, string Proto, Vector3 Position, bool Attached, int Group, Entity Live);
+
+    public IReadOnlyList<PartView> Parts
+    {
+        get
+        {
+            var attached = CraftTree.Branch(_parts, [_rootId]);
+            return _parts.Select(p => new PartView(p.PartId, p.ParentPartId, p.ProtoId, p.Position, attached.Contains(p.PartId), p.Symmetry == SymmetryMode.Single ? 0 : p.SymmetryGroupId, p.Live)).ToList();
+        }
+    }
+
+    public int Root => _rootId;
+    public bool Holding => _placing;
+    public bool Unsaved => _unsaved;
+    public string Status => _statusText;
+
+    /// <summary>Takes a new part into the hand, as a click in the parts list does.</summary>
+    public bool Hold(string proto)
+    {
+        if (!_catalogById.TryGetValue(proto, out int index)) return false;
+        _catalogIndex = index;
+        BeginPlacement();
+        return _placing;
+    }
+
+    /// <summary>Clicks along a ray with the part in the hand.</summary>
+    public void PlaceAlong(Vector3 from, Vector3 way, bool keep = false)
+    {
+        UpdatePlacementGhosts(from, Vector3.Normalize(way));
+        CommitPlacement(keep);
+    }
+
+    /// <summary>Clicks a placed part with the current tool.</summary>
+    public void ClickPart(int id, bool copy = false)
+    {
+        int index = _parts.FindIndex(p => p.PartId == id);
+        if (index >= 0) UsePart(index, copy);
+    }
+
+    public void Select(int id) => _selectedPart = _parts.FindIndex(p => p.PartId == id);
+    public void PutHeldBack() => PutBack();
+
+    public bool Load(string craft)
+    {
+        int index = _designs.FindIndex(d => d.Name.Equals(craft, StringComparison.OrdinalIgnoreCase));
+        if (index < 0) return false;
+        _designIndex = index;
+        LoadSelectedDesign();
+        return true;
+    }
+
+    public void Rename(string craft)
+    {
+        _designName = SanitizeCraftName(craft);
+        SetText(_craftNameInput, _designName);
+    }
+
+    public void HandleAction(string action)
     {
         if (action == "factory:palette-trash")
         {
-            if (_placing) { CancelPlacement(); SetStatus("Deleted held part into palette."); }
+            if (_placing) DropHeld();
             return;
         }
         if (action.StartsWith("factory:type:", StringComparison.Ordinal))
         {
-            if (_placing) { CancelPlacement(); SetStatus("Deleted held part into palette."); return; }
+            if (_placing) { DropHeld(); return; }
             _activeTypeFilter = action["factory:type:".Length..];
             _pageIndex = 0;
             RebuildBucketSlots();
-            SetStatus($"Category: {_activeTypeFilter} [{_activeFactionFilter}] ({_filteredIndices.Count} parts)");
+            SetStatus($"{_activeTypeFilter}: {_filteredIndices.Count} parts.");
             return;
         }
         if (action.StartsWith("factory:faction:", StringComparison.Ordinal))
         {
-            if (_placing) { CancelPlacement(); SetStatus("Deleted held part into palette."); return; }
+            if (_placing) { DropHeld(); return; }
             _activeFactionFilter = action["factory:faction:".Length..];
             _pageIndex = 0;
             RebuildBucketSlots();
-            SetStatus($"Category: {_activeTypeFilter} [{_activeFactionFilter}] ({_filteredIndices.Count} parts)");
+            SetStatus($"{_activeTypeFilter}: {_filteredIndices.Count} parts.");
             return;
         }
         if (action.StartsWith("factory:slot:", StringComparison.Ordinal)
             && int.TryParse(action.AsSpan("factory:slot:".Length), out int slotIdx))
         {
-            if (_placing) { CancelPlacement(); SetStatus("Deleted held part into palette."); return; }
+            if (_placing) { DropHeld(); return; }
             int listIdx = _pageIndex * _paletteSlots.Length + slotIdx;
             if (listIdx >= 0 && listIdx < _filteredIndices.Count)
             {
@@ -2176,17 +2561,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             return;
         }
 
+        if (action.StartsWith("factory:hull-", StringComparison.Ordinal)) PutBack();
         switch (action)
         {
-            case "factory:design-prev":
-                if (_designs.Count > 0) { _designIndex = (_designIndex - 1 + _designs.Count) % _designs.Count; _uiDirty = true; }
-                break;
-            case "factory:design-next":
-                if (_designs.Count > 0) { _designIndex = (_designIndex + 1) % _designs.Count; _uiDirty = true; }
-                break;
-            case "factory:design-load":
-                LoadSelectedDesign();
-                break;
             case "factory:page-prev":
                 if (_pageIndex > 0) { _pageIndex--; RebuildBucketSlots(); }
                 break;
@@ -2196,13 +2573,34 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 if (_pageIndex < maxPage) { _pageIndex++; RebuildBucketSlots(); }
                 break;
             }
+            case "factory:all-things":
+                _allThings = !_allThings;
+                _pageIndex = 0;
+                RebuildBucketSlots();
+                break;
+            case "factory:search-clear":
+                SetText(_searchInput, string.Empty);
+                break;
+            case "factory:panel-hull":
+                _hullPanel = !_hullPanel;
+                _uiDirty = true;
+                break;
+            case "factory:undo":
+                Undo();
+                break;
+            case "factory:redo":
+                Redo();
+                break;
             case "factory:new-craft":
+                PutBack();
+                if (_parts.Count > 0) Remember();
                 ClearStage();
+                _unsaved = false;
                 _designName = $"NewCraft_{_designs.Count + 1}";
                 SetText(_craftNameInput, _designName);
                 _ghostScaleOffset = Vector3.One;
                 _mirrorHeldX = false;
-                SetStatus($"Started new craft '{_designName}'. Edit the Name box above, build, and Save Craft Map!");
+                SetStatus($"Started new craft '{_designName}'. Pick a part to start with: it will be the root.");
                 break;
             case "factory:mirror-toggle":
                 _mirrorHeldX = !_mirrorHeldX;
@@ -2221,20 +2619,26 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 }
                 break;
             case "factory:clear-all":
+                PutBack();
+                if (_parts.Count == 0) break;
+                Remember();
                 ClearStage();
-                SetStatus("Cleared hangar bay.");
+                SetStatus("Cleared the bay. Ctrl+Z brings it back.");
                 break;
             case "factory:part-delete":
-                if (_placing) { CancelPlacement(); SetStatus("Deleted held part."); }
+                if (_placing) DropHeld();
                 else DeleteSelectedPart();
                 break;
             case "factory:tool-toggle":
-                _gizmoMode = !_gizmoMode;
-                if (_gizmoMode && _placing) CancelPlacement();
-                SetStatus(_gizmoMode ? "Tool: 3D Gizmo Move/Rotate (2)" : "Tool: KSP Place / Click-to-Pick-Up (1)");
+                SetTool((BuildTool)(((int)_tool + 1) % 4));
                 break;
+            case "factory:tool:place": SetTool(BuildTool.Place); break;
+            case "factory:tool:offset": SetTool(BuildTool.Offset); break;
+            case "factory:tool:rotate": SetTool(BuildTool.Rotate); break;
+            case "factory:tool:root": SetTool(BuildTool.Root); break;
             case "factory:symmetry":
-                _symmetry = (SymmetryMode)(((int)_symmetry + 1) % 5);
+            case "factory:symmetry-back":
+                _symmetry = (SymmetryMode)(((int)_symmetry + (action == "factory:symmetry" ? 1 : 4)) % 5);
                 if (_placing) SpawnGhostEntities();
                 SetStatus($"Symmetry: {SymmetryLabel(_symmetry)} (X)");
                 break;
@@ -2300,19 +2704,61 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 RollOutToProvingGround();
                 break;
             case "factory:close":
-                _screens.Show("EditorSelector");
+                _screens.Leave("EditorSelector");
                 break;
         }
     }
 
+    /// <summary>Deletes what is in the hand (the parts list is the bin, as in KSP).</summary>
+    private void DropHeld()
+    {
+        bool picked = _pickedUpExisting;
+        string label = _catalog[_catalogIndex].Label;
+        CancelPlacement();
+        EnsureRoot();
+        SetStatus(picked ? $"Deleted {label}. Ctrl+Z brings it back." : $"Dropped {label}.");
+    }
+
+    private void SetTool(BuildTool tool)
+    {
+        PutBack();
+        _tool = tool;
+        _hullSculptMode = false;
+        SetStatus(tool switch
+        {
+            BuildTool.Place => "Place: click a part to pick it up, Alt+click to copy it.",
+            BuildTool.Offset => "Offset: click a part, then drag the arrows.",
+            BuildTool.Rotate => "Rotate: click a part, then drag the rings.",
+            _ => "Root: click the part that everything else should hang on."
+        });
+    }
+
+    /// <summary>Asks before unsaved work is left behind: a second try goes through.</summary>
+    [Event]
+    public void OnLeaving(ref UiScreenLeavingEvent ev)
+    {
+        if (ev.Cancelled || ev.From != ScreenId || !_leaveGuard.Holds(_unsaved && _parts.Count > 0)) return;
+        ev.Cancelled = true;
+        SetStatus(UnsavedGuard.Message);
+    }
+
     private void HandleInput()
     {
-        if (!Input.IsKeyboardCapturedByUi)
+        bool ctrl = Input.IsKeyDownRaw(Key.ControlLeft) || Input.IsKeyDownRaw(Key.ControlRight);
+        bool shift = Input.IsKeyDownRaw(Key.ShiftLeft) || Input.IsKeyDownRaw(Key.ShiftRight);
+        if (!Input.IsKeyboardCapturedByUi && ctrl)
         {
-            if (Input.IsKeyPressedRaw(Key.Number1)) { _gizmoMode = false; SetStatus("Tool: KSP Place / Click-to-Pick-Up (1)"); }
-            else if (Input.IsKeyPressedRaw(Key.Number2)) { _gizmoMode = true; if (_placing) CancelPlacement(); SetStatus("Tool: 3D Gizmo Move/Rotate (2)"); }
+            if (Input.IsKeyPressedRaw(Key.Z)) { if (shift) Redo(); else Undo(); }
+            else if (Input.IsKeyPressedRaw(Key.Y)) Redo();
+        }
+        else if (!Input.IsKeyboardCapturedByUi)
+        {
+            if (Input.IsKeyPressedRaw(Key.Number1)) SetTool(BuildTool.Place);
+            else if (Input.IsKeyPressedRaw(Key.Number2)) SetTool(BuildTool.Offset);
+            else if (Input.IsKeyPressedRaw(Key.Number3)) SetTool(BuildTool.Rotate);
+            else if (Input.IsKeyPressedRaw(Key.Number4)) SetTool(BuildTool.Root);
             else if (Input.IsKeyPressedRaw(Key.T)) HandleAction("factory:aghost");
-            else if (Input.IsKeyPressedRaw(Key.X)) HandleAction("factory:symmetry");
+            else if (Input.IsKeyPressedRaw(Key.X)) HandleAction(shift ? "factory:symmetry-back" : "factory:symmetry");
             else if (Input.IsKeyPressedRaw(Key.V)) HandleAction("factory:axis");
             else if (Input.IsKeyPressedRaw(Key.F)) HandleAction("factory:node-snap");
             else if (Input.IsKeyPressedRaw(Key.G)) HandleAction("factory:grid-step");
@@ -2341,7 +2787,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             else if (Input.IsKeyPressedRaw(Key.Delete) || Input.IsKeyPressedRaw(Key.Backspace)) HandleAction("factory:part-delete");
             else if (Input.IsKeyPressedRaw(Key.Escape))
             {
-                if (_placing) { CancelPlacement(); SetStatus(_pickedUpExisting ? "Deleted held part." : "Cancelled placement."); }
+                if (_placing) SetStatus(PutBack() ? "Put it back where it was." : "Dropped it.");
                 else HandleAction("factory:close");
             }
             else if (Input.IsKeyPressedRaw(Key.Tab) && _parts.Count > 0)
@@ -2352,15 +2798,14 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
             if (_placing)
             {
-                float stepDeg = CurrentAngleStepDeg > 0f ? CurrentAngleStepDeg : 5f;
-                float step = stepDeg * (MathF.PI / 180f);
+                float step = (shift ? 5f : 90f) * (MathF.PI / 180f); // as in KSP
                 if (Input.IsKeyPressedRaw(Key.Q)) _ghostRotOffset = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ,  step) * _ghostRotOffset);
                 if (Input.IsKeyPressedRaw(Key.E)) _ghostRotOffset = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -step) * _ghostRotOffset);
                 if (Input.IsKeyPressedRaw(Key.W)) _ghostRotOffset = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitX,  step) * _ghostRotOffset);
                 if (Input.IsKeyPressedRaw(Key.S)) _ghostRotOffset = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitX, -step) * _ghostRotOffset);
                 if (Input.IsKeyPressedRaw(Key.A)) _ghostRotOffset = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitY,  step) * _ghostRotOffset);
                 if (Input.IsKeyPressedRaw(Key.D)) _ghostRotOffset = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitY, -step) * _ghostRotOffset);
-                if (Input.IsKeyPressedRaw(Key.R)) { _ghostRotOffset = Quaternion.Identity; _ghostScaleOffset = Vector3.One; }
+                if (Input.IsKeyPressedRaw(Key.R) || Input.IsKeyPressedRaw(Key.Space)) { _ghostRotOffset = Quaternion.Identity; _ghostScaleOffset = Vector3.One; }
                 if (Input.IsKeyPressedRaw(Key.LeftBracket) || Input.IsKeyPressedRaw(Key.Minus)) _ghostScaleOffset = Vector3.Max(_ghostScaleOffset * 0.85f, new Vector3(0.25f));
                 if (Input.IsKeyPressedRaw(Key.RightBracket) || Input.IsKeyPressedRaw(Key.Equal)) _ghostScaleOffset = Vector3.Min(_ghostScaleOffset * 1.18f, new Vector3(5.0f));
             }
@@ -2379,6 +2824,9 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             }
         }
 
+        Gizmo.ShowMove = _hullSculptMode || _tool == BuildTool.Offset;
+        Gizmo.ShowRotate = !_hullSculptMode && _tool == BuildTool.Rotate;
+
         // Interactive Sprocket-style Hull Sculpt Mode (H): drag vertices & faces directly with the 3D Gizmo!
         if (_hullSculptMode && !_placing && TryGetSelectedHull(out var sculptPart, out var sculptCage) && _view.Camera.IsAlive())
         {
@@ -2387,39 +2835,20 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         }
 
         bool gizmoMoved = false;
-        if (_gizmoMode && !_hullSculptMode && _selectedPart >= 0 && _selectedPart < _parts.Count && _view.Camera.IsAlive())
+        if (_tool is BuildTool.Offset or BuildTool.Rotate && !_hullSculptMode && _selectedPart >= 0 && _selectedPart < _parts.Count && _view.Camera.IsAlive())
         {
             var part = _parts[_selectedPart];
-            Vector3 oldPos = part.Position;
-            Quaternion oldRot = part.Rotation;
             Vector3D<double> worldPos = _view.Origin + part.Position.ToDouble();
             Quaternion rot = part.Rotation;
-            Vector3 scl = part.Scale;
             Vector3D<double> eye = _view.Camera.Get<TransformComponent>().Position;
-
-            if (Gizmo.Update(ref worldPos, ref rot, ref scl, eye, !Input.IsMouseCapturedByUi))
+            bool wasDragging = Gizmo.Dragging;
+            bool moved = Gizmo.Update(ref worldPos, ref rot, eye, !Input.IsMouseCapturedByUi);
+            if (Gizmo.Dragging && !wasDragging) Remember();
+            if (moved)
             {
                 gizmoMoved = true;
-                var pSpec = _catalog[part.CatalogIndex];
-                part.Position = (worldPos - _view.Origin).ToFloat();
-                part.Rotation = rot;
-                Vector3 baseS = Vector3.Max(Vector3.Abs(pSpec.BaseProtoScale), new Vector3(0.01f));
-                part.UserScale = Vector3.Clamp(Vector3.Abs(scl) / baseS, new Vector3(0.15f), new Vector3(8.0f));
-                part.Scale = ComputeEntityScale(pSpec, part.UserScale, part.MirroredX);
-                SyncPartTransform(part);
-
-                // Cascade rigid transform delta to ALL descendant children attached to this parent!
-                Quaternion deltaRot = Quaternion.Normalize(part.Rotation * Quaternion.Inverse(oldRot));
-                var descIds = CollectDescendantPartIds([part.PartId]);
-                for (int i = 0; i < _parts.Count; i++)
-                {
-                    var child = _parts[i];
-                    if (child.PartId == part.PartId || !descIds.Contains(child.PartId)) continue;
-                    child.Position = part.Position + Vector3.Transform(child.Position - oldPos, deltaRot);
-                    child.Rotation = Quaternion.Normalize(deltaRot * child.Rotation);
-                    SyncPartTransform(child);
-                }
-
+                if (_tool == BuildTool.Rotate) part.AttachRotation = null;
+                MoveBranch(part, (worldPos - _view.Origin).ToFloat(), rot);
                 SyncSymmetryGroup(part);
                 _hullMetaballDirty = true;
                 _uiDirty = true;
@@ -2457,22 +2886,15 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         // Glowing green KSP attach-node balls on placed parts while holding a part with Node Snap enabled!
         if (_placing && _nodeSnapEnabled && _parts.Count > 0)
         {
-            int drawnNodes = 0;
-            for (int i = 0; i < _parts.Count && drawnNodes < 120; i++)
-            {
-                var p = _parts[i];
-                if (p.CatalogIndex < 0 || p.CatalogIndex >= _catalog.Count) continue;
-                var pSpec = _catalog[p.CatalogIndex];
-                for (int s = 0; s < pSpec.Nodes.Count && drawnNodes < 120; s++)
+            foreach (var p in _parts)
+                foreach (var (_, at) in OpenNodes(p))
                 {
-                    var xSock = FactorySnapMath.TransformSocket(pSpec.Nodes[s], p.UserScale, p.MirroredX);
-                    Vector3 nodeW = p.Position + Vector3.Transform(xSock.LocalPosition, p.Rotation);
-                    bool isActiveSnap = _ghostNodeSnapped && Vector3.DistanceSquared(nodeW, _ghostHitPoint) < 0.01f;
-                    _view.Pen.Point(_view.Origin + nodeW.ToDouble(), isActiveSnap ? NodeSnapColor : NodeIdleColor, isActiveSnap ? 12f : 6.5f);
-                    drawnNodes++;
+                    bool isActiveSnap = _ghostNodeSnapped && Vector3.DistanceSquared(at, _ghostHitPoint) < 0.01f;
+                    _view.Pen.Point(_view.Origin + at.ToDouble(), isActiveSnap ? NodeSnapColor : NodeIdleColor, isActiveSnap ? 20f : 13f);
                 }
-            }
         }
+
+        DrawTree();
 
         // Live placement reticle + symmetry markers
         if (_placing && _ghostTransforms.Count > 0)
@@ -2504,7 +2926,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         {
             DrawHullSculptOverlay(scPart, scCage);
         }
-        else if (_gizmoMode && !_placing && _selectedPart >= 0 && _selectedPart < _parts.Count)
+        else if (_tool is BuildTool.Offset or BuildTool.Rotate && !_placing && _selectedPart >= 0 && _selectedPart < _parts.Count)
         {
             var p = _parts[_selectedPart];
             Vector3D<double> eye = _view.Camera.Get<TransformComponent>().Position;
@@ -2513,6 +2935,27 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         }
 
         _view.EndDots();
+    }
+
+    /// <summary>Loose parts get an orange box. The Root tool shows what hangs on what.</summary>
+    private void DrawTree()
+    {
+        var attached = CraftTree.Branch(_parts, [_rootId]);
+        foreach (var p in _parts)
+            if (!_pickedUpExisting && !attached.Contains(p.PartId)) DrawBox(BoxOf(p), GhostFreeColor);
+        if (_tool != BuildTool.Root) return;
+        foreach (var p in _parts)
+            if (CraftTree.Find(_parts, p.ParentPartId) is { } parent)
+                _view.Pen.Line(_view.Origin + p.Position.ToDouble(), _view.Origin + parent.Position.ToDouble(), NodeIdleColor, 2f);
+        if (CraftTree.Find(_parts, _rootId) is { } root) _view.Pen.Point(_view.Origin + root.Position.ToDouble(), ComColor, 18f);
+    }
+
+    private void DrawBox((Vector3 Min, Vector3 Max) box, Vector4 color)
+    {
+        Vector3 Corner(int i) => new((i & 1) == 0 ? box.Min.X : box.Max.X, (i & 2) == 0 ? box.Min.Y : box.Max.Y, (i & 4) == 0 ? box.Min.Z : box.Max.Z);
+        for (int i = 0; i < 8; i++)
+            for (int axis = 1; axis < 8; axis <<= 1)
+                if ((i & axis) == 0) _view.Pen.Line(_view.Origin + Corner(i).ToDouble(), _view.Origin + Corner(i | axis).ToDouble(), color, 2f);
     }
 
     private void DrawMarker(Vector3D<double> p, float r, Vector4 color)
@@ -2532,9 +2975,11 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         thrust = 0f;
         Vector3 thrustSum = Vector3.Zero;
 
+        var attached = CraftTree.Branch(_parts, [_rootId]);
         for (int i = 0; i < _parts.Count; i++)
         {
             var p = _parts[i];
+            if (!attached.Contains(p.PartId)) continue;
             mass += p.MassKg;
             massSum += p.Position * p.MassKg;
             if (p.LiftN > 0f) { lift += p.LiftN; liftSum += p.Position * p.LiftN; }
@@ -2551,19 +2996,17 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         _uiDirty = false;
         ComputeCenters(out _, out float mass, out _, out float lift, out _, out float thrust);
         SetText(_statusLabel, _statusText);
-        if (_designs.Count > 0)
-        {
-            var d = _designs[_designIndex];
-            SetText(_designLabel, $"Design: [{d.KindTag}] {d.Name} ({_designIndex + 1}/{_designs.Count})");
-            SetText(_loadDesignBtn, $"Load {d.Name}");
-        }
-        else SetText(_designLabel, $"Design: {_designName}");
+        SetText(_designLabel, Warnings(thrust, lift));
+        SetText(_loadDesignBtn, "Load");
+        SetText(_allThingsBtn, _allThings ? "Craft parts" : "All things");
+        SetText(_hullPanelBtn, _hullPanel ? "Hull and armour  -" : "Hull and armour  +");
+        if (_hullRows.IsAlive() && _hullRows.Has<WidgetComponent>()) _hullRows.Get<WidgetComponent>().Visible = _hullPanel;
         SetText(_aghostBtn, _aghostMode ? "Exit Aghost (T)" : "Aghost Wire (T)");
         SetText(_symLabel, $"Sym: {SymmetryLabel(_symmetry)} (X)");
         SetText(_axisLabel, _radialAxisY ? "Axis: Y-Tower (V)" : "Axis: Z-Ship (V)");
         SetText(_nodeSnapLabel, _nodeSnapEnabled ? "Nodes: ON+Free (F)" : "Nodes: Free Only (F)");
         SetText(_mirrorBtn, _mirrorHeldX ? "Mirror Part: ON (M)" : "Mirror Part: OFF (M)");
-        SetText(_toolLabel, _gizmoMode ? "Tool: Gizmo (1/2)" : "Tool: Pick-Up (1/2)");
+        for (int i = 0; i < _toolButtons.Length; i++) SetText(_toolButtons[i], _tool == (BuildTool)i ? $"[{i + 1} {(BuildTool)i}]" : $"{i + 1} {(BuildTool)i}");
         SetText(_overlaysLabel, _showVectors ? "CoM/CoL/CoT: ON" : "CoM/CoL/CoT: OFF");
         SetText(_hullSculptBtn, _hullSculptMode ? "Sculpt Hull: ON (H)" : "Sculpt Hull: OFF (H)");
         SetText(_hullMatBtn, $"Paint UV1: {_paintMaterial} (P)");
@@ -2578,7 +3021,8 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             SetText(_hullSubdivBtn, "Hull: Smooth/Hard (U)");
             SetText(_hullSectorBtn, "Face Sector/Hatch (O)");
         }
-        SetText(_statsLabel, $"Mass: {mass:0} kg | Parts: {_parts.Count} | Thrust: {thrust:0} N | Lift: {lift:0} N");
+        int loose = _parts.Count - CraftTree.Branch(_parts, [_rootId]).Count(id => CraftTree.Find(_parts, id) != null);
+        SetText(_statsLabel, $"Mass: {mass:0} kg | Parts: {_parts.Count}{(loose > 0 ? $" ({loose} loose)" : "")} | Thrust: {thrust:0} N | Lift: {lift:0} N");
         if (_interaction.FocusedWidget != _scaleInput)
         {
             Vector3 shownScale = (!_placing && _selectedPart >= 0 && _selectedPart < _parts.Count)
@@ -2592,6 +3036,19 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             SetText(_angleInput, $"{CurrentAngleStepDeg:0.#}");
     }
 
+    /// <summary>What is missing before the craft can go anywhere.</summary>
+    private string Warnings(float thrust, float lift)
+    {
+        if (_parts.Count == 0) return "Pick a part: the first one is the root.";
+        var attached = CraftTree.Branch(_parts, [_rootId]);
+        bool Has(Func<Entity, bool> what) => _parts.Any(p => attached.Contains(p.PartId) && p.Live.IsAlive() && what(p.Live));
+        var missing = new List<string>();
+        if (!Has(e => e.Has<Asswipe.Shared.Components.Furniture.ChairComponent>())) missing.Add("a seat");
+        if (!_parts.Any(p => attached.Contains(p.PartId) && p.ProtoId is "ShipHelm" or "CarConsole")) missing.Add("a helm or console");
+        if (!Has(e => e.Has<WheelAssemblyComponent>() || e.Has<TrackAssemblyComponent>()) && thrust <= 0f && !_parts.Any(p => attached.Contains(p.PartId) && p.ProtoId.StartsWith("ShipDrive", StringComparison.Ordinal))) missing.Add("an engine");
+        return missing.Count > 0 ? $"Needs {string.Join(", ", missing)}." : "Ready to launch.";
+    }
+
     private void RebuildBucketSlots()
     {
         _filteredIndices.Clear();
@@ -2602,13 +3059,18 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                        || string.Equals(p.Bucket, _activeTypeFilter, StringComparison.OrdinalIgnoreCase);
             bool factionOk = string.Equals(_activeFactionFilter, "All", StringComparison.OrdinalIgnoreCase)
                           || string.Equals(p.Faction, _activeFactionFilter, StringComparison.OrdinalIgnoreCase);
-            if (typeOk && factionOk)
+            bool shown = _search.Length > 0
+                ? p.Label.Contains(_search, StringComparison.OrdinalIgnoreCase) || p.Id.Contains(_search, StringComparison.OrdinalIgnoreCase)
+                : typeOk && factionOk && (_allThings || p.ForCraft);
+            if (shown)
                 _filteredIndices.Add(i);
         }
 
         int totalPages = Math.Max(1, (_filteredIndices.Count + _paletteSlots.Length - 1) / _paletteSlots.Length);
         _pageIndex = Math.Clamp(_pageIndex, 0, totalPages - 1);
-        SetText(_bucketTitleLabel, $"{_activeTypeFilter.ToUpperInvariant()} [{_activeFactionFilter.ToUpperInvariant()}] ({_filteredIndices.Count}) {_pageIndex + 1}/{totalPages}");
+        SetText(_bucketTitleLabel, _search.Length > 0
+            ? $"FOUND {_filteredIndices.Count}  {_pageIndex + 1}/{totalPages}"
+            : $"{_activeTypeFilter.ToUpperInvariant()} ({_filteredIndices.Count})  {_pageIndex + 1}/{totalPages}");
 
         int start = _pageIndex * _paletteSlots.Length;
         for (int s = 0; s < _paletteSlots.Length; s++)
@@ -2623,10 +3085,22 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 var item = _catalog[_filteredIndices[listIdx]];
                 if (w.Has<WidgetImageComponent>())
                     w.Get<WidgetImageComponent>().Icon = item.Kind == PartKind.Metaball ? "CarBodyFender" : item.Id;
-                SetText(w, string.Empty);
+                SetText(w, ShortLabel(item.Label));
             }
         }
         _uiDirty = true;
+    }
+
+    private static string ShortLabel(string label) => label.Length <= 13 ? label : label[..12] + ".";
+
+    /// <summary>The list follows the search box as it is typed in.</summary>
+    private void FollowSearch()
+    {
+        string typed = _searchInput.IsAlive() && _searchInput.Has<WidgetTextComponent>() ? (_searchInput.Get<WidgetTextComponent>().Text ?? string.Empty).Trim() : string.Empty;
+        if (typed == _search) return;
+        _search = typed;
+        _pageIndex = 0;
+        RebuildBucketSlots();
     }
 
     private void UpdateHoverTooltip()
@@ -2664,6 +3138,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     {
         var part = _parts[_selectedPart];
         var spec = _catalog[part.CatalogIndex];
+        Remember();
         part.MirroredX = !part.MirroredX;
         if (!string.IsNullOrEmpty(spec.MirrorPairId) && Proto.HasEntityPrototype(spec.MirrorPairId))
         {
@@ -2728,6 +3203,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     private void EditSelectedHullSubdivision()
     {
         if (!TryGetSelectedHull(out var part, out var cage)) { SetStatus("Place or select a Hull Cage part first."); return; }
+        Remember();
         cage.SubdivisionLevel = (cage.SubdivisionLevel + 1) % 3;
         float crease = cage.SubdivisionLevel == 0 ? 1f : cage.SubdivisionLevel == 1 ? 0.35f : 0.08f;
         cage.SetAllEdgeCreases(crease);
@@ -2740,7 +3216,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
 
     private void ToggleHullSculptMode()
     {
-        if (_placing) CancelPlacement();
+        PutBack();
         if (!TryGetSelectedHull(out var part, out var cage))
         {
             _hullSculptMode = false;
@@ -2789,7 +3265,10 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             Vector3D<double> vWorld = HullLocalToWorld(part, oldLocal);
             Quaternion dummyRot = part.Rotation;
             Vector3 dummyScl = Vector3.One;
-            if (Gizmo.Update(ref vWorld, ref dummyRot, ref dummyScl, eye, !Input.IsMouseCapturedByUi))
+            bool dragging = Gizmo.Dragging;
+            bool moved = Gizmo.Update(ref vWorld, ref dummyRot, ref dummyScl, eye, !Input.IsMouseCapturedByUi);
+            if (Gizmo.Dragging && !dragging) Remember();
+            if (moved)
             {
                 gizmoUsed = true;
                 Vector3 newLocal = HullWorldToLocal(part, vWorld);
@@ -2827,7 +3306,10 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             Vector3D<double> fWorld = HullLocalToWorld(part, oldCenter);
             Quaternion dummyRot = part.Rotation;
             Vector3 dummyScl = Vector3.One;
-            if (Gizmo.Update(ref fWorld, ref dummyRot, ref dummyScl, eye, !Input.IsMouseCapturedByUi))
+            bool dragging = Gizmo.Dragging;
+            bool moved = Gizmo.Update(ref fWorld, ref dummyRot, ref dummyScl, eye, !Input.IsMouseCapturedByUi);
+            if (Gizmo.Dragging && !dragging) Remember();
+            if (moved)
             {
                 gizmoUsed = true;
                 Vector3 newCenter = HullWorldToLocal(part, fWorld);
@@ -3002,7 +3484,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             }
         }
 
-        Vector3 half = Vector3.Max(spec.VisualSize * part.UserScale * 0.5f, new Vector3(0.16f));
+        Vector3 half = Vector3.Max(part.BaseVisualSize * part.UserScale * 0.5f, new Vector3(0.16f));
         Vector3 localCenter = spec.LocalCenter * part.UserScale;
         if (part.MirroredX) localCenter.X = -localCenter.X;
         Vector3 obbCenter = part.Position + Vector3.Transform(localCenter, part.Rotation);
@@ -3038,6 +3520,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     private void EditSelectedHullThickness(float deltaMeters)
     {
         if (!TryGetSelectedHull(out var part, out var cage)) { SetStatus("Place or select a Hull Cage part first."); return; }
+        Remember();
         float deltaMm = deltaMeters * 1000f;
         int faceIdx = (_hullSculptMode && _sculptFaceIdx >= 0 && _sculptFaceIdx < cage.Faces.Count)
             ? _sculptFaceIdx
@@ -3065,6 +3548,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
     private void CycleAndPaintSelectedHullMaterial()
     {
         if (!TryGetSelectedHull(out var part, out var cage)) { SetStatus("Place or select a Hull Cage part first."); return; }
+        Remember();
         _paintMaterial = (HullMaterialKind)(((int)_paintMaterial + 1) % 6);
         int slot = Math.Clamp((int)_paintMaterial, 0, 5);
         int faceIdx = (_hullSculptMode && _sculptFaceIdx >= 0 && _sculptFaceIdx < cage.Faces.Count)
@@ -3096,6 +3580,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
             SetStatus("Enter Sculpt Mode (H) and click a face, or point cursor at a hull plate face and press O to cycle Solid / Glass / Hatch / Open / TurretRing / Mantlet.");
             return;
         }
+        Remember();
         var next = (HullSectorKind)(((int)cage.Faces[faceIdx].Sector + 1) % 6);
         cage.SetFaceSector(faceIdx, next);
         cage.ComputeMassProperties(out float massKg, out _, out _, out _);
@@ -3109,6 +3594,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         if (!TryGetSelectedHull(out _, out var cage)) { SetStatus("Place or select a Hull Cage part first."); return; }
         float cur = cage.Faces.Count > 0 && cage.Faces[0].DetailTileMetres > 0f ? cage.Faces[0].DetailTileMetres : 1.0f;
         float next = cur < 0.75f ? 1.0f : cur < 1.5f ? 2.0f : 0.5f;
+        Remember();
         for (int i = 0; i < cage.Faces.Count; i++) cage.Faces[i].DetailTileMetres = next;
         cage.MarkDirty();
         _uiDirty = true;

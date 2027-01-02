@@ -5,7 +5,7 @@
   user: PlayerEntity
   armor:
   - { socket: "Waist", item: "GunBelt" }
-  - { socket: "Back", item: "RifleSling" }
+  - { socket: "Back", item: "RifleBandolier" }
   items:
   - { container: "Waist", slot: "Holster", item: "M1911Item" }
   - { container: "Waist", slot: "Cross holster", item: "ColtPythonItem" }

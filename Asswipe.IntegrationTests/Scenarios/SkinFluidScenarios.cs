@@ -19,7 +19,7 @@ using Silk.NET.Maths;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>Fluids between two bodies in the Arena: apart, hand to hand, and falling onto one. Every check prints a RESULT line.</summary>
-[Scenario("skin-fluids", Small = true)]
+[Scenario("skin-fluids", Small = true, Renders = true)]
 public static class SkinFluidScenarios
 {
     private static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

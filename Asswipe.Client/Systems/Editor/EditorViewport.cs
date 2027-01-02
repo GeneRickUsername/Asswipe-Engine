@@ -4,6 +4,8 @@ using Asswipe.Client.Context;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Graphics.Overlay;
+using Asswipe.Client.Systems.UI;
+using Asswipe.Shared.Components.UI;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -55,7 +57,14 @@ public sealed class EditorViewport
     /// <summary>What is up in the view: the turn from +Y to it. On the far side of a planet up isn't +Y.</summary>
     public Quaternion Upright = Quaternion.Identity;
 
-    private const float NearShare = 0.001f, FarShare = 8f, NearClip = 0.05f, FarClip = 5000f;
+    /// <summary>How far (0 to 1) the view is turned to look straight down, whatever <see cref="Pitch"/> says. The Map Editor does so over a whole planet.</summary>
+    public float TopDown;
+
+    /// <summary>Moves the eye out of whatever it may not be in, such as the ground.</summary>
+    public Func<Vector3D<double>, Vector3D<double>>? KeepEye;
+
+    private const float Overhead = 1.5533f; // 89 degrees: straight down there is no up
+    private const float NearShare = 0.001f, FarShare = 20f, NearClip = 0.05f, FarClip = 25_000f;
     /// <summary>How many radii away a framed ball fits the editors' 45 degree view, with room for the panel.</summary>
     private const float FrameDistance = 3.4f;
     private const float OrbitSensitivity = 0.008f;
@@ -132,6 +141,36 @@ public sealed class EditorViewport
     public Vector3D<double> Focus =>
         (SkeletonHierarchy.IsAlive(Preview) ? PoseAuthoring.GetRigFrame(Preview).Origin : Origin) + PreciseFocus;
 
+    /// <summary>The screen whose panels what is looked at should stay clear of. Null: it is in the middle of the window.</summary>
+    public Entity Screen = Entity.Null;
+
+    /// <summary>
+    /// How far right (m) the camera's target has to be to show in the middle of what the panels of <paramref name="screen"/> leave free,
+    /// from <paramref name="distance"/> with a lens of <paramref name="lens"/> degrees.
+    /// </summary>
+    public static float Aside(Entity screen, float distance, float lens)
+    {
+        var window = Input.FramebufferSize;
+        if (!screen.IsAlive() || !screen.Has<WidgetComponent>() || window.X <= 0 || window.Y <= 0) return 0f;
+        float left = 0f, right = window.X;
+        foreach (var panel in screen.Get<WidgetComponent>().Children)
+        {
+            if (!WidgetTree.IsVisible(panel) || !panel.Has<WidgetPanelComponent>() || !panel.Has<WidgetLayoutComponent>()) continue;
+            var rect = panel.Get<WidgetRectComponent>();
+            var (from, to) = (rect.ComputedPosition, rect.ComputedPosition + rect.ComputedSize);
+            // One that is only along the top or the bottom leaves the middle free.
+            if (from.Y > window.Y * 0.5f || to.Y < window.Y * 0.35f) continue;
+            if (from.X + to.X < window.X) left = MathF.Max(left, to.X);
+            else right = MathF.Min(right, from.X);
+        }
+        if (right - left < window.X * LeastFree) return 0f;
+        float pixels = ((left + right) - window.X) * 0.5f;
+        return pixels * 2f * distance * MathF.Tan(lens * MathF.PI / 360f) / window.Y;
+    }
+
+    /// <summary>With less than this share of the window free the view stays as it is.</summary>
+    private const float LeastFree = 0.15f;
+
     public void UpdateCamera(bool blockMouse = false)
     {
         if (!SkeletonHierarchy.IsAlive(Camera)) return;
@@ -154,11 +193,11 @@ public sealed class EditorViewport
         if (!captured && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f)
             Distance = Math.Clamp(Distance * MathF.Exp(-Input.ScrollDelta.Y * 0.14f), 0.3f, MaxDistance);
 
-        Basis(out Vector3 forward, out Vector3 r, out Vector3 u);
+        Pose(out var eye, out Vector3 forward, out Vector3 r, out Vector3 u);
         var look = new Matrix4x4(r.X, r.Y, r.Z, 0, u.X, u.Y, u.Z, 0, -forward.X, -forward.Y, -forward.Z, 0, 0, 0, 0, 1);
 
         ref var transform = ref Camera.Get<TransformComponent>();
-        transform.Position = Focus - forward.ToDouble() * Distance;
+        transform.Position = eye;
         transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
         transform.Scale = Vector3.One;
         transform.WorldMatrix = transform.LocalMatrix;
@@ -168,10 +207,19 @@ public sealed class EditorViewport
         EditorSun.Follow(_sun, transform.Rotation);
     }
 
+    /// <summary>Where the camera is and how it looks with the view as it is set now, before <see cref="UpdateCamera"/> puts it there.</summary>
+    public void Pose(out Vector3D<double> eye, out Vector3 forward, out Vector3 right, out Vector3 up)
+    {
+        Basis(out forward, out right, out up);
+        float aside = Camera.IsAlive() ? Aside(Screen, Distance, Camera.Get<CameraComponent>().FieldOfView) : 0f;
+        eye = Focus - (forward * Distance + right * aside).ToDouble();
+        if (KeepEye != null) eye = KeepEye(eye);
+    }
+
     public void Basis(out Vector3 forward, out Vector3 right, out Vector3 up)
     {
-        float cosPitch = MathF.Cos(Pitch);
-        Vector3 offset = new(cosPitch * MathF.Sin(Yaw), MathF.Sin(Pitch), cosPitch * MathF.Cos(Yaw));
+        float pitch = Pitch + (Overhead - Pitch) * TopDown, cosPitch = MathF.Cos(pitch);
+        Vector3 offset = new(cosPitch * MathF.Sin(Yaw), MathF.Sin(pitch), cosPitch * MathF.Cos(Yaw));
         forward = Vector3.Normalize(-offset);
         right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         up = Vector3.Cross(right, forward);

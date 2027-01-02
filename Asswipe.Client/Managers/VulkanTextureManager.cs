@@ -414,6 +414,113 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
     }
 
     /// <summary>
+    /// Creates a 2D RGBA8 texture from memory with optional CPU mipmaps and independent U/V wrap modes
+    /// (e.g. Repeat on U + ClampToEdge on V for X-seamless trim sheets).
+    /// </summary>
+    public unsafe uint CreateTexture2D(
+        byte[] rgba,
+        uint width,
+        uint height,
+        Format format = Format.R8G8B8A8Srgb,
+        bool mipmaps = true,
+        SamplerAddressMode addressU = SamplerAddressMode.Repeat,
+        SamplerAddressMode addressV = SamplerAddressMode.ClampToEdge)
+    {
+        uint mipCount = mipmaps ? (uint)BitOperations.Log2(Math.Max(width, height)) + 1 : 1;
+        ulong totalBytes = 0;
+        for (int m = 0; m < mipCount; m++)
+            totalBytes += (ulong)Math.Max(1u, width >> m) * Math.Max(1u, height >> m) * 4;
+
+        CreateBuffer(totalBytes, BufferUsageFlags.TransferSrcBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit,
+            out Buffer stagingBuffer, out DeviceMemory stagingMemory);
+
+        void* mappedPtr;
+        _vk.MapMemory(_device, stagingMemory, 0, totalBytes, 0, &mappedPtr);
+        byte* dstBase = (byte*)mappedPtr;
+        var regions = new BufferImageCopy[mipCount];
+        ulong off = 0;
+        byte[] level = rgba;
+        uint lw = width, lh = height;
+        for (uint m = 0; m < mipCount; m++)
+        {
+            ulong levelBytes = (ulong)lw * lh * 4;
+            fixed (byte* srcPtr = level)
+                System.Buffer.MemoryCopy(srcPtr, dstBase + off, levelBytes, levelBytes);
+            regions[m] = new BufferImageCopy
+            {
+                BufferOffset = off,
+                ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, m, 0, 1),
+                ImageExtent = new Extent3D(lw, lh, 1)
+            };
+            off += levelBytes;
+            if (m + 1 < mipCount) level = HalveRgba(level, ref lw, ref lh);
+        }
+        _vk.UnmapMemory(_device, stagingMemory);
+
+        ImageCreateInfo imageInfo = new()
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Extent = new Extent3D(width, height, 1),
+            MipLevels = mipCount,
+            ArrayLayers = 1,
+            Format = format,
+            Tiling = ImageTiling.Optimal,
+            InitialLayout = ImageLayout.Undefined,
+            Usage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit,
+            SharingMode = SharingMode.Exclusive,
+            Samples = SampleCountFlags.Count1Bit
+        };
+        _vk.CreateImage(_device, &imageInfo, null, out Image image);
+        _vk.GetImageMemoryRequirements(_device, image, out MemoryRequirements memReqs);
+        MemoryAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = memReqs.Size,
+            MemoryTypeIndex = FindMemoryType(memReqs.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit)
+        };
+        _vk.AllocateMemory(_device, &allocInfo, null, out DeviceMemory memory);
+        _vk.BindImageMemory(_device, image, memory, 0);
+
+        TransitionArrayImageLayout(image, 1, ImageLayout.Undefined, ImageLayout.TransferDstOptimal);
+        CopyStagingToArrayLayers(stagingBuffer, image, regions);
+        TransitionArrayImageLayout(image, 1, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+        _vk.DestroyBuffer(_device, stagingBuffer, null);
+        _vk.FreeMemory(_device, stagingMemory, null);
+
+        ImageViewCreateInfo viewInfo = new()
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = image,
+            ViewType = ImageViewType.Type2D,
+            Format = format,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, mipCount, 0, 1)
+        };
+        _vk.CreateImageView(_device, &viewInfo, null, out ImageView view);
+
+        SamplerCreateInfo samplerInfo = new()
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Linear,
+            MinFilter = Filter.Linear,
+            MipmapMode = SamplerMipmapMode.Linear,
+            AddressModeU = addressU,
+            AddressModeV = addressV,
+            AddressModeW = SamplerAddressMode.ClampToEdge,
+            AnisotropyEnable = true,
+            MaxAnisotropy = 16,
+            MinLod = 0f,
+            MaxLod = mipmaps ? mipCount - 1 : 0f,
+            BorderColor = BorderColor.FloatOpaqueBlack
+        };
+        _vk.CreateSampler(_device, &samplerInfo, null, out Sampler sampler);
+
+        var asset = new VulkanTextureAsset(_vk, _device, image, memory, view, sampler, format);
+        return RegisterTexture(asset);
+    }
+
+    /// <summary>
     /// Builds a 2D texture array from raw RGBA8 layers (all <paramref name="width"/> x <paramref name="height"/>) and
     /// registers it. One descriptor then serves every layer, so instances that use different layers (picked per
     /// instance or per triangle in the shader) still draw in a single instanced call.

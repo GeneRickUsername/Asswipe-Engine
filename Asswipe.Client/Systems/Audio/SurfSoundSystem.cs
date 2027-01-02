@@ -115,7 +115,7 @@ public sealed class SurfSoundSystem : EntitySystem
             Loop(ref shore.Sound, rules.Surf, _aboard.Of(shore.Place), shore.Level);
             if (crest <= 0f || gain <= 0.03f) continue;
             shore.Broke++;
-            _sound.PlayAt(_aboard.Of(shore.Place), rules.Breaker, loud * gain * MathF.Min(crest, 1.5f));
+            _sound.PlayAt(_aboard.Of(shore.Place), rules.Breaker, loud * gain * MathF.Min(crest, 1.5f), lightAcoustics: true);
         }
         OpenSea(sea, rules, ear, under, depth, loud, half, deltaTime);
     }
@@ -144,7 +144,7 @@ public sealed class SurfSoundSystem : EntitySystem
         height = sea.Height(way, depth);
         if (height < half * rules.CrestsAt) return;
         Crests++;
-        _sound.PlayAt(_aboard.Of(sea.Place(way, height + Lift)), rules.Crest, loud * altFade * MathF.Min(height / half - rules.CrestsAt + 0.5f, 1f));
+        _sound.PlayAt(_aboard.Of(sea.Place(way, height + Lift)), rules.Crest, loud * altFade * MathF.Min(height / half - rules.CrestsAt + 0.5f, 1f), lightAcoustics: true);
     }
 
     /// <summary>Finds the nearest places around where the water is just deep enough for a wave to break, pinned to fixed world-space beach cells.</summary>
@@ -225,7 +225,7 @@ public sealed class SurfSoundSystem : EntitySystem
     {
         if (playing != null && !_sound.IsPlaying(playing)) playing = null;
         if (level <= 0f) { Silence(ref playing); return; }
-        playing ??= _sound.PlayAt(at, sound, level: level);
+        playing ??= _sound.PlayAt(at, sound, level: level, lightAcoustics: true);
         if (playing != null) (playing.Position, playing.Level) = (at, level);
     }
 
