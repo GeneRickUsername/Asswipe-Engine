@@ -61,7 +61,7 @@ public sealed class FoliageModelLoader : IDisposable
     {
         EnsureFallbacks();
         var (plant, parts) = PlantModel.Build(design, species, _parts);
-        return (Assemble(species, parts, () => PlantModel.Key(design, species, _parts), buildShadows), plant);
+        return (Assemble(species, parts, () => PlantModel.Key(design, species, _parts), buildShadows, plant.Bones.ToArray()), plant);
     }
 
     /// <summary>Frees the meshes and textures of a model that nothing draws any more.</summary>
@@ -239,7 +239,7 @@ public sealed class FoliageModelLoader : IDisposable
     /// <summary>Uploads the parts of a model and works out what goes with them: bounds, shadow meshes and flat pictures for far away.</summary>
     /// <param name="contentKey">Names the flat pictures on disk. Something else has to have another key.</param>
     /// <param name="buildShadows">When false (editor drafts), skips building merged shadow meshes.</param>
-    private FoliageModelAsset Assemble(FoliageSpeciesPrototype species, IReadOnlyList<FoliagePart> parts, Func<string> contentKey, bool buildShadows = true)
+    private FoliageModelAsset Assemble(FoliageSpeciesPrototype species, IReadOnlyList<FoliagePart> parts, Func<string> contentKey, bool buildShadows = true, PlantWindBone[]? windBones = null)
     {
         var submeshes = new List<FoliageSubmesh>(parts.Count);
         var bakerInputs = new List<ImpostorBaker.CpuSubmeshInput>(parts.Count);
@@ -347,7 +347,8 @@ public sealed class FoliageModelLoader : IDisposable
             BoundsHeight = boundsHeight,
             ImpostorAlbedoTexId = impAlbedoId,
             ImpostorNormalDepthTexId = impNormalId,
-            ImpostorGridSize = ImpostorBaker.GridSize
+            ImpostorGridSize = ImpostorBaker.GridSize,
+            WindBones = windBones
         };
     }
 

@@ -108,6 +108,14 @@ public class Program
             app.ConfigurePlantCapture(outDir);
         }
 
+        // Creature Fur + Foliage Wind-Bone Overlay visual capture mode: --capture-fur-overlay <outDir>
+        int furArg = Array.IndexOf(args, "--capture-fur-overlay");
+        if (furArg >= 0)
+        {
+            string outDir = furArg + 1 < args.Length ? args[furArg + 1] : "fur_overlay_shots";
+            app.ConfigureFurOverlayCapture(outDir);
+        }
+
         app.InitializeAndRun();
     }
 }

@@ -25,4 +25,6 @@ public sealed class CreatureJoint
     public List<ClayBall> Shape { get; set; } = new();
     /// <summary>Its colors. Null: as the body.</summary>
     public CreaturePaint? Paint { get; set; }
+    /// <summary>Optional fur override for this part (e.g. length: 0 for bald paws/snout, or longer for a fluffy tail/mane). Null: as the body.</summary>
+    public CreatureFur? Fur { get; set; }
 }

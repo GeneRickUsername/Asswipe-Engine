@@ -38,6 +38,8 @@ public enum DebugOverlayLayers
     Anim = 1 << 16,
     /// <summary>Bepu physics static &amp; dynamic collision wireframes (tree trunk capsules, boulder hulls/spheres, boxes, character bodies; toggle with F10 or 'overlay colliders').</summary>
     Colliders = 1 << 17,
-    All = Firearm | Click | Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades | Sound | Com | Recovery | Recoil | Anim | Colliders,
+    /// <summary>Skeletal foliage wind-bone hierarchy (trunk -> primary branch -> twig live wind sway + pivot joints; toggle with F9 or 'overlay foliage').</summary>
+    Foliage = 1 << 18,
+    All = Firearm | Click | Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades | Sound | Com | Recovery | Recoil | Anim | Colliders | Foliage,
 }
 

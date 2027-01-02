@@ -133,6 +133,38 @@ public sealed class DefenseAnimationSystem : EntitySystem
             spec.Claimed = true;
             chains[i] = spec;
             LastBlockTarget = (limb, spec.TargetPosition);
+
+            // Keep off-hand coupled to the pommel / mid-blade on 2H and Half-Sword weapon parries so the grip never detaches!
+            if (blade != Vector3.Zero && rig.Has<CombatStyleComponent>())
+            {
+                var grip = rig.Get<CombatStyleComponent>().GripStyle;
+                if (grip is Asswipe.Shared.Combat.WeaponGripStyle.TwoHanded or Asswipe.Shared.Combat.WeaponGripStyle.HalfSword)
+                {
+                    string offHand = limb == cfg.HandRightBone ? cfg.HandLeftBone : cfg.HandRightBone;
+                    float along = grip == Asswipe.Shared.Combat.WeaponGripStyle.HalfSword ? 0.24f : -0.11f;
+                    var primRot = spec.HasTargetRotation ? spec.TargetRotation : Asswipe.Systems.IK.FABRIKSolverSystem.ComputeWorldRotation(bone);
+                    var primSock = spec.HasEffectorSocket && spec.EffectorSocketRotation.LengthSquared() > 1e-8f
+                        ? Quaternion.Normalize(spec.EffectorSocketRotation) : Quaternion.Identity;
+                    var bladeDirW = Vector3.Normalize(Vector3.Transform(Vector3.Transform(blade, primSock), primRot));
+                    var gripPosW = spec.TargetPosition + Vector3.Transform(spec.HasEffectorSocket ? spec.EffectorSocketPosition : Vector3.Zero, primRot).ToDouble();
+                    var offGoalW = gripPosW + (bladeDirW * along).ToDouble();
+                    for (int oi = 0; oi < chains.Count; oi++)
+                    {
+                        if (chains[oi].EndEffectorBone != offHand || !bones.TryGetValue(offHand, out var offBone)) continue;
+                        Vector3 offPosed = RigPoseMath.CharPosition(rig, offBone, ev.WorkingBones);
+                        if (!float.IsFinite(offPosed.X + offPosed.Y + offPosed.Z)) break;
+                        Vector3D<double> offFrom = RigPoseMath.ToWorld(rig, offPosed);
+                        var offSpec = chains[oi];
+                        offSpec.TargetPosition = offFrom + (offGoalW - offFrom) * w;
+                        offSpec.HasTargetRotation = false;
+                        offSpec.AvoidBody = true;
+                        offSpec.TargetIsSocket = false;
+                        offSpec.Claimed = true;
+                        chains[oi] = offSpec;
+                        break;
+                    }
+                }
+            }
             return;
         }
     }

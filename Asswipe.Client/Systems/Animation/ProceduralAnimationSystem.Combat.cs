@@ -287,7 +287,18 @@ public sealed partial class ProceduralAnimationSystem
             : 0f;
 
         var scabbardCtrl = ScabbardPhysicsModel.ComputeActiveDrawControl(technique, style.DrawStyle, phase, mirror);
-        ApplyCombatSample(rig, rootBone, hips, bones, working, ev.RestPose, in sample, in scabbardCtrl, primaryGripLocalPos, w, legW, mirror, style.PreviewOverride);
+        Vector3 recoilChar = Vector3.Zero;
+        if (!style.PreviewOverride && rig.Has<TransformComponent>())
+        {
+            Vector3 recoilWorld = _weaponDynamics.OffsetOf(rig, mirror);
+            if (recoilWorld.LengthSquared() > 1e-6f)
+            {
+                recoilChar = Vector3.Transform(recoilWorld, Quaternion.Inverse(WorldRotation(rig)));
+                float len = recoilChar.Length();
+                if (len > 0.28f) recoilChar *= 0.28f / len;
+            }
+        }
+        ApplyCombatSample(rig, rootBone, hips, bones, working, ev.RestPose, in sample, in scabbardCtrl, primaryGripLocalPos, recoilChar, w, legW, mirror, style.PreviewOverride);
         _combatOwnership[rig] = (true, legW > 0.45f, w > 0.05f);
     }
 
@@ -295,7 +306,7 @@ public sealed partial class ProceduralAnimationSystem
         Entity rig, Entity rootBone, Entity hips,
         Dictionary<string, Entity> bones, Dictionary<string, BonePoseSample> working,
         IReadOnlyDictionary<string, BonePoseSample>? rest,
-        in ParametricCombatSample sample, in ScabbardHandControl scabbardCtrl, Vector3 primaryGripLocalPos,
+        in ParametricCombatSample sample, in ScabbardHandControl scabbardCtrl, Vector3 primaryGripLocalPos, Vector3 recoilChar,
         float upperW, float legW, bool mirror, bool resetFromRest)
     {
         // When in full-body combat (e.g. stationary stance, kick, throw, or preview), blend pelvis offset/rotation cleanly.
@@ -362,7 +373,7 @@ public sealed partial class ProceduralAnimationSystem
         var primLimb = mirror ? sample.LeftArm : sample.RightArm;
         var suppLimb = mirror ? sample.RightArm : sample.LeftArm;
 
-        Vector3 primTarget = primLimb.EndTarget;
+        Vector3 primTarget = primLimb.EndTarget + recoilChar;
         Vector3 suppTarget = suppLimb.EndTarget;
         Vector3 activeBladeDir = sample.BladeDir;
 

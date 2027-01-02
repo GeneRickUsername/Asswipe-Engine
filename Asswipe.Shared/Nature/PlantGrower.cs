@@ -165,7 +165,22 @@ public sealed class PlantGrower
             return (pos, fluteAo * groundAo, Vector3.Zero, 0f);
         });
         _plant.StemCount++;
+        RecordBoneChain(line, Vector3.Zero, 0f, 0f, depth: 0);
         return (line, radii, roots, gnarlPhase);
+    }
+
+    private void RecordBoneChain(Vector3[] line, Vector3 pivot, float flex, float phase, byte depth)
+    {
+        if (line.Length < 2) return;
+        int stride = line.Length > 6 ? 2 : 1;
+        Vector3 prev = line[0];
+        for (int i = stride; i < line.Length; i += stride)
+        {
+            _plant.Bones.Add(new PlantWindBone(prev, line[i], pivot, flex, phase, depth));
+            prev = line[i];
+        }
+        if (prev != line[^1])
+            _plant.Bones.Add(new PlantWindBone(prev, line[^1], pivot, flex, phase, depth));
     }
 
     private void Palm()
@@ -247,6 +262,7 @@ public sealed class PlantGrower
             : null;
         _plant.Stems.Tube(line, radii, sides, isPrimary ? 1.5f : 1f, Sway, rootPivot, flex, phase, collarDeform);
         _plant.StemCount++;
+        RecordBoneChain(line, rootPivot, flex, phase, isPrimary ? (byte)1 : (byte)2);
         _anchors.Add(line[Points / 2]);
         _anchors.Add(line[^2]);
         ends.Add((line[^1], heading, rootPivot, MathF.Min(1f, flex + 0.18f), phase));
