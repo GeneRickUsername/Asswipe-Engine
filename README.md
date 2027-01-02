@@ -55,7 +55,7 @@ dotnet test "Asswipe.IntegrationTests\Asswipe.IntegrationTests.csproj" -c Releas
 Accessible from the main menu / editor selector (`Assets/Prototypes/UI/`):
 - **Procedural Motion Editor (`ProceduralEditor`)** — real-time parameter tuning & playback for locomotion, parkour, swimming, air moves, combat styles, dynamic scabbard, and weapon handling/slinging.
 - **Weapon Editor (`WeaponEditor`) & Workbench (`Workbench`)** — modular firearm sockets (`Grip`, `SupportHand`, `SlingFront`, `SlingRear`, `Sight`, `Muzzle`), 1D mechanical linkages, and procedural springs.
-- **Armor Editor / Workshop (`ArmorEditor`, `ArmorWorkshop`)**, **Map Editor (`MapEditor`)**, **Creature Editor (`CreatureEditor`)**, **Collider & Constraints Editors (`ColliderEditor`, `ConstraintsEditor`)**, **Inventory Editor (`InventoryEditor`)**, **Hand Pose & Animation Editors (`HandPoseEditor`, `AnimationEditor`)**, and **Factory Floor (`FactoryFloor`)**.
+- **Armor Editor / Workshop (`ArmorEditor`, `ArmorWorkshop`)**, **Map Editor (`MapEditor`)**, **Plant Editor (`PlantEditor`)**, **Creature Editor (`CreatureEditor`)**, **Collider & Constraints Editors (`ColliderEditor`, `ConstraintsEditor`)**, **Inventory Editor (`InventoryEditor`)**, **Hand Pose & Animation Editors (`HandPoseEditor`, `AnimationEditor`)**, and **Factory Floor (`FactoryFloor`)**.
 
 ## Asset Conventions
 
