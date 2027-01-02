@@ -89,7 +89,7 @@ jobs:
       - name: Install headless display and software Vulkan
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 vulkan-tools vulkan-validationlayers gdb \
+          sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 vulkan-tools \
             libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libxext6 libxkbcommon-x11-0 libgl1 libegl1 libxrender1 libxxf86vm1 libx11-xcb1 libglfw3
           vulkaninfo --summary 2>&1 | head -40 || true
 
@@ -109,35 +109,6 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/Asswipe.IntegrationTests/bin/Release/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           DLL="Asswipe.IntegrationTests/bin/Release/net10.0/Asswipe.IntegrationTests.dll"
           dotnet "$DLL" -probe || true
-          if [ "${{ matrix.shard }}" = "0" ]; then
-            ulimit -c unlimited || true
-            sudo sysctl -w kernel.core_pattern=/tmp/core.%p 2>/dev/null || true
-            rm -f /tmp/core.*
-            set +e
-            dotnet "$DLL" -scenario sun > /tmp/sun-probe.log 2>&1
-            RC=$?
-            set -e
-            echo "Sun render probe exit: $RC"
-            if [ "$RC" -eq 139 ]; then
-              echo "=== /tmp/sun-probe.log (last 40 lines) ==="
-              tail -40 /tmp/sun-probe.log || true
-              CORE="$(ls -t /tmp/core.* 2>/dev/null | head -1)"
-              if [ -n "$CORE" ]; then
-                echo "=== Core dump backtrace ($CORE) ==="
-                gdb -batch -ex "where 30" -ex "x/5i \$pc" -ex "info registers rip rax rdi rsi rdx rcx" -ex "thread apply all bt 15" "$(which dotnet)" "$CORE" 2>&1 | head -160 || true
-              else
-                echo "No core dump found; core_pattern=$(cat /proc/sys/kernel/core_pattern 2>/dev/null)"
-              fi
-              echo "=== Testing without LP_PERF / GALLIVM_PERF ==="
-              set +e
-              env -u LP_PERF -u GALLIVM_PERF dotnet "$DLL" -scenario sun > /tmp/sun-nolp.log 2>&1
-              echo "Sun without LP_PERF/GALLIVM_PERF exit: $?"
-              tail -20 /tmp/sun-nolp.log || true
-              echo "=== Testing with VK_LAYER_KHRONOS_validation ==="
-              VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation dotnet "$DLL" -scenario sun 2>&1 | grep -iE "ERROR|VUID|Validation|RESULT|SCENARIO" | head -40 || true
-              set -e
-            fi
-          fi
           FILTER="$(dotnet "$DLL" -shard-filter ${{ matrix.shard }} 4)"
           echo "Shard ${{ matrix.shard }} filter: $FILTER"
           dotnet test Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj -c Release --no-build \

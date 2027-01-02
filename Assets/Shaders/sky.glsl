@@ -408,14 +408,21 @@ float SpomSurfaceRadius(vec3 worldPosRelCenter, float R, float lowM, float spanM
 
 bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     outColor = vec3(0.0);
-    if (u_Air.spomSunColor.a < 0.5 || u_Air.spomOrigin.w <= 1.0) return false;
+    // Hoist all u_Air SPOM fields before divergent returns to stay 100% immune to Mesa gallivm empty-exec-mask bugs.
+    vec4 spomOrigin = u_Air.spomOrigin;
+    vec4 spomBounds = u_Air.spomBounds;
+    vec4 spomTurn = u_Air.spomTurn;
+    vec4 spomLight = u_Air.spomLight;
+    vec4 spomSunColor = u_Air.spomSunColor;
+    float airActive = u_Air.sunLight.a;
+    if (spomSunColor.a < 0.5 || spomOrigin.w <= 1.0) return false;
 
-    vec3 camP = u_Air.spomOrigin.xyz;
-    float R = u_Air.spomOrigin.w;
-    float lowM = u_Air.spomBounds.x;
-    float highM = u_Air.spomBounds.y;
-    float seaM = u_Air.spomBounds.z;
-    bool hasWater = u_Air.spomBounds.w > 0.5;
+    vec3 camP = spomOrigin.xyz;
+    float R = spomOrigin.w;
+    float lowM = spomBounds.x;
+    float highM = spomBounds.y;
+    float seaM = spomBounds.z;
+    bool hasWater = spomBounds.w > 0.5;
     float spanM = max(highM - lowM, 1.0);
 
     float topSurf = max(highM, hasWater ? seaM : lowM);
@@ -427,7 +434,7 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     if (outerHit.y <= 0.0) return false;
 
     vec2 innerHit = SphereHit(camP, viewDir, rInner);
-    float minStart = u_Air.spomLight.w;
+    float minStart = spomLight.w;
     float tStart = max(max(0.0, outerHit.x), minStart);
     float tEnd = (innerHit.x > 0.0) ? innerHit.x : outerHit.y;
     // If a ray hits the inner planet sphere closer than minStart (e.g. near geometry clipped before minStart),
@@ -506,14 +513,14 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
         landN = normalize(landN - microGrad);
     }
     vec3 lN = normalize(mix(landN, lDir, waterT));
-    vec3 N = normalize(Turn(u_Air.spomTurn, lN));
-    vec3 L = normalize(u_Air.spomLight.xyz);
+    vec3 N = normalize(Turn(spomTurn, lN));
+    vec3 L = normalize(spomLight.xyz);
     vec3 V = -viewDir;
     float NdotL = max(dot(N, L), 0.0);
 
     // Match deferred_lighting.frag exact diffuse radiance (spomSunColor carries irradiance = light * PI, so divide by PI!)
-    vec3 sunRad = u_Air.spomSunColor.rgb / PI;
-    if (u_Air.sunLight.a > 0.5) sunRad *= SunThroughAir(hitR, dot(wUp, L));
+    vec3 sunRad = spomSunColor.rgb / PI;
+    if (airActive > 0.5) sunRad *= SunThroughAir(hitR, dot(wUp, L));
 
     // Crisp zero-bleed separation across the fractal coastline: clean analytical ocean bathymetry vs land biome color!
     vec3 landAlbedo = albR.rgb;
@@ -548,7 +555,7 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
             lit += sunRad * spec * fres * NdotL * (0.45 * waterT);
         }
         // Match sea.comp grazing horizon sky reflection so high-altitude ocean handoffs to SPOM are seamless
-        if (u_Air.sunLight.a > 0.5) {
+        if (airActive > 0.5) {
             vec3 reflDir = reflect(viewDir, N);
             if (dot(reflDir, wUp) < 0.01) reflDir = normalize(reflDir - wUp * (dot(reflDir, wUp) - 0.01));
             vec3 skyRefl = SkyRadiance(reflDir, 0.002);
@@ -557,7 +564,7 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     }
 
     float dayFactor = smoothstep(-0.18, 0.28, dot(wUp, L));
-    vec3 amb = (u_Air.sunLight.a > 0.5 ? vec3(0.035, 0.062, 0.115) : vec3(0.004)) * dayFactor * (0.4 + 0.6 * max(dot(N, wUp), 0.0));
+    vec3 amb = (airActive > 0.5 ? vec3(0.035, 0.062, 0.115) : vec3(0.004)) * dayFactor * (0.4 + 0.6 * max(dot(N, wUp), 0.0));
     lit += albedo * amb;
 
     outColor = ApplyAerialPerspectiveAndClouds(lit, viewDir * tHit, tHit);

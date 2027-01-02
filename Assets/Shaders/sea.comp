@@ -209,7 +209,9 @@ void main() {
             waterCol = mix(waterCol, foamLit, contactFoam * foamClear);
         }
         // Apply physical atmospheric transmittance + grazing horizon sky sheen on open-sea horizons (only when Murk > 0 & Air active)
-        if (u_ProbePlaces.seaTakes.w > 0.001 && u_Air.sunLight.a > 0.5) {
+        float seaMurkCoeff = u_ProbePlaces.seaTakes.w;
+        float airEnabled = u_Air.sunLight.a;
+        if (seaMurkCoeff > 0.001 && airEnabled > 0.5) {
             vec3 fromCam = p - u_View.camera.xyz;
             float camDist = length(fromCam);
             if (camDist > 120.0) {

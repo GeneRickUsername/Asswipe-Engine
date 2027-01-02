@@ -45,6 +45,7 @@ public sealed class GroundColliderSystem : EntitySystem
     }
 
     private readonly Dictionary<(Entity Planet, GroundPatch Patch), Tile> _tiles = new();
+    private readonly HashSet<StaticHandle> _solidHandles = new();
     private readonly Dictionary<Entity, int> _planetGradeVersions = new();
     private readonly ConcurrentQueue<(Entity Planet, GroundPatch Patch, int GradeVersion, GroundVertex[] Vertices)> _done = new();
     private readonly List<(Entity, GroundPatch)> _old = [];
@@ -55,6 +56,9 @@ public sealed class GroundColliderSystem : EntitySystem
 
     /// <summary>How many tiles are solid now.</summary>
     public int Solid => _tiles.Values.Count(t => t.Solid);
+
+    /// <summary>Whether a Bepu static handle belongs to a streamed planet ground tile.</summary>
+    public bool IsGround(StaticHandle handle) => _solidHandles.Contains(handle);
 
     public override void Update(float deltaTime)
     {
@@ -91,7 +95,9 @@ public sealed class GroundColliderSystem : EntitySystem
         foreach (var (key, tile) in _tiles) if (tile.Solid && (tile.Unused > Kept || !Core.World.IsAlive(key.Planet))) _old.Add(key);
         foreach (var key in _old)
         {
-            _bepu.RemoveStatic(_tiles[key].Handle);
+            var handle = _tiles[key].Handle;
+            _solidHandles.Remove(handle);
+            _bepu.RemoveStatic(handle);
             _tiles.Remove(key);
         }
     }
@@ -154,7 +160,12 @@ public sealed class GroundColliderSystem : EntitySystem
             if (key.Planet == planet) _old.Add(key);
         foreach (var key in _old)
         {
-            if (_tiles[key].Solid) _bepu.RemoveStatic(_tiles[key].Handle);
+            if (_tiles[key].Solid)
+            {
+                var handle = _tiles[key].Handle;
+                _solidHandles.Remove(handle);
+                _bepu.RemoveStatic(handle);
+            }
             _tiles.Remove(key);
         }
     }
@@ -180,5 +191,6 @@ public sealed class GroundColliderSystem : EntitySystem
         var at = frame.Out(GroundMesher.Middle(_ground.Of(planet.Get<PlanetComponent>()), patch));
         tile.Handle = _physics.Places.AddStatic(at, frame.TurnFloat, shape);
         tile.Solid = true;
+        _solidHandles.Add(tile.Handle);
     }
 }

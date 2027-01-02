@@ -34,9 +34,11 @@ layout(std140, set = 0, binding = 7) uniform LocalFluidParams {
 bool LocalSeaUv(vec3 n, float seaRadius, out vec2 uv, out float fade) {
     uv = vec2(0.0);
     fade = 0.0;
-    if (u_Fluid.upAndActive.w < 0.5 || u_Fluid.seaAnchorAndSize.w < 1.0) return false;
+    float fluidActive = u_Fluid.upAndActive.w;
+    float seaSpan = u_Fluid.seaAnchorAndSize.w;
+    if (fluidActive < 0.5 || seaSpan < 1.0) return false;
     vec3 rel = n * seaRadius - u_Fluid.seaAnchorAndSize.xyz;
-    uv = vec2(dot(rel, u_Fluid.tanU.xyz), dot(rel, u_Fluid.tanV.xyz)) / u_Fluid.seaAnchorAndSize.w + 0.5;
+    uv = vec2(dot(rel, u_Fluid.tanU.xyz), dot(rel, u_Fluid.tanV.xyz)) / seaSpan + 0.5;
     if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99) return false;
     float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
     fade = smoothstep(0.01, 0.14, edge);
@@ -46,9 +48,11 @@ bool LocalSeaUv(vec3 n, float seaRadius, out vec2 uv, out float fade) {
 bool LocalWindUv(vec3 n, float seaRadius, out vec2 uv, out float fade) {
     uv = vec2(0.0);
     fade = 0.0;
-    if (u_Fluid.upAndActive.w < 0.5 || u_Fluid.windAnchorAndSize.w < 1.0) return false;
+    float fluidActive = u_Fluid.upAndActive.w;
+    float windSpan = u_Fluid.windAnchorAndSize.w;
+    if (fluidActive < 0.5 || windSpan < 1.0) return false;
     vec3 rel = n * seaRadius - u_Fluid.windAnchorAndSize.xyz;
-    uv = vec2(dot(rel, u_Fluid.tanU.xyz), dot(rel, u_Fluid.tanV.xyz)) / u_Fluid.windAnchorAndSize.w + 0.5;
+    uv = vec2(dot(rel, u_Fluid.tanU.xyz), dot(rel, u_Fluid.tanV.xyz)) / windSpan + 0.5;
     if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99) return false;
     float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
     fade = smoothstep(0.01, 0.14, edge);

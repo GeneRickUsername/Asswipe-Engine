@@ -80,14 +80,17 @@ public sealed class CombatMovementSystem : EntitySystem
     public void OnSpaceCrossed(Entity<CombatMovementComponent> ent, ref SpaceCrossedEvent ev)
     {
         ref var move = ref ent.Comp;
-        TransformMovementForSpace(ent, ref move, in ev);
+        // SpaceSystem.Cross already rotated Velocity (plus Added) and Yaw via SpaceSystem.Turn before raising SpaceCrossedEvent;
+        // only transform the extra movement fields (WallNormal, PendingHitVelocity, ManeuverDirection, MoveDirection) here!
+        TransformMovementForSpace(ent, ref move, in ev, transformVelocityAndYaw: false);
     }
 
     /// <summary>Pure helper (also used by unit tests) to transform movement state across a <see cref="SpaceCrossedEvent"/>.</summary>
-    public static void TransformMovementForSpace(Entity entity, ref CombatMovementComponent move, in SpaceCrossedEvent ev)
+    public static void TransformMovementForSpace(Entity entity, ref CombatMovementComponent move, in SpaceCrossedEvent ev, bool transformVelocityAndYaw = true)
     {
         Quaternion turn = ev.Turn.LengthSquared() > 1e-8f ? Quaternion.Normalize(ev.Turn) : Quaternion.Identity;
-        move.Velocity = ev.Linear(move.Velocity, Vector3.Zero);
+        if (transformVelocityAndYaw)
+            move.Velocity = ev.Linear(move.Velocity, Vector3.Zero);
         if (move.PendingHitVelocity.LengthSquared() > 1e-6f)
             move.PendingHitVelocity = Vector3.Transform(move.PendingHitVelocity, turn);
         if (move.WallNormal.LengthSquared() > 1e-6f)
@@ -109,7 +112,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 move.Yaw = YawOf(up, -move.WallNormal);
             }
         }
-        else if (alive && entity.Has<TransformComponent>())
+        else if (transformVelocityAndYaw && alive && entity.Has<TransformComponent>())
         {
             Vector3 fwd = Vector3.Transform(Vector3.UnitZ, entity.Get<TransformComponent>().Rotation);
             move.Yaw = YawOf(up, fwd);
