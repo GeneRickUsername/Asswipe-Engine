@@ -145,6 +145,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
     /// <summary>Reads a model without putting it on the graphics card.</summary>
     public unsafe MeshData ReadFile(string filePath, Vector3 offset = default)
     {
+        filePath = Asswipe.Shared.Engine.AssetPaths.Resolve(filePath);
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Mesh not found: '{filePath}'");
 
