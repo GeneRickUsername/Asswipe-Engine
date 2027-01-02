@@ -157,6 +157,14 @@ public class Program
             app.ConfigureFurOverlayCapture(outDir);
         }
 
+        // Topic Dialogue UI visual capture mode: --capture-dialogue <outDir>
+        int dlgArg = Array.IndexOf(args, "--capture-dialogue");
+        if (dlgArg >= 0)
+        {
+            string outDir = dlgArg + 1 < args.Length ? args[dlgArg + 1] : "dialogue_shots";
+            app.ConfigureDialogueCapture(outDir);
+        }
+
         app.InitializeAndRun();
     }
 }

@@ -301,18 +301,25 @@ public sealed class TopicDialogueSystem : EntitySystem
             var entries = memory.JournalLog.TakeLast(MaxTranscriptLines).ToList();
             if (entries.Count == 0)
             {
-                SpawnTranscriptRow("(Your journal is empty.)");
+                SpawnTranscriptRow("(Your journal is empty.)", new Vector4(0.72f, 0.68f, 0.60f, 1f));
             }
             else
             {
                 foreach (var j in entries)
-                    SpawnTranscriptRow($"[{j.QuestId} #{j.Stage}] {j.Text}");
+                    SpawnTranscriptWrapped($"[{j.QuestId} #{j.Stage}] {j.Text}", new Vector4(0.93f, 0.90f, 0.83f, 1f));
             }
         }
         else
         {
+            var wrappedLines = new List<(string Text, Vector4 Color)>();
             foreach (var (speaker, line) in _transcript)
-                SpawnTranscriptRow($"{speaker}: {line}");
+            {
+                wrappedLines.Add(($"{speaker}:", new Vector4(0.95f, 0.84f, 0.58f, 1f)));
+                foreach (string seg in WrapText(line, 68))
+                    wrappedLines.Add(("  " + seg, new Vector4(0.93f, 0.90f, 0.83f, 1f)));
+            }
+            foreach (var (text, col) in wrappedLines.TakeLast(7))
+                SpawnTranscriptRow(text, col);
 
             var shownLinks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var span in _currentSpans)
@@ -352,12 +359,43 @@ public sealed class TopicDialogueSystem : EntitySystem
         }
     }
 
-    private void SpawnTranscriptRow(string text)
+    private void SpawnTranscriptWrapped(string text, Vector4 color)
+    {
+        foreach (string seg in WrapText(text, 70))
+            SpawnTranscriptRow(seg, color);
+    }
+
+    private void SpawnTranscriptRow(string text, Vector4? color = null)
     {
         Entity row = Proto.SpawnWidget("DialogueTranscriptLine", parent: _transcriptList);
         if (row == Entity.Null) return;
-        SetText(row, text);
+        if (row.Has<WidgetTextComponent>())
+        {
+            ref var wt = ref row.Get<WidgetTextComponent>();
+            wt.Text = text;
+            if (color.HasValue) wt.Color = color.Value;
+        }
         _spawnedTranscript.Add(row);
+    }
+
+    private static List<string> WrapText(string text, int maxChars)
+    {
+        var lines = new List<string>();
+        if (string.IsNullOrEmpty(text)) return lines;
+        string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var cur = new System.Text.StringBuilder();
+        foreach (string w in words)
+        {
+            if (cur.Length > 0 && cur.Length + 1 + w.Length > maxChars)
+            {
+                lines.Add(cur.ToString());
+                cur.Clear();
+            }
+            if (cur.Length > 0) cur.Append(' ');
+            cur.Append(w);
+        }
+        if (cur.Length > 0) lines.Add(cur.ToString());
+        return lines;
     }
 
     private void ClearWidgets(List<Entity> list)

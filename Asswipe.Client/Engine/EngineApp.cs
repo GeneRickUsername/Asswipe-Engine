@@ -108,6 +108,11 @@ public abstract class EngineApp : EngineClass, IDisposable
     private int _furOverlayCaptureStep;
     private int _furOverlayCaptureWaitFrames;
 
+    private string? _dialogueCaptureDir;
+    private int _dialogueCaptureStep;
+    private int _dialogueCaptureWaitFrames;
+    private Arch.Core.Entity _dialogueCaptureNpc = Arch.Core.Entity.Null;
+
     private string? _benchMap;
     private string _benchProto = "BlueHeavyTrooper";
     private string _benchMode = "normal";
@@ -227,6 +232,14 @@ public abstract class EngineApp : EngineClass, IDisposable
         _furOverlayCaptureDir = outDir;
         _furOverlayCaptureStep = 0;
         _furOverlayCaptureWaitFrames = 10;
+    }
+
+    public void ConfigureDialogueCapture(string outDir)
+    {
+        Input.AllowCursorCapture = false;
+        _dialogueCaptureDir = outDir;
+        _dialogueCaptureStep = 0;
+        _dialogueCaptureWaitFrames = 24;
     }
 
     /// <summary>When false, skips the 60 FPS sleep cap (used by benchmarks and headless test scenarios).</summary>
@@ -824,6 +837,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (_furOverlayCaptureDir != null)
         {
             StepFurOverlayCapture(swapchain);
+        }
+        if (_dialogueCaptureDir != null)
+        {
+            StepDialogueCapture(swapchain);
         }
 
         if (_benchMap != null)
@@ -2129,6 +2146,106 @@ public abstract class EngineApp : EngineClass, IDisposable
                 _animCaptureDir = null;
                 RequestClose();
             }
+        }
+    }
+
+    private void StepDialogueCapture(VulkanSwapchain swapchain)
+    {
+        var sp = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.SinglePlayerSystem>();
+        var dlg = IoCManager.Resolve<Asswipe.Client.Systems.Dialogue.TopicDialogueSystem>();
+
+        void Save(string name)
+        {
+            Directory.CreateDirectory(_dialogueCaptureDir!);
+            string path = Path.Combine(_dialogueCaptureDir!, name);
+            var img = swapchain.SwapchainImages[swapchain.ImageIndex];
+            TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, path);
+            Console.WriteLine($"[DialogueCapture] Saved {Path.GetFullPath(path)}");
+        }
+
+        if (_dialogueCaptureStep == 0)
+        {
+            sp.Play("Solar");
+            _dialogueCaptureStep = 1;
+            _dialogueCaptureWaitFrames = 28;
+            return;
+        }
+        if (--_dialogueCaptureWaitFrames > 0) return;
+
+        switch (_dialogueCaptureStep)
+        {
+            case 1:
+            {
+                // Spawn a talkable NPC right in front of the player in town
+                var player = sp.PlayerEntity;
+                if (player.IsAlive() && player.Has<Asswipe.Shared.Components.TransformComponent>())
+                {
+                    var pt = player.Get<Asswipe.Shared.Components.TransformComponent>();
+                    var pm = player.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+                    var up = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, pt.Rotation);
+                    var fwd = Asswipe.Shared.Systems.Movement.CombatMovementSystem.Forward(up, pm.Yaw);
+                    var right = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(fwd, up));
+                    // Place NPC slightly to the left of center so he stands clearly visible next to the dialogue box!
+                    var offset = fwd * 2.4f - right * 1.15f;
+                    var npcPos = pt.Position + new Silk.NET.Maths.Vector3D<double>(offset.X, offset.Y, offset.Z);
+
+                    // Ensure starter topics + sample lines exist even if launched without --game
+                    var pmgr = Core.PrototypeManager;
+                    if (pmgr.TryIndex<Asswipe.Shared.Dialogue.DialogueTopicPrototype>("City Gate") == null)
+                    {
+                        pmgr.RegisterDataPrototype(new Asswipe.Shared.Dialogue.DialogueTopicPrototype { ID = "City Gate", DisplayName = "City Gate", StartingKnown = true });
+                        pmgr.RegisterDataPrototype(new Asswipe.Shared.Dialogue.DialogueTopicPrototype { ID = "Island 2", DisplayName = "Island 2", StartingKnown = true });
+                        pmgr.RegisterDataPrototype(new Asswipe.Shared.Dialogue.DialogueTopicPrototype { ID = "Manila folder", DisplayName = "Manila folder", StartingKnown = true });
+                        pmgr.RegisterDataPrototype(new Asswipe.Shared.Dialogue.DialogueTopicPrototype { ID = "Pawn Broker", DisplayName = "Pawn Broker", StartingKnown = false });
+                        pmgr.RegisterDataPrototype(new Asswipe.Shared.Dialogue.DialogueTopicPrototype { ID = "wind charts", DisplayName = "wind charts", StartingKnown = false });
+                    }
+
+                    var npc = Core.SpawnFromPrototype("PlayerCharacter");
+                    if (npc.IsAlive())
+                    {
+                        if (npc.Has<Asswipe.Shared.Components.TransformComponent>())
+                        {
+                            ref var nt = ref npc.Get<Asswipe.Shared.Components.TransformComponent>();
+                            nt.Position = npcPos;
+                            nt.Rotation = pt.Rotation;
+                        }
+                        if (npc.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
+                        {
+                            ref var nm = ref npc.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+                            nm.PlayerControlled = false;
+                            nm.Yaw = Asswipe.Shared.Movement.LaneMath.WrapAngle(pm.Yaw + MathF.PI);
+                        }
+                        var npcDlg = new Asswipe.Shared.Dialogue.DialogueNpcComponent
+                        {
+                            NpcId = "CityGateGuard",
+                            DisplayName = "City Gate Guard",
+                            Faction = "Guards",
+                            Disposition = 45,
+                            CurrentState = "DEFAULT",
+                            LocalTopics = new List<string> { "City Gate", "Pawn Broker" }
+                        };
+                        if (npc.Has<Asswipe.Shared.Dialogue.DialogueNpcComponent>()) npc.Set(npcDlg);
+                        else Core.World.Add(npc, npcDlg);
+
+                        _dialogueCaptureNpc = npc;
+                        dlg.OpenConversation(player, npc);
+                    }
+                }
+                _dialogueCaptureStep = 2;
+                _dialogueCaptureWaitFrames = 14;
+                break;
+            }
+            case 2:
+                Save("01_dialogue_greeting.png");
+                dlg.SelectChoice("GATE_PAWN");
+                _dialogueCaptureStep = 3;
+                _dialogueCaptureWaitFrames = 10;
+                break;
+            case 3:
+                Save("02_dialogue_choice_and_links.png");
+                _dialogueCaptureDir = null;
+                RequestClose();
+                break;
         }
     }
 
