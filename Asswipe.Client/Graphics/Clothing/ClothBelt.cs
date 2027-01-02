@@ -18,8 +18,10 @@ public static class ClothBelt
 
         // The widest of what is under it, so that it clears the body at both edges.
         var hull = Hull(skin.Concat(Slice(body, middle + half)).Concat(Slice(body, middle - half)).Select(p => new Vector2(p.At.X, p.At.Z)).ToList());
+        if (hull.Count < 3) return write.Done();
         float round = 0f;
         for (int i = 0; i < hull.Count; i++) round += Vector2.Distance(hull[i], hull[(i + 1) % hull.Count]);
+        if (round < 1e-4f) return write.Done();
 
         float off = body.Fit.SkinGap + MathF.Max(0, layer) * body.Fit.LayerGap + part.Loose;
         var ring = new (Vector3 At, Vector3 Out, SkinPoint Skin)[Steps];

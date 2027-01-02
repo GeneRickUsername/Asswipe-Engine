@@ -54,7 +54,8 @@ public sealed class ClothMesh
         {
             var (p, n) = (vertices[i].Position, vertices[i].Normal);
             vertices[i].Position = new Vector3(p.X, (p.Z - low.Z) * flat, middle - p.Y);
-            vertices[i].Normal = Vector3.Normalize(new Vector3(n.X * flat, n.Z, -n.Y * flat));
+            var fn = new Vector3(n.X * flat, n.Z, -n.Y * flat);
+            vertices[i].Normal = fn.LengthSquared() > 1e-12f ? Vector3.Normalize(fn) : Vector3.UnitY;
             (vertices[i].BoneIndices, vertices[i].BoneWeights) = (default, default);
         }
         return new MeshData(vertices, worn.Indices, null);
@@ -219,7 +220,8 @@ public sealed class ClothMesh
     private Pull Swing(in SkinPoint p, float share)
     {
         uint left = _body.Bones.BoneInfo[_body.Fit.LeftLeg[0]].Index, right = _body.Bones.BoneInfo[_body.Fit.RightLeg[0]].Index;
-        float side = (_body.Joints[Limb.LeftLeg][0].X - _body.Middle.X), t = Math.Clamp((p.At.X - _body.Middle.X) / (side * 2f) + 0.5f, 0f, 1f);
+        float side = _body.Joints[Limb.LeftLeg][0].X - _body.Middle.X;
+        float t = MathF.Abs(side) > 1e-5f ? Math.Clamp((p.At.X - _body.Middle.X) / (side * 2f) + 0.5f, 0f, 1f) : 0.5f;
         t = t * t * (3f - 2f * t);
         return Pull.Between(p.Pull, new Pull(new(left, right, 0, 0), new Vector4(t, 1f - t, 0f, 0f)), share);
     }

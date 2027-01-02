@@ -156,8 +156,13 @@ vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistanc
 
     vec3 rayOrigin = worldPos + (N * normalCoeff) + (rayDir * dirCoeff);
 
-    // The start is small since rayOrigin was already moved, and the end moves with it.
-    return LightThroughMasked(rayOrigin, 0.001, rayDir, maxDistance - (dirCoeff * 2.0), cullMask);
+    // Use pure hardware-opaque traversal (zero candidate-triangle loop) beyond 45 m or on foliage/grass where
+    // colored glass transmission shadows are invisible; keep full multi-pane glass shadows up close (< 45 m).
+    float rayFar = max(maxDistance - (dirCoeff * 2.0), 0.0);
+    if (distToCam > 45.0 || materialId == 13u) {
+        return LightThroughOpaqueMasked(rayOrigin, 0.001, rayDir, rayFar, cullMask);
+    }
+    return LightThroughMasked(rayOrigin, 0.001, rayDir, rayFar, cullMask);
 }
 
 // =============================================================================
@@ -272,6 +277,7 @@ void main() {
 
         if (lightType == 0) { // Directional Light
             L = normalize(-light.direction.xyz);
+            maxDistance = distToCam < 80.0 ? 350.0 : (distToCam < 250.0 ? 800.0 : 2000.0);
         } 
         else if (lightType == 1) { // Point Light
             vec3 lightVec = light.position.xyz - worldPos;
@@ -297,18 +303,20 @@ void main() {
             attenuation *= spotIntensity;
         }
 
-        // Early backface culling: skip raytracing if the surface faces away from the light (and the scattering wrap)
+        vec3 radiance = light.color.rgb * light.color.a * attenuation;
+        // Early backface & negligible-radiance culling: skip RT shadow ray if facing away or at negligible falloff tail
         float NdotLRaw = dot(N, L);
         float NdotL = max(NdotLRaw, 0.0);
         float wrapped = wrap > 0.0 ? max((NdotLRaw + wrap) / (1.0 + wrap), 0.0) : NdotL;
         vec3 shadowFactor = vec3(0.0);
 
-        if (wrapped > 0.0 || isCanopyLeaf) {
-            bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
+        float radPeak = max(radiance.r, max(radiance.g, radiance.b));
+        if ((wrapped > 0.0 || isCanopyLeaf) && (lightType == 0u || radPeak * max(wrapped, 0.25) > 0.004)) {
+            bool farGrass = (materialId == 13u && !isCanopyLeaf && distToCam > 55.0);
+            bool traced = !farGrass && (lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough);
             shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam, materialId, shadowMask) : vec3(1.0);
         }
 
-        vec3 radiance = light.color.rgb * light.color.a * attenuation;
         // Sunlight comes through the planet's air: redder and weaker when low, gone once the planet is in the way.
         // Uses camera-relative (u_Air.camera.xyz + fromCamera) to stay exact even on 6,371 km Earth-scale planets!
         if (float(lightType == 0u) * u_Air.sunLight.a > 0.5) {
@@ -367,7 +375,8 @@ void main() {
         ambient = mix(min(ambient, open), open, smoothstep(0.7, 1.0, distToCam / (u_ProbePlaces.look.x * float(1 << PROBE_LEVELS))));
         if (materialId != WATER) ambient *= SeaLeavesSky(worldPos);
     }
-    if (pc.clusterParams.z > 0.5) {
+    // Skip expensive 3D probe SSBO fetches past 110 m in open daylight (outdoor hills use fast sky ambient!)
+    if (pc.clusterParams.z > 0.5 && (distToCam < 110.0 || u_ProbePlaces.skyLight.a <= 0.5)) {
         float known = ProbeLight(worldPos, N, bounced);
         ambient = mix(ambient, bounced / PI, known);
     }

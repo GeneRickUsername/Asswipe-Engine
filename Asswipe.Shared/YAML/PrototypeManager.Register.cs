@@ -93,6 +93,7 @@ public sealed partial class PrototypeManager
                 string? cachedKey = cached.Components.Keys.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
                 if (cachedKey == null) { cached.Components[key] = fresh; continue; }
                 var target = cached.Components[cachedKey];
+                if (Inherited(cached, target)) { GiveOwn(cached, target, fresh); continue; }
                 target.Clear();
                 foreach (var (field, value) in fresh) target[field] = value;
             }

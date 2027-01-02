@@ -16,7 +16,7 @@ public sealed class ClothBodySystem : EntitySystem
 {
     [Dependency] private VulkanMeshManager _meshes = default!;
 
-    private readonly Dictionary<uint, ClothBody?> _bodies = new();
+    private readonly Dictionary<uint, (VulkanMeshAsset? Asset, ClothBody? Body)> _bodies = new();
     private readonly Dictionary<ClothBody, int> _keys = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Entity, Entity> _skins = new();
     private readonly List<Entity> _subtree = new();
@@ -53,10 +53,13 @@ public sealed class ClothBodySystem : EntitySystem
     /// <summary>The body of a mesh. Null for one that no clothes are made for.</summary>
     public ClothBody? Of(uint mesh)
     {
-        if (_bodies.TryGetValue(mesh, out var known)) return known;
         var asset = _meshes.GetMesh(mesh);
-        return _bodies[mesh] = asset is { SkinSourceVertices: { } vertices, SkinSourceIndices: { } indices, SkeletonData: { } bones }
+        if (asset == null) return null;
+        if (_bodies.TryGetValue(mesh, out var known) && ReferenceEquals(known.Asset, asset)) return known.Body;
+        var body = asset is { SkinSourceVertices: { } vertices, SkinSourceIndices: { } indices, SkeletonData: { } bones }
             ? Measure(vertices, indices, bones) : null;
+        _bodies[mesh] = (asset, body);
+        return body;
     }
 
     /// <summary>The body that clothes are cut for when nobody wears them.</summary>

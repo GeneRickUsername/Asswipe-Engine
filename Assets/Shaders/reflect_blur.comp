@@ -7,14 +7,14 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "reflect.glsl"
 layout(push_constant) uniform Push { ivec4 step_; } pc; // x which time
 
-const int TAPS = 12;
+const int TAPS = 8;
 
 void main() {
     ivec2 at = ivec2(gl_GlobalInvocationID.xy), size = imageSize(u_To);
     if (any(greaterThanEqual(at, size))) return;
     vec4 own = texelFetch(u_From, at, 0);
     Shiny s;
-    if (own.a <= 0.0 || !ShinyAt(FullPixel(at), s)) { imageStore(u_To, at, own); return; }
+    if (own.a <= 0.0 || !ShinyAt(FullPixel(at), s) || s.roughness < 0.06) { imageStore(u_To, at, own); return; }
     // How wide the cone of what a rough surface mirrors is where it hits, as the camera sees it.
     float cone = s.roughness * s.roughness * 1.2;
     float radius = min(cone * own.a / (s.away + own.a) * u_View.forward.w * 0.5, float(size.y) * 0.06);

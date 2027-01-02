@@ -45,7 +45,7 @@ public sealed class ClothingArmorSystem : EntitySystem
                 if (part.Material.Length == 0 || part.ThicknessMm <= 0f) continue;
                 under ??= SkinUnder(body, ev.Hit, bone);
                 if (!new ClothCut(body, part).Protects(under.Value)) continue;
-                float off = part.Thickness + part.Loose;
+                float off = body.Fit.SkinGap + MathF.Max(0, clothing.Comp.Layer) * body.Fit.LayerGap + part.Thickness + part.Loose;
                 Add(piece, own, name, part.Material, part.ThicknessMm, MathF.Max(0f, (float)(ev.Hit.Point - ev.From).Length - off), ev.Hit.Normal, ev.Into);
             }
         }
@@ -54,18 +54,24 @@ public sealed class ClothingArmorSystem : EntitySystem
         foreach (var (name, part) in clothing.Comp.WornHard)
         {
             var model = ModelOf(piece, clothing.Comp.Revision, name, part);
+            int count = Math.Max(1, model.Panels.Count);
             int own = index;
-            index += Math.Max(1, model.Panels.Count);
+            index += count;
             var pose = HardPose.Of(part);
-            Cross(pose, ref ev);
-            if (part.Mirror && body != null) Cross(pose.Mirrored(body), ref ev);
+            Cross(pose, own, ref ev);
+            if (part.Mirror && body != null)
+            {
+                int mirrorOwn = index;
+                index += count;
+                Cross(pose.Mirrored(body), mirrorOwn, ref ev);
+            }
 
-            void Cross(HardPose at, ref WornLayersHitEvent hit)
+            void Cross(HardPose at, int slotIndex, ref WornLayersHitEvent hit)
             {
                 if (!map.TryGetValue(at.Bone, out var on) || !SkeletonHierarchy.IsAlive(on)) return;
                 var (place, turn, size) = at.In(SkeletonHierarchy.ComputeWorldMatrix(on), body);
-                if (model.Panels.Count > 0) CrossPanels(piece, own, model, place, turn, part.Scale * size, hit);
-                else CrossModel(piece, own, name, part, model, place, turn, part.Scale * size, hit);
+                if (model.Panels.Count > 0) CrossPanels(piece, slotIndex, model, place, turn, part.Scale * size, hit);
+                else CrossModel(piece, slotIndex, name, part, model, place, turn, part.Scale * size, hit);
             }
         }
 
@@ -114,7 +120,8 @@ public sealed class ClothingArmorSystem : EntitySystem
         var from = Vector3.Transform((ev.From - at).ToFloat(), back) / scale;
         var along = Vector3.Transform(ev.Direction, back) / scale;
         if (!shape.Hit(from, along, out float distance, out var normal) || distance > ev.Reach) return;
-        var out_ = Vector3.Normalize(Vector3.Transform(normal / scale, turn));
+        var rawOut = Vector3.Transform(normal / scale, turn);
+        var out_ = rawOut.LengthSquared() > 1e-12f ? Vector3.Normalize(rawOut) : -ev.Direction;
         Add(piece, index, name, part.Material, part.ThicknessMm, distance, Vector3.Dot(out_, ev.Direction) <= 0f ? out_ : -out_, ev.Into);
     }
 

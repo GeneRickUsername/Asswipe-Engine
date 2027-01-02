@@ -30,17 +30,28 @@ public sealed partial class PrototypeManager
     {
         string key = proto.Own.Keys.Concat(proto.Components.Keys).FirstOrDefault(k => string.Equals(k, component, StringComparison.OrdinalIgnoreCase)) ?? component;
         proto.Own[key] = own;
-        MergeAgain(proto, key);
+        MergeAgain(proto, key, new HashSet<EntityPrototype>(ReferenceEqualityComparer.Instance));
     }
 
-    private void MergeAgain(EntityPrototype proto, string key)
+    private void MergeAgain(EntityPrototype proto, string key, HashSet<EntityPrototype> visited)
     {
+        if (!visited.Add(proto)) return;
         var parent = string.IsNullOrEmpty(proto.Parent) ? null : _prototypes.GetValueOrDefault(proto.Parent);
-        var above = parent?.Components.GetValueOrDefault(key);
-        var own = proto.Own.GetValueOrDefault(key);
+        var above = LookupIgnoreCase(parent?.Components, key);
+        var own = LookupIgnoreCase(proto.Own, key);
         if (own == null && above == null) return;
-        proto.Components[key] = own == null ? above! : above == null ? own : Merged(above, own);
+        string targetKey = proto.Components.Keys.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) ?? key;
+        proto.Components[targetKey] = own == null ? above! : above == null ? own : Merged(above, own);
         foreach (var child in _prototypes.Values.ToList())
-            if (child != proto && string.Equals(child.Parent, proto.ID, StringComparison.OrdinalIgnoreCase)) MergeAgain(child, key);
+            if (child != proto && string.Equals(child.Parent, proto.ID, StringComparison.OrdinalIgnoreCase)) MergeAgain(child, key, visited);
+    }
+
+    private static Dictionary<string, object>? LookupIgnoreCase(Dictionary<string, Dictionary<string, object>>? map, string key)
+    {
+        if (map == null) return null;
+        if (map.TryGetValue(key, out var exact)) return exact;
+        foreach (var (k, v) in map)
+            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) return v;
+        return null;
     }
 }

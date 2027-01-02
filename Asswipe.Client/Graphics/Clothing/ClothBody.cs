@@ -87,10 +87,11 @@ public sealed class ClothBody
         if (!body.FindLimbs()) return null;
         body.Weld(vertices, indices);
         body.DropBits();
+        if (body.Triangles.Count == 0) return null;
         body.PointOut();
         body.Refine(fit.Grain);
         body.Measure();
-        return body.Triangles.Count > 0 ? body : null;
+        return body;
     }
 
     public bool Has(string bone) => Bones.BoneInfo.ContainsKey(bone);
@@ -167,6 +168,22 @@ public sealed class ClothBody
         var sizes = Triangles.GroupBy(t => Find(t.A)).ToDictionary(g => g.Key, g => g.Count());
         int most = sizes.MaxBy(s => s.Value).Key;
         Triangles.RemoveAll(t => Find(t.A) != most);
+        // Compact Points to drop detached eye/teeth/bit vertices so Measure(), SkinUnder(), and PlaceAt() never pick orphans!
+        var remap = new int[Points.Count];
+        Array.Fill(remap, -1);
+        var kept = new List<SkinPoint>(Points.Count);
+        int Keep(int idx)
+        {
+            if (remap[idx] < 0) { remap[idx] = kept.Count; kept.Add(Points[idx]); }
+            return remap[idx];
+        }
+        for (int i = 0; i < Triangles.Count; i++)
+        {
+            var (a, b, c) = Triangles[i];
+            Triangles[i] = (Keep(a), Keep(b), Keep(c));
+        }
+        Points.Clear();
+        Points.AddRange(kept);
     }
 
     private void PointOut()

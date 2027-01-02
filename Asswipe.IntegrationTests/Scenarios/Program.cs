@@ -40,14 +40,22 @@ public static class Program
     /// </summary>
     private static int PrintShardFilter(int shardIndex, int shardCount)
     {
+        bool skipRender = string.Equals(Environment.GetEnvironmentVariable("INTEGRATION_SKIP_RENDER"), "1", StringComparison.OrdinalIgnoreCase);
         var asm = typeof(Program).Assembly;
         var rendersByRunType = new Dictionary<Type, bool>();
         var scenariosByName = ScenarioRegistry.All().ToDictionary(s => s.Name, s => s.Renders, StringComparer.Ordinal);
         foreach (var t in asm.GetTypes())
         {
             if (!t.IsClass || t.IsAbstract || !t.Name.EndsWith("Run", StringComparison.Ordinal)) continue;
-            // Estimate whether this fixture runs a rendering scenario from matching scenario name heuristics.
-            bool renders = scenariosByName.Any(kv => kv.Value && t.Name.Replace("Run", "", StringComparison.Ordinal).Equals(kv.Key.Replace("-", "", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase));
+            // Match fixture type (e.g. EffectRun -> "effects", SkinFluidRun -> "skin-fluids", GlareRun -> "glare")
+            string stem = t.Name[..^3];
+            bool renders = scenariosByName.Any(kv =>
+            {
+                if (!kv.Value) return false;
+                string key = kv.Key.Replace("-", "", StringComparison.Ordinal);
+                return key.Equals(stem, StringComparison.OrdinalIgnoreCase)
+                    || key.Equals(stem + "s", StringComparison.OrdinalIgnoreCase);
+            });
             rendersByRunType[t] = renders;
         }
 
@@ -57,12 +65,15 @@ public static class Program
                 .Any(m => m.GetCustomAttributes<FactAttribute>(inherit: true).Any()))
             .Select(t =>
             {
-                var fixture = t.GetInterfaces()
-                    .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IClassFixture<>))
-                    ?.GetGenericArguments()[0];
-                int weight = fixture == null ? 0 : (rendersByRunType.TryGetValue(fixture, out bool r) && r ? 2 : 1);
-                return (Type: t, Weight: weight);
+                var fixtures = t.GetInterfaces()
+                    .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IClassFixture<>))
+                    .Select(i => i.GetGenericArguments()[0])
+                    .ToArray();
+                bool isRender = fixtures.Any(f => rendersByRunType.TryGetValue(f, out bool r) && r);
+                int weight = fixtures.Length == 0 ? 0 : (isRender ? 2 : 1);
+                return (Type: t, Weight: weight, IsRender: isRender);
             })
+            .Where(x => !skipRender || !x.IsRender)
             .OrderByDescending(x => x.Weight)
             .ThenBy(x => x.Type.FullName, StringComparer.Ordinal)
             .ToArray();

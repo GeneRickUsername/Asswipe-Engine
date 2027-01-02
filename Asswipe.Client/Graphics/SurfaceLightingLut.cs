@@ -36,7 +36,7 @@ public sealed class SurfaceLightingLut : EngineClass, IDisposable
     public readonly record struct SurfaceDefaults(float Specular, float Translucency, float ViewRoughness);
 
     private readonly GpuRow[] _rows = new GpuRow[MaxRows];
-    private readonly SurfaceDefaults[] _surfaces = new SurfaceDefaults[8];
+    private readonly SurfaceDefaults[] _surfaces = new SurfaceDefaults[MaxRows];
     private bool _loaded;
 
     public VulkanBuffer Buffer { get; private set; } = null!;
@@ -88,7 +88,7 @@ public sealed class SurfaceLightingLut : EngineClass, IDisposable
         LogInfo($"Loaded {dict.Count} surface lighting rows.");
     }
 
-    public SurfaceDefaults Defaults(SurfaceMaterial type) => (uint)type < (uint)_surfaces.Length ? _surfaces[(int)type] : _surfaces[0];
+    public SurfaceDefaults Defaults(SurfaceMaterial type) => (uint)type < (uint)_surfaces.Length ? _surfaces[(int)type] : new SurfaceDefaults(0.5f, 0f, 0f);
 
     public GpuRow Row(int materialId) => _rows[Math.Clamp(materialId, 0, MaxRows - 1)];
 

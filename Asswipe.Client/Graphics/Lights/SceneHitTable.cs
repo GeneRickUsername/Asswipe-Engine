@@ -93,6 +93,11 @@ public sealed unsafe class SceneHitTable : IDisposable
                         SurfaceMaterial.Metal   => 0.30f,
                         SurfaceMaterial.Leather => 0.70f,
                         SurfaceMaterial.Wood    => 0.75f,
+                        SurfaceMaterial.Plaster => 0.88f,
+                        SurfaceMaterial.Stone   => 0.68f,
+                        SurfaceMaterial.Mud     => 0.65f,
+                        SurfaceMaterial.Cloth   => 0.88f,
+                        SurfaceMaterial.Mail    => 0.42f,
                         _                       => 0.40f
                     };
                     float spec = def.Specular;

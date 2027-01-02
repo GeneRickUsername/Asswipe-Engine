@@ -44,14 +44,24 @@ public sealed class ClothingSystem : EntitySystem
 
     private readonly Dictionary<Entity, Shown> _shown = new();
     private readonly List<Entity> _list = new();
+    private readonly List<Entity> _gone = new();
 
     public override void Update(float deltaTime)
     {
         _list.Clear();
         Core.World.Query(in Clothes, (Entity e) => _list.Add(e));
         foreach (var e in _list) Show(e);
-        foreach (var gone in _shown.Keys.Where(e => !SkeletonHierarchy.IsAlive(e) || !e.Has<ClothingComponent>()).ToList()) Drop(gone);
+        if (_shown.Count > 0)
+        {
+            _gone.Clear();
+            foreach (var e in _shown.Keys)
+                if (!SkeletonHierarchy.IsAlive(e) || !e.Has<ClothingComponent>()) _gone.Add(e);
+            foreach (var gone in _gone) Drop(gone);
+        }
     }
+
+    [Event]
+    public void OnEntityBeforeDeleted(ref EntityBeforeDeletedEvent ev) => Drop(ev.Entity);
 
     /// <summary>The visible entities of a piece of clothing, soft ones first.</summary>
     public IReadOnlyList<Entity> VisualsOf(Entity clothing) =>
@@ -112,7 +122,7 @@ public sealed class ClothingSystem : EntitySystem
                 if (worn)
                 {
                     visual.Add(skin.Get<SkinnedMeshComponent>() with { BoneMatrixOffset = 0 });
-                    visual.Add(new WornClothComponent());
+                    visual.Add(new WornClothComponent { Skin = skin });
                 }
                 shown.Soft.Add((visual, made));
             }

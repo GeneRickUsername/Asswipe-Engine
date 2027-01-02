@@ -380,12 +380,20 @@ public sealed class GrassPass : EngineClass, IDisposable
         _cullUboFar.GetMappedSpan<GrassCullUbo>()[(int)f]  = _stagedFar;
 
         Vector4 dummyPush = Vector4.Zero;
+        // All 3 grass culling rings write disjoint SSBO/indirect ranges -> dispatch in parallel without inter-ring GPU stalls!
+        bool dispatched = false;
         if (_stagedNearGx > 0 && _stagedNearGy > 0)
-            _compute.Run(cmd, f * RingCount + 0u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedNearGx + 15u) / 16u, (_stagedNearGy + 15u) / 16u);
+        {
+            _compute.Run(cmd, f * RingCount + 0u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedNearGx + 15u) / 16u, (_stagedNearGy + 15u) / 16u, barrier: true);
+            dispatched = true;
+        }
         if (_stagedMidGx > 0 && _stagedMidGy > 0)
-            _compute.Run(cmd, f * RingCount + 1u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedMidGx + 15u) / 16u, (_stagedMidGy + 15u) / 16u);
+        {
+            _compute.Run(cmd, f * RingCount + 1u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedMidGx + 15u) / 16u, (_stagedMidGy + 15u) / 16u, barrier: !dispatched);
+            dispatched = true;
+        }
         if (_stagedFarGx > 0 && _stagedFarGy > 0)
-            _compute.Run(cmd, f * RingCount + 2u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedFarGx + 15u) / 16u, (_stagedFarGy + 15u) / 16u);
+            _compute.Run(cmd, f * RingCount + 2u, "Assets/Shaders/grass_cull.comp", dummyPush, (_stagedFarGx + 15u) / 16u, (_stagedFarGy + 15u) / 16u, barrier: !dispatched);
 
         // Barrier: Compute shader writes -> DrawIndirect command read & Vertex shader SSBO read
         MemoryBarrier barrier = new()

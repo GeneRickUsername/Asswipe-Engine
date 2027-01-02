@@ -86,6 +86,7 @@ public sealed class LocalFluidPass : EngineClass, IDisposable
     private readonly List<GpuFluidImpulse> _stagedSeaImpulses = new(MaxImpulses);
     private readonly List<GpuFluidImpulse> _stagedWindImpulses = new(MaxImpulses);
     private float _stagedDt = 1f / 60f;
+    private bool _stagedSeaActive;
 
     public unsafe void Initialize(uint framesInFlight = 2)
     {
@@ -186,10 +187,12 @@ public sealed class LocalFluidPass : EngineClass, IDisposable
         ReadOnlySpan<GpuFluidImpulse> seaImpulses,
         ReadOnlySpan<GpuFluidImpulse> windImpulses,
         float deltaTime,
-        bool requestClear = false)
+        bool requestClear = false,
+        bool seaActive = false)
     {
         _stagedParams = ubo;
         _stagedDt = Math.Clamp(deltaTime, 0.002f, 0.033f);
+        _stagedSeaActive = seaActive;
         if (requestClear) _pendingClear = true;
 
         _stagedSeaImpulses.Clear();
@@ -219,8 +222,13 @@ public sealed class LocalFluidPass : EngineClass, IDisposable
             }
         }
 
+        // Skip all fluid compute when off-planet / high altitude (UpAndActive.W == 0)
+        if (_stagedParams.UpAndActive.W < 0.5f) return;
+
+        bool runSea = _stagedSeaActive || _pendingClear || _stagedSeaImpulses.Count > 0;
+
         // Upload terrain height/slope snapshots when anchor shifts (skip on compute-bypass submits so staging never races with in-flight graphics!)
-        if (allowTerrainUpload && _seaTerrainDirty && _pendingSeaTerrain != null)
+        if (allowTerrainUpload && runSea && _seaTerrainDirty && _pendingSeaTerrain != null)
         {
             _seaTerrainDirty = false;
             _pendingSeaTerrain.AsSpan().CopyTo(_seaTerrainStaging.GetMappedSpan<Vector2>());
@@ -251,33 +259,43 @@ public sealed class LocalFluidPass : EngineClass, IDisposable
         };
         vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit, 0, 0, null, 1, &uboBar, 0, null);
 
-        var seaDst = _seaImpulseSsbo.GetMappedSpan<GpuFluidImpulse>().Slice((int)(f * MaxImpulses), MaxImpulses);
-        for (int i = 0; i < _stagedSeaImpulses.Count; i++) seaDst[i] = _stagedSeaImpulses[i];
-
-        var windDst = _windImpulseSsbo.GetMappedSpan<GpuFluidImpulse>().Slice((int)(f * MaxImpulses), MaxImpulses);
-        for (int i = 0; i < _stagedWindImpulses.Count; i++) windDst[i] = _stagedWindImpulses[i];
+        if (runSea && _stagedSeaImpulses.Count > 0)
+        {
+            var seaDst = _seaImpulseSsbo.GetMappedSpan<GpuFluidImpulse>().Slice((int)(f * MaxImpulses), MaxImpulses);
+            for (int i = 0; i < _stagedSeaImpulses.Count; i++) seaDst[i] = _stagedSeaImpulses[i];
+        }
+        if (_stagedWindImpulses.Count > 0)
+        {
+            var windDst = _windImpulseSsbo.GetMappedSpan<GpuFluidImpulse>().Slice((int)(f * MaxImpulses), MaxImpulses);
+            for (int i = 0; i < _stagedWindImpulses.Count; i++) windDst[i] = _stagedWindImpulses[i];
+        }
 
         float clear = _pendingClear ? 1f : 0f;
         _pendingClear = false;
         const uint wg = GridSize / 16u; // 8x8 = 64 workgroups
 
-        // --- Substep 0: Ping (ShaderReadOnly) -> Pong (General) for both Sea & Wind ---
-        VulkanBarrierHelper.TransitionImageLayout(vk, cmd, _seaPong.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.General);
+        // --- Substep 0: Ping (ShaderReadOnly) -> Pong (General); sea & wind run in parallel with no stall between them! ---
+        if (runSea) VulkanBarrierHelper.TransitionImageLayout(vk, cmd, _seaPong.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.General);
         VulkanBarrierHelper.TransitionImageLayout(vk, cmd, _windPong.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.General);
 
-        _seaCompute.Run(cmd, f * 2u + 0u, "Assets/Shaders/local_sea.comp", new SimPush { Substep = 0u, SubDt = _stagedDt * 0.5f, ClearFlag = clear, ImpulseCount = (uint)_stagedSeaImpulses.Count }, wg, wg, 1u);
-        _windCompute.Run(cmd, f * 2u + 0u, "Assets/Shaders/local_wind.comp", new SimPush { Substep = 0u, SubDt = _stagedDt, ClearFlag = clear, ImpulseCount = (uint)_stagedWindImpulses.Count }, wg, wg, 1u);
+        if (runSea)
+            _seaCompute.Run(cmd, f * 2u + 0u, "Assets/Shaders/local_sea.comp", new SimPush { Substep = 0u, SubDt = _stagedDt * 0.5f, ClearFlag = clear, ImpulseCount = (uint)_stagedSeaImpulses.Count }, wg, wg, 1u);
+        _windCompute.Run(cmd, f * 2u + 0u, "Assets/Shaders/local_wind.comp", new SimPush { Substep = 0u, SubDt = _stagedDt, ClearFlag = clear, ImpulseCount = (uint)_stagedWindImpulses.Count }, wg, wg, 1u, barrier: !runSea);
 
         // --- Substep 1: Pong (ShaderReadOnly) -> Ping (General) -> Ping (ShaderReadOnly) ---
-        VulkanBarrierHelper.TransitionImageLayout(vk, cmd, _seaPong.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
+        if (runSea)
+        {
+            VulkanBarrierHelper.TransitionImageLayout(vk, cmd, _seaPong.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(vk, cmd, SeaTexture.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.General);
+        }
         VulkanBarrierHelper.TransitionImageLayout(vk, cmd, _windPong.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
-        VulkanBarrierHelper.TransitionImageLayout(vk, cmd, SeaTexture.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.General);
         VulkanBarrierHelper.TransitionImageLayout(vk, cmd, WindTexture.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.General);
 
-        _seaCompute.Run(cmd, f * 2u + 1u, "Assets/Shaders/local_sea.comp", new SimPush { Substep = 1u, SubDt = _stagedDt * 0.5f, ClearFlag = clear, ImpulseCount = 0u }, wg, wg, 1u);
-        _windCompute.Run(cmd, f * 2u + 1u, "Assets/Shaders/local_wind.comp", new SimPush { Substep = 1u, SubDt = _stagedDt, ClearFlag = clear, ImpulseCount = 0u }, wg, wg, 1u);
+        if (runSea)
+            _seaCompute.Run(cmd, f * 2u + 1u, "Assets/Shaders/local_sea.comp", new SimPush { Substep = 1u, SubDt = _stagedDt * 0.5f, ClearFlag = clear, ImpulseCount = 0u }, wg, wg, 1u);
+        _windCompute.Run(cmd, f * 2u + 1u, "Assets/Shaders/local_wind.comp", new SimPush { Substep = 1u, SubDt = _stagedDt, ClearFlag = clear, ImpulseCount = 0u }, wg, wg, 1u, barrier: !runSea);
 
-        VulkanBarrierHelper.TransitionImageLayout(vk, cmd, SeaTexture.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
+        if (runSea) VulkanBarrierHelper.TransitionImageLayout(vk, cmd, SeaTexture.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
         VulkanBarrierHelper.TransitionImageLayout(vk, cmd, WindTexture.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
     }
 

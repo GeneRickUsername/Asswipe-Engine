@@ -141,7 +141,7 @@ public sealed class MapEditorSystem : EntitySystem
 
     private MapHouses? _houses;
     /// <summary>Edits how the houses of towns are built.</summary>
-    public MapHouses Houses => _houses ??= new MapHouses(Proto, _settlements.DesignChanged);
+    public MapHouses Houses => _houses ??= new MapHouses(Proto, _settlements.DesignChanged) { Stands = () => TryPickedLot(out _) };
     private int _propIndex;
     private int _gridIndex = 2;
     private bool _worldDirty = true;
@@ -730,6 +730,7 @@ public sealed class MapEditorSystem : EntitySystem
             case "map:house-edit": EditHouse(); break;
             case "map:house-close": Houses.Close(); BuildProps(); break;
             case "map:house-own": OwnHouse(); break;
+            case "map:house-new": NewBuilding(); break;
             case "map:house-add": ChangeHouse(Houses.Add(copy: false)); break;
             case "map:house-copy": ChangeHouse(Houses.Add(copy: true)); break;
             case "map:house-remove": ChangeHouse(Houses.Remove()); break;
@@ -2555,6 +2556,17 @@ public sealed class MapEditorSystem : EntitySystem
         Houses.Edit(id);
         BuildProps();
         SetStatus($"This house now has its own design, {id}. Other houses stay as they are.");
+    }
+
+    /// <summary>Puts a plain house where the picked one stands, to design a building from the ground up.</summary>
+    private void NewBuilding()
+    {
+        if (!TryPickedLot(out _)) { SetStatus("Click a house in a town first: the new building takes its place."); return; }
+        string id = Houses.New();
+        SetSelectedLotOverride(SettlementLotAction.Swap, id);
+        Houses.Edit(id);
+        BuildProps();
+        SetStatus($"{id} is a plain house to begin with. \"Start over as\" makes it a tower, a church or anything else that towns have.");
     }
 
     private void ChangeHouse(string said)

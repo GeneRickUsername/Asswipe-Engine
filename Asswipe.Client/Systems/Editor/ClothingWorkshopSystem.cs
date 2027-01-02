@@ -232,7 +232,7 @@ public sealed class ClothingWorkshopSystem : EntitySystem
         SetStatus($"A variant of {of}. Change what should be different and save it under a new name. The rest follows {of}.");
     }
 
-    private void WearWith(string id)
+    public void WearWith(string id)
     {
         if (SkeletonHierarchy.IsAlive(_with))
         {
@@ -446,6 +446,7 @@ public sealed class ClothingWorkshopSystem : EntitySystem
         if (Hard is not { } hard || Body is not { } body || !body.Has(bone)) return;
         var (at, turn) = HardPose.Of(hard).Resting(body);
         Set(hard, HardPose.From(body, bone, at, turn));
+        Touch();
     }
 
     private static void Set(HardPart part, HardPose pose) => (part.Bone, part.Offset, part.Rotation) = (pose.Bone, pose.Offset, pose.Rotation);

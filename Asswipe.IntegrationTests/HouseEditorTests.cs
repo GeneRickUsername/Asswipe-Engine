@@ -19,6 +19,8 @@ public sealed class HouseEditorTests(HouseEditorRun fixture) : IClassFixture<Hou
 
     [Fact] public void AHouseGetsADesignOfItsOwn() => _run.Assert("own");
 
+    [Fact] public void ABuildingIsDesignedFromTheGroundUp() { _run.Assert("new"); _run.Assert("new.undo"); }
+
     [Fact] public void DesignsAreSavedWithTheMap() { _run.Assert("save"); _run.Assert("close"); }
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.Equal(0, _run.ExitCode);
