@@ -1,0 +1,155 @@
+name: Nightly Release (test-branch)
+
+on:
+  schedule:
+    # Runs daily at 06:00 UTC from test-branch
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      package:
+        description: 'Package set: All (full + scoped + scoped-lite), Full, Scoped, or ScopedLite'
+        type: choice
+        default: All
+        options:
+          - All
+          - Full
+          - Scoped
+          - ScopedLite
+      topology:
+        description: 'Topology: All (with-server + client-only), WithServer, or ClientOnly'
+        type: choice
+        default: All
+        options:
+          - All
+          - WithServer
+          - ClientOnly
+      self_contained:
+        description: 'Bundle .NET 10 runtime inside the zips'
+        type: boolean
+        default: true
+      force:
+        description: 'Force rebuild even if test-branch has no new commits since the last nightly'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-release
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  check-changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      version: ${{ steps.check.outputs.version }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-branch
+          fetch-depth: 1
+
+      - name: Check if test-branch moved since last nightly
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CUR_SHA="$(git rev-parse HEAD)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          DATE_STR="$(date -u +%Y%m%d)"
+          echo "sha=$CUR_SHA" >> "$GITHUB_OUTPUT"
+          echo "version=nightly-${DATE_STR}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ github.event.inputs.force }}" = "true" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          LAST_SHA="$(gh api repos/${{ github.repository }}/git/ref/tags/nightly --jq '.object.sha' 2>/dev/null || true)"
+          if [ "$LAST_SHA" = "$CUR_SHA" ]; then
+            echo "test-branch unchanged ($SHORT_SHA); skipping nightly build."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  package:
+    needs: check-changes
+    if: needs.check-changes.outputs.should_run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-24.04
+            rid: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-branch
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and compress nightly release zips
+        shell: pwsh
+        run: |
+          $pkg  = if ("${{ github.event.inputs.package }}"  -ne "") { "${{ github.event.inputs.package }}"  } else { "All" }
+          $topo = if ("${{ github.event.inputs.topology }}" -ne "") { "${{ github.event.inputs.topology }}" } else { "All" }
+          $args = @("-Version", "${{ needs.check-changes.outputs.version }}", "-Rid", "${{ matrix.rid }}", "-Package", $pkg, "-Topology", $topo)
+          if ("${{ github.event.inputs.self_contained }}" -ne "false") { $args += "-SelfContained" }
+          & ./scripts/build-release.ps1 @args
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Asswipe-Engine-nightly-${{ matrix.rid }}
+          path: dist/Asswipe-Engine-*-${{ matrix.rid }}-*.zip
+
+  publish-nightly:
+    needs: [check-changes, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Move rolling nightly tag to test-branch HEAD
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Remove previous nightly release assets so only the freshest zips appear
+          gh release delete nightly --repo "${{ github.repository }}" --yes 2>/dev/null || true
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/nightly" 2>/dev/null || true
+          gh api -X POST "repos/${{ github.repository }}/git/refs" \
+            -f ref="refs/tags/nightly" \
+            -f sha="${{ needs.check-changes.outputs.sha }}"
+
+      - name: Publish rolling Nightly Pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: "Nightly (${{ needs.check-changes.outputs.version }})"
+          prerelease: true
+          make_latest: false
+          body: |
+            Automated nightly build from `test-branch` (`${{ needs.check-changes.outputs.sha }}`).
+
+            **Included packages (per platform):**
+            - `full` — Client + Server + all runtime assets + pre-baked generated textures
+            - `scoped` — Client + Server + scoped runtime assets + pre-baked generated textures
+            - `scoped-lite` — Client + Server + scoped runtime assets (generates & caches textures on first run)
+            - `client-full` / `client-scoped` / `client-scoped-lite` — Same three sets without the dedicated server
+          files: release-artifacts/*.zip
