@@ -114,6 +114,7 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
     [InlineData("Tie")]
     [InlineData("Creases")]
     [InlineData("Shoes")]
+    [InlineData("Loafers")]
     [InlineData("Boots")]
     [InlineData("Soles")]
     [InlineData("Socks")]
@@ -201,6 +202,38 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
         var stands = ClothMesh.Folded(body, outer, shoes.Stands);
         Assert.InRange(stands.Vertices.Max(v => v.Position.Y), 0.08f, 0.12f);
         Assert.Null(socks.Stands);
+    }
+
+    /// <summary>A loafer is lower beside the ankle than over the foot, and a shoe that starts above the ground is only an edge.</summary>
+    [Fact]
+    public void ALoaferDipsAndABootHasACollar()
+    {
+        var (body, loafer) = (Body.Value, Fit.Starts["Loafers"]);
+        var (low, even) = (Rim(loafer), Rim(new SoftPart { Kind = SoftKind.Shoe, ShoeTop = loafer.ShoeTop }));
+        Assert.Equal(loafer.ShoeTop, low.Max(), 0.005f);
+        Assert.Equal(loafer.ShoeTop - loafer.ShoeDip, low.Min(), 0.01f);
+        Assert.Equal(loafer.ShoeTop, even.Min(), 0.005f);
+
+        var collar = ClothMesh.Build(body, new SoftPart { Kind = SoftKind.Shoe, ShoeTop = 0.3f, ShoeFrom = 0.26f }, 2);
+        Assert.InRange(collar.Vertices.Min(v => v.Position.Y), 0.25f, 0.265f);
+
+        // The highest point of the left shoe in each of 12 directions.
+        float[] Rim(SoftPart part)
+        {
+            var left = ClothMesh.Build(body, part, 2).Vertices.Select(v => v.Position).Where(p => p.X > 0f).ToList();
+            var top = left.Where(p => p.Y > part.ShoeTop - part.ShoeDip - 0.01f).ToList();
+            var middle = new Vector3(top.Average(p => p.X), 0f, top.Average(p => p.Z));
+            return top.GroupBy(p => (int)(MathF.Atan2(p.X - middle.X, p.Z - middle.Z) * 6f / MathF.PI + 12f) % 12).Select(g => g.Max(p => p.Y)).ToArray();
+        }
+    }
+
+    /// <summary>The shins are behind the middle of the body, and a flat piece still lies on them.</summary>
+    [Fact]
+    public void APanelLiesOnTheShins()
+    {
+        var (body, crease) = (Body.Value, Fit.Starts["Creases"]);
+        var made = ClothMesh.Build(body, crease, 2);
+        foreach (var v in made.Vertices.Where(v => v.Position.Y < 0.45f)) Assert.True(body.Points.Min(p => Vector3.Distance(p.At, v.Position)) < 0.04f, $"{v.Position}");
     }
 
     /// <summary>A mask is open at the eyes and nowhere else on the front of the face, and its brim turns a hat up on three sides.</summary>

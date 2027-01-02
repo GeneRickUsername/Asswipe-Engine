@@ -12,6 +12,9 @@ public static class ClothPanel
 {
     private const float Far = 0.8f, Small = 0.03f;
 
+    /// <summary>How far in a piece is pressed: to the middle of the body, or through it below the crotch, because the shins are behind the middle.</summary>
+    private static float Reach(ClothBody body, Vector3 at) => at.Y < body.Crotch ? Far + 0.25f : Far;
+
     /// <summary>One of the copies: its middle, the way out, and its own right and up.</summary>
     private readonly record struct Place(Vector3 Middle, Vector3 Out, Vector3 Right, Vector3 Up, float Side);
 
@@ -70,7 +73,7 @@ public static class ClothPanel
     /// <summary>Something as small as a button doesn't bend. It sits on the one place that it is at.</summary>
     private static void Stud(ClothBody body, SoftPart part, in Place place, ClothSurface under, ClothSheet sheet)
     {
-        if (!under.Cast(place.Middle + place.Out * Far, -place.Out, Far, null, out var on, out float free, place.Middle.Y > body.NeckBase) || under.Bare) return;
+        if (!under.Cast(place.Middle + place.Out * Far, -place.Out, Reach(body, place.Middle), null, out var on, out float free, place.Middle.Y > body.NeckBase) || under.Bare) return;
         var right = place.Right - on.Out * Vector3.Dot(place.Right, on.Out);
         if (right.LengthSquared() < 1e-4f) return;
         right = Vector3.Normalize(right);
@@ -115,7 +118,7 @@ public static class ClothPanel
                 float down = Even(j, downs), side = Even(i, across) * 2f - 1f;
                 flat[i, j] = place.Middle + place.Right * (side * Half(part, down) + part.Slant * (down - 0.5f) * place.Side) + place.Up * part.Long * (0.5f - down);
                 deep[i, j] = float.NaN;
-                if (!under.Cast(flat[i, j] + place.Out * Far, -place.Out, Far, null, out on[i, j], out free[i, j], place.Middle.Y > body.NeckBase)) continue;
+                if (!under.Cast(flat[i, j] + place.Out * Far, -place.Out, Reach(body, flat[i, j]), null, out on[i, j], out free[i, j], place.Middle.Y > body.NeckBase)) continue;
                 (deep[i, j], any) = (Vector3.Dot(on[i, j].At - flat[i, j], place.Out), true);
             }
         if (!any) return;

@@ -253,6 +253,10 @@ public sealed class SoftPart
 
     /// <summary>How high above the ground a shoe ends. A boot goes on up the leg.</summary>
     [Dial("Height", 0.05f, 0.75f, Shoe)] public float ShoeTop = 0.1f;
+    /// <summary>It can also begin above the ground, to be an edge or a stripe on another.</summary>
+    [Dial("Starts at", 0f, 0.7f, Shoe)] public float ShoeFrom;
+    /// <summary>How much lower the top is beside the ankle than over the foot, as in a loafer.</summary>
+    [Dial("Lower at the sides", 0f, 0.08f, Shoe)] public float ShoeDip;
     [Dial("Widens at top", 0f, 0.1f, Shoe)] public float ShoeFlare;
     /// <summary>How far the top is folded down again, and how far that stands out.</summary>
     [Dial("Top folds down", 0f, 0.25f, Shoe)] public float ShoeFold;

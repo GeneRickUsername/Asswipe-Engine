@@ -48,6 +48,9 @@ public sealed class ClothingWorkshopTests(ClothingWorkshopRun fixture) : IClassF
     [InlineData("PirateSash")]
     [InlineData("PirateBreeches")]
     [InlineData("BucketBoots")]
+    [InlineData("PennyLoafers")]
+    [InlineData("CombatBoots")]
+    [InlineData("WorkBoots")]
     public void WhatTheGameHasCanBeMadeFromScratch(string id) => _run.Assert("scratch." + id);
 
     [Fact] public void NothingIsOverwrittenByAccident() => _run.Assert("taken");

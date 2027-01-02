@@ -42,7 +42,7 @@ public sealed class ClothShoe
 
     private static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
 
-    public static bool Covers(ClothBody body, SoftPart part, in SkinPoint p) => p.LeftLeg + p.RightLeg > 0.5f && p.At.Y <= (part.SoleTop > 0f ? part.SoleTop : part.ShoeTop);
+    public static bool Covers(ClothBody body, SoftPart part, in SkinPoint p) => p.LeftLeg + p.RightLeg > 0.5f && (part.SoleTop > 0f || p.At.Y >= part.ShoeFrom) && p.At.Y <= (part.SoleTop > 0f ? part.SoleTop : part.ShoeTop);
 
     public static MeshData Build(ClothBody body, SoftPart part, ClothSurface? under)
     {
@@ -61,6 +61,10 @@ public sealed class ClothShoe
         for (int i = 1; i <= highs; i++) heights.Add(float.Lerp(low, top, i / (float)highs));
 
         var rings = heights.Select(y => Ring(sole ? _floor : y, y, top)).ToList();
+        if (!sole && _part.ShoeDip > 0.001f) rings = Dipped(rings, top);
+        float from = sole ? 0f : MathF.Min(_part.ShoeFrom, top - 0.01f);
+        bool open = from > _floor + 0.005f;
+        if (open) rings = [At(rings, from), .. rings.Where(ring => ring[0].Y > from + 0.002f)];
         if (sole) rings.Add(Inward(rings[^1], 0.94f));
         else if (_part.ShoeFold > 0.003f)
         {
@@ -78,8 +82,11 @@ public sealed class ClothShoe
         for (int r = 0; r + 1 < made.Count; r++)
             for (int s = 0; s < Around; s++) sheet.Quad(made[r][s], made[r][(s + 1) % Around], made[r + 1][(s + 1) % Around], made[r + 1][s]);
         // Seen from below when it kicks.
-        int under = Put(Center(rings[0]));
-        for (int s = 0; s < Around; s++) sheet.Triangles.Add((under, made[0][(s + 1) % Around], made[0][s]));
+        if (!open)
+        {
+            int under = Put(Center(rings[0]));
+            for (int s = 0; s < Around; s++) sheet.Triangles.Add((under, made[0][(s + 1) % Around], made[0][s]));
+        }
         sheet.Close(inside: !sole);
 
         int Put(Vector3 p)
@@ -87,6 +94,29 @@ public sealed class ClothShoe
             var skin = _leg.MinBy(q => Vector3.DistanceSquared(q.At, p));
             return sheet.Add(p, skin);
         }
+    }
+
+    /// <summary>The outline at a height between two others.</summary>
+    private static Vector3[] At(List<Vector3[]> rings, float y) => Enumerable.Range(0, Around).Select(s => On(rings, s, y)).ToArray();
+
+    private static Vector3 On(List<Vector3[]> rings, int s, float y)
+    {
+        int next = Math.Clamp(rings.FindIndex(ring => ring[s].Y >= y), 1, rings.Count - 1);
+        var (a, b) = (rings[next - 1][s], rings[next][s]);
+        return Vector3.Lerp(a, b, Math.Clamp((y - a.Y) / MathF.Max(1e-4f, b.Y - a.Y), 0f, 1f));
+    }
+
+    /// <summary>Lowers the top beside the ankle, half as much at the heel, and not over the foot. What is below is moved closer together.</summary>
+    private List<Vector3[]> Dipped(List<Vector3[]> rings, float top)
+    {
+        var middle = Center(rings[^1]);
+        var share = rings[^1].Select(p =>
+        {
+            float ahead = Vector2.Dot(Vector2.Normalize(Flat(p - middle)), _ahead), t = Math.Clamp((0.95f - ahead) / 1.15f, 0f, 1f);
+            float lower = t * t * (3f - 2f * t) * (1f - 0.5f * MathF.Max(0f, -ahead));
+            return 1f - lower * MathF.Min(_part.ShoeDip, (top - _floor) * 0.7f) / (top - _floor);
+        }).ToArray();
+        return rings.Select(ring => Enumerable.Range(0, Around).Select(s => On(rings, s, _floor + (ring[s].Y - _floor) * share[s])).ToArray()).ToList();
     }
 
     private static Vector3 Center(Vector3[] ring) => ring.Aggregate(Vector3.Zero, (sum, p) => sum + p / ring.Length);
