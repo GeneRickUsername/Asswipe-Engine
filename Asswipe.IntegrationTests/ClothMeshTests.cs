@@ -89,6 +89,67 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
         Assert.True(rim[0] > 0.05f);
     }
 
+    /// <summary>What lies on the body, started from the workshop's list, has a front, faces outward and moves with the body.</summary>
+    [Theory]
+    [InlineData("Helmet")]
+    [InlineData("Hat")]
+    [InlineData("Hat ribbon")]
+    [InlineData("Crest")]
+    [InlineData("Cheek guards")]
+    [InlineData("Collar")]
+    [InlineData("Lapels")]
+    [InlineData("Pockets")]
+    [InlineData("Pouches")]
+    [InlineData("Plate")]
+    [InlineData("Straps")]
+    [InlineData("Shoulder straps")]
+    [InlineData("Sleeve straps")]
+    [InlineData("Buttons")]
+    [InlineData("Rivets")]
+    [InlineData("Tie knot")]
+    [InlineData("Tie")]
+    [InlineData("Creases")]
+    public void EveryStartMakesSomethingOnTheBody(string start)
+    {
+        var mesh = ClothMesh.Build(Body.Value, Fit.Starts[start], 1);
+        int all = mesh.Indices.Length / 3, wrong = 0;
+        Assert.InRange(all, 30, 40000);
+        for (int i = 0; i < mesh.Indices.Length; i += 3)
+        {
+            var (a, b, c) = (mesh.Vertices[mesh.Indices[i]], mesh.Vertices[mesh.Indices[i + 1]], mesh.Vertices[mesh.Indices[i + 2]]);
+            var n = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+            if (n.Length() > 1e-6f && Vector3.Dot(n, a.Normal + b.Normal + c.Normal) < 0f) wrong++;
+        }
+        int inside = 0;
+        foreach (var v in mesh.Vertices)
+        {
+            Assert.InRange(v.BoneWeights.X + v.BoneWeights.Y + v.BoneWeights.Z + v.BoneWeights.W, 0.99f, 1.01f);
+            Assert.True(float.IsFinite(v.Position.Length() + v.Normal.Length() + v.UV2.Length()));
+            var skin = Body.Value.Points.MinBy(p => Vector3.DistanceSquared(p.At, v.Position));
+            if (Vector3.Dot(v.Position - skin.At, skin.Out) < -0.004f) inside++;
+        }
+        output.WriteLine($"{all} triangles, {wrong} turned over, {inside} of {mesh.Vertices.Length} inside the body");
+        // Where a collar is folded over, its normals are between both sides.
+        Assert.True(wrong <= all / 30, $"{wrong} of {all} triangles face the wrong way");
+        Assert.True(inside <= mesh.Vertices.Length / 20, $"{inside} of {mesh.Vertices.Length} points are inside the body");
+    }
+
+    /// <summary>A coat goes over a tie, and the tie goes over the shirt.</summary>
+    [Fact]
+    public void WhatIsWornOverItClearsIt()
+    {
+        var shirt = new ClothOutfit(Body.Value, [Fit.Starts["Shirt"]], 1);
+        var tie = Fit.Starts["Tie"];
+        var over = new ClothOutfit(Body.Value, [tie], 3, [shirt]);
+        var coat = Fit.Starts["Shirt"];
+        var coats = new ClothOutfit(Body.Value, [coat], 4, [shirt, over]);
+        float Front(MeshData mesh) => mesh.Vertices.Where(v => MathF.Abs(v.Position.X) < 0.02f && MathF.Abs(v.Position.Y - Body.Value.Waist - 0.3f) < 0.03f).Max(v => v.Position.Z);
+        var (a, b, c) = (Front(shirt.Build(Fit.Starts["Shirt"])), Front(over.Build(tie)), Front(coats.Build(coat)));
+        output.WriteLine($"shirt {a:F4}, tie {b:F4}, coat {c:F4}");
+        Assert.True(a < b && b < c);
+        Assert.NotEqual(new ClothOutfit(Body.Value, [tie], 3).KeyOf(tie), over.KeyOf(tie));
+    }
+
     private static float[] Width(MeshData mesh, Func<Vector3, bool> where)
     {
         var at = mesh.Vertices.Select(v => v.Position).Where(where).ToList();

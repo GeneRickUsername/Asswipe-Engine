@@ -1,0 +1,23 @@
+# Soft aramid with a hard plate in front and behind, webbing, and three pouches.
+- type: entity
+  id: BulletproofVest
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 450
+  - type: Transform
+  - type: ArmorPiece
+    name: "Bulletproof vest"
+    socket: "Vest"
+    bone: "chest"
+  - type: Clothing
+    layer: 4
+    soft:
+      "Vest": { kind: Shirt, color: [0.065, 0.068, 0.075], accent: [0.03, 0.032, 0.036], pattern: 16, material: Aramid, thicknessMm: 8, thickness: 0.012, loose: 0.014, smooth: 0.15, sleeve: 0, armhole: 0.05, stiff: 1, neckDrop: 0.1, neckHole: 0.095, tail: -0.02 }
+      "Front plate": { kind: Panel, loose: 0.002, color: [0.065, 0.068, 0.075], accent: [0.03, 0.032, 0.036], pattern: 16, material: Ceramic, thicknessMm: 20, thickness: 0.006, smooth: 0.9, above: 0.33, wide: 0.28, long: 0.36, narrow: 1, bulge: 0.02, round: 0.2 }
+      "Back plate": { kind: Panel, loose: 0.002, color: [0.065, 0.068, 0.075], accent: [0.03, 0.032, 0.036], pattern: 16, material: Ceramic, thicknessMm: 20, thickness: 0.006, smooth: 0.9, above: 0.34, around: 180, wide: 0.3, long: 0.4, bulge: 0.02, round: 0.2 }
+      "Waist straps": { kind: Panel, loose: 0.002, material: "", color: [0.065, 0.068, 0.075], accent: [0.03, 0.032, 0.036], pattern: 16, thickness: 0.006, smooth: 0.6, above: 0.16, columns: 2, columnStep: 180, wide: 0.24, long: 0.05, rows: 2, rowGap: 0.07 }
+      "Webbing": { kind: Panel, loose: 0.002, material: "", color: [0.065, 0.068, 0.075], accent: [0.03, 0.032, 0.036], pattern: 16, color: [0.12, 0.124, 0.133], thickness: 0.003, smooth: 0.9, above: 0.43, wide: 0.24, long: 0.02, rows: 3, rowGap: 0.038, stack: 2 }
+      "Back webbing": { kind: Panel, loose: 0.002, material: "", color: [0.065, 0.068, 0.075], accent: [0.03, 0.032, 0.036], pattern: 16, color: [0.12, 0.124, 0.133], thickness: 0.003, smooth: 0.9, above: 0.43, around: 180, wide: 0.26, long: 0.02, rows: 7, rowGap: 0.038, stack: 2 }
+      "Pouches": { kind: Panel, loose: 0.002, material: "", color: [0.065, 0.068, 0.075], accent: [0.03, 0.032, 0.036], pattern: 16, thickness: 0.004, smooth: 0.9, above: 0.22, columns: 3, columnStep: 0, columnGap: 0.092, wide: 0.082, long: 0.15, bulge: 0.032, round: 0.12, stack: 3 }
+      "Pouch flaps": { kind: Panel, loose: 0.002, material: "", color: [0.065, 0.068, 0.075], accent: [0.03, 0.032, 0.036], pattern: 16, color: [0.06, 0.062, 0.068], thickness: 0.004, smooth: 0.9, above: 0.275, columns: 3, columnStep: 0, columnGap: 0.092, wide: 0.084, long: 0.055, round: 0.2, stack: 4 }

@@ -32,21 +32,38 @@ public sealed class ClothMesh
     }
 
     /// <returns>A mesh without triangles if the part covers nothing.</returns>
-    public static MeshData Build(ClothBody body, SoftPart part, int layer)
+    /// <param name="under">What straps, collars and panels lie on. Without it they lie on the skin.</param>
+    public static MeshData Build(ClothBody body, SoftPart part, int layer, ClothSurface? under = null)
     {
-        if (part.Kind == SoftKind.Belt) return ClothBelt.Build(body, part, layer);
+        float lift = body.Fit.SkinGap + MathF.Max(0, layer) * body.Fit.LayerGap;
+        switch (part.Kind)
+        {
+            case SoftKind.Belt: return ClothBelt.Build(body, part, layer, under);
+            case SoftKind.Helmet: return new ClothHelmet(body, part, lift).Build();
+            case SoftKind.Crest: return ClothCrest.Build(body, part, under ?? new ClothSurface(body, [], lift));
+            case SoftKind.Collar: return ClothCollar.Build(body, part, under ?? new ClothSurface(body, [], lift));
+            case SoftKind.Panel: return ClothPanel.Build(body, part, under ?? new ClothSurface(body, [], lift));
+            case SoftKind.Band: return ClothBand.Build(body, part, under ?? new ClothSurface(body, [], lift));
+        }
         if (part.Kind is SoftKind.Scabbard or SoftKind.Holster) return ClothScabbard.Build(body, part, layer);
         var cloth = new ClothMesh(body, part, layer);
         cloth.Cut();
         cloth.LiftOff();
         cloth.Hang();
+        // A shirt that isn't tucked in hangs over the trousers.
+        if (under != null && part.Kind != SoftKind.Pants) cloth.Clear(under);
         return cloth.Finish();
     }
 
-    /// <summary>The cloth lying flat on the ground, face up.</summary>
-    public static MeshData Folded(ClothBody body, MeshData worn)
+    /// <summary>The cloth lying flat on the ground, face up. What is stiff stands there as it is.</summary>
+    public static MeshData Folded(ClothBody body, MeshData worn, bool stiff = false)
     {
         if (worn.Vertices.Length == 0) return worn;
+        if (stiff)
+        {
+            var down = -new Vector3(body.HeadMiddle.X, body.HeadLow.Y - 0.1f, body.HeadMiddle.Z);
+            return new MeshData(worn.Vertices.Select(v => v with { Position = v.Position + down, BoneIndices = default, BoneWeights = default }).ToArray(), worn.Indices, null);
+        }
         var vertices = worn.Vertices.ToArray();
         Vector3 low = new(float.MaxValue), high = new(float.MinValue);
         foreach (var v in vertices) (low, high) = (Vector3.Min(low, v.Position), Vector3.Max(high, v.Position));
@@ -132,7 +149,7 @@ public sealed class ClothMesh
             for (int i = 0; i < even.Length; i++)
                 if (even[i].LengthSquared() > 1e-4f) _skin[i] = _skin[i] with { Out = Vector3.Normalize(even[i]) };
         }
-        for (int i = 0; i < _at.Count; i++) _at[i] = _skin[i].At + _skin[i].Out * (off + _part.Loose);
+        for (int i = 0; i < _at.Count; i++) _at[i] = _skin[i].At + _skin[i].Out * (off + _part.Loose * (1f - _part.Cinch * Waisted(_skin[i])));
 
         // Across hollows. An edge is only drawn along itself, or it would crawl up the limb.
         if (passes > 0)
@@ -153,6 +170,38 @@ public sealed class ClothMesh
             }
         }
         for (int i = 0; i < _at.Count; i++) _at[i] += _cut.Flare(_body.LimbAt(_skin[i]), _skin[i].At);
+    }
+
+    /// <summary>Goes over what is worn under it, such as a tie or a belt. The push spreads around, so that the edge of that doesn't show.</summary>
+    private void Clear(ClothSurface under)
+    {
+        const float far = 0.08f;
+        var push = new float[_at.Count];
+        for (int i = 0; i < push.Length; i++)
+        {
+            var (skin, limb) = (_skin[i], _body.LimbAt(_skin[i]));
+            if (skin.Out.Y < -0.7f) continue;
+            if (under.Cast(_at[i] + skin.Out * far, -skin.Out, far + _part.Thickness, limb is Limb.LeftArm or Limb.RightArm ? limb : null, out var on, out _))
+                push[i] = MathF.Max(0f, Vector3.Dot(on.At - _at[i], skin.Out) + _part.Thickness + _body.Fit.SkinGap);
+            // Without sleeves, it isn't spread open by the sleeves of a shirt.
+            if (_part.Armhole > 0f) push[i] *= Math.Clamp(1f - skin.Arm * 4f, 0f, 1f);
+        }
+        var around = Neighbors();
+        for (int pass = 0; pass < 3; pass++)
+        {
+            var next = (float[])push.Clone();
+            for (int i = 0; i < push.Length; i++)
+                foreach (int n in around[i]) next[i] = MathF.Max(next[i], push[n] * 0.75f);
+            push = next;
+        }
+        for (int i = 0; i < push.Length; i++) _at[i] += _skin[i].Out * push[i];
+    }
+
+    /// <summary>1 at the waist, and less above and below it.</summary>
+    private float Waisted(in SkinPoint p)
+    {
+        float off = (p.At.Y - _body.Waist) / 0.1f;
+        return MathF.Exp(-off * off) * Math.Clamp(1f - p.Arm * 4f, 0f, 1f);
     }
 
     private List<int>[] Neighbors()
@@ -194,6 +243,17 @@ public sealed class ClothMesh
         var above = hem.SelectMany(e => new[] { e.A, e.B }).Distinct().ToDictionary(i => i, i => i);
         var first = above.Keys.ToList();
         for (int i = 0; i < _inside.Count; i++) _inside[i] += drop;
+        // A skirt doesn't go in between the legs: farther down it is as round as the hips.
+        var hull = skirt ? ClothBelt.Hull(first.Select(i => new Vector2(_at[i].X, _at[i].Z)).ToList()) : [];
+        var middle = hull.Count > 2 ? new Vector2(hull.Average(p => p.X), hull.Average(p => p.Y)) : default;
+        var round = first.ToDictionary(i => i, i =>
+        {
+            var away = new Vector2(_at[i].X, _at[i].Z) - middle;
+            float far = away.Length();
+            if (hull.Count < 3 || far < 1e-4f) return Vector3.Zero;
+            away /= far;
+            return new Vector3(away.X, 0f, away.Y) * MathF.Max(0f, ClothCollar.Reach(hull, middle, away) - far);
+        });
         for (int row = 1; row <= rows; row++)
         {
             float down = drop * row / rows;
@@ -204,7 +264,9 @@ public sealed class ClothMesh
                 var limb = _body.LimbAt(top);
                 var pull = skirt ? Swing(top, MathF.Min(0.85f, down / 0.3f)) : top.Pull;
                 int at = Add(top with { At = top.At - Vector3.UnitY * down, Pull = pull }, drop - down, row == rows ? ClothEdge.Hem : ClothEdge.None);
-                _at[at] = _at[i] - Vector3.UnitY * down + _cut.Flare(limb, top.At - Vector3.UnitY * down) - _cut.Flare(limb, top.At);
+                // What came from between the legs faces down, and was lifted off that way. It hangs as far as the rest.
+                float sunk = skirt ? MathF.Min(0f, _at[i].Y - top.At.Y) : 0f;
+                _at[at] = _at[i] - Vector3.UnitY * (down + sunk) + _cut.Flare(limb, top.At - Vector3.UnitY * down) - _cut.Flare(limb, top.At) + round[i] * MathF.Min(1f, down / MathF.Min(0.15f, drop * 0.5f));
                 below[i] = at;
             }
             foreach (var (a, b) in hem)
@@ -273,6 +335,9 @@ public sealed class ClothMesh
             float hangFree = _at[i].Y < _cut.Bottom ? Math.Clamp((_cut.Bottom - _at[i].Y) / 0.28f, 0f, 1f) : 0f;
             float baseRipple = 0.05f + 0.14f * looseBoost;
             float mob = Math.Clamp(fromTop * MathF.Max(baseRipple, MathF.Max(edgeFree * edgeFree * 0.85f, hangFree * 0.95f)), 0f, 1f);
+            // A belt holds it, and plates don't flutter.
+            mob *= 1f - _part.Cinch * Waisted(_skin[i]);
+            mob *= 1f - Math.Clamp(_part.Stiff, 0f, 1f);
             // Negative sign on inner lining tells gbuffer.vert to flip back to the outward body normal so outer & inner
             // cloth layers move in 100% lockstep and clamp strictly outward (zero body clipping!).
             return new(_at[i] - normals[i] * deep, lining ? -normals[i] : normals[i], _skin[i], lining ? -mob : mob);

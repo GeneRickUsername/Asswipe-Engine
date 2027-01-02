@@ -17,7 +17,17 @@ public enum SoftKind : byte
     /// <summary>A tapered hollow blade sheath swept along +Z (blade edge along +Y, flat face along +X).</summary>
     Scabbard,
     /// <summary>An open-top contoured firearm/tool holster pocket swept along +Z.</summary>
-    Holster
+    Holster,
+    /// <summary>A stiff shell over the head that goes where the head goes. It can have a brim and holes for the eyes and the mouth.</summary>
+    Helmet,
+    /// <summary>A plain solid comb that stands on a helmet, lengthwise or from ear to ear.</summary>
+    Crest,
+    /// <summary>A band round the neck, standing up or folded down over the shoulders.</summary>
+    Collar,
+    /// <summary>A flat piece that lies on whatever is under it: a pocket, a lapel, a tie. Small, round and in rows it is buttons or rivets.</summary>
+    Panel,
+    /// <summary>A strap round both arms.</summary>
+    Band
 }
 
 /// <summary>
@@ -54,7 +64,7 @@ public sealed class SoftPart
     /// <summary>How much wider the sleeve is at its end.</summary>
     [Dial("Sleeve flare", 0f, 0.25f, Shirt, Suit)] public float SleeveFlare;
     /// <summary>How far down the front the neckline goes.</summary>
-    [Dial("Neckline depth", 0f, 0.35f, Shirt, Suit)] public float NeckDrop = 0.03f;
+    [Dial("Neckline depth", 0f, 0.5f, Shirt, Suit)] public float NeckDrop = 0.03f;
     /// <summary>Half the width of the neckline where it is widest.</summary>
     [Dial("Neckline width", 0.04f, 0.16f, Shirt, Suit)] public float NeckWidth = 0.08f;
     /// <summary>How far up the neck it goes.</summary>
@@ -75,7 +85,7 @@ public sealed class SoftPart
 
     /// <summary>How far above the waist its middle is.</summary>
     [Dial("Height on waist", -0.15f, 0.35f, Belt)] public float Height;
-    [Dial("Belt width", 0.01f, 0.25f, Belt)] public float Width = 0.045f;
+    [Dial("Strap width", 0.01f, 0.25f, Belt, Band)] public float Width = 0.045f;
     /// <summary>How much lower it hangs in front than behind.</summary>
     [Dial("Front droop", -0.1f, 0.15f, Belt)] public float Droop;
 
@@ -102,4 +112,108 @@ public sealed class SoftPart
     [Dial("Throat lip", 0f, 0.025f, Scabbard, Holster)] public float ThroatFlare = 0.005f;
     /// <summary>Strength of procedural raised spine ribs, welt stitching, and border embossing.</summary>
     [Dial("Embossing", 0f, 1f, Scabbard, Holster, Share = true)] public float Emboss = 0.35f;
+
+    /// <summary>How far in from the shoulder joint it ends, for what has no sleeves. 0 leaves that to the sleeve.</summary>
+    [Dial("Armhole", 0f, 0.2f, Shirt)] public float Armhole;
+    /// <summary>A round hole for the neck instead of an edge at one height, so that it goes over the shoulders.</summary>
+    [Dial("Round neck hole", 0f, 0.2f, Shirt)] public float NeckHole;
+    /// <summary>How much tighter it is at the waist, as if a belt pulled it in.</summary>
+    [Dial("Pulled in at waist", 0f, 1f, Shirt, Suit, Share = true)] public float Cinch;
+    /// <summary>How much of what hangs below the waist goes into the trousers, if they are worn over it.</summary>
+    [Dial("Tucked into trousers", 0f, 1f, Shirt, Share = true)] public float Tuck;
+    /// <summary>1 doesn't flutter at all, as if there were plates in it.</summary>
+    [Dial("Stiffness", 0f, 1f, Shirt, Pants, Suit, Share = true)] public float Stiff;
+    /// <summary>It is open in front from the hem up to here, over the hem.</summary>
+    [Dial("Open from hem up", 0f, 1.5f, Shirt)] public float Slit;
+    [Dial("Opening at hem", 0f, 0.4f, Shirt)] public float SlitWidth = 0.1f;
+
+    /// <summary>It lies on every part with a lower number. The cloth itself is 0.</summary>
+    [Dial("Lies on top (1 to 9)", 1f, 9f, Crest, SoftKind.Collar, Panel, Band, Belt, Plain = true)] public float Stack = 1f;
+
+    /// <summary>How far above the brow (+) or below it (-) the rim is, in front, at the ears and behind.</summary>
+    [Dial("Rim in front", -0.3f, 0.015f, Helmet)] public float RimFront;
+    [Dial("Rim at the ears", -0.3f, 0.015f, Helmet)] public float RimSide = -0.08f;
+    [Dial("Rim behind", -0.3f, 0.015f, Helmet)] public float RimBack = -0.08f;
+    /// <summary>How far a brim sticks out of the rim, in front, at the ears and behind.</summary>
+    [Dial("Brim in front", 0f, 0.15f, Helmet)] public float BrimFront;
+    [Dial("Brim at the ears", 0f, 0.15f, Helmet)] public float BrimSide;
+    [Dial("Brim behind", 0f, 0.2f, Helmet)] public float BrimBack;
+    [Dial("Brim slope (degrees)", -20f, 90f, Helmet, Plain = true)] public float BrimSlope = 20f;
+    /// <summary>How much less it slopes behind. More than the slope turns it up there.</summary>
+    [Dial("Brim turned up behind (degrees)", 0f, 90f, Helmet, Plain = true)] public float BrimUp;
+    /// <summary>How much higher the top is than the head needs, and how pointed. Less than 0 is flatter, as on a hat.</summary>
+    [Dial("Crown height", 0f, 0.15f, Helmet)] public float Crown;
+    [Dial("Crown point", -1f, 1f, Helmet, Share = true)] public float Peak;
+    /// <summary>How far the crown stands out over the part below the brow, and the edge down its middle.</summary>
+    [Dial("Step at the brow", 0f, 0.03f, Helmet)] public float Step;
+    [Dial("Middle ridge", 0f, 0.03f, Helmet)] public float Keel;
+    /// <summary>A crease along the top of a hat, and how far its crown is pinched in on both sides in front.</summary>
+    [Dial("Crease on top", 0f, 0.08f, Helmet)] public float Dent;
+    [Dial("Pinched in front", 0f, 0.05f, Helmet)] public float Pinch;
+    /// <summary>It is only a band that ends this far above the brow. 0 has a whole crown.</summary>
+    [Dial("Only a band, up to", 0f, 0.1f, Helmet)] public float BandTop;
+    /// <summary>How much the rim runs down to a point in front instead of staying level there.</summary>
+    [Dial("Rim point in front", 0f, 1f, Helmet, Share = true)] public float RimPoint;
+    /// <summary>How much wider it gets from the brow down.</summary>
+    [Dial("Widens downward", -0.06f, 0.08f, Helmet)] public float Widen;
+    [Dial("Ear bulge", 0f, 0.05f, Helmet)] public float EarBulge;
+    /// <summary>Half the width and height of an eye hole. No width: no holes.</summary>
+    [Dial("Eye hole width", 0f, 0.08f, Helmet)] public float EyeWidth;
+    [Dial("Eye hole height", 0f, 0.05f, Helmet)] public float EyeHeight = 0.02f;
+    [Dial("Eyes apart", 0.02f, 0.1f, Helmet)] public float EyeApart = 0.05f;
+    [Dial("Eyes below brow", 0f, 0.12f, Helmet)] public float EyeDown = 0.04f;
+    /// <summary>The gap between the cheeks, from the eyes down, and the nose guard that hangs in it.</summary>
+    [Dial("Mouth gap", 0f, 0.1f, Helmet)] public float MouthGap;
+    [Dial("Nose guard width", 0f, 0.04f, Helmet)] public float NoseWidth;
+    [Dial("Nose guard length", 0f, 0.15f, Helmet)] public float NoseLength;
+
+    /// <summary>Where a crest begins and ends, in degrees over the head from the brow.</summary>
+    [Dial("Starts at (degrees)", -60f, 90f, Crest, Plain = true)] public float CrestFrom = -10f;
+    [Dial("Ends at (degrees)", 60f, 230f, Crest, Plain = true)] public float CrestTo = 180f;
+    [Dial("Crest height", 0.01f, 0.35f, Crest)] public float CrestHeight = 0.1f;
+    [Dial("Crest width", 0.005f, 0.12f, Crest)] public float CrestWidth = 0.035f;
+    [Dial("Holder height", 0f, 0.1f, Crest)] public float CrestGap;
+    /// <summary>0 goes from front to back, 90 from ear to ear.</summary>
+    [Dial("Turned (degrees)", -90f, 90f, Crest, Plain = true)] public float CrestTurn;
+
+    [Dial("Collar base", -0.1f, 0.1f, SoftKind.Collar)] public float Base;
+    [Dial("Stands up", 0.005f, 0.12f, SoftKind.Collar)] public float Stand = 0.04f;
+    /// <summary>How far it is folded down again.</summary>
+    [Dial("Folds down", 0f, 0.2f, SoftKind.Collar)] public float Fall = 0.06f;
+    [Dial("Folds out", 0f, 0.15f, SoftKind.Collar)] public float Spread = 0.03f;
+    /// <summary>Half the gap in front, in degrees round the neck.</summary>
+    [Dial("Gap in front (degrees)", 0f, 120f, SoftKind.Collar, Plain = true)] public float Gap = 12f;
+    /// <summary>How much longer the fold is in front.</summary>
+    [Dial("Collar points", 0f, 0.15f, SoftKind.Collar)] public float Points = 0.02f;
+    [Dial("Lower in front", 0f, 0.2f, SoftKind.Collar)] public float Dip = 0.03f;
+
+    /// <summary>Where its middle is: round the body from the front, over the waist, and to the side. With two columns the second is mirrored.</summary>
+    [Dial("Round the body (degrees)", -180f, 180f, Panel, Plain = true)] public float Around;
+    [Dial("Above the waist", -0.9f, 1.1f, Panel)] public float Above = 0.35f;
+    [Dial("To the side", -0.4f, 0.4f, Panel)] public float Aside;
+    /// <summary>0 is put on from the side, 90 from above, as on a shoulder.</summary>
+    [Dial("From above (degrees)", -90f, 90f, Panel, Plain = true)] public float Pitch;
+    [Dial("Turned (degrees)", -180f, 180f, Panel, Plain = true)] public float Turn;
+    [Dial("Panel width", 0.003f, 0.6f, Panel)] public float Wide = 0.12f;
+    [Dial("Panel length", 0.003f, 1.3f, Panel)] public float Long = 0.15f;
+    /// <summary>The width at the bottom, as a share of the width at the top.</summary>
+    [Dial("Width at bottom", 0f, 4f, Panel, Share = true)] public float Narrow = 1f;
+    [Dial("Pointed bottom", 0f, 0.3f, Panel)] public float Point;
+    /// <summary>The bottom is moved sideways.</summary>
+    [Dial("Slant", -0.4f, 0.4f, Panel)] public float Slant;
+    /// <summary>0 has square corners, 1 is as round as it can be.</summary>
+    [Dial("Round corners", 0f, 1f, Panel, Share = true)] public float Round;
+    [Dial("Bulge", 0f, 0.1f, Panel)] public float Bulge;
+    /// <summary>As many next to each other and above each other, and how far apart.</summary>
+    [Dial("Columns", 1f, 60f, Panel, Plain = true)] public float Columns = 1f;
+    [Dial("Column step (degrees)", 0f, 180f, Panel, Plain = true)] public float ColumnStep = 30f;
+    [Dial("Column gap", 0f, 0.5f, Panel)] public float ColumnGap;
+    [Dial("Rows", 1f, 40f, Panel, Plain = true)] public float Rows = 1f;
+    [Dial("Row gap", 0f, 0.5f, Panel)] public float RowGap = 0.05f;
+
+    /// <summary>Share of the way from the shoulder to the wrist.</summary>
+    [Dial("Along the arm", 0.1f, 1f, Band, Share = true)] public float ArmAt = 0.92f;
+
+    /// <summary>What lies flat on the ground when nobody wears it. A helmet keeps its shape.</summary>
+    public static bool IsStiff(SoftKind kind) => kind is Helmet or Crest;
 }
