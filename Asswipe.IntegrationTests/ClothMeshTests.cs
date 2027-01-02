@@ -4,6 +4,7 @@ using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Shared.Clothing;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.YAML;
 using Xunit;
 using Xunit.Abstractions;
@@ -95,6 +96,9 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
     [InlineData("Hat")]
     [InlineData("Hat ribbon")]
     [InlineData("Crest")]
+    [InlineData("Hair crest")]
+    [InlineData("Fur collar")]
+    [InlineData("Fur cuffs")]
     [InlineData("Cheek guards")]
     [InlineData("Collar")]
     [InlineData("Lapels")]
@@ -132,6 +136,42 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
         // Where a collar is folded over, its normals are between both sides.
         Assert.True(wrong <= all / 30, $"{wrong} of {all} triangles face the wrong way");
         Assert.True(inside <= mesh.Vertices.Length / 20, $"{inside} of {mesh.Vertices.Length} points are inside the body");
+    }
+
+    /// <summary>The hair stands on the helmet and is as high as was asked, and only the outside of a collar has fur.</summary>
+    [Fact]
+    public void ACrestHasHairAndACollarHasFur()
+    {
+        var (body, helmet, crest, collar) = (Body.Value, Fit.Starts["Helmet"], Fit.Starts["Hair crest"], Fit.Starts["Fur collar"]);
+        var outfit = new ClothOutfit(body, [helmet, crest, collar], 5);
+        var (shell, hair, cloth) = (outfit.Build(helmet), outfit.Hair(crest), outfit.Build(collar));
+        float Top(MeshData mesh) => mesh.Vertices.Max(v => v.Position.Y);
+        Assert.InRange(Top(hair) - Top(shell), crest.CrestHeight, crest.CrestHeight + crest.CrestGap + 0.03f);
+        Assert.True(hair.Vertices.Min(v => v.Position.Y) < shell.Vertices.Min(v => v.Position.Y), "It hangs down behind.");
+        Assert.All(hair.Vertices, v => Assert.True(float.IsFinite(v.Position.Length() + v.Normal.Length())));
+        Assert.All(cloth.Vertices, v => Assert.InRange(v.Color.W, -0.001f, 0f));
+        Assert.InRange(ClothHair.Coat(cloth).Indices.Length, cloth.Indices.Length / 4, cloth.Indices.Length * 3 / 4);
+    }
+
+    /// <summary>Long hair stays under a hat, and is left alone below it.</summary>
+    [Fact]
+    public void HairIsPressedDownUnderAHat()
+    {
+        var (body, hat) = (Body.Value, ClothMesh.Build(Body.Value, Fit.Starts["Hat"], 5));
+        var skin = CreatureMesh.Build(CreatureMesh.IdIn(Fit.Body)!, Loaded.Value, MachineModelTests.Read);
+        var hair = ProceduralHairCardMesh.Build(CreatureHair.FromPreset(HairCardPreset.LongHair), skin)!;
+        var pressed = ClothHair.Pressed(body, hair, [hat]);
+        var over = new ClothSurface(body, [hat], 0f);
+        int before = Through(hair), after = Through(pressed);
+        output.WriteLine($"{before} points through the hat before, {after} after");
+        Assert.True(before > 0 && after == 0);
+        Assert.Equal(hair.Vertices.Min(v => v.Position.Y), pressed.Vertices.Min(v => v.Position.Y), 0.001f);
+
+        int Through(MeshData mesh) => mesh.Vertices.Count(v =>
+        {
+            var away = Vector3.Normalize(v.Position - body.HeadMiddle);
+            return over.Cast(body.HeadMiddle + away * 0.6f, -away, 0.6f, null, out var on, out _) && !over.Bare && Vector3.Distance(v.Position, body.HeadMiddle) > Vector3.Distance(on.At, body.HeadMiddle) + 0.001f;
+        });
     }
 
     /// <summary>A coat goes over a tie, and the tie goes over the shirt.</summary>

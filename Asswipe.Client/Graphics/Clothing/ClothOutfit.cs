@@ -38,11 +38,21 @@ public sealed class ClothOutfit(ClothBody body, IReadOnlyCollection<SoftPart> pa
     {
         string key = KeyOf(part);
         if (_made.TryGetValue(key, out var known)) return known;
+        var cloth = ClothMesh.Build(body, part, layer, UnderOf(part));
+        if (ClothHair.HasFur(part)) ClothHair.Hold(cloth);
+        return _made[key] = cloth;
+    }
+
+    /// <summary>The hair of a crest.</summary>
+    public MeshData Hair(SoftPart part) => ClothHair.Crest(body, part, UnderOf(part)!);
+
+    private ClothSurface? UnderOf(SoftPart part)
+    {
         int rank = Rank(part);
         ClothSurface? under = null;
         if ((rank > 0 || beneath is { Count: > 0 }) && !_surfaces.TryGetValue(rank, out under))
             _surfaces[rank] = under = new ClothSurface(body, Below(rank).ToList().Select(Build).Concat((beneath ?? []).SelectMany(o => o.Ground.ToList().Select(o.Build))).ToList(),
                 body.Fit.SkinGap + MathF.Max(0, layer) * body.Fit.LayerGap);
-        return _made[key] = ClothMesh.Build(body, part, layer, under);
+        return under;
     }
 }

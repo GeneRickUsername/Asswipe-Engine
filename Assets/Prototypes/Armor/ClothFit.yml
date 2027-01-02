@@ -23,8 +23,11 @@
     Holster: { kind: Holster, surface: Leather, material: Leather, thicknessMm: 4, thickness: 0.004, length: 0.22, bladeWidth: 0.06, bladeDepth: 0.032, taper: 0.55, throatFlare: 0.003, emboss: 0.30, color: [0.24, 0.14, 0.08], accent: [0.14, 0.08, 0.045] }
     Helmet: { kind: Helmet, surface: Metal, material: MildSteel, thicknessMm: 2, thickness: 0.004, loose: 0.012, color: [0.45, 0.46, 0.48], accent: [0.38, 0.39, 0.41], rimFront: 0.0, rimSide: -0.1, rimBack: -0.12 }
     Crest: { kind: Crest, material: "", color: [0.45, 0.03, 0.03], accent: [0.32, 0.02, 0.02], crestHeight: 0.09, crestGap: 0.015 }
+    Hair crest: { kind: Crest, material: "", color: [0.45, 0.03, 0.03], accent: [0.32, 0.02, 0.02], crestHeight: 0.09, crestGap: 0.015, hair: 1, hairTail: 0.15 }
     Cheek guards: { kind: Panel, surface: Metal, material: MildSteel, thicknessMm: 1.5, thickness: 0.003, loose: 0.012, color: [0.45, 0.46, 0.48], accent: [0.38, 0.39, 0.41], smooth: 0.9, above: 0.79, columns: 2, columnStep: 110, wide: 0.1, long: 0.16, narrow: 0.6, round: 0.5 }
     Collar: { kind: Collar, color: [0.72, 0.72, 0.69], accent: [0.62, 0.62, 0.59], thickness: 0.003, loose: 0.006 }
+    Fur collar: { kind: Collar, color: [0.16, 0.1, 0.06], accent: [0.12, 0.075, 0.045], thickness: 0.006, loose: 0.01, stand: 0.04, fall: 0.1, spread: 0.06, gap: 15, fur: 0.035, stack: 3 }
+    Fur cuffs: { kind: Band, material: "", color: [0.16, 0.1, 0.06], accent: [0.12, 0.075, 0.045], thickness: 0.006, loose: 0.004, width: 0.06, armAt: 0.93, fur: 0.025 }
     Lapels: { kind: Panel, loose: 0.002, color: [0.5, 0.42, 0.28], accent: [0.44, 0.37, 0.25], thickness: 0.004, smooth: 0.9, above: 0.47, columns: 2, columnStep: 0, columnGap: 0.15, wide: 0.1, long: 0.3, narrow: 0.15, slant: -0.05 }
     Pockets: { kind: Panel, loose: 0.002, color: [0.5, 0.42, 0.28], accent: [0.44, 0.37, 0.25], thickness: 0.003, smooth: 0.5, above: -0.14, columns: 2, columnStep: 80, wide: 0.15, long: 0.17, round: 0.15 }
     Pouches: { kind: Panel, loose: 0.002, color: [0.07, 0.07, 0.075], accent: [0.05, 0.05, 0.055], thickness: 0.003, smooth: 0.9, above: 0.12, columns: 3, columnStep: 0, columnGap: 0.095, wide: 0.08, long: 0.14, bulge: 0.03, round: 0.1, stack: 2 }

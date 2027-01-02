@@ -20,7 +20,7 @@ public enum SoftKind : byte
     Holster,
     /// <summary>A stiff shell over the head that goes where the head goes. It can have a brim and holes for the eyes and the mouth.</summary>
     Helmet,
-    /// <summary>A plain solid comb that stands on a helmet, lengthwise or from ear to ear.</summary>
+    /// <summary>A comb of hair, or a plain solid one, that stands on a helmet, lengthwise or from ear to ear.</summary>
     Crest,
     /// <summary>A band round the neck, standing up or folded down over the shoulders.</summary>
     Collar,
@@ -58,6 +58,11 @@ public sealed class SoftPart
     [Dial("Looseness", 0f, 0.12f)] public float Loose = 0.008f;
     /// <summary>0 follows every hollow of the body, 1 goes straight across them.</summary>
     [Dial("Smoothness", 0f, 1f, Share = true)] public float Smooth = 0.3f;
+
+    /// <summary>How long the fur on it is. 0 is plain cloth. What has fur doesn't flutter.</summary>
+    [Dial("Fur length", 0f, 0.07f, Shirt, Pants, Belt, Suit, Coif, Helmet, SoftKind.Collar, Panel, Band)] public float Fur;
+    /// <summary>0 stands up as wool does, 1 lies flat.</summary>
+    [Dial("Fur lies flat", 0f, 1f, Shirt, Pants, Belt, Suit, Coif, Helmet, SoftKind.Collar, Panel, Band, Share = true)] public float FurLies = 0.5f;
 
     /// <summary>Share of the way from the shoulder to the wrist.</summary>
     [Dial("Sleeve length", 0f, 1f, Shirt, Suit, Share = true)] public float Sleeve = 1f;
@@ -175,6 +180,11 @@ public sealed class SoftPart
     [Dial("Holder height", 0f, 0.1f, Crest)] public float CrestGap;
     /// <summary>0 goes from front to back, 90 from ear to ear.</summary>
     [Dial("Turned (degrees)", -90f, 90f, Crest, Plain = true)] public float CrestTurn;
+
+    /// <summary>How thick its hair is. 0 is a plain solid comb.</summary>
+    [Dial("Hair", 0f, 1f, Crest, Share = true)] public float Hair;
+    /// <summary>How far the hair hangs down past the end of it.</summary>
+    [Dial("Hair hangs behind", 0f, 0.5f, Crest)] public float HairTail;
 
     [Dial("Collar base", -0.1f, 0.1f, SoftKind.Collar)] public float Base;
     [Dial("Stands up", 0.005f, 0.12f, SoftKind.Collar)] public float Stand = 0.04f;

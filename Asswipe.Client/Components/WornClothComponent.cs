@@ -6,4 +6,6 @@ public struct WornClothComponent : IComponent
 {
     /// <summary>The wearer's skin entity whose animation cadence and smoothed palette this cloth shares.</summary>
     public Entity Skin;
+    /// <summary>It goes over the hair.</summary>
+    public bool OverHair;
 }

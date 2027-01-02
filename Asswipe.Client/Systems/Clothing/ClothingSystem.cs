@@ -41,6 +41,8 @@ public sealed class ClothingSystem : EntitySystem
         public int Revision, Under;
         public ClothBody? Body;
         public readonly List<(Entity Visual, uint Mesh)> Soft = new();
+        /// <summary>The meshes of the hair and fur on them.</summary>
+        public readonly List<uint> Hair = new();
         public readonly List<(HardPose Pose, Vector3 Scale, Entity Visual, uint Mesh)> Hard = new();
     }
 
@@ -186,7 +188,16 @@ public sealed class ClothingSystem : EntitySystem
                 if (worn)
                 {
                     visual.Add(skin.Get<SkinnedMeshComponent>() with { BoneMatrixOffset = 0 });
-                    visual.Add(new WornClothComponent { Skin = skin });
+                    visual.Add(new WornClothComponent { Skin = skin, OverHair = part.Kind is SoftKind.Helmet or SoftKind.Coif });
+                }
+                if (ClothHair.HasHair(part) && Grown(() => outfit.Hair(part)) is > 0 and var hair) visual.Add(ClothHair.HairOf(part, hair));
+                if (ClothHair.HasFur(part) && Grown(() => ClothHair.Coat(outfit.Build(part))) is > 0 and var fur) visual.Add(ClothHair.FurOf(part, fur));
+
+                uint Grown(Func<MeshData> make)
+                {
+                    uint grown = _bodies.MeshOf(key + ":hair", () => worn ? make() : ClothMesh.Folded(body, make(), stiff));
+                    if (grown != 0) shown.Hair.Add(grown);
+                    return grown;
                 }
                 shown.Soft.Add((visual, made));
             }
@@ -291,6 +302,7 @@ public sealed class ClothingSystem : EntitySystem
     private void Despawn(Shown shown)
     {
         foreach (var (visual, mesh) in shown.Soft) Remove(visual, mesh);
+        foreach (uint mesh in shown.Hair) _meshes.UnloadMesh(mesh);
         foreach (var (_, _, visual, mesh) in shown.Hard) Remove(visual, mesh);
 
         void Remove(Entity visual, uint mesh)
