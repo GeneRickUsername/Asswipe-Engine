@@ -23,6 +23,11 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
     private readonly List<(Vector2 At, Vector2 Size, string Text, int More)> _shown = new();
     private Entity _root = Entity.Null, _readout, _scale, _scaleText;
     private (Vector2 Mouse, Vector3D<double> Eye, bool Over, MapGroundShow Show, Asswipe.Shared.Maps.SiteWish Wish) _read;
+    private double _lastScaleRound = double.NaN;
+    private float _lastScaleWidth = float.NaN;
+    private long _lastReadTick;
+    private string _cachedBiomeBody = string.Empty;
+    private BiomePrototype[] _cachedBiomes = [];
 
     /// <summary>The names on the view now (tests).</summary>
     public IEnumerable<string> Shown => _shown.Select(Text);
@@ -38,6 +43,9 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
         _scale = proto.FindWidget(root, "ScaleBar");
         _scaleText = proto.FindWidget(root, "ScaleLabel");
         _read = default;
+        _lastScaleRound = double.NaN;
+        _lastScaleWidth = float.NaN;
+        _lastReadTick = 0;
     }
 
     public void Detach()
@@ -99,8 +107,17 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
     {
         if (!_scale.IsAlive() || !_scaleText.IsAlive()) return;
         double pixel = camera.MetresAPixel, round = Round(pixel * WidestScale);
-        _scale.Get<WidgetRectComponent>().Size.X = (float)(round / Math.Max(1e-9, pixel));
-        _scaleText.Get<WidgetTextComponent>().Text = Length(round);
+        float width = (float)(round / Math.Max(1e-9, pixel));
+        if (MathF.Abs(width - _lastScaleWidth) > 0.25f)
+        {
+            _lastScaleWidth = width;
+            _scale.Get<WidgetRectComponent>().Size.X = width;
+        }
+        if (round != _lastScaleRound)
+        {
+            _lastScaleRound = round;
+            _scaleText.Get<WidgetTextComponent>().Text = Length(round);
+        }
     }
 
     /// <summary>The biggest of 1, 2 or 5 with noughts that isn't more.</summary>
@@ -118,7 +135,13 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
         if (!_readout.IsAlive()) return;
         var now = (Input.MousePosition, editor.EyePosition, camera.Over, editor.GroundView.Show, editor.Sites.Wish);
         if (now == _read) return;
+        // Throttle expensive terrain raymarch + slope/biome sampling while moving mouse/camera (keeps immediate first read & show/wish changes).
+        long tick = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool sameContext = now.Over == _read.Over && now.Show == _read.Show && now.Wish == _read.Wish && _lastReadTick != 0;
+        if (sameContext && System.Diagnostics.Stopwatch.GetElapsedTime(_lastReadTick, tick).TotalMilliseconds < 65.0)
+            return;
         _read = now;
+        _lastReadTick = tick;
         Readout = Ground(camera);
         _readout.Get<WidgetTextComponent>().Text = Readout;
     }
@@ -141,9 +164,13 @@ public sealed class MapEditorNames(MapEditorSystem editor, PrototypeManager prot
         if (planet != Entity.Null)
         {
             var of = planet.Get<PlanetComponent>();
+            if (!string.Equals(_cachedBiomeBody, globe.Id, StringComparison.Ordinal) || _cachedBiomes.Length == 0)
+            {
+                _cachedBiomeBody = globe.Id;
+                _cachedBiomes = of.BiomeList.Select(b => proto.TryIndex<BiomePrototype>(b.Id)).OfType<BiomePrototype>().ToArray();
+            }
             double sea = double.IsNaN(water) ? land : water;
-            cover = "   " + GroundCover.Of(ground.At(way), faces, (float)((sea - land) / Math.Max(1f, of.MaxElevationInMeters)),
-                of.BiomeList.Select(b => proto.TryIndex<BiomePrototype>(b.Id)).OfType<BiomePrototype>()).ToString().ToLowerInvariant();
+            cover = "   " + GroundCover.Of(ground.At(way), faces, (float)((sea - land) / Math.Max(1f, of.MaxElevationInMeters)), _cachedBiomes).ToString().ToLowerInvariant();
         }
         // Counted from the sea where there is one.
         double high = ground.Climate.HasWater ? land - ground.SeaLevelMeters : land;

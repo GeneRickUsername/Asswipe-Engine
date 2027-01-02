@@ -128,6 +128,9 @@ public static class SettlementPlanner
         float sidewalkW = paved ? 1.55f : 0.25f;
 
         // 1. Build road hubs at nodes with degree >= 1 and record per-node hub radius so road ribbons trim cleanly to the rim!
+        //    - deg >= 3 (crossroads/T): compact junction disc matching incoming road+curb throats
+        //    - deg == 2 (road bend / Town Square corner): matches road half-width cleanly so hubs never bulge outside square corners!
+        //    - deg == 1 (dead-end cul-de-sac): tidy turnaround circle
         var hubRadiusByNode = new Dictionary<int, float>(nodePos.Count);
         foreach (var kv in nodePos)
         {
@@ -136,7 +139,9 @@ public static class SettlementPlanner
             if (deg < 1) continue;
             var (pos, up) = kv.Value;
             var rot = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up);
-            float r = deg >= 3 ? baseWidth * 0.68f + sidewalkW : baseWidth * 0.56f + sidewalkW * 0.5f;
+            float r = deg >= 3 ? baseWidth * 0.66f + sidewalkW * 0.85f
+                    : deg == 2 ? baseWidth * 0.50f
+                    : baseWidth * 0.54f;
             hubRadiusByNode[nid] = r;
             plan.Hubs.Add(new HubPlan(nid, pos, rot, r));
             plan.Clearings.Add(new ClearingPad(pos, r + 4.5f));
@@ -345,6 +350,37 @@ public static class SettlementPlanner
                         if (MathF.Abs(yawOff) > 0.01f)
                             rot = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(up, yawOff * (MathF.PI / 180f)) * rot);
 
+                        // ShopCorner has a +X side entrance door: never place its side entrance opening onto a steep cliff drop!
+                        if (!anchored && string.Equals(picked.Archetype, "ShopCorner", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var sideDir = Vector3.Transform(Vector3.UnitX, rot);
+                            ProjectSurface(candPos + (sideDir * (lotW * 0.5f + 2.8f)).ToDouble(), surface, out _, out double sideH, out float sideSlope);
+                            bool unsafeDrop = (surface.IsPlanet && sideH < surface.SeaLevelMeters + 0.5)
+                                || sideSlope > 15.0f
+                                || (hSurf - sideH) > 0.85;
+                            if (unsafeDrop)
+                            {
+                                var alt = styleCandidates
+                                    .Where(b => !string.Equals(b.Archetype, "ShopCorner", StringComparison.OrdinalIgnoreCase)
+                                        && b.Footprint.X <= lotW + 0.5f && b.Footprint.Y <= lotD + 0.5f)
+                                    .OrderByDescending(b => b.Footprint.Y)
+                                    .FirstOrDefault();
+                                if (alt != null)
+                                {
+                                    picked = alt;
+                                    lotW = MathF.Max(4f, picked.Footprint.X);
+                                    lotD = MathF.Max(4f, picked.Footprint.Y);
+                                    lotRadius = MathF.Sqrt(lotW * lotW + lotD * lotD) * 0.5f;
+                                    // Re-project candPos at the new building's proper street setback so its front door stays flush with the sidewalk!
+                                    offsetDist = ribbon.Width * 0.5f + sidewalkW + setback + lotD * 0.5f;
+                                    candPos = ProjectSurface(st.Position + (st.Right * (side * offsetDist)).ToDouble(), surface, out up, out hSurf, out slopeDeg);
+                                    rot = UprightFacing(up, towardRoad);
+                                    if (MathF.Abs(yawOff) > 0.01f)
+                                        rot = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(up, yawOff * (MathF.PI / 180f)) * rot);
+                                }
+                            }
+                        }
+
                         // Slight vertical tuck (-0.15 m) so plinth base embeds cleanly into ground
                         var groundedPos = candPos - (up * 0.15f).ToDouble();
                         plan.Buildings.Add(new BuildingLot(
@@ -400,7 +436,36 @@ public static class SettlementPlanner
             return false;
         }
 
-        // Emit worn medieval alleyways ONLY through genuine, unobstructed human-walkable corridors!
+        // Helper: checks if an alley point actually reaches another road, hub, or Town Square (a real through-connection!)
+        bool ReachesOtherStreetOrSquare(in Vector3D<double> worldPos, int sourceEdgeIdx)
+        {
+            if (IsInsideOrNearAnyTownSquare(worldPos, plan.Squares, 1.8f)) return true;
+            for (int k = 0; k < roadSamplesForClearance.Count; k++)
+            {
+                var rs = roadSamplesForClearance[k];
+                if (rs.EdgeIndex == sourceEdgeIdx) continue;
+                float r = rs.HalfClear + 1.2f;
+                if ((worldPos - rs.Pos).LengthSquared < r * r) return true;
+            }
+            return false;
+        }
+
+        // Helper: checks if an alley passes next to a ShopCorner's +X side entrance door (making it a real side-door path!)
+        bool NearAnySideDoor(in Vector3D<double> worldPos)
+        {
+            for (int bi = 0; bi < plan.Buildings.Count; bi++)
+            {
+                var lot = plan.Buildings[bi];
+                if (!string.Equals(lot.Archetype, "ShopCorner", StringComparison.OrdinalIgnoreCase)) continue;
+                // ShopCorner right-wall side door sits at local (+Footprint.X/2, FloorY, -1.75)
+                var doorWorld = lot.Position + Vector3.Transform(new Vector3(lot.Footprint.X * 0.5f + 1.1f, 0f, -1.75f), lot.Rotation).ToDouble();
+                if ((worldPos - doorWorld).LengthSquared < 3.4 * 3.4) return true;
+            }
+            return false;
+        }
+
+        // Emit worn medieval alleyways ONLY when they are gently sloped (<= 14 deg, zero cliff drops!) AND actually lead
+        // somewhere meaningful: either connecting to another street/Town Square OR serving a building's side entrance!
         for (int ci = 0; ci < alleyCandidates.Count; ci++)
         {
             var (ri, side, gap, alleyD) = alleyCandidates[ci];
@@ -409,8 +474,8 @@ public static class SettlementPlanner
             var alleyDir = Vector3.Normalize(stA.Right * side);
             // Join cleanly onto the main road verge so alleys never float disconnected in a lawn
             float alleyStart = ribbon.Width * 0.5f + (paved ? 0.35f : -0.15f);
-            float alleyLen = 11.5f;
-            var alleyMidWorld = stA.Position + (alleyDir * (alleyStart + alleyLen * 0.5f)).ToDouble();
+            float alleyLen = 14.0f;
+            var alleyMidWorld = stA.Position + (alleyDir * (alleyStart + 5.0f)).ToDouble();
             if (IsInsideAnyTownSquare(alleyMidWorld, plan.Squares)) continue;
 
             float alleyWidth = Math.Clamp((gap - 1.15f) * 0.62f, 1.35f, 2.25f);
@@ -423,10 +488,13 @@ public static class SettlementPlanner
             float wiggleSign = HashUnit(comp.Seed, $"awig_{ri}_{side}_{ci}") > 0.5f ? 1f : -1f;
 
             var alley = new AlleywayPlan { Width = alleyWidth, IsMud = isMud };
-            const int aSteps = 12;
+            const int aSteps = 14;
             float cum = 0f;
             float wigPhase = HashUnit(comp.Seed, $"awigp_{ri}_{side}_{ci}") * MathF.Tau;
             Vector3D<double> prevP = default;
+            double startH = 0.0, prevH = 0.0;
+            bool connectedStreet = false;
+            int lastSideDoorIdx = -1;
             Vector3 sideAxis = Vector3.Normalize(Vector3.Cross(stA.Up, alleyDir));
             for (int s = 0; s <= aSteps; s++)
             {
@@ -434,22 +502,44 @@ public static class SettlementPlanner
                 float dist = alleyStart + alleyLen * t;
                 float env = MathF.Sin(t * MathF.PI);
                 float wig = Math.Clamp(env * (0.45f * wiggleSign + MathF.Sin(t * MathF.Tau + wigPhase) * 0.22f), -maxWig, maxWig);
-                var p = ProjectSurface(stA.Position + (alleyDir * dist + sideAxis * wig).ToDouble(), surface, out var aUp, out double aH, out _);
+                var p = ProjectSurface(stA.Position + (alleyDir * dist + sideAxis * wig).ToDouble(), surface, out var aUp, out double aH, out float aSlope);
                 if (surface.IsPlanet && aH < surface.SeaLevelMeters + 0.3) break;
-                if (IsInsideAnyTownSquare(p, plan.Squares)) break;
+                // Never run an alley over a cliff or steep embankment (> 14 deg slope or > 0.24 grade or > 1.35 m total drop)!
+                if (aSlope > 14.0f) break;
+                if (s == 0) startH = prevH = aH;
+                else
+                {
+                    double stepLen = Math.Max(0.25, (p - prevP).Length);
+                    if (Math.Abs(aH - prevH) / stepLen > 0.24 || Math.Abs(aH - startH) > 1.35) break;
+                }
                 if (HitsAnyBuilding(p, minWalkClear)) break; // never clip into any house wall or back-lot building!
                 if (s > 0) cum += (float)(p - prevP).Length;
                 var aRight = Vector3.Normalize(Vector3.Cross(alleyDir, aUp));
                 alley.Stations.Add(new RoadPoint(p, aUp, aRight, cum));
-                if ((s % 3) == 0) plan.Clearings.Add(new ClearingPad(p, alleyWidth + 1.6f));
+                if (NearAnySideDoor(p)) lastSideDoorIdx = alley.Stations.Count - 1;
+                if (s >= 2 && ReachesOtherStreetOrSquare(p, ribbon.EdgeIndex))
+                {
+                    connectedStreet = true;
+                    break;
+                }
                 prevP = p;
+                prevH = aH;
             }
-            // Only keep genuine walkable alleyways (>= 5.2 m clear unobstructed length!)
-            if (alley.Stations.Count < 5 || cum < 5.2f) continue;
+            // Reject pointless dead-end alleys that don't connect to another street/square AND don't serve a side entrance!
+            if (!connectedStreet)
+            {
+                if (lastSideDoorIdx < 2) continue;
+                int keepCount = Math.Min(alley.Stations.Count, lastSideDoorIdx + 2);
+                if (keepCount < alley.Stations.Count)
+                    alley.Stations.RemoveRange(keepCount, alley.Stations.Count - keepCount);
+                cum = alley.Stations[^1].DistanceMeters;
+            }
+            if (alley.Stations.Count < 4 || cum < 3.5f) continue;
 
             for (int s = 0; s < alley.Stations.Count; s++)
             {
                 var cur = alley.Stations[s];
+                if ((s % 3) == 0) plan.Clearings.Add(new ClearingPad(cur.Position, alleyWidth + 1.6f));
                 Vector3 fwd = s == 0
                     ? (alley.Stations[1].Position - cur.Position).ToFloat()
                     : (s == alley.Stations.Count - 1

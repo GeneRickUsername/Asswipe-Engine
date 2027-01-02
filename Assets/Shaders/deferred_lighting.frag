@@ -316,7 +316,8 @@ void main() {
             float r = length(fromCentre);
             radiance *= SunThroughAir(r, dot(fromCentre / max(r, 1.0), L));
         }
-        if (lightType == 0 && materialId != WATER) radiance *= SeaLeavesSun(worldPos, L);
+        vec3 seaSun = SeaLeavesSun(worldPos, L);
+        if (lightType == 0 && materialId != WATER) radiance *= seaSun;
         // Diffuse, plus the scattered light past the plain N.L, tinted by the LUT's scatter colour.
         vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
         vec3 directShade = diffuse * shadowFactor;

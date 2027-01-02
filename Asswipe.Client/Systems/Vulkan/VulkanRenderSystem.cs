@@ -110,8 +110,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // Blood running down the bodies (compute; the palettes above are this frame's).
             _bloodFlow.Record(cmd, frameIndex);
             // CubeSphere Spatial-Hash SurfaceInteractionField -> Local 2D Sea & Wind Sims -> GPU Compute Grass culling/compaction
-            _interaction.Record(cmd, frameIndex);
-            _localFluid.Record(cmd, frameIndex);
+            if (!RenderFrameContext.MapEditorView)
+            {
+                _interaction.Record(cmd, frameIndex);
+                _localFluid.Record(cmd, frameIndex);
+            }
             _grass.RecordCompute(cmd, frameIndex);
             _timers.Mark(cmd, "Interaction + fluid + grass");
 
@@ -126,7 +129,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _ocean.Record(cmd, frameIndex, _eyes);
             OceanMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             _timers.Mark(cmd, "Waves");
-            _bounceLight.Effort = _settings.Current.BounceLightEffort;
+            _bounceLight.Effort = RenderFrameContext.MapEditorView
+                ? MathF.Min(_settings.Current.BounceLightEffort, 0.25f)
+                : _settings.Current.BounceLightEffort;
             _bounceLight.Limit(_settings.Current.LightBounces, _settings.Current.GlassPasses);
             _bounceLight.Record(cmd, frameIndex, eye, deltaTime, _bounce.Sky, _bounce.OpenSky);
             _timers.Mark(cmd, "Bounced light");

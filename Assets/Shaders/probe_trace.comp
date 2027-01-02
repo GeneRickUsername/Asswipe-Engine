@@ -54,10 +54,16 @@ int mouthOver = -1; // the mouth behind which a ray is, -1 on the camera's side
 // The air and the sea between the sun and the camera say nothing about the other side.
 vec3 SunShare(vec3 p, vec3 toSun) { return mouthOver < 0 ? pc.sun.rgb * SeaLeavesSun(p, toSun) : vec3(1.0); }
 // Which side of a wormhole that is (ProbeLightOn).
-int SideNow() { return mouthOver < 0 ? 1 : int(u_Mouths[mouthSet].mouths[mouthOver].skyUp.w); }
-uint LampsNow() { return mouthOver < 0 ? min(u_Counts.activeLightCount, 256u) : uint(u_Mouths[mouthSet].mouths[mouthOver].ambient.w); }
+int SideNow() {
+    float sideW = u_Mouths[mouthSet].mouths[max(mouthOver, 0)].skyUp.w;
+    return mouthOver < 0 ? 1 : int(sideW);
+}
+uint LampsNow() {
+    float lampW = u_Mouths[mouthSet].mouths[max(mouthOver, 0)].ambient.w;
+    return mouthOver < 0 ? min(u_Counts.activeLightCount, 256u) : min(uint(lampW), uint(MOUTH_LAMPS));
+}
 Lamp LampAt(uint i) {
-    if (mouthOver >= 0) return u_Mouths[mouthSet].mouths[mouthOver].lamps[i];
+    if (mouthOver >= 0) return u_Mouths[mouthSet].mouths[max(mouthOver, 0)].lamps[min(i, uint(MOUTH_LAMPS - 1))];
     return Lamp(lights[i].position, lights[i].direction, lights[i].color, lights[i].params);
 }
 #define LAMP Lamp
@@ -152,7 +158,12 @@ void main() {
         vec3 through = vec3(1.0);
         mouthOver = home;
         Kink kink;
-        if (mouths.y > 0 && !(hits && !rayQueryGetIntersectionFrontFaceEXT(q, true)) && MouthKink(mouthSet, mouths, from, dir, hits ? rayQueryGetIntersectionTEXT(q, true) : pc.look.y, kink)) {
+        bool backHit = hits && !rayQueryGetIntersectionFrontFaceEXT(q, true);
+        bool hasKink = false;
+        if (mouths.y > 0 && !backHit) {
+            hasKink = MouthKink(mouthSet, mouths, from, dir, hits ? rayQueryGetIntersectionTEXT(q, true) : pc.look.y, kink);
+        }
+        if (hasKink) {
             rayQueryInitializeEXT(q, u_Tlas, gl_RayFlagsOpaqueEXT, 0xFF, kink.from, 0.01, kink.dir, pc.look.y);
             while (rayQueryProceedEXT(q)) {}
             hits = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT;
@@ -179,9 +190,10 @@ void main() {
             } else start += dir * rayQueryGetIntersectionTEXT(q, true);
         }
         vec4 light;
+        float startSeaDepth = SeaDepth(start);
         if (!hits && mouthOver != home) {
-            light = vec4(MouthSky(mouthSet, mouthOver, dir) * through, 0.0);
-        } else if (!hits && mouthOver < 0 && SeaDepth(start) > 0.0) {
+            light = vec4(MouthSky(mouthSet, max(mouthOver, 0), dir) * through, 0.0);
+        } else if (!hits && mouthOver < 0 && startSeaDepth > 0.0) {
             light = vec4(SkyShare(dir) * SeaLeavesAlong(start, dir) * u_ProbePlaces.skyLight.rgb * through, 0.0); // the water colours it
         } else if (!hits) {
             light = vec4(0.0, 0.0, 0.0, SkyShare(dir) * dot(through, vec3(1.0 / 3.0))); // only how much is kept, not its colour
@@ -199,7 +211,8 @@ void main() {
             if (pc.limits.x > 0) remembered = Counted(p, n, uvec3(cell + 0x100000) + uvec3(uint(ray) * 7919u, job.how.y * 104729u, uint(level)));
             else if (pc.limits.x < 0) {
                 float known = ProbeLightOn(SideNow(), p, n, kept);
-                remembered = mix(over ? u_Mouths[mouthSet].mouths[mouthOver].ambient.rgb : vec3(0.0), kept / PI, known);
+                vec3 mouthAmb = u_Mouths[mouthSet].mouths[max(mouthOver, 0)].ambient.rgb;
+                remembered = mix(over ? mouthAmb : vec3(0.0), kept / PI, known);
             }
             light.rgb = ((light.rgb + remembered) * pc.look.x + hit.glow) * hit.color * through;
             // What is in sight needs the light that is thrown at it, too. One place a probe, another one each pass.

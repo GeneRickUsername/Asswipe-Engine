@@ -42,7 +42,7 @@ public sealed class WornModelTests
     [InlineData("GunBelt")]
     [InlineData("ToolBelt")]
     [InlineData("Bag")]
-    [InlineData("RifleSling")]
+    [InlineData("RifleBandolier")]
     public void HasAModelAndItsMaterials(string id)
     {
         string path = Get<LoadMeshComponent>(id).MeshPath;
@@ -94,7 +94,7 @@ public sealed class WornModelTests
     [Fact]
     public void TheRifleGoesOnTheSling()
     {
-        var slot = Assert.Single(Get<ContainerComponent>("RifleSling").Slots, s => s.Name == "Rifle");
+        var slot = Assert.Single(Get<ContainerComponent>("RifleBandolier").Slots, s => s.Name == "Rifle");
         Assert.True(slot.Takes("M16Item", Loaded.Value.TryIndex<CombatWeaponPrototype>("M16")));
         Assert.NotNull(Get<ArmorSocketsComponent>("PlayerCharacter").Find("Back"));
         Assert.Contains(Get<HolsterComponent>("PlayerEntity").Slots, s => s.Name == "Back.Rifle");

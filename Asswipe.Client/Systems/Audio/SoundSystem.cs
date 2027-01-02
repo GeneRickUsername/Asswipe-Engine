@@ -212,7 +212,9 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         if (!Running) return;
         long started = Stopwatch.GetTimestamp();
         // Throttled room sampling (12 Hz or >0.6 m travel) prevents every-frame ray spikes while walking/running.
-        if (_time >= _fanDue || (_listener - _fanPosition).LengthSquared > FanMoveThresholdSq)
+        // Skip room-reverb fan raytracing in MapEditorView (fast-moving aerial camera with no gameplay listener acoustics).
+        if (!Asswipe.Client.Context.RenderFrameContext.MapEditorView &&
+            (_time >= _fanDue || (_listener - _fanPosition).LengthSquared > FanMoveThresholdSq))
         {
             _fan.Update(_scene, (_listener - _scene.Origin).ToFloat(), Workers);
             _fanPosition = _listener;

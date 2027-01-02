@@ -13,13 +13,15 @@ namespace Asswipe.Client.Systems.Editor;
 /// </summary>
 public sealed class MapWorkArea(Func<MapEditorRulesPrototype> rules)
 {
-    private static readonly Vector4 Color = new(1f, 1f, 1f, 0.2f);
-    private const int Lines = 10;
+    private static readonly Vector4 Color = new(1f, 1f, 1f, 0.16f);
+    private const int Lines = 6;
+    private const int Size = 2 * Lines + 1;
 
     private MapGlobe _globe;
     private Vector3D<double> _middle;
     private Quaternion<double> _turn = Quaternion<double>.Identity;
-    private readonly Vector3D<double>[,] _net = new Vector3D<double>[2 * Lines + 1, 2 * Lines + 1];
+    private Vector3D<double>[,] _net = new Vector3D<double>[Size, Size];
+    private Vector3D<double>[,] _netScratch = new Vector3D<double>[Size, Size];
     private (double X, double Z, double Step, int Graded, Vector3D<double> Middle)? _laid;
 
     public bool On { get; private set; }
@@ -68,20 +70,42 @@ public sealed class MapWorkArea(Func<MapEditorRulesPrototype> rules)
         if (!On) return;
         Step = Math.Max(grid, MapEditorNames.Round(view.Distance * rules().GridShare));
         var middle = Snap(To(view.PreciseFocus), Step);
-        var now = (middle.X, middle.Y, Step, _globe.Ground?.GradeVersion ?? 0, _middle);
+        var now = (X: middle.X, Z: middle.Y, Step, Graded: _globe.Ground?.GradeVersion ?? 0, Middle: _middle);
         if (_laid != now)
         {
-            _laid = now;
             double lift = Step * 0.01;
-            for (int i = 0; i <= 2 * Lines; i++)
-                for (int k = 0; k <= 2 * Lines; k++)
-                    _net[i, k] = From(new(middle.X + (i - Lines) * Step, middle.Y + (k - Lines) * Step), lift);
-        }
-        for (int i = 0; i <= 2 * Lines; i++)
-            for (int k = 1; k <= 2 * Lines; k++)
+            bool shifted = false;
+            if (_laid is { } prev && prev.Step == now.Step && prev.Graded == now.Graded && prev.Middle == now.Middle && Step > 1e-6)
             {
-                pen.Line(_net[i, k - 1], _net[i, k], Color, 1.2f);
-                pen.Line(_net[k - 1, i], _net[k, i], Color, 1.2f);
+                int dx = (int)Math.Round((now.X - prev.X) / Step);
+                int dz = (int)Math.Round((now.Z - prev.Z) / Step);
+                if (Math.Abs(dx) < Size && Math.Abs(dz) < Size)
+                {
+                    for (int i = 0; i < Size; i++)
+                        for (int k = 0; k < Size; k++)
+                        {
+                            int si = i + dx, sk = k + dz;
+                            _netScratch[i, k] = (uint)si < Size && (uint)sk < Size
+                                ? _net[si, sk]
+                                : From(new(middle.X + (i - Lines) * Step, middle.Y + (k - Lines) * Step), lift);
+                        }
+                    (_net, _netScratch) = (_netScratch, _net);
+                    shifted = true;
+                }
+            }
+            if (!shifted)
+            {
+                for (int i = 0; i < Size; i++)
+                    for (int k = 0; k < Size; k++)
+                        _net[i, k] = From(new(middle.X + (i - Lines) * Step, middle.Y + (k - Lines) * Step), lift);
+            }
+            _laid = now;
+        }
+        for (int i = 0; i < Size; i++)
+            for (int k = 1; k < Size; k++)
+            {
+                pen.Line(_net[i, k - 1], _net[i, k], Color, 1.1f);
+                pen.Line(_net[k - 1, i], _net[k, i], Color, 1.1f);
             }
     }
 }

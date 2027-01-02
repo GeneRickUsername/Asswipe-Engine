@@ -132,8 +132,9 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             return;
         }
 
-        // Drain completed background cell scatters and bake fast ResolvedInstance[] arrays + exact 3D bounding spheres once
-        while (_completed.TryDequeue(out var done))
+        // Drain up to 4 completed background cell scatters per frame so rapid camera movement never causes a multi-cell resolve hitch
+        int resolvedCount = 0;
+        while (resolvedCount < 4 && _completed.TryDequeue(out var done))
         {
             Interlocked.Decrement(ref _inflightJobs);
             if (_planets.TryGetValue(done.Planet, out var pCache) && pCache.Cells.TryGetValue(done.Key, out var cell))
@@ -145,6 +146,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
                 cell.ZoneFingerprint = done.ZoneFp;
                 cell.OverrideVersion = done.OverrideVer;
                 cell.Building = false;
+                resolvedCount++;
             }
         }
 
