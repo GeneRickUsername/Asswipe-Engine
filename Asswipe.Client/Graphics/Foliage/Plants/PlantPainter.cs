@@ -204,6 +204,17 @@ public static class PlantPainter
                         lichen = Smooth(0.65f, 0.85f, FbmTiled(u, v, 6, 6, 353)) * Smooth(0.45f, 0.80f, h) * 0.32f;
                         break;
                     }
+                    case PlantBark.Spines:
+                    {
+                        // One rib of a cactus for each time around, with its edge at the seam: waxy skin with a woolly tuft of spines every so often.
+                        float off = MathF.Abs(u - MathF.Round(u)), along = v * 3f - MathF.Floor(v * 3f) - 0.5f;
+                        float turn = MathF.Atan2(along * 0.33f, u - MathF.Round(u)), far = MathF.Sqrt(off * off + along * along * 0.11f);
+                        float tuft = Smooth(0.055f, 0.03f, far), needle = Smooth(0.72f, 0.95f, MathF.Cos(turn * 9f)) * Smooth(0.24f, 0.17f, far);
+                        lichen = Math.Clamp(MathF.Max(tuft, needle), 0f, 1f);
+                        h = Math.Clamp(0.62f - 0.25f * off + 0.10f * (micro - 0.5f) + 0.3f * lichen, 0f, 1f);
+                        crev = Math.Clamp(off * 0.9f, 0f, 1f);
+                        break;
+                    }
                     default:
                     {
                         // Smooth / birch / beech / vine bark: silky horizontal lenticel dashes, fine papery peel & subtle knots
@@ -236,6 +247,7 @@ public static class PlantPainter
         var weatheredGrey = Vector3.Lerp(color, new Vector3(lum * 1.22f + 0.08f, lum * 1.19f + 0.075f, lum * 1.14f + 0.065f), 0.54f);
         var mossCol = new Vector3(0.11f, 0.19f, 0.065f);
         var lichenCol = new Vector3(0.42f, 0.46f, 0.37f);
+        if (bark == PlantBark.Spines) (deepUmber, warmFlank, weatheredGrey, lichenCol) = (color * 0.45f, color, color * 1.25f, new Vector3(0.86f, 0.80f, 0.62f));
 
         Parallel.For(0, BarkSize, y =>
         {

@@ -53,7 +53,7 @@ public static class PlantEditorScenarios
             foreach (var _ in Frames(2)) yield return null;
             if (ed.Design?.Kind == kind && ed.Grown is { Triangles: > 100 } && !ed.Changed) made.Add($"{kind} {ed.Grown.Triangles}");
         }
-        Report.Check("new", made.Count == 5, string.Join(", ", made));
+        Report.Check("new", made.Count == Enum.GetValues<PlantKind>().Length, string.Join(", ", made));
 
         ed.Load("JunglePalm");
         foreach (var _ in Frames(2)) yield return null;
@@ -114,7 +114,11 @@ public static class PlantEditorScenarios
             Cleanup();
         }
 
-        var jungle = proto.Index<BiomePrototype>("tropical_rainforest").Foliage.Select(f => f.Species).ToList();
-        Report.Check("biome", plants.Where(p => p.Starter).All(p => jungle.Contains(p.ID)), string.Join(", ", jungle));
+        // Every biome has plants of its own, and every plant that comes with the game grows somewhere.
+        var biomes = proto.EnumeratePrototypes<BiomePrototype>().ToList();
+        var grown = biomes.SelectMany(b => b.Foliage).Select(f => f.Species).ToHashSet();
+        string[] lost = [.. plants.Where(p => !grown.Contains(p.ID)).Select(p => p.ID), .. grown.Where(s => proto.TryIndex<FoliageSpeciesPrototype>(s) == null),
+            .. biomes.Where(b => b.Foliage.Count(f => plants.Any(p => p.ID == f.Species)) < 2).Select(b => b.ID)];
+        Report.Check("biome", biomes.Count >= 10 && lost.Length == 0, lost.Length == 0 ? $"{biomes.Count} biomes" : string.Join(", ", lost));
     }
 }

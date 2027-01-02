@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: OliveTree
+  kind: Tree
+  starter: false
+  seed: 21
+  height: 3.4
+  bend: 0.14
+  crook: 0.55
+  stems: 1
+  stemRadius: 0.27
+  spread: 35
+  bark: Furrows
+  stemColor: [0.4, 0.36, 0.29]
+  ribs: 14
+  roots: 5
+  rootReach: 2
+  branches: 8
+  splits: 2
+  branchLength: 1.9
+  branchAngle: 58
+  branchStart: 0.45
+  leaf: Spray
+  leaves: 9
+  leafLength: 0.85
+  leafWidth: 0.55
+  droop: 35
+  fold: 0.2
+  leafColor: [0.28, 0.36, 0.24]
+  leafTipColor: [0.42, 0.49, 0.34]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.25
+  petal: Petal
+  petals: 6
+  petalWidth: 0.5
+  open: 45
+  coreSize: 0.26
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: OliveTree
+  modelPath: ''
+  plant: OliveTree
+  category: Tree
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.2
+  alignToSlope: 0.05
+  lod0Distance: 60
+  impostorDistance: 1000
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.16
+  windFlutter: 0.0425
+  colliderKind: TrunkCapsule
+  colliderRadius: 0.27
+  colliderHeight: 3.06
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0.025
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Canopy
+  crownRadius: 2.43
+  shadeTolerance: 0.15
+  moisturePreference: -0.5
+  edgeAffinity: 0.18
+  cohortSpread: 0.68
+  clumpAffinity: 0.35
+
+- type: entity
+  id: OliveTree
+  parent: Plant
+  components:
+  - type: Plant
+    species: OliveTree
