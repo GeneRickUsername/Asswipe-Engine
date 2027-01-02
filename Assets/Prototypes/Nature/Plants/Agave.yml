@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: Agave
+  kind: Flower
+  starter: false
+  seed: 5
+  height: 2.6
+  bend: 0.05
+  crook: 0.08
+  stems: 1
+  stemRadius: 0.035
+  spread: 5
+  bark: Smooth
+  stemColor: [0.45, 0.46, 0.25]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 30
+  leafLength: 0.85
+  leafWidth: 0.17
+  droop: -18
+  fold: 0.45
+  leafColor: [0.34, 0.46, 0.38]
+  leafTipColor: [0.52, 0.6, 0.46]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 8
+  bloomSize: 0.2
+  petal: Petal
+  petals: 7
+  petalWidth: 0.35
+  open: 50
+  coreSize: 0.26
+  petalColor: [0.8, 0.66, 0.18]
+  petalTipColor: [0.95, 0.86, 0.4]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: Agave
+  modelPath: ''
+  plant: Agave
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 38
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.02
+  windFlutter: 0
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: GroundCover
+  crownRadius: 0.56
+  shadeTolerance: 0.05
+  moisturePreference: -0.7
+  edgeAffinity: 0.65
+  cohortSpread: 0.4
+  clumpAffinity: 0.62
+
+- type: entity
+  id: Agave
+  parent: Plant
+  components:
+  - type: Plant
+    species: Agave

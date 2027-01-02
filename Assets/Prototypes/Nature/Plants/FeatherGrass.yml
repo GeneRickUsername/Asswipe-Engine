@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: FeatherGrass
+  kind: Flower
+  starter: false
+  seed: 8
+  height: 1.15
+  bend: 0.35
+  crook: 0.15
+  stems: 12
+  stemRadius: 0.005
+  spread: 34
+  bark: Smooth
+  stemColor: [0.66, 0.58, 0.34]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 34
+  leafLength: 0.8
+  leafWidth: 0.035
+  droop: 75
+  fold: 0.2
+  leafColor: [0.5, 0.48, 0.22]
+  leafTipColor: [0.72, 0.62, 0.36]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 12
+  bloomSize: 0.26
+  petal: Frond
+  petals: 6
+  petalWidth: 0.14
+  open: 9
+  coreSize: 0.05
+  petalColor: [0.74, 0.64, 0.4]
+  petalTipColor: [0.92, 0.84, 0.62]
+  coreColor: [0.66, 0.56, 0.34]
+
+- type: foliageSpecies
+  id: FeatherGrass
+  modelPath: ''
+  plant: FeatherGrass
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 38
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.12
+  windFlutter: 0.04
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: GroundCover
+  crownRadius: 0.69
+  shadeTolerance: 0.1
+  moisturePreference: -0.3
+  edgeAffinity: 0.65
+  cohortSpread: 0.4
+  clumpAffinity: 0.75
+
+- type: entity
+  id: FeatherGrass
+  parent: Plant
+  components:
+  - type: Plant
+    species: FeatherGrass

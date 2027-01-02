@@ -231,9 +231,10 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             var planetWorldRot = Quaternion.Normalize(planetToCam.TurnFloat * frame.TurnFloat);
             ViewBounds planetFrustum = useFrustum ? new ViewBounds(Matrix4x4.CreateFromQuaternion(planetWorldRot) * viewProjEye) : default;
 
-            StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, planetFrustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierMacro, MacroStreamRadius);
+            // The few cells of small plants around the camera go first: behind the hundreds of cells with trees they would show up seconds late.
             if (eyeAlt < ground.Highest + ClutterStreamRadius + 35.0)
                 StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, planetFrustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierClutter, ClutterStreamRadius);
+            StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, planetFrustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierMacro, MacroStreamRadius);
 
             if (cache.Cells.Count > MaxCachedCells && (_frame & 31) == 0)
                 EvictOldCells(cache);

@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: Fern
+  kind: Flower
+  starter: false
+  seed: 11
+  height: 0.3
+  bend: 0.1
+  crook: 0.2
+  stems: 1
+  stemRadius: 0.012
+  spread: 20
+  bark: Smooth
+  stemColor: [0.26, 0.22, 0.12]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Frond
+  leaves: 15
+  leafLength: 1.25
+  leafWidth: 0.44
+  droop: 70
+  fold: 0.12
+  leafColor: [0.1, 0.28, 0.09]
+  leafTipColor: [0.34, 0.54, 0.18]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.25
+  petal: Petal
+  petals: 6
+  petalWidth: 0.5
+  open: 45
+  coreSize: 0.26
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: Fern
+  modelPath: ''
+  plant: Fern
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 38
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.05
+  windFlutter: 0.05
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: GroundCover
+  crownRadius: 0.94
+  shadeTolerance: 0.95
+  moisturePreference: 0.7
+  edgeAffinity: 0.1
+  cohortSpread: 0.4
+  clumpAffinity: 0.8
+
+- type: entity
+  id: Fern
+  parent: Plant
+  components:
+  - type: Plant
+    species: Fern

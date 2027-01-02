@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: BlueberryBush
+  kind: Bush
+  starter: false
+  seed: 15
+  height: 0.72
+  bend: 0.2
+  crook: 0.4
+  stems: 14
+  stemRadius: 0.007
+  spread: 66
+  bark: Smooth
+  stemColor: [0.32, 0.26, 0.16]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 11
+  leafLength: 0.14
+  leafWidth: 0.085
+  droop: 30
+  fold: 0.2
+  leafColor: [0.14, 0.3, 0.14]
+  leafTipColor: [0.42, 0.44, 0.2]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 18
+  bloomSize: 0.12
+  petal: Petal
+  petals: 3
+  petalWidth: 0.25
+  open: 100
+  coreSize: 0.5
+  petalColor: [0.22, 0.34, 0.16]
+  petalTipColor: [0.32, 0.42, 0.2]
+  coreColor: [0.14, 0.16, 0.42]
+
+- type: foliageSpecies
+  id: BlueberryBush
+  modelPath: ''
+  plant: BlueberryBush
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 46
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.05
+  windFlutter: 0.007
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Shrub
+  crownRadius: 0.65
+  shadeTolerance: 0.8
+  moisturePreference: 0.45
+  edgeAffinity: 0.45
+  cohortSpread: 0.4
+  clumpAffinity: 0.8
+
+- type: entity
+  id: BlueberryBush
+  parent: Plant
+  components:
+  - type: Plant
+    species: BlueberryBush

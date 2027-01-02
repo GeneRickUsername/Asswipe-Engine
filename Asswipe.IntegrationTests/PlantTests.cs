@@ -62,6 +62,24 @@ public sealed class PlantTests
         Assert.Equal(stems, PlantGrower.Grow(design).Stems.Vertices);
     }
 
+    /// <summary>A cactus has round tops, and its arms turn up instead of sticking out.</summary>
+    [Fact]
+    public void ACactusIsAsTallAsItSaysAndItsArmsStandUp()
+    {
+        var design = new PlantDesignPrototype { Kind = PlantKind.Cactus, Seed = 3, Height = 5f, Crook = 0f, Bend = 0f, StemRadius = 0.25f, BranchStart = 0.4f, BranchLength = 1.5f };
+        var bare = PlantGrower.Grow(design);
+        design.Branches = 4;
+        var armed = PlantGrower.Grow(design);
+        Assert.Equal((1, 5, 0), (bare.StemCount, armed.StemCount, armed.LeafCount));
+        Assert.InRange(bare.Bounds().High.Y, 4.4f, 5.6f);
+        Assert.InRange(bare.Bounds().High.X, 0.2f, 0.3f);
+        // No arm reaches further than its elbow and its own thickness.
+        Assert.InRange(armed.Bounds().High.X, 0.4f, 1.1f);
+        Assert.Equal(FoliageColliderKind.TrunkCapsule, PlantFiles.Species(design, null, armed).ColliderKind);
+        design.Height = 0.6f;
+        Assert.Equal(FoliageColliderKind.None, PlantFiles.Species(design, null).ColliderKind);
+    }
+
     /// <summary>Stems are drawn from one side only, so their triangles have to face out.</summary>
     [Fact]
     public void StemsFaceOut()

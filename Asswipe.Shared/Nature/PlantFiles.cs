@@ -16,6 +16,9 @@ public static class PlantFiles
 {
     public const string Folder = "Nature/Plants";
 
+    /// <summary>A cactus up to this tall (m) is a shrub: nobody walks into it and it isn't seen from afar.</summary>
+    private const float SmallCactus = 1.5f;
+
     private static readonly ISerializer Writer = new SerializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
         .WithTypeConverter(new Vector3YamlConverter())
@@ -48,7 +51,8 @@ public static class PlantFiles
     /// </summary>
     public static FoliageSpeciesPrototype Species(PlantDesignPrototype design, FoliageSpeciesPrototype? was, GrownPlant? grown = null)
     {
-        bool tall = design.Kind is PlantKind.Palm or PlantKind.Tree;
+        bool cactus = design.Kind == PlantKind.Cactus;
+        bool tall = design.Kind is PlantKind.Palm or PlantKind.Tree || cactus && design.Height > SmallCactus;
         bool flower = design.Kind == PlantKind.Flower;
         var s = was != null ? StateCopy.Of(was) : new FoliageSpeciesPrototype
         {
@@ -60,8 +64,8 @@ public static class PlantFiles
             // Small plants are gone before a flat picture would pay.
             ImpostorDistance = tall ? 1000f : 0f,
             CrossFadeMeters = 10f,
-            WindStrength = tall ? 0.16f : 0.05f,
-            WindFlutter = MathF.Min(0.05f, design.LeafLength * 0.05f),
+            WindStrength = cactus ? 0f : tall ? 0.16f : 0.05f,
+            WindFlutter = cactus ? 0f : MathF.Min(0.05f, design.LeafLength * 0.05f),
             PomDepth = design.Bark == PlantBark.Smooth ? 0f : 0.025f,
             ShadeTolerance = design.Kind switch
             {
@@ -69,6 +73,7 @@ public static class PlantFiles
                 PlantKind.Tree => 0.45f,
                 PlantKind.Vine => 0.80f,
                 PlantKind.Bush => 0.72f,
+                PlantKind.Cactus => 0.05f,
                 _ => 0.30f
             },
             MoisturePreference = design.Kind switch
@@ -76,6 +81,7 @@ public static class PlantFiles
                 PlantKind.Palm => 0.55f,
                 PlantKind.Vine => 0.65f,
                 PlantKind.Bush => 0.45f,
+                PlantKind.Cactus => -0.8f,
                 _ => 0.25f
             },
             EdgeAffinity = design.Kind switch
@@ -92,7 +98,7 @@ public static class PlantFiles
         s.Category = tall ? FoliageCategory.Tree : FoliageCategory.Shrub;
         s.Stratum = design.Kind switch
         {
-            PlantKind.Palm or PlantKind.Tree => FoliageStratum.Canopy,
+            _ when tall => FoliageStratum.Canopy,
             PlantKind.Flower => FoliageStratum.GroundCover,
             _ => FoliageStratum.Shrub
         };

@@ -21,7 +21,7 @@ public sealed class PlantEditorTests(PlantEditorRun fixture) : IClassFixture<Pla
 
     [Fact] public void ASavedPlantStandsInTheGame() { _run.Assert("save"); _run.Assert("save.taken"); _run.Assert("solid"); _run.Assert("solid.gone"); _run.Assert("drawn"); }
 
-    [Fact] public void TheJungleGrowsThem() => _run.Assert("biome");
+    [Fact] public void EveryPlantGrowsInABiome() => _run.Assert("biome");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.Equal(0, _run.ExitCode);
 }

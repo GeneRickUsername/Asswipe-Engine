@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: SaguaroCactus
+  kind: Cactus
+  starter: true
+  seed: 6
+  height: 5.2
+  bend: 0.02
+  crook: 0.12
+  stems: 1
+  stemRadius: 0.26
+  spread: 10
+  bark: Spines
+  stemColor: [0.25, 0.38, 0.2]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 4
+  splits: 1
+  branchLength: 1.7
+  branchAngle: 50
+  branchStart: 0.38
+  leaf: Oval
+  leaves: 10
+  leafLength: 0.5
+  leafWidth: 0.25
+  droop: 40
+  fold: 0.2
+  leafColor: [0.16, 0.42, 0.14]
+  leafTipColor: [0.5, 0.7, 0.22]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 3
+  bloomSize: 0.11
+  petal: Petal
+  petals: 10
+  petalWidth: 0.45
+  open: 65
+  coreSize: 0.26
+  petalColor: [0.9, 0.86, 0.7]
+  petalTipColor: [0.98, 0.96, 0.88]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: SaguaroCactus
+  modelPath: ''
+  plant: SaguaroCactus
+  category: Tree
+  minScale: 0.7
+  maxScale: 1.35
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.2
+  alignToSlope: 0.05
+  lod0Distance: 60
+  impostorDistance: 1000
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0
+  windFlutter: 0
+  colliderKind: TrunkCapsule
+  colliderRadius: 0.26
+  colliderHeight: 4.68
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0.025
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Canopy
+  crownRadius: 0.83
+  shadeTolerance: 0.05
+  moisturePreference: -0.8
+  edgeAffinity: 0.18
+  cohortSpread: 0.68
+  clumpAffinity: 0.35
+
+- type: entity
+  id: SaguaroCactus
+  parent: Plant
+  components:
+  - type: Plant
+    species: SaguaroCactus

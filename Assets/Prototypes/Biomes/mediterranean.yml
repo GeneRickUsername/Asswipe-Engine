@@ -8,7 +8,7 @@
   temperature: 75
   foliage:
     - species: OakTree
-      densityPerHectare: 18
+      densityPerHectare: 8
       clusterScale: 150
       clusterThreshold: 0.38
       tint: [0.96, 0.94, 0.78, 1.0]
@@ -27,6 +27,27 @@
       clusterScale: 48
       clusterThreshold: 0.38
       tint: [1.02, 0.98, 0.86, 1.0]
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: OliveTree
+      densityPerHectare: 26
+      clusterScale: 130
+      clusterThreshold: 0.30
+    - species: StonePine
+      densityPerHectare: 12
+      clusterScale: 160
+      clusterThreshold: 0.38
+    - species: Lavender
+      densityPerHectare: 130
+      clusterScale: 38
+      clusterThreshold: 0.38
+    - species: Poppy
+      densityPerHectare: 90
+      clusterScale: 40
+      clusterThreshold: 0.45
+    - species: Agave
+      densityPerHectare: 5
+      clusterScale: 80
+      clusterThreshold: 0.50
     - species: RockBoulder
       densityPerHectare: 14
       clusterScale: 100

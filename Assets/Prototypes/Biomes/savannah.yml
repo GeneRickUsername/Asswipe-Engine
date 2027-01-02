@@ -17,6 +17,19 @@
       clusterScale: 95
       clusterThreshold: 0.38
       tint: [1.02, 0.94, 0.74, 1.0]
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: BaobabTree
+      densityPerHectare: 2.5
+      clusterScale: 220
+      clusterThreshold: 0.45
+    - species: FeatherGrass
+      densityPerHectare: 190
+      clusterScale: 45
+      clusterThreshold: 0.24
+    - species: TorchLily
+      densityPerHectare: 55
+      clusterScale: 40
+      clusterThreshold: 0.42
     - species: RockBoulder
       densityPerHectare: 9
       clusterScale: 115

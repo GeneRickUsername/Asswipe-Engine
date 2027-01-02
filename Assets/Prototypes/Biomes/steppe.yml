@@ -17,6 +17,15 @@
       clusterScale: 52
       clusterThreshold: 0.44
       tint: [1.00, 0.96, 0.84, 1.0]
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: FeatherGrass
+      densityPerHectare: 240
+      clusterScale: 50
+      clusterThreshold: 0.22
+    - species: Poppy
+      densityPerHectare: 130
+      clusterScale: 38
+      clusterThreshold: 0.45
     - species: RockBoulder
       densityPerHectare: 11
       clusterScale: 110

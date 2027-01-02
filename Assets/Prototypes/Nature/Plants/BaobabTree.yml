@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: BaobabTree
+  kind: Tree
+  starter: false
+  seed: 12
+  height: 7.5
+  bend: 0.03
+  crook: 0.22
+  stems: 1
+  stemRadius: 1.3
+  spread: 35
+  bark: Smooth
+  stemColor: [0.5, 0.43, 0.36]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 10
+  splits: 2
+  branchLength: 3.4
+  branchAngle: 68
+  branchStart: 0.84
+  leaf: Spray
+  leaves: 5
+  leafLength: 0.95
+  leafWidth: 0.75
+  droop: 30
+  fold: 0.2
+  leafColor: [0.22, 0.34, 0.12]
+  leafTipColor: [0.44, 0.54, 0.22]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.25
+  petal: Petal
+  petals: 6
+  petalWidth: 0.5
+  open: 45
+  coreSize: 0.26
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: BaobabTree
+  modelPath: ''
+  plant: BaobabTree
+  category: Tree
+  minScale: 0.8
+  maxScale: 1.3
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.2
+  alignToSlope: 0.05
+  lod0Distance: 60
+  impostorDistance: 1000
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.06
+  windFlutter: 0.0475
+  colliderKind: TrunkCapsule
+  colliderRadius: 1.3
+  colliderHeight: 6.75
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Canopy
+  crownRadius: 3.86
+  shadeTolerance: 0.1
+  moisturePreference: -0.4
+  edgeAffinity: 0.18
+  cohortSpread: 0.68
+  clumpAffinity: 0.35
+
+- type: entity
+  id: BaobabTree
+  parent: Plant
+  components:
+  - type: Plant
+    species: BaobabTree

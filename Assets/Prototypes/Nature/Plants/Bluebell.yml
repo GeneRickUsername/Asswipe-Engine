@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: Bluebell
+  kind: Flower
+  starter: false
+  seed: 19
+  height: 0.68
+  bend: 0.55
+  crook: 0.12
+  stems: 7
+  stemRadius: 0.006
+  spread: 22
+  bark: Smooth
+  stemColor: [0.22, 0.4, 0.18]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 12
+  leafLength: 0.34
+  leafWidth: 0.035
+  droop: 80
+  fold: 0.2
+  leafColor: [0.12, 0.34, 0.13]
+  leafTipColor: [0.3, 0.5, 0.2]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 14
+  bloomSize: 0.09
+  petal: Petal
+  petals: 6
+  petalWidth: 0.55
+  open: 24
+  coreSize: 0.26
+  petalColor: [0.2, 0.18, 0.6]
+  petalTipColor: [0.42, 0.42, 0.88]
+  coreColor: [0.8, 0.8, 0.66]
+
+- type: foliageSpecies
+  id: Bluebell
+  modelPath: ''
+  plant: Bluebell
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 38
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.05
+  windFlutter: 0.017
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: GroundCover
+  crownRadius: 0.36
+  shadeTolerance: 0.85
+  moisturePreference: 0.25
+  edgeAffinity: 0.3
+  cohortSpread: 0.4
+  clumpAffinity: 0.9
+
+- type: entity
+  id: Bluebell
+  parent: Plant
+  components:
+  - type: Plant
+    species: Bluebell

@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: Lavender
+  kind: Flower
+  starter: false
+  seed: 14
+  height: 0.85
+  bend: 0.08
+  crook: 0.1
+  stems: 20
+  stemRadius: 0.005
+  spread: 42
+  bark: Smooth
+  stemColor: [0.38, 0.46, 0.32]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 34
+  leafLength: 0.34
+  leafWidth: 0.035
+  droop: 25
+  fold: 0.2
+  leafColor: [0.36, 0.44, 0.34]
+  leafTipColor: [0.54, 0.6, 0.46]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 20
+  bloomSize: 0.17
+  petal: Frond
+  petals: 4
+  petalWidth: 0.3
+  open: 10
+  coreSize: 0.1
+  petalColor: [0.34, 0.22, 0.56]
+  petalTipColor: [0.58, 0.42, 0.8]
+  coreColor: [0.36, 0.24, 0.56]
+
+- type: foliageSpecies
+  id: Lavender
+  modelPath: ''
+  plant: Lavender
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 38
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.05
+  windFlutter: 0.017
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: GroundCover
+  crownRadius: 0.46
+  shadeTolerance: 0.1
+  moisturePreference: -0.4
+  edgeAffinity: 0.65
+  cohortSpread: 0.4
+  clumpAffinity: 0.85
+
+- type: entity
+  id: Lavender
+  parent: Plant
+  components:
+  - type: Plant
+    species: Lavender
