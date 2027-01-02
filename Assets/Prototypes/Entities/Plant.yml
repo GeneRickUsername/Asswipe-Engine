@@ -1,0 +1,8 @@
+# One plant that is put down by hand. Every plant of the Plant Editor has an entity like this in its file.
+- type: entity
+  id: Plant
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: Plant
+    species: JunglePalm

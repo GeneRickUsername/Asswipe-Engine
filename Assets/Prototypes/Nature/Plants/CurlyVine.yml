@@ -1,0 +1,80 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: CurlyVine
+  kind: Vine
+  starter: true
+  seed: 2
+  height: 2.2
+  bend: 0.1
+  crook: 0.5
+  stems: 12
+  stemRadius: 0.042
+  spread: 55
+  bark: Smooth
+  stemColor: [0.17, 0.4, 0.13]
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 5
+  leafLength: 0.3
+  leafWidth: 0.13
+  droop: 50
+  fold: 0.2
+  leafColor: [0.08, 0.3, 0.1]
+  leafTipColor: [0.4, 0.62, 0.2]
+  curl: 1.4
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.17, 0.4, 0.13]
+  blooms: 6
+  bloomSize: 0.34
+  petal: Petal
+  petals: 6
+  petalWidth: 0.5
+  open: 50
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: CurlyVine
+  modelPath: ''
+  plant: CurlyVine
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 46
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.05
+  windFlutter: 0.015
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+
+- type: entity
+  id: CurlyVine
+  parent: Plant
+  components:
+  - type: Plant
+    species: CurlyVine

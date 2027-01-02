@@ -68,6 +68,8 @@ public sealed class FoliageRenderPass : EngineClass, IDisposable
 
     private DescriptorPool _pool;
     private bool _missingPipelineWarned;
+    private readonly Queue<(DescriptorSet Set, long Until)> _released = new();
+    private long _recorded;
 
     private GpuFoliageInstance[] _staged = Array.Empty<GpuFoliageInstance>();
     private int _stagedCount;
@@ -91,6 +93,7 @@ public sealed class FoliageRenderPass : EngineClass, IDisposable
         DescriptorPoolCreateInfo poolInfo = new()
         {
             SType = StructureType.DescriptorPoolCreateInfo,
+            Flags = DescriptorPoolCreateFlags.FreeDescriptorSetBit,
             MaxSets = MaxDescriptorSets,
             PoolSizeCount = 2,
             PPoolSizes = sizes
@@ -110,10 +113,38 @@ public sealed class FoliageRenderPass : EngineClass, IDisposable
         for (int i = 0; i < impostorBatches.Count; i++) _impostorBatches.Add(impostorBatches[i]);
     }
 
+    /// <summary>Gives back the descriptor sets of a model that isn't staged any more, once no frame on its way uses them.</summary>
+    public void Release(FoliageModelAsset model)
+    {
+        foreach (var part in model.Submeshes)
+        {
+            Later(part.DescriptorSet);
+            part.DescriptorSet = default;
+        }
+        Later(model.ImpostorDescriptorSet);
+        model.ImpostorDescriptorSet = default;
+
+        void Later(DescriptorSet set)
+        {
+            if (set.Handle != 0) _released.Enqueue((set, _recorded + FrameRegionCount + 1));
+        }
+    }
+
+    private unsafe void FreeReleased()
+    {
+        _recorded++;
+        while (_released.TryPeek(out var old) && old.Until <= _recorded)
+        {
+            var set = _released.Dequeue().Set;
+            _vulkan.Vk.FreeDescriptorSets(_vulkan.Device, _pool, 1, &set);
+        }
+    }
+
     public unsafe void Record(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewFromEye, float timeSeconds)
     {
         Lod0Drawn = 0;
         ImpostorsDrawn = 0;
+        FreeReleased();
         if (_stagedCount <= 0) return;
 
         int regionBase = RegionBase(frameIndex);

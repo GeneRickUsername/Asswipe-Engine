@@ -13,6 +13,7 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Nature;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.Prototypes.Nature;
 using Asswipe.Shared.Systems.Ground;
@@ -89,6 +90,9 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         public int LastZoneCheckFrame = -100;
     }
 
+    /// <summary>The plants that stand on their own this frame (<see cref="Show"/>).</summary>
+    private readonly List<(int Species, Vector3D<double> At, Quaternion Turn, float Scale)> _single = [];
+
     private FoliageModelLoader? _loader;
     private Dictionary<string, FoliageSpeciesPrototype> _speciesDict = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, int> _speciesToIdx = new(StringComparer.OrdinalIgnoreCase);
@@ -111,6 +115,9 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     /// <summary>Runs right after GroundDrawSystem (-15) and before VulkanRenderSystem (0).</summary>
     public override int Order => -14;
 
+    /// <summary>The species whose models were drawn in the last frame.</summary>
+    public IEnumerable<string> LastDrawn => _lod0Batches.Select(b => b.Model.Species.ID);
+
     /// <summary>Can be toggled in tests or settings.</summary>
     public bool Enabled { get; set; } = true;
 
@@ -121,6 +128,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
 
         if (!Enabled)
         {
+            _single.Clear();
             _pass.Stage(_staging, 0, Array.Empty<FoliageRenderPass.Batch>(), Array.Empty<FoliageRenderPass.Batch>());
             return;
         }
@@ -205,6 +213,8 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
                 EvictOldCells(cache);
         });
 
+        CollectSingle(eye, viewProjEye, useFrustum);
+
         // Pack staged SSBO contiguous by species index (LOD0 batches first, then Impostor batches)
         _lod0Batches.Clear();
         _impBatches.Clear();
@@ -257,6 +267,35 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         }
     }
 
+    /// <summary>Looks up what drawing a plant takes. Null if it has no model.</summary>
+    private ResolvedInstance? Resolve(int sIdx, in Vector3D<double> position, Quaternion rotation, float scale, Vector4 tint, float windPhase)
+    {
+        var sp = _speciesArr[sIdx];
+        var model = _modelsArr[sIdx] ??= _loader!.GetOrLoad(sp);
+        if (model == null) return null;
+
+        float lod0 = sp.Lod0Distance;
+        float impDist = sp.ImpostorDistance;
+        float maxDist = impDist > 0f ? impDist : lod0;
+        bool hasImpostor = impDist > lod0 && model.ImpostorAlbedoTexId != 0;
+        bool hasShadowMesh = model.ShadowMeshId != 0 || model.ShadowCanopyMeshId != 0;
+        return new ResolvedInstance
+        {
+            SpeciesIdx = sIdx,
+            PlanetLocalPos = position,
+            PlanetLocalRot = rotation,
+            BoundsCenterLocal = Vector3.Transform(model.BoundsCenter * scale, rotation),
+            TintPhase = new Vector4(tint.X, tint.Y, tint.Z, windPhase),
+            Scale = scale,
+            CullRadius = model.BoundsRadius * scale,
+            Lod0Dist = lod0,
+            FadeBand = MathF.Max(2f, sp.CrossFadeMeters),
+            ImpostorDist = impDist,
+            MaxDistSq = maxDist * maxDist,
+            Flags = (byte)((hasImpostor ? 1 : 0) | ((sp.CastShadows && hasShadowMesh) ? 2 : 0))
+        };
+    }
+
     private ResolvedInstance[] ResolveInstances(List<FoliageInstance> raw, out Vector3D<double> boundsCenter, out float boundsRadius)
     {
         boundsCenter = default;
@@ -267,32 +306,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         {
             var inst = raw[i];
             if (!_speciesToIdx.TryGetValue(inst.SpeciesId, out int sIdx)) continue;
-            var sp = _speciesArr[sIdx];
-            var model = _modelsArr[sIdx] ??= _loader!.GetOrLoad(sp);
-            if (model == null) continue;
-
-            float lod0 = sp.Lod0Distance;
-            float impDist = sp.ImpostorDistance;
-            float maxDist = impDist > 0f ? impDist : lod0;
-            bool hasImpostor = impDist > lod0 && model.ImpostorAlbedoTexId != 0;
-            bool hasShadowMesh = model.ShadowMeshId != 0 || model.ShadowCanopyMeshId != 0;
-            byte flags = (byte)((hasImpostor ? 1 : 0) | ((sp.CastShadows && hasShadowMesh) ? 2 : 0));
-
-            list.Add(new ResolvedInstance
-            {
-                SpeciesIdx = sIdx,
-                PlanetLocalPos = inst.PlanetLocalPos,
-                PlanetLocalRot = inst.PlanetLocalRot,
-                BoundsCenterLocal = Vector3.Transform(model.BoundsCenter * inst.Scale, inst.PlanetLocalRot),
-                TintPhase = new Vector4(inst.Tint.X, inst.Tint.Y, inst.Tint.Z, inst.WindPhase),
-                Scale = inst.Scale,
-                CullRadius = model.BoundsRadius * inst.Scale,
-                Lod0Dist = lod0,
-                FadeBand = MathF.Max(2f, sp.CrossFadeMeters),
-                ImpostorDist = impDist,
-                MaxDistSq = maxDist * maxDist,
-                Flags = flags
-            });
+            if (Resolve(sIdx, inst.PlanetLocalPos, inst.PlanetLocalRot, inst.Scale, inst.Tint, inst.WindPhase) is { } resolved) list.Add(resolved);
         }
         if (list.Count == 0) return Array.Empty<ResolvedInstance>();
 
@@ -335,7 +349,6 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         // Horizontal sphere-projected distance so high mountains (1.8 km - 8.8 km) never penalize nearby foliage streaming!
         var eyeOnSphere = eyeInPlanet * (ground.Radius / eyeInPlanet.Length);
         double maxStreamSq = (streamRadius + cellWidth) * (streamRadius + cellWidth);
-        float shadowRadSq = (float)(ShadowCasterRadius * ShadowCasterRadius);
 
         int seed = comp.Seed;
         float relief = comp.MaxElevationInMeters;
@@ -445,82 +458,135 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             {
                 ref readonly var inst = ref resolved[i];
 
-                var dP = inst.PlanetLocalPos - eyeInPlanet;
-                float rx = (float)dP.X, ry = (float)dP.Y, rz = (float)dP.Z;
-                float distSq = rx * rx + ry * ry + rz * rz;
-                if (distSq > inst.MaxDistSq) continue;
+                CollectInstance(inst, inst.PlanetLocalPos - eyeInPlanet, planetWorldRot, eyeWorldF, frustum, useFrustum);
+            }
+        }
+    }
 
-                var relPlanet = new Vector3(rx, ry, rz);
-                var centerPlanet = relPlanet + inst.BoundsCenterLocal;
-                if (useFrustum && !frustum.Shows(centerPlanet, inst.CullRadius + 1.5f)) continue;
+    /// <summary>Puts one plant into the lists of what is drawn: as a model, as a flat picture, or both while one fades into the other.</summary>
+    /// <param name="dP">Where it is from the eye, before <paramref name="planetWorldRot"/> turns it.</param>
+    private void CollectInstance(in ResolvedInstance inst, in Vector3D<double> dP, Quaternion planetWorldRot, Vector3 eyeWorldF, in ViewBounds frustum, bool useFrustum)
+    {
+        float rx = (float)dP.X, ry = (float)dP.Y, rz = (float)dP.Z;
+        float distSq = rx * rx + ry * ry + rz * rz;
+        if (distSq > inst.MaxDistSq) return;
 
-                Vector3 rel = Vector3.Transform(relPlanet, planetWorldRot);
-                Vector3 centerRel = Vector3.Transform(centerPlanet, planetWorldRot);
+        var relPlanet = new Vector3(rx, ry, rz);
+        var centerPlanet = relPlanet + inst.BoundsCenterLocal;
+        if (useFrustum && !frustum.Shows(centerPlanet, inst.CullRadius + 1.5f)) return;
 
-                float dist = MathF.Sqrt(distSq);
-                var worldRot = Quaternion.Normalize(planetWorldRot * inst.PlanetLocalRot);
-                float lod0 = inst.Lod0Dist;
-                float halfFade = inst.FadeBand * 0.5f;
+        Vector3 rel = Vector3.Transform(relPlanet, planetWorldRot);
+        Vector3 centerRel = Vector3.Transform(centerPlanet, planetWorldRot);
 
-                // Tier 1 (LOD0 full 3D mesh)
-                if (dist < lod0 + halfFade)
+        float dist = MathF.Sqrt(distSq);
+        var worldRot = Quaternion.Normalize(planetWorldRot * inst.PlanetLocalRot);
+        float lod0 = inst.Lod0Dist;
+        float halfFade = inst.FadeBand * 0.5f;
+
+        // Tier 1 (LOD0 full 3D mesh)
+        if (dist < lod0 + halfFade)
+        {
+            float fade = dist > lod0 - halfFade
+                ? Math.Clamp((lod0 + halfFade - dist) / inst.FadeBand, 0f, 1f)
+                : 1f;
+
+            if (fade > 0.01f)
+            {
+                _lod0Lists[inst.SpeciesIdx].Add(new GpuFoliageInstance
                 {
-                    float fade = dist > lod0 - halfFade
-                        ? Math.Clamp((lod0 + halfFade - dist) / inst.FadeBand, 0f, 1f)
-                        : 1f;
+                    PosScale = new Vector4(rel, inst.Scale),
+                    Rotation = new Vector4(worldRot.X, worldRot.Y, worldRot.Z, worldRot.W),
+                    TintPhase = inst.TintPhase,
+                    FadeParams = new Vector4(fade, 0f, dist, 0f)
+                });
 
-                    if (fade > 0.01f)
-                    {
-                        _lod0Lists[inst.SpeciesIdx].Add(new GpuFoliageInstance
-                        {
-                            PosScale = new Vector4(rel, inst.Scale),
-                            Rotation = new Vector4(worldRot.X, worldRot.Y, worldRot.Z, worldRot.W),
-                            TintPhase = inst.TintPhase,
-                            FadeParams = new Vector4(fade, 0f, dist, 0f)
-                        });
-
-                        if ((inst.Flags & 2) != 0 && distSq < shadowRadSq)
-                        {
-                            var model = _modelsArr[inst.SpeciesIdx]!;
-                            var mWorld = Matrix4x4.CreateScale(inst.Scale)
-                                       * Matrix4x4.CreateFromQuaternion(worldRot)
-                                       * Matrix4x4.CreateTranslation(eyeWorldF + rel);
-                            _shadowCandidates.Add((model.ShadowMeshId, model.ShadowCanopyMeshId, mWorld, model.ShadowColor * new Vector3(inst.TintPhase.X, inst.TintPhase.Y, inst.TintPhase.Z), distSq));
-                        }
-                    }
-                }
-
-                // Tier 2 (Auto-baked 8×8 hemi-octahedral impostor from mid-close to horizon)
-                if ((inst.Flags & 1) != 0 && dist > lod0 - halfFade)
+                if ((inst.Flags & 2) != 0 && distSq < (float)(ShadowCasterRadius * ShadowCasterRadius))
                 {
-                    float fadeIn = dist < lod0 + halfFade
-                        ? Math.Clamp((dist - (lod0 - halfFade)) / inst.FadeBand, 0f, 1f)
-                        : 1f;
-                    float farFadeSpan = MathF.Min(140f, inst.ImpostorDist * 0.14f);
-                    float fadeOut = dist > inst.ImpostorDist - farFadeSpan
-                        ? Math.Clamp((inst.ImpostorDist - dist) / MathF.Max(1f, farFadeSpan), 0f, 1f)
-                        : 1f;
-                    float fade = MathF.Min(fadeIn, fadeOut);
-
-                    if (fade > 0.01f)
-                    {
-                        _impLists[inst.SpeciesIdx].Add(new GpuFoliageInstance
-                        {
-                            PosScale = new Vector4(centerRel, inst.CullRadius),
-                            Rotation = new Vector4(worldRot.X, worldRot.Y, worldRot.Z, worldRot.W),
-                            TintPhase = inst.TintPhase,
-                            FadeParams = new Vector4(fade, 1f, dist, 0f)
-                        });
-                    }
+                    var model = _modelsArr[inst.SpeciesIdx]!;
+                    var mWorld = Matrix4x4.CreateScale(inst.Scale)
+                               * Matrix4x4.CreateFromQuaternion(worldRot)
+                               * Matrix4x4.CreateTranslation(eyeWorldF + rel);
+                    _shadowCandidates.Add((model.ShadowMeshId, model.ShadowCanopyMeshId, mWorld, model.ShadowColor * new Vector3(inst.TintPhase.X, inst.TintPhase.Y, inst.TintPhase.Z), distSq));
                 }
             }
         }
+
+        // Tier 2 (Auto-baked 8×8 hemi-octahedral impostor from mid-close to horizon)
+        if ((inst.Flags & 1) != 0 && dist > lod0 - halfFade)
+        {
+            float fadeIn = dist < lod0 + halfFade
+                ? Math.Clamp((dist - (lod0 - halfFade)) / inst.FadeBand, 0f, 1f)
+                : 1f;
+            float farFadeSpan = MathF.Min(140f, inst.ImpostorDist * 0.14f);
+            float fadeOut = dist > inst.ImpostorDist - farFadeSpan
+                ? Math.Clamp((inst.ImpostorDist - dist) / MathF.Max(1f, farFadeSpan), 0f, 1f)
+                : 1f;
+            float fade = MathF.Min(fadeIn, fadeOut);
+
+            if (fade > 0.01f)
+            {
+                _impLists[inst.SpeciesIdx].Add(new GpuFoliageInstance
+                {
+                    PosScale = new Vector4(centerRel, inst.CullRadius),
+                    Rotation = new Vector4(worldRot.X, worldRot.Y, worldRot.Z, worldRot.W),
+                    TintPhase = inst.TintPhase,
+                    FadeParams = new Vector4(fade, 1f, dist, 0f)
+                });
+            }
+        }
+    }
+
+    /// <summary>Draws one plant this frame that isn't scattered. It fades into a flat picture far away like the others.</summary>
+    public void Show(string species, in Vector3D<double> at, Quaternion turn, float scale)
+    {
+        EnsureSpeciesLoaded();
+        if (_speciesToIdx.TryGetValue(species, out int index)) _single.Add((index, at, turn, scale));
+    }
+
+    private void CollectSingle(in Vector3D<double> eye, in Matrix4x4 viewProjEye, bool useFrustum)
+    {
+        ViewBounds frustum = useFrustum ? new ViewBounds(viewProjEye) : default;
+        foreach (var (index, at, turn, scale) in _single)
+            if (Resolve(index, at, turn, scale, Vector4.One, 0f) is { } inst)
+                CollectInstance(inst, at - eye, Quaternion.Identity, eye.ToFloat(), frustum, useFrustum);
+        _single.Clear();
+    }
+
+    /// <summary>Adds a species or changes it, and grows its model anew. Everything scattered is looked up again.</summary>
+    /// <param name="design">What to grow it from. Null: the design that the species names.</param>
+    /// <returns>What grew from <paramref name="design"/>.</returns>
+    public GrownPlant? Define(FoliageSpeciesPrototype species, PlantDesignPrototype? design = null)
+    {
+        EnsureSpeciesLoaded();
+        // Cells that are being scattered read the old tables.
+        _speciesDict = new(_speciesDict, StringComparer.OrdinalIgnoreCase) { [species.ID] = species };
+        if (!_speciesToIdx.TryGetValue(species.ID, out int index))
+        {
+            _speciesToIdx[species.ID] = index = _speciesArr.Length;
+            Array.Resize(ref _speciesArr, index + 1);
+            Array.Resize(ref _modelsArr, index + 1);
+            Array.Resize(ref _lod0Lists, index + 1);
+            Array.Resize(ref _impLists, index + 1);
+            (_lod0Lists[index], _impLists[index]) = ([], []);
+        }
+        _speciesArr[index] = species;
+        if ((_loader!.Forget(species.ID) ?? _modelsArr[index]) is { } old)
+        {
+            _pass.Release(old);
+            _loader.Unload(old);
+        }
+        _planets.Clear();
+        // Without a design it is made when something needs it.
+        _modelsArr[index] = null;
+        if (design == null) return null;
+        (_modelsArr[index], var plant) = _loader.Grow(species, design);
+        return plant;
     }
 
     private void EnsureSpeciesLoaded()
     {
         if (_speciesArr.Length > 0 && _loader != null) return;
-        _loader ??= new FoliageModelLoader(_meshes, _textures);
+        _loader ??= new FoliageModelLoader(_meshes, _textures, id => Proto.TryIndex<PlantDesignPrototype>(id));
         var list = new List<FoliageSpeciesPrototype>();
         var dict = new Dictionary<string, FoliageSpeciesPrototype>(StringComparer.OrdinalIgnoreCase);
         var toIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

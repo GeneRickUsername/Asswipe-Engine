@@ -1,0 +1,80 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: JungleTree
+  kind: Tree
+  starter: true
+  seed: 5
+  height: 6.5
+  bend: 0.06
+  crook: 0.35
+  stems: 1
+  stemRadius: 0.55
+  spread: 35
+  bark: Furrows
+  stemColor: [0.47, 0.31, 0.15]
+  roots: 9
+  rootReach: 3.2
+  branches: 7
+  splits: 2
+  branchLength: 3.4
+  branchAngle: 68
+  branchStart: 0.58
+  leaf: Spray
+  leaves: 12
+  leafLength: 1.5
+  leafWidth: 1.2
+  droop: 45
+  fold: 0.2
+  leafColor: [0.07, 0.25, 0.09]
+  leafTipColor: [0.36, 0.58, 0.18]
+  curl: 1.5
+  hangingVines: 8
+  wrappingVines: 2
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.25
+  petal: Petal
+  petals: 6
+  petalWidth: 0.5
+  open: 45
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: JungleTree
+  modelPath: ''
+  plant: JungleTree
+  category: Tree
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.2
+  alignToSlope: 0.05
+  lod0Distance: 60
+  impostorDistance: 1000
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.16
+  windFlutter: 0.05
+  colliderKind: TrunkCapsule
+  colliderRadius: 0.55
+  colliderHeight: 5.85
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+
+- type: entity
+  id: JungleTree
+  parent: Plant
+  components:
+  - type: Plant
+    species: JungleTree
