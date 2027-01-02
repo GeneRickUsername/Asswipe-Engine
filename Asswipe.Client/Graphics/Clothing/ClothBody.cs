@@ -73,6 +73,10 @@ public sealed class ClothBody
     public float Ankle { get; private set; }
     public float NeckBase { get; private set; }
     public Vector3 Face { get; private set; }
+    /// <summary>The smallest box round the upper head, which helmets are made over.</summary>
+    public Vector3 HeadLow { get; private set; }
+    public Vector3 HeadHigh { get; private set; }
+    public Vector3 HeadMiddle => (HeadLow + HeadHigh) * 0.5f;
     /// <summary>The line that goes up through the middle of the body, seen from above.</summary>
     public Vector3 Middle { get; private set; }
 
@@ -261,6 +265,12 @@ public sealed class ClothBody
         float top = Points.Max(p => p.At.Y);
         Face = new Vector3(head.X, float.Lerp(head.Y, top, Fit.Face), head.Z);
         Middle = Rest(Fit.Spine).Translation;
+        // Not the nose and the chin: a helmet goes over the skull.
+        Vector3 low = new(float.MaxValue), high = new(float.MinValue);
+        float brow = float.Lerp(head.Y, top, Fit.Brow);
+        foreach (var p in Points)
+            if (p.At.Y >= brow) (low, high) = (Vector3.Min(low, p.At), Vector3.Max(high, p.At));
+        (HeadLow, HeadHigh) = (low, high);
     }
 
     /// <summary>The middle of a limb at a height, and for the rest of the body the middle of that.</summary>
@@ -294,6 +304,18 @@ public sealed class ClothBody
         whole = before;
         return along;
     }
+
+    /// <summary>A corner of a mesh that was made for this body, as a point of its skin.</summary>
+    public SkinPoint PointOf(in Vertex v)
+    {
+        Span<float> share = stackalloc float[6];
+        share.Clear();
+        for (int k = 0; k < 4; k++) share[(int)_limbs.GetValueOrDefault(v.BoneIndices[k])] += v.BoneWeights[k];
+        return new SkinPoint(v.Position, v.Normal, new Pull(v.BoneIndices, v.BoneWeights), share[1], share[2], share[3], share[4], share[5]);
+    }
+
+    /// <summary>Moved by one bone alone.</summary>
+    public Pull Only(string bone) => new(new(Bones.BoneInfo.TryGetValue(bone, out var b) ? b.Index : 0u, 0, 0, 0), Vector4.UnitX);
 
     public Limb LimbAt(in SkinPoint p)
     {

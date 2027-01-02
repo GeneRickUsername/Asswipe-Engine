@@ -1,0 +1,18 @@
+# Goes over a shirt: the band round the neck is under its collar.
+- type: entity
+  id: RedTie
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 20
+  - type: Transform
+  - type: ArmorPiece
+    name: "Red tie"
+    socket: "Neck"
+    bone: "neck"
+  - type: Clothing
+    layer: 3
+    soft:
+      "Neck band": { kind: Collar, material: "", color: [0.5, 0.012, 0.02], accent: [0.42, 0.008, 0.014], pattern: 20, thickness: 0.003, loose: 0.008, base: -0.005, stand: 0.03, fall: 0, gap: 0, dip: 0.04 }
+      "Blade": { kind: Panel, material: "", color: [0.5, 0.012, 0.02], accent: [0.42, 0.008, 0.014], pattern: 20, thickness: 0.004, loose: 0.01, smooth: 1, above: 0.3, wide: 0.04, long: 0.62, narrow: 2.2, point: 0.05, stack: 2 }
+      "Knot": { kind: Panel, material: "", color: [0.5, 0.012, 0.02], accent: [0.42, 0.008, 0.014], pattern: 20, thickness: 0.004, loose: 0.004, smooth: 0.95, above: 0.61, wide: 0.065, long: 0.06, narrow: 0.62, bulge: 0.016, round: 0.25, stack: 3 }

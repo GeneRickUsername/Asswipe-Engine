@@ -6,6 +6,7 @@ using Asswipe.Client.Systems;
 using Asswipe.Client.Systems.Clothing;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Editor;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -133,5 +134,56 @@ public static class ClothingWorkshopScenarios
         bool made = shop.SaveHard(Plate);
         foreach (var _ in Frames(5)) yield return null;
         Report.Check("entity", made && shop.Hard is { Entity: Plate, Mesh: "" } && proto.HasEntityPrototype(Plate) && Shown() == 2, shop.StatusText);
+
+        // Every outfit that comes with the game can be made from nothing: start, add parts, name them, and type what the table says of the real one.
+        var starts = proto.Index<ClothFitPrototype>(ClothFitPrototype.DefaultId).Starts;
+        foreach (string id in Shipped)
+        {
+            shop.Load(id);
+            var real = shop.Draft;
+            List<string> Read(string part) { shop.Select(part, false); return shop.Rows.Select(r => r.Show()).ToList(); }
+            var written = real.Clothing.Soft.Keys.ToDictionary(k => k, Read);
+            var whole = Read(string.Empty);
+            var refused = new List<string>();
+            void Type(List<string> values)
+            {
+                // The kind is first, and decides what rows there are.
+                for (int i = 0; i < values.Count; i++)
+                    if (i >= shop.Rows.Count) refused.Add($"row {i}");
+                    else if (!shop.Rows[i].ReadOnly && shop.Rows[i].Show() != values[i] && !PropertyTable.Apply(shop.Rows[i], values[i])) refused.Add(shop.Rows[i].Name);
+            }
+            bool empty = true;
+            foreach (var (name, part) in real.Clothing.Soft)
+            {
+                string start = starts.First(s => s.Value.Kind == part.Kind).Key;
+                if (empty) { shop.Start(start); shop.Select(start, false); }
+                else shop.AddSoft(start);
+                empty = false;
+                shop.Handle("cloth:rename", text: name);
+                Type(written[name]);
+            }
+            shop.Select(string.Empty, false);
+            Type(whole);
+            shop.Touch();
+            foreach (var _ in Frames(4)) yield return null;
+            saved = shop.Save(Scratch + id);
+            var mine = ClothingDraft.Load(Scratch + id, proto);
+            var off = real.Clothing.Soft.Where(p => mine?.Clothing.Soft.GetValueOrDefault(p.Key) is not { } other || !Alike(p.Value, other)).Select(p => p.Key).ToList();
+            bool same = mine != null && off.Count == 0 && mine.Clothing.Soft.Count == real.Clothing.Soft.Count && mine.Clothing.Layer == real.Clothing.Layer && mine.Piece.Socket == real.Piece.Socket;
+            Report.Check($"scratch.{id}", saved && same && refused.Count == 0 && Shown() == real.Clothing.Soft.Count,
+                $"{Shown()} of {real.Clothing.Soft.Count} parts shown, not the same: {string.Join(", ", off)}, refused: {string.Join(", ", refused)}, {shop.StatusText}");
+        }
     }
+
+    private const string Scratch = "WorkshopTestScratch";
+    private static readonly string[] Shipped = ["TrenchCoat", "BulletproofVest", "RedTie", "DressShirt", "PasgtHelmet", "CorinthianHelmet", "RomanHelmet", "Brigandine", "Fedora", "SuitJacket", "Slacks"];
+
+    /// <summary>The same but for what the table rounds away: a tenth of a millimeter, and a step of color.</summary>
+    private static bool Alike(SoftPart a, SoftPart b) => typeof(SoftPart).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).All(f => (f.GetValue(a), f.GetValue(b)) switch
+    {
+        // What a kind doesn't use isn't listed, and doesn't matter.
+        (float x, float y) => MathF.Abs(x - y) < 0.006f && (x == 0f || MathF.Abs(x - y) < 0.00011f || MathF.Abs(x) >= 1f) || DialAttribute.Of(typeof(SoftPart)).Any(d => d.Field == f && !d.Dial.For(a.Kind)),
+        (Vector3 x, Vector3 y) => Vector3.Distance(x, y) < 0.01f,
+        var (x, y) => Equals(x, y)
+    });
 }
