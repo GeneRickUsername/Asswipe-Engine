@@ -130,34 +130,46 @@ public static class ClothPanel
 
         var made = new int[across + 1, downs + 1];
         float lift = part.Loose + part.Thickness, full = float.Lerp(8f, 2f, Math.Clamp(part.Round, 0f, 1f));
+        float flap = Math.Clamp(part.Flap, 0f, 1f);
         for (int j = 0; j <= downs; j++)
             for (int i = 0; i <= across; i++)
             {
-                float side = MathF.Abs(Even(i, across) * 2f - 1f), down = MathF.Abs(Even(j, downs) * 2f - 1f);
+                float downT = Even(j, downs);
+                float side = MathF.Abs(Even(i, across) * 2f - 1f), down = MathF.Abs(downT * 2f - 1f);
                 float puff = part.Bulge * (1f - MathF.Pow(side, full)) * (1f - MathF.Pow(down, full));
-                made[i, j] = sheet.Add(flat[i, j] + place.Out * (deep[i, j] + lift + puff), on[i, j], free[i, j]);
+                // Free-hanging coat flaps (trench coat storm flaps, back yokes, pocket flaps) stay pinned at the top and billow out toward the bottom!
+                float flapLift = flap * 0.014f * downT * downT;
+                float vertFree = MathF.Max(free[i, j], flap * downT * downT * 0.92f);
+                made[i, j] = sheet.Add(flat[i, j] + place.Out * (deep[i, j] + lift + puff + flapLift), on[i, j], vertFree);
             }
         for (int j = 0; j < downs; j++)
             for (int i = 0; i < across; i++) sheet.Quad(made[i, j + 1], made[i + 1, j + 1], made[i + 1, j], made[i, j]);
-        // Pressed on, its edge goes down to what it lies on. Hanging free, it has a back.
-        bool hangs = straight > 0.5f;
+        // Pressed on, its edge goes down to what it lies on. Hanging free (or a flap), it has a back.
+        bool hangs = straight > 0.5f || flap > 0.05f;
         sheet.Close(hangs, hangs ? null : _ => lift + 0.001f);
     }
 
-    /// <summary>What sticks out past the body goes on as far out as the nearest place that lies on something.</summary>
+    /// <summary>What sticks out past the body goes on as far out as the nearest place that lies on something (O(N) multi-source BFS).</summary>
     private static void Fill(float[,] deep, SkinPoint[,] on, float[,] free, int across, int downs)
     {
-        var known = new List<(int I, int J)>();
+        var queue = new Queue<(int I, int J)>((across + 1) * (downs + 1));
         for (int i = 0; i <= across; i++)
             for (int j = 0; j <= downs; j++)
-                if (!float.IsNaN(deep[i, j])) known.Add((i, j));
-        for (int i = 0; i <= across; i++)
-            for (int j = 0; j <= downs; j++)
+                if (!float.IsNaN(deep[i, j])) queue.Enqueue((i, j));
+        if (queue.Count == 0) return;
+
+        ReadOnlySpan<(int Di, int Dj)> dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        while (queue.Count > 0)
+        {
+            var (ci, cj) = queue.Dequeue();
+            for (int d = 0; d < dirs.Length; d++)
             {
-                if (!float.IsNaN(deep[i, j])) continue;
-                var (ni, nj) = known.MinBy(k => (k.I - i) * (k.I - i) + (k.J - j) * (k.J - j));
-                (deep[i, j], on[i, j], free[i, j]) = (deep[ni, nj], on[ni, nj], free[ni, nj]);
+                int ni = ci + dirs[d].Di, nj = cj + dirs[d].Dj;
+                if ((uint)ni > (uint)across || (uint)nj > (uint)downs || !float.IsNaN(deep[ni, nj])) continue;
+                (deep[ni, nj], on[ni, nj], free[ni, nj]) = (deep[ci, cj], on[ci, cj], free[ci, cj]);
+                queue.Enqueue((ni, nj));
             }
+        }
     }
 
     /// <summary>A line over the highest points of another.</summary>

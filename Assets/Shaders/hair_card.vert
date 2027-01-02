@@ -51,6 +51,68 @@ layout(location = 6) flat out float outGlow;
 void main() {
     InstanceData instance = instances[gl_InstanceIndex];
 
+    // Check if 10-point hair physics + hat adaptation matrices were packed into globalBones[simBase..simBase+2]
+    bool hasSim = instance.materialSlotCount > 0u && instance.materialSlotOffset > 0u;
+    vec3 localPos = inPosition;
+    float mob = clamp(inColor.a, 0.0, 1.0);
+    vec3 physWorldDisp = vec3(0.0);
+
+    if (hasSim) {
+        uint simBase = instance.materialSlotOffset;
+        mat4 m0 = globalBones[simBase];
+        mat4 m1 = globalBones[simBase + 1u];
+        mat4 m2 = globalBones[simBase + 2u];
+
+        float hatCompress = clamp(m2[0].w, 0.0, 1.0);
+        float fullTuck    = clamp(m2[1].w, 0.0, 1.0);
+        vec3 headCenter   = m2[2].xyz;
+        float headRadY    = max(m2[2].w, 0.06);
+        vec3 hatRim       = m2[3].xyz; // x = rimFront, y = rimSide, z = rimBack (relative to cranium center Y)
+
+        vec3 rel = localPos - headCenter;
+        float yaw = atan(rel.x, rel.z); // 0 = front (+Z), +/-PI = back (-Z)
+        float absYaw = abs(yaw);
+
+        // 1. AUTOMATIC HAT / HELMET ADAPTATION (bind-pose space -> locked to the head bone with zero drift!)
+        if (hatCompress > 0.001) {
+            float halfPi = 1.5707963;
+            float rimY;
+            if (absYaw < halfPi) {
+                rimY = mix(hatRim.x, hatRim.y, smoothstep(0.0, halfPi, absYaw));
+            } else {
+                rimY = mix(hatRim.y, hatRim.z, smoothstep(halfPi, 3.1415926, absYaw));
+            }
+            // Compress/tuck hair above the hat brim smoothly onto the skull so ZERO strands poke through hats or helmets,
+            // while lower hanging hair below the brim stays lush and swings freely beneath the rim!
+            float aboveRim = smoothstep(rimY - 0.032, rimY + 0.012, rel.y);
+            float tuckMask = max(aboveRim, fullTuck * smoothstep(rimY - 0.14, rimY - 0.02, rel.y)) * hatCompress;
+            if (tuckMask > 0.001) {
+                // Pull outer hair layers cleanly inward toward the cranium surface (scalp cap stays flush, outer ribbons tuck in)
+                float radialDist = length(rel);
+                float tuckDepth = (inUV1.x < 0.0 ? 0.010 : 0.026) + max(0.0, radialDist - headRadY) * 0.42;
+                vec3 radialOut = normalize(rel + vec3(0.0, 1e-4, 0.0));
+                localPos -= radialOut * (tuckDepth * tuckMask);
+                // Damp motion under the hat crown so wind/sprinting never pushes tucked hair out through the hat!
+                mob *= (1.0 - tuckMask * 0.94);
+            }
+        }
+
+        // 2. 10-POINT GUIDE INTERPOLATION (8 perimeter azimuth guides + 2 upper crown guides!)
+        float aNorm = fract(yaw / 6.2831853) * 8.0; // 0..8
+        int i0 = int(floor(aNorm)) & 7;
+        int i1 = (i0 + 1) & 7;
+        float f = smoothstep(0.0, 1.0, fract(aNorm));
+
+        vec3 guides[8];
+        guides[0] = m0[0].xyz; guides[1] = m0[1].xyz; guides[2] = m0[2].xyz; guides[3] = m0[3].xyz;
+        guides[4] = m1[0].xyz; guides[5] = m1[1].xyz; guides[6] = m1[2].xyz; guides[7] = m1[3].xyz;
+
+        vec3 perimDisp = mix(guides[i0], guides[i1], f);
+        vec3 crownDisp = mix(m2[1].xyz, m2[0].xyz, smoothstep(-0.04, 0.04, rel.x));
+        float crownWeight = smoothstep(0.02, headRadY * 0.95, rel.y) * 0.55;
+        physWorldDisp = mix(perimDisp, crownDisp, crownWeight);
+    }
+
     mat4 modelMatrix;
     float totalWeight = inBoneWeights.x + inBoneWeights.y + inBoneWeights.z + inBoneWeights.w;
     if (instance.boneBufferOffset > 0u && totalWeight > 0.001) {
@@ -66,22 +128,23 @@ void main() {
         modelMatrix = instance.worldMatrix;
     }
 
-    vec4 worldPosition = modelMatrix * vec4(inPosition, 1.0);
+    vec4 worldPosition = modelMatrix * vec4(localPos, 1.0);
     mat3 normalMatrix = transpose(inverse(mat3(modelMatrix)));
     vec3 N = normalize(normalMatrix * inNormal);
 
-    // Smooth non-clipping hair sway in the breeze (pinned at root where mobility=0, flowing at tips!)
-    float mob = clamp(inColor.a, 0.0, 1.0);
+    // Combine 10-point spring-mass guide motion + fine per-strand breeze shimmer (strictly clamped outside skull/neck!)
     if (mob > 0.002) {
         float t = pc.hairTipColor.w;
         float phase = inUV1.x * 12.566 + inUV.y * 4.5 + t * 3.1;
         vec3 side = normalize(cross(N, vec3(0.0, 1.0, 0.001)));
-        vec3 windDisp = pc.hairWind.xyz * (0.014 + 0.008 * sin(phase))
-                      + side * (0.005 * sin(phase * 1.37));
-        // Clamp inward normal motion so hair ribbons never blow inward through the face, skull, or neck!
-        float inward = dot(windDisp, N);
-        if (inward < 0.0) windDisp -= N * (inward * 0.92);
-        worldPosition.xyz += windDisp * mob;
+        vec3 fineFlutter = hasSim
+            ? (side * (0.004 * sin(phase * 1.37)) + pc.hairWind.xyz * (0.004 * sin(phase)))
+            : (pc.hairWind.xyz * (0.014 + 0.008 * sin(phase)) + side * (0.005 * sin(phase * 1.37)));
+        vec3 totalDisp = physWorldDisp + fineFlutter;
+        // Clamp inward normal motion so hair ribbons never blow or swing inward through the face, skull, or neck!
+        float inward = dot(totalDisp, N);
+        if (inward < 0.0) totalDisp -= N * (inward * 0.92);
+        worldPosition.xyz += totalDisp * mob;
     }
 
     // Approximate root-to-tip tangent flow for Kajiya-Kay anisotropic sheen

@@ -109,6 +109,8 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
     [InlineData("Tie knot")]
     [InlineData("Tie")]
     [InlineData("Creases")]
+    [InlineData("Cape")]
+    [InlineData("Coat flap")]
     public void EveryStartMakesSomethingOnTheBody(string start)
     {
         var mesh = ClothMesh.Build(Body.Value, Fit.Starts[start], 1);

@@ -221,12 +221,29 @@ public static class PlanetFoliage
 
         var orderedSpecies = candidateSet.OrderBy(s => s, StringComparer.Ordinal).ToArray();
         // Quick ocean reject: if center + 4 corners are all well below sea level, skip cell!
+        var pt00 = ground.At(CubeSphere.Direction(key.Side, uMin, vMin));
+        var pt10 = ground.At(CubeSphere.Direction(key.Side, uMax, vMin));
+        var pt01 = ground.At(CubeSphere.Direction(key.Side, uMin, vMax));
+        var pt11 = ground.At(CubeSphere.Direction(key.Side, uMax, vMax));
         if (centerPt.Height < seaLevelMeters - 18.0 &&
-            ground.HeightOf(CubeSphere.Direction(key.Side, uMin, vMin)) < seaLevelMeters - 10.0 &&
-            ground.HeightOf(CubeSphere.Direction(key.Side, uMax, vMin)) < seaLevelMeters - 10.0 &&
-            ground.HeightOf(CubeSphere.Direction(key.Side, uMin, vMax)) < seaLevelMeters - 10.0 &&
-            ground.HeightOf(CubeSphere.Direction(key.Side, uMax, vMax)) < seaLevelMeters - 10.0)
+            pt00.Height < seaLevelMeters - 10.0 &&
+            pt10.Height < seaLevelMeters - 10.0 &&
+            pt01.Height < seaLevelMeters - 10.0 &&
+            pt11.Height < seaLevelMeters - 10.0)
             return results;
+
+        // Single-biome cell fast path: when center and all 4 corners share one biome (~90% of planet cells),
+        // species absent from that biome (and not zone-promoted) skip ground.At() while keeping identical slotCursor IDs!
+        BiomePrototype? uniformBiome = null;
+        if (!anyZones)
+        {
+            var bCenter = NearestBiome(centerPt, biomes);
+            if (NearestBiome(pt00, biomes) == bCenter &&
+                NearestBiome(pt10, biomes) == bCenter &&
+                NearestBiome(pt01, biomes) == bCenter &&
+                NearestBiome(pt11, biomes) == bCenter)
+                uniformBiome = bCenter;
+        }
 
         double normalEps = Math.Max(0.75, cellWidth / 48.0) / ground.Radius;
         double curvatureEps = Math.Max(4.0, cellWidth / 12.0) / ground.Radius;
@@ -257,6 +274,13 @@ public static class PlanetFoliage
             double expectedCount = maxDensityHa * cellAreaHectares * oversample;
             int gridN = Math.Clamp((int)Math.Ceiling(Math.Sqrt(Math.Max(1.0, expectedCount))), 1, isMacro ? 13 : 11);
             double maxGridCount = gridN * gridN;
+
+            if (uniformBiome != null && FindEntry(uniformBiome, species.ID) == null)
+            {
+                slotCursor += gridN * gridN;
+                if (slotCursor > FoliageId.MaxSlotsPerCell) goto ResolveCompetition;
+                continue;
+            }
 
             uint speciesHash = HashString(species.ID);
 

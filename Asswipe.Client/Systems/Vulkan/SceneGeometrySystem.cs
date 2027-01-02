@@ -55,6 +55,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass, bool GlassOnly, bool Cutout, DescriptorSet Material);
     private readonly record struct FurDraw(uint MeshId, uint InstanceIndex, DescriptorSet Material, FurComponent Fur, float DistSq, Vector3 Wind);
     private readonly record struct HairDraw(uint MeshId, uint InstanceIndex, DescriptorSet Material, HairCardsComponent Hair, Vector3 Wind);
+    private readonly record struct PendingHair(Entity Entity, uint MeshId, uint BaseInstanceIndex, DescriptorSet Material, HairCardsComponent Hair, Vector3 Wind);
     private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius, Planet Planet, Vector3D<double> At, double Width);
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -105,6 +106,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     }
 
     [Dependency] private Animation.AnimationEvaluationSystem _animation = default!;
+    [Dependency] private MeshSetup.HairCardSystem _hairCards = default!;
     private WindSystem? _wind;
     private float _clothTime;
     private static readonly QueryDescription Meshes = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
@@ -147,6 +149,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     private readonly List<Batch> _opaqueBatches = new();
     private readonly List<Batch> _cutoutBatches = new();
     private readonly List<Batch> _glassBatches = new();
+    private readonly List<PendingHair> _pendingHair = new();
     private readonly List<(Patch Patch, float DistSq)> _visiblePatches = new();
 
     /// <summary>Uploads what is in a space, unless it already was this frame.</summary>
@@ -159,6 +162,7 @@ public sealed class SceneGeometrySystem : EntitySystem
         scene.Reset(from);
         _scenes[slot] = scene;
         _items.Clear();
+        _pendingHair.Clear();
         var viewOrigin = from;
         const double MaxSkinnedDistSq = 220.0 * 220.0;
         bool useFrustum = FrustumCullingEnabled && from == RenderFrameContext.Eye && RenderFrameContext.ViewFromEye != Matrix4X4<double>.Identity;
@@ -304,7 +308,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                         {
                             _wind ??= Asswipe.Engine.IoCManager.TryResolve<WindSystem>();
                             Vector3 wVec = _wind != null && _wind.Field.Any ? _wind.Field.At(wPos, out _) : new Vector3(0.45f, 0f, 0.22f);
-                            scene.HairDraws.Add(new HairDraw(hair.HairMeshId, instIdx, item.Material, hair, wVec));
+                            _pendingHair.Add(new PendingHair(item.Entity, hair.HairMeshId, instIdx, item.Material, hair, wVec));
                         }
                     }
                 }
@@ -316,6 +320,31 @@ public sealed class SceneGeometrySystem : EntitySystem
             }
             scene.Batches.Add(new Batch(mesh, (uint)count, first, glass, batchGlassOnly, batchCutout, mat));
             start += count;
+        }
+        // Allocate dedicated hair-card InstanceData slots AFTER all contiguous instanced batches!
+        for (int hi = 0; hi < _pendingHair.Count; hi++)
+        {
+            var ph = _pendingHair[hi];
+            uint hairInstIdx = ph.BaseInstanceIndex;
+            if (_hairCards.TryGetSimMatrices(ph.Entity, out var hm0, out var hm1, out var hm2)
+                && _bones + 3u <= GBufferRenderPass.MaxBoneMatricesPerFrame
+                && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame)
+            {
+                uint simBase = (uint)_gbuffer.BoneRegionBase(_frame) + _bones;
+                var boneSpan = _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
+                boneSpan[(int)simBase] = hm0;
+                boneSpan[(int)simBase + 1] = hm1;
+                boneSpan[(int)simBase + 2] = hm2;
+                _bones += 3u;
+
+                hairInstIdx = (uint)(region + (int)RenderFrameContext.GlobalInstanceOffset);
+                RenderFrameContext.GlobalInstanceOffset++;
+                var hairInst = instances[(int)ph.BaseInstanceIndex];
+                hairInst.MaterialSlotOffset = simBase;
+                hairInst.MaterialSlotCount = 1u;
+                instances[(int)hairInstIdx] = hairInst;
+            }
+            scene.HairDraws.Add(new HairDraw(ph.MeshId, hairInstIdx, ph.Material, ph.Hair, ph.Wind));
         }
         GatherGround(slot, scene);
     }

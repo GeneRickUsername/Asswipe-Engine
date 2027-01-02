@@ -8,28 +8,28 @@
   temperature: -75
   foliage:
     - species: PineTree
-      densityPerHectare: 6
+      densityPerHectare: 3
       clusterScale: 200
-      clusterThreshold: 0.55
+      clusterThreshold: 0.65
       tint: [0.76, 0.84, 0.82, 1.0]
     - species: TundraShrub
-      densityPerHectare: 42
+      densityPerHectare: 48
       clusterScale: 75
       clusterThreshold: 0.36
       tint: [0.96, 0.92, 0.84, 1.0]
     # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
     - species: CottonGrass
-      densityPerHectare: 260
+      densityPerHectare: 135
       clusterScale: 36
-      clusterThreshold: 0.34
-    - species: ArcticPoppy
-      densityPerHectare: 130
-      clusterScale: 32
       clusterThreshold: 0.42
+    - species: ArcticPoppy
+      densityPerHectare: 60
+      clusterScale: 32
+      clusterThreshold: 0.48
     - species: FrostMoss
-      densityPerHectare: 120
+      densityPerHectare: 95
       clusterScale: 34
-      clusterThreshold: 0.36
+      clusterThreshold: 0.38
     - species: BlueberryBush
       densityPerHectare: 20
       clusterScale: 48

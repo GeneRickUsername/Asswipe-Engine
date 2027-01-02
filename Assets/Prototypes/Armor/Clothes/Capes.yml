@@ -1,0 +1,19 @@
+# Heavy wool traveler's cloak with a standing collar, leather neck clasp, and free-billowing back cape.
+- type: entity
+  id: TravelCloak
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 45
+  - type: Transform
+  - type: ArmorPiece
+    name: "Travel cloak"
+    socket: "Back"
+    bone: "chest"
+  - type: Clothing
+    layer: 6
+    soft:
+      "Cape": { kind: Cape, color: [0.10, 0.17, 0.11], accent: [0.065, 0.115, 0.075], pattern: 14, thicknessMm: 2.5, thickness: 0.0045, loose: 0.010, capeLength: 1.18, capeWrap: 138, capeFlare: 0.28, capeSweep: 0.10, capeDrape: 0.05, stack: 1 }
+      "Collar": { kind: Collar, color: [0.10, 0.17, 0.11], accent: [0.065, 0.115, 0.075], pattern: 14, thickness: 0.004, loose: 0.012, stand: 0.045, fall: 0.055, spread: 0.035, gap: 22, points: 0.02, dip: 0.03, stack: 2 }
+      "Clasp strap": { kind: Panel, loose: 0.003, surface: Leather, material: "", color: [0.18, 0.10, 0.05], accent: [0.12, 0.065, 0.03], thickness: 0.003, smooth: 0.9, above: 0.57, wide: 0.19, long: 0.028, round: 0.25, stack: 3 }
+      "Clasp": { kind: Panel, loose: 0, surface: Metal, material: "", color: [0.64, 0.45, 0.17], accent: [0.55, 0.38, 0.13], thickness: 0.002, bulge: 0.004, round: 1, above: 0.57, columns: 2, columnStep: 0, columnGap: 0.13, wide: 0.024, long: 0.024, stack: 4 }

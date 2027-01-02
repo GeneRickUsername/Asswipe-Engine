@@ -15,12 +15,12 @@ public sealed class ClothOutfit(ClothBody body, IReadOnlyCollection<SoftPart> pa
     private readonly Dictionary<int, ClothSurface> _surfaces = new();
 
     /// <summary>0 is cut from the body. Everything else lies on what is lower.</summary>
-    public static int Rank(SoftPart part) => part.Kind is SoftKind.Crest or SoftKind.Collar or SoftKind.Panel or SoftKind.Band or SoftKind.Belt ? Math.Clamp((int)MathF.Round(part.Stack), 1, 9) : 0;
+    public static int Rank(SoftPart part) => part.Kind is SoftKind.Crest or SoftKind.Collar or SoftKind.Panel or SoftKind.Band or SoftKind.Belt or SoftKind.Cape ? Math.Clamp((int)MathF.Round(part.Stack), 1, 9) : 0;
 
     private IEnumerable<SoftPart> Below(int rank) => parts.Where(p => Rank(p) < rank && p.Kind is not (SoftKind.Scabbard or SoftKind.Holster));
 
-    /// <summary>What another garment can lie on. Not a collar, since that is folded down over what is worn with it.</summary>
-    private IEnumerable<SoftPart> Ground => Below(int.MaxValue).Where(p => p.Kind is not (SoftKind.Collar or SoftKind.Crest));
+    /// <summary>What another garment can lie on. Not a collar or cape, since those drape over what is worn with them.</summary>
+    private IEnumerable<SoftPart> Ground => Below(int.MaxValue).Where(p => p.Kind is not (SoftKind.Collar or SoftKind.Crest or SoftKind.Cape));
 
     /// <summary>It is a helmet, and not something that lies flat.</summary>
     public bool Stiff => parts.Any(p => SoftPart.IsStiff(p.Kind));
