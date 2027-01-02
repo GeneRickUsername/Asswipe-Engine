@@ -281,15 +281,20 @@ vec2 SphereHit(vec3 o, vec3 d, float R) {
 // Applies physical Rayleigh/Mie aerial perspective (transmittance + in-scattering) and a high-altitude planetary cloud
 // deck with soft cloud shadows onto every lit surface pixel (0 extra passes; seamless from ground -> aircraft -> orbit!).
 vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float distToCam) {
-    if (u_Air.sunLight.a <= 0.5 || distToCam <= 1.0) return surfColor;
+    vec4 airSunLight = u_Air.sunLight;
+    vec4 airCamera = u_Air.camera;
+    vec4 airSun = u_Air.sun;
+    vec4 airRayleigh = u_Air.rayleigh;
+    vec4 airMie = u_Air.mie;
+    if (airSunLight.a <= 0.5 || distToCam <= 1.0) return surfColor;
 
-    float seaR   = u_Air.camera.w;
-    float topR   = u_Air.sun.w;
-    float scaleR = max(u_Air.rayleigh.w, 1.0);
-    float scaleM = max(u_Air.mie.z, 1.0);
-    vec3 camP    = u_Air.camera.xyz;
+    float seaR   = airCamera.w;
+    float topR   = airSun.w;
+    float scaleR = max(airRayleigh.w, 1.0);
+    float scaleM = max(airMie.z, 1.0);
+    vec3 camP    = airCamera.xyz;
     vec3 rayDir  = fromCamera / distToCam;
-    vec3 sunDir  = u_Air.sun.xyz;
+    vec3 sunDir  = airSun.xyz;
     vec3 surfP   = camP + fromCamera;
     float surfR  = length(surfP);
     vec3 surfDir = surfP / max(surfR, 1.0);
@@ -326,7 +331,7 @@ vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float dist
                 // Crisp sunlit silver-white cloud tops + subtle limb/forward sheen + soft blue sky-fill on shadowed cloud backs
                 float wrapNdl = clamp((sunMuC + 0.14) / 1.14, 0.0, 1.0);
                 float fwdSheen = pow(max(dot(rayDir, sunDir), 0.0), 6.0) * 0.28;
-                vec3 cloudLit = (u_Air.sunLight.rgb / PI) * sunTransC * (wrapNdl * 0.88 + fwdSheen) * 0.92
+                vec3 cloudLit = (airSunLight.rgb / PI) * sunTransC * (wrapNdl * 0.88 + fwdSheen) * 0.92
                               + vec3(0.025, 0.048, 0.095) * (0.25 + 0.75 * smoothstep(-0.18, 0.25, sunMuC));
                 // Attenuate surface below clouds, then composite opaque billowing cloud tops cleanly
                 col = mix(col, cloudLit, clamp(cov * 0.92, 0.0, 0.94));
@@ -343,7 +348,7 @@ vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float dist
 
     float cosSun = dot(rayDir, sunDir);
     float phaseR = 3.0 / (16.0 * PI) * (1.0 + cosSun * cosSun);
-    float g = u_Air.mie.w;
+    float g = airMie.w;
     float phaseM = 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + cosSun * cosSun)
         / ((2.0 + g * g) * pow(max(1.0 + g * g - 2.0 * g * cosSun, 1e-4), 1.5));
 
@@ -362,10 +367,10 @@ vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float dist
         vec3 pos = camP + rayDir * t;
         float pr = length(pos);
         float h = max(pr - seaR, 0.0);
-        vec3 rayleigh = u_Air.rayleigh.xyz * exp(-h / scaleR);
+        vec3 rayleigh = airRayleigh.xyz * exp(-h / scaleR);
         float mieDens = exp(-h / scaleM);
-        float mieS = u_Air.mie.x * mieDens;
-        vec3 ext = rayleigh + vec3(u_Air.mie.y * mieDens);
+        float mieS = airMie.x * mieDens;
+        vec3 ext = rayleigh + vec3(airMie.y * mieDens);
         float localSunMu = dot(pos / max(pr, 1.0), sunDir);
         vec3 sunT = SunThroughAir(pr, localSunMu);
         // Single scatter + gentle isotropic multi-scatter fill so shaded horizons & limbs glow realistically
@@ -376,7 +381,7 @@ vec3 ApplyAerialPerspectiveAndClouds(vec3 surfColor, vec3 fromCamera, float dist
         through *= stepT;
     }
 
-    return col * through + inScatter * u_Air.sunLight.rgb;
+    return col * through + inScatter * airSunLight.rgb;
 }
 
 #ifdef PLANET_SPOM_ALBEDO
@@ -395,13 +400,12 @@ vec3 SpomTurnInv(vec4 q, vec3 v) {
     return Turn(vec4(-q.xyz, q.w), v);
 }
 
-float SpomSurfaceRadius(vec3 worldPosRelCenter, float R, float lowM, float spanM, float seaM, out vec4 hData, out vec3 localDir, out vec2 uv) {
+float SpomSurfaceRadius(vec3 worldPosRelCenter, float R, float lowM, float spanM, float seaM, vec4 spomTurn, bool hasWater, out vec4 hData, out vec3 localDir, out vec2 uv) {
     float rP = max(length(worldPosRelCenter), 1.0);
-    localDir = SpomTurnInv(u_Air.spomTurn, worldPosRelCenter / rP);
+    localDir = SpomTurnInv(spomTurn, worldPosRelCenter / rP);
     uv = SpomEquirectUv(localDir);
     hData = textureLod(u_PlanetSpomHeight, uv, 0.0);
     float hM = lowM + hData.r * spanM;
-    bool hasWater = u_Air.spomBounds.w > 0.5;
     float signedAboveSeaM = hasWater ? (hData.g * spanM) : 1000.0;
     return R + ((hasWater && signedAboveSeaM < 0.0) ? max(hM, seaM) : hM);
 }
@@ -457,7 +461,7 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     for (int i = 0; i <= MARCH_STEPS; i++) {
         float t = tStart + dt * float(i);
         vec3 p = camP + viewDir * t;
-        float rSurf = SpomSurfaceRadius(p, R, lowM, spanM, seaM, hData, lDir, eUv);
+        float rSurf = SpomSurfaceRadius(p, R, lowM, spanM, seaM, spomTurn, hasWater, hData, lDir, eUv);
         float diff = length(p) - rSurf;
         if (diff <= 0.0) {
             if (i == 0) {
@@ -467,7 +471,7 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
                 for (int b = 0; b < 6; b++) {
                     float mid = 0.5 * (lo + hi);
                     vec3 pm = camP + viewDir * mid;
-                    float rs = SpomSurfaceRadius(pm, R, lowM, spanM, seaM, hData, lDir, eUv);
+                    float rs = SpomSurfaceRadius(pm, R, lowM, spanM, seaM, spomTurn, hasWater, hData, lDir, eUv);
                     if (length(pm) - rs > 0.0) lo = mid; else hi = mid;
                 }
                 tHit = 0.5 * (lo + hi);
@@ -486,7 +490,7 @@ bool TracePlanetSpom(vec3 viewDir, out vec3 outColor) {
     vec3 hitP = camP + viewDir * tHit;
     float hitR = max(length(hitP), 1.0);
     vec3 wUp = hitP / hitR;
-    SpomSurfaceRadius(hitP, R, lowM, spanM, seaM, hData, lDir, eUv);
+    SpomSurfaceRadius(hitP, R, lowM, spanM, seaM, spomTurn, hasWater, hData, lDir, eUv);
     vec4 albR = textureLod(u_PlanetSpomAlbedo, eUv, 0.0);
 
     // Continuous signed height above sea level + 2-octave procedural fractal detail -> infinitely sharp coastlines!

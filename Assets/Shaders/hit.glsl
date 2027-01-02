@@ -43,8 +43,8 @@ vec4 HitSlotSurface(HitFloats points, uvec4 rows, uint corner) {
 // Whether a triangle is glass, and its colour.
 bool HitGlass(uint thing, uint triangle, out vec3 color) {
     color = vec3(1.0);
-    uvec4 at = u_Things[thing * 4u], rows = u_Things[thing * 4u + 1u];
-    if (rows.w == 0u || u_Things[thing * 4u + 3u].x == 1u) return false;
+    uvec4 at = u_Things[thing * 4u], rows = u_Things[thing * 4u + 1u], kind = u_Things[thing * 4u + 3u];
+    if (rows.w == 0u || kind.x == 1u) return false;
     vec4 row = HitSlot(HitFloats(at.xy), rows, HitUints(at.zw).v[triangle * 3u]);
     color = row.rgb;
     return row.a < 0.0;
