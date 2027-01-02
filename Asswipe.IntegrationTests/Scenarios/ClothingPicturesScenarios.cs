@@ -32,6 +32,11 @@ public static class ClothingPicturesScenarios
         var shop = Sys<ClothingWorkshopSystem>();
         Sys<UiScreenSystem>().Show(ClothingWorkshopSystem.ScreenId);
         for (int i = 0; i < 20; i++) yield return null;
+        if (Enum.TryParse<Asswipe.Shared.Prototypes.Body.HairCardPreset>(Environment.GetEnvironmentVariable("CLOTHING_HAIR"), true, out var hairPreset) && hairPreset != Asswipe.Shared.Prototypes.Body.HairCardPreset.None)
+        {
+            Sys<Asswipe.Client.Systems.MeshSetup.HairCardSystem>().ApplyPreset(shop.View.Preview, hairPreset);
+            for (int i = 0; i < 10; i++) yield return null;
+        }
         int taken = 0;
         var pieces = Sys<ArmorPieceSystem>();
         var more = new List<Entity>();
