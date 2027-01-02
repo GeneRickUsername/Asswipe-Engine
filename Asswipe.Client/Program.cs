@@ -14,7 +14,7 @@ public class Program
             Console.WriteLine($"[Game] Activated '{gameManifest.Title}' from {gameManifest.GameDirectory}");
         }
 
-        // Release baker CLI: --bake-game <game.yml-or-dir> <outDir> [--skip-generated-textures|--include-generated-textures] [--maps MapA,MapB]
+        // Release baker CLI: --bake-game <game.yml-or-dir> <outDir> [--skip-generated-textures|--include-generated-textures] [--maps MapA,MapB] [--zip [out.zip]]
         int bakeGameArg = Array.IndexOf(args, "--bake-game");
         if (bakeGameArg >= 0 && bakeGameArg + 2 < args.Length)
         {
@@ -28,12 +28,20 @@ public class Program
             int mapsArg = Array.IndexOf(args, "--maps");
             if (mapsArg >= 0 && mapsArg + 1 < args.Length)
                 opts.Maps.AddRange(args[mapsArg + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            int zipArg = Array.IndexOf(args, "--zip");
+            if (zipArg >= 0)
+            {
+                string defaultZip = Path.GetFullPath(opts.OutputDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + ".zip";
+                opts.ZipOutputPath = (zipArg + 1 < args.Length && !args[zipArg + 1].StartsWith("--")) ? args[zipArg + 1] : defaultZip;
+            }
 
             var report = Asswipe.Shared.Engine.ReleaseBaker.Bake(opts);
             Console.WriteLine($"[Baker] Baked '{manifest.Name}' -> {Path.GetFullPath(opts.OutputDirectory)}");
             Console.WriteLine($"  Maps: {report.MapsCopied}, Prototypes: {report.PrototypeDocsKept} kept / {report.PrototypeDocsStripped} stripped ({report.PrototypeFilesWritten} files)");
             Console.WriteLine($"  Assets copied: {report.AssetFilesCopied}, Generated textures skipped: {report.GeneratedTextureFilesSkipped} ({report.SkippedGeneratedBytes / 1024.0:F1} KB), Dev files skipped: {report.DevFilesSkipped}");
             Console.WriteLine($"  Total baked Assets size: {report.TotalBytesWritten / (1024.0 * 1024.0):F2} MB");
+            if (!string.IsNullOrWhiteSpace(opts.ZipOutputPath) && File.Exists(opts.ZipOutputPath))
+                Console.WriteLine($"  Compressed ZIP: {Path.GetFullPath(opts.ZipOutputPath)} ({new FileInfo(opts.ZipOutputPath).Length / (1024.0 * 1024.0):F2} MB)");
             return;
         }
 

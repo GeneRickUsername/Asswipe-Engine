@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.RegularExpressions;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
@@ -21,6 +22,8 @@ public sealed class BakeOptions
     public bool StripDevTools { get; set; } = true;
     /// <summary>Destination directory where baked <c>Assets/</c> will be written.</summary>
     public required string OutputDirectory { get; set; }
+    /// <summary>Optional path to create a SmallestSize compressed <c>.zip</c> archive of <see cref="OutputDirectory"/>.</summary>
+    public string? ZipOutputPath { get; set; }
 }
 
 public sealed record BakeReport(
@@ -311,6 +314,9 @@ public static class ReleaseBaker
             assetsCopied++;
         }
 
+        if (!string.IsNullOrWhiteSpace(options.ZipOutputPath))
+            CompressDirectory(options.OutputDirectory, options.ZipOutputPath);
+
         return new BakeReport(
             MapsCopied: mapsCopied,
             PrototypeFilesWritten: protoFilesWritten,
@@ -321,6 +327,17 @@ public static class ReleaseBaker
             DevFilesSkipped: devSkipped,
             TotalBytesWritten: totalBytes,
             SkippedGeneratedBytes: genSkippedBytes);
+    }
+
+    /// <summary>Compresses <paramref name="sourceDirectory"/> into a SmallestSize <c>.zip</c> archive.</summary>
+    public static long CompressDirectory(string sourceDirectory, string zipOutputPath)
+    {
+        string fullSrc = Path.GetFullPath(sourceDirectory);
+        string fullZip = Path.GetFullPath(zipOutputPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullZip)!);
+        if (File.Exists(fullZip)) File.Delete(fullZip);
+        ZipFile.CreateFromDirectory(fullSrc, fullZip, CompressionLevel.SmallestSize, includeBaseDirectory: false);
+        return new FileInfo(fullZip).Length;
     }
 
     private static void ScanMapYaml(string yaml, Action<string> enqueueId, Action<string> scanText)
