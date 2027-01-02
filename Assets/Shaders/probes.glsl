@@ -89,8 +89,10 @@ float ProbeSample(int frame, int level, vec3 there, vec3 n, out vec3 irradiance)
         ivec3 o = ivec3(i & 1, (i >> 1) & 1, i >> 2), cell = base + o, chunk = cell >> 2;
         if (chunk != last) {
             int entry = ProbeEntry(frame, level, chunk);
-            slot = entry < 0 ? 0u : u_ProbeTable[entry];
-            trust = slot == 0u ? 0.0 : u_ProbeTrust[slot - 1u];
+            uint tableVal = u_ProbeTable[uint(max(entry, 0))];
+            slot = entry < 0 ? 0u : tableVal;
+            float trustVal = u_ProbeTrust[max(slot, 1u) - 1u];
+            trust = slot == 0u ? 0.0 : trustVal;
             last = chunk;
         }
         if (slot == 0u) continue;
@@ -157,7 +159,7 @@ float ProbeLightOn(int side, vec3 p, vec3 n, out vec3 irradiance) {
     irradiance = vec3(0.0);
     float frameCount = u_ProbePlaces.look.y;
     if (side < 1 || frameCount < 0.5) return 0.0;
-    return side == 1 ? ProbeLight(p, n, irradiance) : ProbeLightIn(PROBE_SIGHTS + side - 2, p, n, irradiance);
+    return side == 1 ? ProbeLight(p, n, irradiance) : ProbeLightIn(clamp(PROBE_SIGHTS + side - 2, 0, PROBE_FRAMES - 1), p, n, irradiance);
 }
 
 // A chunk that a surface needs, in the coordinates of a frame: one of those round it, picked by three random numbers. -1: none.

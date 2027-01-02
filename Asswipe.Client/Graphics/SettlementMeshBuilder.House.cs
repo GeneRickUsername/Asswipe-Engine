@@ -22,6 +22,9 @@ public static partial class SettlementMeshBuilder
         // Solid stone foundation strictly below FloorY (anchors on curved hills, never fills the room!)
         acc.Box(0f, -3.0f, 0f, ground.Width + d.Plinth, 3.0f + FloorY, ground.Depth + d.Plinth, Foundation, Door, collide: true);
 
+        foreach (var o in d.Openings)
+            if (o is { Floor: 0, Kind: HouseOpeningKind.Door } && o.Side != HouseSide.Front) acc.Landing(ground, o);
+
         float y = FloorY;
         for (int i = 0; i < d.Floors.Count; i++)
         {
@@ -118,6 +121,21 @@ public static partial class SettlementMeshBuilder
     {
         public BuildingSpec Spec() => new(Verts.ToArray(), Indices.ToArray(), Colliders.ToArray(), Doors.ToArray(), Windows.ToArray(),
             Verts.Select(v => v.Position).ToArray(), Solid.ToArray(), Stairs.ToArray());
+
+        /// <summary>A stone landing and a wide step outside a door that isn't at the street. They reach deep into the ground, so nobody steps out over an embankment.</summary>
+        public void Landing(HouseFloor ground, HouseOpening door)
+        {
+            var outward = door.Side switch { HouseSide.Back => -Vector3.UnitZ, HouseSide.Right => Vector3.UnitX, _ => -Vector3.UnitX };
+            float wall = (door.Side == HouseSide.Back ? ground.Depth : ground.Width) * 0.5f, wide = door.Width + 0.9f;
+            void Stone(float from, float along, float high)
+            {
+                var at = outward * (wall + from) + Vector3.Cross(Vector3.UnitY, outward) * door.Along;
+                var size = door.Side == HouseSide.Back ? new Vector2(wide, along) : new Vector2(along, wide);
+                Box(at.X, -1.6f, at.Z, size.X, 1.6f + high, size.Y, Foundation, Foundation, collide: true);
+            }
+            Stone(0.72f, 1.48f, FloorY - 0.02f);
+            Stone(1.56f, 0.42f, FloorY * 0.52f);
+        }
 
         /// <summary>The wall over a round opening, and the underside of the arch.</summary>
         private void ArchedHead(Func<float, float, float, Vector3> pt, Arch arch, float yBottom, float yTop, float thickness, float length, Strip outside, Strip inside)

@@ -94,10 +94,11 @@ public readonly record struct MapGlobe(string Id, Vector3D<double> Middle, Quate
         globe = default;
         string? best = null;
         double nearest = reach;
-        foreach (var (body, middle, _) in rails.Chart(0, 0))
+        foreach (string id in bodies.AllBodies())
         {
-            double off = (at - middle).Length / Math.Max(1.0, body.Radius * 1000.0);
-            if (off < nearest) (best, nearest) = (body.Id, off);
+            if (!bodies.TryBodyPoseInSpace0(id, out var middle, out _, out double radius, out _) || radius < 1.0) continue;
+            double off = (at - middle).Length / radius;
+            if (off < nearest) (best, nearest) = (id, off);
         }
         return best != null && TryGet(bodies, grounds, best, out globe);
     }

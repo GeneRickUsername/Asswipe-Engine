@@ -1123,61 +1123,97 @@ public abstract class EngineApp : EngineClass, IDisposable
                 break;
             case 6:
                 Save("05_editor_planet_spawn.png");
-                // Generate a live semi-procedural Town on Solar's planet dry land, wait for foliage clearing & meshes, and capture!
-                editor.CreateStarterSettlement(Asswipe.Shared.Components.Maps.SettlementStyle.Town);
+                // Focus the existing settlement in Solar.yml (town1) if present; otherwise create a starter town.
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    if (townEnt != null)
+                    {
+                        editor.Select(townEnt.Uid);
+                        editor.Handle("map:focus");
+                    }
+                    else
+                    {
+                        editor.CreateStarterSettlement(Asswipe.Shared.Components.Maps.SettlementStyle.Town);
+                    }
+                }
+                Core.SystemRegistry.Profiler.Reset();
                 _editorCaptureStep = 7;
-                _editorCaptureWaitFrames = 30;
+                _editorCaptureWaitFrames = 90;
                 break;
             case 7:
                 Save("07_settlement_town_overview.png");
-                // Zoom down to street level to inspect cobblestones, curbs, 45-deg trim bevels, awnings, lamps, and foundations!
-                editor.View.Distance = 26f;
-                editor.View.Pitch = 0.34f;
-                editor.View.Yaw = 0.52f;
+                // Frame the 4-way intersection hub & sidewalks of town1 (plus simulate brief panning for live CPU/GPU check)
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan) && plan.Hubs.Count > 0)
+                    {
+                        editor.Select(0); // clear gizmo so road/sidewalk caps are completely unobstructed!
+                        editor.View.PreciseFocus = plan.Hubs[0].Position;
+                    }
+                }
+                editor.View.Distance = 24f;
+                editor.View.Pitch = 0.85f;
+                editor.View.Yaw = 0.35f;
+                Core.SystemRegistry.Profiler.Reset();
                 _editorCaptureStep = 8;
-                _editorCaptureWaitFrames = 14;
+                _editorCaptureWaitFrames = 60;
                 break;
             case 8:
                 Save("08_settlement_town_street.png");
-                // Swing nearby hinged doors open and frame a building's front facade up close to verify enterable hollow interior,
-                // refractive GlassPass windows, hanging wrought-iron sign, cantilevered oriel, and SPOM normal-height relief!
                 {
-                    var dQuery = new Arch.Core.QueryDescription().WithAll<Asswipe.Shared.Components.Maps.SettlementDoorComponent, Asswipe.Shared.Components.TransformComponent>();
-                    bool framed = false;
-                    Core.World.Query(in dQuery, (Arch.Core.Entity de, ref Asswipe.Shared.Components.Maps.SettlementDoorComponent door, ref Asswipe.Shared.Components.TransformComponent dtr) =>
+                    double gpuSum = 0;
+                    Console.WriteLine("=== [EditorCapture] GPU Timers (ms) at Town Street View ===");
+                    foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
                     {
-                        door.IsOpen = true;
-                        door.TargetAngle = 1.48f;
-                        door.OpenAngle = 1.48f;
-                        dtr.Rotation = System.Numerics.Quaternion.Normalize(door.BaseRotation * System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, door.OpenAngle));
-                        if (!de.Has<Asswipe.Shared.Components.TransformDirtyComponent>()) Core.World.Add(de, new Asswipe.Shared.Components.TransformDirtyComponent());
-                        if (!framed)
-                        {
-                            var fwd = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, door.BaseRotation);
-                            var up = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, door.BaseRotation);
-                            editor.View.PreciseFocus = door.HingePosition + new Silk.NET.Maths.Vector3D<double>(up.X * 2.2, up.Y * 2.2, up.Z * 2.2);
-                            editor.View.Distance = 12.5f;
-                            editor.View.Pitch = 0.16f;
-                            editor.View.Yaw = MathF.Atan2(fwd.X, fwd.Z) + 0.32f;
-                            framed = true;
-                        }
-                    });
+                        gpuSum += ms;
+                        Console.WriteLine($"  GPU {name,-28} {ms,7:F3} ms");
+                    }
+                    Console.WriteLine($"  GPU {"TOTAL",-28} {gpuSum,7:F3} ms");
+                    Console.WriteLine($"  RenderSplit: Begin={_renderBeginMs:F2}ms TLAS={SceneRayTracingManager.LastBuildMs:F2}ms Tick={_renderTickMs:F2}ms End={_renderEndMs:F2}ms");
+                    var prof = Core.SystemRegistry.Profiler;
+                    prof.ComputeAggregates();
+                    Console.WriteLine("=== [EditorCapture] Top 15 CPU Systems (ms) ===");
+                    foreach (var st in prof.Systems.OrderByDescending(s => s.AverageMs).Take(15))
+                        Console.WriteLine($"  CPU {st.Name,-34} {st.Phase,-11} Avg={st.AverageMs,6:F3}ms Max={st.MaxMs,6:F3}ms");
+                }
+                // Frame the Town Square corner & hillside buildings!
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan))
+                    {
+                        var cornerHub = plan.Hubs.Count > 5 ? plan.Hubs[5] : plan.Hubs[^1];
+                        editor.View.PreciseFocus = cornerHub.Position;
+                        editor.View.Distance = 28f;
+                        editor.View.Pitch = 0.72f;
+                        editor.View.Yaw = -0.6f;
+                    }
                 }
                 _editorCaptureStep = 9;
-                _editorCaptureWaitFrames = 14;
+                _editorCaptureWaitFrames = 20;
                 break;
             case 9:
-                Save("09_settlement_enterable_closeup.png");
-                // Flip style to Village (dirt road + storybook half-timbered cottages!) to confirm instant style switching
-                editor.SetProperty("Style", "Village");
-                editor.View.Distance = 26f;
-                editor.View.Pitch = 0.34f;
-                editor.View.Yaw = 0.52f;
+                Save("09_settlement_square_corner.png");
+                // Frame any side entrance or building gap to verify safe terrace & no cliff alleys!
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan))
+                    {
+                        var target = plan.Buildings.FirstOrDefault(b => b.SideDoor != null);
+                        if (string.IsNullOrEmpty(target.LotKey) && plan.Buildings.Count > 0) target = plan.Buildings[0];
+                        editor.View.PreciseFocus = target.Position;
+                        editor.View.Distance = 22f;
+                        editor.View.Pitch = 0.68f;
+                        editor.View.Yaw = 1.1f;
+                    }
+                }
                 _editorCaptureStep = 10;
-                _editorCaptureWaitFrames = 14;
+                _editorCaptureWaitFrames = 20;
                 break;
             case 10:
-                Save("10_settlement_village_street.png");
+                Save("10_settlement_side_and_houses.png");
                 _editorCaptureDir = null;
                 RequestClose();
                 break;

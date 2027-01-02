@@ -283,6 +283,10 @@ public static class HouseDesigns
         return true;
     }
 
+    /// <summary>How far toward the street from the middle of the house a door in the right wall of its ground floor is (m), or none.</summary>
+    public static float? SideDoor(HouseDesign design) =>
+        Fitted(design).Openings.Find(o => o is { Floor: 0, Kind: HouseOpeningKind.Door, Side: HouseSide.Right }) is { } door ? -door.Along : null;
+
     /// <summary>Width and depth on the ground, and height to the ridge.</summary>
     public static Vector3 Size(HouseDesign design)
     {

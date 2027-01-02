@@ -89,6 +89,16 @@ public sealed class HouseDesignTests
         }
     }
 
+    [Theory, InlineData("VillageTavern", true), InlineData("TownShopCorner", true), InlineData("TownhouseBrick", false)]
+    public void ASideDoorHasALandingToStepOutOn(string id, bool side)
+    {
+        var d = Load(id).House;
+        Assert.Equal(side ? -1.75f : null, HouseDesigns.SideDoor(d));
+        var landing = SettlementMeshBuilder.BuildHouse(d).Colliders.Where(c => c.Center.X - c.Size.X * 0.5f > d.Floors[0].Width * 0.5f - 0.1f && c.Center.Y < 0f).ToList();
+        Assert.Equal(side ? 2 : 0, landing.Count);
+        Assert.All(landing, c => Assert.Equal(-1.75f, c.Center.Z, 3));
+    }
+
     [Fact]
     public void ResizingKeepsEverythingInPlace()
     {

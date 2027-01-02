@@ -349,14 +349,9 @@ float trimPerlin2D(vec2 p) {
     return mix(mix(n00, n10, u.x), mix(n01, n11, u.x), u.y);
 }
 
-float trimPerlinFbm(vec2 p) {
-    float s = 0.0, a = 0.55;
-    for (int i = 0; i < 3; i++) {
-        s += trimPerlin2D(p) * a;
-        p = p * 2.03 + vec2(17.1, 31.7);
-        a *= 0.5;
-    }
-    return clamp(s * 0.85 + 0.5, 0.0, 1.0);
+float trimPerlinFbm2(vec2 p) {
+    float s = trimPerlin2D(p) * 0.65 + trimPerlin2D(p * 2.03 + vec2(17.1, 31.7)) * 0.35;
+    return clamp(s * 0.90 + 0.5, 0.0, 1.0);
 }
 
 // Sharp height-blend weight of layer A over layer B (0 = B, 1 = A; rocks/plaster poke cleanly through soil/moss!)
@@ -475,7 +470,8 @@ void main() {
         bool hasTrimNormal = textureSize(u_NormalMap, 0).x > 16;
         bool hasTrimMask = hasTrimNormal && textureSize(u_AlbedoMap, 0).x > 16;
         if (hasTrimNormal) {
-            float trimPomFade = 1.0 - smoothstep(18.0, 48.0, camDist);
+            float trimPomFade = 1.0 - smoothstep(10.0, 24.0, camDist);
+            if (type == SURFACE_PLASTER) trimPomFade *= 1.0 - smoothstep(5.0, 11.0, camDist);
             vec2 uvPerMeter;
             mat3 tbnTrim = pomCotangentFrameAniso(N, v_WorldPos, uv0, uvPerMeter);
             // Determine exact V-strip bounds around the active trim band so deep 24-step 3D POM never bleeds across strips!
@@ -519,13 +515,14 @@ void main() {
                                   : (type == SURFACE_MUD)     ? (vq >= 0.625 ? 0.135 : 0.062)
                                                               : 0.048;
                 vec2 uvDepth = (depthMeters * trimPomFade) * uvPerMeter;
+                int pomSteps = int(mix(6.0, 14.0, trimPomFade));
                 vec2 shiftedPomUV = pomBaseUV;
                 if (curv > 0.10) {
-                    if (!spomCurvedTrim2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, uvDepth, vBounds, curv, 24, shiftedPomUV, hitT)) {
+                    if (!spomCurvedTrim2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, uvDepth, vBounds, curv, pomSteps, shiftedPomUV, hitT)) {
                         discard;
                     }
                 } else {
-                    shiftedPomUV = pomRaymarchTrim2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, uvDepth, vBounds, 24, hitT);
+                    shiftedPomUV = pomRaymarchTrim2D(u_NormalMap, pomBaseUV, vec2(flip0 * uv0Dx.x, uv0Dx.y), vec2(flip0 * uv0Dy.x, uv0Dy.y), viewTST, uvDepth, vBounds, pomSteps, hitT);
                 }
                 vec2 deltaUV = shiftedPomUV - pomBaseUV;
                 deltaUV.x *= flip0;
@@ -544,7 +541,7 @@ void main() {
                 if (dot(pertN, pertN) > 1e-6) N = normalize(pertN);
             }
             // Layer crisp close-range micro-detail normal (mineral rock pitting / sand plaster / wood pores) on top of 3D trim normal!
-            float microFade = 1.0 - smoothstep(6.0, 22.0, camDist);
+            float microFade = 1.0 - smoothstep(4.0, 14.0, camDist);
             if (microFade > 0.01) {
                 float microStr = (type == SURFACE_STONE) ? 0.011 : (type == SURFACE_PLASTER ? 0.006 : 0.007);
                 N = detailMicroNormal(N, type, uv2 * 2.2, microStr * microFade);
@@ -585,9 +582,9 @@ void main() {
             float microRgh  = trimMask.a;
 
             // Camera-invariant isotropic Perlin FBM on world-meter uv2 (0.38 tiles/m -> zero vertical stretching!)
-            float macroPerlin = trimPerlinFbm(uv2 * 0.42);
-            float midPerlin   = trimPerlinFbm(uv2 * 1.35 + vec2(11.3, 4.7));
-            float finePerlin  = trimPerlinFbm(uv2 * 4.80 + vec2(23.7, 19.1));
+            float macroPerlin = trimPerlinFbm2(uv2 * 0.42);
+            float midPerlin   = clamp(trimPerlin2D(uv2 * 1.35 + vec2(11.3, 4.7)) * 0.85 + 0.5, 0.0, 1.0);
+            float finePerlin  = trimValueNoise(uv2 * 4.80 + vec2(23.7, 19.1));
             // Per-island deterministic geological seed across stochastic tiles (never splits a single stone!)
             float rockSeed = fract(stoneId + trimHash11(trimWinTileX * 3.17 + 0.53) * 0.73);
 

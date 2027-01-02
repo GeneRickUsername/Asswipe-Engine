@@ -173,7 +173,7 @@ public sealed class SettlementSystem : EntitySystem
         foreach (var b in Proto.EnumeratePrototypes<SettlementBuildingPrototype>())
         {
             h.Add(b.ID); h.Add(b.TrimStyle); h.Add(b.Footprint); h.Add(b.Height); h.Add(b.MinDensity); h.Add(b.MaxDensity);
-            h.Add(b.MaxSlopeDeg); h.Add(b.CornerPreferred); h.Add(b.Weight);
+            h.Add(b.MaxSlopeDeg); h.Add(b.CornerPreferred); h.Add(b.Weight); h.Add(HouseDesigns.SideDoor(b.House));
             foreach (var style in b.Styles) h.Add(style);
         }
         return (uint)h.ToHashCode() | 1UL << 32;

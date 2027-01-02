@@ -194,11 +194,16 @@ public static class SettlementGrading
             var localRot = Quaternion.Normalize(invTurn * lot.Rotation);
             var axX = Vector3.Transform(Vector3.UnitX, localRot).ToDouble();
             var axZ = Vector3.Transform(Vector3.UnitZ, localRot).ToDouble();
-            double halfX = Math.Max(1.8, lot.Footprint.X * 0.5 + 0.42);
+            bool hasSideDoor = lot.SideDoor != null;
+            // Extend flat yard landing generously outside a +X side door so stepping out NEVER drops off an embankment,
+            // while keeping the +Z front margin tight so PriorityBuilding never creates a lip over adjacent sloped streets!
+            double extraRight = hasSideDoor ? 1.85 : 0.0;
+            double halfX = Math.Max(1.8, lot.Footprint.X * 0.5 + 0.42 + extraRight * 0.5);
             double halfZ = Math.Max(1.8, lot.Footprint.Y * 0.5 + 0.42);
+            var padCenter = localPos + localUp * GroundOverOrigin + axX * (extraRight * 0.5);
             pads.Add(TerrainGradePad.CreateLevel(
-                localPos + localUp * GroundOverOrigin, axX, axZ, halfX, halfZ,
-                blendMeters: HouseBlend, ground.Radius, TerrainGradePad.PriorityBuilding, cornerRadius: 0.65));
+                padCenter, axX, axZ, halfX, halfZ,
+                blendMeters: hasSideDoor ? HouseBlend + 0.6 : HouseBlend, ground.Radius, TerrainGradePad.PriorityBuilding, cornerRadius: 0.65));
         }
     }
 
