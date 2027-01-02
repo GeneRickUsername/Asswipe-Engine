@@ -17,13 +17,50 @@ public static partial class SettlementMeshBuilder
     public static BuildingSpec BuildHouse(HouseDesign design, int version = 0)
     {
         var d = HouseDesigns.Fitted(design);
+        var volumes = HouseDesigns.Volumes(d);
+        var ways = HouseDesigns.Passages(d);
+        var hulls = volumes.Count > 1 ? volumes.Select(v => HullOf(v, d.Plinth)).ToArray() : [];
+        bool eight = volumes.Count > 1 || d.Parts.Any(p => p.Kind == HousePartKind.Bricks);
+        var made = new List<BuildingSpec>();
+        for (int i = 0; i < volumes.Count; i++)
+        {
+            var acc = BuildVolume(d, volumes, i, ways);
+            if (volumes.Count > 1) acc.Join(volumes[i].At, hulls, i);
+            if (eight) acc.UseSlots(SlotsOfAHouse * i, SlotsOfAHouse * volumes.Count);
+            made.Add(Finish(acc, d.Shape.Straight ? null : new HouseBend(d, version, volumes, i)) with { Slots = eight ? SlotsOfAHouse * volumes.Count : UsualSlots });
+        }
+        if (made.Count == 1) return made[0];
+        var bend = d.Shape.Straight ? null : new HouseBend(d, version, volumes, 0);
+        var levels = HouseDesigns.Levels(d);
+        return Together(made) with
+        {
+            Ways = ways.Select(w =>
+            {
+                Vector3 middle = new(w.At.X, levels[w.FromFloor].Floor, w.At.Y), out1 = new Vector3(HouseDesigns.Outward(w.Side).X, 0f, HouseDesigns.Outward(w.Side).Y) * 1.1f;
+                return (bend?.Of(middle - out1) ?? middle - out1, bend?.Of(middle + out1) ?? middle + out1);
+            }).ToArray()
+        };
+    }
+
+    private static MeshAcc BuildVolume(HouseDesign whole, List<HouseVolume> volumes, int index, List<HousePassage> ways)
+    {
+        var (d, me, against) = volumes[index];
         var acc = new MeshAcc();
         var ground = d.Floors[0];
         // Solid stone foundation strictly below FloorY (anchors on curved hills, never fills the room!)
         acc.Box(0f, -3.0f, 0f, ground.Width + d.Plinth, 3.0f + FloorY, ground.Depth + d.Plinth, Foundation, Door, collide: true);
 
         foreach (var o in d.Openings)
-            if (o is { Floor: 0, Kind: HouseOpeningKind.Door } && o.Side != HouseSide.Front) acc.Landing(ground, o);
+            if (o is { Floor: 0, Kind: not HouseOpeningKind.Window } && o.Side != HouseSide.Front) acc.Landing(ground, o);
+
+        IEnumerable<Opening> Ways(int floor, HouseSide side, float y)
+        {
+            foreach (var w in ways)
+            {
+                bool from = w.From == index && w.FromFloor == floor && w.Side == side, to = w.To == index && w.ToFloor == floor && HouseDesigns.Opposite(w.Side) == side;
+                if (from || to) yield return new Opening(Vector2.Dot(w.At - me, HouseDesigns.Rightward(side)), y, w.Width, w.Height, true, HouseTop.Round, Open: true, Inside: true);
+            }
+        }
 
         float y = FloorY;
         for (int i = 0; i < d.Floors.Count; i++)
@@ -32,7 +69,7 @@ public static partial class SettlementMeshBuilder
             float top = y + f.Height;
             var flight = f.Stairs is { } s ? new MeshAcc.Flight(s.X, s.Z, s.Width, s.Run) : (MeshAcc.Flight?)null;
             Opening[] In(HouseSide side) => d.Openings.Where(o => o.Floor == i && o.Side == side)
-                .Select(o => new Opening(o.Along, y + o.Sill, o.Width, o.Height, o.Kind == HouseOpeningKind.Door, o.Top, o.Shutters)).ToArray();
+                .Select(o => new Opening(o.Along, y + o.Sill, o.Width, o.Height, o.Kind != HouseOpeningKind.Window, o.Top, o.Shutters, o.Kind == HouseOpeningKind.Archway)).Concat(Ways(i, side, y)).ToArray();
             acc.HollowStory(f.Width, f.Depth, y, f.Height, In(HouseSide.Front), In(HouseSide.Back), In(HouseSide.Right), In(HouseSide.Left), stairs: flight, timber: f.Timber);
             foreach (var p in d.Parts)
                 if (p.Floor == i) AddPart(acc, d, p, y);
@@ -49,13 +86,11 @@ public static partial class SettlementMeshBuilder
 
         var (roof, last) = (d.Roof, d.Floors[^1]);
         acc.Box(0f, y + roof.MouldingLift, 0f, last.Width + roof.MouldingOver, roof.MouldingHeight, last.Depth + roof.MouldingOver, Cornice, Cornice);
-        var dormers = roof.Dormers.Select(w => new MeshAcc.DormerCut(w.Along, w.Width)).ToArray();
-        if (roof.Kind == HouseRoofKind.Hip) acc.HipRoof(last.Width, last.Depth, y, y + roof.Lift, roof.Height, roof.Overhang, dormers);
-        else acc.GableRoof(last.Width, last.Depth, y, y + roof.Lift, roof.Height, roof.Overhang, dormers);
+        acc.Roofed(roof, last, y, against is { } side ? Lengthened(whole, d, me, side) : 0f, against);
         foreach (var p in d.Parts)
             if (p.Kind == HousePartKind.Chimney) acc.SteppedChimney(p.Along, y + p.Up, p.Forward, p.Height);
-
-        return Finish(acc, d.Shape.Straight ? null : new HouseBend(d, version, FloorY, y));
+            else if (p.Kind == HousePartKind.Belfry) acc.Belfry(p.Along, y + p.Up, p.Forward, p.Width, p.Height, p.Out, p.Peak, p.Top);
+        return acc;
     }
 
     private static void AddPart(MeshAcc acc, HouseDesign d, HousePart p, float y)
@@ -63,6 +98,11 @@ public static partial class SettlementMeshBuilder
         var f = d.Floors[p.Floor];
         switch (p.Kind)
         {
+            case HousePartKind.Bricks: acc.BareBricks(d, p, y); break;
+            case HousePartKind.Steps: acc.StoneSteps(HouseDesigns.StepsOf(d, p), y); break;
+            case HousePartKind.Balcony: acc.Balcony(f, p, y); break;
+            case HousePartKind.Clock: acc.Clock(f, p, y); break;
+            case HousePartKind.Buttress: acc.Buttress(f, p); break;
             case HousePartKind.Porch: acc.ArchedPorchHood(p.Along, y + p.Up, f.Depth * 0.5f, p.Width, p.Out); break;
             case HousePartKind.Bay: acc.BayWindowOriel(p.Along, y + p.Up, f.Depth * 0.5f, p.Width, p.Height, p.Out); break;
             case HousePartKind.Sign:
@@ -120,7 +160,7 @@ public static partial class SettlementMeshBuilder
     private sealed partial class MeshAcc
     {
         public BuildingSpec Spec() => new(Verts.ToArray(), Indices.ToArray(), Colliders.ToArray(), Doors.ToArray(), Windows.ToArray(),
-            Verts.Select(v => v.Position).ToArray(), Solid.ToArray(), Stairs.ToArray());
+            Verts.Select(v => v.Position).ToArray(), Solid.ToArray(), Stairs.ToArray()) { OutsideSteps = OutsideSteps.ToArray() };
 
         /// <summary>A stone landing and a wide step outside a door that isn't at the street. They reach deep into the ground, so nobody steps out over an embankment.</summary>
         public void Landing(HouseFloor ground, HouseOpening door)

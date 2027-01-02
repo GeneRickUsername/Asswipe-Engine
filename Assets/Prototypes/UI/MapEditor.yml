@@ -715,7 +715,7 @@
         - widget: SmallButton
           components:
           - type: WidgetRect
-            size: [152, 25]
+            size: [100, 25]
           - type: WidgetText
             text: "Edit House"
           - type: WidgetClickAction
@@ -723,11 +723,19 @@
         - widget: SmallButton
           components:
           - type: WidgetRect
-            size: [152, 25]
+            size: [100, 25]
           - type: WidgetText
             text: "Own Design"
           - type: WidgetClickAction
             action: map:house-own
+        - widget: SmallButton
+          components:
+          - type: WidgetRect
+            size: [100, 25]
+          - type: WidgetText
+            text: "New Building"
+          - type: WidgetClickAction
+            action: map:house-new
     - name: HouseActionsPanel
       components:
       - type: WidgetRect

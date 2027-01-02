@@ -35,7 +35,7 @@ public static partial class SettlementMeshBuilder
     /// <summary>Meters per 1.0 U-tile for roads &amp; plazas (3.2 m matches 16x16 cobbles at ~20 cm each = true 1:1 rock aspect ratio!).</summary>
     public const float RoadTileMeters = 3.2f;
     private const float WallThick = HouseDesigns.WallThick;
-    private const float FloorY = 0.24f;
+    private const float FloorY = HouseDesigns.FloorY;
     private static readonly Vector4 White = Vector4.One;
 
     /// <summary>A solid box. <paramref name="Yaw"/> is in radians.</summary>
@@ -54,12 +54,23 @@ public static partial class SettlementMeshBuilder
         WindowOpening[] Windows,
         Vector3[] SolidVertices,
         uint[] SolidIndices,
-        Staircase[] Stairs);
+        Staircase[] Stairs)
+    {
+        /// <summary>Of how many material slots the mesh is: <see cref="SlotsOfAHouse"/> for every volume, or only the usual seven.</summary>
+        public int Slots { get; init; } = UsualSlots;
+        /// <summary>The ways up to doors on upper floors, on the stone, from the ground to the landing.</summary>
+        public Vector3[][] OutsideSteps { get; init; } = [];
+        /// <summary>The open ways into wings, from the floor on one side of the wall to the other.</summary>
+        public (Vector3 From, Vector3 To)[] Ways { get; init; } = [];
+    }
+
+    /// <summary>Walls, timber, tiles, stone, iron, planks and plaster inside. Houses that need it have bare bricks as the eighth.</summary>
+    public const int UsualSlots = 7, SlotsOfAHouse = 8;
 
     /// <summary>A flight of stairs: where its first step begins and where it arrives, on the floors.</summary>
     public readonly record struct Staircase(Vector3 Foot, Vector3 Head);
 
-    private readonly record struct Opening(float CenterS, float BottomY, float Width, float Height, bool IsDoor, HouseTop Top, bool Shutters = false)
+    private readonly record struct Opening(float CenterS, float BottomY, float Width, float Height, bool IsDoor, HouseTop Top, bool Shutters = false, bool Open = false, bool Inside = false)
     {
         public bool Arched => Top == HouseTop.Keystone;
     }
@@ -76,10 +87,13 @@ public static partial class SettlementMeshBuilder
         public readonly List<Staircase> Stairs = new(2);
         public bool IsRoad;
         public bool IsGlass;
+        /// <summary>What is added now is bare brick.</summary>
+        public bool Bricks;
 
         private Vector2 SlotUV1(float vMid)
         {
             if (IsGlass) return Vector2.Zero;
+            if (Bricks) return Vertex.SlotUv(UsualSlots, UsualSlots);
             if (IsRoad)
             {
                 int slot = vMid < 0.75f ? 0 : (vMid < 0.875f ? 1 : 2);
@@ -93,7 +107,7 @@ public static partial class SettlementMeshBuilder
                 : vMid < 0.752f ? 1             // Belt / timber beams & corbels
                 : vMid < 0.938f ? 3             // Foundation honey-sandstone masonry
                 : 4;                            // Accent wrought-iron metal
-            return new Vector2((aSlot + 0.5f) / 7f, 0f);
+            return Vertex.SlotUv(aSlot, UsualSlots);
         }
 
         /// <summary>
@@ -274,7 +288,8 @@ public static partial class SettlementMeshBuilder
                 float opH = oy1 - oy0;
                 float opMid = (o0 + o1) * 0.5f;
 
-                if (op.IsDoor)
+                if (op.Inside) { }
+                else if (op.IsDoor)
                 {
                     // Carved timber/stone door jambs & arched lintel hood
                     float postH = round ? arch.Spring - oy0 : opH + 0.12f, postMid = oy0 + (round ? postH : opH) * 0.5f;
@@ -290,7 +305,7 @@ public static partial class SettlementMeshBuilder
                         OrientedBox(Pt(opMid, oy1 + 0.26f, hd + 0.11f), rightV, outNormal, 0.26f, 0.22f, 0.14f, Foundation);
                     }
                     // Stone doorstep threshold just outside doorway (walkable, slightly beveled)
-                    OrientedBox(Pt(opMid, oy0 * 0.5f, hd + 0.30f), rightV, outNormal, opW + 0.36f, oy0, 0.62f, Foundation, collide: false);
+                    if (oy0 <= FloorY + 0.05f) OrientedBox(Pt(opMid, oy0 * 0.5f, hd + 0.30f), rightV, outNormal, opW + 0.36f, oy0, 0.62f, Foundation, collide: false);
                     // Solid walkable intermediate stone entry step for street-facing front doors (side/back doors get full Landings)
                     // so feet step cleanly onto the stone doorstep instead of sinking into grass and hitting the foundation plinth!
                     if (outNormal.Z > 0.5f && oy0 <= FloorY + 0.05f)
@@ -302,7 +317,7 @@ public static partial class SettlementMeshBuilder
                     }
 
                     // Record hinge at left jamb (o0, oy0, centerline)
-                    Doors.Add(new DoorOpening(Pt(o0, oy0, 0f), opW, opH, yawDeg, op.Top));
+                    if (!op.Open) Doors.Add(new DoorOpening(Pt(o0, oy0, 0f), opW, opH, yawDeg, op.Top));
                 }
                 else
                 {
@@ -379,6 +394,16 @@ public static partial class SettlementMeshBuilder
 
             // Corner vertical dark-oak structural quoins + horizontal timber sill/eave beams (true 3D wood framing!)
             float qx = w * 0.5f + 0.02f, qz = d * 0.5f + 0.02f;
+            if (timber == HouseTimber.None)
+            {
+                // No post hides the ends of the walls in front and behind: they go on around the corner.
+                float u = t / TileMeters, x = w * 0.5f, z = d * 0.5f;
+                foreach (float end in new[] { z, -z + t })
+                {
+                    Quad(new(x, y0, end), new(x, y0, end - t), new(x, y1, end - t), new(x, y1, end), 0f, u, Wall);
+                    Quad(new(-x, y0, end - t), new(-x, y0, end), new(-x, y1, end), new(-x, y1, end - t), 0f, u, Wall);
+                }
+            }
             if (timber != HouseTimber.None)
             {
                 Box( qx, y0,  qz, 0.22f, h, 0.22f, Belt);

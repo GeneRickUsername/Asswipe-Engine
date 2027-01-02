@@ -1,0 +1,111 @@
+- type: settlementBuilding
+  id: TownChurch
+  displayName: Town Church
+  trimStyle: ArchTown
+  footprint: [17, 24.8]
+  height: 24.7
+  styles: [Village, Town, City]
+  weight: 0
+  house:
+    floors:
+      - width: 8.5
+        depth: 12
+        height: 5.5
+        timber: None
+    openings:
+      - {side: Right, along: -4.3, sill: 1.3, width: 1.1, height: 3.2, top: Round}
+      - {side: Right, along: 4.3, sill: 1.3, width: 1.1, height: 3.2, top: Round}
+      - {side: Left, along: -4.3, sill: 1.3, width: 1.1, height: 3.2, top: Round}
+      - {side: Left, along: 4.3, sill: 1.3, width: 1.1, height: 3.2, top: Round}
+      - {along: -3.4, sill: 1.5, width: 0.8, height: 2.6, top: Round}
+      - {along: 3.4, sill: 1.5, width: 0.8, height: 2.6, top: Round}
+      - {side: Back, sill: 1.5, width: 2.6, height: 3.4, top: Round}
+    roof:
+      height: 5
+      overhang: 0.4
+      turned: true
+      dormers: []
+    parts:
+      - {kind: Buttress, side: Right, along: -5.32, up: 4.4, width: 0.8, out: 1.1}
+      - {kind: Buttress, side: Right, along: 5.32, up: 4.4, width: 0.8, out: 1.1}
+      - {kind: Buttress, side: Left, along: -5.32, up: 4.4, width: 0.8, out: 1.1}
+      - {kind: Buttress, side: Left, along: 5.32, up: 4.4, width: 0.8, out: 1.1}
+      - {kind: Belfry, forward: -3.5, up: 4, width: 1.6, height: 2.4, out: 0.15, peak: 3.4, top: Round}
+    shape: {}
+    walls: Limestone
+    tiles: Dark cinnabar
+    wings:
+      - side: Front
+        passage: 1.6
+        house:
+          floors:
+            - width: 5.2
+              depth: 6.4
+              height: 3.5
+              timber: None
+              stairs: {x: -1.7, z: -2.57, width: 1, run: 4.5}
+            - width: 5.2
+              depth: 6.4
+              height: 3.4
+              timber: None
+              stairs: {x: 1.7, z: -2.57, width: 1, run: 4.4}
+            - width: 5.2
+              depth: 6.4
+              height: 3.4
+              timber: None
+              stairs: {x: -1.7, z: -2.57, width: 1, run: 4.4}
+            - width: 5.2
+              depth: 6.4
+              height: 3.9
+              timber: None
+          openings:
+            - {kind: Door, width: 1.8, height: 2.9, top: Round}
+            - {floor: 1, sill: 0.9, width: 1, height: 2, top: Round}
+            - {floor: 2, sill: 0.9, width: 1, height: 2, top: Round}
+            - {floor: 1, side: Right, along: -1.6, sill: 0.9, width: 0.8, height: 1.9, top: Round}
+            - {floor: 1, side: Left, along: 1.6, sill: 0.9, width: 0.8, height: 1.9, top: Round}
+            - {floor: 3, side: Back, sill: 1, width: 1.5, height: 2.3, top: Round}
+            - {floor: 3, side: Right, sill: 1, width: 1.5, height: 2.3, top: Round}
+            - {floor: 3, side: Left, sill: 1, width: 1.5, height: 2.3, top: Round}
+          roof:
+            kind: Pyramid
+            height: 10
+            overhang: 0.3
+            dormers: []
+          parts:
+            - {kind: Clock, floor: 3, up: 1.9, width: 2.2}
+          shape: {}
+          wings: []
+      - passage: 3
+        house:
+          floors:
+            - width: 4.2
+              depth: 5.4
+              height: 5
+              timber: None
+          openings:
+            - {side: Right, sill: 1.3, width: 1.5, height: 3, top: Round}
+          roof:
+            height: 3.2
+            overhang: 0.4
+            dormers: []
+          parts: []
+          shape: {}
+          wings: []
+      - side: Left
+        passage: 3
+        house:
+          floors:
+            - width: 4.2
+              depth: 5.4
+              height: 5
+              timber: None
+          openings:
+            - {side: Left, sill: 1.3, width: 1.5, height: 3, top: Round}
+          roof:
+            height: 3.2
+            overhang: 0.4
+            dormers: []
+          parts: []
+          shape: {}
+          wings: []

@@ -17,23 +17,27 @@ namespace Asswipe.Client.Systems.Editor;
 /// <param name="changed">A design was edited, added or taken away.</param>
 public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
 {
-    private enum Page { Shape, Floors, Openings, Roof, Extras, Colours, Towns }
+    private enum Page { Shape, Floors, Openings, Roof, Extras, Wings, Colours, Towns }
 
     private static readonly (Page Page, string Name)[] Pages =
     [
         (Page.Shape, "Shape"), (Page.Floors, "Floors and stairs"), (Page.Openings, "Doors and windows"), (Page.Roof, "Roof"),
-        (Page.Extras, "Porches, signs, turrets"), (Page.Colours, "Colours"), (Page.Towns, "Where towns use it"),
+        (Page.Extras, "Porches, steps, bricks, clocks"), (Page.Wings, "Wings and towers"), (Page.Colours, "Colours"), (Page.Towns, "Where towns use it"),
     ];
-    private const string TownPicks = "(town picks)";
+    private const string TownPicks = "(town picks)", AsMain = "(as the main house)", MainHouse = "main house";
 
     private readonly List<PropertyTable.Row> _rows = new();
     private Page _page;
     private int _item;
+    /// <summary>Which wing the pages are about, or -1 for the main house.</summary>
+    private int _wing = -1;
     private ImmutableSortedDictionary<string, string> _saved = ImmutableSortedDictionary<string, string>.Empty;
 
     /// <summary>The design that is edited, or none.</summary>
     public string Id { get; private set; } = string.Empty;
     public bool Open => Id.Length > 0;
+    /// <summary>Whether the town found room for the picked building.</summary>
+    public Func<bool> Stands { get; init; } = () => true;
     public IReadOnlyList<PropertyTable.Row> Rows => _rows;
     /// <summary>Every design as it is now, as text. It stays what it is when a design changes: for undo.</summary>
     public ImmutableSortedDictionary<string, string> Now { get; private set; } = ImmutableSortedDictionary<string, string>.Empty;
@@ -51,7 +55,7 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
     public bool Edit(string id)
     {
         if (proto.TryIndex<SettlementBuildingPrototype>(id) == null) return false;
-        if (Id != id) _item = 0;
+        if (Id != id) (_item, _wing) = (0, -1);
         Id = id;
         Build();
         return true;
@@ -110,14 +114,47 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         return made.ID;
     }
 
+    /// <summary>Makes a plain house, to design a building from the ground up. It stands where it is put.</summary>
+    public string New()
+    {
+        int number = 1;
+        while (Now.ContainsKey($"Building{number}")) number++;
+        var made = new SettlementBuildingPrototype { ID = $"Building{number}", DisplayName = $"Building {number}", Weight = 0f, MaxSlopeDeg = 30f, House = HouseDesigns.Blank() };
+        Measure(made);
+        _page = Page.Shape;
+        Register(made);
+        Now = Now.SetItem(made.ID, HouseFiles.Write(made));
+        return made.ID;
+    }
+
+    /// <summary>Gives a building a plot as large as it is, with a strip around it.</summary>
+    private static void Measure(SettlementBuildingPrototype b)
+    {
+        var size = HouseDesigns.Size(b.House);
+        (b.Footprint, b.Height) = (new(MathF.Round(size.X + 0.2f, 2), MathF.Round(size.Z + 0.2f, 2)), MathF.Round(size.Y, 2));
+    }
+
     private void Register(SettlementBuildingPrototype building)
     {
         proto._dataPrototypes[typeof(SettlementBuildingPrototype)][building.ID] = building;
         changed(building.ID);
     }
 
-    /// <summary>Changes the design, and how much room its houses take with it.</summary>
-    private void Set(Action<HouseDesign> edit)
+    /// <summary>The main house or wing of a building that is edited.</summary>
+    private HouseDesign Part(HouseDesign whole) => _wing >= 0 && _wing < whole.Wings.Count ? whole.Wings[_wing].House : whole;
+
+    /// <summary>What is built of the edited part once <paramref name="edit"/> was done to it, with everything that stands around it.</summary>
+    private HouseDesign Built(Action<HouseDesign>? edit = null)
+    {
+        var whole = StateCopy.Of(Building!.House);
+        edit?.Invoke(Part(whole));
+        return Part(HouseDesigns.Fitted(whole));
+    }
+
+    /// <summary>Changes the part that is edited, and how much room the building takes with it.</summary>
+    private void Set(Action<HouseDesign> edit) => SetWhole(d => edit(Part(d)));
+
+    private void SetWhole(Action<HouseDesign> edit)
     {
         if (Building is not { } b) return;
         var was = HouseDesigns.Size(b.House);
@@ -137,7 +174,8 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
     /// <summary>Adds one of what the page lists. Returns what to say about it.</summary>
     public string Add(bool copy)
     {
-        if (Building?.House is not { } d) return "Click a house first.";
+        if (Building?.House is not { } whole) return "Click a house first.";
+        var d = Part(whole);
         int count = Count(d);
         bool from = copy && _item < count;
         switch (_page)
@@ -148,18 +186,17 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
                 break;
             case Page.Openings:
                 var opening = from ? StateCopy.Of(d.Openings[_item]) : HouseDesigns.NewOpening(HouseOpeningKind.Window);
-                if (!TryPlace(d, opening)) return "There is no room left on that wall. Move or narrow another opening first.";
+                if (!TryPlace(opening)) return "There is no room left on that wall. Move or narrow another opening first.";
                 Set(h => h.Openings.Add(opening));
                 break;
             case Page.Roof:
                 var dormer = new HouseDormer { Width = from ? d.Roof.Dormers[_item].Width : 1.6f };
                 bool room = false;
-                foreach (float along in Spots(d.Floors[^1].Width))
+                int fits = Built().Roof.Dormers.Count;
+                foreach (float along in Spots(d.Roof.Turned ? d.Floors[^1].Depth : d.Floors[^1].Width))
                 {
                     dormer.Along = along;
-                    var test = StateCopy.Of(d);
-                    test.Roof.Dormers.Add(StateCopy.Of(dormer));
-                    if (HouseDesigns.Fitted(test).Roof.Dormers.Count <= HouseDesigns.Fitted(d).Roof.Dormers.Count) continue;
+                    if (Built(h => h.Roof.Dormers.Add(StateCopy.Of(dormer))).Roof.Dormers.Count <= fits) continue;
                     room = true;
                     break;
                 }
@@ -171,7 +208,19 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
                 if (from) part.Along += 0.8f;
                 Set(h => h.Parts.Add(part));
                 break;
-            default: return "Pick floors, doors and windows, roof, or porches first: those can be added to.";
+            case Page.Wings:
+                if (whole.Wings.Count >= HouseDesigns.MostWings) return $"A building has up to {HouseDesigns.MostWings} wings.";
+                HouseWing wing;
+                if (from) wing = StateCopy.Of(whole.Wings[_item]);
+                else
+                {
+                    // On a side that is still free.
+                    HouseSide[] order = [HouseSide.Right, HouseSide.Left, HouseSide.Back, HouseSide.Front];
+                    wing = HouseDesigns.NewWing(whole, order.First(s => s == HouseSide.Front || whole.Wings.All(w => w.Side != s)));
+                }
+                SetWhole(h => h.Wings.Add(wing));
+                break;
+            default: return "Pick floors, doors and windows, roof, porches or wings first: those can be added to.";
         }
         _item = Count(d) - 1;
         Build();
@@ -180,7 +229,8 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
 
     public string Remove()
     {
-        if (Building?.House is not { } d) return "Click a house first.";
+        if (Building?.House is not { } whole) return "Click a house first.";
+        var d = Part(whole);
         if (_item >= Count(d)) return "There is nothing here to remove.";
         if (_page == Page.Floors && d.Floors.Count <= 1) return "A house needs a floor.";
         Set(h =>
@@ -191,6 +241,7 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
                 case Page.Openings: h.Openings.RemoveAt(_item); break;
                 case Page.Roof: h.Roof.Dormers.RemoveAt(_item); break;
                 case Page.Extras: h.Parts.RemoveAt(_item); break;
+                case Page.Wings: h.Wings.RemoveAt(_item); break;
             }
         });
         _item = Math.Max(0, _item - 1);
@@ -198,7 +249,7 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         return "Removed.";
     }
 
-    private int Count(HouseDesign d) => _page switch { Page.Floors => d.Floors.Count, Page.Openings => d.Openings.Count, Page.Roof => d.Roof.Dormers.Count, Page.Extras => d.Parts.Count, _ => 0 };
+    private int Count(HouseDesign d) => _page switch { Page.Floors => d.Floors.Count, Page.Openings => d.Openings.Count, Page.Roof => d.Roof.Dormers.Count, Page.Extras => d.Parts.Count, Page.Wings => d.Wings.Count, _ => 0 };
 
     /// <summary>Places along a wall, from its middle outward.</summary>
     private static IEnumerable<float> Spots(float length)
@@ -207,15 +258,14 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         for (float at = 0.2f; at < length * 0.5f; at += 0.2f) { yield return at; yield return -at; }
     }
 
-    private static bool TryPlace(HouseDesign d, HouseOpening o)
+    private bool TryPlace(HouseOpening o)
     {
-        int fits = HouseDesigns.Fitted(d).Openings.Count;
+        var d = Built();
+        int fits = d.Openings.Count;
         foreach (float along in Spots(HouseDesigns.WallLength(d.Floors[Math.Clamp(o.Floor, 0, d.Floors.Count - 1)], o.Side)))
         {
             o.Along = along;
-            var test = StateCopy.Of(d);
-            test.Openings.Add(StateCopy.Of(o));
-            if (HouseDesigns.Fitted(test).Openings.Count > fits) return true;
+            if (Built(h => h.Openings.Add(StateCopy.Of(o))).Openings.Count > fits) return true;
         }
         return false;
     }
@@ -229,11 +279,20 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
     {
         _rows.Clear();
         if (Building is not { } b) return;
-        var d = b.House;
+        if (_wing >= b.House.Wings.Count) _wing = -1;
+        // Wings are on the main house.
+        if (_page == Page.Wings) _wing = -1;
+        var d = Part(b.House);
         _item = Math.Clamp(_item, 0, Math.Max(0, Count(d) - 1));
         _rows.Add(new("House", () => Building?.DisplayName ?? "", SetText: t => { b.DisplayName = t; Changed(b); return true; }));
+        _rows.Add(new("Plot", () => Building is { } b ? $"{F(b.Footprint.X)} x {F(b.Footprint.Y)} m{(Stands() ? "" : ": no room on this lot")}" : ""));
         _rows.Add(PropertyTable.Row.Of("Edit", () => Pages.First(p => p.Page == _page).Name, () => Pages.Select(p => p.Name).ToList(),
             name => (_page, _item) = (Pages.First(p => p.Name == name).Page, 0)));
+        if (b.House.Wings.Count > 0 && _page is not (Page.Wings or Page.Towns))
+        {
+            List<string> Parts() => Building!.House.Wings.Select((w, i) => WingName(w, i)).Prepend(MainHouse).ToList();
+            _rows.Add(PropertyTable.Row.Of("Of the", () => Parts()[_wing + 1], Parts, name => (_wing, _item) = (Parts().IndexOf(name) - 1, 0)));
+        }
         switch (_page)
         {
             case Page.Shape: ShapeRows(d); break;
@@ -241,6 +300,7 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
             case Page.Openings: OpeningRows(d); break;
             case Page.Roof: RoofRows(d); break;
             case Page.Extras: PartRows(d); break;
+            case Page.Wings: WingRows(d); break;
             case Page.Colours: ColourRows(b); break;
             case Page.Towns: TownRows(b); break;
         }
@@ -250,10 +310,10 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
 
     /// <summary>A number of meters, or of <paramref name="unit"/>.</summary>
     private void Num(string name, Func<HouseDesign, float> get, Action<HouseDesign, float> set, string unit = "m") =>
-        _rows.Add(new(name, () => Building is { } b ? $"{F(get(b.House))} {unit}".TrimEnd() : "", v => Set(d => set(d, v))));
+        _rows.Add(new(name, () => Building is { } b ? $"{F(get(Part(b.House)))} {unit}".TrimEnd() : "", v => Set(d => set(d, v))));
 
     private void Pick<T>(string name, Func<HouseDesign, T> get, Action<HouseDesign, T> set, params (T Value, string Name)[] of) where T : struct, Enum =>
-        _rows.Add(PropertyTable.Row.Of(name, () => Building is { } b ? of.First(o => o.Value.Equals(get(b.House))).Name : "", () => of.Select(o => o.Name).ToList(),
+        _rows.Add(PropertyTable.Row.Of(name, () => Building is { } b ? of.First(o => o.Value.Equals(get(Part(b.House)))).Name : "", () => of.Select(o => o.Name).ToList(),
             picked => Set(d => set(d, of.First(o => o.Name == picked).Value))));
 
     private void Item(string name, HouseDesign d, Func<int, string> describe)
@@ -262,8 +322,43 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         _rows.Add(PropertyTable.Row.Of(name, () => _item < Count(d) ? All()[_item] : "(none: press Add)", All, picked => _item = All().IndexOf(picked)));
     }
 
+    private static string WingName(HouseWing w, int i) => $"wing {i + 1}, {Sides.First(s => s.Item1 == w.Side).Item2}";
+
+    private void WingRows(HouseDesign d)
+    {
+        Item("Wing", d, i => WingName(d.Wings[i], i));
+        if (_item >= d.Wings.Count) return;
+        int at = _item;
+        HouseWing Of(HouseDesign h) => h.Wings[at];
+        Pick("Against the", h => Of(h).Side, (h, v) => Of(h).Side = v, Sides);
+        Num("Along the wall", h => Of(h).Along, (h, v) => Of(h).Along = Math.Clamp(v, -18f, 18f));
+        Num("Way through", h => Of(h).Passage, (h, v) => Of(h).Passage = Math.Clamp(v, 0f, 4f));
+        _rows.Add(new("Ways through", () => Building is { } b ? $"{HouseDesigns.Passages(HouseDesigns.Fitted(b.House)).Count(p => p.To == at + 1)} (where floors are level)" : ""));
+        Num("Width", h => Of(h).House.Floors[0].Width, (h, v) => HouseDesigns.Resize(Of(h).House, Math.Clamp(v, 4f, 18f), Of(h).House.Floors[0].Depth));
+        Num("Depth", h => Of(h).House.Floors[0].Depth, (h, v) => HouseDesigns.Resize(Of(h).House, Of(h).House.Floors[0].Width, Math.Clamp(v, 4f, 16f)));
+        // Everything else of it is on the other pages.
+        _rows.Add(new PropertyTable.Row("Its floors and roof", () => "on the other pages"));
+    }
+
+    /// <summary>Makes the building like another one. What it is called stays.</summary>
+    private void Begin(string like)
+    {
+        if (Building is not { } b || proto.EnumeratePrototypes<SettlementBuildingPrototype>().FirstOrDefault(o => o.DisplayName == like) is not { } from || from == b) return;
+        (b.House, b.TrimStyle, b.Footprint, b.Height) = (StateCopy.Of(from.House), from.TrimStyle, from.Footprint, from.Height);
+        (_wing, _item) = (-1, 0);
+        Changed(b);
+    }
+
     private void ShapeRows(HouseDesign d)
     {
+        if (_wing >= 0)
+        {
+            Num("Width", h => h.Floors[0].Width, (h, v) => HouseDesigns.Resize(h, Math.Clamp(v, 4f, 18f), h.Floors[0].Depth));
+            Num("Depth", h => h.Floors[0].Depth, (h, v) => HouseDesigns.Resize(h, h.Floors[0].Width, Math.Clamp(v, 4f, 16f)));
+            _rows.Add(new PropertyTable.Row("Crookedness", () => "as the main house"));
+            return;
+        }
+        _rows.Add(PropertyTable.Row.Of("Start over as", () => "(pick a building)", () => proto.EnumeratePrototypes<SettlementBuildingPrototype>().Where(o => o.ID != Id).Select(o => o.DisplayName).Order().ToList(), Begin));
         _rows.Add(PropertyTable.Row.Of("Crookedness", () => HouseDesigns.PresetOf(d.Shape), () => HouseDesigns.Presets.Select(p => p.Name).ToList(),
             name => Set(h => h.Shape = HouseDesigns.WithSeed(HouseDesigns.Presets.First(p => p.Name == name).Shape, h.Shape.Seed))));
         Num("Width", h => h.Floors[0].Width, (h, v) => HouseDesigns.Resize(h, Math.Clamp(v, 5f, 18f), h.Floors[0].Depth));
@@ -317,17 +412,17 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         Item("Opening", d, i =>
         {
             var o = d.Openings[i];
-            return $"{(o.Kind == HouseOpeningKind.Door ? "door" : "window")}, {Sides.First(s => s.Item1 == o.Side).Item2}, floor {o.Floor + 1}";
+            return $"{o.Kind.ToString().ToLowerInvariant()}, {Sides.First(s => s.Item1 == o.Side).Item2}, floor {o.Floor + 1}";
         });
         if (_item >= d.Openings.Count) return;
         int at = _item;
         HouseOpening Of(HouseDesign h) => h.Openings[at];
-        _rows.Add(new("Fits", () => at < d.Openings.Count && Fits(d, at) ? "yes" : "no room: left out"));
+        _rows.Add(new("Fits", () => at < d.Openings.Count && Fits(at) ? "yes" : "no room: left out"));
         Pick("Kind", h => Of(h).Kind, (h, v) =>
         {
             var made = HouseDesigns.NewOpening(v);
             (Of(h).Kind, Of(h).Sill, Of(h).Width, Of(h).Height) = (v, made.Sill, made.Width, made.Height);
-        }, (HouseOpeningKind.Window, "window"), (HouseOpeningKind.Door, "door"));
+        }, (HouseOpeningKind.Window, "window"), (HouseOpeningKind.Door, "door"), (HouseOpeningKind.Archway, "open archway"));
         Pick("Wall", h => Of(h).Side, (h, v) => Of(h).Side = v, Sides);
         FloorRow(h => Of(h).Floor, (h, v) => Of(h).Floor = v);
         Num("Along the wall", h => Of(h).Along, (h, v) => Of(h).Along = Math.Clamp(v, -9f, 9f));
@@ -346,20 +441,22 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
     }
 
     /// <summary>Whether an opening is built: it is missing without it when it has room.</summary>
-    private static bool Fits(HouseDesign d, int index)
+    private bool Fits(int index)
     {
-        var without = StateCopy.Of(d);
-        without.Openings.RemoveAt(index);
-        var (with, left) = (HouseDesigns.Fitted(d).Openings, HouseDesigns.Fitted(without).Openings);
+        var (with, without) = (Built().Openings, Built(h => h.Openings.RemoveAt(index)).Openings);
         // The only front door comes back by itself.
-        return with.Count > left.Count || d.Openings[index] is { Kind: HouseOpeningKind.Door, Side: HouseSide.Front };
+        return with.Count > without.Count || Part(Building!.House).Openings[index] is { Kind: HouseOpeningKind.Door, Side: HouseSide.Front, Floor: 0 };
     }
 
     private void RoofRows(HouseDesign d)
     {
-        Pick("Roof", h => h.Roof.Kind, (h, v) => h.Roof.Kind = v, (HouseRoofKind.Gable, "gable"), (HouseRoofKind.Hip, "hip"));
-        Num("Height", h => h.Roof.Height, (h, v) => h.Roof.Height = Math.Clamp(v, 0.9f, 9f));
+        Pick("Roof", h => h.Roof.Kind, (h, v) => h.Roof.Kind = v, (HouseRoofKind.Gable, "gable"), (HouseRoofKind.Hip, "hip"), (HouseRoofKind.Pyramid, "pointed, spire"),
+            (HouseRoofKind.Mansard, "mansard"), (HouseRoofKind.Onion, "onion dome"), (HouseRoofKind.Flat, "flat, battlements"));
+        Num("Height", h => h.Roof.Height, (h, v) => h.Roof.Height = Math.Clamp(v, 0.5f, 18f));
+        if (d.Roof.Kind is HouseRoofKind.Flat or HouseRoofKind.Onion) return;
+        _rows.Add(PropertyTable.Row.Flag("Ridge", () => Part(Building!.House).Roof.Turned, v => Set(h => h.Roof.Turned = v), "toward the street", "along the street"));
         Num("Overhang", h => h.Roof.Overhang, (h, v) => h.Roof.Overhang = Math.Clamp(v, 0.1f, 1.2f));
+        if (d.Roof.Kind is not (HouseRoofKind.Gable or HouseRoofKind.Hip)) return;
         Item("Attic window", d, i => $"at {F(d.Roof.Dormers[i].Along)} m");
         if (_item >= d.Roof.Dormers.Count) return;
         int at = _item;
@@ -367,35 +464,56 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         Num("Width", h => h.Roof.Dormers[at].Width, (h, v) => h.Roof.Dormers[at].Width = Math.Clamp(v, 0.9f, 2.6f));
     }
 
+    private static readonly (HousePartKind, string)[] PartKinds =
+    [
+        (HousePartKind.Porch, "porch roof"), (HousePartKind.Bay, "bay window"), (HousePartKind.Sign, "hanging sign"), (HousePartKind.Turret, "corner turret"), (HousePartKind.Chimney, "chimney"),
+        (HousePartKind.Bricks, "bare bricks"), (HousePartKind.Steps, "outside steps"), (HousePartKind.Balcony, "balcony"), (HousePartKind.Clock, "clock"), (HousePartKind.Buttress, "buttress"),
+        (HousePartKind.Belfry, "roof tower"),
+    ];
+
     private void PartRows(HouseDesign d)
     {
-        Item("Extra", d, i => d.Parts[i].Kind.ToString().ToLowerInvariant());
+        string NameOf(HousePart p) => PartKinds.First(k => k.Item1 == p.Kind).Item2;
+        Item("Extra", d, i => NameOf(d.Parts[i]));
         if (_item >= d.Parts.Count) return;
         int at = _item;
         HousePart Of(HouseDesign h) => h.Parts[at];
-        Pick("Kind", h => Of(h).Kind, (h, v) => h.Parts[at] = HouseDesigns.NewPart(v, h), (HousePartKind.Porch, "porch roof"), (HousePartKind.Bay, "bay window"), (HousePartKind.Sign, "hanging sign"),
-            (HousePartKind.Turret, "corner turret"), (HousePartKind.Chimney, "chimney"));
         var kind = d.Parts[at].Kind;
-        if (kind == HousePartKind.Turret && d.Floors.Count == 1) _rows.Add(new("Fits", () => "needs an upper floor"));
-        if (kind != HousePartKind.Chimney) FloorRow(h => Of(h).Floor, (h, v) => Of(h).Floor = v);
-        if (kind == HousePartKind.Sign) Pick("Wall", h => Of(h).Side, (h, v) => Of(h).Side = v, Sides);
-        if (kind != HousePartKind.Turret) Num(kind == HousePartKind.Chimney ? "To the right" : "Along the wall", h => Of(h).Along, (h, v) => Of(h).Along = Math.Clamp(v, -9f, 9f));
-        if (kind == HousePartKind.Chimney) Num("To the street", h => Of(h).Forward, (h, v) => Of(h).Forward = Math.Clamp(v, -8f, 8f));
-        Num(kind == HousePartKind.Chimney ? "Over the walls" : "Over the floor", h => Of(h).Up, (h, v) => Of(h).Up = Math.Clamp(v, -0.6f, 9f));
-        if (kind is HousePartKind.Porch or HousePartKind.Bay or HousePartKind.Turret) Num("Width", h => Of(h).Width, (h, v) => Of(h).Width = Math.Clamp(v, 1f, 12f));
-        if (kind is HousePartKind.Bay or HousePartKind.Turret or HousePartKind.Chimney) Num("Height", h => Of(h).Height, (h, v) => Of(h).Height = Math.Clamp(v, 1f, 8f));
-        if (kind is HousePartKind.Porch or HousePartKind.Bay) Num("Sticks out", h => Of(h).Out, (h, v) => Of(h).Out = Math.Clamp(v, 0.3f, 1.6f));
-        if (kind != HousePartKind.Turret) return;
-        Num("Roof radius", h => Of(h).Out, (h, v) => Of(h).Out = Math.Clamp(v, 1f, 4f));
-        Num("Roof height", h => Of(h).Peak, (h, v) => Of(h).Peak = Math.Clamp(v, 1f, 8f));
+        bool roof = HouseDesigns.OnRoof(kind), leads = kind is HousePartKind.Steps or HousePartKind.Balcony;
+        Pick("Kind", h => Of(h).Kind, (h, v) => h.Parts[at] = HouseDesigns.NewPart(v, h), PartKinds);
+        _rows.Add(new("Fits", () =>
+        {
+            if (Part(Building!.House) is not { } now || at >= now.Parts.Count) return "";
+            if (now.Floors.Count == 1 && (leads || kind == HousePartKind.Turret)) return "needs an upper floor";
+            return Built().Parts.Count > Built(h => h.Parts.RemoveAt(at)).Parts.Count ? "yes" : "something stands there: left out";
+        }));
+        if (!roof && kind != HousePartKind.Buttress) FloorRow(h => Of(h).Floor, (h, v) => Of(h).Floor = v);
+        if (kind == HousePartKind.Sign || kind >= HousePartKind.Bricks && !roof) Pick("Wall", h => Of(h).Side, (h, v) => Of(h).Side = v, Sides);
+        if (kind != HousePartKind.Turret) Num(roof ? "To the right" : "Along the wall", h => Of(h).Along, (h, v) => Of(h).Along = Math.Clamp(v, -9f, 9f));
+        if (roof) Num("To the street", h => Of(h).Forward, (h, v) => Of(h).Forward = Math.Clamp(v, -8f, 8f));
+        if (kind == HousePartKind.Buttress) Num("Height", h => Of(h).Up, (h, v) => Of(h).Up = Math.Clamp(v, 1f, 30f));
+        else if (!leads) Num(roof ? "Over the walls" : kind == HousePartKind.Clock ? "Middle over the floor" : "Over the floor", h => Of(h).Up, (h, v) => Of(h).Up = Math.Clamp(v, -0.6f, 9f));
+        if (kind is not (HousePartKind.Sign or HousePartKind.Chimney)) Num("Width", h => Of(h).Width, (h, v) => Of(h).Width = Math.Clamp(v, 0.4f, 12f));
+        if (kind is HousePartKind.Bay or HousePartKind.Turret or HousePartKind.Chimney or HousePartKind.Bricks or HousePartKind.Belfry) Num("Height", h => Of(h).Height, (h, v) => Of(h).Height = Math.Clamp(v, 0.25f, 9f));
+        if (kind is HousePartKind.Porch or HousePartKind.Bay or HousePartKind.Balcony or HousePartKind.Buttress) Num("Sticks out", h => Of(h).Out, (h, v) => Of(h).Out = Math.Clamp(v, 0.3f, 2.5f));
+        if (kind == HousePartKind.Steps)
+        {
+            Num("Curve", h => Of(h).Curve, (h, v) => Of(h).Curve = Math.Clamp(v, 0f, 100f), "deg");
+            _rows.Add(PropertyTable.Row.Flag("Go down to the", () => at < Part(Building!.House).Parts.Count && Of(Part(Building!.House)).ToLeft, v => Set(h => Of(h).ToLeft = v), "left", "right"));
+        }
+        if (kind is not (HousePartKind.Turret or HousePartKind.Belfry)) return;
+        if (kind == HousePartKind.Turret) Num("Roof radius", h => Of(h).Out, (h, v) => Of(h).Out = Math.Clamp(v, 1f, 4f));
+        else Num("Roof overhang", h => Of(h).Out, (h, v) => Of(h).Out = Math.Clamp(v, 0.05f, 0.6f));
+        Num("Roof height", h => Of(h).Peak, (h, v) => Of(h).Peak = Math.Clamp(v, 0.8f, 12f));
         Pick("Window tops", h => Of(h).Top, (h, v) => Of(h).Top = v, Tops);
     }
 
     private void ColourRows(SettlementBuildingPrototype b)
     {
+        string none = _wing >= 0 ? AsMain : TownPicks;
         void Colour(string name, HousePalette.Entry[] from, Func<HouseDesign, string> get, Action<HouseDesign, string> set) =>
-            _rows.Add(PropertyTable.Row.Of(name, () => get(b.House).Length == 0 ? TownPicks : get(b.House), () => from.Select(e => e.Name).Prepend(TownPicks).ToList(),
-                v => Set(h => set(h, v == TownPicks ? string.Empty : v))));
+            _rows.Add(PropertyTable.Row.Of(name, () => get(Part(b.House)).Length == 0 ? none : get(Part(b.House)), () => from.Select(e => e.Name).Prepend(none).ToList(),
+                v => Set(h => set(h, v == none ? string.Empty : v))));
         Colour("Walls", HousePalette.Walls, h => h.Walls, (h, v) => h.Walls = v);
         Colour("Roof tiles", HousePalette.Tiles, h => h.Tiles, (h, v) => h.Tiles = v);
         _rows.Add(PropertyTable.Row.Flag("Surface", () => b.TrimStyle == "ArchTown", v => { b.TrimStyle = v ? "ArchTown" : "ArchVillage"; Changed(b); }, "town", "village"));
@@ -418,8 +536,8 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         Town("Least density", () => b.MinDensity, v => b.MinDensity = Math.Clamp(v, 0f, 1f));
         Town("Most density", () => b.MaxDensity, v => b.MaxDensity = Math.Clamp(v, 0f, 1f));
         Town("Steepest ground", () => b.MaxSlopeDeg, v => b.MaxSlopeDeg = Math.Clamp(v, 2f, 45f), "deg");
-        Town("Plot width", () => b.Footprint.X, v => b.Footprint = b.Footprint with { X = Math.Clamp(v, 4f, 24f) }, "m");
-        Town("Plot depth", () => b.Footprint.Y, v => b.Footprint = b.Footprint with { Y = Math.Clamp(v, 4f, 24f) }, "m");
+        Town("Plot width", () => b.Footprint.X, v => b.Footprint = b.Footprint with { X = Math.Clamp(v, 4f, 40f) }, "m");
+        Town("Plot depth", () => b.Footprint.Y, v => b.Footprint = b.Footprint with { Y = Math.Clamp(v, 4f, 40f) }, "m");
     }
 
     private static bool Same(ImmutableSortedDictionary<string, string> a, ImmutableSortedDictionary<string, string> b) =>

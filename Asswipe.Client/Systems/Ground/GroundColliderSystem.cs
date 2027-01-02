@@ -177,7 +177,9 @@ public sealed class GroundColliderSystem : EntitySystem
     private void Add(Entity planet, GroundPatch patch, int gradeVersion, GroundVertex[] vertices)
     {
         if (!_tiles.TryGetValue((planet, patch), out var tile) || !Core.World.IsAlive(planet)) { _tiles.Remove((planet, patch)); return; }
-        if (_planetGradeVersions.TryGetValue(planet, out int curGv) && curGv != gradeVersion) { _tiles.Remove((planet, patch)); return; }
+        // Made for the ground as it was before. The tile that waits here now gets its own: were it taken away, another would be made for it,
+        // both would become solid, and the first would stay as invisible ground forever.
+        if (tile.Solid || _planetGradeVersions.TryGetValue(planet, out int curGv) && curGv != gradeVersion) return;
         const int Triangles = GroundMesher.Points * GroundMesher.Points * 2;
         _physics.BufferPool.Take<Triangle>(Triangles, out var triangles);
         for (int i = 0; i < Triangles; i++)

@@ -18,16 +18,32 @@ public sealed class HouseBend
     private const float EavesBlend = 0.4f;
 
     private readonly HouseShape _shape;
-    private readonly float _floor, _eaves, _ridge, _halfWidth, _halfDepth, _topWidth, _topDepth, _roofWidth, _overhang;
+    private readonly float _floor, _high, _eaves, _ridge, _topWidth, _topDepth, _roofWidth, _overhang, _sag, _curl;
+    private readonly Vector2 _from, _to, _at, _joined;
+    private readonly bool _turned;
     private readonly float _right, _forward, _twist, _phase;
 
-    public HouseBend(HouseDesign fitted, int version, float floor, float eaves)
+    /// <param name="volumes">The houses that the building is made of. Their walls bend as one, each roof sags on its own.</param>
+    /// <param name="index">The one of them that is bent.</param>
+    public HouseBend(HouseDesign fitted, int version, List<HouseVolume> volumes, int index)
     {
         _shape = fitted.Shape;
-        var (ground, top, roof) = (fitted.Floors[0], fitted.Floors[^1], fitted.Roof);
-        (_floor, _eaves, _ridge) = (floor, eaves, roof.Lift + roof.Height);
-        (_halfWidth, _halfDepth, _topWidth, _topDepth) = (ground.Width * 0.5f, ground.Depth * 0.5f, top.Width * 0.5f, top.Depth * 0.5f);
-        (_roofWidth, _overhang) = (_topWidth + roof.Overhang, roof.Overhang);
+        _floor = HouseDesigns.FloorY;
+        foreach (var (house, at, _) in volumes)
+        {
+            _high = MathF.Max(_high, HouseDesigns.Levels(house)[^1].Top);
+            Vector2 half = new(house.Floors[0].Width * 0.5f, house.Floors[0].Depth * 0.5f);
+            (_from, _to) = (Vector2.Min(_from, at - half), Vector2.Max(_to, at + half));
+        }
+        var (mine, where, against) = volumes[index];
+        var (top, roof) = (mine.Floors[^1], mine.Roof);
+        _at = where;
+        _joined = against is { } side ? -HouseDesigns.Outward(side) : Vector2.Zero;
+        (_eaves, _ridge, _turned) = (HouseDesigns.Levels(mine)[^1].Top, roof.Lift + roof.Height, roof.Turned);
+        (_topWidth, _topDepth, _overhang) = (top.Width * 0.5f, top.Depth * 0.5f, roof.Overhang);
+        _roofWidth = (_turned ? _topDepth : _topWidth) + roof.Overhang;
+        _sag = roof.Kind is HouseRoofKind.Gable or HouseRoofKind.Hip or HouseRoofKind.Mansard ? _shape.Sag : 0f;
+        _curl = roof.Kind is HouseRoofKind.Flat or HouseRoofKind.Onion ? 0f : _shape.Curl;
         // Each version leans and turns another way. The first is as designed.
         float across = (version & 1) == 0 ? 1f : -1f, along = (version & 2) == 0 ? 1f : -1f, much = version == 0 ? 1f : 0.7f + 0.15f * (version % 3);
         const float radians = MathF.PI / 180f;
@@ -40,9 +56,10 @@ public sealed class HouseBend
     /// <summary>Where a point of the straight house is.</summary>
     public Vector3 Of(Vector3 p)
     {
-        float over = MathF.Max(0f, p.Y - _floor), t = over / (_eaves - _floor), low = MathF.Min(t, 1f);
+        float over = MathF.Max(0f, p.Y - _floor), t = over / (_high - _floor), low = MathF.Min(t, 1f);
         float outward = _shape.Flare * (1f - low) * (1f - low) + _shape.Bulge * MathF.Sin(MathF.PI * low);
-        float x = p.X + Math.Clamp(p.X / _halfWidth, -1f, 1f) * outward, z = p.Z + Math.Clamp(p.Z / _halfDepth, -1f, 1f) * outward;
+        static float Side(float at, float from, float to) => at < 0f ? MathF.Max(-1f, at / -from) : MathF.Min(1f, at / to);
+        float x = p.X + Side(p.X, _from.X, _to.X) * outward, z = p.Z + Side(p.Z, _from.Y, _to.Y) * outward;
 
         float wander = _shape.Wobble * MathF.Min(t, 1.6f);
         x += _right * over + wander * MathF.Sin(_phase + p.Z * 0.45f + p.Y * 0.6f);
@@ -53,18 +70,19 @@ public sealed class HouseBend
             (x, z) = (x * cos + z * sin, z * cos - x * sin);
         }
 
-        float y = p.Y;
+        float y = p.Y, ownX = p.X - _at.X, ownZ = p.Z - _at.Y;
         if (p.Y > _eaves)
         {
-            float end = Math.Clamp(p.X / _roofWidth, -1f, 1f);
-            y -= _shape.Sag * Math.Clamp((p.Y - _eaves) / _ridge, 0f, 1f) * (1f - end * end);
+            float end = Math.Clamp((_turned ? ownZ : ownX) / _roofWidth, -1f, 1f);
+            y -= _sag * Math.Clamp((p.Y - _eaves) / _ridge, 0f, 1f) * (1f - end * end);
         }
         // Only what sticks out over the walls curls.
-        float outside = MathF.Max(MathF.Abs(p.X) - _topWidth, MathF.Abs(p.Z) - _topDepth) / _overhang;
-        if (_shape.Curl > 0f && outside > 0f && p.Y > _eaves - EavesBlend)
+        float Over(float at, float joined) => at * joined > 0f ? 0f : MathF.Abs(at);
+        float outside = MathF.Max(Over(ownX, _joined.X) - _topWidth, Over(ownZ, _joined.Y) - _topDepth) / _overhang;
+        if (_curl > 0f && outside > 0f && p.Y > _eaves - EavesBlend)
         {
             outside = MathF.Min(outside, 1f);
-            y += _shape.Curl * outside * outside * MathF.Min(1f, (p.Y - _eaves + EavesBlend) / EavesBlend);
+            y += _curl * outside * outside * MathF.Min(1f, (p.Y - _eaves + EavesBlend) / EavesBlend);
         }
         return new Vector3(x, y, z);
     }
@@ -124,6 +142,7 @@ public sealed class HouseBend
         return spec with
         {
             Vertices = mesh, Indices = triangles, Colliders = boxes.ToArray(), SolidVertices = solid.ToArray(), SolidIndices = hardTriangles.ToArray(),
+            OutsideSteps = spec.OutsideSteps.Select(way => way.Select(Of).ToArray()).ToArray(),
             Stairs = spec.Stairs.Select(s => new SettlementMeshBuilder.Staircase(Of(s.Foot), Of(s.Head))).ToArray()
         };
     }
@@ -142,8 +161,9 @@ public sealed class HouseBend
     private static void AddBox(List<Vertex> points, List<uint> triangles, SettlementMeshBuilder.ColliderBox box)
     {
         uint first = (uint)points.Count;
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, box.Yaw);
         for (int i = 0; i < 8; i++)
-            points.Add(new Vertex { Position = box.Center + box.Size * 0.5f * new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1) });
+            points.Add(new Vertex { Position = box.Center + Vector3.Transform(box.Size * 0.5f * new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1), turn) });
         // Seen from outside, counterclockwise: front, back, right, left, top, bottom.
         foreach (var (a, b, c, d) in new (uint, uint, uint, uint)[] { (4, 5, 7, 6), (1, 0, 2, 3), (5, 1, 3, 7), (0, 4, 6, 2), (6, 7, 3, 2), (0, 1, 5, 4) })
             triangles.AddRange([first + a, first + b, first + c, first + a, first + c, first + d]);

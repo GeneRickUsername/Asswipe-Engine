@@ -24,6 +24,13 @@ using Input = Asswipe.Client.Engine.Input;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
+/// <summary>Walks into every building that stands only where it is put: through its doors, into its wings, and up its stairs and outside steps.</summary>
+[Scenario("architecture", Small = true)]
+public static class ArchitectureScenarios
+{
+    public static IEnumerator Run() => SettlementEntryScenarios.Landmarks();
+}
+
 /// <summary>Walks the player of the Solar map, with the keyboard, from the street into every house of its town and up every flight of stairs.</summary>
 [Scenario("settlement-entry", Small = true)]
 public static class SettlementEntryScenarios
@@ -119,6 +126,77 @@ public static class SettlementEntryScenarios
         foreach (var kind in plan.Buildings.GroupBy(b => b.BuildingId))
             foreach (var _ in Enter(player, kind.First(), "enter.crooked")) yield return null;
         foreach (var _ in ClimbAll(player, plan, "stairs.crooked")) yield return null;
+    }
+
+    /// <summary>Walks from one place to the next, on foot.</summary>
+    private static IEnumerable Along(Entity player, SettlementPlanner.BuildingLot lot, IReadOnlyList<Vector3> way, string id)
+    {
+        Vector3 up = Vector3.Transform(Vector3.UnitY, lot.Rotation);
+        Vector3D<double> At(Vector3 p) => lot.Position + Vector3.Transform(p, lot.Rotation).ToDouble();
+        Vector3 To(Vector3 p) { var v = (At(p) - player.Get<TransformComponent>().Position).ToFloat(); return v - up * Vector3.Dot(v, up); }
+        Vector3 first = Vector3.Transform(way[1] - way[0], lot.Rotation);
+        Place(player, At(way[0]) + (up * 0.3f).ToDouble(), up, Vector3.Normalize(first - up * Vector3.Dot(first, up)));
+        foreach (var _ in Wait(0.7f)) yield return null;
+        var walk = new Walk();
+        int reached = 1;
+        for (; reached < way.Count; reached++)
+        {
+            Input.InjectKey(Key.W, true);
+            float t = 0f;
+            for (; t < 4f && To(way[reached]).Length() > 0.35f; t += LastDelta)
+            {
+                player.Get<AimComponent>().Yaw = CombatMovementSystem.YawOf(up, Vector3.Normalize(To(way[reached])));
+                yield return null;
+                var mode = player.Get<CombatMovementComponent>().Mode;
+                if (walk.Modes.Count == 0 || walk.Modes[^1] != mode) walk.Modes.Add(mode);
+            }
+            if (t >= 4f) break;
+        }
+        Input.InjectKey(Key.W, false);
+        foreach (var _ in Wait(0.3f)) yield return null;
+        float over = Vector3.Dot((player.Get<TransformComponent>().Position - At(way[^1])).ToFloat(), up);
+        Report.Check(id, reached == way.Count && MathF.Abs(over) < 0.3f && walk.OnFoot, $"{reached} of {way.Count} places, {over:0.00} m over the last, {walk}");
+    }
+
+    public static IEnumerator Landmarks()
+    {
+        for (int i = 0; i < 5; i++) yield return null;
+        bool playing = Sys<SinglePlayerSystem>().Play("Solar");
+        foreach (var _ in WaitForPlan(p => p.Buildings.Count > 1)) yield return null;
+        var (town, player) = (Town(), Sys<SinglePlayerSystem>().PlayerEntity);
+        if (!playing || town == Entity.Null || !Sys<SettlementSystem>().TryGetPlan(town, out var plan)) { Report.Check("town", false); yield break; }
+
+        // Each in its turn on the same lot.
+        string key = plan.Buildings[0].LotKey;
+        foreach (string id in Sys<PrototypeManager>().EnumeratePrototypes<SettlementBuildingPrototype>().Where(b => b.Weight == 0f).Select(b => b.ID).ToList())
+        {
+            town.Get<SettlementComponent>().Overrides = [new SettlementLotOverride { LotKey = key, Action = SettlementLotAction.Swap, BuildingId = id }];
+            foreach (var _ in WaitForPlan(p => p.Buildings.Any(b => b.BuildingId == id))) yield return null;
+            Sys<SettlementSystem>().TryGetPlan(town, out plan);
+            var lot = plan.Buildings.FirstOrDefault(b => b.BuildingId == id);
+            Report.Check($"{id}.stands", lot.LotKey == key, $"{plan.Buildings.Count} buildings");
+            if (lot.LotKey != key) continue;
+            Vector3 high = Vector3.Transform(Vector3.UnitY, lot.Rotation), street = Vector3.Transform(Vector3.UnitZ, lot.Rotation);
+            Place(player, lot.Position + (street * (lot.Footprint.Y * 0.5f + 2f) + high * 0.8f).ToDouble(), high, -street);
+            foreach (var _ in Wait(2f)) yield return null;
+
+            var spec = Sys<SettlementSystem>().SpecOf(lot);
+            foreach (var (door, i) in spec.Doors.Select((d, i) => (d, i)))
+            {
+                var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, door.YawDeg * (MathF.PI / 180f));
+                Vector3 middle = door.HingeLocal + Vector3.Transform(new Vector3(door.Width * 0.5f, 0f, 0f), turn), outward = Vector3.Transform(Vector3.UnitZ, turn), inside = middle - outward * 1.3f;
+                if (door.HingeLocal.Y < 0.5f)
+                    foreach (var _ in Along(player, lot, [middle + outward * 3f, middle + outward * 0.8f, inside], $"{id}.door{i}")) yield return null;
+                else if (spec.OutsideSteps.FirstOrDefault(s => Vector3.Distance(s[^1], middle) < 2f) is { } steps)
+                    foreach (var _ in Along(player, lot, [steps[0] * 2f - steps[2], .. steps, inside], $"{id}.steps")) yield return null;
+                else
+                    foreach (var _ in Along(player, lot, [inside, middle + outward * 0.7f], $"{id}.balcony")) yield return null;
+            }
+            for (int i = 0; i < spec.Ways.Length; i++)
+                foreach (var _ in Along(player, lot, [spec.Ways[i].From, spec.Ways[i].To], $"{id}.wing{i}")) yield return null;
+            for (int i = 0; i < spec.Stairs.Length; i++)
+                foreach (var _ in Climb(player, lot, spec.Stairs[i], $"{id}.stairs{i}")) yield return null;
+        }
     }
 
     private static IEnumerable ClimbAll(Entity player, SettlementPlanner.Plan plan, string prefix)

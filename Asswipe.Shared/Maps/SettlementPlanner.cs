@@ -260,6 +260,7 @@ public static class SettlementPlanner
             {
                 float cursor = endMargin;
                 int slotIdx = 0;
+                float roomFrom = -1f;
                 string lastBuildingId = string.Empty;
                 var sidePlaced = new List<(float StartD, float EndD, float MidD)>(8);
 
@@ -295,6 +296,7 @@ public static class SettlementPlanner
                     }
 
                     if (picked == null) { cursor += 8.0f; continue; }
+                    if (!anchored) roomFrom = -1f;
 
                     float lotW = MathF.Max(4f, picked.Footprint.X);
                     float lotD = MathF.Max(4f, picked.Footprint.Y);
@@ -302,6 +304,15 @@ public static class SettlementPlanner
                     float offsetDist = ribbon.Width * 0.5f + sidewalkW + setback + lotD * 0.5f;
 
                     var candPos = ProjectSurface(st.Position + (st.Right * (side * offsetDist)).ToDouble(), surface, out var up, out double hSurf, out float slopeDeg);
+
+                    // A building that was put here on purpose may be long or deep: its walls are what needs room, not the circle around them.
+                    var (acrossLot, deepLot) = (Vector3.Normalize(Vector3.Cross(st.Right, st.Up)), Vector3.Normalize(st.Right));
+                    float FromWalls(Vector3D<double> point)
+                    {
+                        var off = (point - candPos).ToFloat();
+                        float x = MathF.Max(0f, MathF.Abs(Vector3.Dot(off, acrossLot)) - lotW * 0.5f), z = MathF.Max(0f, MathF.Abs(Vector3.Dot(off, deepLot)) - lotD * 0.5f);
+                        return MathF.Sqrt(x * x + z * z);
+                    }
 
                     bool valid = true;
                     // Reject underwater or too-steep cliff lots (unless explicitly pinned by artist)
@@ -319,7 +330,7 @@ public static class SettlementPlanner
                         for (int k = 0; k < plan.Hubs.Count; k++)
                         {
                             float req = plan.Hubs[k].Radius + lotRadius * 0.92f + 1.2f;
-                            if ((candPos - plan.Hubs[k].Position).LengthSquared < req * req) { valid = false; break; }
+                            if (anchored ? FromWalls(plan.Hubs[k].Position) < plan.Hubs[k].Radius + 1.2f : (candPos - plan.Hubs[k].Position).LengthSquared < req * req) { valid = false; break; }
                         }
                     }
                     // Reject overlap with any road ribbon (full footprint clearance against crossing roads, depth clearance against own road)
@@ -330,7 +341,7 @@ public static class SettlementPlanner
                             var rs = roadSamplesForClearance[k];
                             float bClear = rs.EdgeIndex == ribbon.EdgeIndex ? lotD * 0.58f + 0.45f : lotRadius * 0.96f + 0.35f;
                             float req = rs.HalfClear + bClear;
-                            if ((candPos - rs.Pos).LengthSquared < req * req) { valid = false; break; }
+                            if (anchored ? FromWalls(rs.Pos) < rs.HalfClear + 0.35f : (candPos - rs.Pos).LengthSquared < req * req) { valid = false; break; }
                         }
                     }
                     // Reject overlap with already-placed buildings (leave crisp roof-overhang clearance)
@@ -339,9 +350,18 @@ public static class SettlementPlanner
                         for (int k = 0; k < placedBounds.Count; k++)
                         {
                             float req = placedBounds[k].Radius + lotRadius * 0.98f + 0.35f;
-                            if ((candPos - placedBounds[k].Pos).LengthSquared < req * req) { valid = false; break; }
+                            if (anchored ? FromWalls(placedBounds[k].Pos) < placedBounds[k].Radius + 0.35f : (candPos - placedBounds[k].Pos).LengthSquared < req * req) { valid = false; break; }
                         }
                     }
+
+                    // A building that was put here on purpose is moved along the road until it has room. Only then its lot stays empty.
+                    if (!valid && anchored)
+                    {
+                        if (roomFrom < 0f) roomFrom = cursor;
+                        if (cursor - roomFrom < MostMoved && cursor + 1f < totalLen - endMargin) { cursor += 1f; slotIdx--; continue; }
+                        cursor = roomFrom;
+                    }
+                    roomFrom = -1f;
 
                     if (valid)
                     {
@@ -1112,6 +1132,9 @@ public static class SettlementPlanner
             f.X, f.Y, f.Z, 0,
             0, 0, 0, 1)));
     }
+
+    /// <summary>How far along the road a building that was put on a lot looks for room (m).</summary>
+    private const float MostMoved = 26f;
 
     private static SettlementBuildingPrototype? PickBuilding(List<SettlementBuildingPrototype> candidates, int seed, string lotKey, bool isCorner, string neighborId)
     {
