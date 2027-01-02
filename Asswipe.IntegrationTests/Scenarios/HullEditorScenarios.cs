@@ -119,6 +119,12 @@ public static class HullEditorScenarios
         ed.MoveAlong(house.Id, At(0, 9, 5), down);
         var on = HullCageMesher.SharedShell(ed.Cage).Placed.Where(p => p.Stamp.Parent == house.Id).ToList();
         Report.Check("drag.house", on.Count == 6 && on.All(p => !p.Loose && MathF.Abs(p.Center.Z - 5f) < 1.4f) && MathF.Abs(Placed(house.Id).Center.Z - 5f) < 0.01f, string.Join(", ", on.Select(p => p.Center)));
+        bool slipped = ed.MoveAlong(house.Id, At(9, 0.4f, 0), -Vector3.UnitX);
+        Report.Check("house.stays", !slipped && Placed(house.Id).Out.Y > 0.99f && MathF.Abs(Placed(house.Id).Center.Z - 5f) < 0.01f, $"{Placed(house.Id).Center}");
+        int had = ed.Cage.Stamps.Count;
+        ed.Arm("StampFunnel");
+        Report.Check("house.level", ed.StampAlong(At(9, 0.4f, 0), -Vector3.UnitX) == null && ed.Cage.Stamps.Count == had && ed.StatusText.Contains("level"), ed.StatusText);
+        ed.Arm("");
         foreach (var _ in Frames(14)) yield return null;
 
         var (wide, stamps) = (house.Width, ed.Cage.Stamps.Count);
@@ -179,6 +185,7 @@ public static class HullEditorScenarios
             int count = 0;
             var all = new QueryDescription().WithAll<HullLidComponent, HatchComponent>();
             lids.Core.World.Query(in all, (Entity e, ref HullLidComponent lid) => { if (lid.Hull == ship) (door, count) = (e, count + 1); });
+            Report.Check("lids.drawn", Sys<HullLidMeshSystem>().Count == 1, $"{Sys<HullLidMeshSystem>().Count}");
             Report.Check("lids", count == 1 && door.Get<HatchComponent>().IsDoor && solid.Count == 1, $"{count} lids, {solid.Count} solid");
             var frame = door.Get<TransformComponent>();
             var outward = Vector3.Transform(Vector3.UnitY, frame.Rotation);

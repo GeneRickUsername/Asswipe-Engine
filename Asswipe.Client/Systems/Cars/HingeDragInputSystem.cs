@@ -182,7 +182,8 @@ public sealed class HingeDragInputSystem : EntitySystem
         for (int i = 0; i < _hatchScratch.Count; i++)
         {
             Entity e = _hatchScratch[i];
-            if (!SkeletonHierarchy.IsAlive(e) || !e.Has<HatchComponent>() || !e.Has<TransformComponent>()) continue;
+            // HullLidMeshSystem draws those that are stamped into a hull.
+            if (!SkeletonHierarchy.IsAlive(e) || e.Has<Asswipe.Shared.Components.Craft.HullLidComponent>() || !e.Has<HatchComponent>() || !e.Has<TransformComponent>()) continue;
             ref var hatch = ref e.Get<HatchComponent>();
             ref var t = ref e.Get<TransformComponent>();
 

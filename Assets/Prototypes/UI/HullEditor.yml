@@ -293,7 +293,7 @@
         name: MirrorButton
         components:
         - type: WidgetRect
-          size: [112, 24]
+          size: [108, 24]
         - type: WidgetText
           text: "Both sides: off"
           fontSize: 13
@@ -304,7 +304,7 @@
         name: RoofButton
         components:
         - type: WidgetRect
-          size: [72, 24]
+          size: [66, 24]
         - type: WidgetText
           text: "Roof: on"
           fontSize: 13
@@ -314,7 +314,7 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [52, 24]
+          size: [48, 24]
         - type: WidgetText
           text: "Copy"
           fontSize: 13
@@ -324,7 +324,7 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [60, 24]
+          size: [58, 24]
         - type: WidgetText
           text: "Delete"
           fontSize: 13

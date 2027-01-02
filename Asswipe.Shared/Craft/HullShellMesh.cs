@@ -42,10 +42,10 @@ internal static class HullShellMesh
         bool door = placed.IsDoor;
         // The lid is on the far side of its hinge, which is across it: at the side of a door, at the top of anything else.
         return new CraftLid(placed.Key, placed.Center - placed.Out * (stamp.ThicknessMm * 0.0005f), placed.Out, door ? placed.Up : -placed.Right,
-            (door ? stamp.Height : stamp.Width) - 0.01f, (door ? stamp.Width : stamp.Height) - 0.01f, stamp.ThicknessMm, door, placed.IntoHull);
+            (door ? stamp.Height : stamp.Width) - 0.01f, (door ? stamp.Width : stamp.Height) - 0.01f, stamp.ThicknessMm, door, placed.IntoHull, stamp);
     }
 
-    private static Vector2 Uv1(int paint, int slots) => new((Math.Clamp(paint, 0, slots - 1) + 0.5f) / slots, 0f);
+    internal static Vector2 Uv1(int paint, int slots) => new((Math.Clamp(paint, 0, slots - 1) + 0.5f) / slots, 0f);
 
     private static void Plate(HullPanel panel, CraftMeshData data, int slots)
     {
@@ -83,7 +83,7 @@ internal static class HullShellMesh
         }
     }
 
-    private static void Quad(CraftMeshData data, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, Vector4 color, Vector2 uv1, float tile)
+    internal static void Quad(CraftMeshData data, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, Vector4 color, Vector2 uv1, float tile)
     {
         uint start = (uint)data.SolidVertices.Count;
         foreach (var at in (ReadOnlySpan<Vector3>)[a, b, c, d])

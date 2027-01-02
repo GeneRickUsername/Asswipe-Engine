@@ -64,6 +64,9 @@ public sealed partial class HullEditorSystem : EntitySystem
     private int _carried;
     private bool _carriedFree, _carriedMoves;
     private Vector2 _pressedAt, _grip;
+    /// <summary>How level something has to be for a house to stand on it, and how many letters of the status fit on a line.</summary>
+    private const float StandsOn = 0.5f;
+    private const int StatusLetters = 40;
     private HullCage? _without;
 
     /// <summary>What is being edited. Null while the screen is closed.</summary>
@@ -203,7 +206,7 @@ public sealed partial class HullEditorSystem : EntitySystem
     {
         if (Cage is not { } cage) return;
         cage.ComputeMassProperties(out _, out _, out var low, out var high);
-        _view.Frame((low + high) * 0.5f, MathF.Max(0.5f, (high - low).Length() * 0.5f) * 0.75f);
+        _view.Frame((low + high) * 0.5f, MathF.Max(0.5f, (high - low).Length() * 0.5f) * 0.95f);
     }
 
     /// <summary>The hull as it is saved.</summary>
@@ -337,7 +340,13 @@ public sealed partial class HullEditorSystem : EntitySystem
     public HullStamp? StampAlong(Vector3D<double> from, Vector3 way)
     {
         if (_armed is not { } design || Cage is not { } cage) return null;
-        if (Meets(cage, from, way) is not { } pick || HullStamping.Put(cage, design, pick, id => _designs.Find(d => d.ID == id)) is not { } made)
+        var met = Meets(cage, from, way);
+        if (met is { } wall && !Stands(design.Stamp, wall))
+        {
+            SetStatus($"A {design.Name.ToLowerInvariant()} needs something level to stand on.");
+            return null;
+        }
+        if (met is not { } pick || HullStamping.Put(cage, design, pick, id => _designs.Find(d => d.ID == id)) is not { } made)
         {
             SetStatus("It has to go on the hull.");
             return null;
@@ -383,9 +392,15 @@ public sealed partial class HullEditorSystem : EntitySystem
             _without = CraftDesign.DeserializeHull(Written())!;
             HullStamping.Remove(_without, id);
         }
-        if (Meets(_without, from, way) is not { } pick || !HullStamping.Move(cage, stamp, pick)) return false;
+        if (Meets(_without, from, way) is not { } pick) return false;
+        // A house on the deck doesn't slip off it and hang on the side.
+        if (stamp.Out.Y > StandsOn && !Stands(stamp, pick)) return false;
+        if (!HullStamping.Move(cage, stamp, pick)) return false;
         return _uiStale = true;
     }
+
+    /// <summary>A house needs something level. On a wall it would lie on its side.</summary>
+    private static bool Stands(HullStamp stamp, in HullPick on) => !stamp.IsHouse || on.Normal.Y > StandsOn;
 
     /// <summary>A mirrored stamp is there twice. The first one is the one with its own numbers.</summary>
     private PlacedStamp? Placed(int id) => Cage is { } cage ? HullCageMesher.SharedShell(cage).Placed.Find(p => p.Stamp.Id == id) : null;
@@ -444,7 +459,7 @@ public sealed partial class HullEditorSystem : EntitySystem
     public bool Save(string id)
     {
         if (Cage is not { } cage) return false;
-        if (!PrototypeFileWriter.IsValidId(id) || !char.IsUpper(id[0])) { SetStatus("A name starts with a capital and can have letters, digits, '_', '-' and '.'."); return false; }
+        if (!PrototypeFileWriter.IsValidId(id) || !char.IsUpper(id[0])) { SetStatus("Start the name with a capital. Letters and digits only, no spaces."); return false; }
         if (Proto.HasEntityPrototype(id) && !string.Equals(id, _loaded, StringComparison.OrdinalIgnoreCase)) { SetStatus($"There already is a {id}. Load it to change it."); return false; }
         if (string.Equals(id, _loaded, StringComparison.OrdinalIgnoreCase))
         {
@@ -494,10 +509,9 @@ public sealed partial class HullEditorSystem : EntitySystem
                 pen.Line(World(cage.Vertices[plate.Vertices[i]].Position), World(cage.Vertices[plate.Vertices[(i + 1) % plate.Vertices.Length]].Position), SelectColor, 2.5f);
 
         // Where it would go.
-        if (_armed is { } design && !Input.IsMouseCapturedByUi && EditorViewport.TryMouseRay(out var from, out var way) && Meets(cage, from, way) is { } pick)
+        if (_armed is { } design && !Input.IsMouseCapturedByUi && EditorViewport.TryMouseRay(out var from, out var way) && Meets(cage, from, way) is { } pick && Stands(design.Stamp, pick))
         {
-            bool upright = design.Stamp.IsHouse && pick.Normal.Y > 0.5f;
-            var (at, facing) = (pick.Point, upright ? Vector3.UnitY : pick.Normal);
+            var (at, facing) = (pick.Point, design.Stamp.IsHouse ? Vector3.UnitY : pick.Normal);
             var up = HullShell.UpOn(facing);
             Outline(new PlacedStamp { Stamp = design.Stamp, Center = at, Out = facing, Up = up, Right = Vector3.Cross(up, facing), Outline = design.Stamp.Outline() }, GhostColor, 2.5f);
         }
@@ -588,7 +602,7 @@ public sealed partial class HullEditorSystem : EntitySystem
             if (slider.IsAlive() && !slider.Get<WidgetSliderComponent>().IsSliding) slider.Get<WidgetSliderComponent>().Value = value;
         }
         var (picked, plate) = (Picked, Plate);
-        SetText("StatusLabel", _status);
+        SetText("StatusLabel", Wrapped(_status));
         SetText("HullLabel", (_loaded.Length > 0 ? _loaded : "New hull") + (_changed ? " *" : ""));
         SetText("PickedLabel", picked != null ? picked.Name : plate != null ? "Plate of the hull" : "The whole hull");
         SetText("ShapeLabel", $"Shape: {ShapeKinds[(int)(picked?.Shape ?? 0)]}");
@@ -608,6 +622,21 @@ public sealed partial class HullEditorSystem : EntitySystem
         cage.ComputeMassProperties(out float mass, out _, out _, out _);
         int loose = HullStamping.Loose(cage).Count();
         SetText("InfoLabel", $"{mass / 1000f:0.0} t, {cage.Stamps.Count} stamps" + (loose > 0 ? $"\n{loose} in red: not on the hull, so left out" : ""));
+    }
+
+    /// <summary>In lines that fit the panel, since a label doesn't break them itself.</summary>
+    private static string Wrapped(string text)
+    {
+        var lines = new System.Text.StringBuilder();
+        int used = 0;
+        foreach (string word in text.Split(' '))
+        {
+            if (used > 0 && used + 1 + word.Length > StatusLetters) { lines.Append('\n'); used = 0; }
+            else if (used > 0) { lines.Append(' '); used++; }
+            lines.Append(word);
+            used += word.Length;
+        }
+        return lines.ToString();
     }
 
     private void SetStatus(string text)

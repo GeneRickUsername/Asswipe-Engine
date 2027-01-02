@@ -34,7 +34,7 @@ public readonly record struct CraftRimEdge(
 /// <param name="Width">Along the hinge.</param>
 /// <param name="Length">Away from the hinge.</param>
 /// <param name="IntoHull">The hull isn't airtight while it is open.</param>
-public readonly record struct CraftLid(int Key, Vector3 Center, Vector3 Normal, Vector3 Across, float Width, float Length, float ThicknessMm, bool IsDoor, bool IntoHull);
+public readonly record struct CraftLid(int Key, Vector3 Center, Vector3 Normal, Vector3 Across, float Width, float Length, float ThicknessMm, bool IsDoor, bool IntoHull, HullStamp Stamp);
 
 public sealed class CraftMeshData
 {
