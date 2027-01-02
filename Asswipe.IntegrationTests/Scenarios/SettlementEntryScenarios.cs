@@ -134,6 +134,16 @@ public static class SettlementEntryScenarios
         foreach (var _ in Forward(player, up, -front, 7f, () => Along() < -1.6f, walk)) yield return null;
         float over = Vector3.Dot((player.Get<TransformComponent>().Position - middle).ToFloat(), up);
         Report.Check(id, Along() < -1.2f && MathF.Abs(over) < 0.3f && walk.OnFoot, $"{-Along():0.00} m behind the door, {over:0.00} m over the floor, {walk}");
+
+        // Verify the door's static collider moved 1:1 with the swung leaf (clear doorway, solid rotated leaf!)
+        var openDoor = found.Get<SettlementDoorComponent>();
+        var openRot = found.Get<TransformComponent>().Rotation;
+        bool doorwayClear = !(C.WorldQuery.RaycastWorld(middle + (up * 1.1f + front * 0.6f).ToDouble(), -front, 1.2f, out var midHit) && midHit.Surface == found);
+        var leafMid = openDoor.HingePosition + Vector3.Transform(new Vector3(openDoor.Width * 0.5f, openDoor.Height * 0.5f, 0f), openRot).ToDouble();
+        var leafNormal = Vector3.Transform(Vector3.UnitZ, openRot);
+        bool leafSolid = C.WorldQuery.RaycastWorld(leafMid + (leafNormal * 0.45f).ToDouble(), -leafNormal, 0.90f, out var leafHit) && leafHit.Surface == found;
+        Report.Check($"{id}.door-collider", MathF.Abs(openDoor.OpenAngle) > 1.2f && doorwayClear && leafSolid,
+            $"angle={openDoor.OpenAngle:0.00}rad clear={doorwayClear} leafSolid={leafSolid}");
         foreach (var _ in Wait(0.3f)) yield return null;
     }
 

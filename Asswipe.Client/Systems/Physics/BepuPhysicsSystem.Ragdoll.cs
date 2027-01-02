@@ -637,6 +637,13 @@ public sealed partial class BepuPhysicsSystem
         return _physics.Places.AddStatic(position, Quaternion.Normalize(rotation), shape);
     }
 
+    /// <summary>Moves and rotates an existing static collider in place so its physics shape &amp; bounds follow moving geometry (e.g. hinged doors).</summary>
+    public void SetStaticPose(StaticHandle handle, in Vector3D<double> position, Quaternion rotation)
+    {
+        if (!_physics.Simulation.Statics.StaticExists(handle)) return;
+        _physics.Places.UpdateStaticPose(handle, position, Quaternion.Normalize(rotation));
+    }
+
     public void RemoveStatic(StaticHandle handle)
     {
         _staticOwners.Remove(handle);

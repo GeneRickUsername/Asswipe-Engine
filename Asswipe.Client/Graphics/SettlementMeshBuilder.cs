@@ -277,6 +277,13 @@ public static class SettlementMeshBuilder
                     }
                     // Stone doorstep threshold just outside doorway (walkable, slightly beveled)
                     OrientedBox(Pt(opMid, oy0 * 0.5f, hd + 0.30f), rightV, outNormal, opW + 0.36f, oy0, 0.62f, Foundation, collide: false);
+                    // Solid walkable intermediate stone entry step (top at 55% FloorY, anchored deep into ground) so feet
+                    // step smoothly onto the stone doorstep instead of sinking into grass and hitting the foundation plinth!
+                    bool doorAlongX = MathF.Abs(rightV.X) > 0.5f;
+                    float stepTop = oy0 * 0.55f;
+                    float stepDepth = 1.6f + stepTop;
+                    Vector3 stepCenter = Pt(opMid, stepTop - stepDepth * 0.5f, hd + 0.44f);
+                    Colliders.Add(new ColliderBox(stepCenter, doorAlongX ? new Vector3(opW + 0.32f, stepDepth, 0.72f) : new Vector3(0.72f, stepDepth, opW + 0.32f)));
 
                     // Record hinge at left jamb (o0, oy0, centerline)
                     Doors.Add(new DoorOpening(Pt(o0, oy0, 0f), opW, opH, yawDeg, op.Arched));
@@ -892,7 +899,7 @@ public static class SettlementMeshBuilder
                 acc.HollowStory(w, d, FloorY, 2.95f,
                     front: new[]
                     {
-                        new Opening(-1.25f, FloorY, 1.25f, 2.28f, IsDoor: true, Arched: true),
+                        new Opening(-1.25f, FloorY, 1.32f, 2.28f, IsDoor: true, Arched: true),
                         new Opening( 1.20f, FloorY + 0.85f, 1.35f, 1.48f, IsDoor: false, Arched: true)
                     },
                     back: new[] { new Opening(0f, FloorY + 0.90f, 1.30f, 1.35f, IsDoor: false, Arched: false) },
@@ -914,7 +921,7 @@ public static class SettlementMeshBuilder
                 acc.HollowStory(w, d, FloorY, 3.15f,
                     front: new[]
                     {
-                        new Opening(-2.85f, FloorY, 1.28f, 2.34f, IsDoor: true, Arched: true),
+                        new Opening(-2.85f, FloorY, 1.34f, 2.34f, IsDoor: true, Arched: true),
                         new Opening(-0.20f, FloorY + 0.78f, 1.48f, 1.68f, IsDoor: false, Arched: true),
                         new Opening( 2.70f, FloorY + 0.70f, 1.95f, 1.60f, IsDoor: false, Arched: false)
                     },
@@ -949,7 +956,7 @@ public static class SettlementMeshBuilder
                 acc.HollowStory(w1, d1, FloorY, h1, stairs: stairs,
                     front: new[]
                     {
-                        new Opening(-1.25f, FloorY, 1.28f, 2.34f, IsDoor: true, Arched: true),
+                        new Opening(-1.25f, FloorY, 1.34f, 2.34f, IsDoor: true, Arched: true),
                         new Opening( 1.25f, FloorY + 0.72f, 1.55f, 1.65f, IsDoor: false, Arched: true)
                     },
                     back: new[] { new Opening(0f, FloorY + 0.85f, 1.45f, 1.50f, IsDoor: false, Arched: false) },
@@ -996,7 +1003,7 @@ public static class SettlementMeshBuilder
                     right: new[]
                     {
                         new Opening(-1.55f, FloorY + 0.70f, 1.80f, 1.75f, IsDoor: false, Arched: true),
-                        new Opening( 1.75f, FloorY, 1.25f, 2.34f, IsDoor: true, Arched: true)
+                        new Opening( 1.75f, FloorY, 1.32f, 2.34f, IsDoor: true, Arched: true)
                     },
                     left: new[] { new Opening(0f, FloorY + 0.85f, 1.50f, 1.50f, IsDoor: false, Arched: true) });
 
@@ -1547,12 +1554,12 @@ public static class SettlementMeshBuilder
             float midAlpha = 0.96f;
             if (surface == RoadSurfaceKind.Cobble)
             {
-                // Cobble strip is 100% seamless in both X & Y: give EACH half-road (~3.0 m) the FULL 512 px strip height
-                // split at vMidP across the 2 quarter-quads so texel density stays 2x sharp with 5-point ground conforming!
+                // Cobble strip is 100% seamless in both X & Y: run V monotonically across BOTH halves
+                // (R->QR->C wraps seamlessly from V1 into V0 at C->QL->L) so texel density stays 2x sharp with ZERO centerline mirror seam!
                 acc.QuadFeathered(aC, bC, bQL, aQL, u0, u1, new Strip(roadStrip.V0, vMidP), 1.0f, midAlpha, flipV: true);
                 acc.QuadFeathered(aQL, bQL, bL, aL, u0, u1, new Strip(vMidP, roadStrip.V1), midAlpha, leftShoulderAlpha, flipV: true);
-                acc.QuadFeathered(aQR, bQR, bC, aC, u0, u1, new Strip(roadStrip.V0, vMidP), midAlpha, 1.0f, flipV: false);
-                acc.QuadFeathered(aR, bR, bQR, aQR, u0, u1, new Strip(vMidP, roadStrip.V1), rightShoulderAlpha, midAlpha, flipV: false);
+                acc.QuadFeathered(aQR, bQR, bC, aC, u0, u1, new Strip(vMidP, roadStrip.V1), midAlpha, 1.0f, flipV: true);
+                acc.QuadFeathered(aR, bR, bQR, aQR, u0, u1, new Strip(roadStrip.V0, vMidP), rightShoulderAlpha, midAlpha, flipV: true);
             }
             else
             {

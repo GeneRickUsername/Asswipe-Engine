@@ -115,6 +115,15 @@ public sealed class PhysicsPlaces(Simulation simulation)
         simulation.Statics.Remove(handle);
     }
 
+    /// <summary>Moves and rotates an existing static collider (e.g. a hinged door leaf) and updates its broadphase bounds.</summary>
+    public void UpdateStaticPose(StaticHandle handle, in Vector3D<double> at, Quaternion turn)
+    {
+        if (!simulation.Statics.StaticExists(handle)) return;
+        _statics[handle] = at;
+        var shape = simulation.Statics[handle].Shape;
+        simulation.Statics.ApplyDescription(handle, new StaticDescription(new RigidPose(In(at), Quaternion.Normalize(turn)), shape));
+    }
+
     /// <summary>Remembers the world place a tether pulls to.</summary>
     public void Tether(ConstraintHandle handle, in Vector3D<double> to) => _tethers[handle] = to;
 

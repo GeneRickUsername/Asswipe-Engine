@@ -442,8 +442,8 @@ void main() {
     proj.signUp = sign(geomN);
     proj.camDist = camDist;
     proj.viewPlanet = camDist > 1e-4 ? normalize(TurnInv(fragTurn, -fragRelPos)) : planetUp;
-    // Disable micro-POM underwater (invisible through wavy refracting sea) & beyond 20 m
-    proj.pomWeight = underwater ? 0.0 : (1.0 - smoothstep(10.0, 20.0, camDist));
+    // Disable micro-POM underwater (invisible through wavy refracting sea); extend cleanly out to 85 m on rock cliffs & soil
+    proj.pomWeight = underwater ? 0.0 : (1.0 - smoothstep(35.0, 85.0, camDist));
 
     vec3 weights = pow(abs(geomN), vec3(7.0));
     weights /= max(weights.x + weights.y + weights.z, 1e-5);

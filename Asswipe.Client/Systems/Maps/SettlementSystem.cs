@@ -392,7 +392,7 @@ public sealed class SettlementSystem : EntitySystem
                 uint doorMeshId = GetOrBuildDoorMesh(door.Width, door.Height, 0.09f, door.Arched);
                 var doorEnt = SpawnRenderChild(hingeWorld, doorRot, doorMeshId, mat, archSlots);
                 var leafCenter = hingeWorld + Vector3.Transform(new Vector3(door.Width * 0.5f, door.Height * 0.5f, 0f), doorRot).ToDouble();
-                var dHandle = _bepu.AddStaticBox(leafCenter, doorRot, new Vector3(door.Width, door.Height, 0.12f));
+                var dHandle = _bepu.AddStaticBox(leafCenter, doorRot, new Vector3(MathF.Max(0.4f, door.Width - 0.04f), MathF.Max(1.0f, door.Height - 0.02f), 0.09f));
                 _bepu.SetStaticOwner(dHandle, doorEnt);
                 AddComponent(doorEnt, new SettlementDoorComponent
                 {

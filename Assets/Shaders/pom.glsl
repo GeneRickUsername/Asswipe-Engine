@@ -441,7 +441,7 @@ vec2 pomRaymarchTrim2D(
     if (h0 > 0.996) return uv;
 
     float nz = max(viewTS.z, 0.20);
-    int steps = int(mix(float(maxSteps), max(8.0, float(maxSteps) * 0.50), clamp(viewTS.z, 0.0, 1.0)));
+    int steps = clamp(int(mix(float(maxSteps), max(3.0, float(maxSteps) * 0.55), clamp(viewTS.z, 0.0, 1.0))), 3, maxSteps);
     float layerStep = 1.0 / float(steps);
     vec2 rayStep = (viewTS.xy / nz) * uvDepth * layerStep;
 
@@ -459,9 +459,11 @@ vec2 pomRaymarchTrim2D(
     }
 
     if (curLayer > prevLayer) {
+        int binSteps = maxSteps >= 10 ? 4 : (maxSteps >= 6 ? 3 : 2);
         vec2 loUV = prevUV, hiUV = curUV;
         float loD = prevLayer, hiD = curLayer;
-        for (int b = 0; b < 5; b++) {
+        for (int b = 0; b < 4; b++) {
+            if (b >= binSteps) break;
             vec2 midUV = 0.5 * (loUV + hiUV);
             midUV.y = clamp(midUV.y, vBounds.x, vBounds.y);
             float midD = 0.5 * (loD + hiD);
@@ -498,7 +500,7 @@ bool spomCurvedTrim2D(
     if (h0 > 0.996) return true;
 
     float vz = clamp(viewTS.z, 0.05, 1.0);
-    int steps = int(mix(float(maxSteps), max(8.0, float(maxSteps) * 0.50), vz));
+    int steps = clamp(int(mix(float(maxSteps), max(3.0, float(maxSteps) * 0.55), vz)), 3, maxSteps);
     float dt = 1.0 / float(steps);
 
     vec2 rayDir = (viewTS.xy / max(vz, 0.22)) * uvDepth;
@@ -522,9 +524,11 @@ bool spomCurvedTrim2D(
         float surfDepth = 1.0 - textureGrad(normalHeightTex, testUV, uvDx, uvDy).a;
 
         if (rayDepth >= surfDepth) {
+            int binSteps = maxSteps >= 10 ? 4 : (maxSteps >= 6 ? 3 : 2);
             vec2 loUV = prevUV, hiUV = testUV;
             float loD = prevDepth, hiD = rayDepth;
-            for (int b = 0; b < 5; b++) {
+            for (int b = 0; b < 4; b++) {
+                if (b >= binSteps) break;
                 vec2 midUV = 0.5 * (loUV + hiUV);
                 midUV.y = clamp(midUV.y, vBounds.x, vBounds.y);
                 float midD = 0.5 * (loD + hiD);

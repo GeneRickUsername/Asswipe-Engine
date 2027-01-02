@@ -10,8 +10,10 @@ using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Maps;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Systems.Physics;
 using BepuPhysics;
 using Silk.NET.Input;
@@ -42,7 +44,7 @@ public sealed class SettlementInteractionSystem : EntitySystem
     private static readonly QueryDescription MoversQuery = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
     private static readonly QueryDescription BodiesQuery = new QueryDescription().WithAll<RigidBodyComponent, TransformComponent>();
 
-    private readonly List<(Vector3D<double> Pos, Vector3 Vel, bool IsPlayer)> _movers = new(64);
+    private readonly List<(Vector3D<double> Pos, Vector3 Vel, Vector3 WishDir, bool IsPlayer)> _movers = new(64);
     private readonly List<(Entity Entity, Vector3 ImpactVel)> _shatterQueue = new(8);
     private readonly List<Entity> _expiredShards = new(32);
     private uint _shardMeshId;
@@ -56,30 +58,48 @@ public sealed class SettlementInteractionSystem : EntitySystem
         if (deltaTime <= 0f) return;
         float dt = MathF.Min(deltaTime, 0.05f);
 
-        // 1. Gather moving characters & fast dynamic rigid bodies (ragdolls, thrown limbs, weapons, props)
+        // 1. Gather moving characters & fast dynamic rigid bodies (using each entity's true planet-aligned up!)
         _movers.Clear();
         Core.World.Query(in MoversQuery, (Entity e, ref CombatMovementComponent cm, ref TransformComponent tr) =>
         {
             bool isPlayer = e.Has<PlayerComponent>();
-            _movers.Add((tr.Position + Vector3.UnitY.ToDouble() * 0.95, cm.Velocity, isPlayer));
+            Vector3 up = CombatMovementSystem.UpOf(e);
+            Vector3 wish = Vector3.Zero;
+            if (cm.Intent.Move.LengthSquared() > 0.02f)
+            {
+                float moveYaw = cm.CameraRelativeMove && e.Has<AimComponent>() ? e.Get<AimComponent>().Yaw : cm.Yaw;
+                Vector3 fwd = CombatMovementSystem.Forward(up, moveYaw);
+                if (cm.CameraRelativeMove)
+                {
+                    Vector3 right = Vector3.Cross(fwd, up);
+                    if (right.LengthSquared() > 1e-6f) right = Vector3.Normalize(right);
+                    wish = right * cm.Intent.Move.X + fwd * cm.Intent.Move.Y;
+                }
+                else
+                {
+                    wish = fwd * cm.Intent.Move.Y;
+                }
+            }
+            _movers.Add((tr.Position + (up * 0.95f).ToDouble(), cm.Velocity, wish, isPlayer));
         });
         Core.World.Query(in BodiesQuery, (Entity _, ref RigidBodyComponent rb, ref TransformComponent tr) =>
         {
             if (!rb.IsCreated || rb.MotionKind != RigidBodyMotionKind.Dynamic) return;
             var vel = _bepu.GetVelocity(rb.Handle).Linear;
             if (vel.LengthSquared() > 4.0f) // > 2 m/s fast moving physics body
-                _movers.Add((tr.Position, vel, false));
+                _movers.Add((tr.Position, vel, Vector3.Zero, false));
         });
 
         bool interactPressed = Input.IsKeyPressed(Key.E);
 
-        // 2. Update hinged doors (E toggle + physical push-through + spring swing + static collider toggle)
+        // 2. Update hinged doors (E toggle + physical push-through + spring swing + live moving static collider!)
+        const float OpenSwingRad = 1.84f; // ~105 deg so open leaf tucks cleanly behind the jamb, leaving full doorway clearance
         Entity closestDoor = Entity.Null;
+        Vector3D<double> playerPos = default;
+        bool hasPlayer = false;
         double closestDoorDistSq = 2.9 * 2.9;
         if (interactPressed && _movers.Count > 0)
         {
-            Vector3D<double> playerPos = default;
-            bool hasPlayer = false;
             foreach (var m in _movers) if (m.IsPlayer) { playerPos = m.Pos; hasPlayer = true; break; }
             if (hasPlayer)
             {
@@ -94,52 +114,73 @@ public sealed class SettlementInteractionSystem : EntitySystem
 
         Core.World.Query(in DoorsQuery, (Entity e, ref SettlementDoorComponent d, ref TransformComponent tr) =>
         {
+            var closedCenter = d.HingePosition + Vector3.Transform(new Vector3(d.Width * 0.5f, d.Height * 0.5f, 0f), d.BaseRotation).ToDouble();
+            var closedOutNormal = Vector3.Transform(Vector3.UnitZ, d.BaseRotation);
+
             if (e == closestDoor)
             {
                 d.IsOpen = !d.IsOpen;
-                d.TargetAngle = d.IsOpen ? 1.72f : 0f; // swings cleanly inward ~98 degrees
-            }
-
-            // Physical push-through: walking/sprinting/getting thrown against a closed/ajar door swings it wide open!
-            if (_movers.Count > 0 && MathF.Abs(d.OpenAngle) < 1.25f)
-            {
-                var leafCenter = d.HingePosition + Vector3.Transform(new Vector3(d.Width * 0.5f, d.Height * 0.5f, 0f), tr.Rotation).ToDouble();
-                var doorNormal = Vector3.Transform(Vector3.UnitZ, tr.Rotation);
-                foreach (var m in _movers)
+                if (d.IsOpen)
                 {
-                    if ((m.Pos - leafCenter).LengthSquared > 1.35 * 1.35) continue;
-                    float spd = m.Vel.Length();
-                    if (spd < 0.65f) continue;
-                    float pushDot = Vector3.Dot(m.Vel, doorNormal);
-                    // Positive pushDot (+Z outward) swings outward (-1.72 rad); negative pushDot (-Z inward) swings inward (+1.72 rad)
-                    d.IsOpen = true;
-                    d.TargetAngle = pushDot >= 0f ? -1.72f : 1.72f;
-                    d.AngularVelocity += (pushDot >= 0f ? -1f : 1f) * MathF.Min(6.5f, spd * 1.2f);
-                    break;
+                    // Always swing away from the player (inward +105 deg from outside, outward -105 deg from inside!)
+                    float sideDot = hasPlayer ? Vector3.Dot((playerPos - closedCenter).ToFloat(), closedOutNormal) : 1f;
+                    d.TargetAngle = sideDot >= 0f ? OpenSwingRad : -OpenSwingRad;
+                }
+                else
+                {
+                    d.TargetAngle = 0f;
                 }
             }
 
-            // Integrate spring-damped door swing
+            // Physical push-through: walking, sprinting, pushing W against a shut door, or getting thrown into it swings it cleanly away!
+            if (_movers.Count > 0 && MathF.Abs(d.OpenAngle) < 1.35f)
+            {
+                var invBaseRot = Quaternion.Conjugate(d.BaseRotation);
+                foreach (var m in _movers)
+                {
+                    var local = Vector3.Transform((m.Pos - closedCenter).ToFloat(), invBaseRot);
+                    if (MathF.Abs(local.X) > d.Width * 0.55f + 0.35f ||
+                        MathF.Abs(local.Y) > d.Height * 0.55f + 0.35f ||
+                        MathF.Abs(local.Z) > 1.40f)
+                        continue;
+
+                    // Outside (+Z) pushes inward (+OpenSwingRad); inside (-Z) pushes outward (-OpenSwingRad).
+                    float sideSign = local.Z >= 0f ? 1f : -1f;
+                    Vector3 intoDoor = -closedOutNormal * sideSign;
+                    float velInto = Vector3.Dot(m.Vel, intoDoor);
+                    float wishInto = m.WishDir.LengthSquared() > 0.04f ? Vector3.Dot(Vector3.Normalize(m.WishDir), intoDoor) : 0f;
+                    if (velInto > 0.35f || (wishInto > 0.30f && MathF.Abs(local.Z) <= 1.05f))
+                    {
+                        float swingSign = sideSign >= 0f ? 1f : -1f;
+                        d.IsOpen = true;
+                        d.TargetAngle = swingSign * OpenSwingRad;
+                        float kick = Math.Clamp(MathF.Max(velInto, wishInto * 3.0f) * 1.45f, 3.8f, 7.5f);
+                        if (d.AngularVelocity * swingSign < kick)
+                            d.AngularVelocity = swingSign * kick;
+                        break;
+                    }
+                }
+            }
+
+            // Integrate spring-damped door swing and move the Bepu static collider 1:1 with the rotating door leaf!
             float diff = d.TargetAngle - d.OpenAngle;
             if (MathF.Abs(diff) > 0.002f || MathF.Abs(d.AngularVelocity) > 0.005f)
             {
-                d.AngularVelocity += diff * 26f * dt;
-                d.AngularVelocity *= MathF.Exp(-8.5f * dt);
-                d.OpenAngle = Math.Clamp(d.OpenAngle + d.AngularVelocity * dt, -1.85f, 1.85f);
+                d.AngularVelocity += diff * 34f * dt;
+                d.AngularVelocity *= MathF.Exp(-9.2f * dt);
+                d.OpenAngle = Math.Clamp(d.OpenAngle + d.AngularVelocity * dt, -1.92f, 1.92f);
 
                 tr.Rotation = Quaternion.Normalize(d.BaseRotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, d.OpenAngle));
                 if (!e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
 
-                // Remove blocking static collider once swung past 22 deg so characters & ragdolls pass effortlessly; restore when shut!
-                if (MathF.Abs(d.OpenAngle) > 0.38f && d.StaticHandleValue >= 0)
+                var leafCenter = d.HingePosition + Vector3.Transform(new Vector3(d.Width * 0.5f, d.Height * 0.5f, 0f), tr.Rotation).ToDouble();
+                if (d.StaticHandleValue >= 0)
                 {
-                    _bepu.RemoveStatic(new StaticHandle(d.StaticHandleValue));
-                    d.StaticHandleValue = -1;
+                    _bepu.SetStaticPose(new StaticHandle(d.StaticHandleValue), leafCenter, tr.Rotation);
                 }
-                else if (MathF.Abs(d.OpenAngle) < 0.14f && !d.IsOpen && d.StaticHandleValue < 0)
+                else
                 {
-                    var leafCenter = d.HingePosition + Vector3.Transform(new Vector3(d.Width * 0.5f, d.Height * 0.5f, 0f), d.BaseRotation).ToDouble();
-                    var h = _bepu.AddStaticBox(leafCenter, d.BaseRotation, new Vector3(d.Width, d.Height, 0.12f));
+                    var h = _bepu.AddStaticBox(leafCenter, tr.Rotation, new Vector3(MathF.Max(0.4f, d.Width - 0.04f), MathF.Max(1.0f, d.Height - 0.02f), MathF.Max(0.08f, d.Thickness)));
                     _bepu.SetStaticOwner(h, e);
                     d.StaticHandleValue = h.Value;
                 }
