@@ -1,0 +1,19 @@
+- type: shader
+  id: hair_card_soft_back
+  vertexShaderPath: Assets/Shaders/hair_card.vert
+  fragmentShaderPath: Assets/Shaders/hair_card_soft.frag
+  cullMode: FrontBit
+  depthTest: true
+  depthWrite: false
+  depthCompareOp: GreaterOrEqual # reversed Z (1 near, 0 far)
+  blendEnable: true
+  additiveBlend: false
+  pushConstantSize: 128
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R16G16B16A16Sfloat
+  depthFormat: DeviceDefault
+  descriptorLayouts:
+    - deferredSet0
+    - skinning
+  shaderType: GBuffer

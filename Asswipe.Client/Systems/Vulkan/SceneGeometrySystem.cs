@@ -48,7 +48,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     [Dependency] private SurfaceInteractionPass _interaction = default!;
 
     private const int MaxInstancesPerBatch = 512;
-    private const string MeshPipeline = "gbuffer", MeshCutoutPipeline = "gbuffer_cutout", FurShellPipeline = "fur_shell", HairCardPipeline = "hair_card", GlassPipeline = "glass", GroundPipeline = "terrain";
+    private const string MeshPipeline = "gbuffer", MeshCutoutPipeline = "gbuffer_cutout", FurShellPipeline = "fur_shell", HairCardPipeline = "hair_card", HairCardSoftBackPipeline = "hair_card_soft_back", HairCardSoftFrontPipeline = "hair_card_soft_front", GlassPipeline = "glass", GroundPipeline = "terrain";
     /// <summary>A whole number of ground texture tiles (m).</summary>
     private const double TexturePeriod = 16384;
 
@@ -74,6 +74,7 @@ public sealed class SceneGeometrySystem : EntitySystem
         public Vector4 HairRootColor;
         public Vector4 HairTipColor;
         public Vector4 HairWind;
+        public Vector4 HairCamera; // xyz = world cameraPos, w = pre-exposure scale
     }
 
     /// <param name="Pose">Where its space lies in the one that is drawn.</param>
@@ -561,6 +562,46 @@ public sealed class SceneGeometrySystem : EntitySystem
         }
     }
 
+    /// <summary>Whether anything in a space that was gathered this frame has hair cards.</summary>
+    public bool HasHairCards(int slot) => _scenes.TryGetValue(slot, out var scene) && scene.HairDraws.Count > 0;
+
+    /// <summary>
+    /// Pass 2 of Scheuermann's TAA-Free Dual-Pass Hair Rendering: draws soft alpha-blended hair skirts &amp; Kajiya-Kay/Marschner
+    /// sheen directly into the linear HDR target (backfaces first, then frontfaces; depth-tested, depth-write off).
+    /// </summary>
+    public unsafe void DrawHairCardsForward(CommandBuffer cmd, int slot, in Vector3D<double> eye, in Matrix4X4<double> fromEye, DescriptorSet deferredSet0, Vector4 cameraAndExposure)
+    {
+        if (!_scenes.TryGetValue(slot, out var scene) || scene.HairDraws.Count == 0) return;
+        var viewProjection = (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat();
+        DescriptorSet* sets = stackalloc DescriptorSet[2];
+        sets[0] = deferredSet0;
+        sets[1] = _gbuffer.SkinningDescriptorSet;
+
+        // Pass 2a: Backfaces (inner/far hair layer) first, then Pass 2b: Frontfaces (outer hair layer) on top!
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var pipeline = _pipeline.GetPipeline(pass == 0 ? HairCardSoftBackPipeline : HairCardSoftFrontPipeline);
+            _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
+            _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 2, sets, 0, null);
+            Buffer indexed = default;
+
+            for (int i = 0; i < scene.HairDraws.Count; i++)
+            {
+                var hd = scene.HairDraws[i];
+                var pc = new HairPushConstants
+                {
+                    ViewProjection = viewProjection,
+                    HairRootColor = new Vector4(hd.Hair.RootColor, hd.Hair.Curl),
+                    HairTipColor = new Vector4(hd.Hair.TipColor, _clothTime),
+                    HairWind = new Vector4(hd.Wind, 0.92f),
+                    HairCamera = cameraAndExposure,
+                };
+                _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(HairPushConstants), &pc);
+                DrawMesh(cmd, hd.MeshId, 1, hd.InstanceIndex, ref indexed);
+            }
+        }
+    }
+
     /// <summary>Whether anything in a space that was gathered this frame has glass on it.</summary>
     public bool HasGlass(int slot)
     {
@@ -683,6 +724,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 HairRootColor = new Vector4(hd.Hair.RootColor, hd.Hair.Curl),
                 HairTipColor = new Vector4(hd.Hair.TipColor, _clothTime),
                 HairWind = new Vector4(hd.Wind, 0.92f),
+                HairCamera = new Vector4(0f, 0f, 0f, 1f),
             };
             _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(HairPushConstants), &pc);
             DrawMesh(cmd, hd.MeshId, 1, hd.InstanceIndex, ref indexed);
