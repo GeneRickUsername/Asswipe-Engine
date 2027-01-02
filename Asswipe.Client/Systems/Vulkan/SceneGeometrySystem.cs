@@ -344,6 +344,15 @@ public sealed class SceneGeometrySystem : EntitySystem
                 hairInst.MaterialSlotCount = 1u;
                 instances[(int)hairInstIdx] = hairInst;
             }
+            else if (instances[(int)ph.BaseInstanceIndex] is { MaterialSlotCount: > 0 } plain)
+            {
+                // Hair without the simulation, such as a helmet's crest: the shader would take its material slots for guide motion.
+                if (RenderFrameContext.GlobalInstanceOffset >= GBufferRenderPass.MaxInstancesPerFrame) continue;
+                hairInstIdx = (uint)(region + (int)RenderFrameContext.GlobalInstanceOffset);
+                RenderFrameContext.GlobalInstanceOffset++;
+                (plain.MaterialSlotOffset, plain.MaterialSlotCount) = (0u, 0u);
+                instances[(int)hairInstIdx] = plain;
+            }
             scene.HairDraws.Add(new HairDraw(ph.MeshId, hairInstIdx, ph.Material, ph.Hair, ph.Wind));
         }
         GatherGround(slot, scene);

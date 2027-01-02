@@ -17,6 +17,7 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
         SoftKind.Shirt => MathF.Max(body.Waist - part.Tail, body.Crotch + 0.012f),
         SoftKind.Coif => body.NeckBase - part.Mantle,
         SoftKind.Belt => body.Waist + part.Height - part.Width * 0.5f,
+        SoftKind.Sock => part.SockFrom,
         _ => float.Lerp(body.Crotch, body.Ankle, MathF.Min(part.Leg, 1f)),
     };
 
@@ -26,6 +27,7 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
         SoftKind.Shirt => body.Waist - part.Tail,
         SoftKind.Coif => body.NeckBase - part.Mantle,
         SoftKind.Belt => body.Waist + part.Height - part.Width * 0.5f,
+        SoftKind.Sock => part.SockFrom,
         _ => float.Lerp(body.Crotch, body.Ankle, part.Leg),
     };
 
@@ -40,6 +42,12 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
         {
             float droop = part.Droop * Math.Clamp((p.At.Z - body.Middle.Z) / 0.15f, -1f, 1f) * 0.5f;
             Take(part.Width * 0.5f - MathF.Abs(p.At.Y + droop - body.Waist - part.Height) - p.Arm * 4f, ClothEdge.Top, ref best, ref edge);
+            return best;
+        }
+        if (Covers(SoftKind.Sock))
+        {
+            Take(p.LeftLeg + p.RightLeg > 0.5f ? part.SockTop - p.At.Y : -1f, ClothEdge.Top, ref best, ref edge);
+            if (part.SockFrom > 0f) Take(p.At.Y - part.SockFrom, ClothEdge.Cuff, ref best, ref edge);
             return best;
         }
         if (Covers(SoftKind.Coif))
@@ -122,6 +130,8 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
         {
             case SoftKind.Helmet: return p.Head > 0.5f && new ClothHelmet(body, part, 0f).Inside(p.At) >= 0f;
             case SoftKind.Panel: return ClothPanel.Covers(body, part, p);
+            case SoftKind.Mask: return ClothMask.Covers(body, part, p);
+            case SoftKind.Shoe: return ClothShoe.Covers(body, part, p);
             case SoftKind.Collar: return ClothCollar.Covers(body, part, p);
             case SoftKind.Cape: return ClothCape.Covers(body, part, p);
             case SoftKind.Crest or SoftKind.Band or SoftKind.Scabbard or SoftKind.Holster: return false;

@@ -1,0 +1,37 @@
+# A bandit's scarf, tied behind the head and over the nose.
+- type: entity
+  id: FaceScarf
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 3
+  - type: Transform
+  - type: ArmorPiece
+    name: "Face scarf"
+    socket: "Face"
+    bone: "head"
+  - type: Clothing
+    layer: 3
+    soft:
+      "Scarf": { kind: Mask, color: [0.38, 0.02, 0.025], accent: [0.3, 0.012, 0.018], pattern: 16, thickness: 0.003, loose: 0.004, smooth: 0.8, maskTop: -0.08, maskTopBack: -0.05, maskBottom: -0.215, maskBottomBack: -0.1, maskPoint: 0.07, maskHang: 0.9 }
+      "Knot": { kind: Panel, material: "", color: [0.38, 0.02, 0.025], accent: [0.3, 0.012, 0.018], pattern: 16, loose: 0.002, thickness: 0.006, smooth: 0.6, above: 0.827, around: 180, wide: 0.05, long: 0.045, bulge: 0.018, round: 0.7, stack: 2 }
+      "Ends": { kind: Panel, material: "", color: [0.38, 0.02, 0.025], accent: [0.3, 0.012, 0.018], pattern: 16, loose: 0.004, thickness: 0.003, smooth: 0.9, above: 0.765, around: 180, columns: 2, columnStep: 0, columnGap: 0.035, turn: 14, wide: 0.022, long: 0.11, narrow: 2, flap: 0.6, stack: 2 }
+
+# Plain white, with holes for the eyes and the mouth.
+- type: entity
+  id: BlankMask
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 15
+  - type: Transform
+  - type: ArmorPiece
+    name: "Blank mask"
+    socket: "Face"
+    bone: "head"
+  - type: Clothing
+    layer: 3
+    soft:
+      "Face": { kind: Mask, surface: Plastic, material: Leather, color: [0.72, 0.7, 0.64], accent: [0.66, 0.64, 0.58], thicknessMm: 3, thickness: 0.004, loose: 0.006, smooth: 0.45, maskTop: 0.06, maskTopBack: 0.02, maskBottom: -0.2, maskBottomBack: -0.13, maskWrap: 78, maskHang: 0.3, eyeWidth: 0.026, eyeHeight: 0.016, eyeApart: 0.05, eyeDown: 0.058 }
+      "Mouth holes": { kind: Panel, material: "", color: [0.01, 0.01, 0.01], accent: [0.01, 0.01, 0.01], loose: 0, thickness: 0.001, round: 1, above: 0.765, columns: 5, columnStep: 0, columnGap: 0.014, rows: 2, rowGap: 0.014, wide: 0.007, long: 0.007, stack: 2 }
+      "Strap": { kind: Mask, surface: Leather, material: "", color: [0.05, 0.035, 0.025], accent: [0.03, 0.02, 0.015], thickness: 0.002, loose: 0.002, smooth: 0.3, maskTop: -0.02, maskTopBack: -0.02, maskBottom: -0.04, maskBottomBack: -0.04 }

@@ -43,6 +43,8 @@ public sealed class ClothMesh
             case SoftKind.Crest: return ClothCrest.Build(body, part, under ?? new ClothSurface(body, [], lift));
             case SoftKind.Collar: return ClothCollar.Build(body, part, under ?? new ClothSurface(body, [], lift));
             case SoftKind.Panel: return ClothPanel.Build(body, part, under ?? new ClothSurface(body, [], lift));
+            case SoftKind.Mask: return ClothMask.Build(body, part, under ?? new ClothSurface(body, [], lift));
+            case SoftKind.Shoe: return ClothShoe.Build(body, part, under);
             case SoftKind.Band: return ClothBand.Build(body, part, under ?? new ClothSurface(body, [], lift));
             case SoftKind.Cape: return ClothCape.Build(body, part, under ?? new ClothSurface(body, [], lift));
         }
@@ -57,13 +59,13 @@ public sealed class ClothMesh
     }
 
     /// <summary>The cloth lying flat on the ground, face up. What is stiff stands there as it is.</summary>
-    public static MeshData Folded(ClothBody body, MeshData worn, bool stiff = false)
+    /// <param name="stands">The place on the body that is put on the ground, for what is stiff.</param>
+    public static MeshData Folded(ClothBody body, MeshData worn, Vector3? stands = null)
     {
         if (worn.Vertices.Length == 0) return worn;
-        if (stiff)
+        if (stands is { } ground)
         {
-            var down = -new Vector3(body.HeadMiddle.X, body.HeadLow.Y - 0.1f, body.HeadMiddle.Z);
-            return new MeshData(worn.Vertices.Select(v => v with { Position = v.Position + down, BoneIndices = default, BoneWeights = default }).ToArray(), worn.Indices, null);
+            return new MeshData(worn.Vertices.Select(v => v with { Position = v.Position - ground, BoneIndices = default, BoneWeights = default }).ToArray(), worn.Indices, null);
         }
         var vertices = worn.Vertices.ToArray();
         Vector3 low = new(float.MaxValue), high = new(float.MinValue);
@@ -192,7 +194,7 @@ public sealed class ClothMesh
         {
             var next = (float[])push.Clone();
             for (int i = 0; i < push.Length; i++)
-                foreach (int n in around[i]) next[i] = MathF.Max(next[i], push[n] * 0.75f);
+                foreach (int n in around[i]) next[i] = MathF.Max(next[i], push[n] * 0.9f);
             push = next;
         }
         for (int i = 0; i < push.Length; i++) _at[i] += _skin[i].Out * push[i];

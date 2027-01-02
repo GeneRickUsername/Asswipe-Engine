@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using Asswipe.Client.Graphics.Vulkan;
@@ -15,15 +16,16 @@ public sealed class ClothOutfit(ClothBody body, IReadOnlyCollection<SoftPart> pa
     private readonly Dictionary<int, ClothSurface> _surfaces = new();
 
     /// <summary>0 is cut from the body. Everything else lies on what is lower.</summary>
-    public static int Rank(SoftPart part) => part.Kind is SoftKind.Crest or SoftKind.Collar or SoftKind.Panel or SoftKind.Band or SoftKind.Belt or SoftKind.Cape ? Math.Clamp((int)MathF.Round(part.Stack), 1, 9) : 0;
+    public static int Rank(SoftPart part) => part.Kind is SoftKind.Crest or SoftKind.Collar or SoftKind.Panel or SoftKind.Band or SoftKind.Belt or SoftKind.Cape or SoftKind.Mask ? Math.Clamp((int)MathF.Round(part.Stack), 1, 9) : 0;
 
     private IEnumerable<SoftPart> Below(int rank) => parts.Where(p => Rank(p) < rank && p.Kind is not (SoftKind.Scabbard or SoftKind.Holster));
 
     /// <summary>What another garment can lie on. Not a collar or cape, since those drape over what is worn with them.</summary>
     private IEnumerable<SoftPart> Ground => Below(int.MaxValue).Where(p => p.Kind is not (SoftKind.Collar or SoftKind.Crest or SoftKind.Cape));
 
-    /// <summary>It is a helmet, and not something that lies flat.</summary>
-    public bool Stiff => parts.Any(p => SoftPart.IsStiff(p.Kind));
+    /// <summary>Which place on the body is on the ground when nobody wears it. Nothing: it lies flat, since it is neither a helmet nor a shoe.</summary>
+    public Vector3? Stands => parts.Any(p => p.Kind == SoftKind.Shoe) ? body.Middle with { Y = 0f }
+        : parts.Any(p => SoftPart.IsStiff(p.Kind)) ? body.HeadMiddle with { Y = body.HeadLow.Y - 0.1f } : null;
 
     /// <summary>Names the shape of a part where it is. Two with the same name have the same mesh.</summary>
     public string KeyOf(SoftPart part)

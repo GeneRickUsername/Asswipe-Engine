@@ -41,11 +41,13 @@ public sealed class ClothHelmet(ClothBody body, SoftPart part, float lift)
 
     private float Inside(Vector3 at, float turn) => MathF.Min(at.Y - Rim(turn), FromHoles(at));
 
-    private float FromHoles(Vector3 at)
+    private float FromHoles(Vector3 at) => part.BandTop > 0f ? _brow + part.BandTop - at.Y : FromHoles(part, _middle, _brow, at);
+
+    /// <summary>How far a place is from the holes for the eyes and the mouth. Less than 0 is in one.</summary>
+    internal static float FromHoles(SoftPart part, Vector3 middle, float brow, Vector3 at)
     {
-        if (part.BandTop > 0f) return _brow + part.BandTop - at.Y;
-        if (at.Z < _middle.Z || part.EyeWidth <= 0f && part.MouthGap <= 0f) return 1f;
-        float x = MathF.Abs(at.X - _middle.X), eyes = _brow - part.EyeDown, y = at.Y - eyes, hole = 1f;
+        if (at.Z < middle.Z || part.EyeWidth <= 0f && part.MouthGap <= 0f) return 1f;
+        float x = MathF.Abs(at.X - middle.X), eyes = brow - part.EyeDown, y = at.Y - eyes, hole = 1f;
         if (part.EyeWidth > 0f)
         {
             // An almond: two arcs that meet in points.
@@ -118,54 +120,19 @@ public sealed class ClothHelmet(ClothBody body, SoftPart part, float lift)
             }
         }
 
-        var kept = new Dictionary<(int, int), int>();
-        var crossed = new Dictionary<((int, int), (int, int)), int>();
-        var rim = new HashSet<int>();
+        var lattice = new ClothLattice(sheet, at, inside, (p, _, _) => Skin(p));
         for (int s = 0; s < Around; s++)
             for (int r = 0; r < rows; r++)
             {
                 var (a, b, c, d) = ((s, r + 1), ((s + 1) % Around, r + 1), ((s + 1) % Around, r), (s, r));
-                if (r == 0) Cut(a, b, (0, 0));
-                else { Cut(a, b, c); Cut(a, c, d); }
+                if (r == 0) lattice.Triangle(a, b, (0, 0));
+                else lattice.Quad(a, b, c, d);
             }
-        Brim(sheet, rim, pull);
+        Brim(sheet, lattice.Rim, pull);
         sheet.Close();
         return sheet.Done();
 
         SkinPoint Skin(Vector3 p) => new(p, Vector3.Normalize(new Vector3(p.X - _middle.X, MathF.Max(0f, p.Y - _brow), p.Z - _middle.Z)), pull, 0f, 0f, 0f, 0f, 1f);
-
-        int Keep((int S, int R) p)
-        {
-            if (kept.TryGetValue(p, out int known)) return known;
-            int made = kept[p] = sheet.Add(at[p.S, p.R], Skin(at[p.S, p.R]));
-            if (p.R == rows) rim.Add(made);
-            return made;
-        }
-
-        int Cross((int S, int R) p, (int S, int R) q)
-        {
-            if (inside[p.S, p.R] < 0f) (p, q) = (q, p);
-            if (crossed.TryGetValue((p, q), out int known)) return known;
-            float t = inside[p.S, p.R] / (inside[p.S, p.R] - inside[q.S, q.R]);
-            var place = Vector3.Lerp(at[p.S, p.R], at[q.S, q.R], t);
-            int made = crossed[(p, q)] = sheet.Add(place, Skin(place));
-            if (p.R == rows && q.R == rows) rim.Add(made);
-            return made;
-        }
-
-        void Cut((int S, int R) a, (int S, int R) b, (int S, int R) c)
-        {
-            var corners = new[] { a, b, c };
-            var shape = new List<int>(4);
-            for (int k = 0; k < 3; k++)
-            {
-                var (p, q) = (corners[k], corners[(k + 1) % 3]);
-                float ip = inside[p.S, p.R], iq = inside[q.S, q.R];
-                if (ip >= 0f) shape.Add(Keep(p));
-                if (ip > 0f && iq < 0f || ip < 0f && iq > 0f) shape.Add(Cross(p, q));
-            }
-            for (int k = 1; k + 1 < shape.Count; k++) sheet.Triangles.Add((shape[0], shape[k], shape[k + 1]));
-        }
     }
 
     /// <summary>Bends the rim out into a brim.</summary>
@@ -175,21 +142,29 @@ public sealed class ClothHelmet(ClothBody body, SoftPart part, float lift)
         var edges = new HashSet<(int A, int B)>();
         foreach (var (a, b, c) in sheet.Triangles) { edges.Add((a, b)); edges.Add((b, c)); edges.Add((c, a)); }
         var open = edges.Where(e => !edges.Contains((e.B, e.A)) && rim.Contains(e.A) && rim.Contains(e.B)).ToList();
-                var above = open.SelectMany(e => new[] { e.A, e.B }).Distinct().ToDictionary(i => i, i => i);
-        for (int row = 1; row <= BrimRows; row++)
+        var above = open.SelectMany(e => new[] { e.A, e.B }).Distinct().ToDictionary(i => i, i => i);
+        // Only the outer part of it is a trim, which goes round both sides of another brim.
+        float from = Math.Clamp(part.BrimFrom, 0f, 0.98f);
+        if (from > 0f) sheet.Triangles.Clear();
+        for (int row = from > 0f ? 0 : 1; row <= BrimRows; row++)
         {
             var below = new Dictionary<int, int>();
             foreach (int i in above.Keys)
             {
                 var p = sheet.At[i];
-                float turn = MathF.Atan2(p.X - _middle.X, p.Z - _middle.Z), share = row / (float)BrimRows, wide = MathF.Max(0.0006f, Round(turn, part.BrimFront, part.BrimSide, part.BrimBack));
-                float slope = (part.BrimSlope - part.BrimUp * Ease(0.35f, 1f, 0.5f - 0.5f * MathF.Cos(turn))) * MathF.PI / 180f;
+                float turn = MathF.Atan2(p.X - _middle.X, p.Z - _middle.Z), share = float.Lerp(from, 1f, row / (float)BrimRows), wide = MathF.Max(0.0006f, Round(turn, part.BrimFront, part.BrimSide, part.BrimBack));
+                // Three sides go up, and between them it stays down in corners that stick out.
+                float side = 0.5f - 0.5f * MathF.Cos(turn * 3f), fold = part.BrimFold * Ease(0.05f, 0.75f, side);
+                float slope = (part.BrimSlope - part.BrimUp * Ease(0.35f, 1f, 0.5f - 0.5f * MathF.Cos(turn)) - fold) * MathF.PI / 180f;
                 var way = new Vector3(MathF.Sin(turn), 0f, MathF.Cos(turn));
                 // It leaves the wall in a bend.
                 float down = wide * MathF.Sin(slope) * share + 0.006f * (1f - MathF.Exp(-share * 4f)) * MathF.Min(1f, wide / 0.01f);
-                below[i] = sheet.Add(p + way * wide * MathF.Cos(slope) * share - Vector3.UnitY * down, new SkinPoint(p, Vector3.Normalize(way + Vector3.UnitY * 0.5f), pull, 0f, 0f, 0f, 0f, 1f));
+                var over = (way * MathF.Sin(slope) + Vector3.UnitY * MathF.Cos(slope)) * (from > 0f ? part.Thickness * 0.3f : 0f);
+                // Folded up, it bends away from the crown first.
+                float clear = 0.014f * MathF.Sin(MathF.Min(1f, share * 2f) * MathF.PI * 0.5f) * Math.Clamp(fold / 60f, 0f, 1f);
+                below[i] = sheet.Add(p + over + way * (wide * MathF.Cos(slope) * share + clear) - Vector3.UnitY * down, new SkinPoint(p, Vector3.Normalize(way + Vector3.UnitY * 0.5f), pull, 0f, 0f, 0f, 0f, 1f));
             }
-            foreach (var (a, b) in open) sheet.Quad(above[b], above[a], below[a], below[b]);
+            if (row > 0) foreach (var (a, b) in open) sheet.Quad(above[b], above[a], below[a], below[b]);
             above = below;
         }
     }

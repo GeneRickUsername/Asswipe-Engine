@@ -38,7 +38,7 @@
     soft:
       "Legs": { kind: Pants, color: [0.115, 0.105, 0.1], accent: [0.085, 0.078, 0.075], pattern: 18, thicknessMm: 1.5, thickness: 0.003, loose: 0.018, smooth: 0.6, leg: 0.99, flare: 0.012 }
       "Waistband": { kind: Belt, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, width: 0.04, thickness: 0.003, loose: 0.001 }
-      "Creases": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.001, smooth: 0.3, above: -0.5, columns: 2, columnStep: 0, columnGap: 0.24, slant: 0.05, wide: 0.006, long: 0.72, bulge: 0.0032 }
+      "Creases": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.001, smooth: 0.3, above: -0.5, columns: 2, columnStep: 0, columnGap: 0.33, slant: 0.075, wide: 0.006, long: 0.72, bulge: 0.0032 }
       "Fly": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.002, smooth: 0.7, above: -0.085, aside: 0.008, wide: 0.03, long: 0.11, narrow: 0.5 }
       "Pockets": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.002, above: -0.1, columns: 2, columnStep: 120, wide: 0.012, long: 0.14, turn: 12 }
       "Belt loops": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.003, above: 0.0, columns: 6, columnStep: 60, wide: 0.01, long: 0.045, stack: 2 }

@@ -1,0 +1,39 @@
+# Brown lace-up shoes for under a suit.
+- type: entity
+  id: LeatherShoes
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 45
+  - type: Transform
+  - type: ArmorPiece
+    name: "Leather shoes"
+    socket: "Feet"
+    bone: "hips"
+  - type: Clothing
+    layer: 2
+    soft:
+      "Uppers": { kind: Shoe, surface: Leather, material: Leather, color: [0.17, 0.085, 0.04], accent: [0.1, 0.05, 0.025], thicknessMm: 3, pattern: 16, thickness: 0.003, loose: 0.003, shoeTop: 0.1, toeLong: 0.022, toePoint: 0.35 }
+      "Toe caps": { kind: Panel, surface: Leather, material: "", color: [0.14, 0.07, 0.033], accent: [0.09, 0.045, 0.022], loose: 0.001, thickness: 0.002, smooth: 0.2, above: -1.09, pitch: 55, columns: 2, columnStep: 16, columnGap: 0.43, wide: 0.1, long: 0.006, bulge: 0.0032 }
+      "Laces": { kind: Panel, material: "", color: [0.025, 0.02, 0.016], accent: [0.02, 0.016, 0.013], loose: 0.003, thickness: 0.004, smooth: 0.9, above: -0.975, pitch: 45, columns: 2, columnStep: 16, columnGap: 0.42, wide: 0.05, long: 0.006, rows: 4, rowGap: 0.013 }
+      "Soles": { kind: Shoe, surface: Leather, material: "", color: [0.025, 0.02, 0.016], accent: [0.02, 0.016, 0.013], thickness: 0.004, loose: 0.007, toeLong: 0.022, toePoint: 0.35, soleTop: 0.012 }
+      "Heels": { kind: Shoe, surface: Leather, material: "", color: [0.025, 0.02, 0.016], accent: [0.02, 0.016, 0.013], thickness: 0.004, loose: 0.009, soleTop: 0.026, heelOnly: 0.32 }
+
+# Thick grey socks with two red stripes.
+- type: entity
+  id: WoolSocks
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 4
+  - type: Transform
+  - type: ArmorPiece
+    name: "Wool socks"
+    socket: "Socks"
+    bone: "hips"
+  - type: Clothing
+    layer: 1
+    soft:
+      "Socks": { kind: Sock, color: [0.33, 0.33, 0.32], accent: [0.27, 0.27, 0.26], pattern: 30, thickness: 0.003, loose: 0.002, smooth: 0.4, sockTop: 0.34 }
+      "Stripe": { kind: Sock, material: "", color: [0.45, 0.03, 0.03], accent: [0.36, 0.02, 0.02], pattern: 30, thickness: 0.003, loose: 0.007, smooth: 0.4, sockTop: 0.325, sockFrom: 0.3 }
+      "Lower stripe": { kind: Sock, material: "", color: [0.45, 0.03, 0.03], accent: [0.36, 0.02, 0.02], pattern: 30, thickness: 0.003, loose: 0.007, smooth: 0.4, sockTop: 0.285, sockFrom: 0.26 }

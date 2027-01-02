@@ -165,17 +165,17 @@ public sealed class ClothingSystem : EntitySystem
         {
             var parts = PartsOf(clothing, wearer);
             var outfit = OutfitOf(body, clothing.Layer, parts, wearer);
-            bool stiff = outfit.Stiff;
+            var stands = outfit.Stands;
             foreach (var (name, part) in parts)
             {
-                string key = $"cloth:{_bodies.KeyOf(body)}:{outfit.KeyOf(part)}{(worn ? "" : stiff ? ":stands" : ":flat")}";
+                string key = $"cloth:{_bodies.KeyOf(body)}:{outfit.KeyOf(part)}{(worn ? "" : stands != null ? ":stands" : ":flat")}";
                 uint made;
                 try
                 {
                     made = _bodies.MeshOf(key, () =>
                     {
                         var cloth = outfit.Build(part);
-                        return worn ? cloth : ClothMesh.Folded(body, cloth, stiff);
+                        return worn ? cloth : ClothMesh.Folded(body, cloth, stands);
                     });
                 }
                 catch (Exception ex)
@@ -195,7 +195,7 @@ public sealed class ClothingSystem : EntitySystem
 
                 uint Grown(Func<MeshData> make)
                 {
-                    uint grown = _bodies.MeshOf(key + ":hair", () => worn ? make() : ClothMesh.Folded(body, make(), stiff));
+                    uint grown = _bodies.MeshOf(key + ":hair", () => worn ? make() : ClothMesh.Folded(body, make(), stands));
                     if (grown != 0) shown.Hair.Add(grown);
                     return grown;
                 }
