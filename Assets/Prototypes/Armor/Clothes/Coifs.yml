@@ -1,0 +1,28 @@
+- type: entity
+  id: MailCoif
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 12
+  - type: Transform
+  - type: ArmorPiece
+    name: "Mail coif"
+    socket: "Hood"
+    bone: "head"
+  - type: Clothing
+    layer: 5
+    soft:
+      "Coif": { kind: Coif, surface: Mail, color: [0.50, 0.51, 0.54], accent: [0.05, 0.05, 0.06], pattern: 5, material: Mail, thicknessMm: 3, thickness: 0.004, loose: 0.006, smooth: 0.7, mantle: 0.12, mantleFlare: 0.02 }
+
+# The same coif with a helmet on it. The helmet is where the Head socket of the body puts it, and a little wider to fit over the mail.
+- type: entity
+  id: HelmetOverCoif
+  parent: MailCoif
+  components:
+  - type: ArmorPiece
+    name: "Helmet over a mail coif"
+    socket: "Hood"
+    bone: "head"
+  - type: Clothing
+    hard:
+      "Helmet": { entity: SteelHelmet, bone: head, offset: [-0.0063, 0.1, -0.0008], rotation: [-0.1752, -0.6546, 0.091, 0.7298], scale: [1.78, 1.05, 1.5] }

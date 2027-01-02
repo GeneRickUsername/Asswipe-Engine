@@ -111,3 +111,15 @@
   ricochetAngleDegrees: 85
   density: 4000
   wearRate: 0.06
+
+# One or two layers of woven cloth, as in a shirt or pants.
+- type: layerMaterial
+  id: Cloth
+  resist: { Hacking: 0.2 }
+  takes: { Crushing: 0.1, Piercing: 0.1, Hacking: 0.3 }
+  strengthMpa: 8
+  hardness: 0.02
+  bluntTransfer: 0.95
+  ricochetAngleDegrees: 89
+  density: 400
+  wearRate: 0.15

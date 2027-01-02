@@ -91,6 +91,23 @@
   specular: 0.55
   viewRoughness: 0.10
 
+# Woven cloth: matte, and its fuzz catches light toward the silhouette.
+- type: surfaceLighting
+  id: Cloth
+  materialId: 10
+  specularTint: [0.9, 0.9, 0.9]
+  fresnel: 0.35
+  specular: 0.12
+  viewRoughness: 0.2
+
+- type: surfaceLighting
+  id: Mail
+  materialId: 11
+  metalness: 1.0
+  fresnel: 1.0
+  metalDiffuse: 0.35
+  specular: 1.0
+
 # Planet terrain (terrain.frag): dielectric fresnel for wet shorelines, rocky facets, and crystalline snow,
 # plus soft sub-surface wrap for snow / grassy ground when translucency > 0.
 - type: surfaceLighting

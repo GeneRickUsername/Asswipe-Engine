@@ -36,6 +36,7 @@ public static class EditorScreensScenarios
         ("HandPoseEditor", () => Sys<HandPoseEditorSystem>().Edits, "handpose:mode", "", ""),
         ("ArmorWorkshop", () => Sys<ArmorWorkshopSystem>().Edits, "aw:pal:5", "", ""),
         ("ArmsWorkshop", () => Sys<WorkbenchSystem>().Edits, "wb:mech-add-part", "", "wb:entity:1"),
+        ("ClothingWorkshop", () => Sys<ClothingWorkshopSystem>().Edits, "cloth:add-soft", "", "cloth:garment-dropdown"),
     ];
 
     static T Sys<T>() where T : class => ScenarioApp.Sys<T>();

@@ -21,6 +21,7 @@ public sealed class EditorScreensTests : IClassFixture<EditorScreensRun>
         "HandPoseEditor",
         "ArmorWorkshop",
         "ArmsWorkshop",
+        "ClothingWorkshop",
     ];
 
     private readonly ScenarioRun _run;

@@ -42,7 +42,9 @@ const uint SURFACE_GLASS   = 5u; // drawn by glass.frag instead
 const uint SURFACE_PLASTER = 6u; // hand-troweled adobe / lime stucco (Kalkputz)
 const uint SURFACE_STONE   = 7u; // quarry stone, cobbles, flagstones & clay tiles
 const uint SURFACE_MUD     = 8u; // heavily trodden village mud & wet alley ruts
-const uint SURFACE_COUNT   = 9u;
+const uint SURFACE_CLOTH   = 9u; // woven threads
+const uint SURFACE_MAIL    = 10u; // rings of iron
+const uint SURFACE_COUNT   = 11u;
 
 layout(location = 0) in vec3 v_WorldPos;
 layout(location = 1) in vec3 v_Normal;
@@ -249,6 +251,19 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd, vec2 uv0, vec2 uv2, vec2 e
         base *= mix(1.0, 0.48, wetPuddle);
         r.roughness = clamp(detail.a, 0.12, 0.96);
         r.specular = mix(0.22, 0.88, wetPuddle);
+    } else if (type == SURFACE_CLOTH) {
+        base *= mix(1.0, grain, 0.8);
+        r.roughness = 0.88 + roughVar * 0.16;
+        // Threadbare: paler, and it doesn't shine.
+        base = mix(base, mix(vec3(luminance(base)), base, 0.6) * 1.35 + 0.02, damageMask * 0.8);
+        r.roughness = mix(r.roughness, 0.98, damageMask);
+    } else if (type == SURFACE_MAIL) {
+        base *= mix(1.0, grain, 0.95);
+        r.metallic = 1.0;
+        r.roughness = clamp(0.42 + roughVar * 0.6, 0.15, 0.95);
+        // Broken rings leave holes.
+        base = mix(base, m.colorB.rgb * 0.5, damageMask * 0.85);
+        r.roughness = mix(r.roughness, 0.95, damageMask);
     } else { // SURFACE_PLASTIC
         base *= mix(1.0, grain, 0.2);
         r.roughness = 0.4 + roughVar * 0.1;
@@ -557,10 +572,11 @@ void main() {
             if (detailPomFade > 0.01) {
                 float pomScale = (type == SURFACE_WOOD) ? 0.016
                                : (type == SURFACE_LEATHER) ? 0.014
-                               : (type == SURFACE_FLESH) ? 0.008
+                               : (type == SURFACE_FLESH || type == SURFACE_MAIL) ? 0.008
                                : (type == SURFACE_METAL ? 0.006 : 0.004);
                 float normalStr = (type == SURFACE_WOOD) ? 0.0038
                                 : (type == SURFACE_LEATHER) ? 0.0034
+                                : (type == SURFACE_MAIL) ? 0.0034
                                 : (type == SURFACE_FLESH) ? 0.0018
                                 : 0.0012;
                 mat3 tbn2 = pomCotangentFrame(N, v_WorldPos, uv2);

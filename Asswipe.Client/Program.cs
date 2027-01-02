@@ -92,6 +92,14 @@ public class Program
             app.ConfigureEditorCapture(mapId, outDir);
         }
 
+        // Clothing Workshop visual capture mode: --capture-clothing <outDir>
+        int clothArg = Array.IndexOf(args, "--capture-clothing");
+        if (clothArg >= 0)
+        {
+            string outDir = clothArg + 1 < args.Length ? args[clothArg + 1] : "clothing_shots";
+            app.ConfigureClothingCapture(outDir);
+        }
+
         app.InitializeAndRun();
     }
 }

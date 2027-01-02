@@ -126,7 +126,7 @@
         name: ArmsWorkshopButton
         components:
         - type: WidgetRect
-          size: [308, 44]
+          size: [202, 44]
         - type: WidgetText
           text: "Arms Workshop"
         - type: WidgetClickAction
@@ -135,11 +135,20 @@
         name: ArmorWorkshopButton
         components:
         - type: WidgetRect
-          size: [308, 44]
+          size: [202, 44]
         - type: WidgetText
           text: "Armor Workshop"
         - type: WidgetClickAction
           action: screen:ArmorWorkshop
+      - widget: PrimaryMenuButton
+        name: ClothingWorkshopButton
+        components:
+        - type: WidgetRect
+          size: [202, 44]
+        - type: WidgetText
+          text: "Clothing Workshop"
+        - type: WidgetClickAction
+          action: screen:ClothingWorkshop
     - widget: HRow
       children:
       - widget: MenuButton

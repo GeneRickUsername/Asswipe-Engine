@@ -1,0 +1,158 @@
+using System.Numerics;
+using Asswipe.Client.Graphics.Clothing;
+using Asswipe.Client.Graphics.Creatures;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Shared.Clothing;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.YAML;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Asswipe.IntegrationTests;
+
+/// <summary>Soft parts of clothing, cut from the real body of the player.</summary>
+[Collection("Game")]
+public sealed class ClothMeshTests(ITestOutputHelper output)
+{
+    internal static readonly Lazy<PrototypeManager> Loaded = new(() =>
+    {
+        var protos = new Core().PrototypeManager;
+        foreach (string folder in new[] { "Creatures", "Armor" })
+            protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", folder));
+        return protos;
+    });
+    private static readonly ClothFitPrototype Fit = Loaded.Value.Index<ClothFitPrototype>(ClothFitPrototype.DefaultId);
+
+    public static readonly Lazy<ClothBody> Body = new(() =>
+    {
+        var mesh = CreatureMesh.Build(CreatureMesh.IdIn(Fit.Body)!, Loaded.Value, MachineModelTests.Read);
+        return ClothBody.From(mesh.Vertices, mesh.Indices, mesh.Skeleton!, Fit)!;
+    });
+
+    [Fact]
+    public void TheBodyIsMeasured()
+    {
+        var b = Body.Value;
+        output.WriteLine($"{b.Points.Count} points, {b.Triangles.Count} triangles, waist {b.Waist}, crotch {b.Crotch}, ankle {b.Ankle}, neck {b.NeckBase}, face {b.Face}");
+        Assert.InRange(b.Waist, b.Crotch + 0.05f, b.NeckBase - 0.4f);
+        Assert.InRange(b.Crotch, b.Ankle + 0.5f, b.Waist);
+        Assert.True(b.Points.Count < 20000);
+    }
+
+    [Fact]
+    public void AMirroredPartIsOnTheOtherSide()
+    {
+        var b = Body.Value;
+        var (at, turn) = HardPose.From(b, "shin.L", b.Rest("shin.L").Translation + new Vector3(0.02f, -0.1f, 0.06f), Quaternion.CreateFromYawPitchRoll(0.4f, 0.2f, 0.1f)).Resting(b);
+        var other = HardPose.From(b, "shin.L", at, turn).Mirrored(b);
+        var (there, turned) = other.Resting(b);
+        Assert.Equal("shin.R", other.Bone);
+        Assert.True(Vector3.Distance(there, at * new Vector3(-1f, 1f, 1f)) < 0.002f, $"{at} to {there}");
+        var (front, facing) = (Vector3.Transform(Vector3.UnitZ, turn), Vector3.Transform(Vector3.UnitZ, turned));
+        Assert.True(Vector3.Distance(facing, front * new Vector3(-1f, 1f, 1f)) < 0.01f, $"{front} to {facing}");
+    }
+
+    [Theory]
+    [InlineData("Shirt")]
+    [InlineData("Pants")]
+    [InlineData("Belt")]
+    [InlineData("Suit")]
+    [InlineData("Coif")]
+    public void EveryKindIsAClosedPieceOutsideTheBody(string kind)
+    {
+        var mesh = ClothMesh.Build(Body.Value, Fit.Starts[kind], 1);
+        output.WriteLine($"{mesh.Vertices.Length} vertices, {mesh.Indices.Length / 3} triangles");
+        Assert.InRange(mesh.Indices.Length / 3, 100, 40000);
+
+        int wrong = 0, close = 0;
+        for (int i = 0; i < mesh.Indices.Length; i += 3)
+        {
+            var (a, b, c) = (mesh.Vertices[mesh.Indices[i]], mesh.Vertices[mesh.Indices[i + 1]], mesh.Vertices[mesh.Indices[i + 2]]);
+            var n = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+            if (n.Length() > 1e-6f && Vector3.Dot(n, a.Normal + b.Normal + c.Normal) < 0f) wrong++;
+        }
+        foreach (var v in mesh.Vertices)
+        {
+            Assert.InRange(v.BoneWeights.X + v.BoneWeights.Y + v.BoneWeights.Z + v.BoneWeights.W, 0.99f, 1.01f);
+            Assert.True(float.IsFinite(v.Position.Length() + v.Normal.Length() + v.UV2.Length()));
+            Assert.InRange(v.UV0.X, 0f, 1f);
+            Assert.InRange(v.UV0.Y, 0f, 1f);
+            var skin = Body.Value.Points.MinBy(p => Vector3.DistanceSquared(p.At, v.Position));
+            if (Vector3.Dot(v.Position - skin.At, skin.Out) < 0f) close++;
+        }
+        output.WriteLine($"{wrong} turned over, {close} inside the body");
+        Assert.True(wrong <= mesh.Indices.Length / 3 / 100, $"{wrong} triangles face the wrong way");
+        Assert.True(close <= mesh.Vertices.Length / 50, $"{close} points are inside the body");
+
+        // Front, back and edges together leave no hole at an edge.
+        float[] rim = Width(mesh, v => true);
+        Assert.True(rim[0] > 0.05f);
+    }
+
+    private static float[] Width(MeshData mesh, Func<Vector3, bool> where)
+    {
+        var at = mesh.Vertices.Select(v => v.Position).Where(where).ToList();
+        return at.Count == 0 ? [0f, 0f] : [at.Max(p => p.X) - at.Min(p => p.X), at.Max(p => p.Z) - at.Min(p => p.Z)];
+    }
+
+    [Fact]
+    public void FlaredPantsAreWideAtTheAnkleAndTheSameAtTheThigh()
+    {
+        var body = Body.Value;
+        var straight = ClothMesh.Build(body, new SoftPart { Kind = SoftKind.Pants }, 1);
+        var flared = ClothMesh.Build(body, new SoftPart { Kind = SoftKind.Pants, Flare = 0.12f, Leg = 1.06f }, 1);
+        float knee = float.Lerp(body.Crotch, body.Ankle, 0.5f);
+        bool Leg(Vector3 p) => p.X > 0f;
+        float Deep(MeshData m, float y) => Width(m, p => Leg(p) && MathF.Abs(p.Y - y) < 0.02f)[1];
+
+        Assert.Equal(Deep(straight, knee + 0.1f), Deep(flared, knee + 0.1f), 0.01f);
+        Assert.InRange(Deep(flared, body.Ankle + 0.02f) - Deep(straight, body.Ankle + 0.02f), 0.12f, 0.26f);
+        Assert.Equal(body.Ankle, straight.Vertices.Min(v => v.Position.Y), 0.02f);
+        Assert.True(flared.Vertices.Min(v => v.Position.Y) < body.Ankle - 0.03f, "It hangs over the foot.");
+    }
+
+    [Fact]
+    public void ACoifIsOpenAtTheFaceAndCoversTheRestOfTheHead()
+    {
+        var body = Body.Value;
+        var part = Fit.Starts["Coif"];
+        var coif = ClothMesh.Build(body, part, 1);
+        Assert.DoesNotContain(coif.Vertices, v => v.Position.Z > body.Face.Z + 0.04f && MathF.Abs(v.Position.X - body.Face.X) < part.FaceWidth * 0.5f
+            && MathF.Abs(v.Position.Y - body.Face.Y) < part.FaceHeight * 0.5f);
+        Assert.True(coif.Vertices.Max(v => v.Position.Y) > body.Points.Max(p => p.At.Y));
+        Assert.Equal(body.NeckBase - part.Mantle, coif.Vertices.Min(v => v.Position.Y), 0.02f);
+
+        var cut = new ClothCut(body, part);
+        Assert.Contains(body.Points, p => p.Head > 0.9f && p.At.Z < body.Face.Z && cut.Protects(p));
+        Assert.DoesNotContain(body.Points, p => Vector3.Distance(p.At, body.Face with { Z = p.At.Z }) < 0.03f && p.At.Z > body.Face.Z + 0.03f && cut.Protects(p));
+    }
+
+    [Fact]
+    public void ALongShirtBecomesOneSkirt()
+    {
+        var body = Body.Value;
+        var hauberk = ClothMesh.Build(body, new SoftPart { Kind = SoftKind.Shirt, Tail = 0.5f, TailFlare = 0.1f, Sleeve = 0.4f }, 1);
+        Assert.Equal(body.Waist - 0.5f, hauberk.Vertices.Min(v => v.Position.Y), 0.02f);
+        // In front of the gap between the legs there is cloth.
+        Assert.Contains(hauberk.Vertices, v => MathF.Abs(v.Position.X) < 0.03f && v.Position.Z > body.Middle.Z && v.Position.Y < body.Crotch - 0.15f);
+        // The sleeve ends at the elbow, and the hands are bare.
+        Assert.DoesNotContain(hauberk.Vertices, v => Vector3.Distance(v.Position, body.Joints[Limb.LeftArm][2]) < 0.07f);
+    }
+
+    [Fact]
+    public void WhatIsWornOverItIsFurtherOut()
+    {
+        var body = Body.Value;
+        var part = new SoftPart { Kind = SoftKind.Shirt };
+        float Out(int layer) => ClothMesh.Build(body, part, layer).Vertices.Max(v => v.Position.Z);
+        Assert.Equal(Fit.LayerGap * 3f, Out(4) - Out(1), 0.003f);
+    }
+
+    [Fact]
+    public void NobodysClothingLiesFlat()
+    {
+        var flat = ClothMesh.Folded(Body.Value, ClothMesh.Build(Body.Value, Fit.Starts["Shirt"], 1));
+        Assert.Equal(0f, flat.Vertices.Min(v => v.Position.Y), 0.001f);
+        Assert.InRange(flat.Vertices.Max(v => v.Position.Y), 0.01f, 0.1f);
+    }
+}

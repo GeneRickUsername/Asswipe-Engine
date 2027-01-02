@@ -90,3 +90,8 @@
     - { name: "Hand.R", bone: "hand.R" }
     - { name: "Foot.L", bone: "foot.L" }
     - { name: "Foot.R", bone: "foot.R" }
+    # Clothes go under the armor, so they have places of their own.
+    - { name: "Shirt", bone: "chest" }
+    - { name: "Legs", bone: "hips" }
+    - { name: "Belt", bone: "hips" }
+    - { name: "Hood", bone: "head" }
