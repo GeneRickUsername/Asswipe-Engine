@@ -27,6 +27,7 @@ public static class EditorScreensScenarios
         ("ColliderEditor", () => Sys<ColliderEditorSystem>().Edits, "col:body-remove", "", "col:proto-dropdown"),
         ("CreatureEditor", () => Sys<CreatureEditorSystem>().Edits, "cre:remove", "", "cre:creature-dropdown"),
         ("PlantEditor", () => Sys<PlantEditorSystem>().Edits, "plt:seed", "", "plt:plant-dropdown"),
+        ("HullEditor", () => Sys<HullEditorSystem>().Edits, "hull:deck", "", "hull:hull-dropdown"),
         ("CreatureParts", () => Sys<CreaturePartsSystem>().Edits, "part:remove", "", "part:creature-dropdown"),
         ("ArmorEditor", () => Sys<ArmorEditorSystem>().Edits, "arm:layer-add", "", "arm:piece-dropdown arm:profile-dropdown"),
         ("InventoryEditor", () => Sys<InventoryEditorSystem>().Edits, "inv:armor-remove", "", "inv:inv-dropdown"),

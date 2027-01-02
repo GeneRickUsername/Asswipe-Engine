@@ -66,7 +66,7 @@ public sealed class CraftMeshSystem : EntitySystem
             var t = e.Get<TransformComponent>();
             var scl = t.Scale == default ? Vector3.One : t.Scale;
             Sync(e, ViewKind.Hull, cage.Revision, t.Position, NormalizeOrId(t.Rotation), scl, comp.Collide,
-                slots => HullCageMesher.BuildMesh(cage, slots));
+                slots => HullCageMesher.SharedMesh(cage, slots));
         }
 
         _scratch.Clear();
@@ -155,7 +155,7 @@ public sealed class CraftMeshSystem : EntitySystem
             Drop(existing);
         }
 
-        int slotCount = owner.Has<MaterialComponent>() && owner.Get<MaterialComponent>().Slots is { Count: > 0 } sl ? sl.Count : 6;
+        int slotCount = owner.Has<MaterialComponent>() && owner.Get<MaterialComponent>().Slots is { Count: > 0 } sl ? sl.Count : HullMaterials.Paints.Length;
         var meshData = build(slotCount);
         var view = new BuiltView { Revision = revision, Position = pos, Rotation = rot, Scale = scale, Seen = true };
 
@@ -223,6 +223,7 @@ public sealed class CraftMeshSystem : EntitySystem
         return drawn;
     }
 
+    /// <summary>In the order of <see cref="HullMaterials.Paints"/>.</summary>
     private static MaterialComponent DefaultCraftMaterials() => new()
     {
         Slots =
@@ -238,7 +239,13 @@ public sealed class CraftMeshSystem : EntitySystem
             // 4: WoodDeck (marine teak / timber)
             new MaterialSlot(SurfaceMaterial.Wood,  new Vector3(0.44f, 0.29f, 0.15f), new Vector3(0.34f, 0.21f, 0.11f), new Vector3(0.23f, 0.15f, 0.07f)) { Dirty = 0.14f, Damage = 0.06f },
             // 5: DarkIron (structural chassis / tracks / gun metal)
-            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.17f, 0.19f, 0.22f), new Vector3(0.12f, 0.13f, 0.15f), new Vector3(0.16f, 0.09f, 0.06f)) { Dirty = 0.25f, Damage = 0.20f }
+            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.17f, 0.19f, 0.22f), new Vector3(0.12f, 0.13f, 0.15f), new Vector3(0.16f, 0.09f, 0.06f)) { Dirty = 0.25f, Damage = 0.20f },
+            // 6: White paint (deckhouses)
+            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.78f, 0.78f, 0.74f), new Vector3(0.66f, 0.66f, 0.62f), new Vector3(0.30f, 0.20f, 0.14f)) { Dirty = 0.10f, Damage = 0.04f },
+            // 7: Red lead paint
+            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.48f, 0.09f, 0.06f), new Vector3(0.36f, 0.07f, 0.05f), new Vector3(0.20f, 0.11f, 0.08f)) { Dirty = 0.12f, Damage = 0.06f },
+            // 8: Brass
+            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.72f, 0.53f, 0.22f), new Vector3(0.56f, 0.40f, 0.16f), new Vector3(0.30f, 0.24f, 0.12f)) { Dirty = 0.10f, Damage = 0.03f }
         ]
     };
 

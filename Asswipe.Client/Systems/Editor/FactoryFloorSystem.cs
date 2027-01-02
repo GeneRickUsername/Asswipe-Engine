@@ -3439,7 +3439,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
                 if (dirScale > 1e-6f)
                 {
                     Vector3 localD = localDUnnorm / dirScale;
-                    var mesh = HullCageMesher.BuildMesh(cage);
+                    var mesh = HullCageMesher.SharedMesh(cage);
                     float bestLocalT = float.MaxValue;
                     Vector3 bestLocalN = Vector3.UnitY;
                     bool hitAny = false;
@@ -3550,7 +3550,7 @@ public sealed class FactoryFloorSystem : EntitySystem, ISpawnTarget
         if (!TryGetSelectedHull(out var part, out var cage)) { SetStatus("Place or select a Hull Cage part first."); return; }
         Remember();
         _paintMaterial = (HullMaterialKind)(((int)_paintMaterial + 1) % 6);
-        int slot = Math.Clamp((int)_paintMaterial, 0, 5);
+        int slot = HullMaterials.PaintOf(_paintMaterial);
         int faceIdx = (_hullSculptMode && _sculptFaceIdx >= 0 && _sculptFaceIdx < cage.Faces.Count)
             ? _sculptFaceIdx
             : TryPickHullFace(part, cage);

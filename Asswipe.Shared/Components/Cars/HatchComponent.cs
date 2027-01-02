@@ -35,6 +35,8 @@ public struct HatchComponent : IComponent
     public bool SealsAir;
     /// <summary>Whether seated crew can toggle turned-out mode through this hatch.</summary>
     public bool SupportsTurnedOut;
+    /// <summary>A door: once it is open people walk through it by themselves, and a click shuts it.</summary>
+    public bool IsDoor;
     /// <summary>True when a seated crew member is currently turned out above the cupola.</summary>
     public bool TurnedOut;
     /// <summary>When true, this hatch has an interior dogging/lock wheel that locks it from the inside.</summary>

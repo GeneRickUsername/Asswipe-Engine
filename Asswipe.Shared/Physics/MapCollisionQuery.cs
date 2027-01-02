@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Data.Spills;
+using Asswipe.Shared.Data.Spills;
 using System.Numerics;
 using Silk.NET.Maths;
 using Asswipe.Engine.Extensions;
@@ -89,7 +89,7 @@ public sealed class MapCollisionQuery : IWorldQuery
             var rot = t.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(t.Rotation) : Quaternion.Identity;
             var scl = t.Scale == default ? Vector3.One : t.Scale;
             var absScl = Vector3.Max(Vector3.Abs(scl), new Vector3(0.05f));
-            var mesh = HullCageMesher.BuildMesh(cage);
+            var mesh = HullCageMesher.SharedMesh(cage);
             foreach (var slab in mesh.Colliders)
                 Add(e, t.Position + Vector3.Transform(slab.Center * scl, rot).ToDouble(), Quaternion.Normalize(Quaternion.Concatenate(slab.Rotation, rot)), slab.Size * absScl * 0.5f);
         });

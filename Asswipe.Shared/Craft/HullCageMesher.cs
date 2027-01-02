@@ -29,6 +29,13 @@ public readonly record struct CraftRimEdge(
     int SourceFaceIndex,
     HullSectorKind Sector);
 
+/// <summary>A hatch or a door that was stamped into a hull (see <see cref="PlacedStamp"/>).</summary>
+/// <param name="Across">Along the hinge.</param>
+/// <param name="Width">Along the hinge.</param>
+/// <param name="Length">Away from the hinge.</param>
+/// <param name="IntoHull">The hull isn't airtight while it is open.</param>
+public readonly record struct CraftLid(int Key, Vector3 Center, Vector3 Normal, Vector3 Across, float Width, float Length, float ThicknessMm, bool IsDoor, bool IntoHull);
+
 public sealed class CraftMeshData
 {
     public List<CraftMeshVertex> SolidVertices { get; } = new();
@@ -37,6 +44,10 @@ public sealed class CraftMeshData
     public List<uint> GlassIndices { get; } = new();
     public List<CraftColliderSlab> Colliders { get; } = new();
     public List<CraftRimEdge> RimEdges { get; } = new();
+    /// <summary>The lids of what is stamped into the hull.</summary>
+    public List<CraftLid> Lids { get; } = new();
+    /// <summary>Stamped holes that open into the hull and have nothing to close them.</summary>
+    public int OpenHoles { get; set; }
 }
 
 /// <summary>
@@ -318,26 +329,57 @@ public static class HullCageMesher
         return new Vector2(Vector3.Dot(pos, t) * scale, Vector3.Dot(pos, b) * scale);
     }
 
-    /// <summary>
-    /// Builds solid thickened hull geometry (outer armor + inner cabin walls + capped rim seams), refractive glass panels,
-    /// BepuPhysics/Server oriented slab colliders, and climbable coaming rim edges.
-    /// </summary>
-    public static CraftMeshData BuildMesh(HullCage cage, int totalMaterialSlots = 1)
+    private sealed class Made
     {
-        var data = new CraftMeshData();
-        if (cage.Vertices.Count == 0 || cage.Faces.Count == 0) return data;
+        public int Revision = -1, Level;
+        public HullShell? Shell;
+        public readonly Dictionary<int, CraftMeshData> Meshes = [];
+    }
 
-        int slots = Math.Max(1, totalMaterialSlots);
-        var eval = EvaluateSubdividedSurface(cage);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<HullCage, Made> Kept = new();
+
+    private static Made Keep(HullCage cage)
+    {
+        var made = Kept.GetOrCreateValue(cage);
+        lock (made)
+        {
+            if (made.Revision == cage.Revision && made.Level == cage.SubdivisionLevel) return made;
+            (made.Revision, made.Level, made.Shell) = (cage.Revision, cage.SubdivisionLevel, null);
+            made.Meshes.Clear();
+        }
+        return made;
+    }
+
+    /// <summary>The same as <see cref="BuildMesh"/>, but made only once for each <see cref="HullCage.Revision"/>. It is shared, so nobody may change it.</summary>
+    public static CraftMeshData SharedMesh(HullCage cage, int totalMaterialSlots = 1)
+    {
+        var made = Keep(cage);
+        lock (made)
+        {
+            if (!made.Meshes.TryGetValue(totalMaterialSlots, out var mesh)) made.Meshes[totalMaterialSlots] = mesh = BuildMesh(cage, totalMaterialSlots);
+            return mesh;
+        }
+    }
+
+    /// <summary>The plating with everything that is stamped into it, made once for each <see cref="HullCage.Revision"/>.</summary>
+    public static HullShell SharedShell(HullCage cage)
+    {
+        var made = Keep(cage);
+        lock (made) return made.Shell ??= BuildShell(cage, Plate(EvaluateSubdividedSurface(cage)));
+    }
+
+    /// <summary>The surface with the inside of its plating.</summary>
+    private sealed record Plating(EvaluatedSurface Eval, Vector3[] FaceNormals, Vector3[] Inner, Vector3[] Smooth, Dictionary<(int, int), int> SolidEdgeUsage);
+
+    private static Plating Plate(EvaluatedSurface eval)
+    {
         int vCount = eval.Vertices.Count;
-
         // Compute average vertex outward normal & inward shell thickness per vertex so inner walls stay watertight!
         var vertNormalSum = new Vector3[vCount];
         var vertThickSum = new float[vCount];
         var vertThickCount = new int[vCount];
         var faceNormals = new Vector3[eval.Faces.Count];
         var solidEdgeUsage = new Dictionary<(int, int), int>();
-        var edgeFaceLookup = new Dictionary<(int, int), List<int>>();
 
         for (int fi = 0; fi < eval.Faces.Count; fi++)
         {
@@ -351,8 +393,6 @@ public static class HullCageMesher
             {
                 int a = f.Vertices[i], b = f.Vertices[(i + 1) % n];
                 var ek = EdgeKey(a, b);
-                if (!edgeFaceLookup.TryGetValue(ek, out var fl)) edgeFaceLookup[ek] = fl = new List<int>(2);
-                fl.Add(fi);
                 if (f.Sector == HullSectorKind.Solid)
                 {
                     solidEdgeUsage[ek] = solidEdgeUsage.TryGetValue(ek, out int cnt) ? cnt + 1 : 1;
@@ -389,13 +429,70 @@ public static class HullCageMesher
             float tM = vertThickCount[vi] > 0 ? vertThickSum[vi] / vertThickCount[vi] : 0.035f;
             innerPositions[vi] = eval.Vertices[vi].Position - n * tM;
         }
+        return new Plating(eval, faceNormals, innerPositions, smoothNormals, solidEdgeUsage);
+    }
+
+    private static HullShell BuildShell(HullCage cage, Plating plating)
+    {
+        var shell = new HullShell();
+        var eval = plating.Eval;
+        for (int fi = 0; fi < eval.Faces.Count; fi++)
+        {
+            var f = eval.Faces[fi];
+            int n = f.Vertices.Length;
+            if (n < 3) continue;
+            bool glass = f.Sector == HullSectorKind.Glass;
+            var panel = new HullPanel
+            {
+                Normal = plating.FaceNormals[fi], Face = f.SourceFaceIndex, Whole = fi, Sector = f.Sector, Material = glass ? HullMaterialKind.ArmoredGlass : f.Material,
+                Paint = f.MaterialSlot, ThicknessMm = f.ThicknessMm, Tile = f.DetailTileMetres, Smooth = !glass && cage.SubdivisionLevel > 0 && IsFaceSmooth(f, eval.EdgeCreases)
+            };
+            for (int i = 0; i < n; i++)
+            {
+                int vi = f.Vertices[i];
+                var at = eval.Vertices[vi];
+                bool bare = glass || !plating.SolidEdgeUsage.TryGetValue(EdgeKey(vi, f.Vertices[(i + 1) % n]), out int use) || use < 2;
+                panel.Corners.Add(new HullCorner
+                {
+                    Outer = at.Position, Inner = glass ? at.Position - panel.Normal * MathF.Max(0.012f, f.ThicknessMm * 0.001f) : plating.Inner[vi],
+                    Normal = panel.Smooth ? plating.Smooth[vi] : panel.Normal, Color = at.Color, Edge = bare ? HullEdgeKind.Bare : HullEdgeKind.Joined
+                });
+            }
+            shell.Panels.Add(panel);
+        }
+        shell.Apply(cage.Stamps);
+        return shell;
+    }
+
+    /// <summary>
+    /// Builds solid thickened hull geometry (outer armor + inner cabin walls + capped rim seams), refractive glass panels,
+    /// BepuPhysics/Server oriented slab colliders, and climbable coaming rim edges.
+    /// </summary>
+    public static CraftMeshData BuildMesh(HullCage cage, int totalMaterialSlots = 1)
+    {
+        var data = new CraftMeshData();
+        if (cage.Vertices.Count == 0 || cage.Faces.Count == 0) return data;
+
+        int slots = Math.Max(1, totalMaterialSlots);
+        var eval = EvaluateSubdividedSurface(cage);
+        var plating = Plate(eval);
+        var (faceNormals, innerPositions, smoothNormals, solidEdgeUsage) = (plating.FaceNormals, plating.Inner, plating.Smooth, plating.SolidEdgeUsage);
+        // What nothing is stamped into stays as it is. The rest comes from the shell.
+        HashSet<int>? whole = null;
+        if (cage.Stamps.Count > 0)
+        {
+            var shell = BuildShell(cage, plating);
+            whole = [.. shell.Panels.Where(p => p.Whole >= 0).Select(p => p.Whole)];
+            HullShellMesh.Emit(shell, data, slots);
+        }
+
 
         // Emit outer & inner faces + colliders + rim caps!
         for (int fi = 0; fi < eval.Faces.Count; fi++)
         {
             var f = eval.Faces[fi];
             int n = f.Vertices.Length;
-            if (n < 3) continue;
+            if (n < 3 || whole != null && !whole.Contains(fi)) continue;
 
             if (f.Sector is HullSectorKind.Open or HullSectorKind.Hatch or HullSectorKind.TurretRing or HullSectorKind.MantletOpening)
             {
