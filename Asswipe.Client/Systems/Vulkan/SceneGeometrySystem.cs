@@ -278,7 +278,10 @@ public sealed class SceneGeometrySystem : EntitySystem
             return;
         }
         uint at = (uint)_gbuffer.BoneRegionBase(_frame) + _bones;
-        _animation.DisplayPalette(entity, palette).AsSpan().CopyTo(_gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>().Slice((int)at, palette.Length));
+        Entity paletteEntity = entity.Has<Asswipe.Client.Components.WornClothComponent>()
+            && entity.Get<Asswipe.Client.Components.WornClothComponent>().Skin != Entity.Null
+            ? entity.Get<Asswipe.Client.Components.WornClothComponent>().Skin : entity;
+        _animation.DisplayPalette(paletteEntity, palette).AsSpan().CopyTo(_gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>().Slice((int)at, palette.Length));
         skinned.BoneMatrixOffset = at;
         _uploadedPalettes[palette] = at;
         _bones += (uint)palette.Length;

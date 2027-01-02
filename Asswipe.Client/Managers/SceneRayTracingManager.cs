@@ -1,3 +1,4 @@
+using Asswipe.Client.Components;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Lights;
@@ -40,6 +41,9 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     private readonly List<AccelerationStructureInstanceKHR> _instances = new();
     private readonly List<(Entity Rig, double DistSq)> _dynamicBlasCandidates = new();
     private readonly HashSet<Entity> _dynamicBlasAllowed = new();
+    private readonly List<(Entity Cloth, double DistSq)> _clothBlasCandidates = new();
+    private const int MostPosedClothes = 12;
+    private const double ClothRange = 15.0;
     private int _lastCharacterCount;
 
     /// <summary>Returns true if any TLAS mesh instance's origin falls within the given world-space AABB (used to skip empty wormhole throat raycasts).</summary>
@@ -124,6 +128,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     {
         _instances.Clear();
         _dynamicBlasCandidates.Clear();
+        _clothBlasCandidates.Clear();
         _dynamicBlasAllowed.Clear();
         bool anyGlassInTlas = false;
         var anim = _animation;
@@ -138,9 +143,10 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         // never fall back to bind-pose shadows/reflections due to arbitrary Arch chunk iteration order.
         world.Query(in _meshQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
         {
-            if (!world.Has<SkinnedMeshComponent>(e) || !world.Has<Asswipe.Shared.Components.Bones.SkeletonComponent>(e)) return;
+            bool cloth = world.Has<WornClothComponent>(e);
+            if (!world.Has<SkinnedMeshComponent>(e) || !cloth && !world.Has<Asswipe.Shared.Components.Bones.SkeletonComponent>(e)) return;
             if (world.Has<Asswipe.Client.Systems.Combat.WeaponModelComponent>(e)) return;
-            characterCount++;
+            if (!cloth) characterCount++;
             VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
             if (mesh == null || mesh.BlasDeviceAddress == 0) return;
             int vertCount = mesh.SkinSourceVertices?.Length ?? 0;
@@ -148,9 +154,17 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             ref var skinned = ref world.Get<SkinnedMeshComponent>(e);
             if (!skinned.PaletteValid || skinned.FinalBoneMatrices == null) return;
             double distSq = (transform.WorldMatrix.GetTranslation() - eye).LengthSquared;
-            if (distSq <= dynamicBlasRangeSq)
+            if (cloth)
+            {
+                if (!crowdScene && distSq <= ClothRange * ClothRange) _clothBlasCandidates.Add((e, distSq));
+            }
+            else if (distSq <= dynamicBlasRangeSq)
                 _dynamicBlasCandidates.Add((e, distSq));
         });
+
+        // Clothes are posed for the few people next to the camera, and never in the place of a body.
+        _clothBlasCandidates.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
+        for (int i = 0; i < Math.Min(MostPosedClothes, _clothBlasCandidates.Count); i++) _dynamicBlasAllowed.Add(_clothBlasCandidates[i].Cloth);
 
         if (_dynamicBlasCandidates.Count > maxDynamicBlas)
         {
@@ -176,6 +190,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             ulong blasAddress = mesh.BlasDeviceAddress, posed = 0;
             bool isWeapon = world.Has<Asswipe.Client.Systems.Combat.WeaponModelComponent>(e);
             bool isSkinned = world.Has<SkinnedMeshComponent>(e);
+            // Cloth that isn't posed would stand there with its arms out. The body under it has nearly the same shadow.
+            if (isSkinned && world.Has<WornClothComponent>(e) && !_dynamicBlasAllowed.Contains(e)) return;
             if (isSkinned)
             {
                 ref var skinned = ref world.Get<SkinnedMeshComponent>(e);
@@ -188,7 +204,9 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
                 // or meshes > 32k verts: their pre-built static BLAS is already accurate and costs 0.00 ms/frame!
                 if (_dynamicBlasAllowed.Contains(e))
                 {
-                    bool skipSkin = anim != null && anim.ReusePalette(e);
+                    Entity cadenceEntity = world.Has<WornClothComponent>(e) && world.Get<WornClothComponent>(e).Skin != Entity.Null
+                        ? world.Get<WornClothComponent>(e).Skin : e;
+                    bool skipSkin = anim != null && anim.ReusePalette(cadenceEntity);
                     blasAddress = _skinnedBlas.GetOrUpdate(e, meshComp.MeshId, mesh, skinned.FinalBoneMatrices!, bufferManager, skipSkin, out posed);
                     if (blasAddress == 0) blasAddress = mesh.BlasDeviceAddress;
                 }

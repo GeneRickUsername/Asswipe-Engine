@@ -28,6 +28,8 @@ public static class SurfaceTextureGenerator
         SurfaceMaterial.Plaster => Build(size, Plaster),
         SurfaceMaterial.Stone => Build(size, Stone),
         SurfaceMaterial.Mud => Build(size, Mud),
+        SurfaceMaterial.Cloth => Build(size, Cloth),
+        SurfaceMaterial.Mail => Build(size, Mail),
         _ => Build(size, Plastic),
     };
 
@@ -176,6 +178,42 @@ public static class SurfaceTextureGenerator
         // Low A = glossy wet puddle mud; High A = matte rough dried mud clods
         float rough = 0.92f - wetness * 0.76f;
         return new Vector4(Smooth(0.35f, 0.75f, clods), pebbles, Math.Clamp(grain, 0.1f, 0.95f), Math.Clamp(rough, 0.08f, 0.98f));
+    }
+
+    private static Vector4 Cloth(float u, float v)
+    {
+        // A twill: each thread goes over two and under two, one step further on every row, so the weave runs in slanted ribs.
+        const int threads = 64;
+        float x = u * threads, y = v * threads;
+        int ix = (int)MathF.Floor(x), iy = (int)MathF.Floor(y);
+        bool over = Wrap(ix + iy, 4) < 2;
+        float across = over ? x - ix : y - iy;
+        float round = MathF.Sin(across * MathF.PI);
+        float slub = Value(u, v, 32, 131) - 0.5f;
+        float worn = Smooth(0.62f, 0.85f, Fbm(u, v, 3, 3, 137));
+        return new Vector4(over ? 0f : 0.8f, worn * 0.15f, 0.32f + round * 0.2f + slub * 0.08f, 0.5f + (1f - round) * 0.3f);
+    }
+
+    private static Vector4 Mail(float u, float v)
+    {
+        // Rows of rings that lap over each other, every other row half a ring along, as four in one mail hangs.
+        const int rings = 20;
+        float nearest = 1f, lit = 0f;
+        for (int row = -1; row <= 2; row++)
+        {
+            float y = v * rings - MathF.Floor(v * rings) - row - 0.5f;
+            int at = (int)MathF.Floor(v * rings) + row;
+            float x = u * rings + (Wrap(at, 2) == 0 ? 0f : 0.5f);
+            x -= MathF.Floor(x) + 0.5f;
+            float off = MathF.Abs(MathF.Sqrt(x * x + y * y * 0.4f) - 0.43f) / 0.14f;
+            if (off >= nearest) continue;
+            nearest = off;
+            lit = 0.5f - y * 0.35f;
+        }
+        float wire = 1f - Smooth(0.7f, 1f, nearest);
+        float round = MathF.Sqrt(MathF.Max(0f, 1f - nearest * nearest));
+        float rust = Smooth(0.6f, 0.9f, Fbm(u, v, 4, 4, 139));
+        return new Vector4(1f - wire, rust * 0.2f * wire, 0.15f + wire * (0.2f + round * 0.3f * (0.6f + lit)), 0.75f - round * 0.35f);
     }
 
     private static Vector4 Plastic(float u, float v)

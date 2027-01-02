@@ -1,0 +1,44 @@
+# Clothes made of soft parts that are cut from the wearer's body and hard parts that are models on top (ClothingComponent). Each part has a name, and an
+# entity with a parent says only which numbers of which part are different.
+- type: entity
+  id: BlueJeans
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 24
+  - type: Transform
+  - type: ArmorPiece
+    name: "Blue jeans"
+    socket: "Legs"
+    bone: "hips"
+  - type: Clothing
+    layer: 2
+    soft:
+      "Legs": { kind: Pants, color: [0.09, 0.14, 0.27], accent: [0.20, 0.26, 0.38], pattern: 8, thicknessMm: 1.5, loose: 0.009, rise: 0.01 }
+    hard:
+      "Button": { mesh: "Assets/Models/sphere.obj", bone: hips, offset: [0, 0.1, 0.165], scale: [0.01, 0.01, 0.005], color: [0.6, 0.42, 0.2], material: "" }
+
+# The same pair, flared from the knee down.
+- type: entity
+  id: FlaredJeans
+  parent: BlueJeans
+  components:
+  - type: ArmorPiece
+    name: "Flared jeans"
+    socket: "Legs"
+    bone: "hips"
+  - type: Clothing
+    soft:
+      "Legs": { flare: 0.1, flareFrom: 0.45, leg: 1.07 }
+
+- type: entity
+  id: JeanShorts
+  parent: BlueJeans
+  components:
+  - type: ArmorPiece
+    name: "Jean shorts"
+    socket: "Legs"
+    bone: "hips"
+  - type: Clothing
+    soft:
+      "Legs": { leg: 0.32, flare: 0.02, flareFrom: 0 }

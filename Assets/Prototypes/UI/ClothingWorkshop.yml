@@ -1,0 +1,461 @@
+# Clothes out of soft parts (cut from the body by numbers) and hard parts (models on top). ClothingWorkshopSystem drives every named widget.
+# Actions:
+#   cloth:garment-dropdown, cloth:kind-dropdown, cloth:new, cloth:variant     what is open
+#   cloth:part-dropdown, cloth:add-soft, cloth:source-dropdown, cloth:add-hard, cloth:copy, cloth:remove, cloth:rename     its parts
+#   cloth:place, cloth:space, cloth:as-parent, cloth:color r g b (0 to 255), cloth:prop-*     the picked part
+#   cloth:with-dropdown      something else that the figure wears meanwhile
+#   cloth:save-hard          an entity out of a model file
+#   cloth:revert, cloth:save
+- type: widget
+  id: ClothingWorkshop
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: ClothingWorkshop
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: GarmentPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      pivot: [0, 0]
+      position: [12, 12]
+      size: [326, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: CLOTHING WORKSHOP
+        font: stencil
+        fontSize: 22
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [302, 50]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Garment"
+    - widget: AnimEditorDropButton
+      name: GarmentLabel
+      components:
+      - type: WidgetRect
+        size: [302, 26]
+      - type: WidgetClickAction
+        action: "cloth:garment-dropdown"
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [302, 26]
+      - type: WidgetText
+        text: "Make a variant of it"
+      - type: WidgetClickAction
+        action: "cloth:variant"
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Soft part: new garment, or one more part"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: KindLabel
+        components:
+        - type: WidgetRect
+          size: [112, 26]
+        - type: WidgetClickAction
+          action: "cloth:kind-dropdown"
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [86, 26]
+        - type: WidgetText
+          text: "New"
+        - type: WidgetClickAction
+          action: "cloth:new"
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [88, 26]
+        - type: WidgetText
+          text: "Add"
+        - type: WidgetClickAction
+          action: "cloth:add-soft"
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Hard part: an entity or a model of the game"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: SourceLabel
+        components:
+        - type: WidgetRect
+          size: [206, 26]
+        - type: WidgetClickAction
+          action: "cloth:source-dropdown"
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [88, 26]
+        - type: WidgetText
+          text: "Put on"
+        - type: WidgetClickAction
+          action: "cloth:add-hard"
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Also wears"
+    - widget: AnimEditorDropButton
+      name: WithLabel
+      components:
+      - type: WidgetRect
+        size: [302, 26]
+      - type: WidgetClickAction
+        action: "cloth:with-dropdown"
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Save (another name makes a new entity)"
+    - widget: TextField
+      name: NameInput
+      components:
+      - type: WidgetRect
+        size: [302, 28]
+      - type: WidgetText
+        fontSize: 13
+        padding: [8, 4, 8, 4]
+      - type: WidgetTextInput
+        placeholder: garment name
+        action: cloth:save
+        maxLength: 64
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [147, 26]
+        - type: WidgetText
+          text: "Revert"
+        - type: WidgetClickAction
+          action: "cloth:revert"
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [147, 26]
+        - type: WidgetText
+          text: "Save"
+        - type: WidgetClickAction
+          action: "cloth:save"
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetShortcut
+          key: S
+    - widget: SmallButton
+      components:
+      - type: WidgetRect
+        size: [302, 26]
+      - type: WidgetText
+        text: "Armor Workshop"
+      - type: WidgetClickAction
+        action: "screen:ArmorWorkshop"
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+  - name: PartPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [326, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Part"
+    - widget: AnimEditorDropButton
+      name: PartLabel
+      components:
+      - type: WidgetRect
+        size: [302, 26]
+      - type: WidgetClickAction
+        action: "cloth:part-dropdown"
+    - widget: TextField
+      name: PartInput
+      components:
+      - type: WidgetRect
+        size: [302, 28]
+      - type: WidgetText
+        fontSize: 13
+        padding: [8, 4, 8, 4]
+      - type: WidgetTextInput
+        placeholder: part name
+        action: cloth:rename
+        maxLength: 64
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [95, 26]
+        - type: WidgetText
+          text: "Copy"
+        - type: WidgetClickAction
+          action: "cloth:copy"
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [95, 26]
+        - type: WidgetText
+          text: "As parent"
+        - type: WidgetClickAction
+          action: "cloth:as-parent"
+      - widget: DangerButton
+        components:
+        - type: WidgetRect
+          size: [95, 26]
+        - type: WidgetText
+          text: "Remove"
+          fontSize: 14
+          padding: [10, 4, 10, 4]
+        - type: WidgetClickAction
+          action: "cloth:remove"
+    - name: PropTable              # every number as a row (PropertyTable.cs)
+      components:
+      - type: WidgetRect
+        size: [302, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+      - type: WidgetInteractable
+        blocksInput: true
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 230 226 218"
+        - type: WidgetStateColors
+          normal: [0.90, 0.89, 0.85, 1.0]
+          hovered: [1.00, 1.00, 1.00, 1.0]
+          pressed: [0.72, 0.71, 0.68, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 128 128 128"
+        - type: WidgetStateColors
+          normal: [0.50, 0.50, 0.50, 1.0]
+          hovered: [0.60, 0.60, 0.60, 1.0]
+          pressed: [0.40, 0.40, 0.40, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 34 34 36"
+        - type: WidgetStateColors
+          normal: [0.13, 0.13, 0.14, 1.0]
+          hovered: [0.16, 0.16, 0.17, 1.0]
+          pressed: [0.11, 0.11, 0.11, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 150 28 24"
+        - type: WidgetStateColors
+          normal: [0.59, 0.11, 0.09, 1.0]
+          hovered: [0.71, 0.13, 0.11, 1.0]
+          pressed: [0.47, 0.09, 0.08, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 196 96 24"
+        - type: WidgetStateColors
+          normal: [0.77, 0.38, 0.09, 1.0]
+          hovered: [0.92, 0.45, 0.11, 1.0]
+          pressed: [0.61, 0.30, 0.08, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 214 178 70"
+        - type: WidgetStateColors
+          normal: [0.84, 0.70, 0.27, 1.0]
+          hovered: [1.00, 0.84, 0.33, 1.0]
+          pressed: [0.67, 0.56, 0.22, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 40 92 38"
+        - type: WidgetStateColors
+          normal: [0.16, 0.36, 0.15, 1.0]
+          hovered: [0.19, 0.43, 0.18, 1.0]
+          pressed: [0.13, 0.29, 0.12, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 26 98 96"
+        - type: WidgetStateColors
+          normal: [0.10, 0.38, 0.38, 1.0]
+          hovered: [0.12, 0.46, 0.45, 1.0]
+          pressed: [0.08, 0.31, 0.30, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 30 52 120"
+        - type: WidgetStateColors
+          normal: [0.12, 0.20, 0.47, 1.0]
+          hovered: [0.14, 0.24, 0.56, 1.0]
+          pressed: [0.09, 0.16, 0.38, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 88 36 104"
+        - type: WidgetStateColors
+          normal: [0.35, 0.14, 0.41, 1.0]
+          hovered: [0.41, 0.17, 0.49, 1.0]
+          pressed: [0.28, 0.11, 0.33, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 112 72 40"
+        - type: WidgetStateColors
+          normal: [0.44, 0.28, 0.16, 1.0]
+          hovered: [0.53, 0.34, 0.19, 1.0]
+          pressed: [0.35, 0.23, 0.13, 1.0]
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [17.5, 22]
+        - type: WidgetText
+          text: ""
+        - type: WidgetClickAction
+          action: "cloth:color 196 140 150"
+        - type: WidgetStateColors
+          normal: [0.77, 0.55, 0.59, 1.0]
+          hovered: [0.92, 0.66, 0.71, 1.0]
+          pressed: [0.61, 0.44, 0.47, 1.0]
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PlaceButton
+        components:
+        - type: WidgetRect
+          size: [147, 26]
+        - type: WidgetText
+          text: "Move with mouse"
+        - type: WidgetClickAction
+          action: "cloth:place"
+      - widget: SmallButton
+        name: SpaceButton
+        components:
+        - type: WidgetRect
+          size: [147, 26]
+        - type: WidgetText
+          text: "Axes: part"
+        - type: WidgetClickAction
+          action: "cloth:space"
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Make an entity of this model file"
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: HardInput
+        components:
+        - type: WidgetRect
+          size: [206, 28]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: entity name
+          action: cloth:save-hard
+          maxLength: 64
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [88, 26]
+        - type: WidgetText
+          text: "Save"
+        - type: WidgetClickAction
+          action: "cloth:save-hard"

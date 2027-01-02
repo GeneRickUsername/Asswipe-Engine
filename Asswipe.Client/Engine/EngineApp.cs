@@ -96,6 +96,10 @@ public abstract class EngineApp : EngineClass, IDisposable
     private int _editorCaptureStep;
     private int _editorCaptureWaitFrames;
 
+    private string? _clothingCaptureDir;
+    private int _clothingCaptureStep;
+    private int _clothingCaptureWaitFrames;
+
     private string? _benchMap;
     private string _benchProto = "BlueHeavyTrooper";
     private string _benchMode = "normal";
@@ -188,6 +192,13 @@ public abstract class EngineApp : EngineClass, IDisposable
         _editorCaptureDir = outDir;
         _editorCaptureStep = 0;
         _editorCaptureWaitFrames = 12;
+    }
+
+    public void ConfigureClothingCapture(string outDir)
+    {
+        _clothingCaptureDir = outDir;
+        _clothingCaptureStep = 0;
+        _clothingCaptureWaitFrames = 10;
     }
 
     /// <summary>When false, skips the 60 FPS sleep cap (used by benchmarks and headless test scenarios).</summary>
@@ -414,7 +425,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (Window.FramebufferSize.X <= 0 || Window.FramebufferSize.Y <= 0) return;
 
         var swapchain = Vulkan.PrimaryTarget.Swapchain;
-        bool deterministicMode = FixedFrameDelta != null || (_screenshotOutPath != null && !_screenshotProfilers) || _animCaptureDir != null || _editorCaptureDir != null || _benchMap != null;
+        bool deterministicMode = FixedFrameDelta != null || (_screenshotOutPath != null && !_screenshotProfilers) || _animCaptureDir != null || _editorCaptureDir != null || _clothingCaptureDir != null || _benchMap != null;
         bool bypassEnabled = !deterministicMode && (IoCManager.TryResolve<Asswipe.Client.Systems.GraphicsSettingsSystem>()?.Current.RenderBypass ?? false);
 
         long tr0 = Stopwatch.GetTimestamp();
@@ -773,6 +784,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (_editorCaptureDir != null)
         {
             StepEditorCapture(swapchain);
+        }
+        if (_clothingCaptureDir != null)
+        {
+            StepClothingCapture(swapchain);
         }
 
         if (_benchMap != null)
@@ -1362,8 +1377,149 @@ public abstract class EngineApp : EngineClass, IDisposable
                     }
                     Console.WriteLine($"  GPU {"TOTAL",-28} {gpuSum,7:F3} ms");
                 }
+                // Showcase PR #428's 5 new landmark buildings ("New Building" + "Start over as") on a spacious anchored lot!
                 editor.Houses.Revert();
-                _editorCaptureDir = null;
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null)
+                    {
+                        var liveTown = IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid);
+                        if (liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan) && plan.Buildings.Count > 0)
+                        {
+                            // Clear neighboring lots on the same road edge so 20-25 m landmarks (TownChurch, CastleKeep) fit cleanly!
+                            var picked = plan.Buildings[^1];
+                            var facing = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, picked.Rotation);
+                            var up = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, picked.Rotation);
+                            var eye = picked.Position + new Silk.NET.Maths.Vector3D<double>(up.X * 3.0 + facing.X * 8.0, up.Y * 3.0 + facing.Y * 8.0, up.Z * 3.0 + facing.Z * 8.0);
+                            if (editor.Pick(eye, System.Numerics.Vector3.Normalize(-facing - up * 0.1f), new System.Numerics.Vector2(-9999f), out int uid))
+                            {
+                                editor.Select(uid);
+                                editor.Handle("map:house-new");
+                                editor.SetProperty("Edit", "Shape");
+                                editor.SetProperty("Start over as", "Storybook Inn");
+                            }
+                            editor.View.Distance = 28f;
+                            editor.View.Pitch = 0.25f;
+                        }
+                    }
+                }
+                _editorCaptureStep = 14;
+                _editorCaptureWaitFrames = 30;
+                break;
+            case 14:
+            case 15:
+            case 16:
+            case 17:
+            case 18:
+                {
+                    string[] names = ["14_building_storybook_inn.png", "15_building_town_church.png", "16_building_clock_tower.png", "17_building_castle_keep.png", "18_building_town_hall.png"];
+                    string[] next = ["Town Church", "Clock Tower", "Castle Keep", "Town Hall", ""];
+                    float[] dists = [34f, 30f, 34f, 30f, 26f];
+                    int idx = _editorCaptureStep - 14;
+                    Save(names[idx]);
+                    if (next[idx].Length > 0)
+                    {
+                        editor.SetProperty("Edit", "Shape");
+                        editor.SetProperty("Start over as", next[idx]);
+                        var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                        var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                        if (townEnt != null)
+                        {
+                            var liveTown = IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid);
+                            if (liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var updated))
+                            {
+                                var lot = updated.Buildings.FirstOrDefault(b => b.BuildingId == editor.Houses.Id);
+                                if (!string.IsNullOrEmpty(lot.LotKey))
+                                {
+                                    var up = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, lot.Rotation);
+                                    editor.View.PreciseFocus = lot.Position + new Silk.NET.Maths.Vector3D<double>(up.X * (lot.Height * 0.42f), up.Y * (lot.Height * 0.42f), up.Z * (lot.Height * 0.42f));
+                                }
+                            }
+                        }
+                        editor.View.Distance = dists[idx];
+                        editor.View.Pitch = 0.24f;
+                        _editorCaptureStep++;
+                        _editorCaptureWaitFrames = 30;
+                    }
+                    else
+                    {
+                        editor.Houses.Revert();
+                        _editorCaptureDir = null;
+                        RequestClose();
+                    }
+                }
+                break;
+        }
+    }
+
+    private void StepClothingCapture(VulkanSwapchain swapchain)
+    {
+        var screens = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.UiScreenSystem>();
+        var shop = IoCManager.Resolve<Asswipe.Client.Systems.Editor.ClothingWorkshopSystem>();
+
+        void Save(string name)
+        {
+            Directory.CreateDirectory(_clothingCaptureDir!);
+            string path = Path.Combine(_clothingCaptureDir!, name);
+            var img = swapchain.SwapchainImages[swapchain.ImageIndex];
+            TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, path);
+            Console.WriteLine($"[ClothingCapture] Saved {Path.GetFullPath(path)}");
+        }
+
+        if (_clothingCaptureStep == 0)
+        {
+            screens.Show(Asswipe.Client.Systems.Editor.ClothingWorkshopSystem.ScreenId);
+            _clothingCaptureStep = 1;
+            _clothingCaptureWaitFrames = 25;
+            return;
+        }
+        if (!shop.Ready || --_clothingCaptureWaitFrames > 0) return;
+
+        switch (_clothingCaptureStep)
+        {
+            case 1:
+                shop.Load("BlueJeans");
+                shop.WearWith("WhiteTShirt");
+                shop.View.Yaw = 0.35f;
+                shop.View.Pitch = 0.14f;
+                shop.View.Distance = 2.6f;
+                _clothingCaptureStep = 2;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 2:
+                Save("01_clothing_jeans_tshirt.png");
+                shop.Load("FlaredJeans");
+                shop.WearWith("TrouserBelt");
+                shop.View.Yaw = -0.45f;
+                shop.View.Pitch = 0.12f;
+                shop.View.Distance = 2.6f;
+                _clothingCaptureStep = 3;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 3:
+                Save("02_clothing_flared_belt.png");
+                shop.Load("MailHauberk");
+                shop.WearWith("MailCoif");
+                shop.View.Yaw = 0.40f;
+                shop.View.Pitch = 0.14f;
+                shop.View.Distance = 2.5f;
+                _clothingCaptureStep = 4;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 4:
+                Save("03_clothing_mail_hauberk_coif.png");
+                shop.Load("HelmetOverCoif");
+                shop.WearWith("Jumpsuit");
+                shop.View.Yaw = -0.35f;
+                shop.View.Pitch = 0.16f;
+                shop.View.Distance = 2.4f;
+                _clothingCaptureStep = 5;
+                _clothingCaptureWaitFrames = 20;
+                break;
+            case 5:
+                Save("04_clothing_helmet_over_coif.png");
+                _clothingCaptureDir = null;
                 RequestClose();
                 break;
         }

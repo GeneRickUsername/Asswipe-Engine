@@ -1,0 +1,49 @@
+- type: entity
+  id: WhiteTShirt
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 9
+  - type: Transform
+  - type: ArmorPiece
+    name: "White T-shirt"
+    socket: "Shirt"
+    bone: "chest"
+  - type: Clothing
+    layer: 1
+    soft:
+      "Shirt": { kind: Shirt, color: [0.72, 0.72, 0.69], accent: [0.62, 0.62, 0.59], pattern: 10, sleeve: 0.33, sleeveFlare: 0.012, flareFrom: 0, neckDrop: 0.05, tail: 0.1, loose: 0.01 }
+
+# A tunic of mail to the middle of the thigh, over whatever is under it.
+- type: entity
+  id: MailHauberk
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 60
+  - type: Transform
+  - type: ArmorPiece
+    name: "Mail hauberk"
+    socket: "Chest"
+    bone: "chest"
+  - type: Clothing
+    layer: 4
+    soft:
+      "Mail": { kind: Shirt, surface: Mail, color: [0.48, 0.49, 0.52], accent: [0.05, 0.05, 0.06], pattern: 5, material: Mail, thicknessMm: 3, thickness: 0.005, loose: 0.01, smooth: 0.6, sleeve: 0.5, sleeveFlare: 0.02, neckDrop: 0.06, neckWidth: 0.05, tail: 0.42, tailFlare: 0.06 }
+
+- type: entity
+  id: Jumpsuit
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 40
+  - type: Transform
+  - type: ArmorPiece
+    name: "Jumpsuit"
+    socket: "Shirt"
+    bone: "chest"
+  - type: Clothing
+    layer: 1
+    soft:
+      "Suit": { kind: Suit, color: [0.42, 0.16, 0.05], accent: [0.34, 0.12, 0.04], pattern: 7, thicknessMm: 1.5, loose: 0.014, neckDrop: 0.06, collar: 0.02 }
+      "Waistband": { kind: Belt, color: [0.24, 0.09, 0.03], accent: [0.2, 0.07, 0.02], width: 0.05, loose: 0.018, material: "" }
