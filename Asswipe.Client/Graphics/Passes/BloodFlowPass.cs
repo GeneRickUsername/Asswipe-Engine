@@ -75,6 +75,17 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     public float StuckSeconds = 0.75f;
     public float ParcelLife = 8f;
     public bool Enabled = true;
+    /// <summary>Seconds for a full film of water (255 units) to dry/evaporate in open air (wet mud -> matte cracked dry mud).</summary>
+    public float DrySeconds = 55f;
+    private readonly List<int> _dryLayers = new();
+    private float _dryAccum;
+
+    /// <summary>Queue a resident layer for GPU water drying/snow melting on the next dry tick.</summary>
+    public void QueueDryLayers(IEnumerable<int> layers)
+    {
+        _dryLayers.Clear();
+        _dryLayers.AddRange(layers);
+    }
 
     public VulkanBuffer Vertices { get; private set; } = null!;
     public VulkanBuffer Triangles { get; private set; } = null!;
@@ -528,7 +539,18 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         for (int l = 0; l < Layers; l++) _bodies[l] = default;
 
         LastEmits = _emits.Count;
-        if (!Enabled || (!any && _emits.Count == 0)) { _emits.Clear(); return; }
+        // Accumulate evaporation tick (1 unit of 255 every DrySeconds/255 ≈ 0.21s -> ~5 Hz, < 0.02 ms GPU!)
+        uint dryUnits = 0;
+        if (DrySeconds > 0f && _dryLayers.Count > 0)
+        {
+            _dryAccum += dt * (255f / DrySeconds);
+            if (_dryAccum >= 1f)
+            {
+                dryUnits = (uint)Math.Clamp((int)_dryAccum, 1, 8);
+                _dryAccum -= dryUnits;
+            }
+        }
+        if (!Enabled || (!any && _emits.Count == 0 && dryUnits == 0)) { _emits.Clear(); return; }
 
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, _pipeline);
         DescriptorSet set = _set;
@@ -560,7 +582,8 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.ComputeShaderBit,
             0, 1, &toCompute, 0, null, 0, null);
 
-        if (_emits.Count > 0)
+        bool hadEmits = _emits.Count > 0;
+        if (hadEmits)
         {
             var dst = Emits.GetMappedSpan<GpuEmit>().Slice((int)push.EmitBase, _emits.Count);
             for (int i = 0; i < _emits.Count; i++) dst[i] = _emits[i];
@@ -573,10 +596,31 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             _emits.Clear();
         }
 
-        push.Mode = 1;
-        push.Count = (uint)(Layers * ParcelsPerBody);
-        vk.CmdPushConstants(cmd, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Push), &push);
-        vk.CmdDispatch(cmd, (push.Count + 63) / 64, 1, 1);
+        if (any || hadEmits)
+        {
+            push.Mode = 1;
+            push.Count = (uint)(Layers * ParcelsPerBody);
+            vk.CmdPushConstants(cmd, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Push), &push);
+            vk.CmdDispatch(cmd, (push.Count + 63) / 64, 1, 1);
+        }
+
+        if (dryUnits > 0 && _dryLayers.Count > 0)
+        {
+            if (any)
+            {
+                MemoryBarrier beforeDry = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.ShaderWriteBit, DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit };
+                vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit, 0, 1, &beforeDry, 0, null, 0, null);
+            }
+            push.Mode = 2;
+            push.EmitBase = dryUnits;
+            uint groups = (uint)((Size * Size + 63) / 64);
+            for (int d = 0; d < _dryLayers.Count; d++)
+            {
+                push.BodyBase = (uint)_dryLayers[d];
+                vk.CmdPushConstants(cmd, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Push), &push);
+                vk.CmdDispatch(cmd, groups, 1, 1);
+            }
+        }
 
         // The g-buffer reads the blood; the host reads the drips after the fence.
         MemoryBarrier toFragment = new()

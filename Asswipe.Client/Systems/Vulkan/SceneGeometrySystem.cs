@@ -19,6 +19,7 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
@@ -78,7 +79,14 @@ public sealed class SceneGeometrySystem : EntitySystem
     }
 
     [Dependency] private Animation.AnimationEvaluationSystem _animation = default!;
+    private WindSystem? _wind;
+    private float _clothTime;
     private static readonly QueryDescription Meshes = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
+
+    public override void Update(float deltaTime)
+    {
+        _clothTime = (_clothTime + MathF.Min(deltaTime, 0.1f)) % 1000f;
+    }
 
     private readonly Dictionary<int, Scene> _scenes = new();
     private readonly Stack<Scene> _scenePool = new();
@@ -187,14 +195,17 @@ public sealed class SceneGeometrySystem : EntitySystem
                 if (mc.Slots is { Count: > 0 } sl)
                 {
                     if (sl.Count == 1 && sl[0].IsGlass) glassOnly = true;
-                    // Pure opaque surface-material meshes (no glass slots, no Bayer-dithered mud roads) use the
-                    // zero-discard gbuffer.frag with layout(early_fragment_tests) in; for native single-pass Early-Z!
-                    cutout = glassOnly;
+                    // Pure opaque surface-material meshes (no glass slots, no Bayer-dithered mud/mail/torn cloth/LOD fade)
+                    // use the zero-discard gbuffer.frag with layout(early_fragment_tests) in; for native single-pass Early-Z!
+                    cutout = glassOnly || (isSkinned && distSq > 190.0 * 190.0);
                     if (!cutout)
                     {
                         for (int si = 0; si < sl.Count; si++)
                         {
-                            if (sl[si].IsGlass || sl[si].Type == SurfaceMaterial.Mud)
+                            if (sl[si].IsGlass
+                                || sl[si].Type == SurfaceMaterial.Mud
+                                || sl[si].Type == SurfaceMaterial.Mail
+                                || (sl[si].Type == SurfaceMaterial.Cloth && (sl[si].Damage > 0.20f || _bodyDamage.LayerOf(e) != 0)))
                             {
                                 cutout = true;
                                 break;
@@ -310,6 +321,21 @@ public sealed class SceneGeometrySystem : EntitySystem
             }
             else Warn(ref _materialSlotOverflowWarned, $"Material slot SSBO full ({GBufferRenderPass.MaxMaterialSlotsPerFrame} slots per frame); extra meshes draw without materials.");
         }
+        float clothWindX = 0f, clothWindZ = 0f, clothTime = 0f;
+        if (e.Has<Asswipe.Client.Components.WornClothComponent>())
+        {
+            _wind ??= Asswipe.Engine.IoCManager.TryResolve<WindSystem>();
+            var wPos = world.GetTranslation();
+            var wVec = _wind != null && _wind.Field.Any ? _wind.Field.At(wPos, out _) : Vector3.Zero;
+            // Add subtle gentle planetary/ambient air motion so hanging skirts & hems feel alive even in calm air
+            bool onPlanet = _ground.Trees.Count > 0;
+            float ambientSpeed = onPlanet ? 2.1f : 0.22f;
+            clothWindX = wVec.X + ambientSpeed;
+            clothWindZ = wVec.Z + ambientSpeed * 0.42f;
+            bool isMail = e.Has<MaterialComponent>() && e.Get<MaterialComponent>().Slots is { Count: > 0 } ms && ms[0].Type == SurfaceMaterial.Mail;
+            clothTime = isMail ? -(_clothTime + 1f) : (_clothTime + 1f);
+        }
+
         return new InstanceData
         {
             WorldMatrix = (world * Matrix4X4.CreateTranslation(-origin)).ToFloat(),
@@ -318,7 +344,10 @@ public sealed class SceneGeometrySystem : EntitySystem
             MaterialSlotCount = slotCount,
             // This body's layer in the damage texture array (0 = never hit: the shader skips it).
             DamageLayer = _bodyDamage.LayerOf(e),
-            Glow = e.Has<GlowComponent>() ? MathF.Max(e.Get<GlowComponent>().Strength, 0f) : 0f
+            Glow = e.Has<GlowComponent>() ? MathF.Max(e.Get<GlowComponent>().Strength, 0f) : 0f,
+            ClothWindX = clothWindX,
+            ClothWindZ = clothWindZ,
+            ClothTime = clothTime
         };
     }
 

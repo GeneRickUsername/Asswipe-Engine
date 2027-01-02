@@ -468,6 +468,23 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         if (effectorWorld.HasValue && spec.TargetIsSocket)
             aimTarget -= Vector3.Transform(spec.EffectorSocketPosition, effectorWorld.Value);
 
+        // Collect rig body-avoidance capsules for 4-bone human arms (clavicle + upper_arm + forearm + hand) too,
+        // not only 3-bone chains, so defensive intercepts and FABRIK reaches never clip forearms through the ribcage!
+        _capsules.Clear();
+        if (spec.AvoidBody)
+        {
+            CollectCapsules(rigEntity, origin, ComputeWorldRotation(rigEntity));
+            if (_capsules.Count > 0)
+            {
+                float armRad = MathF.Max(0.042f, spec.LimbRadius);
+                Span<Asswipe.Shared.Animation.TorsoCapsule> caps = stackalloc Asswipe.Shared.Animation.TorsoCapsule[Math.Min(_capsules.Count, 8)];
+                for (int ci = 0; ci < caps.Length; ci++)
+                    caps[ci] = new Asswipe.Shared.Animation.TorsoCapsule(_capsules[ci].A, _capsules[ci].B, _capsules[ci].Radius);
+                aimTarget = Asswipe.Shared.Animation.TorsoAvoidance.PushPointOutOfCapsules(aimTarget, armRad, caps, forwardBias: 0f);
+            }
+        }
+        var avoid4 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_capsules);
+
         // The source bone's limit is measured from where the chain starts out (the animated or rest pose).
         _rootReference = _limits[0].Type != IKConstraintType.None ? _initialPositions[1] - _initialPositions[0] : Vector3.Zero;
         var result = FabrikSolver.Solve(
@@ -488,21 +505,23 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             FabrikSolver.ApplyPole(_positions.AsSpan(0, n), (spec.PolePosition - origin).ToFloat());
 
         // A clavicle makes a human arm a four-joint chain. Keep its FABRIK shoulder
-        // placement, then close the elbow analytically against the actual wrist target whenever a pole or rigid grip is active.
-        if ((spec.RigidGrip || spec.HasPole) && n > 3 && _limits[n - 2] is { Type: IKConstraintType.Hinge, AllowTwist: true } elbow &&
-            Vector3.DistanceSquared(_positions[n - 1], aimTarget) > spec.Tolerance * spec.Tolerance)
+        // placement, then close the elbow analytically against the actual wrist target whenever a pole, rigid grip,
+        // or body-avoidance capsule is active.
+        if ((spec.RigidGrip || spec.HasPole || !avoid4.IsEmpty) && n > 3 && _limits[n - 2] is { Type: IKConstraintType.Hinge, AllowTwist: true } elbow &&
+            (Vector3.DistanceSquared(_positions[n - 1], aimTarget) > spec.Tolerance * spec.Tolerance || !avoid4.IsEmpty))
         {
             var settings = new FabrikSolver.TwoBoneSettings
             {
                 MinBend = MathF.Max(0f, elbow.MinHingeRadians),
                 MaxBend = MathF.Max(elbow.MaxHingeRadians, -elbow.MinHingeRadians),
+                LimbRadius = MathF.Max(0.042f, spec.LimbRadius),
                 KeepCurrentPlane = true,
                 HasPole = spec.HasPole,
                 Pole = (spec.PolePosition - origin).ToFloat()
             };
             var arm = _positions.AsSpan(n - 3, 3);
             result = FabrikSolver.SolveTwoBone(arm, _lengths.AsSpan(n - 3, 2), aimTarget,
-                settings, ReadOnlySpan<FabrikSolver.Capsule>.Empty, spec.Tolerance, out _);
+                settings, avoid4, spec.Tolerance, out _);
         }
 
         // The end bone's limit: its rotation (from the target) against the last link.

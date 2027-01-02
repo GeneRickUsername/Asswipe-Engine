@@ -1,160 +1,5 @@
-# Planetary foliage & boulder species prototypes.
-# Textures live separately in Assets/Textures/Nature/ for easy viewing and editing.
-# To swap in a TreeGen Studio .glb with embedded textures, point `modelPath` at your .glb and omit the `*Path` overrides
-# (or keep them to override bark/leaf textures independently of the mesh).
-
-- type: foliageSpecies
-  id: OakTree
-  modelPath: Assets/Models/Nature/oak_tree.glb
-  barkAlbedoPath: Assets/Textures/Nature/oak_bark_albedo.png
-  barkNormalHeightPath: Assets/Textures/Nature/oak_bark_normal_height.png
-  leafAlbedoPath: Assets/Textures/Nature/oak_foliage_albedo.png
-  category: Tree
-  minScale: 0.78
-  maxScale: 1.32
-  minSlopeDot: 0.80
-  minAltitude: 1.5
-  maxAltitude: 520
-  sinkMeters: 0.35
-  alignToSlope: 0.08
-  lod0Distance: 68
-  impostorDistance: 1050
-  crossFadeMeters: 12
-  alphaCutoff: 0.45
-  windStrength: 0.14
-  windFlutter: 0.045
-  colliderKind: TrunkCapsule
-  colliderRadius: 0.36
-  colliderHeight: 5.5
-  castShadows: true
-  barkTint: [1.0, 1.0, 1.0, 1.0]
-  leafTint: [1.0, 1.0, 1.0, 1.0]
-  solidMaterialId: 3
-  leafMaterialId: 13
-  impostorCellSize: 128
-  pomDepth: 0.03
-
-- type: foliageSpecies
-  id: PineTree
-  modelPath: Assets/Models/Nature/pine_tree.glb
-  barkAlbedoPath: Assets/Textures/Nature/pine_bark_albedo.png
-  barkNormalHeightPath: Assets/Textures/Nature/pine_bark_normal_height.png
-  leafAlbedoPath: Assets/Textures/Nature/pine_foliage_albedo.png
-  category: Tree
-  minScale: 0.75
-  maxScale: 1.38
-  minSlopeDot: 0.68
-  minAltitude: 1.5
-  maxAltitude: 920
-  sinkMeters: 0.35
-  alignToSlope: 0.05
-  lod0Distance: 72
-  impostorDistance: 1050
-  crossFadeMeters: 12
-  alphaCutoff: 0.45
-  windStrength: 0.16
-  windFlutter: 0.035
-  colliderKind: TrunkCapsule
-  colliderRadius: 0.30
-  colliderHeight: 6.5
-  castShadows: true
-  barkTint: [1.0, 1.0, 1.0, 1.0]
-  leafTint: [1.0, 1.0, 1.0, 1.0]
-  solidMaterialId: 3
-  leafMaterialId: 13
-  impostorCellSize: 128
-  pomDepth: 0.03
-
-- type: foliageSpecies
-  id: PalmTree
-  modelPath: Assets/Models/Nature/palm_tree.glb
-  barkAlbedoPath: Assets/Textures/Nature/palm_bark_albedo.png
-  barkNormalHeightPath: Assets/Textures/Nature/palm_bark_normal_height.png
-  leafAlbedoPath: Assets/Textures/Nature/palm_foliage_albedo.png
-  category: Tree
-  minScale: 0.80
-  maxScale: 1.30
-  minSlopeDot: 0.78
-  minAltitude: 0.6
-  maxAltitude: 220
-  sinkMeters: 0.30
-  alignToSlope: 0.12
-  lod0Distance: 62
-  impostorDistance: 1000
-  crossFadeMeters: 15
-  alphaCutoff: 0.45
-  windStrength: 0.22
-  windFlutter: 0.075
-  colliderKind: TrunkCapsule
-  colliderRadius: 0.26
-  colliderHeight: 6.0
-  castShadows: true
-  barkTint: [1.0, 1.0, 1.0, 1.0]
-  leafTint: [1.0, 1.0, 1.0, 1.0]
-  solidMaterialId: 3
-  leafMaterialId: 13
-  impostorCellSize: 128
-  pomDepth: 0.025
-
-- type: foliageSpecies
-  id: AcaciaTree
-  modelPath: Assets/Models/Nature/acacia_tree.glb
-  barkAlbedoPath: Assets/Textures/Nature/acacia_bark_albedo.png
-  barkNormalHeightPath: Assets/Textures/Nature/acacia_bark_normal_height.png
-  leafAlbedoPath: Assets/Textures/Nature/acacia_foliage_albedo.png
-  category: Tree
-  minScale: 0.80
-  maxScale: 1.35
-  minSlopeDot: 0.82
-  minAltitude: 1.5
-  maxAltitude: 450
-  sinkMeters: 0.30
-  alignToSlope: 0.08
-  lod0Distance: 68
-  impostorDistance: 1050
-  crossFadeMeters: 12
-  alphaCutoff: 0.45
-  windStrength: 0.12
-  windFlutter: 0.04
-  colliderKind: TrunkCapsule
-  colliderRadius: 0.32
-  colliderHeight: 4.5
-  castShadows: true
-  barkTint: [1.0, 1.0, 1.0, 1.0]
-  leafTint: [1.0, 1.0, 1.0, 1.0]
-  solidMaterialId: 3
-  leafMaterialId: 13
-  impostorCellSize: 128
-  pomDepth: 0.03
-
-- type: foliageSpecies
-  id: ForestBush
-  modelPath: Assets/Models/Nature/forest_bush.glb
-  leafAlbedoPath: Assets/Textures/Nature/bush_foliage_albedo.png
-  category: Shrub
-  minScale: 0.70
-  maxScale: 1.40
-  minSlopeDot: 0.72
-  minAltitude: 1.0
-  maxAltitude: 780
-  sinkMeters: 0.12
-  alignToSlope: 0.55
-  lod0Distance: 46
-  impostorDistance: 210
-  crossFadeMeters: 10
-  alphaCutoff: 0.42
-  windStrength: 0.06
-  windFlutter: 0.055
-  colliderKind: None
-  colliderRadius: 0
-  colliderHeight: 0
-  castShadows: false
-  barkTint: [1.0, 1.0, 1.0, 1.0]
-  leafTint: [1.0, 1.0, 1.0, 1.0]
-  solidMaterialId: 3
-  leafMaterialId: 13
-  impostorCellSize: 96
-  pomDepth: 0.0
+# Planetary non-editor foliage & boulder species prototypes.
+# Trees, shrubs, vines, and wildflowers live in Assets/Prototypes/Nature/Plants/ (authored for the Plant Editor).
 
 - type: foliageSpecies
   id: MeadowGrass
@@ -184,6 +29,13 @@
   leafMaterialId: 13
   impostorCellSize: 64
   pomDepth: 0.0
+  stratum: GroundCover
+  crownRadius: 0.45
+  shadeTolerance: 0.20
+  moisturePreference: 0.25
+  edgeAffinity: 0.60
+  cohortSpread: 0.35
+  clumpAffinity: 0.55
 
 - type: foliageSpecies
   id: RockBoulder
@@ -216,3 +68,9 @@
   pomDepth: 0.11
   silhouettePom: true
   silhouetteCurvature: 0.90
+  stratum: Rock
+  crownRadius: 1.35
+  moisturePreference: -0.45
+  edgeAffinity: 0.0
+  cohortSpread: 0.50
+  clumpAffinity: 0.48

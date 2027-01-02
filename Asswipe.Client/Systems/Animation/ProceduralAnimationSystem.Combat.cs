@@ -299,8 +299,11 @@ public sealed partial class ProceduralAnimationSystem
         float upperW, float legW, bool mirror, bool resetFromRest)
     {
         // When in full-body combat (e.g. stationary stance, kick, throw, or preview), blend pelvis offset/rotation cleanly.
-        float pelvisW = MathF.Max(legW, upperW * 0.45f);
-        if (pelvisW > 1e-4f)
+        // Keep hip/pelvis yaw rotation strongly coupled (0.82x) even while moving so the torso dynamically turns into
+        // swings and guards instead of squaring forward while arms reach across the chest; keep pelvis translation on legW.
+        float pelvisRotW = MathF.Max(legW, upperW * 0.82f);
+        float pelvisOffW = MathF.Max(legW, upperW * 0.45f);
+        if (pelvisRotW > 1e-4f)
         {
             // During full-body takeover from standing idle, start spine/hips cleanly without fighting residual gait sway
             if (resetFromRest && rest != null)
@@ -309,8 +312,8 @@ public sealed partial class ProceduralAnimationSystem
                     if (working.ContainsKey(kv.Key)) working[kv.Key] = kv.Value;
             }
             Vector3 hipPos = RigPoseMath.CharPosition(rig, hips, working);
-            Quaternion pelvisRot = ComposeCharEuler(sample.PelvisPitchRad * pelvisW, sample.PelvisYawRad * pelvisW, sample.PelvisRollRad * pelvisW);
-            RigPoseMath.TransformRoot(rig, rootBone, working, pelvisRot, hipPos, sample.PelvisOffset * pelvisW);
+            Quaternion pelvisRot = ComposeCharEuler(sample.PelvisPitchRad * pelvisRotW, sample.PelvisYawRad * pelvisRotW, sample.PelvisRollRad * pelvisRotW);
+            RigPoseMath.TransformRoot(rig, rootBone, working, pelvisRot, hipPos, sample.PelvisOffset * pelvisOffW);
         }
 
         // 2. Kinetic-chain torso, neck & opponent-locked head
@@ -413,12 +416,29 @@ public sealed partial class ProceduralAnimationSystem
                 return;
             Vector3 upPos = RigPoseMath.CharPosition(rigE, upBone, work);
             // Cross-body reach occurs when target crosses past the shoulder toward the opposite side (-sideSign)
-            float cross = Math.Clamp((-(target.X - upPos.X) * sideSign - 0.14f) / 0.24f, 0f, 1f);
+            float cross = Math.Clamp((-(target.X - upPos.X) * sideSign - 0.08f) / 0.24f, 0f, 1f);
             if (cross <= 0.02f) return;
             // Right-handed +Y yaw: z' = -x*sin(yaw), so Right shoulder (-X, sideSign=-1) needs +yaw and Left shoulder (+X, sideSign=+1) needs -yaw to protract FORWARD (+Z)!
-            float yaw = -sideSign * 0.48f * cross * weight;
+            float yaw = -sideSign * 0.58f * cross * weight;
             RigPoseMath.RotateBoneInCharSpace(rigE, shBone, work, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
         }
+
+        // Build live character-space torso/chest/head avoidance capsules from the posed spine so arms wrap cleanly around the ribcage!
+        Span<TorsoCapsule> torsoCapsules = stackalloc TorsoCapsule[3];
+        int torsoCapCount = 0;
+        {
+            Vector3 cHips = RigPoseMath.CharPosition(rig, hips, working);
+            Vector3 cSpine = bones.TryGetValue("spine", out var spB) ? RigPoseMath.CharPosition(rig, spB, working) : cHips + new Vector3(0f, 0.16f, 0f);
+            Vector3 cChest = bones.TryGetValue("chest", out var chB) ? RigPoseMath.CharPosition(rig, chB, working) : cSpine + new Vector3(0f, 0.20f, 0f);
+            Vector3 cNeck = bones.TryGetValue("neck", out var nkB) ? RigPoseMath.CharPosition(rig, nkB, working) : cChest + new Vector3(0f, 0.18f, 0f);
+            Vector3 cHead = bones.TryGetValue("head", out var hdB) ? RigPoseMath.CharPosition(rig, hdB, working) : cNeck + new Vector3(0f, 0.12f, 0f);
+            float shHalf = 0.20f;
+            if (bones.TryGetValue("upper_arm.L", out var lArmB) && bones.TryGetValue("upper_arm.R", out var rArmB))
+                shHalf = Math.Clamp(MathF.Abs(RigPoseMath.CharPosition(rig, lArmB, working).X - RigPoseMath.CharPosition(rig, rArmB, working).X) * 0.5f, 0.14f, 0.28f);
+            bool drawingAtHip = scabbardCtrl.Active && (sample.PinBladeToLiveBore || sample.PinOffHandToLiveMouth);
+            torsoCapCount = TorsoAvoidance.BuildTorsoCapsules(cHips, cSpine, cChest, cNeck, cHead, shHalf, torsoCapsules, includeLowerTorso: !drawingAtHip);
+        }
+        ReadOnlySpan<TorsoCapsule> activeTorsoCaps = torsoCapsules[..torsoCapCount];
 
         float primSideSign = mirror ? +1f : -1f;
         ProtractClavicleForCrossReach(rig, bones, working, primShoulder, primUpper, primTarget, primSideSign, upperW);
@@ -446,7 +466,7 @@ public sealed partial class ProceduralAnimationSystem
                     wristSolveTarget = primTarget + Vector3.Transform(gripOff, desiredWeaponRot) - Vector3.Transform(sockPos, desiredHandCharRot);
                 }
 
-                RigPoseMath.SolveTwoBoneInCharSpace(rig, pua, pfa, pha, working, wristSolveTarget, primLimb.PoleDir, upperW);
+                RigPoseMath.SolveTwoBoneAvoidingTorsoInCharSpace(rig, pua, pfa, pha, working, wristSolveTarget, primLimb.PoleDir, activeTorsoCaps, upperW, pinHand: sample.PinBladeToLiveBore);
                 SetBoneCharRotation(rig, pha, working, desiredHandCharRot, upperW);
 
                 Vector3 handBonePos = RigPoseMath.CharPosition(rig, pha, working);
@@ -454,7 +474,7 @@ public sealed partial class ProceduralAnimationSystem
             }
             else
             {
-                RigPoseMath.SolveTwoBoneInCharSpace(rig, pua, pfa, pha, working, primTarget, primLimb.PoleDir, upperW);
+                RigPoseMath.SolveTwoBoneAvoidingTorsoInCharSpace(rig, pua, pfa, pha, working, primTarget, primLimb.PoleDir, activeTorsoCaps, upperW);
             }
         }
 
@@ -469,7 +489,7 @@ public sealed partial class ProceduralAnimationSystem
                 Vector3 desiredSuppSocket = primaryGripSocketChar + bDir * sample.SupportOffsetAlongBlade;
                 suppTarget = desiredSuppSocket - Vector3.Transform(suppSockPos, suppHandCharRot);
                 ProtractClavicleForCrossReach(rig, bones, working, suppShoulder, suppUpper, suppTarget, -primSideSign, upperW);
-                RigPoseMath.SolveTwoBoneInCharSpace(rig, sua, sfa, sha, working, suppTarget, suppLimb.PoleDir, upperW);
+                RigPoseMath.SolveTwoBoneAvoidingTorsoInCharSpace(rig, sua, sfa, sha, working, suppTarget, suppLimb.PoleDir, activeTorsoCaps, upperW, pinHand: true);
                 SetBoneCharRotation(rig, sha, working, suppHandCharRot, upperW);
             }
             else
@@ -487,7 +507,8 @@ public sealed partial class ProceduralAnimationSystem
                             suppTarget -= Vector3.Normalize(toMouth) * (palmOff * 0.72f);
                     }
                 }
-                RigPoseMath.SolveTwoBoneInCharSpace(rig, sua, sfa, sha, working, suppTarget, suppLimb.PoleDir, upperW);
+                ProtractClavicleForCrossReach(rig, bones, working, suppShoulder, suppUpper, suppTarget, -primSideSign, upperW);
+                RigPoseMath.SolveTwoBoneAvoidingTorsoInCharSpace(rig, sua, sfa, sha, working, suppTarget, suppLimb.PoleDir, activeTorsoCaps, upperW, pinHand: sample.PinOffHandToLiveMouth);
             }
         }
 

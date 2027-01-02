@@ -135,7 +135,7 @@ public sealed class HolsterSystem : EntitySystem
             st.Driven.Clear();
             return;
         }
-        bool iaidoProceduralDraw = hasCombatStyle && e.Get<CombatStyleComponent>().DrawStyle == Asswipe.Shared.Combat.WeaponDrawStyle.IaidoNukitsuke;
+        bool proceduralBladeSwap = hasCombatStyle && a.State == CombatActionState.Swapping;
         if (a.State == CombatActionState.Swapping && a.StateLength > 0f)
         {
             float t = Math.Clamp(a.StateTime / a.StateLength, 0f, 1f);
@@ -153,8 +153,13 @@ public sealed class HolsterSystem : EntitySystem
 
             bool hasStow = a.SwapFromItem != Entity.Null;
             bool hasDraw = a.SwapToItem != Entity.Null;
-            float putAwayEnd = hasStow ? (hasDraw ? 0.28f : 0.72f) : 0f;
-            float reachEnd = hasDraw ? (hasStow ? 0.42f : 0.22f) : 1.0f;
+            var drawWepCheck = a.SwapToItem != Entity.Null && a.SwapToItem.Has<WeaponItemComponent>()
+                ? Proto.TryIndex<CombatWeaponPrototype>(a.SwapToItem.Get<WeaponItemComponent>().Weapon) : null;
+            var stowWepCheck = Weapon(weapons, weapons.Current);
+            bool bladeSwap = (drawWepCheck?.Kind == WeaponKind.Blade) || (stowWepCheck?.Kind == WeaponKind.Blade);
+            // Match ParametricCombatModel.EvaluateDrawOrStow exact grip/seating phases so blade never snaps mid-bore!
+            float putAwayEnd = hasStow ? (hasDraw ? 0.28f : (proceduralBladeSwap && bladeSwap ? 0.90f : 0.72f)) : 0f;
+            float reachEnd = hasDraw ? (hasStow ? 0.42f : (proceduralBladeSwap && bladeSwap ? 0.20f : 0.22f)) : 1.0f;
             float boreEnd = hasDraw ? (hasStow ? 0.74f : 0.66f) : 1.0f;
 
             st.HeldSlot = t < putAwayEnd ? weapons.Current : t < reachEnd ? -1 : a.SwapTarget;
@@ -266,7 +271,7 @@ public sealed class HolsterSystem : EntitySystem
                     st.DrawSpring.Step(dt, readyLocalPos, readyLocalRot, out var outLocalPos, out var outLocalRot);
                     target = (frame.ToWorld(outLocalPos), Quaternion.Normalize(Quaternion.Concatenate(outLocalRot, frame.Rotation)));
                 }
-                if ((hasFrom || hasTo) && !(iaidoProceduralDraw && (drawIsBlade || stowIsBlade))) SetHand(e, handBone, target.P, target.R);
+                if ((hasFrom || hasTo) && !(proceduralBladeSwap && (drawIsBlade || stowIsBlade))) SetHand(e, handBone, target.P, target.R);
             }
         }
         else

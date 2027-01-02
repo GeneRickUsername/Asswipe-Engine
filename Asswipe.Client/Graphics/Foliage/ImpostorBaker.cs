@@ -213,6 +213,16 @@ public static class ImpostorBaker
                             if (backFacing && sm.IsLeafCard) n = -n;
                             float nl = n.Length();
                             n = nl > 1e-5f ? n / nl : viewDir;
+                            if (sm.IsLeafCard)
+                            {
+                                // Match foliage.vert's spherical-canopy normal blend so distant impostors match LOD0 brightness seamlessly!
+                                Vector3 pLocal = v0.Position * w0 + v1.Position * w1 + v2.Position * w2;
+                                Vector3 canopyDir = new(pLocal.X, MathF.Max(pLocal.Y * 0.45f, 0.25f) + 0.45f, pLocal.Z);
+                                float cl = canopyDir.Length();
+                                if (cl > 1e-5f) canopyDir /= cl; else canopyDir = Vector3.UnitY;
+                                n = Vector3.Normalize(Vector3.Lerp(n, canopyDir, 0.78f));
+                                if (n.Y < 0f) n = -n;
+                            }
                             nrmX[pIdx] = n.X;
                             nrmY[pIdx] = n.Y;
                             nrmZ[pIdx] = n.Z;

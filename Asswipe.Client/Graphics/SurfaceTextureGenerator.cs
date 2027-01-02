@@ -82,7 +82,9 @@ public static class SurfaceTextureGenerator
         float blotch = Fbm(u, v, 3, 4, 1);                                  // redness / bruising (colour B)
         float freckles = MathF.Pow(Math.Clamp(Value(u, v, 48, 2) * 1.6f - 0.75f, 0f, 1f), 1.5f); // spots (colour C)
         float pores = 0.5f + (Value(u, v, 96, 3) - 0.5f) * 0.18f;           // fine pores
-        return new Vector4(Smooth(0.45f, 0.75f, blotch), freckles, pores, 0.45f + Value(u, v, 32, 4) * 0.2f);
+        // Natural skin sebum variation: smoother pore crests vs slightly rougher micro-valleys
+        float rough = Math.Clamp(0.32f + Value(u, v, 32, 4) * 0.38f + (0.5f - pores) * 0.5f, 0.18f, 0.85f);
+        return new Vector4(Smooth(0.45f, 0.75f, blotch), freckles, pores, rough);
     }
 
     private static Vector4 Metal(float u, float v)
@@ -90,7 +92,9 @@ public static class SurfaceTextureGenerator
         float brushed = Fbm(u * 0.05f, v, 64, 3, 5);                       // streaks along U
         float patina = Smooth(0.55f, 0.8f, Fbm(u, v, 4, 4, 6));            // oxidised spots (colour C)
         float trim = Smooth(0.6f, 0.65f, Fbm(u, v, 2, 2, 7));              // two-tone panels (colour B)
-        return new Vector4(trim, patina, 0.5f + (brushed - 0.5f) * 0.25f, 0.35f + brushed * 0.3f);
+        // Wide micro-roughness range: sleek brushed streaks (~0.18) vs dull matte oxidized patina (~0.84)
+        float rough = Math.Clamp(0.18f + brushed * 0.36f + patina * 0.42f, 0.08f, 0.94f);
+        return new Vector4(trim, patina, 0.5f + (brushed - 0.5f) * 0.25f, rough);
     }
 
     private static Vector4 Leather(float u, float v)
@@ -98,7 +102,9 @@ public static class SurfaceTextureGenerator
         float creases = 1f - MathF.Abs(Fbm(u, v, 6, 4, 8) * 2f - 1f);      // ridged wrinkles (colour B)
         float worn = Smooth(0.55f, 0.8f, Fbm(u, v, 3, 3, 9));              // worn patches (colour C)
         float pebble = Cellular(u, v, 40, 10);                             // pebbled grain
-        return new Vector4(Smooth(0.75f, 0.95f, creases), worn, 0.42f + pebble * 0.16f, 0.4f + pebble * 0.25f);
+        // Burnished smooth worn leather folds (~0.24) vs rougher pebbled pores & matte creases (~0.86)
+        float rough = Math.Clamp(0.30f + pebble * 0.42f + Smooth(0.70f, 0.95f, creases) * 0.24f - worn * 0.16f, 0.16f, 0.94f);
+        return new Vector4(Smooth(0.75f, 0.95f, creases), worn, 0.42f + pebble * 0.16f, rough);
     }
 
     private static Vector4 Wood(float u, float v)
@@ -182,38 +188,83 @@ public static class SurfaceTextureGenerator
 
     private static Vector4 Cloth(float u, float v)
     {
-        // A twill: each thread goes over two and under two, one step further on every row, so the weave runs in slanted ribs.
-        const int threads = 64;
+        // Fine woven cotton/denim/linen twill: subtle warp/weft thread relief with organic yarn slub and
+        // gentle contrast so close-ups show tactile weave without mid-distance moire striations on curved limbs.
+        const int threads = 96;
         float x = u * threads, y = v * threads;
         int ix = (int)MathF.Floor(x), iy = (int)MathF.Floor(y);
-        bool over = Wrap(ix + iy, 4) < 2;
-        float across = over ? x - ix : y - iy;
+        bool warp = Wrap(ix + iy, 3) == 0;
+        float across = warp ? x - ix : y - iy;
         float round = MathF.Sin(across * MathF.PI);
-        float slub = Value(u, v, 32, 131) - 0.5f;
-        float worn = Smooth(0.62f, 0.85f, Fbm(u, v, 3, 3, 137));
-        return new Vector4(over ? 0f : 0.8f, worn * 0.15f, 0.32f + round * 0.2f + slub * 0.08f, 0.5f + (1f - round) * 0.3f);
+        float fineYarn = Value(u, v, 64, 127) - 0.5f;
+        float slub = (Value(u, v, 24, 131) - 0.5f) * 0.6f + (Fbm(u, v, 6, 3, 133) - 0.5f) * 0.4f;
+        float worn = Smooth(0.58f, 0.86f, Fbm(u, v, 3, 3, 137));
+        float weftMix = Math.Clamp((warp ? 0.18f : 0.34f) + slub * 0.18f + fineYarn * 0.08f, 0f, 1f);
+        float height = Math.Clamp(0.46f + (round - 0.5f) * 0.14f + slub * 0.10f + fineYarn * 0.05f, 0.15f, 0.85f);
+        float rough = Math.Clamp(0.58f + (1f - round) * 0.18f + worn * 0.12f, 0.35f, 0.92f);
+        return new Vector4(weftMix, worn * 0.18f, height, rough);
     }
 
     private static Vector4 Mail(float u, float v)
     {
-        // Rows of rings that lap over each other, every other row half a ring along, as four in one mail hangs.
-        const int rings = 20;
-        float nearest = 1f, lit = 0f;
-        for (int row = -1; row <= 2; row++)
+        // Authentic European 4-in-1 interlocking maille: alternating rows shift by half a pitch and tilt in opposite
+        // 3D directions so each ring physically rides OVER one neighboring row and dives UNDER the other.
+        // Channels: R = hole mask (0 = solid wire, 1 = open gap), G = rust/patina, B = 3D interlocking height (0 = hole),
+        // A = micro-roughness (polished crests, darker oxidized undersides).
+        const int rings = 16;
+        const float rMajor = 0.44f;
+        const float rWire = 0.168f;
+
+        float gu = u * rings;
+        float gv = v * rings;
+        int baseRow = (int)MathF.Floor(gv);
+
+        float bestZ = 0f;
+        float bestTube = 0f;
+        float bestWire = 0f;
+
+        for (int dr = -1; dr <= 1; dr++)
         {
-            float y = v * rings - MathF.Floor(v * rings) - row - 0.5f;
-            int at = (int)MathF.Floor(v * rings) + row;
-            float x = u * rings + (Wrap(at, 2) == 0 ? 0f : 0.5f);
-            x -= MathF.Floor(x) + 0.5f;
-            float off = MathF.Abs(MathF.Sqrt(x * x + y * y * 0.4f) - 0.43f) / 0.14f;
-            if (off >= nearest) continue;
-            nearest = off;
-            lit = 0.5f - y * 0.35f;
+            int rowIdx = baseRow + dr;
+            float rowOffset = Wrap(rowIdx, 2) == 0 ? 0f : 0.5f;
+            float tiltSign = Wrap(rowIdx, 2) == 0 ? 1f : -1f;
+            float dy = gv - (rowIdx + 0.5f);
+
+            float shiftedU = gu + rowOffset;
+            int baseCol = (int)MathF.Floor(shiftedU);
+
+            for (int dc = -1; dc <= 1; dc++)
+            {
+                int colIdx = baseCol + dc;
+                float dx = shiftedU - (colIdx + 0.5f);
+
+                // Slightly foreshortened tilted ellipse so rows interlock tightly in 4-in-1 pattern
+                float dRadial = MathF.Sqrt(dx * dx + (dy * 1.28f) * (dy * 1.28f));
+                float tubeDist = MathF.Abs(dRadial - rMajor) / rWire;
+                if (tubeDist >= 1.18f) continue;
+
+                // Smooth ~1.5-texel anti-aliased wire coverage for clean mipmaps & Bayer cutout rims
+                float wireCov = 1f - Smooth(0.76f, 1.12f, tubeDist);
+                float clamped = MathF.Min(tubeDist, 1f);
+                float tubeProfile = MathF.Sqrt(MathF.Max(0f, 1f - clamped * clamped));
+
+                // 3D tilted plane: alternating rows lean forward/back so rings physically weave over & under each other
+                float zTilt = 0.50f + tiltSign * (dy * 0.44f + dx * 0.10f);
+                float z = Math.Clamp(zTilt * 0.64f + tubeProfile * 0.36f, 0.14f, 1.0f);
+
+                if (z * wireCov > bestZ * bestWire || (wireCov > 0.01f && bestWire < 0.01f))
+                {
+                    bestZ = z;
+                    bestTube = tubeProfile;
+                    bestWire = MathF.Max(bestWire, wireCov);
+                }
+            }
         }
-        float wire = 1f - Smooth(0.7f, 1f, nearest);
-        float round = MathF.Sqrt(MathF.Max(0f, 1f - nearest * nearest));
-        float rust = Smooth(0.6f, 0.9f, Fbm(u, v, 4, 4, 139));
-        return new Vector4(1f - wire, rust * 0.2f * wire, 0.15f + wire * (0.2f + round * 0.3f * (0.6f + lit)), 0.75f - round * 0.35f);
+
+        float height = bestZ * bestWire; // 0.0 in open holes, 0.18..1.0 across interlocking 3D steel rings
+        float rust = Smooth(0.60f, 0.90f, Fbm(u, v, 4, 4, 139)) * 0.22f * bestWire;
+        float rough = Math.Clamp(0.62f - bestTube * 0.26f - bestZ * 0.10f, 0.22f, 0.85f);
+        return new Vector4(1f - bestWire, rust, height, rough);
     }
 
     private static Vector4 Plastic(float u, float v)

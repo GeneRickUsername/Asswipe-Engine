@@ -683,7 +683,9 @@ public static class ParametricCombatModel
         s.NeckPitchRad = -totalPitch * 0.55f;
         s.HeadPitchRad = -totalPitch * 0.40f;
 
-        s.RightArm.EndTarget = Vector3.Lerp(guard.RightArm.EndTarget, handArc, strikeEnv);
+        // Cylindrical front-of-torso wrapping so entry and recovery arcs sweep cleanly around the chest instead of chording through the ribcage!
+        s.RightArm.EndTarget = TorsoAvoidance.BlendAroundTorso(
+            guard.RightArm.EndTarget, handArc, strikeEnv, new Vector3(0f, 0f, 0.04f * sH), shW * 1.48f);
         // Forward-downward elbow pole during extension keeps arms cleanly in front of chest (never tucked behind torso!)
         s.RightArm.PoleDir = NormalizeSafe(new Vector3(-0.74f, -0.54f + 0.30f * wCoil, +0.36f * cutU - 0.12f * wCoil), -Vector3.UnitX);
         s.LeftArm.PoleDir = NormalizeSafe(new Vector3(+0.74f, -0.54f + 0.30f * wCoil, +0.36f * cutU - 0.12f * wCoil), Vector3.UnitX);

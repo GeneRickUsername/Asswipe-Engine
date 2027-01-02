@@ -116,6 +116,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 _localFluid.Record(cmd, frameIndex);
             }
             _grass.RecordCompute(cmd, frameIndex);
+            _foliage.RecordCompute(cmd, frameIndex, RenderFrameContext.Eye, RenderFrameContext.MapEditorView);
             _timers.Mark(cmd, "Interaction + fluid + grass");
 
             // Clustered light culling (CPU binning for this camera) and the bounced light (compute, ray queries).
@@ -246,6 +247,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 0, 0, null, 0, null, 5, gbufOut);
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
+            _foliage.BuildHiZ(cmd, _deferred, RenderFrameContext.Eye, fromEye, RenderFrameContext.MapEditorView);
             _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, eye, swapchain.Extent);
 
             RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(

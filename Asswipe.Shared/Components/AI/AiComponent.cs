@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Asswipe.Shared.Combat;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.AI;
@@ -68,6 +69,10 @@ public struct AiComponent : IComponent
     /// defends on its own through the auto parry.</summary>
     public bool DrawOnly;
 
+    /// <summary>Optional 0..1 tactical combat skill override (0 = novice 0-step, 0.5 = trained 1-step, 0.85+ = master 2-step lookahead).
+    /// Negative (default): derived organically from CombatStyle familiarity + Agility.</summary>
+    public float Skill;
+
     [YamlIgnore] public AiState State;
     [YamlIgnore] public List<AiMemory>? Memory;
     [YamlIgnore] public List<AiGrudge>? Grudges;
@@ -82,6 +87,7 @@ public struct AiComponent : IComponent
     [YamlIgnore] public float ReactTimer;
     [YamlIgnore] public float GuardHold;
     [YamlIgnore] public float SearchTime;
+    [YamlIgnore] public CombatTacticalPlan TacticalPlan;
 
     public AiComponent()
     {
@@ -109,6 +115,7 @@ public struct AiComponent : IComponent
         Infighting = false;
         GrudgeSeconds = 20f;
         DrawWeapons = true;
+        Skill = -1f;
         State = AiState.Scan;
         Memory = null;
         Grudges = null;

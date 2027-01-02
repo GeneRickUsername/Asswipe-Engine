@@ -43,7 +43,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
         _isCursorLocked = Input.CursorMode == EngineCursorMode.Raw;
 
         // --- TOGGLE CURSOR LOCK --- (a menu or editor that lets keys through has its own use for Escape)
-        if (Input.IsKeyPressed(Key.Escape) && _screens.CurrentRoot == Entity.Null)
+        if (_screens.HasStarted && Input.IsWindowFocused && Input.IsKeyPressed(Key.Escape) && _screens.CurrentRoot == Entity.Null)
         {
             _isCursorLocked = !_isCursorLocked;
             Input.SetCursorMode(_isCursorLocked ? EngineCursorMode.Raw : EngineCursorMode.Normal);

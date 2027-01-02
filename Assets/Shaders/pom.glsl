@@ -189,7 +189,9 @@ bool spomCurvedArray(
 }
 
 // Parallax Occlusion Mapping reading micro-height from channel B of a detail sampler2DArray (e.g. u_SurfaceDetail:
-// human skin pores, leather pebble grain, wood grain, brushed metal).
+// human skin pores, leather pebble grain, wood grain, brushed metal, and 3D interlocking 4-in-1 chainmail rings).
+// Uses binary + secant height intersection so round metal links stay silky smooth and grazing rays naturally
+// close up open chainmail holes by hitting neighboring ring walls!
 vec2 pomRaymarchDetailB(
     sampler2DArray detailTex,
     float layer,
@@ -205,34 +207,40 @@ vec2 pomRaymarchDetailB(
     depthScale *= smoothstep(0.06, 0.30, viewTS.z);
     if (depthScale <= 1e-5) return uv;
 
-    float nz = max(viewTS.z, 0.28);
-    int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.5), clamp(viewTS.z, 0.0, 1.0)));
+    float nz = max(viewTS.z, 0.30);
+    int steps = int(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.55), clamp(viewTS.z, 0.0, 1.0)));
     float layerStep = 1.0 / float(steps);
     vec2 deltaUV = (viewTS.xy / nz) * (depthScale * layerStep);
 
     vec2 prevUV = uv, curUV = uv;
     float prevLayer = 0.0, curLayer = 0.0;
-    float h = textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
+    float prevSurf = 1.0 - textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
+    float curSurf = prevSurf;
 
     for (int i = 0; i < maxSteps; i++) {
-        if (i >= steps || curLayer >= (1.0 - h)) break;
-        prevUV = curUV; prevLayer = curLayer;
+        if (i >= steps || curLayer >= curSurf) break;
+        prevUV = curUV; prevLayer = curLayer; prevSurf = curSurf;
         curUV -= deltaUV;
         curLayer += layerStep;
-        h = textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
+        curSurf = 1.0 - textureGrad(detailTex, vec3(curUV, layer), uvDx, uvDy).b;
     }
 
-    if (curLayer > prevLayer) {
+    if (curLayer > prevLayer && curLayer >= curSurf) {
         vec2 loUV = prevUV, hiUV = curUV;
         float loD = prevLayer, hiD = curLayer;
-        for (int b = 0; b < 3; b++) {
+        float loSurf = prevSurf, hiSurf = curSurf;
+        for (int b = 0; b < 2; b++) {
             vec2 midUV = 0.5 * (loUV + hiUV);
             float midD = 0.5 * (loD + hiD);
             float midSurf = 1.0 - textureGrad(detailTex, vec3(midUV, layer), uvDx, uvDy).b;
-            if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
-            else                 { loUV = midUV; loD = midD; }
+            if (midD >= midSurf) { hiUV = midUV; hiD = midD; hiSurf = midSurf; }
+            else                 { loUV = midUV; loD = midD; loSurf = midSurf; }
         }
-        curUV = hiUV; curLayer = hiD;
+        float dLo = max(loSurf - loD, 0.0);
+        float dHi = max(hiD - hiSurf, 0.0);
+        float frac = dLo / max(dLo + dHi, 1e-5);
+        curUV = mix(loUV, hiUV, frac);
+        curLayer = mix(loD, hiD, frac);
     }
 
     hitDepth = clamp(curLayer, 0.0, 1.0);

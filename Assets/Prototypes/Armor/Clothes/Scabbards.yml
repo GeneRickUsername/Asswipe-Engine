@@ -1,0 +1,37 @@
+# Procedural scabbards & holsters built with the Clothing pipeline (SoftKind.Scabbard / Holster + HardPart fittings & embossing).
+# Fully editable in the Clothing Workshop and used directly by ScabbardPhysicsSystem for dynamic hip-hung sword scabbards!
+- type: entity
+  id: SwordScabbard
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1.40
+  - type: Transform
+  - type: ArmorPiece
+    name: "Sword scabbard"
+    socket: "Waist"
+    bone: "hips"
+  - type: Clothing
+    layer: 3
+    soft:
+      "Sheath":
+        kind: Scabbard
+        surface: Leather
+        color: [0.22, 0.13, 0.075]
+        accent: [0.12, 0.07, 0.04]
+        material: Leather
+        thicknessMm: 5
+        thickness: 0.005
+        length: 0.82
+        bladeWidth: 0.126
+        bladeDepth: 0.044
+        taper: 0.44
+        throatFlare: 0.006
+        emboss: 0.45
+    hard:
+      "Locket": { entity: ScabbardLocket, bone: hips, offset: [0.1578, -0.1630, 0.0342], rotation: [-0.0130, 0.8415, -0.5398, -0.0202], material: MildSteel, thicknessMm: 2 }
+      "Upper band": { entity: ScabbardBand, bone: hips, offset: [0.1556, -0.2648, -0.0125], rotation: [-0.0130, 0.8415, -0.5398, -0.0202], material: MildSteel, thicknessMm: 2 }
+      "Lower band": { entity: ScabbardBand, bone: hips, offset: [0.1516, -0.4465, -0.0958], rotation: [-0.0130, 0.8415, -0.5398, -0.0202], material: MildSteel, thicknessMm: 2 }
+      "Chape": { entity: ScabbardChape, bone: hips, offset: [0.1435, -0.8147, -0.2644], rotation: [-0.0130, 0.8415, -0.5398, -0.0202], material: MildSteel, thicknessMm: 2 }
+      "Crest": { entity: EmbossMedallion, bone: hips, offset: [0.1785, -0.3556, -0.0548], rotation: [0.1545, 0.7072, 0.1472, 0.6740], material: MildSteel, thicknessMm: 1.5 }
+      "Filigree": { entity: EmbossFiligree, bone: hips, offset: [0.1680, -0.6101, -0.1713], rotation: [0.1545, 0.7072, 0.1472, 0.6740], material: MildSteel, thicknessMm: 1.5 }

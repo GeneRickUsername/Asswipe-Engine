@@ -1,0 +1,87 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: DesertScrub
+  kind: Bush
+  starter: false
+  seed: 43
+  height: 0.95
+  bend: 0.18
+  crook: 0.55
+  stems: 11
+  stemRadius: 0.022
+  spread: 78
+  bark: Furrows
+  stemColor: [0.46, 0.40, 0.31]
+  roots: 0
+  rootReach: 1.5
+  branches: 0
+  splits: 1
+  branchLength: 1.2
+  branchAngle: 55
+  branchStart: 0.5
+  leaf: Oval
+  leaves: 8
+  leafLength: 0.24
+  leafWidth: 0.12
+  droop: 40
+  fold: 0.25
+  leafColor: [0.34, 0.40, 0.22]
+  leafTipColor: [0.56, 0.58, 0.34]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 3
+  bloomSize: 0.08
+  petal: Petal
+  petals: 5
+  petalWidth: 0.55
+  open: 70
+  petalColor: [0.88, 0.72, 0.14]
+  petalTipColor: [0.98, 0.88, 0.38]
+  coreColor: [0.68, 0.42, 0.08]
+
+- type: foliageSpecies
+  id: DesertScrub
+  modelPath: ''
+  plant: DesertScrub
+  category: Shrub
+  minScale: 0.65
+  maxScale: 1.35
+  minSlopeDot: 0.72
+  minAltitude: 1.0
+  maxAltitude: 650
+  sinkMeters: 0.06
+  alignToSlope: 0.50
+  lod0Distance: 44
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.42
+  windStrength: 0.05
+  windFlutter: 0.025
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 96
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Shrub
+  crownRadius: 0.85
+  shadeTolerance: 0.10
+  moisturePreference: -0.78
+  edgeAffinity: 0.30
+  cohortSpread: 0.40
+  clumpAffinity: 0.52
+
+- type: entity
+  id: DesertScrub
+  parent: Plant
+  components:
+  - type: Plant
+    species: DesertScrub

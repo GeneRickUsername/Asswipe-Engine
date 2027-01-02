@@ -53,12 +53,15 @@ public sealed class FoliageModelLoader : IDisposable
         return model;
     }
 
+    /// <summary>Drops cached custom leaf/petal models so newly added or edited files in <see cref="PlantParts.Folder"/> are picked up.</summary>
+    public void ReloadParts() => _parts.Reload();
+
     /// <summary>Grows a plant and puts it on the graphics card.</summary>
-    public (FoliageModelAsset Model, GrownPlant Plant) Grow(FoliageSpeciesPrototype species, PlantDesignPrototype design)
+    public (FoliageModelAsset Model, GrownPlant Plant) Grow(FoliageSpeciesPrototype species, PlantDesignPrototype design, bool buildShadows = true)
     {
         EnsureFallbacks();
         var (plant, parts) = PlantModel.Build(design, species, _parts);
-        return (Assemble(species, parts, () => PlantModel.Key(design)), plant);
+        return (Assemble(species, parts, () => PlantModel.Key(design, species, _parts), buildShadows), plant);
     }
 
     /// <summary>Frees the meshes and textures of a model that nothing draws any more.</summary>
@@ -235,7 +238,8 @@ public sealed class FoliageModelLoader : IDisposable
 
     /// <summary>Uploads the parts of a model and works out what goes with them: bounds, shadow meshes and flat pictures for far away.</summary>
     /// <param name="contentKey">Names the flat pictures on disk. Something else has to have another key.</param>
-    private FoliageModelAsset Assemble(FoliageSpeciesPrototype species, IReadOnlyList<FoliagePart> parts, Func<string> contentKey)
+    /// <param name="buildShadows">When false (editor drafts), skips building merged shadow meshes.</param>
+    private FoliageModelAsset Assemble(FoliageSpeciesPrototype species, IReadOnlyList<FoliagePart> parts, Func<string> contentKey, bool buildShadows = true)
     {
         var submeshes = new List<FoliageSubmesh>(parts.Count);
         var bakerInputs = new List<ImpostorBaker.CpuSubmeshInput>(parts.Count);
@@ -291,18 +295,21 @@ public sealed class FoliageModelLoader : IDisposable
             avgColorSum += new Vector3(meanRgb.X * part.Tint.X, meanRgb.Y * part.Tint.Y, meanRgb.Z * part.Tint.Z);
             avgColorCount++;
 
-            // Split solid (trunk/bark/rock) vs leaf-card canopy shadow BLASes (reusing existing MeshId when count == 1)
-            if (part.IsLeafCard)
+            if (buildShadows)
             {
-                canopySubCount++;
-                singleCanopyMeshId = meshId;
-                Join(canopyShadowVerts, canopyShadowIndices, part);
-            }
-            else
-            {
-                solidSubCount++;
-                singleSolidMeshId = meshId;
-                Join(solidShadowVerts, solidShadowIndices, part);
+                // Split solid (trunk/bark/rock) vs leaf-card canopy shadow BLASes (reusing existing MeshId when count == 1)
+                if (part.IsLeafCard)
+                {
+                    canopySubCount++;
+                    singleCanopyMeshId = meshId;
+                    Join(canopyShadowVerts, canopyShadowIndices, part);
+                }
+                else
+                {
+                    solidSubCount++;
+                    singleSolidMeshId = meshId;
+                    Join(solidShadowVerts, solidShadowIndices, part);
+                }
             }
         }
 
@@ -312,12 +319,12 @@ public sealed class FoliageModelLoader : IDisposable
         float boundsHeight = MathF.Max(0.2f, maxP.Y - Math.Min(0f, minP.Y));
 
         // Reuse existing submesh BLAS directly when there's only 1 submesh of that kind (zero extra GPU memory / BLAS builds!)
-        uint shadowMeshId = solidSubCount == 1
+        uint shadowMeshId = !buildShadows ? 0u : (solidSubCount == 1
             ? singleSolidMeshId
-            : (solidShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(solidShadowVerts.ToArray(), solidShadowIndices.ToArray()) : 0u);
-        uint shadowCanopyMeshId = canopySubCount == 1
+            : (solidShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(solidShadowVerts.ToArray(), solidShadowIndices.ToArray()) : 0u));
+        uint shadowCanopyMeshId = !buildShadows ? 0u : (canopySubCount == 1
             ? singleCanopyMeshId
-            : (canopyShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(canopyShadowVerts.ToArray(), canopyShadowIndices.ToArray()) : 0u);
+            : (canopyShadowIndices.Count > 0 ? _meshes.UploadDynamicMesh(canopyShadowVerts.ToArray(), canopyShadowIndices.ToArray()) : 0u));
 
         // Auto-bake (or disk-cache load) 8×8 hemi-octahedral impostors whenever ImpostorDistance > 0
         uint impAlbedoId = 0, impNormalId = 0;

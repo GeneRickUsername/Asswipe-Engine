@@ -7,22 +7,26 @@ namespace Asswipe.Client.Graphics.Foliage.Plants;
 /// <summary>Paints the leaves, petals and bark of a plant. The outline of a plain piece is in the alpha of its texture.</summary>
 public static class PlantPainter
 {
-    private const int LeafWide = 128, LeafLong = 256, BarkSize = 128;
+    private const int LeafWide = 128, LeafLong = 256, BarkSize = 512;
 
     /// <summary>A spot on a leaf: how far along it is and how far from its middle line (-1 to 1 from edge to edge).</summary>
     private readonly record struct Spot(float Along, float Across);
 
-    /// <summary>Paints the leaf of a shape, from the colour of its foot to that of its tip.</summary>
-    public static CpuRgbaImage Leaf(string shape, Vector3 foot, Vector3 tip)
+    /// <summary>Paints the leaf or petal of a shape, from the colour of its foot to that of its tip.</summary>
+    public static CpuRgbaImage Leaf(string shape, Vector3 foot, Vector3 tip, bool isPetal = false)
     {
         var data = new byte[LeafWide * LeafLong * 4];
-        bool petal = shape == "Petal";
+        bool petal = isPetal || shape == "Petal";
+        bool painted = PlantPiece.IsPainted(shape);
         Parallel.For(0, LeafLong, row =>
         {
+            // Keep a 2-texel transparent margin at top/bottom for painted shapes so SamplerAddressMode.Repeat never bleeds
+            // an opaque stalk/base dot onto the leaf or petal tip under bilinear/mip filtering.
+            bool edgeMargin = painted && (row < 2 || row >= LeafLong - 2);
             for (int column = 0; column < LeafWide; column++)
             {
                 float x = (column + 0.5f) / LeafWide - 0.5f, y = (row + 0.5f) / LeafLong;
-                bool on = On(shape, x, y, out var spot);
+                bool on = On(shape, x, y, out var spot) && !edgeMargin;
                 float across = MathF.Abs(spot.Across), share = Math.Clamp(shape is "Hand" or "Spray" ? 0.5f * spot.Along + 0.5f * y : 0.65f * y + 0.45f * across, 0f, 1f);
                 var color = Vector3.Lerp(foot, tip, share * share * (3f - 2f * share));
                 // A light rib down the middle and darker veins off to the sides.
@@ -34,7 +38,7 @@ public static class PlantPainter
                 Put(data, (row * LeafWide + column) * 4, color, on ? 1f : 0f);
             }
         });
-        return new CpuRgbaImage(data, LeafWide, LeafLong, PlantPiece.IsPainted(shape), true);
+        return new CpuRgbaImage(data, LeafWide, LeafLong, painted, true);
     }
 
     /// <summary>Whether a shape covers a place, x from -0.5 to 0.5 and y from foot to tip.</summary>
@@ -116,33 +120,215 @@ public static class PlantPainter
         (best, spot) = (MathF.Abs(across), new Spot(along, across));
     }
 
-    /// <summary>Paints a stem, and how light falls on it.</summary>
+    /// <summary>
+    /// Paints high-resolution (512x512) seamless tileable procedural bark following a multi-stage Substance Designer /
+    /// SpeedTree PBR graph: domain-warped Voronoi plates + deep crevices, horizontal plate breaks, fibrous wood grain,
+    /// weathered multi-tone wood color ramp, subtle height-blended moss/lichen, Scharr tangent-space normals, and POM height in alpha.
+    /// </summary>
     public static (CpuRgbaImage Color, CpuRgbaImage Normal) Bark(PlantBark bark, Vector3 color)
     {
         var high = new float[BarkSize * BarkSize];
-        for (int y = 0; y < BarkSize; y++)
+        var crevice = new float[BarkSize * BarkSize];
+        var mossMask = new float[BarkSize * BarkSize];
+        var lichenMask = new float[BarkSize * BarkSize];
+
+        Parallel.For(0, BarkSize, y =>
+        {
+            float v = y / (float)BarkSize;
             for (int x = 0; x < BarkSize; x++)
             {
-                float u = x / (float)BarkSize, v = y / (float)BarkSize;
-                high[y * BarkSize + x] = bark switch
+                float u = x / (float)BarkSize;
+                int idx = y * BarkSize + x;
+
+                // Domain-warp field (seamless periodic!) so ridges twist organically instead of forming ruler-straight stripes
+                float w1 = FbmTiled(u, v, 3, 2, 11) - 0.5f;
+                float w2 = FbmTiled(u, v, 6, 4, 23) - 0.5f;
+                float micro = FbmTiled(u, v, 32, 12, 37);
+                float fineGrain = Tiled(u, v, 64, 16, 41);
+
+                float h, crev, moss = 0f, lichen = 0f;
+                switch (bark)
                 {
-                    PlantBark.Furrows => MathF.Pow(1f - Ridge(u * 9f + 0.9f * (Tiled(u, v, 3, 2, 1) - 0.5f) + 0.5f * (Tiled(u, v, 6, 5, 2) - 0.5f), 0.22f), 1.5f) * (0.75f + 0.25f * Tiled(u, v, 24, 6, 3)),
-                    PlantBark.Rings => (1f - Ridge(v * 4f + 0.25f * (Tiled(u, v, 4, 2, 4) - 0.5f), 0.14f)) * (0.8f + 0.2f * Tiled(u, v, 32, 4, 5)),
-                    _ => 0.85f + 0.15f * Tiled(u, v, 20, 2, 6)
-                };
+                    case PlantBark.Furrows:
+                    {
+                        // Real-world mature oak / hardwood bark (matching Quercus robur & Ceiba reference photos):
+                        // tight interlocking vertical-rectangular bark plates with deep dark fissures, horizontal plate breaks & weathered ridges!
+                        float wu = Wrap01(u + 0.068f * w1 + 0.026f * w2);
+                        float wv = Wrap01(v + 0.036f * w2);
+                        VoronoiTiled(wu, wv, 14, 5, 101, out float f1, out float f2, out float cellHash);
+                        VoronoiTiled(Wrap01(wu + 0.018f * (fineGrain - 0.5f)), wv, 26, 10, 211, out _, out float sf2, out _);
+
+                        // Primary deep fissures from Voronoi cell edges (f2 - f1), remapped for crisp oak furrow walls & chunky plates
+                        float edge = Math.Clamp((f2 - f1) * 3.3f, 0f, 1f);
+                        float primaryRidge = MathF.Pow(Smooth(0.05f, 0.70f, edge), 0.76f);
+
+                        // Secondary interlocking sub-fissures & short horizontal cross-breaks (characteristic rectangular oak scales!)
+                        float subFissure = Smooth(0.04f, 0.34f, sf2 * 1.45f);
+                        float crossBreak = 1f - 0.48f * Ridge(v * 11f + 0.55f * w1 + cellHash * 2.4f, 0.14f) * primaryRidge;
+
+                        // Per-plate slight height stepping + vertical fibrous micro-striations on ridge plateaus
+                        float plateStep = 0.82f + 0.26f * cellHash;
+                        float fiber = 0.85f + 0.22f * micro + 0.12f * (fineGrain - 0.5f);
+                        h = Math.Clamp(primaryRidge * subFissure * crossBreak * plateStep * fiber, 0f, 1f);
+                        crev = Math.Clamp(1f - primaryRidge * subFissure, 0f, 1f);
+
+                        // Patchy organic moss nested inside deep sheltered crevices + pale chalky lichen on weathered ridges
+                        float colony = FbmTiled(u, v, 4, 3, 73);
+                        float mossPatch = Smooth(0.56f, 0.78f, colony + 0.18f * (micro - 0.5f));
+                        moss = mossPatch * Smooth(0.28f, 0.82f, crev) * 0.75f;
+                        float lichenPatch = Smooth(0.64f, 0.84f, FbmTiled(u, v, 5, 5, 89) + 0.15f * (fineGrain - 0.5f));
+                        lichen = lichenPatch * Smooth(0.52f, 0.86f, h) * 0.52f;
+                        break;
+                    }
+                    case PlantBark.Rings:
+                    {
+                        // Real-world Cocos nucifera coconut palm trunk: closely spaced subtle horizontal annular leaf-scar rings
+                        // (~16 irregular scars per tile) + weathered pale ash-grey ridges + fine fibrous vertical grain!
+                        float warpV = v + 0.018f * MathF.Sin(u * MathF.Tau * 2f + w1 * 3.5f) + 0.016f * w2;
+                        float ringPos = warpV * 16f;
+                        float ringIdx = MathF.Floor(ringPos);
+                        float ringF = ringPos - ringIdx;
+                        float ringVar = Hash((int)ringIdx & 63, 7, 303);
+
+                        // Subtle stepped annular leaf-scar lip (realistic gentle relief, not deep cartoon grooves!)
+                        float lip = Smooth(0.0f, 0.24f, ringF) * (1f - 0.36f * Smooth(0.28f, 0.96f, ringF));
+                        float shallowCrease = 1f - 0.42f * Ridge(ringPos + 0.14f * (micro - 0.5f), 0.12f);
+                        // Fine vertical weathered fibers + tiny horizontal weathering cracks
+                        float fibers = 0.82f + 0.22f * FbmTiled(u, v, 48, 8, 317) + 0.10f * (fineGrain - 0.5f);
+                        VoronoiTiled(u, Wrap01(warpV), 12, 16, 331, out float pf1, out float pf2, out _);
+                        float scarBump = 0.88f + 0.18f * Smooth(0.05f, 0.45f, pf2 - pf1);
+
+                        h = Math.Clamp((0.38f + 0.62f * lip) * shallowCrease * fibers * scarBump * (0.90f + 0.16f * ringVar), 0f, 1f);
+                        crev = Math.Clamp((1f - shallowCrease * (0.50f + 0.50f * lip)) * 0.82f, 0f, 1f);
+                        moss = Smooth(0.68f, 0.88f, FbmTiled(u, v, 4, 4, 349)) * crev * 0.30f;
+                        lichen = Smooth(0.65f, 0.85f, FbmTiled(u, v, 6, 6, 353)) * Smooth(0.45f, 0.80f, h) * 0.32f;
+                        break;
+                    }
+                    default:
+                    {
+                        // Smooth / birch / beech / vine bark: silky horizontal lenticel dashes, fine papery peel & subtle knots
+                        float peel = FbmTiled(u, v, 6, 12, 401);
+                        float lenticelLine = Ridge(v * 22f + 0.55f * (Tiled(u, v, 4, 8, 419) - 0.5f), 0.16f);
+                        float lenticelDash = Smooth(0.42f, 0.76f, Tiled(u, v, 14, 22, 431));
+                        float lenticel = lenticelLine * lenticelDash;
+                        float stretch = 0.88f + 0.12f * FbmTiled(u, v, 24, 6, 443) + 0.06f * (fineGrain - 0.5f);
+                        h = Math.Clamp(0.62f + 0.24f * peel * stretch - 0.34f * lenticel, 0.05f, 1f);
+                        crev = Math.Clamp(lenticel * 0.85f + (1f - peel) * 0.25f, 0f, 1f);
+                        lichen = Smooth(0.70f, 0.88f, FbmTiled(u, v, 5, 4, 457)) * 0.35f;
+                        break;
+                    }
+                }
+
+                high[idx] = h;
+                crevice[idx] = crev;
+                mossMask[idx] = moss;
+                lichenMask[idx] = lichen;
             }
+        });
+
         var (paint, normal) = (new byte[high.Length * 4], new byte[high.Length * 4]);
-        float steep = bark == PlantBark.Smooth ? 0.6f : 2.2f;
-        for (int y = 0; y < BarkSize; y++)
+        float steep = bark switch { PlantBark.Furrows => 3.8f, PlantBark.Rings => 2.1f, _ => 1.25f };
+
+        // Derive realistic weathered multi-tone wood palette directly from the user's chosen base stem color
+        float lum = color.X * 0.299f + color.Y * 0.587f + color.Z * 0.114f;
+        var deepUmber = color * new Vector3(0.26f, 0.23f, 0.21f);
+        var warmFlank = Vector3.Lerp(color * new Vector3(0.96f, 0.92f, 0.87f), new Vector3(lum * 0.95f, lum * 0.92f, lum * 0.88f), 0.22f);
+        var weatheredGrey = Vector3.Lerp(color, new Vector3(lum * 1.22f + 0.08f, lum * 1.19f + 0.075f, lum * 1.14f + 0.065f), 0.54f);
+        var mossCol = new Vector3(0.11f, 0.19f, 0.065f);
+        var lichenCol = new Vector3(0.42f, 0.46f, 0.37f);
+
+        Parallel.For(0, BarkSize, y =>
+        {
+            int ym = (y - 1 + BarkSize) % BarkSize;
+            int yp = (y + 1) % BarkSize;
             for (int x = 0; x < BarkSize; x++)
             {
+                int xm = (x - 1 + BarkSize) % BarkSize;
+                int xp = (x + 1) % BarkSize;
                 int i = y * BarkSize + x;
-                float At(int dx, int dy) => high[(y + dy + BarkSize) % BarkSize * BarkSize + (x + dx + BarkSize) % BarkSize];
-                var n = Vector3.Normalize(new Vector3((At(-1, 0) - At(1, 0)) * steep, (At(0, -1) - At(0, 1)) * steep, 1f));
-                Put(paint, i * 4, color * (0.5f + 0.65f * high[i]), 1f);
-                Put(normal, i * 4, n * 0.5f + new Vector3(0.5f), 0.5f);
+
+                // Scharr 3x3 gradient filter -> cleaner, less aliased tangent-space normals than 2-tap central difference
+                float gx = (3f * high[ym * BarkSize + xm] + 10f * high[y * BarkSize + xm] + 3f * high[yp * BarkSize + xm]
+                          - 3f * high[ym * BarkSize + xp] - 10f * high[y * BarkSize + xp] - 3f * high[yp * BarkSize + xp]) / 16f;
+                float gy = (3f * high[ym * BarkSize + xm] + 10f * high[ym * BarkSize + x] + 3f * high[ym * BarkSize + xp]
+                          - 3f * high[yp * BarkSize + xm] - 10f * high[yp * BarkSize + x] - 3f * high[yp * BarkSize + xp]) / 16f;
+                var n = Vector3.Normalize(new Vector3(gx * steep, gy * steep, 1f));
+
+                // Local micro-AO from neighborhood height cavity + macro furrow crevice darkening
+                float avgH = (high[ym * BarkSize + x] + high[yp * BarkSize + x] + high[y * BarkSize + xm] + high[y * BarkSize + xp]) * 0.25f;
+                float cavityAo = Math.Clamp(0.72f + 0.55f * (high[i] - avgH + 0.5f), 0.52f, 1.08f);
+                float hVal = high[i];
+
+                // 3-stop weathered bark gradient: deep dark fissures -> warm wood flanks -> sun-bleached weathered ridge crests
+                Vector3 c = hVal < 0.45f
+                    ? Vector3.Lerp(deepUmber, warmFlank, hVal / 0.45f)
+                    : Vector3.Lerp(warmFlank, weatheredGrey, (hVal - 0.45f) / 0.55f);
+                c *= Math.Clamp((1f - 0.42f * crevice[i]) * cavityAo, 0.22f, 1.15f);
+
+                // Subtle height-blended crevice moss and weathered ridge lichen
+                if (mossMask[i] > 0.001f) c = Vector3.Lerp(c, mossCol * (0.75f + 0.45f * hVal), mossMask[i]);
+                if (lichenMask[i] > 0.001f) c = Vector3.Lerp(c, lichenCol * (0.85f + 0.25f * hVal), lichenMask[i]);
+
+                // Pack true physical micro-roughness into opaque bark's unused albedo.A channel!
+                // Deep fissures & moss/lichen stay velvety matte (~0.94); exposed sun-burnished ridges catch crisp specular sheen (~0.58-0.70).
+                float barkRough = bark switch
+                {
+                    PlantBark.Smooth => 0.50f + 0.36f * crevice[i] + 0.12f * (1f - hVal),
+                    PlantBark.Rings  => 0.64f + 0.28f * crevice[i] + 0.08f * (1f - hVal),
+                    _                => 0.60f + 0.32f * crevice[i] + 0.08f * (1f - hVal)
+                };
+                barkRough = Math.Clamp(barkRough + mossMask[i] * 0.24f + lichenMask[i] * 0.22f, 0.38f, 0.98f);
+
+                Put(paint, i * 4, c, barkRough);
+                Put(normal, i * 4, n * 0.5f + new Vector3(0.5f), Math.Clamp(hVal, 0f, 1f));
             }
-        return (new CpuRgbaImage(paint, BarkSize, BarkSize, false, false), new CpuRgbaImage(normal, BarkSize, BarkSize, false, false));
+        });
+        return (new CpuRgbaImage(paint, BarkSize, BarkSize, false, false), new CpuRgbaImage(normal, BarkSize, BarkSize, false, true));
+    }
+
+    private static float Wrap01(float v) => v - MathF.Floor(v);
+
+    private static float Smooth(float e0, float e1, float x)
+    {
+        float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float FbmTiled(float u, float v, int across, int along, int seed) =>
+        0.55f * Tiled(u, v, across, along, seed)
+        + 0.30f * Tiled(u, v, across * 2, along * 2, seed + 17)
+        + 0.15f * Tiled(u, v, across * 4, along * 4, seed + 37);
+
+    /// <summary>Seamless tileable 2D Voronoi returning closest (F1), second-closest (F2) distances, and stable cell hash.</summary>
+    private static void VoronoiTiled(float u, float v, int cellsX, int cellsY, int seed, out float f1, out float f2, out float cellHash)
+    {
+        float gx = u * cellsX, gy = v * cellsY;
+        int ix = (int)MathF.Floor(gx), iy = (int)MathF.Floor(gy);
+        f1 = 10f; f2 = 10f; cellHash = 0.5f;
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            int ny = iy + dy;
+            int wy = ((ny % cellsY) + cellsY) % cellsY;
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int nx = ix + dx;
+                int wx = ((nx % cellsX) + cellsX) % cellsX;
+                float px = nx + 0.15f + 0.70f * Hash(wx, wy, seed);
+                float py = ny + 0.15f + 0.70f * Hash(wx, wy, seed + 53);
+                float ddx = px - gx, ddy = py - gy;
+                float d = MathF.Sqrt(ddx * ddx + ddy * ddy);
+                if (d < f1)
+                {
+                    f2 = f1;
+                    f1 = d;
+                    cellHash = Hash(wx, wy, seed + 97);
+                }
+                else if (d < f2)
+                {
+                    f2 = d;
+                }
+            }
+        }
     }
 
     public static CpuRgbaImage Plain(Vector3 color)

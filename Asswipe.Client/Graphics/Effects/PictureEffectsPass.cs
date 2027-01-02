@@ -213,6 +213,8 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = all, DstAccessMask = all };
         _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
         _vulkan.Vk.CmdUpdateBuffer(cmd, to.Handle, 0, (ulong)(16 + count * sizeof(T)), data);
+        MemoryBarrier after = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
+        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 1, &after, 0, null, 0, null);
     }
 
     private void Draw(CommandBuffer cmd, string shader, DescriptorSet set, ImageView to, Vector4* push, uint pushed)

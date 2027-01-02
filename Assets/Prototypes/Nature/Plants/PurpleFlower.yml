@@ -53,7 +53,7 @@
   maxAltitude: 600
   sinkMeters: 0.04
   alignToSlope: 0.4
-  lod0Distance: 46
+  lod0Distance: 38
   impostorDistance: 0
   crossFadeMeters: 10
   alphaCutoff: 0.45
@@ -71,6 +71,13 @@
   pomDepth: 0
   silhouettePom: false
   silhouetteCurvature: 0.85
+  stratum: GroundCover
+  crownRadius: 0.45
+  shadeTolerance: 0.3
+  moisturePreference: 0.25
+  edgeAffinity: 0.65
+  cohortSpread: 0.35
+  clumpAffinity: 0.62
 
 - type: entity
   id: PurpleFlower

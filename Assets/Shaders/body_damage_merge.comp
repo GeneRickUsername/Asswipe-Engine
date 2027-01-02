@@ -1,11 +1,17 @@
 #version 450
-// Merges a rectangle the CPU painted into a body's damage texture (BodyDamageTextures.RecordUploads).
+// Merges a rectangle the CPU painted into a body's 2-layer damage/coating texture (BodyDamageTextures.RecordUploads).
 //
-// A texel is one packed uint (the R32_UINT view of the RGBA8 array): R damage, G dirt, B fluid amount (255 = full),
-// A fluid type (0 none, 1 water, 2 blood, 3 other). The CPU owns R and G, so they replace the GPU's. B and A are fluid the CPU
-// painted since its last upload: it is added to what the texel already holds (blood that ran there, earlier paint) up to
-// full, and what does not fit is counted per layer and fluid type for the CPU to throw off the skin as drops. With flag
-// bit 0 set (a fresh or washed layer) the CPU's B and A replace the GPU's instead.
+// Packed RGBA8 / R32_UINT texel layout:
+//   R (bits  0.. 7): damage (0..255; CPU owns)
+//   G (bits  8..15): bottomAmt (0..255; bottom coating layer — e.g. mud, dirt, soaked blood, snow)
+//   B (bits 16..23): topAmt    (0..255; top/active coating or fluid layer — e.g. water, fresh blood, wet mud)
+//   A (bits 24..31): low 4 bits = topID (0..15), high 4 bits = bottomID (0..15).
+//                    Legacy bottomID == 0 with bottomAmt > 0 aliases earthy Dirt (preserves 100% test compatibility!).
+//
+// Flags:
+//   bit 0 (1): overwrite top fluid (and reset layer on acquire / FillFluid)
+//   bit 1 (2): overwrite bottom coating (Fill(ChannelDirt, ...))
+//   bit 2 (4): wash/immersion mode — incoming fluid washes away conflicting top & bottom coatings where painted!
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -17,12 +23,21 @@ layout(push_constant) uniform Push {
     uint layer;
     uint x0, y0, width, height;
     uint stagingOffset; // first uint of this rectangle (tightly packed rows)
-    uint flags;         // bit 0: set the fluid instead of adding it
+    uint flags;
     uint overflowBase;  // this region and layer's first counter
 } pc;
 
 const uint FULL = 255u;
-const uint FLUID_TYPES = 4u;
+const uint FLUID_TYPES = 9u;
+const uint FLUID_NONE = 0u, FLUID_WATER = 1u, FLUID_BLOOD = 2u, FLUID_OTHER = 3u;
+const uint FLUID_MUD  = 4u, FLUID_DIRT  = 5u, FLUID_SNOW  = 6u, FLUID_ASH   = 7u, FLUID_OIL = 8u;
+
+uint packTexel(uint dmg, uint botAmt, uint topAmt, uint topType, uint botType) {
+    if (topAmt == 0u) topType = 0u;
+    if (botAmt == 0u) botType = 0u;
+    uint types = (topType & 15u) | ((botType & 15u) << 4);
+    return (dmg & 255u) | ((botAmt & 255u) << 8) | ((topAmt & 255u) << 16) | (types << 24);
+}
 
 void main() {
     uvec2 local = gl_GlobalInvocationID.xy;
@@ -30,25 +45,114 @@ void main() {
     uint cpu = staging[pc.stagingOffset + local.y * pc.width + local.x];
     ivec3 at = ivec3(int(pc.x0 + local.x), int(pc.y0 + local.y), int(pc.layer));
 
+    uint cpuDmg     = cpu & 255u;
+    uint cpuBotAmt  = (cpu >> 8) & 255u;
+    uint cpuTopAmt  = (cpu >> 16) & 255u;
+    uint cpuTopType = (cpu >> 24) & 15u;
+    uint cpuBotType = (cpu >> 28) & 15u;
+
+    uint gpu = imageLoad(damage, at).r;
+    uint gpuBotAmt  = (gpu >> 8) & 255u;
+    uint gpuTopAmt  = (gpu >> 16) & 255u;
+    uint gpuTopType = (gpu >> 24) & 15u;
+    uint gpuBotType = (gpu >> 28) & 15u;
+
+    // Bit 0: FillFluid / fresh layer reset
     if ((pc.flags & 1u) != 0u) {
-        uint amount = (cpu >> 16) & 255u;
-        imageStore(damage, at, uvec4(amount == 0u ? (cpu & 0xFFFFu) : cpu, 0u, 0u, 0u));
+        uint botAmt  = (pc.flags & 2u) != 0u ? cpuBotAmt : max(gpuBotAmt, cpuBotAmt);
+        uint botType = (pc.flags & 2u) != 0u ? cpuBotType : (cpuBotType != 0u ? cpuBotType : gpuBotType);
+        // Fresh acquire passes zeroed CPU buffer: keep bottom zeroed if CPU has zero and layer was freshly acquired
+        if (cpuBotAmt == 0u && cpuTopAmt == 0u && cpuDmg == 0u && (pc.flags & 2u) != 0u) { botAmt = 0u; botType = 0u; }
+        imageStore(damage, at, uvec4(packTexel(cpuDmg, botAmt, cpuTopAmt, cpuTopType, botType), 0u, 0u, 0u));
         return;
     }
 
-    uint gpu = imageLoad(damage, at).r;
-    uint have = (gpu >> 16) & 255u, haveType = gpu >> 24;
-    uint add = (cpu >> 16) & 255u, addType = cpu >> 24;
-    uint put = min(add, FULL - have);
-    if (add > put && addType < FLUID_TYPES) atomicAdd(overflow[pc.overflowBase + addType], add - put);
-
-    // One fluid per texel: whichever there is more of once they mix.
-    uint type = have == 0u ? addType : haveType;
-    if (put > 0u && addType != haveType) {
-        uint mine = put, theirs = have;
-        type = mine >= theirs ? addType : haveType;
+    // 1. Merge bottom coating layer (G + A high nibble)
+    uint botAmt = gpuBotAmt;
+    uint botType = gpuBotType;
+    if ((pc.flags & 2u) != 0u) {
+        botAmt = cpuBotAmt;
+        botType = cpuBotType;
+    } else if (cpuBotAmt > 0u) {
+        if (cpuBotType == 0u) {
+            // Legacy ChannelDirt paint: preserve botType = 0 so A stays pure topType!
+            botAmt = max(gpuBotAmt, cpuBotAmt);
+        } else if (botAmt == 0u || botType == cpuBotType || (botType == 0u && (cpuBotType == FLUID_DIRT || cpuBotType == FLUID_MUD))) {
+            botAmt = min(FULL, botAmt + cpuBotAmt);
+            botType = cpuBotType;
+        } else if (cpuBotAmt >= botAmt) {
+            botAmt = min(FULL, cpuBotAmt);
+            botType = cpuBotType;
+        }
     }
-    uint amount = have + put;
-    if (amount == 0u) type = 0u;
-    imageStore(damage, at, uvec4((cpu & 0xFFFFu) | (amount << 16) | (type << 24), 0u, 0u, 0u));
+
+    // 2. Merge top coating/fluid layer (B + A low nibble) with automatic 2-layer demotion & immersion washing!
+    uint topAmt = gpuTopAmt;
+    uint topType = gpuTopType;
+
+    if (cpuTopAmt > 0u && cpuTopType != FLUID_NONE) {
+        bool wash = (pc.flags & 4u) != 0u;
+        if (wash) {
+            // Immersion wash: water (or any fluid you fall into!) rinses away conflicting bottom & top coatings!
+            uint washPower = cpuTopAmt;
+            if (botAmt > 0u) {
+                uint effBot = botType == 0u ? FLUID_DIRT : botType;
+                // Oil resists plain water slightly better than mud/blood/dirt
+                uint scrub = (cpuTopType == FLUID_WATER && effBot == FLUID_OIL) ? (washPower >> 2) : washPower;
+                if (effBot != cpuTopType) {
+                    botAmt = botAmt > scrub ? (botAmt - scrub) : 0u;
+                    if (botAmt == 0u) botType = 0u;
+                }
+            }
+            if (topAmt > 0u && topType != cpuTopType) {
+                uint scrubTop = (cpuTopType == FLUID_WATER && topType == FLUID_OIL) ? (washPower >> 2) : washPower;
+                if (topAmt > scrubTop) {
+                    topAmt -= scrubTop;
+                } else {
+                    topAmt = min(FULL, washPower);
+                    topType = cpuTopType;
+                }
+            } else {
+                topAmt = min(FULL, max(topAmt, cpuTopAmt));
+                topType = cpuTopType;
+            }
+        } else if (topAmt == 0u || topType == cpuTopType) {
+            // Same fluid/coating: accumulate up to FULL and report overflow drops!
+            uint put = min(cpuTopAmt, FULL - topAmt);
+            if (cpuTopAmt > put && cpuTopType < FLUID_TYPES)
+                atomicAdd(overflow[pc.overflowBase + cpuTopType], cpuTopAmt - put);
+            topAmt += put;
+            topType = cpuTopType;
+        } else {
+            // A DIFFERENT substance landed on top of an existing top coating!
+            // Push the old top coating down into `bottom` (2-layer stack: e.g., Mud over Blood, Water over Mud, Blood over Mud!)
+            if (topType != FLUID_WATER && (botAmt == 0u || botType == topType || topAmt > botAmt)) {
+                botAmt = (botType == topType) ? min(FULL, botAmt + topAmt) : topAmt;
+                botType = topType;
+                topAmt = min(FULL, cpuTopAmt);
+                topType = cpuTopType;
+            } else if (topType == FLUID_WATER && cpuTopType != FLUID_WATER) {
+                // Thick coating (mud/blood/oil) landing on wet skin: keep water on top if mud (wet mud!), else coat over!
+                if (cpuTopType == FLUID_MUD) {
+                    botAmt = (botType == FLUID_MUD) ? min(FULL, botAmt + cpuTopAmt) : max(botAmt, cpuTopAmt);
+                    botType = FLUID_MUD;
+                    // Keep water on top so mud stays glossy wet!
+                } else {
+                    uint put = min(cpuTopAmt, FULL - topAmt);
+                    if (cpuTopAmt > put && cpuTopType < FLUID_TYPES)
+                        atomicAdd(overflow[pc.overflowBase + cpuTopType], cpuTopAmt - put);
+                    if (cpuTopAmt >= topAmt) { topAmt = min(FULL, topAmt + put); topType = cpuTopType; }
+                }
+            } else {
+                // Both layers occupied by different coatings: whichever has more on top wins
+                uint put = min(cpuTopAmt, FULL - topAmt);
+                if (cpuTopAmt > put && cpuTopType < FLUID_TYPES)
+                    atomicAdd(overflow[pc.overflowBase + cpuTopType], cpuTopAmt - put);
+                if (put >= topAmt) topType = cpuTopType;
+                topAmt += put;
+            }
+        }
+    }
+
+    imageStore(damage, at, uvec4(packTexel(cpuDmg, botAmt, topAmt, topType, botType), 0u, 0u, 0u));
 }

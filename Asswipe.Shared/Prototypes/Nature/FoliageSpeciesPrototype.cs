@@ -12,6 +12,17 @@ public enum FoliageCategory : byte
     Rock = 3
 }
 
+/// <summary>Ecological vertical stratum used for canopy light filtering, ecotone edges, and plant editor species placement.</summary>
+public enum FoliageStratum : byte
+{
+    Auto = 0,
+    Canopy = 1,
+    Understory = 2,
+    Shrub = 3,
+    GroundCover = 4,
+    Rock = 5
+}
+
 public enum FoliageColliderKind : byte
 {
     None = 0,
@@ -107,4 +118,48 @@ public sealed class FoliageSpeciesPrototype : IPrototype
 
     /// <summary>Curvature factor for <see cref="SilhouettePom"/> (higher = tighter convex silhouette clipping on sparse spheres).</summary>
     public float SilhouetteCurvature { get; set; } = 0.85f;
+
+    // -------------------------------------------------------------------------
+    // Ecological growth & forest composition traits (optional; smart defaults
+    // allow any Plant Editor species to join forest stratification automatically)
+    // -------------------------------------------------------------------------
+
+    /// <summary>Vertical forest stratum (Auto infers Canopy/Shrub/GroundCover/Rock from <see cref="Category"/>).</summary>
+    public FoliageStratum Stratum { get; set; } = FoliageStratum.Auto;
+
+    /// <summary>Horizontal crown/exclusion radius (m) at scale 1.0 for inter-tree self-thinning competition.</summary>
+    public float CrownRadius { get; set; } = 0f;
+
+    /// <summary>0 = sun-loving pioneer/edge/gap species; 1 = shade-tolerant deep-canopy understory/climax species.</summary>
+    public float ShadeTolerance { get; set; } = 0.40f;
+
+    /// <summary>-1 = dry ridges &amp; rocky slopes; 0 = neutral; +1 = moist valleys, gullies &amp; concave swales.</summary>
+    public float MoisturePreference { get; set; } = 0.0f;
+
+    /// <summary>0..1 affinity for sunlit woodland edges (ecotones) and internal canopy blowdown gaps.</summary>
+    public float EdgeAffinity { get; set; } = 0.15f;
+
+    /// <summary>0..1 strength of reverse-J age/size cohort distribution (veteran giants + canopy + regenerating saplings).</summary>
+    public float CohortSpread { get; set; } = 0.50f;
+
+    /// <summary>0..1 local seed-dispersal / micro-grove clumping bias.</summary>
+    public float ClumpAffinity { get; set; } = 0.30f;
+
+    [YamlIgnore]
+    public FoliageStratum EffectiveStratum => Stratum != FoliageStratum.Auto ? Stratum : Category switch
+    {
+        FoliageCategory.Tree => FoliageStratum.Canopy,
+        FoliageCategory.Shrub => FoliageStratum.Shrub,
+        FoliageCategory.Grass => FoliageStratum.GroundCover,
+        _ => FoliageStratum.Rock
+    };
+
+    [YamlIgnore]
+    public float EffectiveCrownRadius => CrownRadius > 0.01f ? CrownRadius : Category switch
+    {
+        FoliageCategory.Tree => 3.2f,
+        FoliageCategory.Shrub => 1.0f,
+        FoliageCategory.Rock => 1.25f,
+        _ => 0.4f
+    };
 }

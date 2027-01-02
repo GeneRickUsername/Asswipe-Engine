@@ -1,7 +1,11 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components;
+using Asswipe.Client.Graphics.Clothing;
+using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Clothing;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
@@ -17,24 +21,37 @@ namespace Asswipe.Client.Systems.Combat;
 /// <summary>
 /// Dynamic hip-scabbard pendulum &amp; thigh/leg capsule collision avoidance system.
 /// Runs at PostPhysics / 35 (after IK &amp; Animation, right BEFORE InventorySystem/WeaponPlacementSystem/ArmorPieceSystem)
-/// so the hanging <c>sword_scabbard.glb</c>, the stowed 3D sword inside it, and the draw/stow bore extraction axis all
-/// swing together with real inertia, gravity, Saya-biki pullback, and ZERO leg/thigh clipping!
+/// so the procedural Clothing <c>SwordScabbard</c> (hollow sheath + <see cref="HardPart"/> locket, chape, suspension bands,
+/// and raised embossing plaques), the stowed 3D sword inside it, and the draw/stow bore extraction axis all swing together
+/// with real inertia, gravity, Saya-biki pullback, exact 0° blade-to-throat alignment, and ZERO leg/thigh clipping!
 /// </summary>
 public sealed class ScabbardPhysicsSystem : EntitySystem
 {
     [Dependency] private ArmorPieceSystem _pieces = default!;
+    [Dependency] private VulkanMeshManager _meshes = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 35;
 
-    private const string ScabbardMeshPath = "Assets/Models/Armor/Placeholders/sword_scabbard.glb";
+    private const string DefaultScabbardPrototype = "SwordScabbard";
+    private const string FallbackScabbardMeshPath = "Assets/Models/Armor/Placeholders/sword_scabbard.glb";
 
     private readonly QueryDescription _containers = new QueryDescription()
         .WithAll<ArmorPieceComponent, ContainerComponent>();
 
+    private sealed class HardVisual
+    {
+        public Entity Entity;
+        public Vector3 BoreOffset;
+        public Quaternion BoreRot;
+        public Vector3 Scale;
+    }
+
     private sealed class DynamicScabbard
     {
         public Entity Visual = Entity.Null;
+        public readonly List<HardVisual> Fittings = new();
+        public bool Procedural;
         public ScabbardSpringState Spring;
         public Quaternion DeltaRot = Quaternion.Identity;
         public Vector3 HingeLocal = ScabbardPhysicsModel.DefaultHingeLocal;
@@ -43,6 +60,7 @@ public sealed class ScabbardPhysicsSystem : EntitySystem
     private readonly List<Entity> _piecesList = new();
     private readonly Dictionary<Entity, DynamicScabbard> _scabbards = new();
     private readonly List<Entity> _stale = new();
+    private uint _cachedSheathMeshId;
 
     /// <summary>
     /// Returns the live hip-piece-local hanger hinge and dynamic pendulum/collision rotation for a worn scabbard
@@ -101,11 +119,7 @@ public sealed class ScabbardPhysicsSystem : EntitySystem
                     ref readonly var pt = ref piece.Get<TransformComponent>();
                     Quaternion pr = pt.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(pt.Rotation) : Quaternion.Identity;
                     Vector3 ps = ArmorSocket.SafeScaleOf(pt.Scale);
-                    ref var vt = ref dyn.Visual.Get<TransformComponent>();
-                    vt.Position = pt.Position + Vector3.Transform(dyn.HingeLocal * ps, pr).ToDouble();
-                    vt.Rotation = pr;
-                    vt.Scale = new Vector3(ScabbardPhysicsModel.ScabbardMeshScale);
-                    vt.WorldMatrix = vt.LocalMatrix;
+                    PlaceVisuals(dyn, pt.Position, pr, ps);
                 }
                 continue;
             }
@@ -151,18 +165,7 @@ public sealed class ScabbardPhysicsSystem : EntitySystem
                 handCtrl);
 
             dyn.HingeLocal = baseHinge + dyn.Spring.HingeShiftLocal;
-            Vector3 scaledHinge = dyn.HingeLocal * pieceScale;
-            Vector3D<double> hingeWorld = piecePos + Vector3.Transform(scaledHinge, pieceRot).ToDouble();
-
-            // Place the dynamic scabbard mesh cleanly at the hip hanger hinge with UNIFORM scale (never stretched by oval waist scale)!
-            if (SkeletonHierarchy.IsAlive(dyn.Visual))
-            {
-                ref var vt = ref dyn.Visual.Get<TransformComponent>();
-                vt.Position = hingeWorld;
-                vt.Rotation = Quaternion.Normalize(Quaternion.Concatenate(dyn.DeltaRot, pieceRot));
-                vt.Scale = new Vector3(ScabbardPhysicsModel.ScabbardMeshScale);
-                vt.WorldMatrix = vt.LocalMatrix;
-            }
+            PlaceVisuals(dyn, piecePos, pieceRot, pieceScale);
         }
 
         // Clean up despawned belts
@@ -171,9 +174,60 @@ public sealed class ScabbardPhysicsSystem : EntitySystem
             if (!SkeletonHierarchy.IsAlive(k) || !k.Has<ArmorPieceComponent>()) _stale.Add(k);
         foreach (var k in _stale)
         {
-            if (SkeletonHierarchy.IsAlive(_scabbards[k].Visual)) DespawnEntity(_scabbards[k].Visual);
+            DespawnVisuals(_scabbards[k]);
             _scabbards.Remove(k);
         }
+    }
+
+    private static void PlaceVisuals(DynamicScabbard dyn, in Vector3D<double> piecePos, Quaternion pieceRot, Vector3 pieceScale)
+    {
+        if (!SkeletonHierarchy.IsAlive(dyn.Visual)) return;
+
+        Vector3 scaledHinge = dyn.HingeLocal * pieceScale;
+        if (dyn.Procedural)
+        {
+            // Exact 0° alignment with InventorySystem.TrySlotWorld: +Z = tubeDir, +Y = projected UnitY (blade edge & crossguard!)
+            Vector3 tubeDir = Vector3.Normalize(Vector3.Transform(ScabbardPhysicsModel.RestTubeDirLocal, dyn.DeltaRot));
+            Vector3 mouthLocal = scaledHinge + Vector3.Transform(ScabbardPhysicsModel.MouthOffsetLocal, dyn.DeltaRot);
+            Quaternion boreLocalRot = HolsterSystem.LookRotation(tubeDir, Vector3.UnitY);
+
+            Vector3D<double> mouthWorld = piecePos + Vector3.Transform(mouthLocal, pieceRot).ToDouble();
+            Quaternion boreWorldRot = Quaternion.Normalize(Quaternion.Concatenate(boreLocalRot, pieceRot));
+
+            ref var vt = ref dyn.Visual.Get<TransformComponent>();
+            vt.Position = mouthWorld;
+            vt.Rotation = boreWorldRot;
+            vt.Scale = Vector3.One;
+            vt.WorldMatrix = vt.LocalMatrix;
+
+            for (int i = 0; i < dyn.Fittings.Count; i++)
+            {
+                var fit = dyn.Fittings[i];
+                if (!SkeletonHierarchy.IsAlive(fit.Entity)) continue;
+                ref var ft = ref fit.Entity.Get<TransformComponent>();
+                ft.Position = mouthWorld + Vector3.Transform(fit.BoreOffset, boreWorldRot).ToDouble();
+                ft.Rotation = Quaternion.Normalize(Quaternion.Concatenate(fit.BoreRot, boreWorldRot));
+                ft.Scale = fit.Scale;
+                ft.WorldMatrix = ft.LocalMatrix;
+            }
+        }
+        else
+        {
+            Vector3D<double> hingeWorld = piecePos + Vector3.Transform(scaledHinge, pieceRot).ToDouble();
+            ref var vt = ref dyn.Visual.Get<TransformComponent>();
+            vt.Position = hingeWorld;
+            vt.Rotation = Quaternion.Normalize(Quaternion.Concatenate(dyn.DeltaRot, pieceRot));
+            vt.Scale = new Vector3(ScabbardPhysicsModel.ScabbardMeshScale);
+            vt.WorldMatrix = vt.LocalMatrix;
+        }
+    }
+
+    private void DespawnVisuals(DynamicScabbard dyn)
+    {
+        if (SkeletonHierarchy.IsAlive(dyn.Visual)) DespawnEntity(dyn.Visual);
+        for (int i = 0; i < dyn.Fittings.Count; i++)
+            if (SkeletonHierarchy.IsAlive(dyn.Fittings[i].Entity)) DespawnEntity(dyn.Fittings[i].Entity);
+        dyn.Fittings.Clear();
     }
 
     private static bool HasScabbardSlot(in ContainerComponent cont)
@@ -188,12 +242,69 @@ public sealed class ScabbardPhysicsSystem : EntitySystem
     private void EnsureVisual(Entity beltPiece, DynamicScabbard dyn)
     {
         if (SkeletonHierarchy.IsAlive(dyn.Visual)) return;
-        var vis = SpawnEntity();
-        AddComponent(vis, new TransformComponent { Scale = Vector3.One });
-        AddComponent(vis, new LoadMeshComponent { MeshPath = ScabbardMeshPath });
+
+        // Build procedural Clothing SwordScabbard (soft hollow sheath + hard locket, bands, chape, embossing) whenever defined!
+        if (HardModel.Component<ClothingComponent>(DefaultScabbardPrototype, "Clothing", Proto) is { } clothing
+            && clothing.WornSoft.FirstOrDefault(p => p.Value.Kind is SoftKind.Scabbard or SoftKind.Holster).Value is { } sheath)
+        {
+            if (_cachedSheathMeshId == 0)
+            {
+                var meshData = ClothScabbard.BuildStandalone(sheath);
+                _cachedSheathMeshId = _meshes.UploadDynamicMesh(meshData.Vertices, meshData.Indices);
+            }
+            if (_cachedSheathMeshId != 0)
+            {
+                var vis = SpawnEntity();
+                AddComponent(vis, new TransformComponent { Scale = Vector3.One });
+                AddComponent(vis, new RenderMeshComponent { MeshId = _cachedSheathMeshId });
+                AddComponent(vis, new MaterialComponent { Slots = [HardModel.Paint(sheath.Surface, sheath.Color, sheath.Accent, sheath.Dirt)] });
+                dyn.Visual = vis;
+                dyn.Procedural = true;
+
+                // Convert each HardPart's hips-local pose into bore-local coordinates so locket/chape/bands/embossing swing in lockstep!
+                Vector3 restMouthRelHips = ScabbardPhysicsModel.DefaultHingeLocal + ScabbardPhysicsModel.MouthOffsetLocal;
+                Quaternion restBoreRot = ClothScabbard.BoreRotation(ScabbardPhysicsModel.RestTubeDirLocal);
+                Quaternion invRestBore = Quaternion.Inverse(restBoreRot);
+
+                foreach (var (_, part) in clothing.WornHard)
+                {
+                    var model = HardModel.Of(part, Proto);
+                    if (model.Mesh.Length == 0) continue;
+                    uint hardMeshId;
+                    try { hardMeshId = _meshes.GetOrLoadMesh(model.Mesh, model.MeshOffset); }
+                    catch { continue; }
+                    if (hardMeshId == 0) continue;
+
+                    Quaternion partRot = part.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(part.Rotation) : Quaternion.Identity;
+                    Vector3 boreOffset = Vector3.Transform(part.Offset - restMouthRelHips, invRestBore);
+                    Quaternion boreRot = Quaternion.Normalize(Quaternion.Concatenate(partRot, invRestBore));
+
+                    var fitEntity = SpawnEntity();
+                    AddComponent(fitEntity, new TransformComponent { Scale = part.Scale });
+                    AddComponent(fitEntity, new RenderMeshComponent { MeshId = hardMeshId });
+                    if (model.Slots is { Count: > 0 } hardSlots)
+                        AddComponent(fitEntity, new MaterialComponent { Slots = new List<MaterialSlot>(hardSlots) });
+
+                    dyn.Fittings.Add(new HardVisual
+                    {
+                        Entity = fitEntity,
+                        BoreOffset = boreOffset,
+                        BoreRot = boreRot,
+                        Scale = part.Scale
+                    });
+                }
+                return;
+            }
+        }
+
+        // Legacy fallback if SwordScabbard prototype is missing
+        var fallback = SpawnEntity();
+        AddComponent(fallback, new TransformComponent { Scale = Vector3.One });
+        AddComponent(fallback, new LoadMeshComponent { MeshPath = FallbackScabbardMeshPath });
         if (beltPiece.Has<MaterialComponent>() && beltPiece.Get<MaterialComponent>().Slots is { Count: > 0 } slots)
-            AddComponent(vis, new MaterialComponent { Slots = new List<MaterialSlot>(slots) });
-        dyn.Visual = vis;
+            AddComponent(fallback, new MaterialComponent { Slots = new List<MaterialSlot>(slots) });
+        dyn.Visual = fallback;
+        dyn.Procedural = false;
     }
 
     private static int BuildLegCapsulesInHipSpace(

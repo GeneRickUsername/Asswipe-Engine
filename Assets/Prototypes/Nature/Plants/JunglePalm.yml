@@ -68,9 +68,16 @@
   solidMaterialId: 3
   leafMaterialId: 13
   impostorCellSize: 128
-  pomDepth: 0
+  pomDepth: 0.025
   silhouettePom: false
   silhouetteCurvature: 0.85
+  stratum: Canopy
+  crownRadius: 2.9
+  shadeTolerance: 0.25
+  moisturePreference: 0.55
+  edgeAffinity: 0.22
+  cohortSpread: 0.68
+  clumpAffinity: 0.4
 
 - type: entity
   id: JunglePalm

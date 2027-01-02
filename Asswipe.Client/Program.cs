@@ -100,6 +100,14 @@ public class Program
             app.ConfigureClothingCapture(outDir);
         }
 
+        // Plant Editor + in-game foliage visual capture mode: --capture-plants <outDir>
+        int plantArg = Array.IndexOf(args, "--capture-plants");
+        if (plantArg >= 0)
+        {
+            string outDir = plantArg + 1 < args.Length ? args[plantArg + 1] : "plant_shots";
+            app.ConfigurePlantCapture(outDir);
+        }
+
         app.InitializeAndRun();
     }
 }

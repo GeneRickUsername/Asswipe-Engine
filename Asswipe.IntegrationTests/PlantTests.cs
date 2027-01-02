@@ -112,4 +112,46 @@ public sealed class PlantTests
         foreach (var color in new Vector3[] { new(0.1f, 0.3f, 0.1f), new(0.62f, 0.16f, 0.68f), new(0.9f, 0.7f, 0.2f), new(0.2f, 0.4f, 0.9f), new(0.5f, 0.5f, 0.5f), Vector3.Zero })
             Assert.True(Vector3.Distance(color, PlantColor.FromHsv(PlantColor.ToHsv(color, default))) < 1e-4f, $"{color}");
     }
+
+    [Fact]
+    public void ExtremeTreeAndYamlSerializationStayBoundedAndClean()
+    {
+        var extreme = new PlantDesignPrototype
+        {
+            ID = "MaxTree", Kind = PlantKind.Tree, Seed = 9, Height = 20f, Crook = 1f,
+            Branches = 14, Splits = 3, Leaves = 40, HangingVines = 12, WrappingVines = 4, Blooms = 12
+        };
+        var leaf = PlantPiece.Plain;
+        var grown = PlantGrower.Grow(extreme, leaf);
+        Assert.InRange(grown.LeafCount, 1, 1600);
+        Assert.InRange(grown.Triangles, 1, 200_000);
+        foreach (var mesh in grown.Meshes)
+            Assert.All(mesh.Vertices, v => Assert.True(float.IsFinite(v.Position.LengthSquared()) && MathF.Abs(v.Normal.Length() - 1f) < 0.01f));
+
+        var species = PlantFiles.Species(extreme, null, grown);
+        string yaml = PlantFiles.Write(extreme, species);
+        Assert.DoesNotContain("effectiveStratum", yaml);
+        Assert.DoesNotContain("effectiveCrownRadius", yaml);
+        Assert.True(species.CrownRadius > 0.5f);
+        Assert.True(species.CastShadows);
+
+        var bush = PlantFiles.Species(Design(PlantKind.Bush), null);
+        Assert.False(bush.CastShadows);
+
+        // Verify AW2 tight silhouette leaf hulls trim transparent corner area vs rectangular strip while keeping valid UVs
+        static float StripArea(PlantPiece p)
+        {
+            float sum = 0f;
+            for (int i = 0; i + 2 < p.Triangles.Length; i += 3)
+                sum += Vector3.Cross(p.Points[p.Triangles[i + 1]] - p.Points[p.Triangles[i]], p.Points[p.Triangles[i + 2]] - p.Points[p.Triangles[i]]).Length() * 0.5f;
+            return sum;
+        }
+        float rectArea = StripArea(PlantPiece.Plain);
+        Assert.True(StripArea(PlantPiece.ForShape("Oval", true)) < rectArea * 0.90f);
+        Assert.True(StripArea(PlantPiece.ForShape("Petal", false)) < StripArea(PlantPiece.Small) * 0.90f);
+
+        // Verify hierarchical GPU bone-wind pivots are populated on grown branches & hanging vines
+        Assert.Contains(grown.Stems.Vertices, v => v.Pivot.W > 0.05f);
+        Assert.Contains(grown.Vines.Vertices, v => v.Pivot.W > 0.25f);
+    }
 }

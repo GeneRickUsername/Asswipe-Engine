@@ -318,7 +318,7 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
             var half = Vector3.Max(state.Hull.Half + new Vector3(4f, 12f, 4f), new Vector3(12f));
             entries.Add(new FoliageZoneSnapshot.ZoneEntry(
                 FoliageZoneShape.Box, localCenter, localRot, half.Length(), half,
-                falloff: 6f, priority: 1000, densityMultiplier: 0f, scaleMultiplier: 1f,
+                falloff: 9f, priority: 1000, densityMultiplier: 0f, scaleMultiplier: 1f,
                 promoteSpecies: null, promotedDensityPerHectare: 0f, excludeSpecies: null,
                 seedOffset: 0, tintOverride: Vector4.Zero));
             hash.Add(state.Id);

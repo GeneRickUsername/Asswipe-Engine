@@ -62,6 +62,15 @@ public static class Input
 
     public static EngineCursorMode CursorMode { get; private set; } = EngineCursorMode.Normal;
 
+    /// <summary>True while the GLFW window currently has OS input focus. Unfocused windows never capture the mouse.</summary>
+    public static bool IsWindowFocused { get; private set; } = true;
+
+    /// <summary>
+    /// When false (e.g. automated test scenarios), <see cref="SetCursorMode"/> tracks logical <see cref="CursorMode"/>
+    /// without calling GLFW to lock or hide the OS mouse cursor.
+    /// </summary>
+    public static bool AllowCursorCapture { get; set; } = true;
+
     /// <summary>
     /// Set by the widget interaction system when the cursor is over an input-blocking widget
     /// (or a widget is being dragged/pressed). Gameplay systems should skip mouse handling while true.
@@ -88,6 +97,7 @@ public static class Input
     {
         Detach();
         _context = context;
+        CursorMode = EngineCursorMode.Normal;
 
         foreach (var keyboard in context.Keyboards)
             AttachKeyboard(keyboard);
@@ -96,6 +106,7 @@ public static class Input
             AttachMouse(mouse);
 
         context.ConnectionChanged += OnConnectionChanged;
+        ApplyHardwareCursorMode();
     }
 
     public static void Detach()
@@ -340,16 +351,40 @@ public static class Input
     public static bool IsMouseButtonReleased(MouseButton button) => MouseButtonsReleasedThisFrame.Contains(button);
 
     /// <summary>
+    /// Tracks OS window focus changes from GLFW: releasing cursor lock immediately when focus is lost (or when the
+    /// window starts unfocused) so the game never hijacks the mouse from other applications.
+    /// </summary>
+    public static void SetWindowFocused(bool focused)
+    {
+        IsWindowFocused = focused;
+        if (!focused)
+        {
+            KeysDown.Clear();
+            MouseButtonsDown.Clear();
+            _hasLastCursorPosition = false;
+            _pendingMouseDelta = Vector2.Zero;
+            MouseDelta = Vector2.Zero;
+        }
+        ApplyHardwareCursorMode();
+    }
+
+    /// <summary>
     /// Maps engine cursor modes onto GLFW cursor input modes:
     /// Normal = GLFW_CURSOR_NORMAL, Hidden = GLFW_CURSOR_HIDDEN, Raw = GLFW_CURSOR_DISABLED + raw mouse motion.
+    /// Hardware capture is suppressed whenever the window is unfocused or <see cref="AllowCursorCapture"/> is false.
     /// </summary>
     public static void SetCursorMode(EngineCursorMode mode)
     {
         CursorMode = mode;
+        ApplyHardwareCursorMode();
+    }
 
+    private static void ApplyHardwareCursorMode()
+    {
         if (_primaryMouse == null) return;
 
-        _primaryMouse.Cursor.CursorMode = mode switch
+        var effective = (IsWindowFocused && AllowCursorCapture) ? CursorMode : EngineCursorMode.Normal;
+        var target = effective switch
         {
             EngineCursorMode.Raw => _primaryMouse.Cursor.IsSupported(Silk.NET.Input.CursorMode.Raw)
                 ? Silk.NET.Input.CursorMode.Raw
@@ -357,6 +392,9 @@ public static class Input
             EngineCursorMode.Hidden => Silk.NET.Input.CursorMode.Hidden,
             _ => Silk.NET.Input.CursorMode.Normal
         };
+
+        if (_primaryMouse.Cursor.CursorMode != target)
+            _primaryMouse.Cursor.CursorMode = target;
 
         // Avoid a large delta spike from the cursor jump when switching modes.
         _hasLastCursorPosition = false;

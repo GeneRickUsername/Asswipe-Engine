@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
@@ -56,6 +57,7 @@ public sealed class AiSystem : EntitySystem
     [Dependency] private WeaponReachSystem _reach = default!;
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private CombatWeaponrySystem _weaponry = default!;
+    [Dependency] private BladeGeometrySystem _blades = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -73;
@@ -440,7 +442,7 @@ public sealed class AiSystem : EntitySystem
             return;
         }
         SetAiming(e, false);
-        Fight(e, ref ai, mem.Entity, dist, range, mem.Visible, reeling, dt);
+        Fight(e, ref ai, ref move, mem.Entity, dist, range, mem.Visible, reeling, up, dt);
     }
 
     // =========================================================================================================
@@ -704,14 +706,63 @@ public sealed class AiSystem : EntitySystem
     private float Interval(in AiComponent ai, float min, float max) =>
         (min + (max - min) * _random.NextSingle()) * (1f - 0.5f * Math.Clamp(ai.Aggression, 0f, 1f));
 
-    private void Fight(Entity e, ref AiComponent ai, Entity enemy, float dist, float weaponRange, bool visible, bool reeling, float dt)
+    private void Fight(Entity e, ref AiComponent ai, ref CombatMovementComponent move, Entity enemy, float dist, float weaponRange, bool visible, bool reeling, Vector3 up, float dt)
     {
         ref var a = ref e.Get<CombatActionComponent>();
         float agility = AttributesComponent.AgilityOf(e) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e));
+        bool hasStyle = e.Has<CombatStyleComponent>();
+        bool armed = _weaponry.CurrentWeapon(e) is { Kind: not WeaponKind.Unarmed };
+        float familiarity = 0.55f;
+        WeaponGripStyle currentGrip = WeaponGripStyle.TwoHanded;
+        if (hasStyle)
+        {
+            ref readonly var st = ref e.Get<CombatStyleComponent>();
+            familiarity = armed
+                ? (st.SwordStyle == SwordSchool.Nameless ? 0.55f : st.FamiliarityOf(st.SwordStyle))
+                : (st.UnarmedStyle == UnarmedSchool.Nameless ? 0.50f : st.FamiliarityOf(st.UnarmedStyle));
+            currentGrip = st.GripStyle;
+        }
+        float skill = CombatTacticalPlanner.ComputeSkill(familiarity, agility, ai.Skill);
 
-        // Guard: the enemy winding up (or throwing) a blow within reach is the cue; after the reaction time the guard goes up.
-        bool threat = visible && dist < 2.6f && enemy.Has<CombatActionComponent>()
-            && enemy.Get<CombatActionComponent>().State is CombatActionState.Windup or CombatActionState.Active;
+        // Read enemy combat state and live 3D blade position in our body frame so fighters treat weapons & bodies dynamically!
+        CombatActionState enemyState = CombatActionState.Idle;
+        float enemyPhase = 0f;
+        bool enemyHeavy = false;
+        MoveDirection enemyDir = MoveDirection.Neutral;
+        if (enemy != Entity.Null && enemy.Has<CombatActionComponent>())
+        {
+            ref readonly var ea = ref enemy.Get<CombatActionComponent>();
+            enemyState = ea.State;
+            enemyPhase = ea.StateLength > 1e-4f ? Math.Clamp(ea.StateTime / ea.StateLength, 0f, 1f) : 0f;
+            enemyHeavy = ea.HeavyAttack;
+            enemyDir = ea.Intent.Direction;
+        }
+
+        GuardLine enemyGuardLine = GuardLine.Mid;
+        if (enemy != Entity.Null && enemy.Has<Asswipe.Shared.Components.Player.AimComponent>() && enemy.Get<Asswipe.Shared.Components.Player.AimComponent>().Initialized)
+        {
+            var eAim = enemy.Get<Asswipe.Shared.Components.Player.AimComponent>().Direction;
+            float ePitch = MathF.Atan2(Vector3.Dot(eAim, up), MathF.Max(0.15f, (eAim - up * Vector3.Dot(eAim, up)).Length()));
+            enemyGuardLine = CombatTacticalPlanner.PitchRadToGuardLine(ePitch);
+        }
+
+        bool hasEnemyBlade = false;
+        float enemyBladeSide = 0f;
+        float enemyBladeHeight = 0f;
+        if (visible && enemy != Entity.Null && _blades.TryBladeSegment(enemy, out var bGrip, out var bTip, out _, out _))
+        {
+            hasEnemyBlade = true;
+            Vector3 fwd = CombatMovementSystem.Forward(up, move.Yaw);
+            Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up));
+            Vector3 left = -right;
+            var myPos = e.Get<TransformComponent>().Position;
+            Vector3 relTip = (bTip - myPos).ToFloat();
+            enemyBladeSide = Math.Clamp(Vector3.Dot(relTip, left) / 0.75f, -1f, 1f);
+            enemyBladeHeight = Vector3.Dot(relTip, up) - 0.96f;
+        }
+
+        // Legacy reaction timer for non-AutoDefend brains
+        bool threat = visible && dist < 2.6f && enemyState is CombatActionState.Windup or CombatActionState.Active;
         if (threat && ai.ReactTimer < 0f && ai.GuardHold <= 0f)
             ai.ReactTimer = _random.NextSingle() < ai.GuardChance ? ai.ReactionTime / agility : float.MaxValue;
         if (ai.ReactTimer >= 0f)
@@ -722,35 +773,90 @@ public sealed class AiSystem : EntitySystem
         }
         if (threat && ai.GuardHold > 0f) ai.GuardHold = MathF.Max(ai.GuardHold, 0.15f);
         ai.GuardHold = MathF.Max(0f, ai.GuardHold - dt);
-        // With the automatic defence on, the body defends itself (intercept, check, slip, lean): the brain's own guard
-        // timing stays out of its way.
-        bool guard = ai.GuardHold > 0f && !a.AutoDefend;
+
+        ai.AttackTimer -= dt;
+        if (reeling && ai.Aggression > 0f) ai.AttackTimer = MathF.Min(ai.AttackTimer, 0.3f * (1f - ai.Aggression));
+
+        bool inFightReach = ai.State == AiState.Fight || (dist < 2.2f && visible);
+        bool canAttackNow = inFightReach && ai.AttackTimer <= 0f;
+
+        var snap = new CombatSpatialSnapshot
+        {
+            Distance = dist,
+            WeaponRange = weaponRange,
+            SpacingTolerance = ai.SpacingTolerance,
+            Skill = skill,
+            Aggression = ai.Aggression,
+            Agility = agility,
+            Dt = dt,
+            Armed = armed,
+            Visible = visible,
+            EnemyReeling = reeling,
+            InCounterWindow = a.CounterWindow > 0f && a.CounterFrom != Entity.Null,
+            AutoDefend = a.AutoDefend,
+            BlockedLockout = a.BlockedLockout > 0f,
+            SelfStaggered = a.State == CombatActionState.Staggered,
+            SelfFeinting = a.Feinting,
+            SelfState = a.State,
+            SelfPhase = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 0f,
+            SelfGrip = currentGrip,
+            EnemyState = enemyState,
+            EnemyPhase = enemyPhase,
+            EnemyHeavy = enemyHeavy,
+            EnemyDirection = enemyDir,
+            EnemyGuardLine = enemyGuardLine,
+            HasEnemyBlade = hasEnemyBlade,
+            EnemyBladeSide = enemyBladeSide,
+            EnemyBladeHeight = enemyBladeHeight,
+        };
+
+        var decision = CombatTacticalPlanner.Decide(
+            in snap,
+            ref ai.TacticalPlan,
+            canAttackNow,
+            _random.NextSingle(),
+            _random.NextSingle());
+
+        // Apply dynamic melee guard pitch so ProceduralAnimationSystem.Combat visibly shifts High / Mid / Low guards!
+        if (visible && inFightReach)
+        {
+            if (!e.Has<Asswipe.Shared.Components.Player.AimComponent>())
+                AddComponent(e, new Asswipe.Shared.Components.Player.AimComponent());
+            ref var aim = ref e.Get<Asswipe.Shared.Components.Player.AimComponent>();
+            float pitch = CombatTacticalPlanner.GuardLineToPitchRad(decision.DesiredGuard);
+            Vector3 horizLook = ai.Look - up * Vector3.Dot(ai.Look, up);
+            if (horizLook.LengthSquared() > 1e-4f)
+            {
+                horizLook = Vector3.Normalize(horizLook);
+                aim.Direction = Vector3.Normalize(horizLook * MathF.Cos(pitch) + up * MathF.Sin(pitch));
+                aim.Initialized = true;
+            }
+        }
+
+        // Apply dynamic grip adaptation (e.g. Half-Sword in tight measure, Two-Handed at standard range)
+        if (decision.DesiredGrip.HasValue && hasStyle)
+            e.Get<CombatStyleComponent>().GripStyle = decision.DesiredGrip.Value;
+
+        // Apply dynamic 2D footwork (circling, angle-off voiding, diagonal counter-step) during melee engagement!
+        // Keep back-off spacing priority when the entity is already stepping back out of kept distance.
+        if (decision.HasMoveOverride && ai.State == AiState.Fight && move.Intent.Move.LengthSquared() < 1e-4f)
+            move.Intent.Move = decision.MoveOverride;
+
+        // Guard timing (respects AutoDefend so automatic defense & deliberate block never fight each other)
+        bool guard = (ai.GuardHold > 0f || decision.WantBlock) && !a.AutoDefend;
         SetBlock(e, guard);
         if (guard) return;
 
-        // Well inside its kept distance (a blow carried it in): it steps back out before it strikes again.
-        if (ai.SpacingTolerance >= 0f && dist < weaponRange - ai.SpacingTolerance - 0.1f) { ai.AttackTimer -= dt; return; }
+        // Propagate live feint hold/release state every tick
+        a.Intent.AttackHeld = decision.AttackHeld;
 
-        // Strike on a rhythm when in reach (the move map picks the kick by range on its own). A reeling target is pressed:
-        // an aggressive brain hits it again almost at once.
-        ai.AttackTimer -= dt;
-        if (reeling && ai.Aggression > 0f) ai.AttackTimer = MathF.Min(ai.AttackTimer, 0.3f * (1f - ai.Aggression));
-        if (ai.State != AiState.Fight && !(dist < 2.2f && visible)) return;
-        // Just parried a blow (the attacker is still off line): sometimes answer with a riposte, at the arm (attack) or the head (heavy).
-        if (a.CounterWindow > 0f && a.CounterFrom != Entity.Null && a.State is CombatActionState.Idle or CombatActionState.Recovery
-            && _random.NextSingle() < dt * 4f)
-        {
-            a.Intent.Attack = true;
-            a.Intent.Direction = MoveDirection.Neutral;
-            return;
-        }
-        if (ai.AttackTimer > 0f || a.BlockedLockout > 0f || a.State is CombatActionState.Staggered) return;
-        // Attack throws a strike straight out; heavy loads a windup from the guard first (a heavy blow), sideways the hook.
-        float roll = _random.NextSingle();
-        if (roll < 0.55f) { a.Intent.Attack = true; a.Intent.Direction = MoveDirection.Neutral; }
-        else if (roll < 0.8f) { a.Intent.Attack = true; a.Intent.Direction = _random.Next(2) == 0 ? MoveDirection.Left : MoveDirection.Right; }
-        else { a.Intent.Attack = true; a.Intent.Direction = MoveDirection.Neutral; }
-        ai.AttackTimer = Interval(ai, ai.AttackIntervalMin, ai.AttackIntervalMax);
+        if (!decision.WantAttack) return;
+
+        a.Intent.Attack = true;
+        a.Intent.Heavy = decision.WantHeavy;
+        a.Intent.Direction = decision.AttackDirection;
+        a.Intent.HoldToStrike = decision.HoldToStrike;
+        ai.AttackTimer = Interval(ai, ai.AttackIntervalMin, ai.AttackIntervalMax) * Math.Clamp(decision.NextIntervalScale, 0.2f, 1.5f);
     }
 
     private static void SetBlock(Entity e, bool on)
