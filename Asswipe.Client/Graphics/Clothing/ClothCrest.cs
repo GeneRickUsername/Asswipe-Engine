@@ -54,7 +54,7 @@ public static class ClothCrest
         int steps = ways.Length - 1;
         var pull = body.Only(body.Fit.Head);
         bool hair = part.Hair > 0f;
-        Comb(part.CrestGap, part.CrestHeight * (hair ? 0.35f : 1f), part.CrestWidth * (hair ? 0.5f : 1f), true);
+        Comb(part.CrestGap, part.CrestHeight * (hair ? 0.55f : 1f), part.CrestWidth * (hair ? 0.55f : 1f), true);
         if (part.CrestGap > 0.004f) Comb(-0.004f, part.CrestGap + 0.004f, part.CrestWidth * 0.45f, false);
         return sheet.Done();
 

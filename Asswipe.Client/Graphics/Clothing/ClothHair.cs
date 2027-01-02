@@ -11,7 +11,7 @@ namespace Asswipe.Client.Graphics.Clothing;
 public static class ClothHair
 {
     private const int Segments = 6;
-    private const float LockWidth = 0.026f, LocksPerMeter = 420f;
+    private const float LockWidth = 0.026f, LocksPerMeter = 700f;
 
     public static bool HasFur(SoftPart part) => part.Fur > 0.001f && part.Kind is not (SoftKind.Crest or SoftKind.Scabbard or SoftKind.Holster);
     public static bool HasHair(SoftPart part) => part.Kind == SoftKind.Crest && part.Hair > 0f;
@@ -74,7 +74,7 @@ public static class ClothHair
         }
         if (part.HairTail > 0.01f)
         {
-            int count = Math.Max(rows * 3, (int)(rows * 7 * part.Hair));
+            int count = Math.Max(rows * 3, (int)(rows * 12 * part.Hair));
             for (int i = 0; i < count; i++)
             {
                 float across = Next() * 2f - 1f, high = Next();
