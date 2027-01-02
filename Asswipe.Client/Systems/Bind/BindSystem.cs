@@ -1,4 +1,5 @@
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Body;
@@ -50,12 +51,15 @@ public sealed class BindSystem : EntitySystem
     {
         if (ev.Bound) return;
         ref var a = ref attacker.Comp;
-        // Binds should be rare and require both fighters to commit (either clashing mid-swing or defender pressing into the parry).
+        // Binds require both fighters to commit (clashing mid-swing, pressing forward into a block, or counter-attacking).
         bool defenderCommitted = ev.Defender.Has<CombatActionComponent>() && ev.Defender.Get<CombatActionComponent>() is var da
             && (da.State is CombatActionState.Windup or CombatActionState.Active
-                || da.Intent.Attack || da.Intent.Heavy || da.Intent.Direction == MoveDirection.Forward);
+                || da.Intent.Attack || da.Intent.Heavy
+                || da.Intent.Direction == MoveDirection.Forward
+                || (da.Intent.Block && da.Intent.Direction == MoveDirection.Forward));
         if (!defenderCommitted) return;
-        float limit = (ev.AttackerArmed || ev.DefenderArmed ? a.WeaponBounceSpeed : a.LimbBounceSpeed) * 0.65f;
+        bool armed = ev.AttackerArmed || ev.DefenderArmed;
+        float limit = armed ? a.WeaponBounceSpeed * 1.45f : a.LimbBounceSpeed * 0.65f;
         if (ev.Separation >= limit) return;
         ev.Bound = TryBind(attacker.Owner, ev.AttackerLeft, ev.AttackerArmed, ev.Defender, ev.DefenderLeft, ev.DefenderArmed);
     }
@@ -124,8 +128,16 @@ public sealed class BindSystem : EntitySystem
         ref var bind = ref e.Get<BindComponent>();
         if (bind.ActionLeft > 0f) return false;
         bind.ActionLeft = bind.ActionTime;
-        if (heavy || way == MoveDirection.Forward) return Contest(pair, e, bind.PushBonus);
-        if (way != MoveDirection.Back) return Wind(pair, e);
+        if (heavy || way == MoveDirection.Forward)
+        {
+            LimbConditionSystem.Spend(e, 0.045f);
+            return Contest(pair, e, bind.PushBonus);
+        }
+        if (way != MoveDirection.Back)
+        {
+            LimbConditionSystem.Spend(e, 0.035f);
+            return Wind(pair, e);
+        }
         Disengage(pair, e);
         return true;
     }
@@ -172,7 +184,8 @@ public sealed class BindSystem : EntitySystem
         float arm = LimbConditionComponent.StrengthOf(e, b.Left ? Limb.ArmL : Limb.ArmR);
         float held = BindMath.Leverage(b.Fraction, b.LeverageRange) + BindMath.Weight(MassOf(e), MassOf(other), b.MassPerDoubling, b.MassMost)
             + (arm - 1f) * b.ArmConditionRange;
-        return (int)MathF.Round(held) + AbilityContest.ModifierOf(e, Ability.Strength) + _weaponry.ModifiersOf(e).AttackRoll;
+        int gripBonus = b.Armed && e.Has<CombatStyleComponent>() && e.Get<CombatStyleComponent>().GripStyle == WeaponGripStyle.HalfSword ? 2 : 0;
+        return (int)MathF.Round(held) + gripBonus + AbilityContest.ModifierOf(e, Ability.Strength) + _weaponry.ModifiersOf(e).AttackRoll;
     }
 
     private float MassOf(Entity e) =>
@@ -185,6 +198,17 @@ public sealed class BindSystem : EntitySystem
         var loser = pair.Other(winner);
         var (w, l) = (winner.Get<BindComponent>(), loser.Get<BindComponent>());
         End(pair, how, winner);
+        // Winning a Wind (Winden) shifts the winner straight into a high offensive winding guard for the riposte.
+        if (how == BindEnd.Wound && w.Armed && winner.Has<CombatStyleComponent>())
+        {
+            ref var style = ref winner.Get<CombatStyleComponent>();
+            style.ActiveGuard = style.SwordStyle switch
+            {
+                SwordSchool.WesternLongsword => CombatGuardKind.Ochs,
+                SwordSchool.EasternKenjutsu => CombatGuardKind.Jodan,
+                _ => CombatGuardKind.Pflug,
+            };
+        }
         _riposte.Open(winner, w.Left, w.Armed, loser, l.Left, w.OpeningTime);
     }
 

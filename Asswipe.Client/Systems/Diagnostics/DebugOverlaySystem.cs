@@ -50,6 +50,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     [Dependency] private SoundOverlay _soundOverlay = default!;
     [Dependency] private ProceduralAnimationSystem _procAnim = default!;
     [Dependency] private PhysicsContext _physics = default!;
+    [Dependency] private Ground.FoliageRenderSystem _foliage = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Overlay;
     public override int Order => -10;
@@ -166,8 +167,8 @@ public sealed class DebugOverlaySystem : EntitySystem
     public override void RegisterSystem()
     {
         RegisterSweepRadius();
-        _console.Commands.Register("overlay", "overlay [colliders|anim|com|recovery|recoil|roadmap|skeleton|ik|aim|firearm|lanes|trajectory|sweeps|springs|blades|click|strikes|sound|all|off]",
-            "Toggle debug drawing over the game (lines drawn on top, no occlusion tests). 'colliders' (or F10) shows Bepu physics static & dynamic collision wireframes; 'anim' shows procedural locomotion/roll/feet/poles; 'roadmap' toggles anim+com+recovery+recoil.", ctx =>
+        _console.Commands.Register("overlay", "overlay [foliage|colliders|anim|com|recovery|recoil|roadmap|skeleton|ik|aim|firearm|lanes|trajectory|sweeps|springs|blades|click|strikes|sound|all|off]",
+            "Toggle debug drawing over the game (lines drawn on top, no occlusion tests). 'foliage' (or F9) shows skeletal foliage wind bones; 'colliders' (or F10) shows Bepu physics wireframes; 'anim' shows procedural locomotion/roll/feet/poles; 'roadmap' toggles anim+com+recovery+recoil.", ctx =>
             {
                 if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}"); return; }
                 foreach (var arg in ctx.Args)
@@ -176,6 +177,7 @@ public sealed class DebugOverlaySystem : EntitySystem
                     {
                         case "off": case "none": Layers = DebugOverlayLayers.None; break;
                         case "all": Layers = DebugOverlayLayers.All; break;
+                        case "foliagebones": Layers ^= DebugOverlayLayers.Foliage; break;
                         case "roadmap": Layers ^= DebugOverlayLayers.Anim | DebugOverlayLayers.Com | DebugOverlayLayers.Recovery | DebugOverlayLayers.Recoil; break;
                         default:
                             if (!Enum.TryParse<DebugOverlayLayers>(arg, true, out var layer)) { ctx.Error($"Unknown overlay layer '{arg}'."); return; }
@@ -209,6 +211,8 @@ public sealed class DebugOverlaySystem : EntitySystem
     {
         if (Input.IsKeyPressedRaw(Key.F10) && !Input.IsKeyboardCapturedByUi)
             Layers ^= DebugOverlayLayers.Colliders;
+        if (Input.IsKeyPressedRaw(Key.F9) && !Input.IsKeyboardCapturedByUi)
+            Layers ^= DebugOverlayLayers.Foliage;
 
         bool anyScrambling = false;
         Core.World.Query(in Scramblers, (ref CombatMovementComponent m) =>
@@ -248,6 +252,51 @@ public sealed class DebugOverlaySystem : EntitySystem
         if ((Layers & DebugOverlayLayers.Recoil) != 0) DrawRecoil();
         if ((Layers & DebugOverlayLayers.Anim) != 0) DrawAnim();
         if ((Layers & DebugOverlayLayers.Colliders) != 0) DrawColliders();
+        if ((Layers & DebugOverlayLayers.Foliage) != 0) DrawFoliageBones();
+    }
+
+    private void DrawFoliageBones()
+    {
+        var eye = RenderFrameContext.Eye;
+        Vector4 trunkCol = new(0.25f, 1.0f, 0.35f, 0.95f);
+        Vector4 branchCol = new(1.0f, 0.88f, 0.20f, 0.95f);
+        Vector4 twigCol = new(0.25f, 0.90f, 1.0f, 0.85f);
+        Vector4 rootCol = new(1.0f, 0.52f, 0.18f, 0.90f);
+        Vector4 pivotCol = new(1.0f, 0.25f, 0.65f, 0.95f);
+
+        _foliage.VisitNearbyPlantBones(eye, 36.0, (bones, pos, rot, scale, windStrength, shelter, time) =>
+        {
+            float gust = (0.72f + 0.28f * MathF.Sin(time * 0.65f + (float)(pos.X * 0.08 + pos.Z * 0.08))) * shelter;
+            float amp = MathF.Max(0.04f, windStrength) * gust;
+            Vector3 windDir = new(0.84f, 0f, 0.54f);
+            Vector3 windSide = new(-0.54f, 0f, 0.84f);
+
+            Vector3D<double> SwayLocal(Vector3 p, Vector3 pivot, float flex, float phase)
+            {
+                float h = MathF.Max(0f, p.Y);
+                float trunkBend = MathF.Pow(h * 0.14f, 1.6f) * amp * MathF.Sin(time * 1.15f + (float)(pos.X * 0.11));
+                Vector3 disp = windDir * trunkBend + windSide * (trunkBend * 0.35f * MathF.Cos(time * 0.82f + (float)(pos.Z * 0.09)));
+                if (flex > 0.01f)
+                {
+                    Vector3 rel = p - pivot;
+                    float dist = rel.Length();
+                    float bWave = MathF.Sin(time * 2.4f + phase * MathF.Tau) * amp * flex * dist * 0.16f;
+                    disp += windDir * bWave + Vector3.UnitY * (-MathF.Abs(bWave) * 0.22f);
+                }
+                return pos + Vector3.Transform((p + disp) * scale, rot).ToDouble();
+            }
+
+            for (int i = 0; i < bones.Length; i++)
+            {
+                var b = bones[i];
+                var a = SwayLocal(b.Start, b.Pivot, b.BranchFlex, b.Phase);
+                var c = SwayLocal(b.End, b.Pivot, b.BranchFlex, b.Phase);
+                var col = b.Depth switch { 0 => trunkCol, 1 => branchCol, 2 => twigCol, _ => rootCol };
+                Pen.Line(a, c, col, b.Depth == 0 ? 3.2f : (b.Depth == 1 ? 2.2f : 1.5f));
+                if (b.Depth == 1 && (b.Start - b.Pivot).LengthSquared() < 0.01f)
+                    Pen.Point(a, pivotCol, 7f);
+            }
+        });
     }
 
     /// <summary>

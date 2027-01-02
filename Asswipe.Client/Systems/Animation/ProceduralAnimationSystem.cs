@@ -40,6 +40,7 @@ public sealed partial class ProceduralAnimationSystem : EntitySystem
     [Dependency] private GuardAnimationSystem _guards = default!;
     [Dependency] private DefenseAnimationSystem _defense = default!;
     [Dependency] private SeaSystem _sea = default!;
+    [Dependency] private Asswipe.Client.Systems.Combat.WeaponDynamicsSystem _weaponDynamics = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => 10;

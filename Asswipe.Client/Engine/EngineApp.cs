@@ -104,6 +104,10 @@ public abstract class EngineApp : EngineClass, IDisposable
     private int _plantCaptureStep;
     private int _plantCaptureWaitFrames;
 
+    private string? _furOverlayCaptureDir;
+    private int _furOverlayCaptureStep;
+    private int _furOverlayCaptureWaitFrames;
+
     private string? _benchMap;
     private string _benchProto = "BlueHeavyTrooper";
     private string _benchMode = "normal";
@@ -215,6 +219,14 @@ public abstract class EngineApp : EngineClass, IDisposable
         _plantCaptureDir = outDir;
         _plantCaptureStep = 0;
         _plantCaptureWaitFrames = 10;
+    }
+
+    public void ConfigureFurOverlayCapture(string outDir)
+    {
+        Input.AllowCursorCapture = false;
+        _furOverlayCaptureDir = outDir;
+        _furOverlayCaptureStep = 0;
+        _furOverlayCaptureWaitFrames = 10;
     }
 
     /// <summary>When false, skips the 60 FPS sleep cap (used by benchmarks and headless test scenarios).</summary>
@@ -808,6 +820,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (_plantCaptureDir != null)
         {
             StepPlantCapture(swapchain);
+        }
+        if (_furOverlayCaptureDir != null)
+        {
+            StepFurOverlayCapture(swapchain);
         }
 
         if (_benchMap != null)
@@ -1852,6 +1868,197 @@ public abstract class EngineApp : EngineClass, IDisposable
             case 6:
                 Save("04_ingame_forest_biome.png");
                 _plantCaptureDir = null;
+                RequestClose();
+                break;
+        }
+    }
+
+    private void StepFurOverlayCapture(VulkanSwapchain swapchain)
+    {
+        var screens = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.UiScreenSystem>();
+        var parts = IoCManager.Resolve<Asswipe.Client.Systems.Editor.CreaturePartsSystem>();
+        var paint = IoCManager.Resolve<Asswipe.Client.Systems.Editor.CreaturePaintSystem>();
+        var ce = IoCManager.Resolve<Asswipe.Client.Systems.Editor.CreatureEditorSystem>();
+        var plantEd = IoCManager.Resolve<Asswipe.Client.Systems.Editor.PlantEditorSystem>();
+        var overlay = IoCManager.Resolve<Asswipe.Client.Systems.Diagnostics.DebugOverlaySystem>();
+        var sp = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.SinglePlayerSystem>();
+
+        void Save(string name)
+        {
+            Directory.CreateDirectory(_furOverlayCaptureDir!);
+            string path = Path.Combine(_furOverlayCaptureDir!, name);
+            var img = swapchain.SwapchainImages[swapchain.ImageIndex];
+            TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, path);
+            Console.WriteLine($"[FurOverlayCapture] Saved {Path.GetFullPath(path)}");
+        }
+
+        if (_furOverlayCaptureStep == 0)
+        {
+            ce.OpensWith = "WoollyCrawler";
+            screens.Show(Asswipe.Client.Systems.Editor.CreaturePartsSystem.ScreenId);
+            _furOverlayCaptureStep = 1;
+            _furOverlayCaptureWaitFrames = 24;
+            return;
+        }
+        if (--_furOverlayCaptureWaitFrames > 0) return;
+
+        switch (_furOverlayCaptureStep)
+        {
+            case 1:
+                if (!parts.Settled) return;
+                parts.Select(null);
+                parts.View.Yaw = 0.65f;
+                parts.View.Pitch = 0.22f;
+                parts.View.Distance = 2.05f;
+                _furOverlayCaptureStep = 2;
+                _furOverlayCaptureWaitFrames = 14;
+                break;
+            case 2:
+                Save("01_woolly_crawler_editor.png");
+                parts.View.Yaw = 0.35f;
+                parts.View.Pitch = 0.16f;
+                parts.View.Distance = 1.10f;
+                _furOverlayCaptureStep = 3;
+                _furOverlayCaptureWaitFrames = 14;
+                break;
+            case 3:
+                Save("02_woolly_crawler_closeup.png");
+                // Layer procedural WolfRuff hair cards over WoollyCrawler's combed fur!
+                parts.Select(null);
+                parts.Assembly.Creature.Hair = Asswipe.Shared.Prototypes.Body.CreatureHair.FromPreset(Asswipe.Shared.Prototypes.Body.HairCardPreset.WolfRuff);
+                paint.Handle("fur:preset");
+                parts.View.Yaw = 0.72f;
+                parts.View.Pitch = 0.24f;
+                parts.View.Distance = 1.65f;
+                _furOverlayCaptureStep = 4;
+                _furOverlayCaptureWaitFrames = 20;
+                break;
+            case 4:
+                if (!parts.Settled) return;
+                Save("03_woolly_crawler_shaggy_wolfruff.png");
+                // Open Plant Editor on OakTree with skeletal foliage wind-bone overlay enabled!
+                screens.Show(Asswipe.Client.Systems.Editor.PlantEditorSystem.ScreenId);
+                overlay.Layers |= Asswipe.Client.Systems.Diagnostics.DebugOverlayLayers.Foliage;
+                _furOverlayCaptureStep = 5;
+                _furOverlayCaptureWaitFrames = 18;
+                break;
+            case 5:
+                plantEd.Load("OakTree");
+                _furOverlayCaptureStep = 6;
+                _furOverlayCaptureWaitFrames = 16;
+                break;
+            case 6:
+                Save("04_oak_foliage_bones_overlay.png");
+                plantEd.Load("JungleTree");
+                _furOverlayCaptureStep = 7;
+                _furOverlayCaptureWaitFrames = 16;
+                break;
+            case 7:
+                Save("05_jungle_foliage_bones_overlay.png");
+                // Spawn into Solar with foliage wind-bone overlay active and place nearby trees!
+                screens.Show(string.Empty);
+                sp.Play("Solar");
+                _furOverlayCaptureStep = 8;
+                _furOverlayCaptureWaitFrames = 38;
+                break;
+            case 8:
+            {
+                var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
+                var gSys = IoCManager.Resolve<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                var player = sp.PlayerEntity;
+                if (player != Arch.Core.Entity.Null && Core.World.IsAlive(player))
+                {
+                    var pt = Core.World.Get<Asswipe.Shared.Components.TransformComponent>(player);
+                    var pPos = pt.Position;
+                    var planet = gSys.Nearest(pPos, out var pFrame);
+                    var up = planet != Arch.Core.Entity.Null
+                        ? Silk.NET.Maths.Vector3D.Normalize(pFrame.Out(Silk.NET.Maths.Vector3D.Normalize(pFrame.In(pPos))) - pFrame.Out(Silk.NET.Maths.Vector3D<double>.Zero))
+                        : new Silk.NET.Maths.Vector3D<double>(0, 1, 0);
+                    var upF = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)up.X, (float)up.Y, (float)up.Z));
+                    var fwdF = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, pt.Rotation));
+                    fwdF = System.Numerics.Vector3.Normalize(fwdF - upF * System.Numerics.Vector3.Dot(fwdF, upF));
+                    var rightF = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(upF, fwdF));
+                    float dotUp = Math.Clamp(System.Numerics.Vector3.Dot(System.Numerics.Vector3.UnitY, upF), -1f, 1f);
+                    var axUp = System.Numerics.Vector3.Cross(System.Numerics.Vector3.UnitY, upF);
+                    var alignUp = axUp.LengthSquared() > 1e-8f
+                        ? System.Numerics.Quaternion.Normalize(System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.Normalize(axUp), MathF.Acos(dotUp)))
+                        : (dotUp < 0f ? System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitX, MathF.PI) : System.Numerics.Quaternion.Identity);
+                    var pComp = planet != Arch.Core.Entity.Null ? Core.World.Get<Asswipe.Shared.Components.Planet.PlanetComponent>(planet) : default;
+                    var g = planet != Arch.Core.Entity.Null ? gSys.Soon(pComp) : null;
+                    foreach (var (id, f, r) in new[] { ("OakTree", 7.5f, -2.8f), ("BirchTree", 8.0f, 3.0f) })
+                    {
+                        var e = proto.SpawnFromPrototype(id);
+                        if (e == Arch.Core.Entity.Null) continue;
+                        var off = fwdF * f + rightF * r;
+                        var wPos = pPos + new Silk.NET.Maths.Vector3D<double>(off.X, off.Y, off.Z);
+                        if (g != null)
+                        {
+                            var dir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(wPos));
+                            wPos = pFrame.Out(dir * (g.Radius + g.At(dir).Height));
+                        }
+                        ref var tr = ref Core.World.Get<Asswipe.Shared.Components.TransformComponent>(e);
+                        tr.Position = wPos;
+                        tr.Rotation = alignUp;
+                        tr.Scale = System.Numerics.Vector3.One;
+                        tr.WorldMatrix = tr.LocalMatrix;
+                    }
+                    // Also spawn a live WoollyCrawler cleanly in front-right of the player in daylight!
+                    var crawler = proto.SpawnFromPrototype("WoollyCrawler");
+                    if (crawler != Arch.Core.Entity.Null)
+                    {
+                        var off = fwdF * 3.8f - rightF * 1.5f;
+                        var wPos = pPos + new Silk.NET.Maths.Vector3D<double>(off.X, off.Y, off.Z);
+                        if (g != null)
+                        {
+                            var dir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(wPos));
+                            wPos = pFrame.Out(dir * (g.Radius + g.At(dir).Height + 0.15));
+                        }
+                        ref var tr = ref Core.World.Get<Asswipe.Shared.Components.TransformComponent>(crawler);
+                        tr.Position = wPos;
+                        tr.Rotation = System.Numerics.Quaternion.Normalize(System.Numerics.Quaternion.CreateFromAxisAngle(upF, 1.15f) * alignUp);
+                        tr.WorldMatrix = tr.LocalMatrix;
+                    }
+                }
+                _furOverlayCaptureStep = 9;
+                _furOverlayCaptureWaitFrames = 24;
+                break;
+            }
+            case 9:
+                Save("06_ingame_fur_and_foliage_bones.png");
+                overlay.Layers &= ~Asswipe.Client.Systems.Diagnostics.DebugOverlayLayers.Foliage;
+                // Swing camera around to front-3/4 close-up of the player to inspect procedural ShaggyHair & LongHair!
+                if (sp.PlayerEntity != Arch.Core.Entity.Null && Core.World.IsAlive(sp.PlayerEntity))
+                {
+                    if (sp.PlayerEntity.Has<Asswipe.Shared.Components.Player.AimComponent>())
+                    {
+                        ref var ac = ref sp.PlayerEntity.Get<Asswipe.Shared.Components.Player.AimComponent>();
+                        ac.Yaw += 2.65f;
+                        ac.Pitch = 0.08f;
+                    }
+                    if (sp.PlayerEntity.Has<Asswipe.Shared.Components.Player.CharacterRigComponent>())
+                    {
+                        ref var rig = ref sp.PlayerEntity.Get<Asswipe.Shared.Components.Player.CharacterRigComponent>();
+                        rig.PoleLength = 1.15f;
+                        rig.ShoulderOffset = 0.12f;
+                        rig.PoleHeight = 1.62f;
+                    }
+                }
+                _furOverlayCaptureStep = 10;
+                _furOverlayCaptureWaitFrames = 22;
+                break;
+            case 10:
+                Save("07_human_hair_shaggy.png");
+                if (sp.PlayerEntity != Arch.Core.Entity.Null && Core.World.IsAlive(sp.PlayerEntity))
+                {
+                    var hairSys = IoCManager.Resolve<Asswipe.Client.Systems.MeshSetup.HairCardSystem>();
+                    hairSys.ApplyPreset(sp.PlayerEntity, Asswipe.Shared.Prototypes.Body.HairCardPreset.LongHair);
+                }
+                _furOverlayCaptureStep = 11;
+                _furOverlayCaptureWaitFrames = 18;
+                break;
+            case 11:
+                Save("08_human_hair_long.png");
+                _furOverlayCaptureDir = null;
                 RequestClose();
                 break;
         }

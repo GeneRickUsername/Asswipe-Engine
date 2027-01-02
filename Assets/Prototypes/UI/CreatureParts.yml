@@ -479,6 +479,77 @@
     - widget: AnimEditorSection
       components:
       - type: WidgetText
+        text: "Fur & coat"
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: FurPresetButton
+        components:
+        - type: WidgetRect
+          size: [111, 26]
+        - type: WidgetText
+          text: "Fur: None"
+        - type: WidgetClickAction
+          action: fur:preset
+      - widget: SmallButton
+        name: HairPresetButton
+        components:
+        - type: WidgetRect
+          size: [111, 26]
+        - type: WidgetText
+          text: "Hair: None"
+        - type: WidgetClickAction
+          action: fur:hair
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: FurLengthInput
+        components:
+        - type: WidgetRect
+          size: [111, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [6, 3, 6, 3]
+        - type: WidgetTextInput
+          placeholder: "len cm"
+          action: fur:length-set
+          commitOnBlur: true
+          maxLength: 12
+      - widget: TextField
+        name: FurClumpInput
+        components:
+        - type: WidgetRect
+          size: [111, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [6, 3, 6, 3]
+        - type: WidgetTextInput
+          placeholder: "clump %"
+          action: fur:clump-set
+          commitOnBlur: true
+          maxLength: 10
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: FurBrushButton
+        components:
+        - type: WidgetRect
+          size: [152, 26]
+        - type: WidgetText
+          text: "Fur brush: Off"
+        - type: WidgetClickAction
+          action: fur:brush
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [70, 26]
+        - type: WidgetText
+          text: "Clear"
+        - type: WidgetClickAction
+          action: fur:clear-brushes
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
         text: "Try it out"
     - widget: HRow
       children:

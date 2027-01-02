@@ -22,7 +22,7 @@ public sealed class CreaturePaintSystem : EntitySystem
     [Dependency] private CreaturePartsSystem _parts = default!;
     [Dependency] private WidgetInteractionSystem _interaction = default!;
 
-    private const string Prefix = "paint:", Unit = " cm apart", ColorPrefix = "paint:color ";
+    private const string Prefix = "paint:", FurPrefix = "fur:", Unit = " cm apart", ColorPrefix = "paint:color ";
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -59;
@@ -36,17 +36,21 @@ public sealed class CreaturePaintSystem : EntitySystem
     private CreaturePrototype Creature => _parts.Assembly.Creature;
     /// <summary>What the picked part is painted with, its own or the body's.</summary>
     public CreaturePaint? Paint => _parts.Selected?.Paint ?? Creature.Paint;
+    /// <summary>What fur the picked part wears, its own or the body's.</summary>
+    public CreatureFur? Fur => _parts.Selected?.Fur ?? Creature.Fur;
 
     [Event]
     public void OnWidgetClicked(ref WidgetClickedEvent ev)
     {
-        if (ev.Action.StartsWith(Prefix, StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+        if (ev.Action.StartsWith(Prefix, StringComparison.Ordinal) || ev.Action.StartsWith(FurPrefix, StringComparison.Ordinal))
+            _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
     }
 
     [Event]
     public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
     {
-        if (ev.Action.StartsWith(Prefix, StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
+        if (ev.Action.StartsWith(Prefix, StringComparison.Ordinal) || ev.Action.StartsWith(FurPrefix, StringComparison.Ordinal))
+            _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
     }
 
     public override void Update(float deltaTime)
@@ -100,9 +104,51 @@ public sealed class CreaturePaintSystem : EntitySystem
                 break;
             case "paint:same" when _parts.Selected is { } joint: joint.Paint = null; break;
             case "paint:same": foreach (var part in Creature.Parts) part.Paint = null; break;
+            case "fur:preset":
+            {
+                var next = (FurPreset)(((int)(Fur?.GuessPreset() ?? FurPreset.None) + 1) % 5);
+                var coat = CreatureFur.FromPreset(next);
+                if (_parts.Selected is { } joint) joint.Fur = coat ?? new CreatureFur { Length = 0f };
+                else Creature.Fur = coat;
+                break;
+            }
+            case "fur:length-set":
+            {
+                if (!float.TryParse(text.Replace("cm", string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float lenCm) || !float.IsFinite(lenCm)) return;
+                OwnFur().Length = Math.Clamp(lenCm / 100f, 0f, 0.075f);
+                break;
+            }
+            case "fur:clump-set":
+            {
+                if (!float.TryParse(text.Replace("%", string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float pct) || !float.IsFinite(pct)) return;
+                OwnFur().Clumpiness = Math.Clamp(pct / 100f, 0f, 1f);
+                break;
+            }
+            case "fur:brush":
+                _parts.FurBrushMode = (_parts.FurBrushMode + 1) % 3;
+                return;
+            case "fur:clear-brushes":
+                Creature.FurBrushes.Clear();
+                break;
+            case "fur:hair":
+            {
+                var next = (HairCardPreset)(((int)(Creature.Hair?.Preset ?? HairCardPreset.None) + 1) % 8);
+                Creature.Hair = CreatureHair.FromPreset(next);
+                break;
+            }
+            case "fur:same" when _parts.Selected is { } joint: joint.Fur = null; break;
+            case "fur:same": foreach (var part in Creature.Parts) part.Fur = null; break;
             default: return;
         }
         _parts.Touch();
+    }
+
+    private CreatureFur OwnFur()
+    {
+        var body = Creature.Fur ??= CreatureFur.FromPreset(FurPreset.Plush)!;
+        return _parts.Selected is { } joint
+            ? joint.Fur ??= Asswipe.Shared.Systems.Body.CreatureAuthoring.Clone(body)!
+            : body;
     }
 
     /// <summary>The paint of what is picked. It starts as what is on it now.</summary>
@@ -142,6 +188,18 @@ public sealed class CreaturePaintSystem : EntitySystem
         if (Proto.FindWidget(root, "PaintSizeInput") != _interaction.FocusedWidget)
             SetText(root, "PaintSizeInput", paint is { Pattern: not PaintPattern.None } ? (paint.PatternSize * 100f).ToString("0.#", CultureInfo.InvariantCulture) + Unit : string.Empty);
         SetText(root, "PaintSameButton", _parts.Selected != null ? "Paint it as the body" : "Paint every part like this");
+
+        var fur = Fur;
+        var preset = fur?.GuessPreset() ?? FurPreset.None;
+        SetText(root, "FurPresetButton", $"Fur: {preset}");
+        var hairPreset = Creature.Hair?.Preset ?? HairCardPreset.None;
+        SetText(root, "HairPresetButton", $"Hair: {hairPreset}");
+        if (Proto.FindWidget(root, "FurLengthInput") != _interaction.FocusedWidget)
+            SetText(root, "FurLengthInput", fur is { Active: true } ? (fur.Length * 100f).ToString("0.#", CultureInfo.InvariantCulture) + " cm" : "0 cm");
+        if (Proto.FindWidget(root, "FurClumpInput") != _interaction.FocusedWidget)
+            SetText(root, "FurClumpInput", fur is { Active: true } ? MathF.Round(fur.Clumpiness * 100f).ToString("0", CultureInfo.InvariantCulture) + "%" : string.Empty);
+        string brushLabel = _parts.FurBrushMode switch { 1 => "Fur brush: Grow (LMB)", 2 => "Fur brush: Trim (LMB)", _ => "Fur brush: Off" };
+        SetText(root, "FurBrushButton", brushLabel);
     }
 
     private void SetText(Entity root, string name, string text)

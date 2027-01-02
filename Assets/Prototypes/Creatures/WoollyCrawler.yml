@@ -1,0 +1,17 @@
+# A plush furry creature demonstrating procedural shell-textured fur + banded markings + smooth paws.
+- type: creature
+  id: WoollyCrawler
+  body: ClayCrawlerBody
+  paint: { color: [0.36, 0.24, 0.14], pattern: Bands, patternColor: [0.10, 0.06, 0.03], patternSize: 0.16 }
+  fur: { length: 0.044, density: 185, clumpiness: 0.74, droop: 0.80, thickness: 0.92, shells: 20, tipColor: [0.88, 0.76, 0.58], tipMix: 0.40 }
+  parts:
+  - { part: ClayLeg, bone: chest, offset: [0.0800, -0.0601, 0.0221], rotation: [-0.6650, -0.5548, -0.4384, -0.2405], blend: 0.05, mirror: true, fur: { length: 0.020, density: 220, clumpiness: 0.58, droop: 0.72, thickness: 0.90, shells: 14, tipColor: [0.74, 0.62, 0.46], tipMix: 0.32 } }
+  - { part: ClayLeg, bone: spine, offset: [0.0800, 0.0790, 0.0235], rotation: [-0.6253, -0.6101, -0.3575, -0.3301], blend: 0.05, mirror: true, fur: { length: 0.020, density: 220, clumpiness: 0.58, droop: 0.72, thickness: 0.90, shells: 14, tipColor: [0.74, 0.62, 0.46], tipMix: 0.32 } }
+  - { part: ClayLeg, bone: hips, offset: [0.0800, 0.1005, -0.0014], rotation: [-0.6320, -0.6026, -0.3700, -0.3172], blend: 0.05, mirror: true, fur: { length: 0.020, density: 220, clumpiness: 0.58, droop: 0.72, thickness: 0.90, shells: 14, tipColor: [0.74, 0.62, 0.46], tipMix: 0.32 } }
+
+- type: entity
+  id: WoollyCrawler
+  parent: ClayCrawler
+  components:
+  - type: LoadMesh
+    meshPath: "creature:WoollyCrawler"

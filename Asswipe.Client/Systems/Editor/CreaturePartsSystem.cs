@@ -11,6 +11,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
@@ -67,7 +68,11 @@ public sealed class CreaturePartsSystem : EntitySystem
     private int _property, _kind, _version;
     /// <summary>The mesh that the preview is about to take, held so that it isn't thrown away before.</summary>
     private uint? _held;
+    private uint? _heldFur;
+    private uint? _heldHair;
     private bool _shown = true, _changed, _uiStale = true;
+    /// <summary>0 = off (normal part picking), 1 = Grow fur brush, 2 = Trim/shave fur brush.</summary>
+    public int FurBrushMode { get; set; }
     private string _status = string.Empty;
 
     /// <summary>The part that the next click in the view puts on. It is off the creature until then.</summary>
@@ -213,19 +218,75 @@ public sealed class CreaturePartsSystem : EntitySystem
 
         var preview = _view.Preview;
         if (!SkeletonHierarchy.IsAlive(preview) || preview.Has<LoadMeshComponent>()) return;
-        Release();
+        ReleaseBodyHold();
         if (_shown || _assembly.Last is not { } last) return;
         // It gets loaded like any creature, only that this one is there already.
         string key = $"{CreatureMesh.Prefix}{_view.PreviewPrototype}#{++_version}";
         _held = _meshes.GetOrMake(key, () => last.Mesh);
         AddComponent(preview, new LoadMeshComponent { MeshPath = key });
+        UpdatePreviewFur(preview, last, key);
         _shown = true;
+    }
+
+    private void UpdatePreviewFur(Entity preview, CreatureBuild last, string key)
+    {
+        ReleaseFur();
+        var sources = new BoneSource[last.Owners.Length];
+        for (int i = 0; i < last.Owners.Length; i++)
+        {
+            int jIdx = last.Owners[i] is { } j ? _assembly.Joints.IndexOf(j) : -1;
+            sources[i] = new BoneSource(jIdx, string.Empty, string.Empty, false);
+        }
+        var (effFur, furMesh) = CreatureFurMesh.Build(_assembly.Creature, last.Mesh, sources);
+        if (effFur != null && furMesh != null)
+        {
+            _heldFur = _meshes.GetOrMake(key + CreatureFurMesh.KeySuffix, () => furMesh);
+            var fc = FurComponent.From(effFur, _heldFur.Value);
+            if (preview.Has<FurComponent>()) preview.Get<FurComponent>() = fc;
+            else AddComponent(preview, fc);
+        }
+        else if (preview.Has<FurComponent>())
+        {
+            RemoveComponent<FurComponent>(preview);
+        }
+
+        ReleaseHair();
+        if (_assembly.Creature.Hair is { Active: true } hair && ProceduralHairCardMesh.Build(hair, last.Mesh) is { } hairMesh)
+        {
+            _heldHair = _meshes.GetOrMake(key + ProceduralHairCardMesh.KeySuffix, () => hairMesh);
+            var hc = HairCardsComponent.From(hair, _heldHair.Value, ulong.MaxValue);
+            if (preview.Has<HairCardsComponent>()) preview.Get<HairCardsComponent>() = hc;
+            else AddComponent(preview, hc);
+        }
+        else if (preview.Has<HairCardsComponent>())
+        {
+            RemoveComponent<HairCardsComponent>(preview);
+        }
+    }
+
+    private void ReleaseBodyHold()
+    {
+        if (_held is { } mesh) _meshes.UnloadMesh(mesh);
+        _held = null;
+    }
+
+    private void ReleaseFur()
+    {
+        if (_heldFur is { } fur) _meshes.UnloadMesh(fur);
+        _heldFur = null;
+    }
+
+    private void ReleaseHair()
+    {
+        if (_heldHair is { } hair) _meshes.UnloadMesh(hair);
+        _heldHair = null;
     }
 
     private void Release()
     {
-        if (_held is { } mesh) _meshes.UnloadMesh(mesh);
-        _held = null;
+        ReleaseBodyHold();
+        ReleaseFur();
+        ReleaseHair();
     }
 
     // =====================================================================================================
@@ -417,6 +478,7 @@ public sealed class CreaturePartsSystem : EntitySystem
             string path = same ? CreatureAuthoring.Save(saved) : CreatureAuthoring.SaveNew(saved, entity);
             Proto.RegisterDataPrototype(saved);
             _meshes.Forget(CreatureMesh.Prefix + saved.ID);
+            _meshes.Forget(CreatureMesh.Prefix + saved.ID + CreatureFurMesh.KeySuffix);
             if (!same)
             {
                 Proto.RegisterEntityText(entity);
@@ -466,7 +528,11 @@ public sealed class CreaturePartsSystem : EntitySystem
         if (_handles.Update(_clay, forward, !overUi, out int ball, out var to, out float notches))
             ShapeBall(ball, to, _assembly.Clay(_selected)[ball].Radius * MathF.Max(0.1f, 1f + notches * _rules.ClayStep));
         if (_handles.HasMouse) return;
-        if (!overUi && Input.IsMouseButtonPressed(MouseButton.Left) && EditorViewport.TryMouseRay(out var from, out var direction)) PickAt(from, direction);
+        if (!overUi && Input.IsMouseButtonPressed(MouseButton.Left) && EditorViewport.TryMouseRay(out var from, out var direction))
+        {
+            if (FurBrushMode != 0) StampFurBrushAt(from, direction, FurBrushMode == 1 ? 1.35f : 0f);
+            else PickAt(from, direction);
+        }
     }
 
     /// <summary>Where the balls of what is picked are now.</summary>
@@ -497,6 +563,31 @@ public sealed class CreaturePartsSystem : EntitySystem
         else near.X = clay[ball].At.X;
         _assembly.Shape(_selected, ball, near, radius, _rules.LeastClay, _rules.MostClay);
         _changed = _uiStale = true;
+    }
+
+    /// <summary>Stamps a bone-local zero-texture fur brush stroke on the creature surface under a ray (Grow or Trim).</summary>
+    public bool StampFurBrushAt(Vector3D<double> from, Vector3 direction, float lengthScale, float radius = 0.085f)
+    {
+        if (_assembly.Last is not { } last || !last.Hit(Near(from), direction, out Vector3 at, out _, out int bone)) return false;
+        var skel = last.Mesh.Skeleton;
+        if (skel == null || bone < 0 || bone >= skel.BoneNames.Length) return false;
+        string boneName = skel.BoneNames[bone];
+        if (!skel.BoneInfo.TryGetValue(boneName, out var info)) return false;
+        Vector3 localPos = Vector3.Transform(at, info.InvBindPose);
+
+        // If painting fur on a bald creature, seed a plush default coat (length 0 on body so only brushed patches grow!)
+        if (_assembly.Creature.Fur == null && lengthScale > 0.05f)
+            _assembly.Creature.Fur = new CreatureFur { Length = 0.028f, Density = 125f, Clumpiness = 0.68f, Droop = 0.45f, Thickness = 0.82f, Shells = 14 };
+
+        _assembly.Creature.FurBrushes.Add(new FurBrushStroke
+        {
+            Bone = boneName,
+            LocalPos = localPos,
+            Radius = Math.Clamp(radius, 0.02f, 0.40f),
+            LengthScale = Math.Clamp(lengthScale, 0f, 2.0f),
+        });
+        Touch();
+        return true;
     }
 
     /// <summary>Picks the part under a ray, on whichever side it is, or the body.</summary>
