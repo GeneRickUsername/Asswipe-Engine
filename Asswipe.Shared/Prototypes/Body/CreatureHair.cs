@@ -43,17 +43,17 @@ public sealed class CreatureHair
     {
         HairCardPreset.ShortHair => new CreatureHair
         {
-            Preset = HairCardPreset.ShortHair, Length = 0.095f, CardWidth = 0.056f, CardCount = 120, Curl = 0.16f,
+            Preset = HairCardPreset.ShortHair, Length = 0.095f, CardWidth = 0.028f, CardCount = 134, Curl = 0.16f,
             RootColor = new(0.11f, 0.07f, 0.045f), TipColor = new(0.26f, 0.17f, 0.10f), Seed = 11
         },
         HairCardPreset.ShaggyHair => new CreatureHair
         {
-            Preset = HairCardPreset.ShaggyHair, Length = 0.175f, CardWidth = 0.064f, CardCount = 148, Curl = 0.28f,
+            Preset = HairCardPreset.ShaggyHair, Length = 0.175f, CardWidth = 0.030f, CardCount = 152, Curl = 0.24f,
             RootColor = new(0.11f, 0.07f, 0.042f), TipColor = new(0.28f, 0.18f, 0.10f), Seed = 23
         },
         HairCardPreset.LongHair => new CreatureHair
         {
-            Preset = HairCardPreset.LongHair, Length = 0.34f, CardWidth = 0.068f, CardCount = 156, Curl = 0.24f,
+            Preset = HairCardPreset.LongHair, Length = 0.34f, CardWidth = 0.031f, CardCount = 188, Curl = 0.20f,
             RootColor = new(0.10f, 0.065f, 0.04f), TipColor = new(0.27f, 0.17f, 0.095f), Seed = 37
         },
         HairCardPreset.Beard => new CreatureHair

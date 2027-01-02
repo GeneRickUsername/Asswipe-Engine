@@ -80,8 +80,8 @@
   - type: HairCards
     preset: LongHair
     length: 0.34
-    cardWidth: 0.068
-    cardCount: 156
+    cardWidth: 0.031
+    cardCount: 188
     curl: 0.20
     rootColor: [0.10, 0.065, 0.04]
     tipColor: [0.27, 0.17, 0.095]

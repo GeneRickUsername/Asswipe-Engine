@@ -37,6 +37,7 @@ layout(push_constant) uniform HairPushConstants {
     vec4 hairRootColor; // rgb = root linear RGB, w = curl amplitude
     vec4 hairTipColor;  // rgb = tip linear RGB, w = time (s)
     vec4 hairWind;      // xyz = world wind vector, w = sheen strength
+    vec4 hairAmbient;   // rgb = scene ambient fallback, w = pre-exposure scale
 } pc;
 
 layout(location = 0) out vec3 outWorldPos;

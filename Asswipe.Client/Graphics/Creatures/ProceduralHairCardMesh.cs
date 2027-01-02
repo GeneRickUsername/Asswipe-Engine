@@ -171,7 +171,7 @@ public static class ProceduralHairCardMesh
                     Color = new Vector4(0.86f, 0.86f, 0.86f, 0f),
                     BoneIndices = headBIdx,
                     BoneWeights = headBWgt,
-                    UV1 = new Vector2(0.25f, 0f),
+                    UV1 = new Vector2(-1.0f, 0f), // negative seed flags analytical scalp cap for soft feathered hairline!
                     UV2 = new Vector2(0f, ey == 0 ? 0.65f : 0.58f),
                 });
             }
@@ -196,28 +196,29 @@ public static class ProceduralHairCardMesh
         bool isLong = hair.Preset == HairCardPreset.LongHair;
 
         // Tier definitions: (elevFrac 0..1 above hairline, cardCount, lengthMult, widthMult, loftM, layerId, aoBase)
+        // Slim overlapping ribbons (2.4..3.2 cm wide, NEVER giant 6 cm shark-fin triangles!) with 18 staggered strands each!
         var tiers = isShort
             ? new (float ElevT, int Count, float LenM, float WidthM, float Loft, float Layer, float Ao)[]
             {
-                (0.10f, 22, 0.52f, 0.044f, 0.008f, 0f, 0.62f), // Neat tapered nape & sides
-                (0.36f, 26, 0.72f, 0.046f, 0.012f, 0f, 0.72f), // Mid-temple & occiput coverage
-                (0.64f, 24, 0.92f, 0.048f, 0.015f, 1f, 0.84f), // Upper crown swept layer
-                (0.88f, 18, 1.00f, 0.046f, 0.018f, 1f, 0.94f), // Top crown & natural side-part locks
+                (0.10f, 34, 0.52f, 0.025f, 0.006f, 0f, 0.62f), // Neat tapered nape & sides
+                (0.36f, 38, 0.72f, 0.027f, 0.010f, 0f, 0.72f), // Mid-temple & occiput coverage
+                (0.64f, 36, 0.90f, 0.028f, 0.013f, 1f, 0.84f), // Upper crown swept layer
+                (0.88f, 26, 1.00f, 0.027f, 0.016f, 1f, 0.94f), // Top crown & natural side-part locks
             }
             : isLong
             ? new (float ElevT, int Count, float LenM, float WidthM, float Loft, float Layer, float Ao)[]
             {
-                (0.08f, 24, 0.82f, 0.056f, 0.010f, 0f, 0.60f), // Inner nape curtain
-                (0.32f, 28, 0.96f, 0.058f, 0.014f, 0f, 0.72f), // Mid-length shoulder drape
-                (0.58f, 28, 1.06f, 0.056f, 0.019f, 1f, 0.84f), // Outer flowing locks
-                (0.84f, 22, 1.12f, 0.052f, 0.023f, 1f, 0.95f), // Crown-to-shoulder outer shine layer
+                (0.08f, 44, 0.84f, 0.030f, 0.008f, 0f, 0.60f), // Inner nape curtain
+                (0.32f, 52, 0.96f, 0.031f, 0.012f, 0f, 0.72f), // Mid-length shoulder drape
+                (0.58f, 52, 1.05f, 0.030f, 0.016f, 1f, 0.84f), // Outer flowing locks
+                (0.84f, 40, 1.12f, 0.029f, 0.020f, 1f, 0.95f), // Crown-to-shoulder outer shine layer
             }
             : new (float ElevT, int Count, float LenM, float WidthM, float Loft, float Layer, float Ao)[] // ShaggyHair
             {
-                (0.10f, 24, 0.68f, 0.050f, 0.009f, 0f, 0.62f), // Nape & behind-ear sweeps
-                (0.36f, 28, 0.86f, 0.052f, 0.013f, 0f, 0.74f), // Layered mid locks
-                (0.64f, 26, 0.98f, 0.050f, 0.017f, 1f, 0.85f), // Upper shaggy texture
-                (0.88f, 20, 1.04f, 0.048f, 0.021f, 1f, 0.95f), // Crown sweep & bangs
+                (0.10f, 38, 0.68f, 0.028f, 0.007f, 0f, 0.62f), // Nape & behind-ear sweeps
+                (0.36f, 44, 0.86f, 0.029f, 0.011f, 0f, 0.74f), // Layered mid locks
+                (0.64f, 40, 0.98f, 0.028f, 0.015f, 1f, 0.85f), // Upper shaggy texture
+                (0.88f, 30, 1.04f, 0.027f, 0.018f, 1f, 0.95f), // Crown sweep & bangs
             };
 
         float partYaw = 0.42f; // Subtle natural off-center left-side part (~24 deg)
@@ -438,13 +439,15 @@ public static class ProceduralHairCardMesh
             float v = (float)s / SegsAlong;
             if (s > 0)
             {
-                // Sleek tangential combing hugging the skull/body—gentle lift only at root (v < 0.22), then strong smooth gravity drape!
-                float rootLift = MathF.Max(0f, 1f - v * 4.5f) * (0.20f + 0.10f * layer);
-                float gravW = MathF.Pow(v, 1.10f);
-                Vector3 stepDir = flowDir * (0.72f - 0.18f * gravW)
+                // Sleek tangential combing hugging the skull/body—gentle lift only at root (v < 0.20), then natural gravity drape!
+                float rootLift = MathF.Max(0f, 1f - v * 5.0f) * (0.14f + 0.08f * layer);
+                float gravW = MathF.Pow(v, 1.05f);
+                // Gently tuck long side ribbons inward toward the jaw/neck instead of flaring outward like triangular paddles!
+                float sideInward = keepOutsideEllipsoid ? -MathF.Sign(rootPos.X - domeCenter.X) * 0.14f * gravW : 0f;
+                Vector3 stepDir = flowDir * (0.68f - 0.22f * gravW)
                                 + rootOut * rootLift
-                                + new Vector3(0f, -0.78f * gravW, -0.08f * gravW);
-                float wave = MathF.Sin(v * MathF.PI * 1.8f + curlPhase) * curl * 0.14f * v;
+                                + new Vector3(sideInward, -0.88f * gravW, -0.10f * gravW);
+                float wave = MathF.Sin(v * MathF.PI * 1.8f + curlPhase) * curl * 0.12f * v;
                 stepDir += sideDir * wave;
                 if (stepDir.LengthSquared() > 1e-6f) stepDir = Vector3.Normalize(stepDir);
                 curPos += stepDir * segLen;
@@ -452,7 +455,7 @@ public static class ProceduralHairCardMesh
                 if (keepOutsideEllipsoid)
                 {
                     // Hug the cranium smoothly with tight clearance (no balloon afro, no skull clipping!)
-                    Vector3 targetR = domeRadii + new Vector3(loft + 0.005f * MathF.Sin(v * MathF.PI));
+                    Vector3 targetR = domeRadii + new Vector3(loft + 0.004f * MathF.Sin(v * MathF.PI));
                     Vector3 d = (curPos - domeCenter) / targetR;
                     float dLen = d.Length();
                     if (dLen < 1.0f && dLen > 1e-4f)
@@ -460,13 +463,26 @@ public static class ProceduralHairCardMesh
                         Vector3 pushed = domeCenter + (d / dLen) * targetR;
                         curPos = Vector3.Lerp(curPos, pushed, 0.96f);
                     }
+                    // Also keep lower hanging strands gracefully outside the neck cylinder (never clipping into throat/jaw!)
+                    if (curPos.Y < domeCenter.Y - domeRadii.Y * 0.35f)
+                    {
+                        Vector2 neckXZ = new(curPos.X - domeCenter.X, curPos.Z - (domeCenter.Z - domeRadii.Z * 0.12f));
+                        float neckR = domeRadii.X * 0.78f + loft;
+                        float neckD = neckXZ.Length();
+                        if (neckD < neckR && neckD > 1e-4f)
+                        {
+                            neckXZ = neckXZ / neckD * neckR;
+                            curPos.X = domeCenter.X + neckXZ.X;
+                            curPos.Z = domeCenter.Z - domeRadii.Z * 0.12f + neckXZ.Y;
+                        }
+                    }
                 }
             }
 
-            // Sleek ribbon width profile: full at root/mid, smoothly tapered to a pointed tip
-            float widthScale = s == 0 ? 0.92f : (1f - 0.65f * v * v);
+            // Keep ribbon slim & gently tapered (1.0 -> 0.70)—staggered multi-strand tips in shader kill the wide-triangle silhouette!
+            float widthScale = s == 0 ? 0.94f : (1f - 0.30f * v * v);
             float halfW = cardHalfW * widthScale;
-            float vCrease = halfW * 0.22f;
+            float vCrease = halfW * 0.16f;
 
             Vector3 localOut = sphereNormals && (curPos - domeCenter).LengthSquared() > 1e-5f
                 ? Vector3.Normalize(curPos - domeCenter)
@@ -475,13 +491,13 @@ public static class ProceduralHairCardMesh
             localSide = localSide.LengthSquared() > 1e-5f ? Vector3.Normalize(localSide) : sideDir;
 
             Vector3 pL = curPos - localSide * halfW - localOut * vCrease;
-            Vector3 pC = curPos + localOut * (vCrease * 0.35f);
+            Vector3 pC = curPos + localOut * (vCrease * 0.30f);
             Vector3 pR = curPos + localSide * halfW - localOut * vCrease;
 
             // SPHERE NORMAL TRANSFER: smooth volumetric dome normals across all cards kill flat ribbon seams!
-            Vector3 nL = Vector3.Normalize(localOut - localSide * 0.14f);
+            Vector3 nL = Vector3.Normalize(localOut - localSide * 0.10f);
             Vector3 nC = localOut;
-            Vector3 nR = Vector3.Normalize(localOut + localSide * 0.14f);
+            Vector3 nR = Vector3.Normalize(localOut + localSide * 0.10f);
 
             float mobility = v * v;
             var bIdx = boneIndices;
