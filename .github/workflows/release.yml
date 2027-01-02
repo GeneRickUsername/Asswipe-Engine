@@ -10,18 +10,27 @@ on:
         description: 'Release version label (e.g. v0.1.0)'
         required: true
         default: 'v0.1.0'
+      package:
+        description: 'Package set: All (full + scoped + scoped-lite), Full (everything), Scoped (with generated textures), ScopedLite (without generated textures)'
+        type: choice
+        default: All
+        options:
+          - All
+          - Full
+          - Scoped
+          - ScopedLite
+      topology:
+        description: 'Topology: All (both client+server and client-only), WithServer, or ClientOnly'
+        type: choice
+        default: All
+        options:
+          - All
+          - WithServer
+          - ClientOnly
       self_contained:
-        description: 'Bundle .NET 10 runtime inside the zip (larger download, no .NET install required)'
+        description: 'Bundle .NET 10 runtime inside the zips'
         type: boolean
         default: true
-      flavor:
-        description: 'Package flavor: full (client+server), client_only (client only), or everything (full engine + pre-baked textures + all assets)'
-        type: choice
-        default: full
-        options:
-          - full
-          - client_only
-          - everything
 
 permissions:
   contents: write
@@ -55,13 +64,13 @@ jobs:
           $v = if ("${{ github.event.inputs.version }}" -ne "") { "${{ github.event.inputs.version }}" } else { "${{ github.ref_name }}" }
           echo "version=$v" >> $env:GITHUB_OUTPUT
 
-      - name: Build and compress release zip
+      - name: Build and compress release zips
         shell: pwsh
         run: |
-          $args = @("-Version", "${{ steps.ver.outputs.version }}", "-Rid", "${{ matrix.rid }}")
+          $pkg  = if ("${{ github.event.inputs.package }}"  -ne "") { "${{ github.event.inputs.package }}"  } else { "All" }
+          $topo = if ("${{ github.event.inputs.topology }}" -ne "") { "${{ github.event.inputs.topology }}" } else { "All" }
+          $args = @("-Version", "${{ steps.ver.outputs.version }}", "-Rid", "${{ matrix.rid }}", "-Package", $pkg, "-Topology", $topo)
           if ("${{ github.event.inputs.self_contained }}" -ne "false") { $args += "-SelfContained" }
-          if ("${{ github.event.inputs.flavor }}" -eq "client_only") { $args += "-ClientOnly" }
-          if ("${{ github.event.inputs.flavor }}" -eq "everything")  { $args += "-Everything" }
           & ./scripts/build-release.ps1 @args
 
       - uses: actions/upload-artifact@v4
