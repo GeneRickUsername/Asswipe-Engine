@@ -17,6 +17,23 @@
       clusterScale: 75
       clusterThreshold: 0.36
       tint: [0.96, 0.92, 0.84, 1.0]
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: CottonGrass
+      densityPerHectare: 260
+      clusterScale: 36
+      clusterThreshold: 0.34
+    - species: ArcticPoppy
+      densityPerHectare: 130
+      clusterScale: 32
+      clusterThreshold: 0.42
+    - species: FrostMoss
+      densityPerHectare: 120
+      clusterScale: 34
+      clusterThreshold: 0.36
+    - species: BlueberryBush
+      densityPerHectare: 20
+      clusterScale: 48
+      clusterThreshold: 0.45
     - species: RockBoulder
       densityPerHectare: 20
       clusterScale: 90

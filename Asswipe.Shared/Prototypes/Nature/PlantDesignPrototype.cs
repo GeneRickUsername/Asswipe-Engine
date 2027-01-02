@@ -16,7 +16,9 @@ public enum PlantKind : byte
     /// <summary>Many short stems from one spot, covered in leaves.</summary>
     Bush,
     /// <summary>Thin stems with a bloom on each.</summary>
-    Flower
+    Flower,
+    /// <summary>Thick ribbed columns with round tops and arms that turn up.</summary>
+    Cactus
 }
 
 /// <summary>What the skin of a stem looks like.</summary>
@@ -24,7 +26,9 @@ public enum PlantBark : byte
 {
     Smooth,
     Furrows,
-    Rings
+    Rings,
+    /// <summary>Green skin with tufts of spines along the ribs.</summary>
+    Spines
 }
 
 /// <summary>
@@ -56,6 +60,9 @@ public sealed class PlantDesignPrototype : IPrototype
     public float Spread { get; set; } = 35f;
     public PlantBark Bark { get; set; } = PlantBark.Furrows;
     public Vector3 StemColor { get; set; } = new(0.42f, 0.28f, 0.15f);
+
+    /// <summary>How many ribs run up a cactus.</summary>
+    public int Ribs { get; set; } = 14;
 
     public int Roots { get; set; }
     /// <summary>How far roots reach, in radii of the trunk.</summary>
@@ -99,6 +106,8 @@ public sealed class PlantDesignPrototype : IPrototype
     public float PetalWidth { get; set; } = 0.5f;
     /// <summary>0 is a bud, 90 is flat.</summary>
     public float Open { get; set; } = 45f;
+    /// <summary>How wide the ball in the middle of a bloom is, as a share of the length of its petals.</summary>
+    public float CoreSize { get; set; } = 0.26f;
     public Vector3 PetalColor { get; set; } = new(0.25f, 0.06f, 0.36f);
     public Vector3 PetalTipColor { get; set; } = new(0.62f, 0.16f, 0.68f);
     public Vector3 CoreColor { get; set; } = new(0.92f, 0.72f, 0.18f);

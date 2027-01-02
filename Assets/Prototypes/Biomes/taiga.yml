@@ -27,6 +27,19 @@
       clusterScale: 70
       clusterThreshold: 0.40
       tint: [0.92, 0.90, 0.84, 1.0]
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: BlueberryBush
+      densityPerHectare: 130
+      clusterScale: 42
+      clusterThreshold: 0.28
+    - species: Fern
+      densityPerHectare: 50
+      clusterScale: 42
+      clusterThreshold: 0.40
+    - species: Fireweed
+      densityPerHectare: 90
+      clusterScale: 36
+      clusterThreshold: 0.44
     - species: RockBoulder
       densityPerHectare: 14
       clusterScale: 95

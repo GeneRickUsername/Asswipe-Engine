@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: FrostMoss
+  kind: Bush
+  starter: false
+  seed: 31
+  height: 0.16
+  bend: 0.1
+  crook: 0.3
+  stems: 22
+  stemRadius: 0.006
+  spread: 88
+  bark: Smooth
+  stemColor: [0.3, 0.26, 0.18]
+  ribs: 14
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 9
+  leafLength: 0.07
+  leafWidth: 0.045
+  droop: 20
+  fold: 0.2
+  leafColor: [0.26, 0.34, 0.22]
+  leafTipColor: [0.72, 0.78, 0.74]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 12
+  bloomSize: 0.03
+  petal: Petal
+  petals: 5
+  petalWidth: 0.9
+  open: 75
+  coreSize: 0.26
+  petalColor: [0.72, 0.36, 0.56]
+  petalTipColor: [0.9, 0.62, 0.78]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: FrostMoss
+  modelPath: ''
+  plant: FrostMoss
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 1600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 46
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0
+  windFlutter: 0
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Shrub
+  crownRadius: 0.65
+  shadeTolerance: 0.72
+  moisturePreference: 0.45
+  edgeAffinity: 0.45
+  cohortSpread: 0.4
+  clumpAffinity: 0.9
+
+- type: entity
+  id: FrostMoss
+  parent: Plant
+  components:
+  - type: Plant
+    species: FrostMoss

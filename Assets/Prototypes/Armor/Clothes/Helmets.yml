@@ -1,0 +1,58 @@
+# The American helmet of the 1980s: nineteen layers of Kevlar, low over the ears and the nape, with a short visor.
+- type: entity
+  id: PasgtHelmet
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 150
+  - type: Transform
+  - type: ArmorPiece
+    name: "PASGT helmet"
+    socket: "Head"
+    bone: "head"
+  - type: Clothing
+    layer: 5
+    soft:
+      "Shell": { kind: Helmet, surface: Plastic, color: [0.1, 0.115, 0.06], accent: [0.085, 0.1, 0.05], material: Aramid, thicknessMm: 9, thickness: 0.009, loose: 0.018, pattern: 10, crown: 0.01, rimFront: 0.0, rimSide: -0.11, rimBack: -0.125, brimFront: 0.022, brimSide: 0.012, brimBack: 0.022, brimSlope: 35, earBulge: 0.02, widen: 0.01 }
+      "Chin strap": { kind: Panel, material: "", color: [0.1, 0.115, 0.06], accent: [0.085, 0.1, 0.05], surface: Cloth, thickness: 0.003, smooth: 0.8, loose: 0.006, above: 0.785, columns: 2, columnStep: 130, turn: 22, wide: 0.018, long: 0.15, stack: 1 }
+      "Chin cup": { kind: Panel, loose: 0.002, material: "", color: [0.1, 0.115, 0.06], accent: [0.085, 0.1, 0.05], pattern: 10, thickness: 0.004, smooth: 0.6, above: 0.725, wide: 0.1, long: 0.03, round: 0.4, stack: 2 }
+      "Bolts": { kind: Panel, loose: 0, surface: Metal, material: "", color: [0.1, 0.115, 0.06], accent: [0.085, 0.1, 0.05], thickness: 0.001, bulge: 0.003, round: 1, above: 0.89, columns: 2, columnStep: 130, wide: 0.012, long: 0.012 }
+
+# Ancient Greek, hammered out of one piece of bronze. The crest is a plain solid shape until there is hair.
+- type: entity
+  id: CorinthianHelmet
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 70
+  - type: Transform
+  - type: ArmorPiece
+    name: "Corinthian helmet"
+    socket: "Head"
+    bone: "head"
+  - type: Clothing
+    layer: 5
+    soft:
+      "Bronze": { kind: Helmet, surface: Metal, color: [0.55, 0.34, 0.12], accent: [0.45, 0.27, 0.09], material: MildSteel, thicknessMm: 1.5, thickness: 0.004, loose: 0.014, crown: 0.03, peak: 0.1, rimFront: -0.26, rimSide: -0.165, rimBack: -0.18, rimPoint: 1, widen: -0.01, brimBack: 0.025, brimSlope: 40, step: 0.006, keel: 0.003, eyeWidth: 0.054, eyeHeight: 0.03, eyeApart: 0.056, eyeDown: 0.045, mouthGap: 0.03, noseWidth: 0.018, noseLength: 0.09 }
+      "Crest": { kind: Crest, material: "", color: [0.4, 0.015, 0.02], accent: [0.3, 0.01, 0.015], crestFrom: 35, crestTo: 205, crestHeight: 0.085, crestWidth: 0.035, crestGap: 0 }
+
+# Imperial Gallic: an iron bowl with a brow band, a wide neck guard and hinged cheek guards. The crest is a plain solid shape until there is hair.
+- type: entity
+  id: RomanHelmet
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 60
+  - type: Transform
+  - type: ArmorPiece
+    name: "Roman helmet"
+    socket: "Head"
+    bone: "head"
+  - type: Clothing
+    layer: 5
+    soft:
+      "Bowl": { kind: Helmet, surface: Metal, color: [0.42, 0.43, 0.45], accent: [0.36, 0.37, 0.39], material: MildSteel, thicknessMm: 2, thickness: 0.004, loose: 0.014, crown: 0.01, rimFront: 0.0, rimSide: -0.045, rimBack: -0.11, brimBack: 0.085, brimSide: 0.008, brimSlope: 25 }
+      "Brow band": { kind: Panel, loose: 0.002, surface: Metal, color: [0.62, 0.42, 0.15], accent: [0.56, 0.37, 0.12], material: MildSteel, thicknessMm: 2, thickness: 0.005, smooth: 0, above: 0.92, wide: 0.26, long: 0.02, bulge: 0.006, stack: 2 }
+      "Cheek guards": { kind: Panel, surface: Metal, color: [0.42, 0.43, 0.45], accent: [0.36, 0.37, 0.39], material: MildSteel, thicknessMm: 1.5, thickness: 0.003, loose: 0.014, smooth: 0.9, above: 0.76, columns: 2, columnStep: 120, wide: 0.11, long: 0.19, narrow: 0.6, round: 0.5 }
+      "Bosses": { kind: Panel, loose: 0, material: "", surface: Metal, color: [0.62, 0.42, 0.15], accent: [0.56, 0.37, 0.12], thickness: 0.001, bulge: 0.004, round: 1, above: 0.8, columns: 2, columnStep: 120, wide: 0.022, long: 0.022, rows: 2, rowGap: 0.09, stack: 2 }
+      "Crest": { kind: Crest, material: "", color: [0.45, 0.02, 0.02], accent: [0.34, 0.012, 0.012], crestFrom: 30, crestTo: 165, crestHeight: 0.075, crestWidth: 0.035, crestGap: 0.012, stack: 2 }

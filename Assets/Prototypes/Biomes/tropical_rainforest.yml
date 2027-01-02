@@ -13,7 +13,7 @@
       clusterThreshold: 0.18
       tint: [0.92, 1.05, 0.86, 1.0]
     - species: OakTree
-      densityPerHectare: 20
+      densityPerHectare: 8
       clusterScale: 160
       clusterThreshold: 0.20
       tint: [0.76, 0.96, 0.74, 1.0]
@@ -43,6 +43,14 @@
       densityPerHectare: 120
       clusterScale: 30
       clusterThreshold: 0.35
+    - species: TreeFern
+      densityPerHectare: 34
+      clusterScale: 70
+      clusterThreshold: 0.24
+    - species: Fern
+      densityPerHectare: 140
+      clusterScale: 38
+      clusterThreshold: 0.24
     - species: RockBoulder
       densityPerHectare: 7
       clusterScale: 110

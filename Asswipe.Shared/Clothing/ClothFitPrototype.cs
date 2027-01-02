@@ -23,6 +23,8 @@ public sealed class ClothFitPrototype : IPrototype
     public float Waist = 0.3f;
     /// <summary>Where the middle of the face is, as a share of the way from the head bone to the top of the head.</summary>
     public float Face = 0.165f;
+    /// <summary>Where the brow is, on the same way. Helmets are measured from it.</summary>
+    public float Brow = 0.55f;
     /// <summary>The longest edge of a triangle of cloth.</summary>
     public float Grain = 0.035f;
     /// <summary>The space between one layer and the next.</summary>
@@ -34,6 +36,6 @@ public sealed class ClothFitPrototype : IPrototype
     /// <summary>How flat clothing lies that nobody wears, as a share of its depth.</summary>
     public float FoldedDepth = 0.12f;
 
-    /// <summary>What a new part of each kind is like.</summary>
+    /// <summary>What a new part is like, by the name that the workshop lists it under.</summary>
     public Dictionary<string, SoftPart> Starts = new();
 }

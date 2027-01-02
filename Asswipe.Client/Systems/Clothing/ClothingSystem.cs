@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components;
 using Asswipe.Client.Graphics.Clothing;
+using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Clothing;
@@ -11,6 +12,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Editor;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 using Silk.NET.Maths;
@@ -36,7 +38,7 @@ public sealed class ClothingSystem : EntitySystem
     {
         public Entity Wearer, Skin;
         public uint SkinMesh;
-        public int Revision;
+        public int Revision, Under;
         public ClothBody? Body;
         public readonly List<(Entity Visual, uint Mesh)> Soft = new();
         public readonly List<(HardPose Pose, Vector3 Scale, Entity Visual, uint Mesh)> Hard = new();
@@ -45,12 +47,16 @@ public sealed class ClothingSystem : EntitySystem
     private readonly Dictionary<Entity, Shown> _shown = new();
     private readonly List<Entity> _list = new();
     private readonly List<Entity> _gone = new();
+    private readonly List<Entity> _under = new();
+    /// <summary>What was made for this frame. Clothes that are put on together share it.</summary>
+    private readonly Dictionary<string, MeshData> _cut = new();
 
     public override void Update(float deltaTime)
     {
         _list.Clear();
         Core.World.Query(in Clothes, (Entity e) => _list.Add(e));
         foreach (var e in _list) Show(e);
+        _cut.Clear();
         if (_shown.Count > 0)
         {
             _gone.Clear();
@@ -83,15 +89,70 @@ public sealed class ClothingSystem : EntitySystem
         if (wearer != Entity.Null && !_bodies.TrySkin(wearer, out skin, out mesh)) { Drop(e); return; }
 
         int revision = e.Get<ClothingComponent>().Revision;
-        if (!_shown.TryGetValue(e, out var shown) || shown.Wearer != wearer || shown.Skin != skin || shown.SkinMesh != mesh || shown.Revision != revision)
+        int under = UnderOf(e, wearer);
+        if (!_shown.TryGetValue(e, out var shown) || shown.Wearer != wearer || shown.Skin != skin || shown.SkinMesh != mesh || shown.Revision != revision || shown.Under != under)
         {
             // The new ones are made first: what both have then isn't thrown away and made again.
             var old = shown;
             _shown[e] = shown = Make(e.Get<ClothingComponent>(), wearer, skin, mesh, revision);
+            shown.Under = under;
             if (old != null) Despawn(old);
         }
         if (wearer == Entity.Null) LieDown(e, shown);
         else Wear(e, shown);
+    }
+
+    /// <summary>Finds the clothes that are worn under something, and gives a number that changes when they do.</summary>
+    private int UnderOf(Entity e, Entity wearer)
+    {
+        _under.Clear();
+        if (wearer == Entity.Null) return 0;
+        int layer = e.Get<ClothingComponent>().Layer;
+        var hash = new HashCode();
+        foreach (var other in _list)
+        {
+            if (other == e || !other.Has<ArmorPieceComponent>() || other.Get<ArmorPieceComponent>().Wearer != wearer) continue;
+            if (HasTrousers(other)) hash.Add((other, other.Get<ClothingComponent>().Layer));
+            if (other.Get<ClothingComponent>().Layer >= layer) continue;
+            _under.Add(other);
+            hash.Add(other);
+            hash.Add(other.Get<ClothingComponent>().Revision);
+        }
+        return hash.ToHashCode();
+    }
+
+    private static bool HasTrousers(Entity e) => e.Get<ClothingComponent>().WornSoft.Any(p => p.Value.Kind == SoftKind.Pants);
+
+    /// <summary>The soft parts as they are worn: a shirt can be tucked into the trousers over it.</summary>
+    private List<(string Name, SoftPart Part)> PartsOf(in ClothingComponent clothing, Entity wearer)
+    {
+        int layer = clothing.Layer;
+        bool tucked = wearer != Entity.Null && clothing.WornSoft.Any(p => p.Value.Tuck > 0f)
+            && _list.Any(o => o.Has<ArmorPieceComponent>() && o.Get<ArmorPieceComponent>().Wearer == wearer && o.Get<ClothingComponent>().Layer > layer && HasTrousers(o));
+        return clothing.WornSoft.Select(p => (p.Key, tucked && p.Value.Tuck > 0f ? Tucked(p.Value) : p.Value)).ToList();
+    }
+
+    private static SoftPart Tucked(SoftPart part)
+    {
+        var copy = StateCopy.Of(part);
+        float left = 1f - Math.Clamp(part.Tuck, 0f, 1f);
+        (copy.Tail, copy.TailFlare) = (part.Tail * left, part.TailFlare * left);
+        return copy;
+    }
+
+    /// <summary>A garment and all that is worn under it, each on what is under that.</summary>
+    private ClothOutfit OutfitOf(ClothBody body, int layer, List<(string Name, SoftPart Part)> parts, Entity wearer)
+    {
+        var beneath = new List<(int Layer, ClothOutfit Outfit)>();
+        foreach (var e in _under.OrderBy(u => u.Get<ClothingComponent>().Layer))
+        {
+            var other = e.Get<ClothingComponent>();
+            beneath.Add((other.Layer, Cut(other.Layer, PartsOf(other, wearer))));
+        }
+        return Cut(layer, parts);
+
+        ClothOutfit Cut(int at, List<(string Name, SoftPart Part)> worn) =>
+            new(body, worn.Select(p => p.Part).ToList(), at, beneath.Where(b => b.Layer < at).Select(b => b.Outfit).ToList(), _cut);
     }
 
     private Shown Make(in ClothingComponent clothing, Entity wearer, Entity skin, uint mesh, int revision)
@@ -99,17 +160,20 @@ public sealed class ClothingSystem : EntitySystem
         bool worn = wearer != Entity.Null;
         var shown = new Shown { Wearer = wearer, Skin = skin, SkinMesh = mesh, Revision = revision, Body = worn ? _bodies.Of(mesh) : _bodies.Nobody() };
         if (shown.Body is { } body)
-            foreach (var (name, part) in clothing.WornSoft)
+        {
+            var parts = PartsOf(clothing, wearer);
+            var outfit = OutfitOf(body, clothing.Layer, parts, wearer);
+            bool stiff = outfit.Stiff;
+            foreach (var (name, part) in parts)
             {
-                string key = $"cloth:{_bodies.KeyOf(body)}:{ClothKey.Of(part, clothing.Layer)}{(worn ? "" : ":flat")}";
-                int layer = clothing.Layer;
+                string key = $"cloth:{_bodies.KeyOf(body)}:{outfit.KeyOf(part)}{(worn ? "" : stiff ? ":stands" : ":flat")}";
                 uint made;
                 try
                 {
                     made = _bodies.MeshOf(key, () =>
                     {
-                        var cloth = ClothMesh.Build(body, part, layer);
-                        return worn ? cloth : ClothMesh.Folded(body, cloth);
+                        var cloth = outfit.Build(part);
+                        return worn ? cloth : ClothMesh.Folded(body, cloth, stiff);
                     });
                 }
                 catch (Exception ex)
@@ -126,6 +190,7 @@ public sealed class ClothingSystem : EntitySystem
                 }
                 shown.Soft.Add((visual, made));
             }
+        }
 
         foreach (var (name, part) in clothing.WornHard)
         {
