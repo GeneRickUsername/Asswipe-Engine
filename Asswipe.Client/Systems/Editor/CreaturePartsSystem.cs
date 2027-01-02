@@ -92,7 +92,7 @@ public sealed class CreaturePartsSystem : EntitySystem
         _assembly = new CreatureAssembly(Proto, path => _meshes.ReadFile(path));
         _view = new EditorViewport(this, Proto, StagePlace, "EditorOverlayDot");
         _drops = new EditorDropdowns(Proto, _interaction, "part");
-        _table = new PropertyTable(Proto, _interaction, "part", visibleRows: 8, nameWidth: 190f, valueWidth: 92f);
+        _table = new PropertyTable(Proto, _interaction, "part", visibleRows: 4, nameWidth: 190f, valueWidth: 92f);
         _drops.Add("creature", "CreatureLabel", () => _creatures, () => _creatures.IndexOf(_view.PreviewPrototype), i => _leaveGuard.Switch(_changed, _creatures[i], SetStatus, LoadCreature));
         _drops.Add("joint", "JointLabel", () => _assembly.Joints.Select(Describe).ToList(), () => Index, i => Select(_assembly.Joints[i]));
         _drops.Add("kind", "KindLabel", () => _kinds, () => _kind, i => _kind = i);

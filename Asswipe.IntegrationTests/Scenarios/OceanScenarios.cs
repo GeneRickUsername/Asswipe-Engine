@@ -93,7 +93,7 @@ public static class OceanScenarios
 
         // The deep sea nearest to where the map begins.
         var shape = ground.Of(planet.Get<PlanetComponent>());
-        double level = SeaSystem.Level(planet.Get<PlanetComponent>());
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>(), shape);
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
         var up = Enumerable.Range(0, 20000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))

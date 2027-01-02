@@ -434,6 +434,14 @@ void main() {
     vec3 V = camDist > 1e-4 ? (-v_WorldPos / camDist) : vec3(0.0, 0.0, 1.0);
     vec3 tint = v_Color.a > 0.001 ? clamp(v_Color.rgb, 0.0, 1.0) : vec3(1.0);
 
+    // Compute screen-space derivatives in uniform control flow (required by GLSL/SPIR-V & Mesa lavapipe)
+    vec2 uv0Dx = dFdx(v_UV);
+    vec2 uv0Dy = dFdy(v_UV);
+    vec2 uv2Dx = dFdx(v_UV2);
+    vec2 uv2Dy = dFdy(v_UV2);
+    float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
+    float baseNCurv = length(fwidth(baseN)) / dPosLen;
+
     // Close-range POM on body wounds (u_BodyDamage.r) so cuts & gashes have genuine recessed 3D depth on the human body!
     vec2 uv0 = v_UV;
     float woundPomFade = 1.0 - smoothstep(5.0, 12.0, camDist);
@@ -441,7 +449,7 @@ void main() {
         mat3 tbn0 = pomCotangentFrame(baseN, v_WorldPos, uv0);
         vec3 viewTS0 = normalize(transpose(tbn0) * V);
         float wHit = 0.0;
-        uv0 = pomRaymarchWoundR(u_BodyDamage, float(v_DamageLayer), uv0, dFdx(v_UV), dFdy(v_UV), viewTS0, 0.018 * woundPomFade, 8, wHit);
+        uv0 = pomRaymarchWoundR(u_BodyDamage, float(v_DamageLayer), uv0, uv0Dx, uv0Dy, viewTS0, 0.018 * woundPomFade, 8, wHit);
     }
 
     vec3 N = dentNormal(baseN, uv0);
@@ -470,8 +478,6 @@ void main() {
             float trimPomFade = 1.0 - smoothstep(18.0, 48.0, camDist);
             vec2 uvPerMeter;
             mat3 tbnTrim = pomCotangentFrameAniso(N, v_WorldPos, uv0, uvPerMeter);
-            vec2 uv0Dx = dFdx(v_UV);
-            vec2 uv0Dy = dFdy(v_UV);
             // Determine exact V-strip bounds around the active trim band so deep 24-step 3D POM never bleeds across strips!
             float vq = clamp(uv0.y, 0.0, 0.999);
             float sUV = v_TriangleData.x;
@@ -506,8 +512,7 @@ void main() {
                 vec3 viewTST = normalize(transpose(tbnTrim) * V);
                 viewTST.x *= flip0;
                 float hitT = 0.0;
-                float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
-                float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.22, 0.0, 0.60);
+                float curv = clamp(baseNCurv * 0.22, 0.0, 0.60);
                 // True physical height volume in meters (12 cm sculpted cobbles/fieldstones/tiles, 13.5 cm churned mud ruts, 6 cm dirt pebbles, 2.5 cm plaster)!
                 float depthMeters = (type == SURFACE_PLASTER) ? 0.025
                                   : (type == SURFACE_STONE)   ? 0.120
@@ -561,7 +566,7 @@ void main() {
                 mat3 tbn2 = pomCotangentFrame(N, v_WorldPos, uv2);
                 vec3 viewTS2 = normalize(transpose(tbn2) * V);
                 float hitD = 0.0;
-                uv2 = pomRaymarchDetailB(u_SurfaceDetail, float(type), uv2, dFdx(v_UV2), dFdy(v_UV2), viewTS2, pomScale * detailPomFade, 8, hitD);
+                uv2 = pomRaymarchDetailB(u_SurfaceDetail, float(type), uv2, uv2Dx, uv2Dy, viewTS2, pomScale * detailPomFade, 8, hitD);
                 N = detailMicroNormal(N, type, uv2, normalStr * detailPomFade);
                 pomCreviceAO = mix(1.0, 0.88, hitD * detailPomFade);
             }
@@ -739,16 +744,15 @@ void main() {
         vec3 viewTSL = normalize(transpose(tbnL) * V);
         float hitL = 0.0;
         // Estimate local convex curvature from screen-space normal vs position derivatives for curved SPOM on turrets/arches/columns
-        float dPosLen = max(length(fwidth(v_WorldPos)), 1e-4);
-        float curv = clamp(length(fwidth(baseN)) / dPosLen * 0.18, 0.0, 0.55);
+        float curv = clamp(baseNCurv * 0.18, 0.0, 0.55);
         if (curv > 0.12) {
             vec2 spomUV;
-            if (!spomCurved2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTSL, 0.042 * legacyPomFade, curv, 12, spomUV, hitL)) {
+            if (!spomCurved2D(u_NormalMap, uv0, uv0Dx, uv0Dy, viewTSL, 0.042 * legacyPomFade, curv, 12, spomUV, hitL)) {
                 discard;
             }
             uv0 = spomUV;
         } else {
-            uv0 = pomRaymarch2D(u_NormalMap, uv0, dFdx(v_UV), dFdy(v_UV), viewTSL, 0.042 * legacyPomFade, 12, hitL);
+            uv0 = pomRaymarch2D(u_NormalMap, uv0, uv0Dx, uv0Dy, viewTSL, 0.042 * legacyPomFade, 12, hitL);
         }
         legacyAO = mix(1.0, 0.68, hitL * legacyPomFade);
     }

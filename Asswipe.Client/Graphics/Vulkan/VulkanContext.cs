@@ -244,17 +244,10 @@ public unsafe class VulkanContext : EngineClass, IDisposable
             PNext = &asFeatures,
         };
 
-        PhysicalDeviceRayTracingPipelineFeaturesKHR rayTracingFeatures = new()
-        {
-            SType = StructureType.PhysicalDeviceRayTracingPipelineFeaturesKhr,
-            RayTracingPipeline = true,
-            PNext = &bufferDeviceAddressFeatures
-        };
-
         DeviceCreateInfo deviceCreateInfo = new()
         {
             SType = StructureType.DeviceCreateInfo,
-            PNext = &rayTracingFeatures,
+            PNext = &bufferDeviceAddressFeatures,
             QueueCreateInfoCount = (uint)uniqueQueueFamilies.Count,
             PQueueCreateInfos = queueCreateInfos,
             EnabledExtensionCount = 4,
@@ -323,6 +316,9 @@ public unsafe class VulkanContext : EngineClass, IDisposable
     private void InitPipelineCache()
     {
         Vk.GetPhysicalDeviceProperties(PhysicalDevice, out var props);
+        // Mesa lavapipe (CPU software Vulkan) is unstable with shared on-disk VkPipelineCache binaries across parallel processes;
+        // SPIR-V compilation is already cached on disk in RuntimeShaderCompiler.
+        if (props.DeviceType == PhysicalDeviceType.Cpu) return;
         string? env = Environment.GetEnvironmentVariable("ASSWIPE_SHADER_CACHE");
         string dir = !string.IsNullOrWhiteSpace(env) ? env : Path.Combine(Path.GetTempPath(), "asswipe-shader-cache");
         try { Directory.CreateDirectory(dir); } catch { }

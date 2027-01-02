@@ -37,7 +37,7 @@ public static class WaterFallScenarios
         for (int i = 0; i < 10; i++) yield return null;
         var planet = ground.Nearest(default, out var frame);
         var shape = ground.Of(planet.Get<PlanetComponent>());
-        double level = SeaSystem.Level(planet.Get<PlanetComponent>());
+        double level = SeaSystem.Level(planet.Get<PlanetComponent>(), shape);
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
         double Depth(Vector3D<double> way) => level - shape.Radius - shape.At(way).Height;

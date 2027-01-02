@@ -89,7 +89,7 @@ jobs:
       - name: Install headless display and software Vulkan
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 vulkan-tools \
+          sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 vulkan-tools gdb \
             libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libxext6 libxkbcommon-x11-0 libgl1 libegl1 libxrender1 libxxf86vm1 libx11-xcb1 libglfw3
           vulkaninfo --summary 2>&1 | head -40 || true
 
@@ -109,6 +109,17 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/Asswipe.IntegrationTests/bin/Release/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           DLL="Asswipe.IntegrationTests/bin/Release/net10.0/Asswipe.IntegrationTests.dll"
           dotnet "$DLL" -probe || true
+          if [ "${{ matrix.shard }}" = "0" ]; then
+            set +e
+            dotnet "$DLL" -scenario sun > /tmp/sun-probe.log 2>&1
+            RC=$?
+            set -e
+            echo "Sun render probe exit: $RC"
+            if [ "$RC" -eq 139 ]; then
+              echo "=== Capturing SIGSEGV backtrace for -scenario sun ==="
+              gdb -batch -ex "handle SIGSEGV stop print" -ex "run" -ex "thread apply all bt 20" --args dotnet "$DLL" -scenario sun 2>&1 | tail -120 || true
+            fi
+          fi
           FILTER="$(dotnet "$DLL" -shard-filter ${{ matrix.shard }} 4)"
           echo "Shard ${{ matrix.shard }} filter: $FILTER"
           dotnet test Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj -c Release --no-build \

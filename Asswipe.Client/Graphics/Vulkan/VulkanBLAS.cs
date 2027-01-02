@@ -127,7 +127,7 @@ public class VulkanBLAS : IDisposable
                 VertexFormat = Format.R32G32B32Sfloat, // Vec3 Position
                 VertexData = new DeviceOrHostAddressConstKHR { DeviceAddress = GetBufferDeviceAddress(vertexBuffer) },
                 VertexStride = vertexStride,
-                MaxVertex = vertexCount,
+                MaxVertex = vertexCount > 0 ? vertexCount - 1 : 0,
                 IndexType = IndexType.Uint32,
                 IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = GetBufferDeviceAddress(indexBuffer) }
             }

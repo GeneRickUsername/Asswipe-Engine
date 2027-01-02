@@ -3,6 +3,9 @@
 - type: entity
   id: PlaneCockpit
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 192.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
@@ -201,6 +204,9 @@
 - type: entity
   id: ShipAirlockHatch
   components:
+  - type: Worth
+    money: OldEnglish
+    amount: 96.0
   - type: Transform
     position: [0, 0, 0]
     scale: [1.0, 1.0, 1.0]
