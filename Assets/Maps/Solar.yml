@@ -46,7 +46,7 @@ entities:
   - uid: 9
     components:
     - { type: MapName, name: dock }
-    - { type: LevelStamp, level: Dock, on: Home, latitude: -40.20669, longitude: -88.36727, height: 4.559, heading: -0.38519 }
+    - { type: LevelStamp, level: Dock, on: Home, latitude: -39, longitude: -87.81534, height: 1.559, heading: -0.48897 }
   - uid: 10
     components:
     - { type: MapName, name: station }
@@ -58,14 +58,14 @@ entities:
   - uid: 13
     components:
     - { type: MapName, name: parkour }
-    - { type: Transform, position: [42, -24, 526], rotation: [0, 180, 0] }
-    - { type: LevelStamp, level: Parkour }
+    - { type: Transform, position: [253.00079, -24, 9528], rotation: [0, 180, 0] }
+    - { type: LevelStamp, level: Parkour, on: Home, height: 4, latitude: -38.92602, longitude: -87.59057, heading: 17.36479 }
 - proto: MapSpace
   entities:
   - uid: 14
     components:
     - { type: MapName, name: solarBargeA }
-    - { type: Transform, position: [36, -9.8, 526], rotation: [0, 180, 0] }
+    - { type: Transform, position: [36, -9.8, 525], rotation: [0, -180, 0] }
     - { type: MapSpace, map: ParkourBarge }
   - uid: 15
     components:
