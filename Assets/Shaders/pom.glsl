@@ -69,33 +69,39 @@ vec2 pomRaymarchArray(
 
     vec2 prevUV = uv;
     float prevLayer = 0.0;
+    float prevSurf = 1.0 - textureGrad(normalHeightTex, vec3(uv, layer), uvDx, uvDy).a;
     vec2 curUV = uv;
     float curLayer = 0.0;
-    float h = textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
+    float curSurf = prevSurf;
 
     // Linear search until ray drops below heightfield (1.0 - h is depth from top crest)
     for (int i = 0; i < maxSteps; i++) {
-        if (i >= steps || curLayer >= (1.0 - h)) break;
+        if (i >= steps || curLayer >= curSurf) break;
         prevUV = curUV;
         prevLayer = curLayer;
+        prevSurf = curSurf;
         curUV -= deltaUV;
         curLayer += layerStep;
-        h = textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
+        curSurf = 1.0 - textureGrad(normalHeightTex, vec3(curUV, layer), uvDx, uvDy).a;
     }
 
-    // Strictly bracketed 4-step binary refinement between [prev, cur] (never steps into negative depth!)
+    // 2-step binary refinement + continuous linear secant intersection (eliminates discrete layer stair-stepping!)
     if (curLayer > prevLayer) {
         vec2 loUV = prevUV, hiUV = curUV;
         float loD = prevLayer, hiD = curLayer;
-        for (int b = 0; b < 4; b++) {
+        float loSurf = prevSurf, hiSurf = curSurf;
+        for (int b = 0; b < 2; b++) {
             vec2 midUV = 0.5 * (loUV + hiUV);
             float midD = 0.5 * (loD + hiD);
             float midSurf = 1.0 - textureGrad(normalHeightTex, vec3(midUV, layer), uvDx, uvDy).a;
-            if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
-            else                 { loUV = midUV; loD = midD; }
+            if (midD >= midSurf) { hiUV = midUV; hiD = midD; hiSurf = midSurf; }
+            else                 { loUV = midUV; loD = midD; loSurf = midSurf; }
         }
-        curUV = hiUV;
-        curLayer = hiD;
+        float dLo = max(loSurf - loD, 0.0);
+        float dHi = max(hiD - hiSurf, 0.0);
+        float frac = dLo / max(dLo + dHi, 1e-5);
+        curUV = mix(loUV, hiUV, frac);
+        curLayer = mix(loD, hiD, frac);
     }
 
     hitDepth = clamp(curLayer, 0.0, 1.0);
@@ -433,45 +439,50 @@ vec2 pomRaymarchTrim2D(
     out float hitDepth)
 {
     hitDepth = 0.0;
-    float grazeFade = smoothstep(0.04, 0.22, viewTS.z);
+    // Smooth grazing taper + safe nz floor (0.34) prevents shallow rays from stretching 50+ cm over whole stones!
+    float vz = clamp(viewTS.z, 0.0, 1.0);
+    float grazeFade = smoothstep(0.08, 0.42, vz);
     uvDepth *= grazeFade;
     if (max(uvDepth.x, uvDepth.y) <= 1e-5) return uv;
 
     float h0 = textureGrad(normalHeightTex, uv, uvDx, uvDy).a;
     if (h0 > 0.996) return uv;
 
-    float nz = max(viewTS.z, 0.20);
-    int steps = clamp(int(mix(float(maxSteps), max(3.0, float(maxSteps) * 0.55), clamp(viewTS.z, 0.0, 1.0))), 3, maxSteps);
+    float nz = max(vz, 0.34);
+    int steps = clamp(int(ceil(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.6), vz))), 4, maxSteps);
     float layerStep = 1.0 / float(steps);
     vec2 rayStep = (viewTS.xy / nz) * uvDepth * layerStep;
 
     vec2 prevUV = uv, curUV = uv;
     float prevLayer = 0.0, curLayer = 0.0;
-    float h = h0;
+    float prevSurf = 1.0 - h0, curSurf = prevSurf;
 
     for (int i = 0; i < maxSteps; i++) {
-        if (i >= steps || curLayer >= (1.0 - h)) break;
-        prevUV = curUV; prevLayer = curLayer;
+        if (i >= steps || curLayer >= curSurf) break;
+        prevUV = curUV; prevLayer = curLayer; prevSurf = curSurf;
         curUV -= rayStep;
         curUV.y = clamp(curUV.y, vBounds.x, vBounds.y);
         curLayer += layerStep;
-        h = textureGrad(normalHeightTex, curUV, uvDx, uvDy).a;
+        curSurf = 1.0 - textureGrad(normalHeightTex, curUV, uvDx, uvDy).a;
     }
 
+    // 1-step binary refinement + continuous linear secant intersection (silky smooth, 1 fewer dependent texture fetch!)
     if (curLayer > prevLayer) {
-        int binSteps = maxSteps >= 10 ? 4 : (maxSteps >= 6 ? 3 : 2);
         vec2 loUV = prevUV, hiUV = curUV;
         float loD = prevLayer, hiD = curLayer;
-        for (int b = 0; b < 4; b++) {
-            if (b >= binSteps) break;
-            vec2 midUV = 0.5 * (loUV + hiUV);
-            midUV.y = clamp(midUV.y, vBounds.x, vBounds.y);
-            float midD = 0.5 * (loD + hiD);
-            float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
-            if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
-            else                 { loUV = midUV; loD = midD; }
-        }
-        curUV = hiUV; curLayer = hiD;
+        float loSurf = prevSurf, hiSurf = curSurf;
+        vec2 midUV = 0.5 * (loUV + hiUV);
+        midUV.y = clamp(midUV.y, vBounds.x, vBounds.y);
+        float midD = 0.5 * (loD + hiD);
+        float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
+        if (midD >= midSurf) { hiUV = midUV; hiD = midD; hiSurf = midSurf; }
+        else                 { loUV = midUV; loD = midD; loSurf = midSurf; }
+        float dLo = max(loSurf - loD, 0.0);
+        float dHi = max(hiD - hiSurf, 0.0);
+        float frac = dLo / max(dLo + dHi, 1e-5);
+        curUV = mix(loUV, hiUV, frac);
+        curUV.y = clamp(curUV.y, vBounds.x, vBounds.y);
+        curLayer = mix(loD, hiD, frac);
     }
 
     hitDepth = clamp(curLayer, 0.0, 1.0);
@@ -494,20 +505,21 @@ bool spomCurvedTrim2D(
 {
     outUV = uv;
     hitDepth = 0.0;
+    float vz = clamp(viewTS.z, 0.05, 1.0);
+    uvDepth *= smoothstep(0.08, 0.42, vz);
     if (max(uvDepth.x, uvDepth.y) <= 1e-5) return true;
 
     float h0 = textureGrad(normalHeightTex, uv, uvDx, uvDy).a;
     if (h0 > 0.996) return true;
 
-    float vz = clamp(viewTS.z, 0.05, 1.0);
-    int steps = clamp(int(mix(float(maxSteps), max(3.0, float(maxSteps) * 0.55), vz)), 3, maxSteps);
+    int steps = clamp(int(ceil(mix(float(maxSteps), max(4.0, float(maxSteps) * 0.6), vz))), 4, maxSteps);
     float dt = 1.0 / float(steps);
 
-    vec2 rayDir = (viewTS.xy / max(vz, 0.22)) * uvDepth;
+    vec2 rayDir = (viewTS.xy / max(vz, 0.34)) * uvDepth;
     float graze = 1.0 - vz;
-    float curveDrop = curvature * graze * graze * 1.55;
+    float curveDrop = curvature * graze * graze * 1.45;
 
-    float prevDepth = 0.0;
+    float prevDepth = 0.0, prevSurf = 1.0 - h0;
     vec2 prevUV = uv;
     float curDepth = 0.0;
     vec2 curUV = uv;
@@ -524,24 +536,25 @@ bool spomCurvedTrim2D(
         float surfDepth = 1.0 - textureGrad(normalHeightTex, testUV, uvDx, uvDy).a;
 
         if (rayDepth >= surfDepth) {
-            int binSteps = maxSteps >= 10 ? 4 : (maxSteps >= 6 ? 3 : 2);
             vec2 loUV = prevUV, hiUV = testUV;
             float loD = prevDepth, hiD = rayDepth;
-            for (int b = 0; b < 4; b++) {
-                if (b >= binSteps) break;
-                vec2 midUV = 0.5 * (loUV + hiUV);
-                midUV.y = clamp(midUV.y, vBounds.x, vBounds.y);
-                float midD = 0.5 * (loD + hiD);
-                float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
-                if (midD >= midSurf) { hiUV = midUV; hiD = midD; }
-                else                 { loUV = midUV; loD = midD; }
-            }
-            outUV = hiUV;
-            hitDepth = clamp(hiD, 0.0, 1.0);
+            float loSurf = prevSurf, hiSurf = surfDepth;
+            vec2 midUV = 0.5 * (loUV + hiUV);
+            midUV.y = clamp(midUV.y, vBounds.x, vBounds.y);
+            float midD = 0.5 * (loD + hiD);
+            float midSurf = 1.0 - textureGrad(normalHeightTex, midUV, uvDx, uvDy).a;
+            if (midD >= midSurf) { hiUV = midUV; hiD = midD; hiSurf = midSurf; }
+            else                 { loUV = midUV; loD = midD; loSurf = midSurf; }
+            float dLo = max(loSurf - loD, 0.0);
+            float dHi = max(hiD - hiSurf, 0.0);
+            float frac = dLo / max(dLo + dHi, 1e-5);
+            outUV = mix(loUV, hiUV, frac);
+            outUV.y = clamp(outUV.y, vBounds.x, vBounds.y);
+            hitDepth = clamp(mix(loD, hiD, frac), 0.0, 1.0);
             hit = true;
             break;
         }
-        prevUV = testUV; prevDepth = rayDepth;
+        prevUV = testUV; prevDepth = rayDepth; prevSurf = surfDepth;
         curUV = testUV; curDepth = rayDepth;
     }
 

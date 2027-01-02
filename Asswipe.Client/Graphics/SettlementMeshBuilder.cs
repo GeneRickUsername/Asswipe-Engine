@@ -207,7 +207,8 @@ public static partial class SettlementMeshBuilder
             Opening[] openings,
             Strip extStrip,
             Strip intStrip,
-            bool addColliders = true)
+            bool addColliders = true,
+            float extExtend = 0f)
         {
             Vector3 rightV = Vector3.Cross(Vector3.UnitY, outNormal);
             Vector3 halfIn = -outNormal * (thickness * 0.5f);
@@ -221,6 +222,12 @@ public static partial class SettlementMeshBuilder
                 if (s1 - s0 < 0.03f || y1 - y0 < 0.03f) return;
                 float u0 = (s0 + length * 0.5f) / TileMeters;
                 float u1 = (s1 + length * 0.5f) / TileMeters;
+                // Side walls inset their interior & colliders by WallThick to meet the front/back walls cleanly,
+                // while extending their exterior face by extExtend so outside corners meet watertight with zero gap!
+                float es0 = extExtend > 0f && s0 <= -length * 0.5f + 1e-4f ? s0 - extExtend : s0;
+                float es1 = extExtend > 0f && s1 >= length * 0.5f - 1e-4f ? s1 + extExtend : s1;
+                float eu0 = (es0 + length * 0.5f + extExtend) / TileMeters;
+                float eu1 = (es1 + length * 0.5f + extExtend) / TileMeters;
                 // Sub-slice V proportionally inside the strip so walls look continuous around openings!
                 float vFrac0 = Math.Clamp((y0 - yBottom) / MathF.Max(0.1f, yTop - yBottom), 0f, 1f);
                 float vFrac1 = Math.Clamp((y1 - yBottom) / MathF.Max(0.1f, yTop - yBottom), 0f, 1f);
@@ -228,7 +235,7 @@ public static partial class SettlementMeshBuilder
                 var intSub = new Strip(intStrip.V1 - (intStrip.V1 - intStrip.V0) * vFrac1, intStrip.V1 - (intStrip.V1 - intStrip.V0) * vFrac0);
 
                 // Exterior face (+outNormal)
-                Quad(Pt(s0, y0, thickness * 0.5f), Pt(s1, y0, thickness * 0.5f), Pt(s1, y1, thickness * 0.5f), Pt(s0, y1, thickness * 0.5f), u0, u1, extSub);
+                Quad(Pt(es0, y0, thickness * 0.5f), Pt(es1, y0, thickness * 0.5f), Pt(es1, y1, thickness * 0.5f), Pt(es0, y1, thickness * 0.5f), eu0, eu1, extSub);
                 // Interior face (-outNormal)
                 Quad(Pt(s1, y0, -thickness * 0.5f), Pt(s0, y0, -thickness * 0.5f), Pt(s0, y1, -thickness * 0.5f), Pt(s1, y1, -thickness * 0.5f), u0, u1, intSub);
 
@@ -389,8 +396,8 @@ public static partial class SettlementMeshBuilder
             float y1 = y0 + h;
             PiercedWall(new(0f, 0f,  d * 0.5f - t * 0.5f),  Vector3.UnitZ, 0f,   w,     y0, y1, t, front, Wall, Window);
             PiercedWall(new(0f, 0f, -d * 0.5f + t * 0.5f), -Vector3.UnitZ, 180f, w,     y0, y1, t, back,  Wall, Window);
-            PiercedWall(new( w * 0.5f - t * 0.5f, 0f, 0f),  Vector3.UnitX, 90f,  d - t * 2f, y0, y1, t, right, Wall, Window);
-            PiercedWall(new(-w * 0.5f + t * 0.5f, 0f, 0f), -Vector3.UnitX, 270f, d - t * 2f, y0, y1, t, left,  Wall, Window);
+            PiercedWall(new( w * 0.5f - t * 0.5f, 0f, 0f),  Vector3.UnitX, 90f,  d - t * 2f, y0, y1, t, right, Wall, Window, extExtend: t);
+            PiercedWall(new(-w * 0.5f + t * 0.5f, 0f, 0f), -Vector3.UnitX, 270f, d - t * 2f, y0, y1, t, left,  Wall, Window, extExtend: t);
 
             // Corner vertical dark-oak structural quoins + horizontal timber sill/eave beams (true 3D wood framing!)
             float qx = w * 0.5f + 0.02f, qz = d * 0.5f + 0.02f;

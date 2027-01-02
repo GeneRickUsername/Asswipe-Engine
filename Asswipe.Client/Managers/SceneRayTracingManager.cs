@@ -21,6 +21,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public VulkanTLAS Tlas { get; }
     /// <summary>The TLAS was rebuilt this frame from a non-empty scene (safe to trace).</summary>
     public bool HasSceneThisFrame { get; private set; }
+    /// <summary>True only when at least one non-opaque glass instance was added to this frame's TLAS (lets shadow rays use pure hardware-opaque traversal otherwise).</summary>
+    public bool HasGlassInTlas { get; private set; }
     public double LastBuildMs { get; private set; }
     private readonly SkinnedBlasCache _skinnedBlas;
     public VulkanMeshManager MeshManager;
@@ -123,6 +125,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         _instances.Clear();
         _dynamicBlasCandidates.Clear();
         _dynamicBlasAllowed.Clear();
+        bool anyGlassInTlas = false;
         var anim = _animation;
         var eye = Asswipe.Client.Context.RenderFrameContext.Eye;
         // Count actual skinned character skeletons, NOT static world props/trees/ground patches!
@@ -206,6 +209,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             }
             float glow = world.Has<GlowComponent>(e) ? MathF.Max(world.Get<GlowComponent>(e).Strength, 0f) : 0f;
 
+            bool instanceGlass = HasGlass(slots);
+            if (instanceGlass) anyGlassInTlas = true;
             var instance = new AccelerationStructureInstanceKHR
             {
                 Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
@@ -213,7 +218,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
                 Mask = Everything,
                 InstanceShaderBindingTableRecordOffset = 0,
                 // Shadow rays look at each triangle of what has glass on it (glass.glsl). They end at anything else at once.
-                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr | (HasGlass(slots) ? GeometryInstanceFlagsKHR.ForceNoOpaqueBitKhr : 0),
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr | (instanceGlass ? GeometryInstanceFlagsKHR.ForceNoOpaqueBitKhr : 0),
                 AccelerationStructureReference = blasAddress
             };
             _instances.Add(instance);
@@ -253,6 +258,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         }
 
         _lastCharacterCount = characterCount;
+        HasGlassInTlas = anyGlassInTlas;
         return CollectionsMarshal.AsSpan(_instances);
     }
 

@@ -20,25 +20,38 @@ void main() {
     ivec2 at = ivec2(gl_GlobalInvocationID.xy), size = imageSize(u_Picture);
     if (any(greaterThanEqual(at, size))) return;
     vec3 light = textureLod(u_Halo, (vec2(at) + 0.5) / vec2(size), 0.0).rgb;
-    Shiny s;
-    if (ShinyAt(at, s)) {
-        vec3 sum = vec3(0.0);
-        float total = 0.0;
-        ivec2 small = textureSize(u_From, 0);
-        for (int i = 0; i < 4; i++) {
-            ivec2 there = min(at / 2 + ivec2(i & 1, i >> 1), small - 1), pixel = FullPixel(there);
-            vec4 other = texelFetch(u_From, there, 0);
-            float depth = texelFetch(u_Depth, pixel, 0).r;
-            if (other.a < 0.0 || depth <= 0.0) continue;
-            vec3 p = ViewPlace((vec2(pixel) + 0.5) / vec2(size), depth), n = normalize(texelFetch(u_RT1, pixel, 0).rgb * 2.0 - 1.0);
-            vec2 near = 1.0 - abs(vec2(pixel - at)) / 2.0;
-            float weight = max(near.x, 0.05) * max(near.y, 0.05) * (exp(-abs(dot(p - s.p, s.n)) * 60.0 / max(s.away, 0.5)) * pow(max(dot(n, s.n), 0.0), 16.0) + 1e-4);
-            sum += other.rgb * weight;
-            total += weight;
+    // Ultra-fast early-out for rough dielectrics (~95% of dry outdoor 1080p pixels): skips ViewPlace, u_From fetch,
+    // AND full-res HDR imageLoad/imageStore (~30 MB/frame saved!) whenever halo is zero!
+    vec4 surfRaw = texelFetch(u_RT2, at, 0);
+    SurfaceLighting lutRaw = u_Lut.surfaces[min(uint(surfRaw.b * 255.0 + 0.5), 15u)];
+    if (surfRaw.r <= 0.42 || lutRaw.specular.a >= 0.5) {
+        Shiny s;
+        if (ShinyAt(at, s)) {
+            vec3 refl;
+            if (s.roughness >= u_View.reflect_.x) {
+                vec4 sampled = textureLod(u_From, (vec2(at) + 0.5) / vec2(size), 0.0);
+                refl = sampled.a >= 0.0 ? sampled.rgb : vec3(0.0);
+            } else {
+                vec3 sum = vec3(0.0);
+                float total = 0.0;
+                ivec2 small = textureSize(u_From, 0);
+                for (int i = 0; i < 4; i++) {
+                    ivec2 there = min(at / 2 + ivec2(i & 1, i >> 1), small - 1), pixel = FullPixel(there);
+                    vec4 other = texelFetch(u_From, there, 0);
+                    float depth = texelFetch(u_Depth, pixel, 0).r;
+                    if (other.a < 0.0 || depth <= 0.0) continue;
+                    vec3 p = ViewPlace((vec2(pixel) + 0.5) / vec2(size), depth), n = normalize(texelFetch(u_RT1, pixel, 0).rgb * 2.0 - 1.0);
+                    vec2 near = 1.0 - abs(vec2(pixel - at)) / 2.0;
+                    float weight = max(near.x, 0.05) * max(near.y, 0.05) * (exp(-abs(dot(p - s.p, s.n)) * 60.0 / max(s.away, 0.5)) * pow(max(dot(n, s.n), 0.0), 16.0) + 1e-4);
+                    sum += other.rgb * weight;
+                    total += weight;
+                }
+                refl = total > 0.0 ? sum / total : vec3(0.0);
+            }
+            light += refl * Mirrored(s) * u_View.reflect_.z;
         }
-        if (total > 0.0) light += sum / total * Mirrored(s) * u_View.reflect_.z;
     }
-    if (light == vec3(0.0)) return;
+    if (dot(light, vec3(1.0)) <= 1e-5) return;
     vec4 before = imageLoad(u_Picture, at);
     imageStore(u_Picture, at, vec4(before.rgb + light, before.a));
 }
