@@ -442,7 +442,7 @@
   parent: DebugWindow
   components:
   - type: WidgetRect
-    position: [650, 200]
+    position: [650, 48]
     size: [600, 0]
   - type: UiVisualizer
     visualizerId: GpuProfiler

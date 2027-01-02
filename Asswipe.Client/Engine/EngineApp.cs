@@ -79,7 +79,10 @@ public abstract class EngineApp : EngineClass, IDisposable
     private bool _screenshotForest;
     private bool _screenshotCoast;
     private bool _screenshotOverlayColliders;
+    private bool _screenshotProfilers;
     private bool _screenshotTeleported;
+    private double _screenshotWaitSeconds;
+    private double _screenshotElapsedSeconds;
     private uint _screenshotDebugGround;
 
     private string? _animCaptureDir;
@@ -153,7 +156,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     }
 
     /// <summary>Configures CLI screenshot mode: loads <paramref name="mapId"/>, renders <paramref name="frames"/> frames, saves PNG to <paramref name="outPath"/>, and exits.</summary>
-    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false, bool overlayColliders = false, bool coast = false)
+    public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false, bool overlayColliders = false, bool coast = false, bool profilers = false)
     {
         _screenshotMap = mapId;
         _screenshotOutPath = outPath;
@@ -163,8 +166,11 @@ public abstract class EngineApp : EngineClass, IDisposable
         _screenshotForest = forest;
         _screenshotCoast = coast;
         _screenshotOverlayColliders = overlayColliders;
+        _screenshotProfilers = profilers;
         _screenshotTeleported = false;
         _screenshotDebugGround = debugGroundMode;
+        _screenshotWaitSeconds = profilers ? frames / 60.0 : 0.0;
+        _screenshotElapsedSeconds = 0.0;
     }
 
     public void ConfigureAnimCapture(string suiteId, string outDir)
@@ -408,7 +414,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (Window.FramebufferSize.X <= 0 || Window.FramebufferSize.Y <= 0) return;
 
         var swapchain = Vulkan.PrimaryTarget.Swapchain;
-        bool deterministicMode = FixedFrameDelta != null || _screenshotOutPath != null || _animCaptureDir != null || _editorCaptureDir != null || _benchMap != null;
+        bool deterministicMode = FixedFrameDelta != null || (_screenshotOutPath != null && !_screenshotProfilers) || _animCaptureDir != null || _editorCaptureDir != null || _benchMap != null;
         bool bypassEnabled = !deterministicMode && (IoCManager.TryResolve<Asswipe.Client.Systems.GraphicsSettingsSystem>()?.Current.RenderBypass ?? false);
 
         long tr0 = Stopwatch.GetTimestamp();
@@ -504,9 +510,15 @@ public abstract class EngineApp : EngineClass, IDisposable
                 var sp = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.SinglePlayerSystem>();
                 if (!sp.Play(_screenshotMap))
                     LogError($"[Screenshot] Failed to load map '{_screenshotMap}': {sp.LastError}");
+                if (_screenshotProfilers)
+                {
+                    Asswipe.Client.Systems.UI.UiRequests.OpenVisualizer(Core.World, Asswipe.Client.Systems.UI.DevTools.SystemProfilerViewSystem.VisualizerId);
+                    Asswipe.Client.Systems.UI.UiRequests.OpenVisualizer(Core.World, Asswipe.Client.Systems.UI.DevTools.GpuProfilerViewSystem.VisualizerId);
+                }
             }
             else
             {
+                if (_screenshotProfilers) _screenshotElapsedSeconds += renderDt;
                 if ((_screenshotWormholeExit || _screenshotForest || _screenshotCoast) && !_screenshotTeleported && _screenshotRemainingFrames > 10)
                 {
                     bool didTeleport = false;
@@ -714,13 +726,18 @@ public abstract class EngineApp : EngineClass, IDisposable
                     }
                 }
 
-                if (--_screenshotRemainingFrames <= 0)
+                bool screenshotReady = _screenshotProfilers
+                    ? _screenshotElapsedSeconds >= _screenshotWaitSeconds
+                    : --_screenshotRemainingFrames <= 0;
+                if (screenshotReady)
                 {
                     try
                     {
                         var img = swapchain.SwapchainImages[swapchain.ImageIndex];
                         TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, _screenshotOutPath);
                         Console.WriteLine($"Saved screenshot to {Path.GetFullPath(_screenshotOutPath)}");
+                        var (bypassPct, simPct) = GpuTimers.GetBypassStats();
+                        Console.WriteLine($"[Screenshot Bypass] Bypass={bypassPct:F1}% SimComputeKept={simPct:F1}% Elapsed={_screenshotElapsedSeconds:F2}s");
                         double gpuSum = 0;
                         Console.WriteLine($"[Screenshot GPU] Foliage: LOD0={FoliagePass.Lod0Drawn}, Impostors={FoliagePass.ImpostorsDrawn}, TLAS_Foliage={SceneRayTracingManager.Foliage.Count} | GrassBlades: Near={GrassPass.LastNearBladeCount}, Mid={GrassPass.LastMidBladeCount}, Far={GrassPass.LastFarBladeCount} | InteractTiles={SurfaceInteraction.ActiveTileCount}");
                         foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
@@ -1259,6 +1276,90 @@ public abstract class EngineApp : EngineClass, IDisposable
                 break;
             case 10:
                 Save("10_settlement_side_and_houses.png");
+                // Audit PR #426 House Editor: pick a VillageCottage in town1 and open Edit House!
+                {
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan))
+                    {
+                        var picked = plan.Buildings.FirstOrDefault(b => b.BuildingId == "VillageCottage");
+                        if (string.IsNullOrEmpty(picked.LotKey) && plan.Buildings.Count > 0) picked = plan.Buildings[0];
+                        var facing = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, picked.Rotation);
+                        var up = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, picked.Rotation);
+                        var eye = picked.Position + new Silk.NET.Maths.Vector3D<double>(up.X * 3.0 + facing.X * 8.0, up.Y * 3.0 + facing.Y * 8.0, up.Z * 3.0 + facing.Z * 8.0);
+                        if (editor.Pick(eye, System.Numerics.Vector3.Normalize(-facing - up * 0.1f), new System.Numerics.Vector2(-9999f), out int uid))
+                        {
+                            editor.Select(uid);
+                            editor.Handle("map:house-edit");
+                        }
+                    }
+                }
+                _editorCaptureStep = 11;
+                _editorCaptureWaitFrames = 20;
+                break;
+            case 11:
+                Save("11_house_editor_open.png");
+                // Switch the picked house design to Storybook crookedness + round-arched doors/windows + shutters!
+                editor.SetProperty("Crookedness", Asswipe.Shared.Maps.HouseDesigns.Presets[^1].Name);
+                {
+                    var bProto = proto.TryIndex<Asswipe.Shared.Prototypes.Maps.SettlementBuildingPrototype>(editor.Houses.Id);
+                    if (bProto != null)
+                    {
+                        foreach (var op in bProto.House.Openings)
+                        {
+                            op.Top = Asswipe.Shared.Prototypes.Maps.HouseTop.Round;
+                            if (op.Kind == Asswipe.Shared.Prototypes.Maps.HouseOpeningKind.Window) op.Shutters = true;
+                        }
+                        IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>().DesignChanged(bProto.ID);
+                    }
+                }
+                editor.SetProperty("Edit", "Doors and windows");
+                _editorCaptureStep = 12;
+                _editorCaptureWaitFrames = 25;
+                break;
+            case 12:
+                Save("12_house_editor_storybook_round.png");
+                // Switch EVERY house design in town1 to Storybook + Round arches and measure full crooked-town GPU/CPU cost!
+                editor.Handle("map:house-close");
+                {
+                    var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
+                    foreach (var bp in proto.EnumeratePrototypes<Asswipe.Shared.Prototypes.Maps.SettlementBuildingPrototype>())
+                    {
+                        bp.House.Shape = Asswipe.Shared.Maps.HouseDesigns.WithSeed(Asswipe.Shared.Maps.HouseDesigns.Presets[^1].Shape, bp.House.Shape.Seed);
+                        foreach (var op in bp.House.Openings)
+                        {
+                            op.Top = Asswipe.Shared.Prototypes.Maps.HouseTop.Round;
+                            if (op.Kind == Asswipe.Shared.Prototypes.Maps.HouseOpeningKind.Window) op.Shutters = true;
+                        }
+                        settSys.DesignChanged(bp.ID);
+                    }
+                    var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
+                    if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan) && plan.Hubs.Count > 0)
+                    {
+                        editor.Select(0);
+                        editor.View.PreciseFocus = plan.Hubs[0].Position;
+                        editor.View.Distance = 26f;
+                        editor.View.Pitch = 0.52f;
+                        editor.View.Yaw = 0.35f;
+                    }
+                }
+                Core.SystemRegistry.Profiler.Reset();
+                _editorCaptureStep = 13;
+                _editorCaptureWaitFrames = 45;
+                break;
+            case 13:
+                Save("13_house_editor_crooked_town.png");
+                {
+                    double gpuSum = 0;
+                    Console.WriteLine("=== [EditorCapture] GPU Timers (ms) at FULL CROOKED STORYBOOK TOWN ===");
+                    foreach (var (name, ms) in GpuTimers.Milliseconds.OrderByDescending(kv => kv.Value))
+                    {
+                        gpuSum += ms;
+                        Console.WriteLine($"  GPU {name,-28} {ms,7:F3} ms");
+                    }
+                    Console.WriteLine($"  GPU {"TOTAL",-28} {gpuSum,7:F3} ms");
+                }
+                editor.Houses.Revert();
                 _editorCaptureDir = null;
                 RequestClose();
                 break;

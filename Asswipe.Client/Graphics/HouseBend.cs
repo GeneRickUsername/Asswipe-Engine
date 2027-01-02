@@ -11,8 +11,8 @@ namespace Asswipe.Client.Graphics;
 /// </summary>
 public sealed class HouseBend
 {
-    /// <summary>Edges longer than this (m) are cut in two, so that they can curve.</summary>
-    private const float LongestEdge = 0.6f, LongestSolidEdge = 1f;
+    /// <summary>Edges longer than this (m) are cut in two, so that they can curve smoothly without micro-triangle overdraw.</summary>
+    private const float LongestEdge = 1.6f, LongestSolidEdge = 2.0f;
     /// <summary>A box up to this high (m) lies level enough to stay a box.</summary>
     private const float LowBox = 0.5f;
     private const float EavesBlend = 0.4f;

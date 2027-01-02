@@ -24,10 +24,15 @@ public class Program
             return;
         }
 
-        // GameApp owns the GLFW window, the Vulkan context and the main loop.
-        using var app = new GameApp(1280, 720);
+        int winW = 1280, winH = 720;
+        int sizeArg = Array.IndexOf(args, "--size");
+        if (sizeArg >= 0 && sizeArg + 2 < args.Length && int.TryParse(args[sizeArg + 1], out int w) && int.TryParse(args[sizeArg + 2], out int h))
+            (winW, winH) = (Math.Clamp(w, 640, 3840), Math.Clamp(h, 480, 2160));
 
-        // CLI screenshot mode: --screenshot <mapId> <out.png> [frames] [--wormhole-exit] [--forest] [--coast] [--overlay-colliders] [--debug-ground <0|1|2>]
+        // GameApp owns the GLFW window, the Vulkan context and the main loop.
+        using var app = new GameApp(winW, winH);
+
+        // CLI screenshot mode: --screenshot <mapId> <out.png> [frames] [--wormhole-exit] [--forest] [--coast] [--overlay-colliders] [--profilers] [--debug-ground <0|1|2>]
         int shotArg = Array.IndexOf(args, "--screenshot");
         if (shotArg >= 0)
         {
@@ -38,10 +43,11 @@ public class Program
             bool forest = Array.IndexOf(args, "--forest") >= 0;
             bool coast = Array.IndexOf(args, "--coast") >= 0;
             bool overlayColliders = Array.IndexOf(args, "--overlay-colliders") >= 0;
+            bool profilers = Array.IndexOf(args, "--profilers") >= 0;
             uint debugGround = 0u;
             int dgArg = Array.IndexOf(args, "--debug-ground");
             if (dgArg >= 0 && dgArg + 1 < args.Length && uint.TryParse(args[dgArg + 1], out uint dg)) debugGround = dg;
-            app.ConfigureScreenshot(mapId, outPath, frames, wormholeExit, debugGround, forest, overlayColliders, coast);
+            app.ConfigureScreenshot(mapId, outPath, frames, wormholeExit, debugGround, forest, overlayColliders, coast, profilers);
         }
 
         // CLI 300-player live benchmark mode: --bench300 <mapId> [seconds] [proto] [mode]
