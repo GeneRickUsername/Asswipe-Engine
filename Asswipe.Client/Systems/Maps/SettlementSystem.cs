@@ -695,8 +695,9 @@ public sealed class SettlementSystem : EntitySystem
         var made = new House { Spec = spec };
         var mat = _materials.GetOrCreateTrimMaterial(string.Equals(lot.TrimStyle, "ArchTown", StringComparison.OrdinalIgnoreCase) ? TrimSheetKind.ArchTown : TrimSheetKind.ArchVillage);
         // Per-instance G-Buffer mega-material palette (sunlit ochre, apricot, cream, terracotta, honey-gold) — zero albedo VRAM!
-        var slots = BuildArchSlots(comp.Seed + lotIdx * 131 + lotHash, design.Walls, design.Tiles);
-        var ent = SpawnRenderChild(lot.Position, lot.Rotation, model.MeshId, mat, slots);
+        int colours = comp.Seed + lotIdx * 131 + lotHash;
+        var slots = BuildArchSlots(colours, design.Walls, design.Tiles);
+        var ent = SpawnRenderChild(lot.Position, lot.Rotation, model.MeshId, mat, spec.Slots == slots.Count ? slots : SlotsOfAll(colours, HouseDesigns.Fitted(design), slots));
         made.Children.Add(ent);
 
         // Compound wall/floor/roof colliders: never blocks doorways or cutout windows!
@@ -762,6 +763,21 @@ public sealed class SettlementSystem : EntitySystem
             made.Children.Add(winEnt);
         }
         return made;
+    }
+
+    private static readonly MaterialSlot BareBrick = new(SurfaceMaterial.Stone, new Vector3(0.34f, 0.075f, 0.030f), new Vector3(0.50f, 0.150f, 0.060f), new Vector3(0.20f, 0.045f, 0.022f), dirty: 0.16f, damage: 0.16f, dirt: 0.05f);
+
+    /// <summary>The materials of a building with bare bricks or wings: those of each house in it, one after the other. A wing that doesn't say has the colours of the main house.</summary>
+    private static List<MaterialSlot> SlotsOfAll(int colours, HouseDesign fitted, List<MaterialSlot> main)
+    {
+        var all = new List<MaterialSlot>(main) { BareBrick };
+        foreach (var wing in fitted.Wings)
+        {
+            string Or(string own, string other) => own.Length > 0 ? own : other;
+            all.AddRange(BuildArchSlots(colours, Or(wing.House.Walls, fitted.Walls), Or(wing.House.Tiles, fitted.Tiles)));
+            all.Add(BareBrick);
+        }
+        return all;
     }
 
     private static Quaternion Turned(Quaternion rotation, float yaw) => Quaternion.Normalize(rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));

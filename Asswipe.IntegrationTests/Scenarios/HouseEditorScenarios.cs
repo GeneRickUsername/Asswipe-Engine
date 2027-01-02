@@ -101,6 +101,22 @@ public static class HouseEditorScenarios
         foreach (string file in files) File.Delete(file);
         foreach (string dir in places) File.Delete(Path.Combine(dir, MapId + ".yml"));
 
+        // A building from the ground up takes the place of the house, and may begin as any other one.
+        ed.Handle("map:house-new");
+        foreach (var _ in Frames(5)) yield return null;
+        bool plain = ed.Houses.Id == "Building1" && At(picked.LotKey).BuildingId == "Building1" && towns.SpecOf(At(picked.LotKey)).Doors.Length == 1;
+        ed.SetProperty("Start over as", "Clock Tower");
+        foreach (var _ in Frames(5)) yield return null;
+        bool tower = At(picked.LotKey).BuildingId == "Building1" && towns.SpecOf(At(picked.LotKey)).Stairs.Length == 3;
+        Report.Check("new", plain && tower, $"plain {plain}, tower {tower}");
+        ed.Handle("map:undo");
+        ed.Handle("map:undo");
+        foreach (var _ in Frames(5)) yield return null;
+        Report.Check("new.undo", At(picked.LotKey).BuildingId == own && !ed.Houses.Open && proto.TryIndex<SettlementBuildingPrototype>("Building1") == null, $"{At(picked.LotKey).BuildingId}, {ed.Houses.Id}");
+        ed.Handle("map:house-edit");
+        foreach (var _ in Frames(3)) yield return null;
+        ed.SetProperty("Edit", "Floors and stairs");
+
         // What wasn't saved is gone when the editor closes.
         ed.SetProperty("Height", "4");
         foreach (var _ in Frames(3)) yield return null;

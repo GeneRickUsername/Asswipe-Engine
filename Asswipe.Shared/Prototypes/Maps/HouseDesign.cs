@@ -3,7 +3,13 @@ using System.ComponentModel;
 namespace Asswipe.Shared.Prototypes.Maps;
 
 public enum HouseSide : byte { Front, Back, Right, Left }
-public enum HouseOpeningKind : byte { Window, Door }
+public enum HouseOpeningKind : byte
+{
+    Window,
+    Door,
+    /// <summary>An open way through the wall, without a door.</summary>
+    Archway
+}
 
 /// <summary>How a door or window ends at the top.</summary>
 public enum HouseTop : byte
@@ -17,8 +23,38 @@ public enum HouseTop : byte
 
 /// <summary>Beams on the outside of a floor.</summary>
 public enum HouseTimber : byte { Framed, Corners, None }
-public enum HouseRoofKind : byte { Gable, Hip }
-public enum HousePartKind : byte { Porch, Bay, Sign, Turret, Chimney }
+public enum HouseRoofKind : byte
+{
+    Gable,
+    Hip,
+    /// <summary>Four slopes up to one point. A high one is a spire.</summary>
+    Pyramid,
+    /// <summary>Steep below and flat on top.</summary>
+    Mansard,
+    /// <summary>A round onion dome with a smaller one and a needle on it.</summary>
+    Onion,
+    /// <summary>Flat, with battlements around it.</summary>
+    Flat
+}
+public enum HousePartKind : byte
+{
+    Porch,
+    Bay,
+    Sign,
+    Turret,
+    Chimney,
+    /// <summary>A place where the plaster fell off the bricks.</summary>
+    Bricks,
+    /// <summary>Stone steps outside, up to a door on an upper floor.</summary>
+    Steps,
+    /// <summary>A balcony with its own door.</summary>
+    Balcony,
+    Clock,
+    /// <summary>A sloping pillar that holds the wall up.</summary>
+    Buttress,
+    /// <summary>A little tower with windows on top of the roof.</summary>
+    Belfry
+}
 
 /// <summary>
 /// How a house is built, in meters and degrees. The house faces +Z: "along" a wall is measured from its middle, to the right as seen from
@@ -38,6 +74,20 @@ public sealed class HouseDesign
     [DefaultValue("")] public string Walls { get; set; } = string.Empty;
     /// <summary>A roof colour of <c>HousePalette</c>. Empty: every house of a town gets its own.</summary>
     [DefaultValue("")] public string Tiles { get; set; } = string.Empty;
+    /// <summary>More houses built against this one, which share its rooms. They have no wings of their own.</summary>
+    public List<HouseWing> Wings { get; set; } = new();
+}
+
+/// <summary>A house built against a wall of another one. Its own shape, plinth and wings don't count: it stands and leans as the whole building does.</summary>
+public sealed class HouseWing
+{
+    /// <summary>The wall of the main house that it stands against.</summary>
+    [DefaultValue(HouseSide.Right)] public HouseSide Side { get; set; } = HouseSide.Right;
+    /// <summary>Its middle, along that wall.</summary>
+    [DefaultValue(0f)] public float Along { get; set; }
+    /// <summary>How wide the way through from the main house is, on every floor that lies level with one of it. At 0 there is none.</summary>
+    [DefaultValue(1.5f)] public float Passage { get; set; } = 1.5f;
+    public HouseDesign House { get; set; } = new();
 }
 
 public sealed class HouseFloor
@@ -89,6 +139,8 @@ public sealed class HouseRoof
     [DefaultValue(-0.02f)] public float MouldingLift { get; set; } = -0.02f;
     [DefaultValue(0.28f)] public float MouldingHeight { get; set; } = 0.28f;
     [DefaultValue(0.42f)] public float MouldingOver { get; set; } = 0.42f;
+    /// <summary>The ridge runs toward the street, not along it. What is in front of the roof then is on its right.</summary>
+    [DefaultValue(false)] public bool Turned { get; set; }
     public List<HouseDormer> Dormers { get; set; } = new();
 }
 
@@ -99,27 +151,34 @@ public sealed class HouseDormer
     [DefaultValue(1.6f)] public float Width { get; set; } = 1.6f;
 }
 
-/// <summary>Something built onto a house. Porches and bays are in front, a turret is on the front right corner of an upper floor.</summary>
+/// <summary>
+/// Something built onto a house. Porches and bays are in front, a turret is on the front right corner of an upper floor. Chimneys and belfries
+/// stand on the roof. Everything else is on the wall that it says.
+/// </summary>
 public sealed class HousePart
 {
     [DefaultValue(HousePartKind.Porch)] public HousePartKind Kind { get; set; }
     [DefaultValue(0)] public int Floor { get; set; }
-    /// <summary>The wall a sign hangs on.</summary>
+    /// <summary>The wall it is on, if it can be on any.</summary>
     [DefaultValue(HouseSide.Front)] public HouseSide Side { get; set; }
-    /// <summary>Along the wall. For a chimney: to the right of the middle of the house.</summary>
+    /// <summary>Along the wall. On the roof: to the right of the middle of the house.</summary>
     [DefaultValue(0f)] public float Along { get; set; }
-    /// <summary>Of a chimney only: toward the street from the middle of the house.</summary>
+    /// <summary>On the roof only: toward the street from the middle of the house.</summary>
     [DefaultValue(0f)] public float Forward { get; set; }
-    /// <summary>Over its floor. For a chimney: over the highest walls.</summary>
+    /// <summary>Over its floor. On the roof: over the highest walls.</summary>
     [DefaultValue(0f)] public float Up { get; set; }
     [DefaultValue(0f)] public float Width { get; set; }
     [DefaultValue(0f)] public float Height { get; set; }
     /// <summary>How far it sticks out. For a turret: the radius of its roof.</summary>
     [DefaultValue(0f)] public float Out { get; set; }
-    /// <summary>Of a turret only: how high its pointed roof is.</summary>
+    /// <summary>Of a turret or belfry: how high its pointed roof is.</summary>
     [DefaultValue(0f)] public float Peak { get; set; }
-    /// <summary>Of a turret only: its windows.</summary>
+    /// <summary>Of a turret or belfry: its windows.</summary>
     [DefaultValue(HouseTop.Square)] public HouseTop Top { get; set; }
+    /// <summary>Of steps only: how many degrees they turn away from the wall on their way down.</summary>
+    [DefaultValue(0f)] public float Curve { get; set; }
+    /// <summary>Of steps only: they go down to the left, seen from outside.</summary>
+    [DefaultValue(false)] public bool ToLeft { get; set; }
 }
 
 /// <summary>How crooked a house is. Floors and stairs stay level, whatever the walls do.</summary>

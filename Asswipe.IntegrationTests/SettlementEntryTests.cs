@@ -27,3 +27,25 @@ public sealed class SettlementEntryTests : IClassFixture<SettlementEntryRun>
         Assert.Equal(0, _run.ExitCode);
     }
 }
+
+public sealed class ArchitectureRun
+{
+    public readonly ScenarioRun Run = new("architecture", ScenarioRun.Timeout(6));
+}
+
+/// <summary>Every building that only stands where it is put finds room on a lot and can be walked into: its doors, wings, stairs, balconies and outside steps.</summary>
+[Trait("Category", "Integration")]
+public sealed class ArchitectureTests(ArchitectureRun fixture) : IClassFixture<ArchitectureRun>
+{
+    [Theory, InlineData("ClockTower"), InlineData("StorybookInn"), InlineData("TownChurch"), InlineData("TownHall"), InlineData("CastleKeep")]
+    public void EveryPartOfItIsReachedOnFoot(string id)
+    {
+        fixture.Run.Assert($"{id}.stands");
+        string[] ids = [.. fixture.Run.Results.Keys.Where(k => k.StartsWith(id + ".", StringComparison.Ordinal))];
+        Assert.Contains(ids, k => k.StartsWith($"{id}.door", StringComparison.Ordinal));
+        Assert.Contains(ids, k => k.StartsWith($"{id}.wing", StringComparison.Ordinal));
+        Assert.All(ids, fixture.Run.Assert);
+    }
+
+    [Fact] public void TheInnIsEnteredUpItsOutsideSteps() => fixture.Run.Assert("StorybookInn.steps");
+}
