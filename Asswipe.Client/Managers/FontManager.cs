@@ -166,8 +166,9 @@ public sealed class FontManager : EngineClass, IDisposable
         var system = new FontSystem(settings) { UseKernings = proto.UseKernings };
         int added = 0;
 
-        foreach (string path in paths)
+        foreach (string rawPath in paths)
         {
+            string path = Asswipe.Shared.Engine.AssetPaths.Resolve(rawPath);
             if (!File.Exists(path))
             {
                 LogError($"Font '{proto.ID}': file not found at '{path}' (resolved '{Path.GetFullPath(path)}').");
