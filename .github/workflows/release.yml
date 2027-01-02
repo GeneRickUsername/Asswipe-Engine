@@ -14,6 +14,14 @@ on:
         description: 'Bundle .NET 10 runtime inside the zip (larger download, no .NET install required)'
         type: boolean
         default: true
+      flavor:
+        description: 'Package flavor: full (client+server), client_only (client only), or everything (full engine + pre-baked textures + all assets)'
+        type: choice
+        default: full
+        options:
+          - full
+          - client_only
+          - everything
 
 permissions:
   contents: write
@@ -52,12 +60,14 @@ jobs:
         run: |
           $args = @("-Version", "${{ steps.ver.outputs.version }}", "-Rid", "${{ matrix.rid }}")
           if ("${{ github.event.inputs.self_contained }}" -ne "false") { $args += "-SelfContained" }
+          if ("${{ github.event.inputs.flavor }}" -eq "client_only") { $args += "-ClientOnly" }
+          if ("${{ github.event.inputs.flavor }}" -eq "everything")  { $args += "-Everything" }
           & ./scripts/build-release.ps1 @args
 
       - uses: actions/upload-artifact@v4
         with:
           name: Asswipe-Engine-${{ matrix.rid }}
-          path: dist/Asswipe-Engine-${{ matrix.rid }}-*.zip
+          path: dist/Asswipe-Engine-*-${{ matrix.rid }}-*.zip
 
   publish-release:
     needs: package

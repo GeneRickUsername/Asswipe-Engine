@@ -421,6 +421,75 @@ public sealed class GameLayerDialogueRoutineBakerTests
         }
     }
 
+    // Hardcoded prototype ID used to verify binary #US string-literal cascading in ReleaseBaker.
+    private const string HardcodedBinaryEntityId = "HardcodedSecretMacGuffin";
+
+    [Fact]
+    public void ReleaseBaker_CascadesFromHardcodedBinaryStrings_AndExcludesEngineDefaultMaps()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "asswipe_baker_bin_" + Guid.NewGuid().ToString("N"));
+        string baseAssets = Path.Combine(tempRoot, "BaseAssets");
+        string gameDir = Path.Combine(tempRoot, "MyGame");
+        string gameAssets = Path.Combine(gameDir, "Assets");
+        string outDir = Path.Combine(tempRoot, "Dist");
+        string oldBase = AssetPaths.BaseRoot;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(baseAssets, "Maps"));
+            Directory.CreateDirectory(Path.Combine(baseAssets, "Prototypes"));
+            Directory.CreateDirectory(Path.Combine(baseAssets, "Models"));
+            Directory.CreateDirectory(Path.Combine(gameAssets, "Maps"));
+
+            // Construct the unreferenced ID dynamically so the test assembly itself does not embed it in #US!
+            string unrefId = string.Concat("Unref", "Prop", 999);
+            string unrefModel = string.Concat("un", "used.glb");
+
+            File.WriteAllText(Path.Combine(baseAssets, "Maps", "EngineDefaultMap.yml"), "name: EngineDefault\n");
+            File.WriteAllText(Path.Combine(gameAssets, "Maps", "OnlyGameMap.yml"), "name: OnlyGameMap\n");
+            File.WriteAllText(Path.Combine(baseAssets, "Models", "macguffin.glb"), "MACGUFFIN");
+            File.WriteAllText(Path.Combine(baseAssets, "Models", unrefModel), "UNUSED");
+
+            File.WriteAllText(Path.Combine(baseAssets, "Prototypes", "Items.yml"),
+                "- type: entity\n  id: " + HardcodedBinaryEntityId + "\n  components:\n  - type: Mesh\n    model: Assets/Models/macguffin.glb\n\n" +
+                "- type: entity\n  id: " + unrefId + "\n  components:\n  - type: Mesh\n    model: Assets/Models/" + unrefModel + "\n");
+
+            File.WriteAllText(Path.Combine(gameDir, "game.yml"), """
+            name: BinaryScanTest
+            title: Binary Scan Test
+            skipGeneratedTextures: true
+            """);
+
+            AssetPaths.ClearOverlays();
+            AssetPaths.BaseRoot = baseAssets;
+            var manifest = GameManifest.Load(gameDir);
+
+            var report = ReleaseBaker.Bake(new BakeOptions
+            {
+                Manifest = manifest,
+                OutputDirectory = outDir,
+                BinaryPathsToScan = { typeof(GameLayerDialogueRoutineBakerTests).Assembly.Location }
+            });
+
+            // Only the game's map is copied; engine default map is excluded
+            Assert.Equal(1, report.MapsCopied);
+            Assert.True(File.Exists(Path.Combine(outDir, "Assets", "Maps", "OnlyGameMap.yml")));
+            Assert.False(File.Exists(Path.Combine(outDir, "Assets", "Maps", "EngineDefaultMap.yml")));
+
+            // Hardcoded binary literal "HardcodedSecretMacGuffin" cascaded to its .glb model; unreferenced prop was stripped!
+            Assert.True(File.Exists(Path.Combine(outDir, "Assets", "Models", "macguffin.glb")));
+            Assert.False(File.Exists(Path.Combine(outDir, "Assets", "Models", unrefModel)));
+            string bakedItems = File.ReadAllText(Path.Combine(outDir, "Assets", "Prototypes", "Items.yml"));
+            Assert.Contains(HardcodedBinaryEntityId, bakedItems);
+            Assert.DoesNotContain(unrefId, bakedItems);
+        }
+        finally
+        {
+            GameManifest.ResetActive();
+            AssetPaths.BaseRoot = oldBase;
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
     private static void WriteMinimalTopicsXlsx(string path)
     {
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);

@@ -1,4 +1,7 @@
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.RegularExpressions;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
@@ -20,6 +23,10 @@ public sealed class BakeOptions
     public bool SkipGeneratedTextures { get; set; } = true;
     /// <summary>Strip authoring &amp; dev-only files (.step, .blend, .FCStd, .py, AnimCaptureSuites).</summary>
     public bool StripDevTools { get; set; } = true;
+    /// <summary>Optional extra compiled .NET assemblies (.dll) to scan for hardcoded prototype IDs and asset paths.</summary>
+    public List<string> BinaryPathsToScan { get; set; } = new();
+    /// <summary>When true, automatically scans the game's compiled assembly (<see cref="GameManifest.Assembly"/>) for hardcoded prototype IDs and asset paths.</summary>
+    public bool ScanGameBinaryStrings { get; set; } = true;
     /// <summary>Destination directory where baked <c>Assets/</c> will be written.</summary>
     public required string OutputDirectory { get; set; }
     /// <summary>Optional path to create a SmallestSize compressed <c>.zip</c> archive of <see cref="OutputDirectory"/>.</summary>
@@ -107,10 +114,27 @@ public static class ReleaseBaker
             options.Manifest.Activate();
 
         var selectedMaps = new HashSet<string>(options.Maps, StringComparer.OrdinalIgnoreCase);
+        string? gameMapsDir = null;
         if (options.Manifest != null)
         {
             if (!string.IsNullOrWhiteSpace(options.Manifest.EntryMap)) selectedMaps.Add(options.Manifest.EntryMap);
             foreach (var m in options.Manifest.Maps) if (!string.IsNullOrWhiteSpace(m)) selectedMaps.Add(m);
+
+            string overlayAssets = Path.IsPathRooted(options.Manifest.AssetsDir)
+                ? options.Manifest.AssetsDir
+                : Path.GetFullPath(Path.Combine(options.Manifest.GameDirectory, options.Manifest.AssetsDir));
+            string candidateMapsDir = Path.Combine(overlayAssets, "Maps");
+            if (Directory.Exists(candidateMapsDir))
+            {
+                gameMapsDir = candidateMapsDir;
+                // Auto-include maps authored inside the game's own Assets/Maps/ (never base engine default maps!)
+                if (selectedMaps.Count == 0)
+                {
+                    foreach (string mf in Directory.EnumerateFiles(candidateMapsDir, "*.*")
+                                 .Where(f => f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)))
+                        selectedMaps.Add(Path.GetFileNameWithoutExtension(mf));
+                }
+            }
         }
 
         var extraProtos = new HashSet<string>(options.ExtraPrototypes, StringComparer.OrdinalIgnoreCase);
@@ -170,7 +194,19 @@ public static class ReleaseBaker
 
         foreach (string mapId in selectedMaps)
         {
-            string? mapPath = MapFiles.ResolvePlayable(mapId) ?? MapFiles.Resolve(mapId);
+            // Prefer maps inside the game's own Assets/Maps folder; fall back to MapFiles only if explicitly named.
+            string? mapPath = null;
+            if (gameMapsDir != null)
+            {
+                foreach (string ext in new[] { "", ".yml", ".yaml" })
+                {
+                    string c = Path.Combine(gameMapsDir, mapId + ext);
+                    if (File.Exists(c)) { mapPath = c; break; }
+                }
+            }
+            if (mapPath == null && options.Maps.Contains(mapId, StringComparer.OrdinalIgnoreCase))
+                mapPath = MapFiles.ResolvePlayable(mapId) ?? MapFiles.Resolve(mapId);
+
             if (mapPath == null || !File.Exists(mapPath)) continue;
 
             string content = File.ReadAllText(mapPath);
@@ -181,6 +217,35 @@ public static class ReleaseBaker
             File.Copy(mapPath, destMap, overwrite: true);
             totalBytes += new FileInfo(destMap).Length;
             mapsCopied++;
+        }
+
+        // 2b. Scan game C# binary (#US string-literal heap) so any prototype ID or Assets/... path hardcoded in C# cascades automatically!
+        var binariesToScan = new List<string>(options.BinaryPathsToScan);
+        if (options.ScanGameBinaryStrings && options.Manifest != null && !string.IsNullOrWhiteSpace(options.Manifest.Assembly))
+        {
+            string dllPath = Path.IsPathRooted(options.Manifest.Assembly)
+                ? options.Manifest.Assembly
+                : Path.GetFullPath(Path.Combine(options.Manifest.GameDirectory, options.Manifest.Assembly));
+            if (File.Exists(dllPath)) binariesToScan.Add(dllPath);
+        }
+        foreach (string dll in binariesToScan.Distinct(StringComparer.OrdinalIgnoreCase))
+            ScanAssemblyUserStrings(dll, EnqueueId, ScanTextForRefs);
+
+        // 2c. Scan game's own Dialogue tables (.csv/.tsv) for referenced NPCs, items (GIVE_ITEM:X / has=X), and asset paths
+        if (options.Manifest != null)
+        {
+            string overlayAssets = Path.IsPathRooted(options.Manifest.AssetsDir)
+                ? options.Manifest.AssetsDir
+                : Path.GetFullPath(Path.Combine(options.Manifest.GameDirectory, options.Manifest.AssetsDir));
+            string dlgDir = Path.Combine(overlayAssets, "Dialogue");
+            if (Directory.Exists(dlgDir))
+            {
+                foreach (string df in Directory.EnumerateFiles(dlgDir, "*.*", SearchOption.AllDirectories)
+                             .Where(f => f.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".tsv", StringComparison.OrdinalIgnoreCase)))
+                {
+                    ScanDialogueTokens(File.ReadAllText(df), EnqueueId, ScanTextForRefs);
+                }
+            }
         }
 
         // 3. Seed reachability from extraPrototypes + always-required engine defaults
@@ -338,6 +403,43 @@ public static class ReleaseBaker
         if (File.Exists(fullZip)) File.Delete(fullZip);
         ZipFile.CreateFromDirectory(fullSrc, fullZip, CompressionLevel.SmallestSize, includeBaseDirectory: false);
         return new FileInfo(fullZip).Length;
+    }
+
+    private static void ScanAssemblyUserStrings(string assemblyPath, Action<string> enqueueId, Action<string> scanText)
+    {
+        if (!File.Exists(assemblyPath)) return;
+        try
+        {
+            using var fs = File.OpenRead(assemblyPath);
+            using var pe = new PEReader(fs);
+            if (!pe.HasMetadata) return;
+            var reader = pe.GetMetadataReader();
+            var handle = MetadataTokens.UserStringHandle(1);
+            while (!handle.IsNil)
+            {
+                string literal = reader.GetUserString(handle);
+                if (!string.IsNullOrWhiteSpace(literal) && literal.Length <= 260)
+                {
+                    enqueueId(literal.Trim());
+                    if (literal.Contains("Assets/", StringComparison.OrdinalIgnoreCase) ||
+                        literal.Contains("Assets\\", StringComparison.OrdinalIgnoreCase))
+                    {
+                        scanText(literal);
+                    }
+                }
+                handle = reader.GetNextHandle(handle);
+            }
+        }
+        catch { /* non-.NET or unreadable binary */ }
+    }
+
+    private static readonly Regex TokenSplitRegex = new(@"[^A-Za-z0-9_.\-/\\]+", RegexOptions.Compiled);
+
+    private static void ScanDialogueTokens(string text, Action<string> enqueueId, Action<string> scanText)
+    {
+        scanText(text);
+        foreach (string tok in TokenSplitRegex.Split(text))
+            if (tok.Length >= 3) enqueueId(tok);
     }
 
     private static void ScanMapYaml(string yaml, Action<string> enqueueId, Action<string> scanText)
