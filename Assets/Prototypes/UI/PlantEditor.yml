@@ -1,0 +1,329 @@
+# Plant Editor (Editor Selector > Plant Editor). PlantEditorSystem drives every named widget.
+# Actions:
+#   plt:plant-dropdown, plt:new:<kind>, plt:revert, plt:save   the plant
+#   plt:seed, plt:seed-back                                    another one of the same design
+#   plt:leaf-dropdown, plt:petal-dropdown, plt:bark-dropdown   what it is made of
+#   plt:color-dropdown, plt:color:<0-2>                        its colours
+#   plt:slide:<id>                                             its numbers (PlantSlider.cs)
+- type: widget
+  id: PlantSliderRow
+  parent: HRow
+  components:
+  - type: WidgetRect
+    size: [0, 20]
+  children:
+  - widget: Label
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [112, 0]
+    - type: WidgetText
+      text: ""
+      fontSize: 13
+  - widget: Slider
+    name: Slider
+    components:
+    - type: WidgetRect
+      size: [112, 0]
+  - widget: Label
+    name: Value
+    components:
+    - type: WidgetRect
+      size: [66, 0]
+    - type: WidgetText
+      text: ""
+      fontSize: 13
+
+- type: widget
+  id: PlantEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: PlantEditor
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      pivot: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: PLANTS
+        font: stencil
+        fontSize: 24
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: PlantLabel
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetClickAction
+          action: plt:plant-dropdown
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Start a new one"
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Palm"
+        - type: WidgetClickAction
+          action: plt:new:palm
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Tree"
+        - type: WidgetClickAction
+          action: plt:new:tree
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Vine"
+        - type: WidgetClickAction
+          action: plt:new:vine
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Bush"
+        - type: WidgetClickAction
+          action: plt:new:bush
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Flower"
+        - type: WidgetClickAction
+          action: plt:new:flower
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Show all"
+        - type: WidgetClickAction
+          action: plt:frame
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Another one like it"
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [40, 26]
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: plt:seed-back
+      - widget: Label
+        name: SeedLabel
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: ""
+          horizontalAlignment: Center
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [152, 26]
+        - type: WidgetText
+          text: "New seed"
+        - type: WidgetClickAction
+          action: plt:seed
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Pieces"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: LeafLabel
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetClickAction
+          action: plt:leaf-dropdown
+      - widget: AnimEditorDropButton
+        name: PetalLabel
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetClickAction
+          action: plt:petal-dropdown
+    - widget: AnimEditorDropButton
+      name: BarkLabel
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: plt:bark-dropdown
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Colours"
+    - widget: HRow
+      children:
+      - widget: AnimEditorDropButton
+        name: ColorLabel
+        components:
+        - type: WidgetRect
+          size: [252, 26]
+        - type: WidgetClickAction
+          action: plt:color-dropdown
+      - name: Swatch
+        components:
+        - type: WidgetRect
+          size: [44, 26]
+        - type: WidgetPanel
+          color: [0, 0, 0, 1]
+          cornerRadius: 4
+    - name: ColorList
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 3
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Save (another name makes a new plant)"
+    - widget: TextField
+      name: NameInput
+      components:
+      - type: WidgetRect
+        size: [300, 28]
+      - type: WidgetText
+        fontSize: 13
+        padding: [8, 4, 8, 4]
+      - type: WidgetTextInput
+        placeholder: plant name
+        action: plt:save
+        maxLength: 64
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Revert"
+        - type: WidgetClickAction
+          action: plt:revert
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Save"
+        - type: WidgetClickAction
+          action: plt:save
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetShortcut
+          key: S
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+  - name: ShapePanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [332, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: AnimEditorSection
+      name: KindLabel
+      components:
+      - type: WidgetText
+        text: "Shape"
+    - name: SliderList
+      components:
+      - type: WidgetRect
+        size: [308, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 3
+    - widget: DimMonoLabel
+      name: InfoLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo   Ctrl+S: save   yellow post: 1.8 m"

@@ -1,0 +1,80 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: JungleBush
+  kind: Bush
+  starter: true
+  seed: 4
+  height: 1.5
+  bend: 0.2
+  crook: 0.4
+  stems: 13
+  stemRadius: 0.018
+  spread: 72
+  bark: Smooth
+  stemColor: [0.38, 0.27, 0.13]
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Hand
+  leaves: 11
+  leafLength: 0.46
+  leafWidth: 0.44
+  droop: 55
+  fold: 0.2
+  leafColor: [0.08, 0.27, 0.1]
+  leafTipColor: [0.34, 0.56, 0.2]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 5
+  bloomSize: 0.13
+  petal: Petal
+  petals: 5
+  petalWidth: 0.7
+  open: 75
+  petalColor: [0.62, 0.1, 0.5]
+  petalTipColor: [0.93, 0.36, 0.8]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: JungleBush
+  modelPath: ''
+  plant: JungleBush
+  category: Shrub
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 46
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.05
+  windFlutter: 0.023
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+
+- type: entity
+  id: JungleBush
+  parent: Plant
+  components:
+  - type: Plant
+    species: JungleBush

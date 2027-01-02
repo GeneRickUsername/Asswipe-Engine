@@ -32,6 +32,9 @@ public sealed class FoliageSpeciesPrototype : IPrototype
     /// <summary>Path to the <c>.glb</c> model (relative to working directory, e.g. <c>Assets/Models/Nature/oak_tree.glb</c>).</summary>
     public string ModelPath { get; set; } = string.Empty;
 
+    /// <summary>A plant of the Plant Editor (<see cref="PlantDesignPrototype"/>) instead of a <see cref="ModelPath"/>.</summary>
+    public string Plant { get; set; } = string.Empty;
+
     /// <summary>
     /// Optional external texture overrides (e.g. <c>Assets/Textures/Nature/oak_bark_albedo.png</c>) so textures can live
     /// separately from <c>.glb</c> meshes for easy viewing/editing. When empty, embedded/referenced textures inside the

@@ -11,6 +11,7 @@ public sealed class EditorScreensTests : IClassFixture<EditorScreensRun>
         "AnimationEditor",
         "ColliderEditor",
         "CreatureEditor",
+        "PlantEditor",
         "CreatureParts",
         "ArmorEditor",
         "InventoryEditor",
