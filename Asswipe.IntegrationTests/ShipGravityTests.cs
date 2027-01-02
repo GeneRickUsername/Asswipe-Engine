@@ -345,10 +345,10 @@ public sealed class ShipGravityTests
         var planet = Get<GroundSystem>().Nearest(default, out var frame);
         var settings = planet.Get<PlanetComponent>();
         var ground = Get<GroundSystem>().Of(settings);
-        double level = SeaSystem.Level(settings);
         var random = new Random(3);
-        var deep = Enumerable.Range(0, 2000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5))).MinBy(way => ground.HeightOf(way));
-        Assert.True(level - settings.Radius - ground.HeightOf(deep) > under + 10, "the sea isn't deep");
+        var deep = Enumerable.Range(0, 2000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5))).MaxBy(way => ground.WaterDepthAt(way));
+        double level = settings.Radius + ground.WaterLevelAt(deep);
+        Assert.True(ground.WaterDepthAt(deep) > under + 10, "the sea isn't deep");
         int slot = Shuttle(500);
         var turn = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, Vector3.Normalize(frame.OutWay(deep).ToFloat())).ToDouble();
         Get<ShipSystem>().Set(slot, new ShipMotion(frame.Out(deep * (level - under)), turn, Vector3D.Transform(velocity.ToDouble(), turn), default, default));

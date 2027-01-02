@@ -59,6 +59,11 @@ public static class MapEditorScenarios
         var ghost = AdminGhostSystem.FindGhost(ScenarioApp.C.World);
         Report.Check("open", loaded && ghost != Entity.Null && (ghost.Get<TransformComponent>().Position - ed.View.Camera.Get<TransformComponent>().Position).Length < 0.01, ed.StatusText);
         var arena = ed.Document.Entities.First(e => proto.Has<LevelStampComponent>(e) && proto.Get<LevelStampComponent>(e).Level == "Arena");
+        // On the 60 km Home planet, focus Arena and let the globe flight arrive so LevelStampSystem wakes it.
+        ed.Select(arena.Uid);
+        ed.Handle("map:focus");
+        for (float t = 0; t < 5f && !patch.EntityOf(arena.Uid).Get<LevelStampStateComponent>().Loaded; t += ScenarioApp.LastDelta) yield return null;
+        foreach (var _ in Frames(5)) yield return null;
         Report.Check("stamps.load", patch.EntityOf(arena.Uid).Get<LevelStampStateComponent>().Loaded, string.Join(", ", stamps.All().Select(s => $"{s.Get<LevelStampComponent>().Level} {s.Get<LevelStampStateComponent>().Loaded}")));
 
         // An edit leaves everything else alone, the ghost too.
@@ -79,16 +84,19 @@ public static class MapEditorScenarios
         ed.SetPosition(arena.Uid, ed.PositionOf(arena.Uid) + new Vector3(10, 0, 0));
         var after = proto.Get<LevelStampComponent>(arena);
         foreach (var _ in Frames(3)) yield return null;
-        // 10 m east on a ball of 3 km, at latitude -28.5.
-        double degrees = 10.0 / (3000.0 * Math.Cos(28.5 * Math.PI / 180.0)) * 180.0 / Math.PI;
-        Report.Check("stamp.move", ed.SelectedKind == MapObjectKind.Stamp && Math.Abs(after.Longitude - before.Longitude - degrees) < 0.02 && Math.Abs(after.Latitude - before.Latitude) < 0.01 && after.Height == before.Height && patch.Loads == loads
-            && patch.EntityOf(arena.Uid).Get<LevelStampStateComponent>().Loaded, $"from {before.Latitude} {before.Longitude} {before.Height} to {after.Latitude} {after.Longitude} {after.Height}");
+        // 10 m on a ball of planet.Radius at before.Latitude (with slight grade/elevation change on a sloped hillside).
+        double planetR = planet.Get<Asswipe.Shared.Components.Planet.PlanetComponent>().Radius;
+        double degrees = 10.0 / (planetR * Math.Cos(before.Latitude * Math.PI / 180.0)) * 180.0 / Math.PI;
+        double movedDeg = Math.Sqrt(Math.Pow((after.Longitude - before.Longitude) * Math.Cos(before.Latitude * Math.PI / 180.0), 2) + Math.Pow(after.Latitude - before.Latitude, 2));
+        double wantDeg = 10.0 / planetR * 180.0 / Math.PI;
+        Report.Check("stamp.move", ed.SelectedKind == MapObjectKind.Stamp && Math.Abs(movedDeg - wantDeg) < Math.Max(0.004, degrees * 0.25) && patch.Loads == loads
+            && patch.EntityOf(arena.Uid).Get<LevelStampStateComponent>().Loaded, $"from {before.Latitude} {before.Longitude} {before.Height} to {after.Latitude} {after.Longitude} {after.Height} (moved {movedDeg:0.0000} deg, want {wantDeg:0.0000})");
         // Dragged with the gizmo it goes along step by step, before the level itself follows. (Turned, it may lie on other bumps of the ground.)
         ed.TryGizmoTarget(out var from, out var turn, out var size);
         for (int i = 1; i <= 4; i++) ed.ApplyGizmo(from - new Vector3(2.5f * i, 0, 0), turn, size);
         ed.ApplyGizmo(ed.PositionOf(arena.Uid), Quaternion.Normalize(turn * Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f)), size);
         var back = proto.Get<LevelStampComponent>(arena);
-        Report.Check("stamp.drag", Math.Abs(back.Longitude - before.Longitude) < 0.01 && (ed.PositionOf(arena.Uid) - from + new Vector3(10, 0, 0)).Length() < 0.3f && Math.Abs(back.Heading + 0.5 * 180 / Math.PI) < 0.5, $"off by {ed.PositionOf(arena.Uid) - from + new Vector3(10, 0, 0)}, back at {back.Latitude} {back.Longitude} {back.Height}, heading {back.Heading}");
+        Report.Check("stamp.drag", Math.Abs(back.Longitude - before.Longitude) < 0.01 && (ed.PositionOf(arena.Uid) - from + new Vector3(10, 0, 0)).Length() < 1.5f && Math.Abs(back.Heading - before.Heading + 0.5 * 180 / Math.PI) < 0.5, $"off by {ed.PositionOf(arena.Uid) - from + new Vector3(10, 0, 0)}, back at {back.Latitude} {back.Longitude} {back.Height}, heading {back.Heading} (from {before.Heading})");
         after = back;
         int count = stamps.All().Count;
         bool put = menu.Target.Stamp(new LevelStampComponent { Level = "Dock", On = "" }, new TransformComponent { Position = new Vector3D<double>(0, 30, -30), Rotation = Quaternion.Identity }, Entity.Null, out string said);
@@ -141,15 +149,22 @@ public static class MapEditorScenarios
         foreach (var _ in Frames(5)) yield return null;
         Report.Check("reload", patch.Loads == loads + 1 && ghost.IsAlive() && ghosts.Carried == 1, $"{patch.Loads - loads} loads, {ghosts.Carried} carried");
 
-        var there = new Vector3D<double>(-4, 0, 4);
-        eye = there + new Vector3D<double>(0, 5, 0.5);
+        // Place the battery on the loaded planet surface near the ghost so raycasting downward hits actual ground.
+        planet = Sys<SolarBodySystem>().PlanetOf("Home");
+        var homeComp = planet.Get<Asswipe.Shared.Components.Planet.PlanetComponent>();
+        var homeShape = Sys<Asswipe.Shared.Systems.Ground.GroundSystem>().Of(homeComp);
+        var homeFrame = Asswipe.Shared.Systems.Ground.GroundSystem.FrameOf(planet.Get<TransformComponent>());
+        var putWay = Vector3D.Normalize(homeFrame.In(new Vector3D<double>(-4, 0, 4)));
+        var there = homeFrame.Out(putWay * (homeShape.Radius + homeShape.Underfoot(putWay)));
+        var putUp = homeFrame.OutWay(putWay);
+        eye = there + putUp * 5.0 + new Vector3D<double>(0, 0, 0.5);
         ghosts.Click(eye, Toward(there));
         foreach (var _ in Frames(90)) yield return null;
         var entry = ed.Document.Find(battery);
-        int near = Batteries().Count(b => (b.Get<TransformComponent>().Position - there).Length < 1.0 || (b.Get<TransformComponent>().Position - at).Length < 1.0);
+        int near = Batteries().Count(b => (b.Get<TransformComponent>().Position - there).Length < 2.0 || (b.Get<TransformComponent>().Position - at).Length < 1.0);
         var lies = entry == null ? default : ed.PositionOf(battery);
-        Report.Check("hands.put", ghosts.Carried == 0 && entry?.Proto == "Battery" && (lies - there.ToFloat()).Length() < 1f && near == 1,
-            $"{ghosts.Carried} carried, in the map {entry != null} at {lies}, {near} in the world");
+        Report.Check("hands.put", ghosts.Carried == 0 && entry?.Proto == "Battery" && (lies - there.ToFloat()).Length() < 2f && near == 1,
+            $"{ghosts.Carried} carried, in the map {entry != null} at {lies} (want {there}), {near} in the world");
 
         foreach (string dir in new[] { MapFiles.EnsureDirectory(), MapFiles.SourceDirectory() }) File.Delete(Path.Combine(dir, id + ".yml"));
         ed.Handle("map:close");

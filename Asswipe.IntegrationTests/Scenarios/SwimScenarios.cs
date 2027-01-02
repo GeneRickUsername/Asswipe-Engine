@@ -63,7 +63,7 @@ public static class SwimScenarios
         double level = SeaSystem.Level(planet.Get<PlanetComponent>(), shape);
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
-        double Depth(Vector3D<double> way) => level - shape.Radius - shape.At(way).Height;
+        double Depth(Vector3D<double> way) => shape.WaterDepthAt(way);
         Vector3D<double> Find(double from, double to) => Enumerable.Range(0, 40000).Select(_ => Vector3D.Normalize(here + new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
             .Where(d => Depth(d) > from && Depth(d) < to).MaxBy(d => Vector3D.Dot(d, here));
         var player = sp.PlayerEntity;

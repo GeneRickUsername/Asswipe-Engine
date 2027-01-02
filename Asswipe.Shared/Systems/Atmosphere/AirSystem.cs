@@ -61,7 +61,7 @@ public sealed class AirSystem : EntitySystem
         return nearest;
     }
 
-    public Air AirAt(Vector3D<double> point)
+    public Air AirAt(Vector3D<double> point, bool waves = true)
     {
         // A head under water breathes water. The air over it presses on it.
         if (_spills.Over(point) is { } liquid)
@@ -69,7 +69,7 @@ public sealed class AirSystem : EntitySystem
             Air over = AirAround(point);
             return Air.Of(MathF.Max(over.Pressure, Under), (float)liquid.Holds.Temperature, liquid.Holds.Litres.ToDictionary(l => l.Key, l => (float)l.Value));
         }
-        if (_sea.Any && _sea.Into(point, true) is { Over: < 0f })
+        if (_sea.Any && _sea.Into(point, waves) is { Over: < 0f })
         {
             Air over = AirAround(point);
             return Air.Of(MathF.Max(over.Pressure, Under), over.Temperature, Sea);

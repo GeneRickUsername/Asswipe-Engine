@@ -97,8 +97,8 @@ public static class OceanScenarios
         var here = Vector3D.Normalize(frame.In(default));
         var random = new Random(3);
         var up = Enumerable.Range(0, 20000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
-            .Where(d => level - shape.Radius - shape.At(d).Height > 15).MaxBy(d => Vector3D.Dot(d, here));
-        double depth = level - shape.Radius - shape.At(up).Height;
+            .Where(d => shape.WaterDepthAt(d) > 15).MaxBy(d => Vector3D.Dot(d, here));
+        double depth = shape.WaterDepthAt(up);
 
         // A camera of our own.
         var world = ScenarioApp.C.World;
@@ -177,12 +177,12 @@ public static class OceanScenarios
         // The bottom is seen through shallow water.
         var deep = up;
         up = Enumerable.Range(0, 20000).Select(_ => Vector3D.Normalize(new Vector3D<double>(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5)))
-            .Where(d => level - shape.Radius - shape.At(d).Height is > 1.5 and < 4).MaxBy(d => Vector3D.Dot(d, here));
+            .Where(d => shape.WaterDepthAt(d) is > 1.5f and < 4f).MaxBy(d => Vector3D.Dot(d, here));
         foreach (var _ in Look(6, -1.3f)) yield return null;
         var shallow = new List<Vector3>();
         foreach (var _ in Both(shallow)) yield return null;
         left = shallow[0] / shallow[1];
-        Report.Check("clear", shallow[1].X > 1e-3f && left.X < 0.8f && left.Z > left.X + 0.1f && left.Z < 1f, $"of the light of the bottom, {level - shape.Radius - shape.At(up).Height:0.0} m deep, {left} is left, {shallow[1]} without water");
+        Report.Check("clear", shallow[1].X > 1e-3f && left.X < 0.8f && left.Z > left.X + 0.1f && left.Z < 1f, $"of the light of the bottom, {shape.WaterDepthAt(up):0.0} m deep, {left} is left, {shallow[1]} without water");
         up = deep;
 
         // Under water the lens is murky, and the wet lens dries.

@@ -184,8 +184,9 @@ public sealed class SeaSystem : EntitySystem
             if (far < sea.Level * 0.5 || far > sea.Level * 2) continue;
             var up = from / far;
             var settings = sea.Planet.Get<PlanetComponent>();
-            double localLevel = sea.Level;
             var ground = _ground.Soon(settings);
+            if (ground != null && !ground.Climate.HasWater) continue;
+            double localLevel = Level(settings, ground);
             if (ground != null && ground.Climate.HasVariableWaterLevels)
             {
                 float wl = ground.WaterLevelAt(up);
@@ -276,8 +277,9 @@ public sealed class SeaSystem : EntitySystem
             if (far < sea.Level * 0.5 || far > sea.Level * 2) continue;
             var up = from / far;
             var settings = sea.Planet.Get<PlanetComponent>();
-            double localLevel = sea.Level;
             var ground = _ground.Soon(settings);
+            if (ground != null && !ground.Climate.HasWater) continue;
+            double localLevel = Level(settings, ground);
             if (ground != null && ground.Climate.HasVariableWaterLevels)
             {
                 float wl = ground.WaterLevelAt(up);

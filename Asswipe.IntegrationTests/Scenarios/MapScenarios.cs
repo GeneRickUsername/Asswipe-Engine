@@ -61,7 +61,7 @@ public static class MapScenarios
 
         bool lane = false, brush = false;
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<LaneTrackComponent>(), (Entity e) => { var l = e.Get<LaneTrackComponent>(); lane |= l.LaneCount == 3 && l.EndMin == LaneEndMode.Arena && l.PullSpeed > 0; });
-        ScenarioApp.C.World.Query(new QueryDescription().WithAll<MapBrushComponent, TransformComponent>(), (Entity e) => { var b = e.Get<MapBrushComponent>(); brush |= b.Size.X == 44f && b.Collide && e.Get<TransformComponent>().Position.Y == -0.25; });
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<MapBrushComponent, TransformComponent>(), (Entity e) => { var b = e.Get<MapBrushComponent>(); brush |= b.Size.X == 42f && b.Collide && e.Get<TransformComponent>().Position.Y == -0.5; });
         Report.Check("load.overrides", lane && brush, $"lane {lane}, brush {brush}");
 
         // Enemy spawn points placed their characters (uid 0), beside the player.

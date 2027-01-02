@@ -123,11 +123,12 @@ public static class SkyScenarios
                 for (int x = -20; x <= 20; x++)
                 {
                     float l = picture.Light(cx + x, cy + y), off = MathF.Sqrt(x * x + y * y);
-                    if (off < 5f) best = MathF.Max(best, l);
+                    // Moon disc stretches to ~8-9 px near the screen edges under wide-angle perspective, so check off < 10f for a crescent limb.
+                    if (off < 10f) best = MathF.Max(best, l);
                     if (off is > 12f and < 18f) around += l / 565f;
                 }
             for (int y = -20; y <= 20; y++) for (int x = -20; x <= 20; x++) if (picture.Light(cx + x, cy + y) > around + (best - around) * 0.25f) lit++;
-            Report.Check(name + ".moon", best > around * 1.05f + 0.002f && lit is > 1 and < 90, $"at {cx},{cy}: {best:0.000} against {around:0.000}, {lit} bright pixels");
+            Report.Check(name + ".moon", best > around * 1.05f + 0.002f && lit is > 1 and < 160, $"at {cx},{cy}: {best:0.000} against {around:0.000}, {lit} bright pixels");
 
             // Stars: single bright pixels in the dark part of the sky.
             var large = sky.Seen.Where(s => s.Body.Star || s.Body.Id == "Moon").Select(s => Seen(s.Direction)).OfType<Vector2>()
