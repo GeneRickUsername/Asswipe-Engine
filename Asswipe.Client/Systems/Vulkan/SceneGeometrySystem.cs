@@ -107,6 +107,7 @@ public sealed class SceneGeometrySystem : EntitySystem
 
     [Dependency] private Animation.AnimationEvaluationSystem _animation = default!;
     [Dependency] private MeshSetup.HairCardSystem _hairCards = default!;
+    [Dependency] private Clothing.ClothingSystem _clothing = default!;
     private WindSystem? _wind;
     private float _clothTime;
     private static readonly QueryDescription Meshes = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
@@ -420,6 +421,7 @@ public sealed class SceneGeometrySystem : EntitySystem
             else Warn(ref _materialSlotOverflowWarned, $"Material slot SSBO full ({GBufferRenderPass.MaxMaterialSlotsPerFrame} slots per frame); extra meshes draw without materials.");
         }
         float clothWindX = 0f, clothWindZ = 0f, clothTime = 0f;
+        uint clothSimOffset = 0u;
         if (e.Has<Asswipe.Client.Components.WornClothComponent>())
         {
             _wind ??= Asswipe.Engine.IoCManager.TryResolve<WindSystem>();
@@ -432,6 +434,19 @@ public sealed class SceneGeometrySystem : EntitySystem
             clothWindZ = wVec.Z + ambientSpeed * 0.42f;
             bool isMail = e.Has<MaterialComponent>() && e.Get<MaterialComponent>().Slots is { Count: > 0 } ms && ms[0].Type == SurfaceMaterial.Mail;
             clothTime = isMail ? -(_clothTime + 1f) : (_clothTime + 1f);
+
+            // Selective XPBD proxy cloth grid (capes, trench coat tails, flaps): upload 4 Matrix4x4s into GlobalBoneSsbo
+            if (_clothing.TryGetClothSimMatrices(e, out var cm0, out var cm1, out var cm2, out var cm3)
+                && _bones + 4u <= GBufferRenderPass.MaxBoneMatricesPerFrame)
+            {
+                clothSimOffset = (uint)_gbuffer.BoneRegionBase(_frame) + _bones;
+                var boneSpan = _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
+                boneSpan[(int)clothSimOffset] = cm0;
+                boneSpan[(int)clothSimOffset + 1] = cm1;
+                boneSpan[(int)clothSimOffset + 2] = cm2;
+                boneSpan[(int)clothSimOffset + 3] = cm3;
+                _bones += 4u;
+            }
         }
 
         return new InstanceData
@@ -445,7 +460,8 @@ public sealed class SceneGeometrySystem : EntitySystem
             Glow = e.Has<GlowComponent>() ? MathF.Max(e.Get<GlowComponent>().Strength, 0f) : 0f,
             ClothWindX = clothWindX,
             ClothWindZ = clothWindZ,
-            ClothTime = clothTime
+            ClothTime = clothTime,
+            ClothSimOffset = clothSimOffset
         };
     }
 

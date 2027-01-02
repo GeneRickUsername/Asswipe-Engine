@@ -123,6 +123,7 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
     [InlineData("Three-cornered hat")]
     [InlineData("Cape")]
     [InlineData("Coat flap")]
+    [InlineData("Bandolier")]
     public void EveryStartMakesSomethingOnTheBody(string start)
     {
         var mesh = ClothMesh.Build(Body.Value, Fit.Starts[start], 1);
@@ -237,6 +238,41 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
         output.WriteLine($"shirt {a:F4}, tie {b:F4}, coat {c:F4}");
         Assert.True(a < b && b < c);
         Assert.NotEqual(new ClothOutfit(Body.Value, [tie], 3).KeyOf(tie), over.KeyOf(tie));
+    }
+
+    [Fact]
+    public void ClothProxySim_OnlySimulatesLongPartsAndReactsToSprintWithCapsuleCollision()
+    {
+        // Selectivity: capes, long coats, and free-hanging flaps opt in; tight shirts, pants, vests, helmets, bandoliers stay 0-cost!
+        Assert.True(ClothProxySim.NeedsDynamics(Fit.Starts["Cape"]));
+        Assert.True(ClothProxySim.NeedsDynamics(Fit.Starts["Coat flap"]));
+        Assert.True(ClothProxySim.NeedsDynamics(new SoftPart { Kind = SoftKind.Shirt, Tail = 0.58f }));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Shirt"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Pants"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Bandolier"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Helmet"]));
+        Assert.False(ClothProxySim.NeedsDynamics(new SoftPart { Kind = SoftKind.Cape, Stiff = 1f }));
+
+        var capePart = Fit.Starts["Cape"];
+        var capeMesh = ClothMesh.Build(Body.Value, capePart, 6);
+        var sim = new ClothProxySim(capePart, capeMesh, Body.Value);
+        var bodyMat = Matrix4x4.Identity;
+        sim.Reset(bodyMat);
+
+        Span<ClothCapsule> caps = [new ClothCapsule(new Vector3(0, 1.4f, 0), new Vector3(0, 0.85f, 0), 0.16f)];
+        // Sprint forward (+Z): cape hem (row 3) should stream smoothly backward (-Z) and remain bounded & finite!
+        for (int i = 0; i < 24; i++)
+        {
+            bodyMat = Matrix4x4.CreateTranslation(0f, 0f, (i + 1) * 0.12f);
+            sim.Step(1f / 60f, bodyMat, new Vector3(0f, -9.81f, 0f), Vector3.Zero, caps);
+        }
+
+        Vector3 hemDisp = sim.GetDisplacement(1, 3);
+        Assert.True(hemDisp.Z < -0.02f, $"Expected sprinting cape hem to stream backward (-Z), got {hemDisp}");
+        Assert.True(float.IsFinite(hemDisp.Length()) && hemDisp.Length() <= 0.47f);
+        sim.PackGpuMatrices(out var m0, out var m1, out var m2, out var m3);
+        Assert.True(m3.M12 > m3.M13); // topY > bottomY
+        Assert.Equal(0f, m3.M14);     // non-cyclic flat span for Cape
     }
 
     private static float[] Width(MeshData mesh, Func<Vector3, bool> where)

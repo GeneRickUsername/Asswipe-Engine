@@ -55,21 +55,30 @@ public static class ClothCape
         for (int s = 0; s <= Around; s++)
         {
             float u = s / (float)Around; // 0 = right edge, 0.5 = center back, 1 = left edge
-            // turn = PI is straight behind (-Z); sweep +/- wrapRad around the back toward the collarbone
-            float turn = MathF.PI - wrapRad + u * (wrapRad * 2f);
-            var wayXZ = new Vector2(MathF.Sin(turn), MathF.Cos(turn));
-            var way3 = new Vector3(wayXZ.X, 0f, wayXZ.Y);
-            float baseRadius = (hull.Count >= 3 ? ClothCollar.Reach(hull, neckMid, wayXZ) : 0.075f) + off;
-            // Side/front edges of a cape hang slightly shorter/higher if wrap > 110 deg so they frame the chest cleanly
             float edgeT = MathF.Abs(u * 2f - 1f);
             float localLen = length * (1f - 0.08f * edgeT * edgeT);
             float pleatWave = MathF.Sin((u - 0.5f) * MathF.PI * 7f);
 
-            Vector3 prevAt = new(neckMid.X + wayXZ.X * baseRadius, neckY, neckMid.Y + wayXZ.Y * baseRadius);
-            float curRadius = baseRadius;
+            // At the neck collar (r=0) wrap closer toward the sternum clasp (+22 deg), then open gracefully to CapeWrap down the chest!
+            float collarWrapRad = MathF.Min(166f * MathF.PI / 180f, wrapRad + 22f * MathF.PI / 180f);
+            float startTurn = MathF.PI - collarWrapRad + u * (collarWrapRad * 2f);
+            var startWayXZ = new Vector2(MathF.Sin(startTurn), MathF.Cos(startTurn));
+            float startBaseR = (hull.Count >= 3 ? ClothCollar.Reach(hull, neckMid, startWayXZ) : 0.075f) + off;
+
+            Vector3 prevAt = new(neckMid.X + startWayXZ.X * startBaseR, neckY, neckMid.Y + startWayXZ.Y * startBaseR);
+            float curRadius = startBaseR;
 
             for (int r = 0; r <= totalRows; r++)
             {
+                float rowWrapRad = r <= ShoulderRows
+                    ? float.Lerp(collarWrapRad, wrapRad, MathF.Pow(r / (float)ShoulderRows, 0.85f))
+                    : wrapRad;
+                // turn = PI is straight behind (-Z); sweep +/- rowWrapRad around the back toward the collarbone
+                float turn = MathF.PI - rowWrapRad + u * (rowWrapRad * 2f);
+                var wayXZ = new Vector2(MathF.Sin(turn), MathF.Cos(turn));
+                var way3 = new Vector3(wayXZ.X, 0f, wayXZ.Y);
+                float baseRadius = (hull.Count >= 3 ? ClothCollar.Reach(hull, neckMid, wayXZ) : 0.075f) + off;
+
                 Vector3 at;
                 Pull pull;
                 float free;

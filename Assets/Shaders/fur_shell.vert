@@ -23,6 +23,10 @@ struct InstanceData {
     float clothWindX;
     float clothWindZ;
     float clothTime;
+    uint clothSimOffset;
+    uint pad0;
+    uint pad1;
+    uint pad2;
 };
 
 layout(std430, set = 1, binding = 0) readonly buffer InstanceBuffer {

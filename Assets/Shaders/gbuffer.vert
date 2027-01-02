@@ -20,6 +20,10 @@ struct InstanceData {
     float clothWindX;        // world horizontal wind X (m/s) for worn soft clothing
     float clothWindZ;        // world horizontal wind Z (m/s)
     float clothTime;         // 0 = rigid/static; >0.5 = cloth (+t+1); <-0.5 = heavy mail (-(t+1))
+    uint clothSimOffset;     // 0 = wind-only; >0 = start of 4 mat4s in globalBones[] for 4x4 XPBD proxy cloth grid
+    uint pad0;
+    uint pad1;
+    uint pad2;
 };
 
 // Set 1, Binding 0: Dynamic SSBO for Instanced Draw Call
@@ -119,6 +123,58 @@ void main() {
             vec3 disp = windDir * (amp * (0.45 + 0.55 * wave))
                       + outwardN * (amp * (0.14 + 0.14 * wave))
                       - bodyUp * (sag - amp * 0.12 * cos(p2));
+
+            // Selective coarse-proxy XPBD cloth dynamics (capes, trench coat tails, free-hanging flaps):
+            // Bilinearly interpolates the 4x4 world-space XPBD displacement grid packed into globalBones[clothSimOffset..+3]!
+            if (instance.clothSimOffset > 0u) {
+                uint sb = instance.clothSimOffset;
+                mat4 r1 = globalBones[sb];
+                mat4 r2 = globalBones[sb + 1u];
+                mat4 r3 = globalBones[sb + 2u];
+                mat4 hdr = globalBones[sb + 3u];
+
+                float cX = hdr[0].x;
+                float topY = hdr[0].y;
+                float botY = hdr[0].z;
+                bool cyclic = hdr[0].w > 0.5;
+                float halfW = max(hdr[1].x, 0.10);
+                float cZ = hdr[1].y;
+
+                float vFrac = clamp((topY - inPosition.y) / max(topY - botY, 0.05), 0.0, 1.0);
+                float vf = vFrac * 3.0;
+                int vr0 = min(int(floor(vf)), 2);
+                float tv = fract(vf);
+
+                int uc0, uc1;
+                float tu;
+                if (cyclic) {
+                    // Wrap-around skirt (trench coat/hauberk): 4 cardinal columns at 0=+Z, 1=+X, 2=-Z, 3=-X
+                    float yaw = atan(inPosition.x - cX, inPosition.z - cZ);
+                    float uf = fract(yaw / 6.2831853) * 4.0;
+                    uc0 = int(floor(uf)) & 3;
+                    uc1 = (uc0 + 1) & 3;
+                    tu = smoothstep(0.0, 1.0, fract(uf));
+                } else {
+                    // Flat width span (cape / coat flap): 4 columns across -halfW .. +halfW
+                    float uFrac = clamp(((inPosition.x - cX) / halfW) * 0.5 + 0.5, 0.0, 1.0);
+                    float uf = uFrac * 3.0;
+                    uc0 = min(int(floor(uf)), 2);
+                    uc1 = uc0 + 1;
+                    tu = smoothstep(0.0, 1.0, fract(uf));
+                }
+
+                vec3 row0a = vec3(0.0); vec3 row0b = vec3(0.0);
+                vec3 row1a = r1[uc0].xyz; vec3 row1b = r1[uc1].xyz;
+                vec3 row2a = r2[uc0].xyz; vec3 row2b = r2[uc1].xyz;
+                vec3 row3a = r3[uc0].xyz; vec3 row3b = r3[uc1].xyz;
+
+                vec3 dA = vr0 == 0 ? mix(row0a, row1a, tv) : (vr0 == 1 ? mix(row1a, row2a, tv) : mix(row2a, row3a, tv));
+                vec3 dB = vr0 == 0 ? mix(row0b, row1b, tv) : (vr0 == 1 ? mix(row1b, row2b, tv) : mix(row2b, row3b, tv));
+                vec3 xpbdDisp = mix(dA, dB, tu);
+
+                // Weight smoothly by vertex mobility so pinned collar/waist vertices stay 100% locked!
+                disp = xpbdDisp * smoothstep(0.02, 0.35, mobility) + disp * 0.55;
+            }
 
             // Strict anti-clipping projection: never push cloth inward closer to the body than its lifted clearance!
             float inward = dot(disp, outwardN);
