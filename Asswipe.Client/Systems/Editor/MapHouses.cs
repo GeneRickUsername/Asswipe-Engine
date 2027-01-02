@@ -165,8 +165,11 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         Changed(b);
     }
 
+    private int _revision;
+
     private void Changed(SettlementBuildingPrototype b)
     {
+        _revision++;
         Now = Now.SetItem(b.ID, HouseFiles.Write(b));
         changed(b.ID);
     }
@@ -210,12 +213,27 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
                 break;
             case Page.Wings:
                 if (whole.Wings.Count >= HouseDesigns.MostWings) return $"A building has up to {HouseDesigns.MostWings} wings.";
+                HouseSide[] order = [HouseSide.Right, HouseSide.Left, HouseSide.Back, HouseSide.Front];
                 HouseWing wing;
-                if (from) wing = StateCopy.Of(whole.Wings[_item]);
+                if (from)
+                {
+                    wing = StateCopy.Of(whole.Wings[_item]);
+                    // Move copied wing onto a free side first (or offset along the wall) so it never overlaps the source wing.
+                    var freeSide = order.FirstOrDefault(s => whole.Wings.All(w => w.Side != s), wing.Side);
+                    if (freeSide != wing.Side)
+                    {
+                        wing.Side = freeSide;
+                        wing.Along = 0f;
+                    }
+                    else
+                    {
+                        float span = (wing.Side is HouseSide.Front or HouseSide.Back ? wing.House.Floors[0].Width : wing.House.Floors[0].Depth) + 0.5f;
+                        wing.Along = Math.Clamp(wing.Along + (wing.Along >= 0f ? -span : span), -18f, 18f);
+                    }
+                }
                 else
                 {
                     // On a side that is still free.
-                    HouseSide[] order = [HouseSide.Right, HouseSide.Left, HouseSide.Back, HouseSide.Front];
                     wing = HouseDesigns.NewWing(whole, order.First(s => s == HouseSide.Front || whole.Wings.All(w => w.Side != s)));
                 }
                 SetWhole(h => h.Wings.Add(wing));
@@ -333,7 +351,18 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         Pick("Against the", h => Of(h).Side, (h, v) => Of(h).Side = v, Sides);
         Num("Along the wall", h => Of(h).Along, (h, v) => Of(h).Along = Math.Clamp(v, -18f, 18f));
         Num("Way through", h => Of(h).Passage, (h, v) => Of(h).Passage = Math.Clamp(v, 0f, 4f));
-        _rows.Add(new("Ways through", () => Building is { } b ? $"{HouseDesigns.Passages(HouseDesigns.Fitted(b.House)).Count(p => p.To == at + 1)} (where floors are level)" : ""));
+        int cachedRev = -1;
+        string cachedWays = "";
+        _rows.Add(new("Ways through", () =>
+        {
+            if (Building is not { } b) return "";
+            if (cachedRev != _revision)
+            {
+                cachedRev = _revision;
+                cachedWays = $"{HouseDesigns.Passages(HouseDesigns.Fitted(b.House)).Count(p => p.To == at + 1)} (where floors are level)";
+            }
+            return cachedWays;
+        }));
         Num("Width", h => Of(h).House.Floors[0].Width, (h, v) => HouseDesigns.Resize(Of(h).House, Math.Clamp(v, 4f, 18f), Of(h).House.Floors[0].Depth));
         Num("Depth", h => Of(h).House.Floors[0].Depth, (h, v) => HouseDesigns.Resize(Of(h).House, Of(h).House.Floors[0].Width, Math.Clamp(v, 4f, 16f)));
         // Everything else of it is on the other pages.
@@ -417,7 +446,19 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         if (_item >= d.Openings.Count) return;
         int at = _item;
         HouseOpening Of(HouseDesign h) => h.Openings[at];
-        _rows.Add(new("Fits", () => at < d.Openings.Count && Fits(at) ? "yes" : "no room: left out"));
+        int cachedRev = -1;
+        string cachedFits = "";
+        _rows.Add(new("Fits", () =>
+        {
+            if (Building is not { } b) return "";
+            if (cachedRev != _revision)
+            {
+                cachedRev = _revision;
+                var cur = Part(b.House);
+                cachedFits = at < cur.Openings.Count && Fits(at) ? "yes" : "no room: left out";
+            }
+            return cachedFits;
+        }));
         Pick("Kind", h => Of(h).Kind, (h, v) =>
         {
             var made = HouseDesigns.NewOpening(v);
@@ -444,8 +485,8 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
     private bool Fits(int index)
     {
         var (with, without) = (Built().Openings, Built(h => h.Openings.RemoveAt(index)).Openings);
-        // The only front door comes back by itself.
-        return with.Count > without.Count || Part(Building!.House).Openings[index] is { Kind: HouseOpeningKind.Door, Side: HouseSide.Front, Floor: 0 };
+        // The only front door on the main house comes back by itself.
+        return with.Count > without.Count || (_wing < 0 && Part(Building!.House).Openings[index] is { Kind: HouseOpeningKind.Door, Side: HouseSide.Front, Floor: 0 });
     }
 
     private void RoofRows(HouseDesign d)
@@ -481,11 +522,19 @@ public sealed class MapHouses(PrototypeManager proto, Action<string> changed)
         var kind = d.Parts[at].Kind;
         bool roof = HouseDesigns.OnRoof(kind), leads = kind is HousePartKind.Steps or HousePartKind.Balcony;
         Pick("Kind", h => Of(h).Kind, (h, v) => h.Parts[at] = HouseDesigns.NewPart(v, h), PartKinds);
+        int cachedRev = -1;
+        string cachedFits = "";
         _rows.Add(new("Fits", () =>
         {
-            if (Part(Building!.House) is not { } now || at >= now.Parts.Count) return "";
-            if (now.Floors.Count == 1 && (leads || kind == HousePartKind.Turret)) return "needs an upper floor";
-            return Built().Parts.Count > Built(h => h.Parts.RemoveAt(at)).Parts.Count ? "yes" : "something stands there: left out";
+            if (Building is not { } b) return "";
+            if (cachedRev != _revision)
+            {
+                cachedRev = _revision;
+                if (Part(b.House) is not { } now || at >= now.Parts.Count) cachedFits = "";
+                else if (now.Floors.Count == 1 && (leads || kind == HousePartKind.Turret)) cachedFits = "needs an upper floor";
+                else cachedFits = Built().Parts.Count > Built(h => h.Parts.RemoveAt(at)).Parts.Count ? "yes" : "something stands there: left out";
+            }
+            return cachedFits;
         }));
         if (!roof && kind != HousePartKind.Buttress) FloorRow(h => Of(h).Floor, (h, v) => Of(h).Floor = v);
         if (kind == HousePartKind.Sign || kind >= HousePartKind.Bricks && !roof) Pick("Wall", h => Of(h).Side, (h, v) => Of(h).Side = v, Sides);

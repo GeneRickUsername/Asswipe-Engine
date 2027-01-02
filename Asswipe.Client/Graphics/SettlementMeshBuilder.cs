@@ -256,7 +256,9 @@ public static partial class SettlementMeshBuilder
 
             foreach (var op in sorted)
             {
-                float o0 = Math.Clamp(op.CenterS - op.Width * 0.5f, cursor + 0.12f, endS - 0.12f);
+                // Skip openings when remaining wall pier cannot fit even the minimum 0.35 m cutout (prevents Math.Clamp min > max crash)
+                if (cursor + 0.47f > endS - 0.12f) break;
+                float o0 = Math.Clamp(op.CenterS - op.Width * 0.5f, cursor + 0.12f, endS - 0.47f);
                 float o1 = Math.Clamp(op.CenterS + op.Width * 0.5f, o0 + 0.35f, endS - 0.12f);
                 float oy0 = Math.Clamp(op.BottomY, yBottom, yTop - 0.4f);
                 float oy1 = Math.Clamp(op.BottomY + op.Height, oy0 + 0.4f, yTop - 0.14f);

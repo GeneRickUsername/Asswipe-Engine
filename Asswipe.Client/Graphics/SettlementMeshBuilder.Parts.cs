@@ -125,10 +125,11 @@ public static partial class SettlementMeshBuilder
                 float wide = MathF.Max(0.07f, r * 0.07f);
                 Box(cos * r * 0.34f, from + tall * 0.44f, sin * r * 0.34f, wide, tall * 0.17f, wide, Belt);
             }
-            Turned([(0.02f, 0.465f), (0.4f, 0.46f)], Cornice, up: true);
+            Turned([(0.02f, 0.465f), (0.4f, 0.46f)], Cornice, Vector3.UnitY);
+            Turned([(0.02f, 0.60f), (0.44f, 0.60f)], Cornice, -Vector3.UnitY);
             Needle(new(0f, from + tall * 0.97f, 0f), MathF.Min(1.4f, 0.4f + high * 0.06f));
 
-            void Turned((float R, float Y)[] line, Strip? strip = null, bool up = false)
+            void Turned((float R, float Y)[] line, Strip? strip = null, Vector3? capNormal = null)
             {
                 const int sides = 16;
                 int first = Indices.Count;
@@ -144,7 +145,7 @@ public static partial class SettlementMeshBuilder
                         Vector3 a = At(line[k], i + 1), b = At(line[k], i), c = At(line[k + 1], i), e = At(line[k + 1], i + 1);
                         float u = MathF.Tau * r / sides / TileMeters;
                         int vertex = Verts.Count;
-                        if (up) { Facing(a, b, c, e, Vector3.UnitY, s); continue; }
+                        if (capNormal is { } cn) { Facing(a, b, c, e, cn, s); continue; }
                         Quad(a, b, c, e, (i + 1) * u, i * u, s);
                         // Round, not with an edge at every side.
                         for (int v = vertex; v < Verts.Count; v++)
@@ -194,8 +195,8 @@ public static partial class SettlementMeshBuilder
             Opening[] window = [new Opening(0f, sill, wide * 0.5f, glass, IsDoor: false, top)];
             PiercedWall(new(0f, 0f, h - t * 0.5f), Vector3.UnitZ, 0f, wide, y, y + high, t, window, Wall, Window);
             PiercedWall(new(0f, 0f, -h + t * 0.5f), -Vector3.UnitZ, 180f, wide, y, y + high, t, window, Wall, Window);
-            PiercedWall(new(h - t * 0.5f, 0f, 0f), Vector3.UnitX, 90f, wide - t * 2f, y, y + high, t, window, Wall, Window);
-            PiercedWall(new(-h + t * 0.5f, 0f, 0f), -Vector3.UnitX, 270f, wide - t * 2f, y, y + high, t, window, Wall, Window);
+            PiercedWall(new(h - t * 0.5f, 0f, 0f), Vector3.UnitX, 90f, wide - t * 2f, y, y + high, t, window, Wall, Window, extExtend: t);
+            PiercedWall(new(-h + t * 0.5f, 0f, 0f), -Vector3.UnitX, 270f, wide - t * 2f, y, y + high, t, window, Wall, Window, extExtend: t);
             foreach (float x in new[] { -h, h })
                 foreach (float z in new[] { -h, h }) Box(x, y, z, 0.16f, high, 0.16f, Belt);
             Box(0f, y + high - 0.06f, 0f, wide + 0.34f, 0.2f, wide + 0.34f, Cornice, Cornice, bottom: true);
@@ -219,7 +220,7 @@ public static partial class SettlementMeshBuilder
             Vector3 right = Flat(HouseDesigns.Rightward(p.Side)), outward = Flat(HouseDesigns.Outward(p.Side));
             float end = (p.Side is HouseSide.Front or HouseSide.Back ? f.Width : f.Depth) * 0.5f - 0.02f;
             var openings = d.Openings.Where(o => o.Floor == p.Floor && o.Side == p.Side).ToArray();
-            uint seed = (uint)(p.Along * 131f + p.Up * 977f + p.Floor * 7919f + (int)p.Side * 104729f) | 1u;
+            uint seed = unchecked((uint)(int)(p.Along * 131f + p.Up * 977f + p.Floor * 7919f + (int)p.Side * 104729f)) | 1u;
             float Any() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return (seed & 0xFFFF) / 65535f; }
             int rows = Math.Max(2, (int)(p.Height / (tall + joint)));
             for (int row = 0; row < rows; row++)
@@ -231,7 +232,8 @@ public static partial class SettlementMeshBuilder
                 float start = float.NaN, last = 0f;
                 void Mortar()
                 {
-                    if (!float.IsNaN(start)) Facing(OnWall(f, p.Side, start, low - joint, 0.012f), OnWall(f, p.Side, last, low - joint, 0.012f), OnWall(f, p.Side, last, low + tall + joint, 0.012f), OnWall(f, p.Side, start, low + tall + joint, 0.012f), outward, Foundation);
+                    // Non-overlapping mortar band per row ([low - joint/2, low + tall + joint/2]) eliminates horizontal z-fighting!
+                    if (!float.IsNaN(start)) Facing(OnWall(f, p.Side, start, low - joint * 0.5f, 0.012f), OnWall(f, p.Side, last, low - joint * 0.5f, 0.012f), OnWall(f, p.Side, last, low + tall + joint * 0.5f, 0.012f), OnWall(f, p.Side, start, low + tall + joint * 0.5f, 0.012f), outward, Foundation);
                     start = float.NaN;
                 }
                 for (float at = MathF.Floor(from / (wide + joint)) * (wide + joint) + (row % 2) * 0.5f * wide; at < to; at += wide + joint)
@@ -244,7 +246,17 @@ public static partial class SettlementMeshBuilder
                     last = b;
                     float thick = 0.03f + Any() * 0.035f;
                     Bricks = true;
-                    OrientedBox(OnWall(f, p.Side, (a + b) * 0.5f, middle, thick * 0.5f), right, outward, b - a, tall, thick, Wall);
+                    // Emit only the 5 visible faces of each brick (skip hidden -out back face pressed against the wall)
+                    Vector3 c = OnWall(f, p.Side, (a + b) * 0.5f, middle, thick * 0.5f);
+                    Vector3 rx = right * ((b - a) * 0.5f), ry = Vector3.UnitY * (tall * 0.5f), rz = outward * (thick * 0.5f);
+                    float uw = (b - a) / TileMeters, ud = thick / TileMeters;
+                    Vector3 p000 = c - rx - ry - rz, p100 = c + rx - ry - rz, p110 = c + rx + ry - rz, p010 = c - rx + ry - rz;
+                    Vector3 p001 = c - rx - ry + rz, p101 = c + rx - ry + rz, p111 = c + rx + ry + rz, p011 = c - rx + ry + rz;
+                    Quad(p001, p101, p111, p011, 0f, uw, Wall); // +out
+                    Quad(p101, p100, p110, p111, 0f, ud, Wall); // +right
+                    Quad(p000, p001, p011, p010, 0f, ud, Wall); // -right
+                    Quad(p011, p111, p110, p010, 0f, uw, Wall); // +Y
+                    Quad(p000, p100, p101, p001, 0f, uw, Wall); // -Y
                     Bricks = false;
                 }
                 Mortar();
@@ -269,20 +281,21 @@ public static partial class SettlementMeshBuilder
                 var (nr, nl, fr, fl) = steps.Treads[i];
                 float at = top - steps.Drop * (i + 1);
                 Vector3 ahead = Flat((fr + fl) - (nr + nl)), right = Flat(nr - nl);
+                float riserBottom = i + 1 == steps.Treads.Length ? deep : at - steps.Drop;
                 Facing(Flat(nr, at), Flat(nl, at), Flat(fl, at), Flat(fr, at), Vector3.UnitY, Foundation);
-                Facing(Flat(fl, at - steps.Drop), Flat(fr, at - steps.Drop), Flat(fr, at), Flat(fl, at), ahead, Foundation);
+                Facing(Flat(fl, riserBottom), Flat(fr, riserBottom), Flat(fr, at), Flat(fl, at), ahead, Foundation);
                 Facing(Flat(nr, deep), Flat(fr, deep), Flat(fr, at), Flat(nr, at), right, Wall);
                 Facing(Flat(nl, deep), Flat(fl, deep), Flat(fl, at), Flat(nl, at), -right, Wall);
                 way.Add(Flat((nr + nl + fr + fl) * 0.25f, at));
             }
-            // The side walls. The one at the house begins where the steps have come away from it.
+            // The side walls. Identify the inner rail relative to the landing's outer corner l[2] so jettied overhangs >= 0.9 m never misclassify it!
             Vector2 along = Vector2.Normalize(l[3] - l[0]);
-            float house = Vector2.Dot(l[0], along);
             foreach (bool onRight in new[] { true, false })
             {
                 var line = steps.Treads.Select(t => onRight ? t.NearRight : t.NearLeft).Append(onRight ? steps.Treads[^1].FarRight : steps.Treads[^1].FarLeft).ToArray();
-                bool near = Vector2.Dot(line[0], along) - house < 1f;
-                int first = near ? Array.FindIndex(line, p => Vector2.Dot(p, along) - house > 0.75f) : 0;
+                bool near = Vector2.DistanceSquared(line[0], l[2]) > 0.04f;
+                float upperWall = Vector2.Dot(line[0], along) - 0.1f;
+                int first = near ? Array.FindIndex(line, p => Vector2.Dot(p, along) - upperWall > 0.75f) : 0;
                 if (first < 0) continue;
                 float High(int i) => top - steps.Drop * i;
                 for (int i = first; i + 1 < line.Length; i++) Rail(line[i], line[i + 1], High(i), High(i + 1), i == first && near, i + 2 == line.Length);

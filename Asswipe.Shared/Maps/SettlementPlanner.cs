@@ -307,6 +307,12 @@ public static class SettlementPlanner
 
                     // A building that was put here on purpose may be long or deep: its walls are what needs room, not the circle around them.
                     var (acrossLot, deepLot) = (Vector3.Normalize(Vector3.Cross(st.Right, st.Up)), Vector3.Normalize(st.Right));
+                    if (MathF.Abs(yawOff) > 0.01f)
+                    {
+                        var yawRot = Quaternion.CreateFromAxisAngle(up, yawOff * (MathF.PI / 180f));
+                        acrossLot = Vector3.Transform(acrossLot, yawRot);
+                        deepLot = Vector3.Transform(deepLot, yawRot);
+                    }
                     float FromWalls(Vector3D<double> point)
                     {
                         var off = (point - candPos).ToFloat();
@@ -315,14 +321,15 @@ public static class SettlementPlanner
                     }
 
                     bool valid = true;
-                    // Reject underwater or too-steep cliff lots (unless explicitly pinned by artist)
-                    if (!anchored)
+                    // Reject underwater or too-steep cliff lots (unless explicitly pinned at its exact clicked spot, never when slid up to 26 m away)
+                    bool checkTerrain = !anchored || roomFrom >= 0f;
+                    if (checkTerrain)
                     {
                         if (surface.IsPlanet && hSurf < surface.SeaLevelMeters + 0.5) valid = false;
                         if (slopeDeg > picked.MaxSlopeDeg) valid = false;
                     }
                     // Reject lots whose footprint falls inside or encroaches on a closed-loop Town Square (keep Marktplatz crisp & open!)
-                    if (valid && !anchored && IsInsideOrNearAnyTownSquare(candPos, plan.Squares, lotRadius * 0.95f + 0.6f))
+                    if (valid && checkTerrain && IsInsideOrNearAnyTownSquare(candPos, plan.Squares, lotRadius * 0.95f + 0.6f))
                         valid = false;
                     // Reject overlap with any intersection hub (never block a crossroads!)
                     if (valid)

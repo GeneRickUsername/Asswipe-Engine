@@ -67,6 +67,35 @@ public static partial class HouseDesigns
             w.Passage = w.Passage <= 0f ? 0f : Within(w.Passage, 1.1f, 4f);
         }
 
+        // Relocate wings on the same side whose ground footprints overlap an earlier wing onto a free side
+        // (prevents coplanar z-fighting & duplicate doors/windows while preserving every wing's floors/stairs).
+        HouseSide[] sideOrder = [HouseSide.Right, HouseSide.Left, HouseSide.Back, HouseSide.Front];
+        for (int wi = 1; wi < d.Wings.Count; wi++)
+        {
+            var w = d.Wings[wi];
+            bool OverlapsAny(HouseSide side, float along)
+            {
+                bool ac = side is HouseSide.Front or HouseSide.Back;
+                float spanW = ac ? w.House.Floors[0].Width : w.House.Floors[0].Depth;
+                for (int pj = 0; pj < wi; pj++)
+                {
+                    var p = d.Wings[pj];
+                    if (p.Side != side) continue;
+                    float spanP = ac ? p.House.Floors[0].Width : p.House.Floors[0].Depth;
+                    if (MathF.Abs(along - p.Along) < (spanW + spanP) * 0.5f - 0.1f) return true;
+                }
+                return false;
+            }
+            if (!OverlapsAny(w.Side, w.Along)) continue;
+            foreach (var candSide in sideOrder)
+            {
+                if (OverlapsAny(candSide, 0f)) continue;
+                w.Side = candSide;
+                w.Along = 0f;
+                break;
+            }
+        }
+
         var all = Volumes(d);
         for (int i = 0; i < all.Count; i++)
         {
@@ -180,6 +209,9 @@ public static partial class HouseDesigns
                         foreach (float at in new[] { middle + off, middle - off })
                         {
                             var point = right * at;
+                            bool overlapsOther = made.Any(m => m.FromFloor == i && m.Side == side
+                                && MathF.Abs(at - Vector2.Dot(m.At, right)) < (width + m.Width) * 0.5f + BesideOpening);
+                            if (overlapsOther) continue;
                             if (!OnStairs(fitted, i, point + Outward(side) * Reach(a, side), side, width) && !OnStairs(to.House, j, point + Outward(side) * Vector2.Dot(to.At, Outward(side)) - to.At - Outward(side) * Reach(b, side), Opposite(side), width)) { found = at; break; }
                         }
                         if (found is not { } along) continue;
