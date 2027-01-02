@@ -1195,13 +1195,13 @@ public abstract class EngineApp : EngineClass, IDisposable
                 break;
             case 9:
                 Save("09_settlement_square_corner.png");
-                // Frame any ShopCorner side entrance or building gap to verify safe terrace & no cliff alleys!
+                // Frame any side entrance or building gap to verify safe terrace & no cliff alleys!
                 {
                     var townEnt = editor.Document.Entities.FirstOrDefault(x => proto.Has<Asswipe.Shared.Components.Maps.SettlementComponent>(x));
                     var settSys = IoCManager.Resolve<Asswipe.Client.Systems.Maps.SettlementSystem>();
                     if (townEnt != null && IoCManager.Resolve<Asswipe.Shared.Systems.Maps.MapPatchSystem>().EntityOf(townEnt.Uid) is var liveTown && liveTown != Arch.Core.Entity.Null && settSys.TryGetPlan(liveTown, out var plan))
                     {
-                        var target = plan.Buildings.FirstOrDefault(b => string.Equals(b.Archetype, "ShopCorner", StringComparison.OrdinalIgnoreCase));
+                        var target = plan.Buildings.FirstOrDefault(b => b.SideDoor != null);
                         if (string.IsNullOrEmpty(target.LotKey) && plan.Buildings.Count > 0) target = plan.Buildings[0];
                         editor.View.PreciseFocus = target.Position;
                         editor.View.Distance = 22f;

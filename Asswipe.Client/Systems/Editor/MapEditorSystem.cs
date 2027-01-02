@@ -108,10 +108,13 @@ public sealed class MapEditorSystem : EntitySystem
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private Entity _status, _mapLabel, _idInput, _nameInput, _selLabel, _bodyLabel, _templateLabel, _gridLabel, _countLabel, _timeButton, _handsButton, _flyButton, _whereLabel, _gizmoSpaceButton, _orbitsButton;
     private Entity _groundViewButton, _siteSizeButton, _siteSlopeButton, _siteCoastButton;
-    private Entity _stampActionsPanel, _spawnActionsPanel, _settlementActionsPanel, _placeSurfaceBtn, _placeOrbitBtn, _placeSpawnBtn, _placeRoadBtn;
-    private readonly Stack<string> _undo = new();
-    private readonly Stack<string> _redo = new();
-    private string _lastSnapshot = string.Empty;
+    private Entity _stampActionsPanel, _spawnActionsPanel, _settlementActionsPanel, _houseActionsPanel, _placeSurfaceBtn, _placeOrbitBtn, _placeSpawnBtn, _placeRoadBtn;
+    /// <summary>A step of undo: the map, and how the houses of its towns are built.</summary>
+    private readonly record struct Snapshot(string Map, System.Collections.Immutable.ImmutableSortedDictionary<string, string> Houses);
+
+    private readonly Stack<Snapshot> _undo = new();
+    private readonly Stack<Snapshot> _redo = new();
+    private Snapshot _lastSnapshot;
     private bool _snapshotPending;
     private const int MaxUndoSteps = 50;
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
@@ -134,7 +137,11 @@ public sealed class MapEditorSystem : EntitySystem
         || (ShowAllOrbits && _view.Distance > 250f && _bodies.TrySky(out _, out _, out _));
     private Vector3D<double>? _followBody;
     private int _selUid;
-    private IReadOnlyList<PropertyTable.Row> _props => _rows.Rows;
+    private IReadOnlyList<PropertyTable.Row> _props => Houses.Open ? Houses.Rows : _rows.Rows;
+
+    private MapHouses? _houses;
+    /// <summary>Edits how the houses of towns are built.</summary>
+    public MapHouses Houses => _houses ??= new MapHouses(Proto, _settlements.DesignChanged);
     private int _propIndex;
     private int _gridIndex = 2;
     private bool _worldDirty = true;
@@ -282,6 +289,7 @@ public sealed class MapEditorSystem : EntitySystem
     private void Attach(Entity root)
     {
         _root = root;
+        Houses.Start();
         _overlay = Proto.FindWidget(root, "Overlay");
         _status = Proto.FindWidget(root, "StatusLabel");
         _mapLabel = Proto.FindWidget(root, "MapLabel");
@@ -319,6 +327,7 @@ public sealed class MapEditorSystem : EntitySystem
         _stampActionsPanel = Proto.FindWidget(root, "StampActionsPanel");
         _spawnActionsPanel = Proto.FindWidget(root, "SpawnActionsPanel");
         _settlementActionsPanel = Proto.FindWidget(root, "SettlementActionsPanel");
+        _houseActionsPanel = Proto.FindWidget(root, "HouseActionsPanel");
         _placeSurfaceBtn = Proto.FindWidget(root, "PlaceSurfaceButton");
         _placeOrbitBtn = Proto.FindWidget(root, "PlaceOrbitButton");
         _placeSpawnBtn = Proto.FindWidget(root, "PlaceSpawnButton");
@@ -423,10 +432,12 @@ public sealed class MapEditorSystem : EntitySystem
         Free(false);
         ActivePlaceTool = MapPlaceTool.None;
         _leftAt[_mapId] = _globe.Now;
+        Houses.Revert();
+        Houses.Close();
         _globe.Forget();
         _names.Detach();
         (_pressed, _townHeld, _nodeHeld, _slid) = (null, null, null, null);
-        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _bodyLabel = _templateLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = _orbitsButton = _stampActionsPanel = _spawnActionsPanel = _settlementActionsPanel = _placeSurfaceBtn = _placeOrbitBtn = _placeSpawnBtn = _placeRoadBtn = Entity.Null;
+        _root = _overlay = _status = _mapLabel = _idInput = _nameInput = _selLabel = _bodyLabel = _templateLabel = _gridLabel = _countLabel = _timeButton = _handsButton = _flyButton = _whereLabel = _orbitsButton = _stampActionsPanel = _spawnActionsPanel = _settlementActionsPanel = _houseActionsPanel = _placeSurfaceBtn = _placeOrbitBtn = _placeSpawnBtn = _placeRoadBtn = Entity.Null;
         _dragging = _velHandleDrag = false;
     }
 
@@ -451,6 +462,8 @@ public sealed class MapEditorSystem : EntitySystem
         _levels.Clear();
         if (_root != Entity.Null && !_arriving) _leftAt[_mapId] = _globe.Now;
         if (!Read(id)) return false;
+        Houses.Revert();
+        ResetUndoHistory();
         _arriving = true;
         return true;
     }
@@ -488,6 +501,7 @@ public sealed class MapEditorSystem : EntitySystem
     public void NewMap()
     {
         _levels.Clear();
+        Houses.Revert();
         Open(new MapDocument(), NewMapId);
         SetMapName("New Map");
         var floor = AddEntity("MapBrush", new Vector3(0, -0.25f, 0), "floor");
@@ -568,11 +582,12 @@ public sealed class MapEditorSystem : EntitySystem
         try
         {
             string path = MapFiles.Save(id, _doc);
+            int houses = Houses.Save();
             _mapId = id;
             _unsaved = false;
             RefreshFiles();
             int left = _ghost.Carried;
-            SetStatus($"Saved {path}" + (left > 0 ? $" {left} {(left == 1 ? "thing" : "things")} in your hands or bag {(left == 1 ? "was" : "were")} left out." : string.Empty));
+            SetStatus($"Saved {path}" + (houses > 0 ? $" and {houses} house {(houses == 1 ? "design" : "designs")}." : string.Empty) + (left > 0 ? $" {left} {(left == 1 ? "thing" : "things")} in your hands or bag {(left == 1 ? "was" : "were")} left out." : string.Empty));
             _uiDirty = true;
             return true;
         }
@@ -607,10 +622,11 @@ public sealed class MapEditorSystem : EntitySystem
         if (_table != null && _table.Owns(action))
         {
             // The property table: every property of the selection listed, picked from a list or typed into.
+            var houses = Houses.Now;
             if (_table.TryHandle(action, widget, text, _props, out int row, out bool changed))
             {
                 _propIndex = row;
-                if (changed) { Edited(); BuildProps(); }
+                if (changed) Changed(houses);
             }
             return;
         }
@@ -711,6 +727,12 @@ public sealed class MapEditorSystem : EntitySystem
             case "map:settle-cycle-lot": CycleSelectedLot(); break;
             case "map:settle-clear-lot": SetSelectedLotOverride(SettlementLotAction.Clear, string.Empty); break;
             case "map:settle-reset-lot": SetSelectedLotOverride(SettlementLotAction.Auto, string.Empty); break;
+            case "map:house-edit": EditHouse(); break;
+            case "map:house-close": Houses.Close(); BuildProps(); break;
+            case "map:house-own": OwnHouse(); break;
+            case "map:house-add": ChangeHouse(Houses.Add(copy: false)); break;
+            case "map:house-copy": ChangeHouse(Houses.Add(copy: true)); break;
+            case "map:house-remove": ChangeHouse(Houses.Remove()); break;
             case "map:settle-pop-node": PopLastRoadNode(); break;
             case "map:place-stop":
                 BeginPlaceTool(MapPlaceTool.None);
@@ -776,19 +798,21 @@ public sealed class MapEditorSystem : EntitySystem
         _uiDirty = true;
     }
 
+    private Snapshot Taken() => new(MapSerializer.Write(_doc), Houses.Now);
+
     private void ResetUndoHistory()
     {
         _undo.Clear();
         _redo.Clear();
-        _lastSnapshot = MapSerializer.Write(_doc);
+        _lastSnapshot = Taken();
         _snapshotPending = false;
     }
 
     private void CommitUndoSnapshot()
     {
-        string now = MapSerializer.Write(_doc);
-        if (string.Equals(now, _lastSnapshot, StringComparison.Ordinal)) return;
-        if (!string.IsNullOrEmpty(_lastSnapshot))
+        var now = Taken();
+        if (now == _lastSnapshot) return;
+        if (!string.IsNullOrEmpty(_lastSnapshot.Map))
         {
             _undo.Push(_lastSnapshot);
             if (_undo.Count > MaxUndoSteps)
@@ -806,10 +830,11 @@ public sealed class MapEditorSystem : EntitySystem
     private void Undo()
     {
         if (_undo.Count == 0) { SetStatus("Nothing to undo."); return; }
-        string current = MapSerializer.Write(_doc);
+        var current = Taken();
         _redo.Push(current);
-        string prev = _undo.Pop();
-        _doc = MapSerializer.Parse(prev);
+        var prev = _undo.Pop();
+        _doc = MapSerializer.Parse(prev.Map);
+        Houses.Restore(prev.Houses);
         _lastSnapshot = prev;
         _unsaved = true;
         _worldDirty = true;
@@ -821,10 +846,11 @@ public sealed class MapEditorSystem : EntitySystem
     private void Redo()
     {
         if (_redo.Count == 0) { SetStatus("Nothing to redo."); return; }
-        string current = MapSerializer.Write(_doc);
+        var current = Taken();
         _undo.Push(current);
-        string next = _redo.Pop();
-        _doc = MapSerializer.Parse(next);
+        var next = _redo.Pop();
+        _doc = MapSerializer.Parse(next.Map);
+        Houses.Restore(next.Houses);
         _lastSnapshot = next;
         _unsaved = true;
         _worldDirty = true;
@@ -954,6 +980,7 @@ public sealed class MapEditorSystem : EntitySystem
             return;
         }
         if (Selected is null) { if (!_globe.Over) _view.FocusOffset = Vector3.Zero; return; }
+        if (Houses.Open && TryPickedLot(out var lot)) { _globe.FlyTo(FrontOf(lot)); return; }
         var was = _globe.Now;
         LookAtSelected();
         var to = _globe.Now;
@@ -1304,6 +1331,7 @@ public sealed class MapEditorSystem : EntitySystem
                     _selectedLotKey = lot.LotKey;
                     _selectedLotBuilding = lot.BuildingId;
                     _selectedLotAnchored = lot.Anchored;
+                    if (Houses.Open) Houses.Edit(lot.BuildingId);
                 }
             }
         }
@@ -1811,6 +1839,8 @@ public sealed class MapEditorSystem : EntitySystem
 
     private void BuildProps()
     {
+        if (Houses.Open && _selKind != MapObjectKind.Settlement) Houses.Close();
+        Houses.Build();
         _rows.Build(Selected, _selKind);
         if (SelectedBody is { } id && _doc.Settings is { } settings)
             _rows.BuildOrbit(settings, id);
@@ -1822,10 +1852,17 @@ public sealed class MapEditorSystem : EntitySystem
     {
         int at = _props.ToList().FindIndex(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         if (at < 0) return false;
+        var houses = Houses.Now;
         if (!PropertyTable.Apply(_props[at], value)) return false;
-        Edited();
-        BuildProps();
+        Changed(houses);
         return true;
+    }
+
+    /// <summary>A row was set. Turning to another page of the house editor changes nothing.</summary>
+    private void Changed(System.Collections.Immutable.ImmutableSortedDictionary<string, string> housesBefore)
+    {
+        if (!Houses.Open || !ReferenceEquals(housesBefore, Houses.Now)) Edited();
+        BuildProps();
     }
 
     public IEnumerable<string> PropertyNames => _props.Select(p => p.Name);
@@ -1868,7 +1905,9 @@ public sealed class MapEditorSystem : EntitySystem
         if (_spawnActionsPanel.IsAlive() && _spawnActionsPanel.Has<WidgetComponent>())
             _spawnActionsPanel.Get<WidgetComponent>().Visible = _selKind == MapObjectKind.Spawn && _bodies.Landable().Any();
         if (_settlementActionsPanel.IsAlive() && _settlementActionsPanel.Has<WidgetComponent>())
-            _settlementActionsPanel.Get<WidgetComponent>().Visible = _selKind == MapObjectKind.Settlement;
+            _settlementActionsPanel.Get<WidgetComponent>().Visible = _selKind == MapObjectKind.Settlement && !Houses.Open;
+        if (_houseActionsPanel.IsAlive() && _houseActionsPanel.Has<WidgetComponent>())
+            _houseActionsPanel.Get<WidgetComponent>().Visible = Houses.Open;
 
         string tele = _telescopic.Breadcrumb;
         string levelChain = string.Join(" > ", _levels.Names.Append(_mapId));
@@ -2473,6 +2512,56 @@ public sealed class MapEditorSystem : EntitySystem
         SetStatus(action == SettlementLotAction.Auto ? $"Reset lot {_selectedLotKey} to procedural auto-pick."
             : action == SettlementLotAction.Clear ? $"Cleared lot {_selectedLotKey} (stays open)."
             : $"Anchored lot {_selectedLotKey} -> {buildingId}.");
+    }
+
+    /// <summary>The design of the house that stands on the picked lot.</summary>
+    private string PickedHouse() => TryPickedLot(out var lot) ? lot.BuildingId : string.Empty;
+
+    private bool TryPickedLot(out SettlementPlanner.BuildingLot lot)
+    {
+        lot = default;
+        if (Selected is not { } e || _selKind != MapObjectKind.Settlement) return false;
+        var town = _patch.EntityOf(e.Uid);
+        if (town == Entity.Null || !_settlements.TryGetPlan(town, out var plan)) return false;
+        int at = plan.Buildings.FindIndex(b => b.LotKey == _selectedLotKey);
+        if (at < 0) return false;
+        lot = plan.Buildings[at];
+        return true;
+    }
+
+    /// <summary>All of a house, seen from its street and a little from the side.</summary>
+    private MapGlobeCamera.Look FrontOf(in SettlementPlanner.BuildingLot lot)
+    {
+        var focus = lot.Position + Vector3.Transform(new Vector3(0f, lot.Height * 0.45f, 0f), lot.Rotation).ToDouble();
+        var level = _globe.Over ? _globe.Globe.Level(focus) : Quaternion<double>.Identity;
+        var toEye = Vector3D.Transform(Vector3.Transform(new Vector3(0.45f, 0f, 1f), lot.Rotation).ToDouble(), Quaternion<double>.Conjugate(level));
+        return new(focus, MathF.Max(lot.Footprint.X, lot.Height) * 2f, (float)Math.Atan2(toEye.X, toEye.Z), 0.22f);
+    }
+
+    private void EditHouse()
+    {
+        if (!Houses.Edit(PickedHouse())) { SetStatus("Click a house in a town first."); return; }
+        BuildProps();
+        FocusSelection();
+        SetStatus($"Editing {Houses.Id}: every house of this design changes. \"Own design\" gives this house one of its own.");
+    }
+
+    /// <summary>Gives the picked house a design of its own, so that editing it leaves the others alone.</summary>
+    private void OwnHouse()
+    {
+        string id = Houses.Copy(PickedHouse());
+        if (id.Length == 0) { SetStatus("Click a house in a town first."); return; }
+        SetSelectedLotOverride(SettlementLotAction.Swap, id);
+        Houses.Edit(id);
+        BuildProps();
+        SetStatus($"This house now has its own design, {id}. Other houses stay as they are.");
+    }
+
+    private void ChangeHouse(string said)
+    {
+        Edited();
+        BuildProps();
+        SetStatus(said);
     }
 
     private void PopLastRoadNode()

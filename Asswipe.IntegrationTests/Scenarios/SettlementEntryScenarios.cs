@@ -12,6 +12,8 @@ using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Maps;
+using Asswipe.Shared.Prototypes.Maps;
+using Asswipe.Shared.YAML;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Space;
@@ -97,23 +99,41 @@ public static class SettlementEntryScenarios
         // One house of three floors, which the town does not always have, where the widest stands.
         string tall = plan.Buildings.MaxBy(b => b.Footprint.X).LotKey;
         town.Get<SettlementComponent>().Overrides = [new SettlementLotOverride { LotKey = tall, Action = SettlementLotAction.Swap, BuildingId = "CityMidriseBlock" }];
-        foreach (var _ in WaitForPlan(p => p.Buildings.Any(b => b.LotKey == tall && b.Archetype == "CityMidrise"))) yield return null;
+        foreach (var _ in WaitForPlan(p => p.Buildings.Any(b => b.LotKey == tall && b.BuildingId == "CityMidriseBlock"))) yield return null;
         Sys<SettlementSystem>().TryGetPlan(town, out plan);
         foreach (var _ in Wait(1f)) yield return null;
 
         foreach (var lot in plan.Buildings)
             foreach (var _ in Enter(player, lot)) yield return null;
-        foreach (var kind in plan.Buildings.GroupBy(b => b.Archetype))
+        foreach (var _ in ClimbAll(player, plan, "stairs")) yield return null;
+
+        // The same houses as crooked as the editor makes them in one go, with round doors.
+        var protos = Sys<PrototypeManager>();
+        foreach (var building in protos.EnumeratePrototypes<SettlementBuildingPrototype>())
         {
-            var spec = SettlementMeshBuilder.BuildBuilding(Enum.Parse<BuildingArchetype>(kind.Key));
+            building.House.Shape = HouseDesigns.Presets[^1].Shape;
+            foreach (var opening in building.House.Openings) opening.Top = HouseTop.Round;
+            Sys<SettlementSystem>().DesignChanged(building.ID);
+        }
+        foreach (var _ in Wait(1f)) yield return null;
+        foreach (var kind in plan.Buildings.GroupBy(b => b.BuildingId))
+            foreach (var _ in Enter(player, kind.First(), "enter.crooked")) yield return null;
+        foreach (var _ in ClimbAll(player, plan, "stairs.crooked")) yield return null;
+    }
+
+    private static IEnumerable ClimbAll(Entity player, SettlementPlanner.Plan plan, string prefix)
+    {
+        foreach (var kind in plan.Buildings.GroupBy(b => b.BuildingId))
+        {
+            var spec = Sys<SettlementSystem>().SpecOf(kind.First());
             for (int i = 0; i < spec.Stairs.Length; i++)
-                foreach (var _ in Climb(player, kind.First(), spec.Stairs[i], $"stairs.{kind.Key}.{i + 1}")) yield return null;
+                foreach (var _ in Climb(player, kind.First(), spec.Stairs[i], $"{prefix}.{kind.Key}.{i + 1}")) yield return null;
         }
     }
 
-    private static IEnumerable Enter(Entity player, SettlementPlanner.BuildingLot lot)
+    private static IEnumerable Enter(Entity player, SettlementPlanner.BuildingLot lot, string prefix = "enter")
     {
-        string id = $"enter.{lot.LotKey}.{lot.Archetype}";
+        string id = $"{prefix}.{lot.LotKey}.{lot.BuildingId}";
         Vector3 up = Vector3.Transform(Vector3.UnitY, lot.Rotation), front = Vector3.Transform(Vector3.UnitZ, lot.Rotation);
         var found = Entity.Null;
         C.World.Query(new QueryDescription().WithAll<SettlementDoorComponent>(), (Entity e, ref SettlementDoorComponent d) =>

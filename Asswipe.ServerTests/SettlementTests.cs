@@ -14,7 +14,7 @@ using Xunit;
 namespace Asswipe.ServerTests;
 
 /// <summary>
-/// Regression tests for the semi-procedural settlement pipeline: BuildingKit prototypes, MapDocument/MapSerializer
+/// Regression tests for the semi-procedural settlement pipeline: house prototypes, MapDocument/MapSerializer
 /// YAML round-tripping of road graphs and anchored overrides, deterministic SettlementPlanner lot placement,
 /// road/hub clearance, and Lipp et al. (2011) anchored overrides surviving re-seeding.
 /// </summary>

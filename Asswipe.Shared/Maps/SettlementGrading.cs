@@ -194,8 +194,8 @@ public static class SettlementGrading
             var localRot = Quaternion.Normalize(invTurn * lot.Rotation);
             var axX = Vector3.Transform(Vector3.UnitX, localRot).ToDouble();
             var axZ = Vector3.Transform(Vector3.UnitZ, localRot).ToDouble();
-            bool hasSideDoor = string.Equals(lot.Archetype, "ShopCorner", StringComparison.OrdinalIgnoreCase);
-            // Extend flat yard landing generously outside ShopCorner's +X side door so stepping out NEVER drops off an embankment,
+            bool hasSideDoor = lot.SideDoor != null;
+            // Extend flat yard landing generously outside a +X side door so stepping out NEVER drops off an embankment,
             // while keeping the +Z front margin tight so PriorityBuilding never creates a lip over adjacent sloped streets!
             double extraRight = hasSideDoor ? 1.85 : 0.0;
             double halfX = Math.Max(1.8, lot.Footprint.X * 0.5 + 0.42 + extraRight * 0.5);

@@ -1,0 +1,68 @@
+- type: settlementBuilding
+  id: CityMidriseBlock
+  displayName: City Midrise
+  trimStyle: ArchTown
+  footprint: [10, 10]
+  height: 15.0
+  styles: [Town, City]
+  minDensity: 0.55
+  maxDensity: 1.0
+  maxSlopeDeg: 20
+  cornerPreferred: true
+  weight: 2.6
+  house:
+    plinth: 0.3
+    floors:
+      - width: 9.4
+        depth: 8.6
+        height: 3.25
+        brackets: 6
+        sideBrackets: 5
+        stairs: {x: -3.7, z: -3.4, width: 1.25, run: 4.6}
+      - width: 10.1
+        depth: 9.3
+        height: 3
+        stairs: {x: 3.85, z: -3.4, width: 1.25, run: 4.4}
+      - width: 10.1
+        depth: 9.3
+        height: 2.9
+        lift: 0.1
+    openings:
+      - {along: -2.55, sill: 0.68, width: 1.8, height: 1.8, top: Keystone}
+      - {kind: Door, width: 1.4, height: 2.42, top: Keystone}
+      - {along: 2.55, sill: 0.68, width: 1.8, height: 1.8, top: Keystone}
+      - {side: Back, along: -2.2, sill: 0.85, width: 1.5, height: 1.55}
+      - {side: Back, along: 2.2, sill: 0.85, width: 1.5, height: 1.55}
+      - {side: Right, along: -1.8, sill: 0.85, width: 1.5, height: 1.6, top: Keystone}
+      - {side: Right, along: 1.8, sill: 0.85, width: 1.5, height: 1.6, top: Keystone}
+      - {side: Left, along: -1.8, sill: 0.85, width: 1.5, height: 1.6, top: Keystone}
+      - {side: Left, along: 1.8, sill: 0.85, width: 1.5, height: 1.6, top: Keystone}
+      - {floor: 1, along: -2.8, sill: 0.77, width: 1.5, height: 1.62, top: Keystone}
+      - {floor: 1, sill: 0.77, width: 1.65, height: 1.65, top: Keystone}
+      - {floor: 1, along: 2.8, sill: 0.77, width: 1.5, height: 1.62, top: Keystone}
+      - {floor: 1, side: Back, along: -2.4, sill: 0.82, width: 1.45, height: 1.5}
+      - {floor: 1, side: Back, along: 2.4, sill: 0.82, width: 1.45, height: 1.5}
+      - {floor: 1, side: Right, along: -2, sill: 0.77, width: 1.45, height: 1.55, top: Keystone}
+      - {floor: 1, side: Right, along: 2, sill: 0.77, width: 1.45, height: 1.55, top: Keystone}
+      - {floor: 1, side: Left, along: -2, sill: 0.77, width: 1.45, height: 1.55, top: Keystone}
+      - {floor: 1, side: Left, along: 2, sill: 0.77, width: 1.45, height: 1.55, top: Keystone}
+      - {floor: 2, along: -2.8, sill: 0.72, width: 1.45, height: 1.55, top: Keystone}
+      - {floor: 2, along: 2.8, sill: 0.72, width: 1.45, height: 1.55, top: Keystone}
+      - {floor: 2, side: Back, sill: 0.75, width: 1.55, height: 1.5}
+      - {floor: 2, side: Right, sill: 0.75, width: 1.5, height: 1.5, top: Keystone}
+      - {floor: 2, side: Left, sill: 0.75, width: 1.5, height: 1.5, top: Keystone}
+    roof:
+      kind: Hip
+      height: 3.25
+      overhang: 0.6
+      lift: 0.3
+      mouldingLift: -0.02
+      mouldingHeight: 0.34
+      mouldingOver: 0.52
+      dormers:
+        - {along: -2.25, width: 1.6}
+        - {along: 2.25, width: 1.6}
+    parts:
+      - {kind: Porch, up: 2.88, width: 2.35, out: 0.85}
+      - {kind: Bay, floor: 2, up: 0.04, width: 2.55, height: 2.15, out: 0.78}
+      - {kind: Chimney, along: -3.03, forward: -1.674, up: 1.05, height: 2.95}

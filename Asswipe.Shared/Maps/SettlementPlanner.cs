@@ -33,17 +33,18 @@ public static class SettlementPlanner
 
     public readonly record struct HubPlan(int NodeId, Vector3D<double> Position, Quaternion Rotation, float Radius);
 
+    /// <param name="SideDoor">How far toward the street from its middle a door in its right wall is (m), or none.</param>
     public readonly record struct BuildingLot(
         string LotKey,
         string BuildingId,
-        string Archetype,
         string TrimStyle,
         Vector3D<double> Position,
         Quaternion Rotation,
         Vector2 Footprint,
         float Height,
         bool Anchored,
-        bool IsCorner);
+        bool IsCorner,
+        float? SideDoor);
 
     public readonly record struct PropPlacement(string Archetype, string TrimStyle, Vector3D<double> Position, Quaternion Rotation);
 
@@ -210,7 +211,7 @@ public static class SettlementPlanner
 
         float density = Math.Clamp(comp.Density, 0.1f, 1.0f);
         var style = comp.Style;
-        var styleCandidates = allKit.Where(b => (b.Styles == null || b.Styles.Count == 0 || b.Styles.Contains(style))
+        var styleCandidates = allKit.Where(b => b.Weight > 0f && (b.Styles == null || b.Styles.Count == 0 || b.Styles.Contains(style))
             && density >= b.MinDensity - 0.1f && density <= b.MaxDensity + 0.1f).ToList();
         if (styleCandidates.Count == 0) styleCandidates = allKit;
 
@@ -350,8 +351,8 @@ public static class SettlementPlanner
                         if (MathF.Abs(yawOff) > 0.01f)
                             rot = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(up, yawOff * (MathF.PI / 180f)) * rot);
 
-                        // ShopCorner has a +X side entrance door: never place its side entrance opening onto a steep cliff drop!
-                        if (!anchored && string.Equals(picked.Archetype, "ShopCorner", StringComparison.OrdinalIgnoreCase))
+                        // A +X side entrance door: never place its opening onto a steep cliff drop!
+                        if (!anchored && HouseDesigns.SideDoor(picked.House) != null)
                         {
                             var sideDir = Vector3.Transform(Vector3.UnitX, rot);
                             ProjectSurface(candPos + (sideDir * (lotW * 0.5f + 2.8f)).ToDouble(), surface, out _, out double sideH, out float sideSlope);
@@ -361,7 +362,7 @@ public static class SettlementPlanner
                             if (unsafeDrop)
                             {
                                 var alt = styleCandidates
-                                    .Where(b => !string.Equals(b.Archetype, "ShopCorner", StringComparison.OrdinalIgnoreCase)
+                                    .Where(b => HouseDesigns.SideDoor(b.House) == null
                                         && b.Footprint.X <= lotW + 0.5f && b.Footprint.Y <= lotD + 0.5f)
                                     .OrderByDescending(b => b.Footprint.Y)
                                     .FirstOrDefault();
@@ -384,8 +385,8 @@ public static class SettlementPlanner
                         // Slight vertical tuck (-0.15 m) so plinth base embeds cleanly into ground
                         var groundedPos = candPos - (up * 0.15f).ToDouble();
                         plan.Buildings.Add(new BuildingLot(
-                            lotKey, picked.ID, picked.Archetype, picked.TrimStyle,
-                            groundedPos, rot, picked.Footprint, picked.Height, anchored, isCorner));
+                            lotKey, picked.ID, picked.TrimStyle,
+                            groundedPos, rot, picked.Footprint, picked.Height, anchored, isCorner, HouseDesigns.SideDoor(picked.House)));
                         placedBounds.Add((candPos, lotRadius));
                         plan.Clearings.Add(new ClearingPad(candPos, lotRadius + 3.0f));
                         lastBuildingId = picked.ID;
@@ -450,15 +451,14 @@ public static class SettlementPlanner
             return false;
         }
 
-        // Helper: checks if an alley passes next to a ShopCorner's +X side entrance door (making it a real side-door path!)
+        // Helper: checks if an alley passes next to a +X side entrance door (making it a real side-door path!)
         bool NearAnySideDoor(in Vector3D<double> worldPos)
         {
             for (int bi = 0; bi < plan.Buildings.Count; bi++)
             {
                 var lot = plan.Buildings[bi];
-                if (!string.Equals(lot.Archetype, "ShopCorner", StringComparison.OrdinalIgnoreCase)) continue;
-                // ShopCorner right-wall side door sits at local (+Footprint.X/2, FloorY, -1.75)
-                var doorWorld = lot.Position + Vector3.Transform(new Vector3(lot.Footprint.X * 0.5f + 1.1f, 0f, -1.75f), lot.Rotation).ToDouble();
+                if (lot.SideDoor is not { } sideDoor) continue;
+                var doorWorld = lot.Position + Vector3.Transform(new Vector3(lot.Footprint.X * 0.5f + 1.1f, 0f, sideDoor), lot.Rotation).ToDouble();
                 if ((worldPos - doorWorld).LengthSquared < 3.4 * 3.4) return true;
             }
             return false;
