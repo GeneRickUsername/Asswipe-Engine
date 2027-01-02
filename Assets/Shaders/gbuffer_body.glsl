@@ -342,7 +342,7 @@ SurfaceResult resolveSurface(MaterialSlot m, BodyCoat bd, vec2 uv0, vec2 uv2, ve
 
     if (type == SURFACE_FLESH) {
         base *= mix(1.0, grain, 0.6);
-        r.roughness = 0.55 + roughVar * 0.2;
+        r.roughness = clamp(0.52 + roughVar * 0.32, 0.26, 0.86);
         // R is depth: a shallow hurt is a bruise (purple, the skin still whole and matte), a deep one splits open into
         // wet red tissue. Bruises add up, so a spot hit again and again goes from purple to red.
         float bruise = smoothstep(0.015, 0.16, bd.damage);
@@ -355,27 +355,27 @@ SurfaceResult resolveSurface(MaterialSlot m, BodyCoat bd, vec2 uv0, vec2 uv2, ve
     } else if (type == SURFACE_METAL) {
         base *= mix(1.0, grain, 0.8);
         r.metallic = 1.0;
-        r.roughness = 0.3 + roughVar * 0.3;
+        r.roughness = clamp(0.30 + roughVar * 0.48, 0.08, 0.88);
         // Scratches: bright bare metal, a little glossier than the finish around them.
         base = mix(base, min(base * 1.6 + 0.25, vec3(1.0)), damageMask);
-        r.roughness = mix(r.roughness, 0.18, damageMask);
+        r.roughness = mix(r.roughness, 0.16, damageMask);
     } else if (type == SURFACE_LEATHER) {
         base *= mix(1.0, grain, 0.9);
-        r.roughness = 0.7 + roughVar * 0.3;
+        r.roughness = clamp(0.62 + roughVar * 0.46, 0.24, 0.94);
         // Scuffs: lighter, duller, desaturated.
         vec3 scuff = mix(vec3(luminance(base)), base, 0.5) * 1.45;
         base = mix(base, scuff, damageMask);
         r.roughness = mix(r.roughness, 0.95, damageMask);
     } else if (type == SURFACE_WOOD) {
         base *= mix(1.0, grain, 0.9);
-        r.roughness = 0.72 + roughVar * 0.26;
+        r.roughness = clamp(0.68 + roughVar * 0.42, 0.30, 0.96);
         // Gouges and splinters: raw, pale wood.
         base = mix(base, vec3(0.78, 0.63, 0.44) * mix(1.0, grain, 0.5), damageMask);
         r.roughness = mix(r.roughness, 0.95, damageMask);
     } else if (type == SURFACE_PLASTER) {
         // Hand-troweled adobe / lime stucco: soft chalky mineral matte; damage flakes off to reveal raw clay-straw daub!
         base *= mix(1.0, grain, 0.72);
-        r.roughness = 0.88 + roughVar * 0.14;
+        r.roughness = clamp(0.86 + roughVar * 0.20, 0.68, 0.98);
         r.specular = 0.18;
         vec3 rawAdobe = vec3(0.34, 0.17, 0.08) * mix(0.8, 1.15, detail.b);
         base = mix(base, rawAdobe, damageMask * 0.82);
@@ -383,7 +383,7 @@ SurfaceResult resolveSurface(MaterialSlot m, BodyCoat bd, vec2 uv0, vec2 uv2, ve
     } else if (type == SURFACE_STONE) {
         // Quarry masonry, cobbles & fired clay tiles: mineral speckle with chipped lighter rock edges under damage.
         base *= mix(1.0, grain, 0.82);
-        r.roughness = 0.68 + roughVar * 0.28;
+        r.roughness = clamp(0.64 + roughVar * 0.44, 0.26, 0.96);
         vec3 chip = mix(base * 1.25 + 0.06, vec3(0.55, 0.51, 0.45), 0.35);
         base = mix(base, chip, damageMask * 0.65);
         r.roughness = mix(r.roughness, 0.92, damageMask);
@@ -847,8 +847,9 @@ void main() {
                 float adobeW  = trimHeightBlend(adobeH, stuccoH, 0.10);
                 vec3 rawAdobe = m.colorC.rgb * mix(0.80, 1.16, finePerlin);
                 s.albedo = mix(stuccoCol, rawAdobe, adobeW * 0.82);
-                s.roughness = mix(0.89 + (microRgh - 0.5) * 0.10, 0.97, adobeW);
-                s.specular  = mix(0.16, 0.10, adobeW);
+                // Read authored physical micro-roughness directly from trimMask.a!
+                s.roughness = clamp(mix(microRgh, 0.97, adobeW), 0.58, 0.98);
+                s.specular  = mix(0.18, 0.10, adobeW);
             } else if (type == SURFACE_WOOD) {
                 // Alternating gnarled oak planks & structural timber: pixel-exact per-plank tone from stoneId!
                 vec3 plankCol = rockSeed < 0.5
@@ -858,7 +859,11 @@ void main() {
                 plankCol = clamp(trimHueShift(plankCol, (rockSeed - 0.5) * 0.10), 0.0, 1.0);
                 // Darken recessed plank seams & drying splits cleanly
                 s.albedo = mix(plankCol * 0.34, plankCol, smoothstep(0.08, 0.55, solidMask));
-                s.roughness = clamp(0.70 + (microRgh - 0.5) * 0.24 + (1.0 - solidMask) * 0.25, 0.35, 0.97);
+                s.roughness = clamp(mix(microRgh, 0.95, 1.0 - solidMask), 0.32, 0.97);
+                s.specular  = mix(0.16, 0.36, 1.0 - s.roughness);
+            } else if (type == SURFACE_METAL) {
+                s.roughness = clamp(microRgh, 0.14, 0.92);
+                s.specular  = mix(0.35, 0.90, solidMask);
             } else if (type == SURFACE_MUD) {
                 // Flush dirt roads (v = 0.504..0.621, Photos 1 & 2) & deeply churned wet mud + standing puddles (v = 0.629..0.746, Photos 3 & 4)!
                 // Organic Perlin + height-driven Bayer alpha dither dissolves the flush outer edge seamlessly into grass & terrain!
@@ -933,10 +938,10 @@ void main() {
                 vec3 chipCol = mix(rockBase * 1.42 + vec3(0.032), vec3(0.22, 0.21, 0.195), 0.25);
                 s.albedo = mix(rockBase, chipCol, edgeChip * solidMask * 0.36);
 
-                // 3) Worn stone crowns catch crisp grazing specular highlights while rough cleaved rocks stay matte
+                // 3) Authored micro-roughness directly from trimMask.a (worn polished stone crowns catch crisp grazing highlights; cleaved sides stay matte)
                 float crownPolish = smoothstep(0.55, 0.90, trimHeight) * solidMask;
-                s.roughness = clamp(0.76 + (microRgh - 0.5) * 0.26 - crownPolish * 0.32, 0.32, 0.96);
-                s.specular  = mix(0.32, 0.56, crownPolish);
+                s.roughness = clamp(mix(microRgh, max(0.24, microRgh - 0.14), crownPolish * 0.5), 0.24, 0.96);
+                s.specular  = mix(0.28, 0.58, crownPolish);
 
                 // 4) Perlin Height-Blend for tight pitch-dark shadowed mortar soil & subtle olive moss tufts!
                 float stoneH  = trimHeight * (0.45 + 0.55 * solidMask);

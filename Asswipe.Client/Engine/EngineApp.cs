@@ -100,6 +100,10 @@ public abstract class EngineApp : EngineClass, IDisposable
     private int _clothingCaptureStep;
     private int _clothingCaptureWaitFrames;
 
+    private string? _plantCaptureDir;
+    private int _plantCaptureStep;
+    private int _plantCaptureWaitFrames;
+
     private string? _benchMap;
     private string _benchProto = "BlueHeavyTrooper";
     private string _benchMode = "normal";
@@ -162,6 +166,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     /// <summary>Configures CLI screenshot mode: loads <paramref name="mapId"/>, renders <paramref name="frames"/> frames, saves PNG to <paramref name="outPath"/>, and exits.</summary>
     public void ConfigureScreenshot(string mapId, string outPath, int frames = 45, bool wormholeExit = false, uint debugGroundMode = 0, bool forest = false, bool overlayColliders = false, bool coast = false, bool profilers = false)
     {
+        Input.AllowCursorCapture = false;
         _screenshotMap = mapId;
         _screenshotOutPath = outPath;
         _screenshotRemainingFrames = Math.Max(2, frames);
@@ -179,6 +184,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     public void ConfigureAnimCapture(string suiteId, string outDir)
     {
+        Input.AllowCursorCapture = false;
         _animCaptureSuiteId = suiteId;
         _animCaptureDir = outDir;
         _animCaptureOpened = false;
@@ -188,6 +194,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     public void ConfigureEditorCapture(string mapId, string outDir)
     {
+        Input.AllowCursorCapture = false;
         _editorCaptureMap = mapId;
         _editorCaptureDir = outDir;
         _editorCaptureStep = 0;
@@ -196,9 +203,18 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     public void ConfigureClothingCapture(string outDir)
     {
+        Input.AllowCursorCapture = false;
         _clothingCaptureDir = outDir;
         _clothingCaptureStep = 0;
         _clothingCaptureWaitFrames = 10;
+    }
+
+    public void ConfigurePlantCapture(string outDir)
+    {
+        Input.AllowCursorCapture = false;
+        _plantCaptureDir = outDir;
+        _plantCaptureStep = 0;
+        _plantCaptureWaitFrames = 10;
     }
 
     /// <summary>When false, skips the 60 FPS sleep cap (used by benchmarks and headless test scenarios).</summary>
@@ -788,6 +804,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         if (_clothingCaptureDir != null)
         {
             StepClothingCapture(swapchain);
+        }
+        if (_plantCaptureDir != null)
+        {
+            StepPlantCapture(swapchain);
         }
 
         if (_benchMap != null)
@@ -1631,6 +1651,207 @@ public abstract class EngineApp : EngineClass, IDisposable
             case 12:
                 Save("10_mud_blood_cloth_verify.png");
                 _clothingCaptureDir = null;
+                RequestClose();
+                break;
+        }
+    }
+
+    private void StepPlantCapture(VulkanSwapchain swapchain)
+    {
+        var screens = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.UiScreenSystem>();
+        var ed = IoCManager.Resolve<Asswipe.Client.Systems.Editor.PlantEditorSystem>();
+        var sp = IoCManager.Resolve<Asswipe.Client.Systems.UI.Screens.SinglePlayerSystem>();
+
+        void Save(string name)
+        {
+            Directory.CreateDirectory(_plantCaptureDir!);
+            string path = Path.Combine(_plantCaptureDir!, name);
+            var img = swapchain.SwapchainImages[swapchain.ImageIndex];
+            TextureManager.SaveSwapchainImageToPng(img, swapchain.Extent.Width, swapchain.Extent.Height, swapchain.ImageFormat, path);
+            Console.WriteLine($"[PlantCapture] Saved {Path.GetFullPath(path)}");
+        }
+
+        if (_plantCaptureStep == 0)
+        {
+            screens.Show(Asswipe.Client.Systems.Editor.PlantEditorSystem.ScreenId);
+            _plantCaptureStep = 1;
+            _plantCaptureWaitFrames = 18;
+            return;
+        }
+        if (--_plantCaptureWaitFrames > 0) return;
+
+        switch (_plantCaptureStep)
+        {
+            case 1:
+                ed.Load("OakTree");
+                _plantCaptureStep = 2;
+                _plantCaptureWaitFrames = 14;
+                break;
+            case 2:
+                Save("01_plant_editor_oak.png");
+                ed.Load("PineTree");
+                _plantCaptureStep = 3;
+                _plantCaptureWaitFrames = 14;
+                break;
+            case 3:
+                Save("02_plant_editor_pine.png");
+                ed.Load("PalmTree");
+                _plantCaptureStep = 31;
+                _plantCaptureWaitFrames = 14;
+                break;
+            case 31:
+                Save("03_plant_editor_palm.png");
+                ed.Load("JungleTree");
+                _plantCaptureStep = 32;
+                _plantCaptureWaitFrames = 14;
+                break;
+            case 32:
+                Save("04_plant_editor_jungle_tree.png");
+                ed.Load("BirchTree");
+                _plantCaptureStep = 33;
+                _plantCaptureWaitFrames = 14;
+                break;
+            case 33:
+                Save("05_plant_editor_birch.png");
+                screens.Show(string.Empty);
+                sp.Play("Solar");
+                _plantCaptureStep = 4;
+                _plantCaptureWaitFrames = 38;
+                break;
+            case 4:
+            {
+                var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
+                var gSys = IoCManager.Resolve<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                var player = sp.PlayerEntity;
+                if (player != Arch.Core.Entity.Null && Core.World.IsAlive(player))
+                {
+                    var pt = Core.World.Get<Asswipe.Shared.Components.TransformComponent>(player);
+                    var pPos = pt.Position;
+                    var planet = gSys.Nearest(pPos, out var pFrame);
+                    var up = planet != Arch.Core.Entity.Null
+                        ? Silk.NET.Maths.Vector3D.Normalize(pFrame.Out(Silk.NET.Maths.Vector3D.Normalize(pFrame.In(pPos))) - pFrame.Out(Silk.NET.Maths.Vector3D<double>.Zero))
+                        : new Silk.NET.Maths.Vector3D<double>(0, 1, 0);
+                    var upF = System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)up.X, (float)up.Y, (float)up.Z));
+                    var fwdF = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, pt.Rotation));
+                    fwdF = System.Numerics.Vector3.Normalize(fwdF - upF * System.Numerics.Vector3.Dot(fwdF, upF));
+                    var rightF = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(upF, fwdF));
+                    float dotUp = Math.Clamp(System.Numerics.Vector3.Dot(System.Numerics.Vector3.UnitY, upF), -1f, 1f);
+                    var axUp = System.Numerics.Vector3.Cross(System.Numerics.Vector3.UnitY, upF);
+                    var alignUp = axUp.LengthSquared() > 1e-8f
+                        ? System.Numerics.Quaternion.Normalize(System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.Normalize(axUp), MathF.Acos(dotUp)))
+                        : (dotUp < 0f ? System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitX, MathF.PI) : System.Numerics.Quaternion.Identity);
+
+                    // Place all 5 Plant Editor species cleanly around the clothed player on the planet surface!
+                    var showcase = new (string Id, float Fwd, float Right)[]
+                    {
+                        ("JungleTree", 7.0f, -3.2f),
+                        ("JunglePalm", 7.5f, 3.4f),
+                        ("JungleBush", 4.6f, -1.6f),
+                        ("PurpleFlower", 3.6f, 0.8f),
+                        ("CurlyVine", 5.2f, 1.9f),
+                    };
+                    var pComp = planet != Arch.Core.Entity.Null ? Core.World.Get<Asswipe.Shared.Components.Planet.PlanetComponent>(planet) : default;
+                    var g = planet != Arch.Core.Entity.Null ? gSys.Soon(pComp) : null;
+                    foreach (var (id, f, r) in showcase)
+                    {
+                        var e = proto.SpawnFromPrototype(id);
+                        if (e == Arch.Core.Entity.Null) continue;
+                        var off = fwdF * f + rightF * r;
+                        var wPos = pPos + new Silk.NET.Maths.Vector3D<double>(off.X, off.Y, off.Z);
+                        if (g != null)
+                        {
+                            var dir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(wPos));
+                            wPos = pFrame.Out(dir * (g.Radius + g.At(dir).Height));
+                        }
+                        ref var tr = ref Core.World.Get<Asswipe.Shared.Components.TransformComponent>(e);
+                        tr.Position = wPos;
+                        tr.Rotation = alignUp;
+                        tr.Scale = System.Numerics.Vector3.One;
+                        tr.WorldMatrix = tr.LocalMatrix;
+                    }
+                    // Aim camera slightly back & side to frame both the clothed player and all 5 plants
+                    if (player.Has<Asswipe.Shared.Components.Player.AimComponent>())
+                    {
+                        ref var ac = ref player.Get<Asswipe.Shared.Components.Player.AimComponent>();
+                        ac.Pitch = -0.10f;
+                    }
+                }
+                _plantCaptureStep = 5;
+                _plantCaptureWaitFrames = 22;
+                break;
+            }
+            case 5:
+                Save("03_ingame_plants_and_clothes.png");
+                // Now jump into a dense procedural forest / rainforest biome on Solar!
+                {
+                    var gSys = IoCManager.Resolve<Asswipe.Shared.Systems.Ground.GroundSystem>();
+                    var proto = IoCManager.Resolve<Asswipe.Shared.YAML.PrototypeManager>();
+                    var eyeNow = Asswipe.Client.Context.RenderFrameContext.Eye;
+                    var planet = gSys.Nearest(eyeNow, out var pFrame);
+                    if (planet != Arch.Core.Entity.Null)
+                    {
+                        var pComp = Core.World.Get<Asswipe.Shared.Components.Planet.PlanetComponent>(planet);
+                        var g = gSys.Soon(pComp);
+                        if (g != null)
+                        {
+                            var biomes = pComp.BiomeList.Select(id => proto.TryIndex<Asswipe.Shared.Prototypes.BiomePrototype>(id.Id!)).Where(b => b != null).Cast<Asswipe.Shared.Prototypes.BiomePrototype>().ToArray();
+                            double seaM = g.SeaLevelMeters;
+                            var startDir = Silk.NET.Maths.Vector3D.Normalize(pFrame.In(eyeNow));
+                            var refAx = Math.Abs(startDir.Y) < 0.92 ? new Silk.NET.Maths.Vector3D<double>(0, 1, 0) : new Silk.NET.Maths.Vector3D<double>(1, 0, 0);
+                            var tU = Silk.NET.Maths.Vector3D.Normalize(Silk.NET.Maths.Vector3D.Cross(refAx, startDir));
+                            var tV = Silk.NET.Maths.Vector3D.Cross(startDir, tU);
+                            bool found = false;
+                            Silk.NET.Maths.Vector3D<double> bestDir = startDir;
+                            double bestH = 0;
+                            for (int ring = 1; ring <= 48 && !found; ring++)
+                            {
+                                double angDist = (ring * 120.0) / g.Radius;
+                                int steps = Math.Max(16, ring * 6);
+                                for (int s = 0; s < steps; s++)
+                                {
+                                    double a = s * (Math.PI * 2.0) / steps;
+                                    var candDir = Silk.NET.Maths.Vector3D.Normalize(startDir + (tU * Math.Cos(a) + tV * Math.Sin(a)) * angDist);
+                                    var gp = g.At(candDir);
+                                    if (gp.Height < seaM + 5.0) continue;
+                                    Asswipe.Shared.Prototypes.BiomePrototype? nearest = null;
+                                    float bestD2 = float.MaxValue;
+                                    foreach (var b in biomes)
+                                    {
+                                        float tn = Math.Clamp((b.Temperature + 150f) / 300f, 0f, 1f);
+                                        float dr = gp.Rain - b.Precipitation, dt = gp.Warmth - tn;
+                                        float d2 = dr * dr + dt * dt;
+                                        if (d2 < bestD2) { bestD2 = d2; nearest = b; }
+                                    }
+                                    if (nearest != null && (nearest.ID.Contains("rainforest", StringComparison.OrdinalIgnoreCase) || nearest.ID.Contains("forest", StringComparison.OrdinalIgnoreCase) || nearest.Ground == Asswipe.Shared.Prototypes.GroundLayer.LeafLitter))
+                                    {
+                                        var deeper = Silk.NET.Maths.Vector3D.Normalize(startDir + (tU * Math.Cos(a) + tV * Math.Sin(a)) * ((ring * 120.0 + 260.0) / g.Radius));
+                                        var gpDeep = g.At(deeper);
+                                        bestDir = gpDeep.Height >= seaM + 5.0 ? deeper : candDir;
+                                        bestH = gpDeep.Height >= seaM + 5.0 ? gpDeep.Height : gp.Height;
+                                        Console.WriteLine($"[PlantCapture] Teleported into biome '{nearest.ID}'");
+                                        found = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (found && sp.PlayerEntity != Arch.Core.Entity.Null && Core.World.IsAlive(sp.PlayerEntity))
+                            {
+                                var targetPos = pFrame.Out(bestDir * (g.Radius + bestH + 1.5));
+                                ref var tr = ref Core.World.Get<Asswipe.Shared.Components.TransformComponent>(sp.PlayerEntity);
+                                tr.Position = targetPos;
+                                tr.WorldMatrix = tr.LocalMatrix;
+                                if (!Core.World.Has<Asswipe.Shared.Components.TransformDirtyComponent>(sp.PlayerEntity))
+                                    Core.World.Add(sp.PlayerEntity, new Asswipe.Shared.Components.TransformDirtyComponent());
+                            }
+                        }
+                    }
+                }
+                _plantCaptureStep = 6;
+                _plantCaptureWaitFrames = 32;
+                break;
+            case 6:
+                Save("04_ingame_forest_biome.png");
+                _plantCaptureDir = null;
                 RequestClose();
                 break;
         }

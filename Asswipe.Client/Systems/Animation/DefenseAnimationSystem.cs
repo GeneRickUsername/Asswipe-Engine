@@ -112,6 +112,15 @@ public sealed class DefenseAnimationSystem : EntitySystem
                 var goal = Quaternion.Normalize(Quaternion.Concatenate(hand, turn));
                 var offset = spec.HasEffectorSocket ? spec.EffectorSocketPosition : Vector3.Zero;
                 target = meet - Vector3.Transform(offset + localBlade * cfg.BladeMidpoint, goal);
+                // Keep intercept wrist outside the chest/ribcage cylinder so close parries push forward instead of clipping into the torso!
+                Vector3 horiz = target - up * Vector3.Dot(target, up);
+                float minTorsoClear = 0.27f;
+                float horizLen = horiz.Length();
+                if (horizLen < minTorsoClear)
+                {
+                    Vector3 outDir = horizLen > 1e-4f ? Vector3.Normalize(horiz + ahead * 0.45f) : ahead;
+                    target += outDir * (minTorsoClear - horizLen);
+                }
                 to = t.Position + target.ToDouble();
                 spec.TargetRotation = Quaternion.Slerp(hand, goal, w);
                 spec.HasTargetRotation = true;
@@ -119,6 +128,7 @@ public sealed class DefenseAnimationSystem : EntitySystem
             else spec.HasTargetRotation = false;
             spec.TargetPosition = from + (to - from) * w;
 
+            spec.AvoidBody = true;
             spec.TargetIsSocket = false;
             spec.Claimed = true;
             chains[i] = spec;

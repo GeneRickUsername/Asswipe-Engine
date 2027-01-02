@@ -145,6 +145,7 @@ public sealed class FoliageSpeciesPrototype : IPrototype
     /// <summary>0..1 local seed-dispersal / micro-grove clumping bias.</summary>
     public float ClumpAffinity { get; set; } = 0.30f;
 
+    [YamlIgnore]
     public FoliageStratum EffectiveStratum => Stratum != FoliageStratum.Auto ? Stratum : Category switch
     {
         FoliageCategory.Tree => FoliageStratum.Canopy,
@@ -153,6 +154,7 @@ public sealed class FoliageSpeciesPrototype : IPrototype
         _ => FoliageStratum.Rock
     };
 
+    [YamlIgnore]
     public float EffectiveCrownRadius => CrownRadius > 0.01f ? CrownRadius : Category switch
     {
         FoliageCategory.Tree => 3.2f,

@@ -10,7 +10,7 @@
     amount: 2.4
   - type: Transform
   # Procedural waist leather strap (Clothing) + reusable hard buckle & scabbard hanger rings; the hanging scabbard
-  # (sword_scabbard.glb) is simulated dynamically around its hip hanger hinge by ScabbardPhysicsSystem!
+  # (procedural Clothing SwordScabbard with hollow sheath, locket, bands, chape & embossing) swings via ScabbardPhysicsSystem!
   - type: Clothing
     layer: 3
     soft:

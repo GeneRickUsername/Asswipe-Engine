@@ -1,0 +1,87 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: AcaciaTree
+  kind: Tree
+  starter: false
+  seed: 29
+  height: 5.8
+  bend: 0.12
+  crook: 0.42
+  stems: 1
+  stemRadius: 0.32
+  spread: 42
+  bark: Furrows
+  stemColor: [0.38, 0.33, 0.26]
+  roots: 5
+  rootReach: 2.3
+  branches: 6
+  splits: 2
+  branchLength: 3.8
+  branchAngle: 74
+  branchStart: 0.62
+  leaf: Spray
+  leaves: 11
+  leafLength: 1.55
+  leafWidth: 1.15
+  droop: 26
+  fold: 0.15
+  leafColor: [0.22, 0.32, 0.11]
+  leafTipColor: [0.46, 0.52, 0.20]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.25
+  petal: Petal
+  petals: 6
+  petalWidth: 0.5
+  open: 45
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: AcaciaTree
+  modelPath: ''
+  plant: AcaciaTree
+  category: Tree
+  minScale: 0.80
+  maxScale: 1.35
+  minSlopeDot: 0.82
+  minAltitude: 1.5
+  maxAltitude: 450
+  sinkMeters: 0.25
+  alignToSlope: 0.08
+  lod0Distance: 68
+  impostorDistance: 1050
+  crossFadeMeters: 12
+  alphaCutoff: 0.45
+  windStrength: 0.12
+  windFlutter: 0.04
+  colliderKind: TrunkCapsule
+  colliderRadius: 0.32
+  colliderHeight: 5.2
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0.03
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Canopy
+  crownRadius: 4.2
+  shadeTolerance: 0.15
+  moisturePreference: -0.55
+  edgeAffinity: 0.25
+  cohortSpread: 0.58
+  clumpAffinity: 0.45
+
+- type: entity
+  id: AcaciaTree
+  parent: Plant
+  components:
+  - type: Plant
+    species: AcaciaTree

@@ -14,11 +14,21 @@
       clusterScale: 160
       clusterThreshold: 0.46
       tint: [0.98, 1.04, 0.86, 1.0]
+    - species: BirchTree
+      densityPerHectare: 8
+      clusterScale: 145
+      clusterThreshold: 0.50
+      tint: [0.98, 1.02, 0.92, 1.0]
     - species: ForestBush
       densityPerHectare: 32
       clusterScale: 85
       clusterThreshold: 0.40
       tint: [0.96, 1.02, 0.84, 1.0]
+    - species: WildFlower
+      densityPerHectare: 85
+      clusterScale: 42
+      clusterThreshold: 0.36
+      tint: [1.00, 1.00, 0.96, 1.0]
     - species: RockBoulder
       densityPerHectare: 6
       clusterScale: 120

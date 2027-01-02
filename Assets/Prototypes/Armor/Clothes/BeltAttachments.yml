@@ -157,3 +157,64 @@
     - { type: Leather, colorA: [0.16, 0.10, 0.06], colorB: [0.128, 0.08, 0.048], colorC: [0.096, 0.06, 0.036] }
     - { type: Metal,   colorA: [0.55, 0.42, 0.20], colorB: [0.44, 0.336, 0.16], colorC: [0.33, 0.252, 0.12] }
     - { type: Leather, colorA: [0.02, 0.017, 0.015], colorB: [0.016, 0.0136, 0.012], colorC: [0.012, 0.0102, 0.009] }
+
+# Procedural scabbard fittings & reusable embossed ornaments (editable as HardParts in the Clothing Workshop).
+- type: entity
+  id: ScabbardLocket
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/scabbard_locket.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.62, 0.49, 0.24], colorB: [0.48, 0.38, 0.18], colorC: [0.32, 0.24, 0.12] }
+
+- type: entity
+  id: ScabbardBand
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/scabbard_band.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.62, 0.49, 0.24], colorB: [0.48, 0.38, 0.18], colorC: [0.32, 0.24, 0.12] }
+
+- type: entity
+  id: ScabbardChape
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/scabbard_chape.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.62, 0.49, 0.24], colorB: [0.48, 0.38, 0.18], colorC: [0.32, 0.24, 0.12] }
+
+- type: entity
+  id: EmbossMedallion
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/emboss_medallion.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.74, 0.59, 0.28], colorB: [0.56, 0.44, 0.20], colorC: [0.38, 0.29, 0.13] }
+
+- type: entity
+  id: EmbossFiligree
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/emboss_filigree.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.74, 0.59, 0.28], colorB: [0.56, 0.44, 0.20], colorC: [0.38, 0.29, 0.13] }
+
+- type: entity
+  id: EmbossStud
+  components:
+  - type: Transform
+  - type: LoadMesh
+    meshPath: "Assets/Models/Armor/Attachments/emboss_stud.glb"
+  - type: Material
+    slots:
+    - { type: Metal, colorA: [0.74, 0.59, 0.28], colorB: [0.56, 0.44, 0.20], colorC: [0.38, 0.29, 0.13] }

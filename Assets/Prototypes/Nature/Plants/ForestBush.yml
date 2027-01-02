@@ -1,0 +1,87 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: ForestBush
+  kind: Bush
+  starter: false
+  seed: 31
+  height: 1.35
+  bend: 0.22
+  crook: 0.42
+  stems: 14
+  stemRadius: 0.016
+  spread: 74
+  bark: Smooth
+  stemColor: [0.34, 0.24, 0.14]
+  roots: 0
+  rootReach: 2.0
+  branches: 0
+  splits: 1
+  branchLength: 1.5
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 12
+  leafLength: 0.38
+  leafWidth: 0.28
+  droop: 48
+  fold: 0.22
+  leafColor: [0.09, 0.28, 0.09]
+  leafTipColor: [0.32, 0.50, 0.16]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.12
+  petal: Petal
+  petals: 5
+  petalWidth: 0.6
+  open: 65
+  petalColor: [0.85, 0.82, 0.72]
+  petalTipColor: [0.96, 0.94, 0.88]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: ForestBush
+  modelPath: ''
+  plant: ForestBush
+  category: Shrub
+  minScale: 0.70
+  maxScale: 1.40
+  minSlopeDot: 0.72
+  minAltitude: 1.0
+  maxAltitude: 780
+  sinkMeters: 0.06
+  alignToSlope: 0.55
+  lod0Distance: 46
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.42
+  windStrength: 0.06
+  windFlutter: 0.045
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 96
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Shrub
+  crownRadius: 1.05
+  shadeTolerance: 0.52
+  moisturePreference: 0.38
+  edgeAffinity: 0.88
+  cohortSpread: 0.45
+  clumpAffinity: 0.65
+
+- type: entity
+  id: ForestBush
+  parent: Plant
+  components:
+  - type: Plant
+    species: ForestBush

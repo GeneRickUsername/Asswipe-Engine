@@ -8,15 +8,25 @@
   temperature: -30
   foliage:
     - species: PineTree
-      densityPerHectare: 82
+      densityPerHectare: 74
       clusterScale: 185
       clusterThreshold: 0.20
       tint: [0.82, 0.94, 0.90, 1.0]
+    - species: BirchTree
+      densityPerHectare: 18
+      clusterScale: 155
+      clusterThreshold: 0.36
+      tint: [0.92, 0.98, 0.88, 1.0]
     - species: ForestBush
-      densityPerHectare: 48
+      densityPerHectare: 42
       clusterScale: 80
       clusterThreshold: 0.35
       tint: [0.80, 0.88, 0.76, 1.0]
+    - species: TundraShrub
+      densityPerHectare: 26
+      clusterScale: 70
+      clusterThreshold: 0.40
+      tint: [0.92, 0.90, 0.84, 1.0]
     - species: RockBoulder
       densityPerHectare: 14
       clusterScale: 95

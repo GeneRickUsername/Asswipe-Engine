@@ -78,9 +78,9 @@ public sealed partial class PlantEditorSystem : EntitySystem
         _view = new EditorViewport(this, Proto, StagePlace, "EditorOverlayDot");
         _drops = new EditorDropdowns(Proto, _interaction, "plt");
         _drops.Add("plant", "PlantLabel", () => _plants, () => _plants.IndexOf(_loaded), i => _leaveGuard.Switch(_changed, _plants[i], SetStatus, Load));
-        _drops.Add("leaf", "LeafLabel", () => _shapes, () => _shapes.IndexOf(Design?.Leaf ?? string.Empty), i => Design!.Leaf = _shapes[i]);
-        _drops.Add("petal", "PetalLabel", () => _shapes, () => _shapes.IndexOf(Design?.Petal ?? string.Empty), i => Design!.Petal = _shapes[i]);
-        _drops.Add("bark", "BarkLabel", Enum.GetNames<PlantBark>, () => (int)(Design?.Bark ?? 0), i => Design!.Bark = (PlantBark)i);
+        _drops.Add("leaf", "LeafLabel", () => _shapes, () => _shapes.IndexOf(Design?.Leaf ?? string.Empty), i => { Design!.Leaf = _shapes[i]; _grown = false; });
+        _drops.Add("petal", "PetalLabel", () => _shapes, () => _shapes.IndexOf(Design?.Petal ?? string.Empty), i => { Design!.Petal = _shapes[i]; _grown = false; });
+        _drops.Add("bark", "BarkLabel", Enum.GetNames<PlantBark>, () => (int)(Design?.Bark ?? 0), i => { Design!.Bark = (PlantBark)i; _grown = false; });
         _drops.Add("color", "ColorLabel", () => [.. PlantColor.All.Select(c => c.Label)], () => _color, i => _color = i);
     }
 
@@ -118,6 +118,7 @@ public sealed partial class PlantEditorSystem : EntitySystem
         _drops.Attach(root);
         for (int i = 0; i < ColorSliders.Length; i++) _colorRows[i] = Row(_widgets["ColorList"], ColorSliders[i], ColorAction + i, 0f, 1f, 0.01f);
 
+        _foliage.ReloadPlantParts();
         _shapes = PlantParts.Shapes();
         ListPlants();
         _view.PlaceStage(StagePlace);
@@ -134,6 +135,7 @@ public sealed partial class PlantEditorSystem : EntitySystem
     private void Detach()
     {
         if (_stage.IsAlive()) DespawnEntity(_stage);
+        _foliage.Undefine(Draft);
         _view.Close();
         _drops.Detach();
         _widgets.Clear();
@@ -223,7 +225,7 @@ public sealed partial class PlantEditorSystem : EntitySystem
     {
         if (Design == null) return;
         _uiStale = true;
-        if (_drops.TryHandle(action, widget, text)) { _grown = false; return; }
+        if (_drops.TryHandle(action, widget, text)) return;
         if (action.StartsWith(NewAction, StringComparison.Ordinal) && Enum.TryParse(action[NewAction.Length..], true, out PlantKind kind))
         {
             _leaveGuard.Switch(_changed, kind.ToString(), SetStatus, _ => New(kind));
@@ -264,14 +266,16 @@ public sealed partial class PlantEditorSystem : EntitySystem
     {
         if (Design == null) return false;
         if (!PrototypeFileWriter.IsValidId(id)) { SetStatus("A name can have letters, digits, '_', '-' and '.'."); return false; }
-        bool same = id == _loaded;
-        bool taken = _plants.Contains(id, StringComparer.OrdinalIgnoreCase) || Proto.HasEntityPrototype(id) || Proto.TryIndex<FoliageSpeciesPrototype>(id) != null;
+        bool same = string.Equals(id, _loaded, StringComparison.OrdinalIgnoreCase);
+        bool taken = _plants.Contains(id, StringComparer.OrdinalIgnoreCase)
+            || Proto.EntityPrototypeIds.Any(e => string.Equals(e, id, StringComparison.OrdinalIgnoreCase))
+            || Proto.EnumeratePrototypes<FoliageSpeciesPrototype>().Any(s => string.Equals(s.ID, id, StringComparison.OrdinalIgnoreCase));
         if (!same && taken) { SetStatus($"There already is a {id}. Load it to change it."); return false; }
         try
         {
             var saved = StateCopy.Of(Design);
             (saved.ID, saved.Starter) = (id, same && saved.Starter);
-            var species = PlantFiles.Species(saved, Proto.TryIndex<FoliageSpeciesPrototype>(same ? id : _loaded));
+            var species = PlantFiles.Species(saved, Proto.TryIndex<FoliageSpeciesPrototype>(same ? id : _loaded), Grown);
             string path = PlantFiles.Save(saved, species);
             Proto.RegisterDataPrototype(saved);
             Proto.RegisterDataPrototype(species);
@@ -303,8 +307,8 @@ public sealed partial class PlantEditorSystem : EntitySystem
         (_grown, _uiStale) = (true, true);
         var species = PlantFiles.Species(Design!, null);
         // On the stage it is never far away, and its flat pictures take too long to make for every move of a slider.
-        (species.ID, species.ImpostorDistance, species.Lod0Distance) = (Draft, 0f, DraftSeenFrom);
-        Grown = _foliage.Define(species, Design!);
+        (species.ID, species.ImpostorDistance, species.Lod0Distance, species.CastShadows) = (Draft, 0f, DraftSeenFrom, false);
+        Grown = _foliage.Define(species, Design!, invalidateScattered: false);
     }
 
     private void LookAtAll()

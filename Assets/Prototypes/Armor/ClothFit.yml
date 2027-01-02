@@ -19,3 +19,5 @@
     Belt: { kind: Belt, surface: Leather, material: Leather, thicknessMm: 4, thickness: 0.005, loose: 0.004, color: [0.16, 0.09, 0.05], accent: [0.11, 0.06, 0.03] }
     Suit: { kind: Suit, color: [0.12, 0.13, 0.15], accent: [0.08, 0.09, 0.10], neckDrop: 0.0, collar: 0.03 }
     Coif: { kind: Coif, surface: Mail, material: Mail, thicknessMm: 3, thickness: 0.004, loose: 0.006, smooth: 0.7, pattern: 5, color: [0.50, 0.51, 0.54], accent: [0.05, 0.05, 0.06] }
+    Scabbard: { kind: Scabbard, surface: Leather, material: Leather, thicknessMm: 5, thickness: 0.0045, length: 0.80, bladeWidth: 0.056, bladeDepth: 0.022, taper: 0.42, throatFlare: 0.005, emboss: 0.45, color: [0.22, 0.13, 0.075], accent: [0.12, 0.07, 0.04] }
+    Holster: { kind: Holster, surface: Leather, material: Leather, thicknessMm: 4, thickness: 0.004, length: 0.22, bladeWidth: 0.06, bladeDepth: 0.032, taper: 0.55, throatFlare: 0.003, emboss: 0.30, color: [0.24, 0.14, 0.08], accent: [0.14, 0.08, 0.045] }

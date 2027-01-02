@@ -60,7 +60,9 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     private DescriptorSet _toneSet, _edgeSet;
     private DescriptorPool _pool;
     private Sampler _linear;
-    private bool _fresh, _cleared, _hadHotAirs;
+    private bool _fresh, _cleared;
+    /// <summary>The buffer still holds something. At first that is whatever was in its memory, so the first frame always sends a count.</summary>
+    private bool _hadHotAirs = true;
 
     public void Initialize()
     {
@@ -153,7 +155,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         _cleared = !bloom;
 
         bool hasHot = HotAirs.Count > 0;
-        if (hasHot || _hadHotAirs || _fresh) Send(cmd, _hot, HotAirs, MostHotAirs);
+        if (hasHot || _hadHotAirs) Send(cmd, _hot, HotAirs, MostHotAirs);
         _hadHotAirs = hasHot;
         bool glares = settings.Bloom && Glares.Count > 0;
         if (glares) Send(cmd, _glares, Glares, MostGlares);
@@ -211,6 +213,8 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = all, DstAccessMask = all };
         _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
         _vulkan.Vk.CmdUpdateBuffer(cmd, to.Handle, 0, (ulong)(16 + count * sizeof(T)), data);
+        MemoryBarrier after = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
+        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit, 0, 1, &after, 0, null, 0, null);
     }
 
     private void Draw(CommandBuffer cmd, string shader, DescriptorSet set, ImageView to, Vector4* push, uint pushed)

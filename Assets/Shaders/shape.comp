@@ -34,7 +34,7 @@ vec2 Bent(vec2 uv, float depth) {
     vec3 camera = u_View.camera.xyz, p = ViewPlace(uv, max(depth, 1e-6));
     float far = distance(p, camera);
     vec3 dir = (p - camera) / max(far, 1e-4);
-    for (int i = 0; i < u_Hot.hotAirs.x; i++) {
+    for (int i = 0; i < min(u_Hot.hotAirs.x, 16); i++) {
         HotAir air = u_Hot.hot[i];
         // Where the ray comes nearest to the line along which the air rises.
         vec3 w = camera - air.from.xyz, up = air.rise.xyz;

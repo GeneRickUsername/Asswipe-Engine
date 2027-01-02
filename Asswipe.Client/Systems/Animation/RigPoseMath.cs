@@ -292,4 +292,39 @@ public static class RigPoseMath
         Vector3 clampedEnd = p0 + axis * dist;
         AlignTwoBoneInCharSpace(rig, upper, lower, end, working, mid, clampedEnd, bend, weight);
     }
+
+    /// <summary>
+    /// Analytical two-bone arm IK in character space with torso/chest/head capsule avoidance.
+    /// Swivels the elbow around the shoulder-&gt;wrist axis (and nudges non-pinned hands outward when needed)
+    /// so arms and forearms wrap cleanly around the ribcage during sword guards, swings, and cross-body reaches.
+    /// </summary>
+    public static void SolveTwoBoneAvoidingTorsoInCharSpace(
+        Entity rig,
+        Entity upper,
+        Entity lower,
+        Entity end,
+        Dictionary<string, BonePoseSample> working,
+        Vector3 targetEnd,
+        Vector3 poleDir,
+        ReadOnlySpan<Asswipe.Shared.Animation.TorsoCapsule> capsules,
+        float weight = 1f,
+        bool pinHand = false,
+        float armRadius = Asswipe.Shared.Animation.TorsoAvoidance.DefaultArmRadius)
+    {
+        if (!SkeletonHierarchy.IsAlive(upper) || !SkeletonHierarchy.IsAlive(lower) || !SkeletonHierarchy.IsAlive(end)) return;
+
+        Vector3 p0 = CharPosition(rig, upper, working);
+        Vector3 p1 = CharPosition(rig, lower, working);
+        Vector3 p2 = CharPosition(rig, end, working);
+        float l1 = (p1 - p0).Length();
+        float l2 = (p2 - p1).Length();
+        if (l1 < 1e-4f || l2 < 1e-4f) return;
+
+        if (!Asswipe.Shared.Animation.TorsoAvoidance.SolveTwoBoneAvoidingTorso(
+            p0, l1, l2, targetEnd, poleDir, capsules, armRadius, pinHand,
+            out Vector3 mid, out Vector3 clampedEnd, out Vector3 bend))
+            return;
+
+        AlignTwoBoneInCharSpace(rig, upper, lower, end, working, mid, clampedEnd, bend, weight);
+    }
 }

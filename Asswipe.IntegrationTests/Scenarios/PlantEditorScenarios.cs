@@ -34,7 +34,10 @@ public static class PlantEditorScenarios
     public static IEnumerator Run()
     {
         string[] files = [.. new[] { PoseAuthoring.ResolveSourcePrototypesDirectory(), Path.Combine("Assets", "Prototypes") }.Select(d => Path.Combine(d, PlantFiles.Folder, Made + ".yml"))];
-        foreach (string file in files) File.Delete(file);
+        void Cleanup() { foreach (string file in files) { try { File.Delete(file); } catch { } } }
+        Cleanup();
+        EventHandler onExit = (_, _) => Cleanup();
+        AppDomain.CurrentDomain.ProcessExit += onExit;
         foreach (var _ in Frames(5)) yield return null;
         var (ed, proto) = (Sys<PlantEditorSystem>(), Sys<PrototypeManager>());
         Sys<UiScreenSystem>().Show(PlantEditorSystem.ScreenId);
@@ -107,7 +110,8 @@ public static class PlantEditorScenarios
         }
         finally
         {
-            foreach (string file in files) File.Delete(file);
+            AppDomain.CurrentDomain.ProcessExit -= onExit;
+            Cleanup();
         }
 
         var jungle = proto.Index<BiomePrototype>("tropical_rainforest").Foliage.Select(f => f.Species).ToList();

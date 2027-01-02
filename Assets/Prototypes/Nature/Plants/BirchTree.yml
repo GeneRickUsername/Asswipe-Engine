@@ -1,0 +1,87 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: BirchTree
+  kind: Tree
+  starter: false
+  seed: 37
+  height: 8.2
+  bend: 0.08
+  crook: 0.18
+  stems: 1
+  stemRadius: 0.18
+  spread: 32
+  bark: Smooth
+  stemColor: [0.84, 0.82, 0.77]
+  roots: 4
+  rootReach: 1.9
+  branches: 8
+  splits: 2
+  branchLength: 2.3
+  branchAngle: 44
+  branchStart: 0.42
+  leaf: Spray
+  leaves: 11
+  leafLength: 1.15
+  leafWidth: 0.88
+  droop: 52
+  fold: 0.18
+  leafColor: [0.18, 0.40, 0.10]
+  leafTipColor: [0.58, 0.72, 0.18]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.2
+  petal: Petal
+  petals: 5
+  petalWidth: 0.5
+  open: 45
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: BirchTree
+  modelPath: ''
+  plant: BirchTree
+  category: Tree
+  minScale: 0.78
+  maxScale: 1.28
+  minSlopeDot: 0.76
+  minAltitude: 1.5
+  maxAltitude: 720
+  sinkMeters: 0.22
+  alignToSlope: 0.06
+  lod0Distance: 66
+  impostorDistance: 1000
+  crossFadeMeters: 12
+  alphaCutoff: 0.45
+  windStrength: 0.18
+  windFlutter: 0.055
+  colliderKind: TrunkCapsule
+  colliderRadius: 0.18
+  colliderHeight: 7.4
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Canopy
+  crownRadius: 2.6
+  shadeTolerance: 0.22
+  moisturePreference: 0.40
+  edgeAffinity: 0.52
+  cohortSpread: 0.60
+  clumpAffinity: 0.55
+
+- type: entity
+  id: BirchTree
+  parent: Plant
+  components:
+  - type: Plant
+    species: BirchTree

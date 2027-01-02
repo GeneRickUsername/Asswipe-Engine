@@ -82,7 +82,9 @@ public static class SurfaceTextureGenerator
         float blotch = Fbm(u, v, 3, 4, 1);                                  // redness / bruising (colour B)
         float freckles = MathF.Pow(Math.Clamp(Value(u, v, 48, 2) * 1.6f - 0.75f, 0f, 1f), 1.5f); // spots (colour C)
         float pores = 0.5f + (Value(u, v, 96, 3) - 0.5f) * 0.18f;           // fine pores
-        return new Vector4(Smooth(0.45f, 0.75f, blotch), freckles, pores, 0.45f + Value(u, v, 32, 4) * 0.2f);
+        // Natural skin sebum variation: smoother pore crests vs slightly rougher micro-valleys
+        float rough = Math.Clamp(0.32f + Value(u, v, 32, 4) * 0.38f + (0.5f - pores) * 0.5f, 0.18f, 0.85f);
+        return new Vector4(Smooth(0.45f, 0.75f, blotch), freckles, pores, rough);
     }
 
     private static Vector4 Metal(float u, float v)
@@ -90,7 +92,9 @@ public static class SurfaceTextureGenerator
         float brushed = Fbm(u * 0.05f, v, 64, 3, 5);                       // streaks along U
         float patina = Smooth(0.55f, 0.8f, Fbm(u, v, 4, 4, 6));            // oxidised spots (colour C)
         float trim = Smooth(0.6f, 0.65f, Fbm(u, v, 2, 2, 7));              // two-tone panels (colour B)
-        return new Vector4(trim, patina, 0.5f + (brushed - 0.5f) * 0.25f, 0.35f + brushed * 0.3f);
+        // Wide micro-roughness range: sleek brushed streaks (~0.18) vs dull matte oxidized patina (~0.84)
+        float rough = Math.Clamp(0.18f + brushed * 0.36f + patina * 0.42f, 0.08f, 0.94f);
+        return new Vector4(trim, patina, 0.5f + (brushed - 0.5f) * 0.25f, rough);
     }
 
     private static Vector4 Leather(float u, float v)
@@ -98,7 +102,9 @@ public static class SurfaceTextureGenerator
         float creases = 1f - MathF.Abs(Fbm(u, v, 6, 4, 8) * 2f - 1f);      // ridged wrinkles (colour B)
         float worn = Smooth(0.55f, 0.8f, Fbm(u, v, 3, 3, 9));              // worn patches (colour C)
         float pebble = Cellular(u, v, 40, 10);                             // pebbled grain
-        return new Vector4(Smooth(0.75f, 0.95f, creases), worn, 0.42f + pebble * 0.16f, 0.4f + pebble * 0.25f);
+        // Burnished smooth worn leather folds (~0.24) vs rougher pebbled pores & matte creases (~0.86)
+        float rough = Math.Clamp(0.30f + pebble * 0.42f + Smooth(0.70f, 0.95f, creases) * 0.24f - worn * 0.16f, 0.16f, 0.94f);
+        return new Vector4(Smooth(0.75f, 0.95f, creases), worn, 0.42f + pebble * 0.16f, rough);
     }
 
     private static Vector4 Wood(float u, float v)

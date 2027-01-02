@@ -12,7 +12,7 @@
   - type: Clothing
     layer: 1
     soft:
-      "Shirt": { kind: Shirt, color: [0.72, 0.72, 0.69], accent: [0.62, 0.62, 0.59], pattern: 10, sleeve: 0.33, sleeveFlare: 0.012, flareFrom: 0, neckDrop: 0.05, tail: 0.1, loose: 0.01 }
+      "Shirt": { kind: Shirt, color: [0.72, 0.72, 0.69], accent: [0.62, 0.62, 0.59], pattern: 10, sleeve: 0.33, sleeveFlare: 0.012, flareFrom: 0, neckDrop: 0.05, tail: 0.1, tailFlare: 0.032, loose: 0.015 }
 
 # A tunic of mail to the middle of the thigh, over whatever is under it.
 - type: entity

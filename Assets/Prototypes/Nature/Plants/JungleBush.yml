@@ -62,7 +62,7 @@
   colliderKind: None
   colliderRadius: 0
   colliderHeight: 0
-  castShadows: true
+  castShadows: false
   barkTint: [1, 1, 1, 1]
   leafTint: [1, 1, 1, 1]
   solidMaterialId: 3
@@ -71,6 +71,13 @@
   pomDepth: 0
   silhouettePom: false
   silhouetteCurvature: 0.85
+  stratum: Shrub
+  crownRadius: 1.1
+  shadeTolerance: 0.72
+  moisturePreference: 0.45
+  edgeAffinity: 0.45
+  cohortSpread: 0.4
+  clumpAffinity: 0.5
 
 - type: entity
   id: JungleBush

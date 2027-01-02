@@ -582,7 +582,8 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.ComputeShaderBit,
             0, 1, &toCompute, 0, null, 0, null);
 
-        if (_emits.Count > 0)
+        bool hadEmits = _emits.Count > 0;
+        if (hadEmits)
         {
             var dst = Emits.GetMappedSpan<GpuEmit>().Slice((int)push.EmitBase, _emits.Count);
             for (int i = 0; i < _emits.Count; i++) dst[i] = _emits[i];
@@ -595,7 +596,7 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             _emits.Clear();
         }
 
-        if (any || _emits.Count > 0)
+        if (any || hadEmits)
         {
             push.Mode = 1;
             push.Count = (uint)(Layers * ParcelsPerBody);

@@ -1,0 +1,87 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: TundraShrub
+  kind: Bush
+  starter: false
+  seed: 47
+  height: 0.58
+  bend: 0.28
+  crook: 0.48
+  stems: 15
+  stemRadius: 0.014
+  spread: 84
+  bark: Smooth
+  stemColor: [0.34, 0.24, 0.18]
+  roots: 0
+  rootReach: 1.4
+  branches: 0
+  splits: 1
+  branchLength: 1.0
+  branchAngle: 60
+  branchStart: 0.5
+  leaf: Oval
+  leaves: 9
+  leafLength: 0.18
+  leafWidth: 0.13
+  droop: 55
+  fold: 0.20
+  leafColor: [0.36, 0.26, 0.12]
+  leafTipColor: [0.58, 0.24, 0.14]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.08
+  petal: Petal
+  petals: 5
+  petalWidth: 0.5
+  open: 60
+  petalColor: [0.68, 0.26, 0.44]
+  petalTipColor: [0.88, 0.52, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: TundraShrub
+  modelPath: ''
+  plant: TundraShrub
+  category: Shrub
+  minScale: 0.65
+  maxScale: 1.35
+  minSlopeDot: 0.70
+  minAltitude: 1.0
+  maxAltitude: 1100
+  sinkMeters: 0.05
+  alignToSlope: 0.65
+  lod0Distance: 40
+  impostorDistance: 0
+  crossFadeMeters: 8
+  alphaCutoff: 0.42
+  windStrength: 0.04
+  windFlutter: 0.02
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 96
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Shrub
+  crownRadius: 0.72
+  shadeTolerance: 0.28
+  moisturePreference: -0.15
+  edgeAffinity: 0.35
+  cohortSpread: 0.35
+  clumpAffinity: 0.68
+
+- type: entity
+  id: TundraShrub
+  parent: Plant
+  components:
+  - type: Plant
+    species: TundraShrub

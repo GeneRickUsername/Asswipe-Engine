@@ -9,6 +9,7 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Ground;
 using Asswipe.Shared.Data.Space;
@@ -46,6 +47,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     [Dependency] private SceneRayTracingManager _rays = default!;
 
     private static readonly QueryDescription PlanetsQuery = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
+    private static readonly QueryDescription ActorsQuery = new QueryDescription().WithAll<SkeletonComponent, TransformComponent>();
 
     /// <summary>Pre-resolved per-instance record baked once when a cell finishes scattering (eliminates per-frame string lookups &amp; bounds math).</summary>
     private struct ResolvedInstance
@@ -61,6 +63,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         public float FadeBand;
         public float ImpostorDist;
         public float MaxDistSq;
+        public float Shelter;
         public byte Flags; // bit0=hasImpostor, bit1=castShadows
     }
 
@@ -99,7 +102,9 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     private FoliageSpeciesPrototype[] _speciesArr = Array.Empty<FoliageSpeciesPrototype>();
     private FoliageModelAsset?[] _modelsArr = Array.Empty<FoliageModelAsset?>();
     private List<GpuFoliageInstance>[] _lod0Lists = Array.Empty<List<GpuFoliageInstance>>();
+    private List<Vector4>[] _lod0Bounds = Array.Empty<List<Vector4>>();
     private List<GpuFoliageInstance>[] _impLists = Array.Empty<List<GpuFoliageInstance>>();
+    private List<Vector4>[] _impBounds = Array.Empty<List<Vector4>>();
 
     private readonly Dictionary<Entity, PlanetFoliageCache> _planets = new();
     private readonly ConcurrentQueue<(Entity Planet, FoliageCellKey Key, List<FoliageInstance> Instances, int ZoneFp, int OverrideVer)> _completed = new();
@@ -107,6 +112,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     private int _frame;
 
     private readonly GpuFoliageInstance[] _staging = new GpuFoliageInstance[FoliageRenderPass.MaxInstancesPerFrame];
+    private readonly GpuFoliageCullMeta[] _stagingMeta = new GpuFoliageCullMeta[FoliageRenderPass.MaxInstancesPerFrame];
     private readonly List<FoliageRenderPass.Batch> _lod0Batches = new(16);
     private readonly List<FoliageRenderPass.Batch> _impBatches = new(16);
     private readonly List<(uint SolidMeshId, uint CanopyMeshId, Matrix4x4 Place, Vector3 Color, float DistSq)> _shadowCandidates = new(128);
@@ -147,7 +153,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             Interlocked.Decrement(ref _inflightJobs);
             if (_planets.TryGetValue(done.Planet, out var pCache) && pCache.Cells.TryGetValue(done.Key, out var cell))
             {
-                var resolved = ResolveInstances(done.Instances, out var boundsCenter, out float boundsRadius);
+                var resolved = ResolveInstances(done.Instances, pCache.Zones, out var boundsCenter, out float boundsRadius);
                 cell.Resolved = resolved;
                 cell.BoundsCenter = boundsCenter;
                 cell.BoundsRadius = boundsRadius;
@@ -166,9 +172,29 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         for (int s = 0; s < _lod0Lists.Length; s++)
         {
             _lod0Lists[s].Clear();
+            _lod0Bounds[s].Clear();
             _impLists[s].Clear();
+            _impBounds[s].Clear();
         }
         _shadowCandidates.Clear();
+
+        // Alan Wake 2–style local actor push-through deflection for bushes, ferns, vines & low branches
+        Vector4 actorPush = Vector4.Zero;
+        if (!RenderFrameContext.MapEditorView)
+        {
+            float bestDistSq = 64f * 64f;
+            Core.World.Query(in ActorsQuery, (ref TransformComponent pt) =>
+            {
+                Vector3 relActor = (pt.WorldMatrix.GetTranslation() - eye).ToFloat();
+                float dSq = relActor.LengthSquared();
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    actorPush = new Vector4(relActor + Vector3.UnitY * 0.85f, 1.35f);
+                }
+            });
+        }
+        _pass.ActorPushRelCam = actorPush;
 
         Core.World.Query(in PlanetsQuery, (Entity planet, ref PlanetComponent comp, ref TransformComponent t) =>
         {
@@ -215,10 +241,11 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
 
         CollectSingle(eye, viewProjEye, useFrustum);
 
-        // Pack staged SSBO contiguous by species index (LOD0 batches first, then Impostor batches)
+        // Pack staged SSBO + Hi-Z bounding-sphere metadata contiguous by species index (LOD0 batches first, then Impostor batches)
         _lod0Batches.Clear();
         _impBatches.Clear();
         int cursor = 0;
+        uint batchIdx = 0;
 
         for (int s = 0; s < _speciesArr.Length && cursor < FoliageRenderPass.MaxInstancesPerFrame; s++)
         {
@@ -227,10 +254,17 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             var model = _modelsArr[s];
             if (model == null) continue;
 
+            var bounds = _lod0Bounds[s];
             int take = Math.Min(list.Count, FoliageRenderPass.MaxInstancesPerFrame - cursor);
-            for (int i = 0; i < take; i++) _staging[cursor + i] = list[i];
+            uint dstBase = (uint)cursor;
+            for (int i = 0; i < take; i++)
+            {
+                _staging[cursor + i] = list[i];
+                _stagingMeta[cursor + i] = new GpuFoliageCullMeta { CenterRadius = bounds[i], DstBase = dstBase, BatchIndex = batchIdx, IsImpostor = 0u };
+            }
             _lod0Batches.Add(new FoliageRenderPass.Batch(model, cursor, take));
             cursor += take;
+            batchIdx++;
         }
 
         for (int s = 0; s < _speciesArr.Length && cursor < FoliageRenderPass.MaxInstancesPerFrame; s++)
@@ -240,13 +274,20 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             var model = _modelsArr[s];
             if (model == null || model.ImpostorAlbedoTexId == 0) continue;
 
+            var bounds = _impBounds[s];
             int take = Math.Min(list.Count, FoliageRenderPass.MaxInstancesPerFrame - cursor);
-            for (int i = 0; i < take; i++) _staging[cursor + i] = list[i];
+            uint dstBase = (uint)cursor;
+            for (int i = 0; i < take; i++)
+            {
+                _staging[cursor + i] = list[i];
+                _stagingMeta[cursor + i] = new GpuFoliageCullMeta { CenterRadius = bounds[i], DstBase = dstBase, BatchIndex = batchIdx, IsImpostor = 1u };
+            }
             _impBatches.Add(new FoliageRenderPass.Batch(model, cursor, take));
             cursor += take;
+            batchIdx++;
         }
 
-        _pass.Stage(_staging, cursor, _lod0Batches, _impBatches);
+        _pass.Stage(_staging, _stagingMeta, cursor, _lod0Batches, _impBatches);
 
         // Submit nearest shadow-casting LOD0 trees/boulders into SceneRayTracingManager.Foliage for hardware RT shadows
         // Solid trunks/rocks use mask 0xFF (cast shadows everywhere); leaf canopies use MaskCanopy (cast shadows onto ground/grass/player
@@ -268,7 +309,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     }
 
     /// <summary>Looks up what drawing a plant takes. Null if it has no model.</summary>
-    private ResolvedInstance? Resolve(int sIdx, in Vector3D<double> position, Quaternion rotation, float scale, Vector4 tint, float windPhase)
+    private ResolvedInstance? Resolve(int sIdx, in Vector3D<double> position, Quaternion rotation, float scale, Vector4 tint, float windPhase, float shelter = 0f)
     {
         var sp = _speciesArr[sIdx];
         var model = _modelsArr[sIdx] ??= _loader!.GetOrLoad(sp);
@@ -292,11 +333,12 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             FadeBand = MathF.Max(2f, sp.CrossFadeMeters),
             ImpostorDist = impDist,
             MaxDistSq = maxDist * maxDist,
+            Shelter = shelter,
             Flags = (byte)((hasImpostor ? 1 : 0) | ((sp.CastShadows && hasShadowMesh) ? 2 : 0))
         };
     }
 
-    private ResolvedInstance[] ResolveInstances(List<FoliageInstance> raw, out Vector3D<double> boundsCenter, out float boundsRadius)
+    private ResolvedInstance[] ResolveInstances(List<FoliageInstance> raw, FoliageZoneSnapshot zones, out Vector3D<double> boundsCenter, out float boundsRadius)
     {
         boundsCenter = default;
         boundsRadius = 0f;
@@ -306,7 +348,8 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         {
             var inst = raw[i];
             if (!_speciesToIdx.TryGetValue(inst.SpeciesId, out int sIdx)) continue;
-            if (Resolve(sIdx, inst.PlanetLocalPos, inst.PlanetLocalRot, inst.Scale, inst.Tint, inst.WindPhase) is { } resolved) list.Add(resolved);
+            float shelter = zones.WindShelterAt(inst.PlanetLocalPos);
+            if (Resolve(sIdx, inst.PlanetLocalPos, inst.PlanetLocalRot, inst.Scale, inst.Tint, inst.WindPhase, shelter) is { } resolved) list.Add(resolved);
         }
         if (list.Count == 0) return Array.Empty<ResolvedInstance>();
 
@@ -497,8 +540,9 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
                     PosScale = new Vector4(rel, inst.Scale),
                     Rotation = new Vector4(worldRot.X, worldRot.Y, worldRot.Z, worldRot.W),
                     TintPhase = inst.TintPhase,
-                    FadeParams = new Vector4(fade, 0f, dist, 0f)
+                    FadeParams = new Vector4(fade, 0f, dist, inst.Shelter)
                 });
+                _lod0Bounds[inst.SpeciesIdx].Add(new Vector4(centerRel, inst.CullRadius + 0.5f));
 
                 if ((inst.Flags & 2) != 0 && distSq < (float)(ShadowCasterRadius * ShadowCasterRadius))
                 {
@@ -532,6 +576,7 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
                     TintPhase = inst.TintPhase,
                     FadeParams = new Vector4(fade, 1f, dist, 0f)
                 });
+                _impBounds[inst.SpeciesIdx].Add(new Vector4(centerRel, inst.CullRadius + 0.5f));
             }
         }
     }
@@ -552,10 +597,11 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         _single.Clear();
     }
 
-    /// <summary>Adds a species or changes it, and grows its model anew. Everything scattered is looked up again.</summary>
+    /// <summary>Adds a species or changes it, and grows its model anew. Everything scattered is looked up again unless <paramref name="invalidateScattered"/> is false (e.g. editor drafts).</summary>
     /// <param name="design">What to grow it from. Null: the design that the species names.</param>
+    /// <param name="invalidateScattered">False for stage-only drafts that are never scattered on any planet.</param>
     /// <returns>What grew from <paramref name="design"/>.</returns>
-    public GrownPlant? Define(FoliageSpeciesPrototype species, PlantDesignPrototype? design = null)
+    public GrownPlant? Define(FoliageSpeciesPrototype species, PlantDesignPrototype? design = null, bool invalidateScattered = true)
     {
         EnsureSpeciesLoaded();
         // Cells that are being scattered read the old tables.
@@ -566,8 +612,10 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             Array.Resize(ref _speciesArr, index + 1);
             Array.Resize(ref _modelsArr, index + 1);
             Array.Resize(ref _lod0Lists, index + 1);
+            Array.Resize(ref _lod0Bounds, index + 1);
             Array.Resize(ref _impLists, index + 1);
-            (_lod0Lists[index], _impLists[index]) = ([], []);
+            Array.Resize(ref _impBounds, index + 1);
+            (_lod0Lists[index], _lod0Bounds[index], _impLists[index], _impBounds[index]) = ([], [], [], []);
         }
         _speciesArr[index] = species;
         if ((_loader!.Forget(species.ID) ?? _modelsArr[index]) is { } old)
@@ -575,13 +623,28 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             _pass.Release(old);
             _loader.Unload(old);
         }
-        _planets.Clear();
+        if (invalidateScattered) _planets.Clear();
         // Without a design it is made when something needs it.
         _modelsArr[index] = null;
         if (design == null) return null;
-        (_modelsArr[index], var plant) = _loader.Grow(species, design);
+        (_modelsArr[index], var plant) = _loader.Grow(species, design, buildShadows: invalidateScattered);
         return plant;
     }
+
+    /// <summary>Frees a stage-only species (such as the Plant Editor draft) so its GPU buffers, textures, and descriptor sets are not leaked when closing an editor.</summary>
+    public void Undefine(string speciesId)
+    {
+        if (_loader == null || !_speciesToIdx.TryGetValue(speciesId, out int index)) return;
+        if ((_loader.Forget(speciesId) ?? _modelsArr[index]) is { } old)
+        {
+            _pass.Release(old);
+            _loader.Unload(old);
+        }
+        _modelsArr[index] = null;
+    }
+
+    /// <summary>Reloads custom leaf/petal parts from disk so newly added models appear immediately in the Plant Editor.</summary>
+    public void ReloadPlantParts() => _loader?.ReloadParts();
 
     private void EnsureSpeciesLoaded()
     {
@@ -602,11 +665,15 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
         _speciesArr = list.ToArray();
         _modelsArr = new FoliageModelAsset?[_speciesArr.Length];
         _lod0Lists = new List<GpuFoliageInstance>[_speciesArr.Length];
+        _lod0Bounds = new List<Vector4>[_speciesArr.Length];
         _impLists = new List<GpuFoliageInstance>[_speciesArr.Length];
+        _impBounds = new List<Vector4>[_speciesArr.Length];
         for (int i = 0; i < _speciesArr.Length; i++)
         {
             _lod0Lists[i] = new List<GpuFoliageInstance>(64);
+            _lod0Bounds[i] = new List<Vector4>(64);
             _impLists[i] = new List<GpuFoliageInstance>(512);
+            _impBounds[i] = new List<Vector4>(512);
         }
     }
 

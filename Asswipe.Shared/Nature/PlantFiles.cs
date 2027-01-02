@@ -46,27 +46,76 @@ public static class PlantFiles
     /// The species of a design. What <paramref name="was"/> says about where the plant grows and how far it is seen stays; what
     /// follows from the shape is worked out.
     /// </summary>
-    public static FoliageSpeciesPrototype Species(PlantDesignPrototype design, FoliageSpeciesPrototype? was)
+    public static FoliageSpeciesPrototype Species(PlantDesignPrototype design, FoliageSpeciesPrototype? was, GrownPlant? grown = null)
     {
         bool tall = design.Kind is PlantKind.Palm or PlantKind.Tree;
+        bool flower = design.Kind == PlantKind.Flower;
         var s = was != null ? StateCopy.Of(was) : new FoliageSpeciesPrototype
         {
             MinSlopeDot = 0.75f,
+            MinAltitude = design.Kind == PlantKind.Palm ? 0.8f : 1.5f,
             SinkMeters = tall ? 0.2f : 0.04f,
             AlignToSlope = tall ? 0.05f : 0.4f,
-            Lod0Distance = tall ? 60f : 46f,
+            Lod0Distance = tall ? 60f : (flower ? 38f : 46f),
             // Small plants are gone before a flat picture would pay.
             ImpostorDistance = tall ? 1000f : 0f,
             CrossFadeMeters = 10f,
             WindStrength = tall ? 0.16f : 0.05f,
             WindFlutter = MathF.Min(0.05f, design.LeafLength * 0.05f),
-            PomDepth = 0f
+            PomDepth = design.Bark == PlantBark.Smooth ? 0f : 0.025f,
+            ShadeTolerance = design.Kind switch
+            {
+                PlantKind.Palm => 0.25f,
+                PlantKind.Tree => 0.45f,
+                PlantKind.Vine => 0.80f,
+                PlantKind.Bush => 0.72f,
+                _ => 0.30f
+            },
+            MoisturePreference = design.Kind switch
+            {
+                PlantKind.Palm => 0.55f,
+                PlantKind.Vine => 0.65f,
+                PlantKind.Bush => 0.45f,
+                _ => 0.25f
+            },
+            EdgeAffinity = design.Kind switch
+            {
+                PlantKind.Flower => 0.65f,
+                PlantKind.Bush => 0.45f,
+                PlantKind.Vine => 0.35f,
+                _ => 0.18f
+            },
+            CohortSpread = tall ? 0.68f : 0.40f,
+            ClumpAffinity = flower ? 0.62f : (tall ? 0.35f : 0.50f)
         };
         (s.ID, s.Plant, s.ModelPath) = (design.ID, design.ID, string.Empty);
         s.Category = tall ? FoliageCategory.Tree : FoliageCategory.Shrub;
+        s.Stratum = design.Kind switch
+        {
+            PlantKind.Palm or PlantKind.Tree => FoliageStratum.Canopy,
+            PlantKind.Flower => FoliageStratum.GroundCover,
+            _ => FoliageStratum.Shrub
+        };
+        if (grown != null)
+        {
+            var (low, high) = grown.Bounds();
+            float reach = MathF.Max(MathF.Max(-low.X, high.X), MathF.Max(-low.Z, high.Z));
+            s.CrownRadius = MathF.Round(Math.Clamp(reach * 0.82f, flower ? 0.35f : 0.65f, 8.0f), 2);
+        }
+        else if (s.CrownRadius <= 0.01f)
+        {
+            s.CrownRadius = design.Kind switch
+            {
+                PlantKind.Palm => MathF.Round(Math.Clamp(design.LeafLength * 0.9f, 1.8f, 6.0f), 2),
+                PlantKind.Tree => MathF.Round(Math.Clamp((design.BranchLength + design.LeafLength) * 0.82f, 2.0f, 8.0f), 2),
+                PlantKind.Flower => 0.45f,
+                _ => MathF.Round(Math.Clamp(design.Height * 0.65f, 0.7f, 2.2f), 2)
+            };
+        }
         s.ColliderKind = tall ? FoliageColliderKind.TrunkCapsule : FoliageColliderKind.None;
-        (s.ColliderRadius, s.ColliderHeight) = tall ? (design.StemRadius, MathF.Max(0.5f, design.Height * 0.9f)) : (0f, 0f);
-        s.CastShadows = tall || design.Height > 1f;
+        (s.ColliderRadius, s.ColliderHeight) = tall ? (MathF.Max(0.12f, design.StemRadius), MathF.Max(0.5f, design.Height * 0.9f)) : (0f, 0f);
+        // Only tall canopy trees/palms cast hardware RT shadows so understory bushes/vines never starve the 32-slot RT shadow budget!
+        s.CastShadows = tall;
         return s;
     }
 }

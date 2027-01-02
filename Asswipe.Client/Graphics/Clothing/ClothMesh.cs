@@ -35,6 +35,7 @@ public sealed class ClothMesh
     public static MeshData Build(ClothBody body, SoftPart part, int layer)
     {
         if (part.Kind == SoftKind.Belt) return ClothBelt.Build(body, part, layer);
+        if (part.Kind is SoftKind.Scabbard or SoftKind.Holster) return ClothScabbard.Build(body, part, layer);
         var cloth = new ClothMesh(body, part, layer);
         cloth.Cut();
         cloth.LiftOff();

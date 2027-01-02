@@ -1,0 +1,87 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: WildFlower
+  kind: Flower
+  starter: false
+  seed: 53
+  height: 0.68
+  bend: 0.28
+  crook: 0.24
+  stems: 5
+  stemRadius: 0.011
+  spread: 38
+  bark: Smooth
+  stemColor: [0.16, 0.40, 0.14]
+  roots: 0
+  rootReach: 1.5
+  branches: 0
+  splits: 1
+  branchLength: 1.0
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 7
+  leafLength: 0.32
+  leafWidth: 0.10
+  droop: 72
+  fold: 0.18
+  leafColor: [0.12, 0.36, 0.12]
+  leafTipColor: [0.38, 0.58, 0.20]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 5
+  bloomSize: 0.17
+  petal: Petal
+  petals: 8
+  petalWidth: 0.42
+  open: 68
+  petalColor: [0.92, 0.88, 0.72]
+  petalTipColor: [0.98, 0.96, 0.86]
+  coreColor: [0.95, 0.74, 0.12]
+
+- type: foliageSpecies
+  id: WildFlower
+  modelPath: ''
+  plant: WildFlower
+  category: Shrub
+  minScale: 0.75
+  maxScale: 1.25
+  minSlopeDot: 0.76
+  minAltitude: 1.0
+  maxAltitude: 650
+  sinkMeters: 0.04
+  alignToSlope: 0.48
+  lod0Distance: 36
+  impostorDistance: 0
+  crossFadeMeters: 8
+  alphaCutoff: 0.44
+  windStrength: 0.06
+  windFlutter: 0.03
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 96
+  pomDepth: 0
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: GroundCover
+  crownRadius: 0.40
+  shadeTolerance: 0.22
+  moisturePreference: 0.25
+  edgeAffinity: 0.78
+  cohortSpread: 0.35
+  clumpAffinity: 0.72
+
+- type: entity
+  id: WildFlower
+  parent: Plant
+  components:
+  - type: Plant
+    species: WildFlower

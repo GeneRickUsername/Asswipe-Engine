@@ -286,4 +286,22 @@ public sealed class FoliageZoneSnapshot
 
         return new ZoneEvaluation(MathF.Max(0f, density), scale, promoted, seedOffset, tint);
     }
+
+    /// <summary>
+    /// Returns systemic wind shelter [0..0.72] near settlement buildings / clearing zones so plants tucked leeward of
+    /// walls and roofs stay calmer than exposed forest canopies (Alan Wake 2–style wind masking).
+    /// </summary>
+    public float WindShelterAt(in Vector3D<double> planetLocalPos)
+    {
+        if (_zones.Length == 0) return 0f;
+        float maxW = 0f;
+        for (int i = 0; i < _zones.Length; i++)
+        {
+            ref readonly var z = ref _zones[i];
+            if (z.DensityMultiplier > 0.25f) continue;
+            float w = z.WeightAt(planetLocalPos, clearancePadding: 6.5f);
+            if (w > maxW) maxW = w;
+        }
+        return maxW * 0.72f;
+    }
 }

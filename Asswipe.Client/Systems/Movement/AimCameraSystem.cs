@@ -108,7 +108,7 @@ public sealed class AimCameraSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
-        bool inGame = _screens.CurrentScreen.Length == 0 && !_console.IsOpen;
+        bool inGame = _screens.HasStarted && _screens.CurrentScreen.Length == 0 && !_console.IsOpen;
         if (Enabled && inGame && !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.ToggleCamera))
         {
             View.FirstPerson = !View.FirstPerson;

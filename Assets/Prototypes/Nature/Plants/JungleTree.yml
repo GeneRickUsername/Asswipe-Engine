@@ -68,9 +68,16 @@
   solidMaterialId: 3
   leafMaterialId: 13
   impostorCellSize: 128
-  pomDepth: 0
+  pomDepth: 0.025
   silhouettePom: false
   silhouetteCurvature: 0.85
+  stratum: Canopy
+  crownRadius: 4.1
+  shadeTolerance: 0.45
+  moisturePreference: 0.45
+  edgeAffinity: 0.18
+  cohortSpread: 0.72
+  clumpAffinity: 0.35
 
 - type: entity
   id: JungleTree

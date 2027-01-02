@@ -334,11 +334,13 @@ public static class PlanetFoliage
                     if (slopeDot < species.MinSlopeDot) continue;
 
                     // Coastal geomorphology scatter rules:
-                    //  - Keep non-palm trees & bushes off gentle sandy beaches (< 3.0 m above sea level)
+                    //  - Keep non-coastal trees & bushes off gentle sandy beaches (< 3.0 m above sea level), while allowing
+                    //    coastal-adapted palms (MinAltitude < 1.2 m, including PalmTree, JunglePalm, and Plant Editor palms)
                     //  - Keep flat sandy swash beaches clean of boulders while clustering talus boulders at steep cliff bases
                     bool coastalRockCandidate = species.Category == FoliageCategory.Rock && altAboveSea < 6.0f;
+                    bool coastalAdapted = species.MinAltitude < 1.2f && species.Category == FoliageCategory.Tree;
                     if (altAboveSea < 3.0f && slopeDot > 0.91f && species.Category is FoliageCategory.Tree or FoliageCategory.Shrub &&
-                        !string.Equals(species.ID, "PalmTree", StringComparison.OrdinalIgnoreCase))
+                        !coastalAdapted)
                         continue;
 
                     // Topographic wetness (Laplacian curvature over ~5 m neighborhood: positive in gullies, negative on ridges)
