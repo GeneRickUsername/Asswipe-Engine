@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Version = "dev",
     [string]$Rid = "win-x64",
     [ValidateSet("All", "Full", "Scoped", "ScopedLite")]
@@ -142,7 +142,20 @@ foreach ($topo in $topologies) {
         }
 
         if ($pkg -eq "Full") {
-            Copy-Item -Recurse -Force (Join-Path $RepoRoot "Assets") (Join-Path $StageDir "Assets")
+            # Full runtime Assets (every map, prototype, model, texture, shader + pre-baked generated textures — never raw CAD/Blender/Python sources)
+            $srcAssets = Join-Path $RepoRoot "Assets"
+            $dstAssets = Join-Path $StageDir "Assets"
+            $authoringExts = @(".step", ".stp", ".fcstd", ".fcstd1", ".blend", ".blend1", ".py", ".pyc", ".psd", ".xcf")
+            Get-ChildItem -Path $srcAssets -Recurse -File | ForEach-Object {
+                $rel = $_.FullName.Substring($srcAssets.Length).TrimStart('\', '/')
+                $relNorm = $rel.Replace('\', '/')
+                if ($authoringExts -contains $_.Extension.ToLowerInvariant()) { return }
+                if ($relNorm -match '(^|/)parts_step/|(^|/)__pycache__/') { return }
+                $target = Join-Path $dstAssets $rel
+                $dir = Split-Path $target -Parent
+                if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+                Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+            }
             Copy-Item -Recurse -Force (Join-Path $GenTexCache "Ground") (Join-Path $StageDir "Assets\Textures\Ground")
             Copy-Item -Recurse -Force (Join-Path $GenTexCache "Trims")  (Join-Path $StageDir "Assets\Textures\Trims")
         } else {
