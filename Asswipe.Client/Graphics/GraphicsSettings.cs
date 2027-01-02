@@ -26,7 +26,7 @@ public sealed class GraphicsSettings
     public GraphicsQuality Quality { get; set; } = GraphicsQuality.Medium;
 
     /// <summary>Lamps, the strongest at each place, that throw shadows there. The sun always does.</summary>
-    [YamlIgnore] public int ShadowedLamps => Quality == GraphicsQuality.Low ? 2 : AllShadows;
+    [YamlIgnore] public int ShadowedLamps => Quality == GraphicsQuality.Low ? 2 : 4;
     /// <summary>Share of the rays for bounced light that are traced in a frame.</summary>
     [YamlIgnore] public float BounceLightEffort => Quality == GraphicsQuality.Low ? 0.5f : 1f;
 

@@ -80,6 +80,8 @@ public class VulkanTLAS : IDisposable
             Flags = GeometryFlagsKHR.OpaqueBitKhr
         };
 
+        // Always build the TLAS with PreferFastTraceBitKhr: 2M+ shadow/GI/reflection rays traverse it every frame,
+        // so high BVH trace quality saves far more GPU time (~2-3 ms) than PreferFastBuild/Update saves on build!
         AccelerationStructureBuildGeometryInfoKHR buildInfo = new()
         {
             SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,

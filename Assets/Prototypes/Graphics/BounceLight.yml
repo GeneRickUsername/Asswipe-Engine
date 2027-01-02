@@ -2,7 +2,10 @@
 - type: bounceLight
   id: Default
   # Rays traced in a frame, at most. Fewer is faster, and slower to follow a change.
-  raysPerFrame: 300000
+  raysPerFrame: 16384
+  # Converge in 10 passes instead of 18 and cap bounce ray reach to 120 m (sky beyond that anyway)
+  passes: 10
+  farthest: 120
   # Memory for light that is remembered. More of the places one has been keep their light.
   megabytes: 256
   # Up to this far (m) from the camera probes are 1 m apart.

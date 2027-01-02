@@ -31,7 +31,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     [Dependency] private EffectViewBuffer _view = default!;
 
     public const int MostHotAirs = 16, MostGlares = 48;
-    private const int Blooms = 7;
+    private const int Blooms = 5;
     private const uint FocusSet = 0, BokehSet = 1, ShapeSet = 2, DownSet = 3, UpSet = DownSet + Blooms, FlareSet = UpSet + Blooms, DirtSet = FlareSet + 1, GlareSet = DirtSet + 1, SetCount = GlareSet + 1;
 
     /// <summary>What air is hot this frame, the nearest first.</summary>
@@ -60,7 +60,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     private DescriptorSet _toneSet, _edgeSet;
     private DescriptorPool _pool;
     private Sampler _linear;
-    private bool _fresh, _cleared;
+    private bool _fresh, _cleared, _hadHotAirs;
 
     public void Initialize()
     {
@@ -152,7 +152,9 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         if (!bloom && !_cleared) foreach (var image in _blooms.Append(_flare!)) image.Clear(cmd, fresh: false);
         _cleared = !bloom;
 
-        Send(cmd, _hot, HotAirs, MostHotAirs);
+        bool hasHot = HotAirs.Count > 0;
+        if (hasHot || _hadHotAirs || _fresh) Send(cmd, _hot, HotAirs, MostHotAirs);
+        _hadHotAirs = hasHot;
         bool glares = settings.Bloom && Glares.Count > 0;
         if (glares) Send(cmd, _glares, Glares, MostGlares);
         if (Focus.Z > 0f || Focus.W > 0f)

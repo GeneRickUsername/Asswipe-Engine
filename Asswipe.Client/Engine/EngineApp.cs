@@ -427,11 +427,14 @@ public abstract class EngineApp : EngineClass, IDisposable
             RenderFrameContext.ViewportHeight = (int)swapchain.Extent.Height;
             RenderFrameContext.ViewportWidth = (int)swapchain.Extent.Width;
 
-            // Never skip stateful simulation compute (local water waves, local wind PDE, footstep/surface interaction)!
+            // Never skip stateful simulation compute (local water waves, local wind PDE, footstep/surface interaction),
+            // but rate-limit bypass submits to ~60 Hz (16 ms) so 140+ Hz CPU ticks don't spam the graphics queue and
+            // cause WDDM preemption stalls on the in-flight graphics frame!
             bool ranCompute = false;
-            if (!RenderFrameContext.MapEditorView && swapchain.TryBeginComputeBypass(out CommandBuffer computeCmd))
+            float accumSimDt = _pendingSimComputeDt + deltaTime;
+            if (!RenderFrameContext.MapEditorView && accumSimDt >= 0.016f && swapchain.TryBeginComputeBypass(out CommandBuffer computeCmd))
             {
-                float simDt = MathF.Min(_pendingSimComputeDt + deltaTime, 0.10f);
+                float simDt = MathF.Min(accumSimDt, 0.10f);
                 _pendingSimComputeDt = 0f;
                 RenderFrameContext.SimComputeDeltaTime = simDt;
                 IoCManager.TryResolve<Asswipe.Client.Systems.Ground.SurfaceInteractionSystem>()?.Update(simDt);
@@ -445,7 +448,7 @@ public abstract class EngineApp : EngineClass, IDisposable
             }
             else
             {
-                _pendingSimComputeDt = MathF.Min(_pendingSimComputeDt + deltaTime, 0.25f);
+                _pendingSimComputeDt = MathF.Min(accumSimDt, 0.25f);
             }
 
             GpuTimers.RecordRenderDecision(rendered: false, ranComputeBypass: ranCompute);

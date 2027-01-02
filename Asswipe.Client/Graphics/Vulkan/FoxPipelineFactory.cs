@@ -89,7 +89,8 @@ public static class FoxPipelineFactory
             Binding(15, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // what a ray has hit (SceneHitTable)
             Binding(16, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // wormholes near the camera (MouthTable)
             Binding(17, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit), // planet SPOM albedo+roughness map
-            Binding(18, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit)); // planet SPOM height+water+slope map
+            Binding(18, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit), // planet SPOM height+water+slope map
+            Binding(19, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit)); // half-res RT sun shadow mask
 
     // =========================================================================
     // PIPELINE CREATION BUILDER WRAPPER

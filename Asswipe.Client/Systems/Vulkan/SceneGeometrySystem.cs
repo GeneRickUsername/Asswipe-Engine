@@ -47,11 +47,11 @@ public sealed class SceneGeometrySystem : EntitySystem
     [Dependency] private SurfaceInteractionPass _interaction = default!;
 
     private const int MaxInstancesPerBatch = 512;
-    private const string MeshPipeline = "gbuffer", GlassPipeline = "glass", GroundPipeline = "terrain";
+    private const string MeshPipeline = "gbuffer", MeshCutoutPipeline = "gbuffer_cutout", GlassPipeline = "glass", GroundPipeline = "terrain";
     /// <summary>A whole number of ground texture tiles (m).</summary>
     private const double TexturePeriod = 16384;
 
-    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass, bool GlassOnly, DescriptorSet Material);
+    private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass, bool GlassOnly, bool Cutout, DescriptorSet Material);
     private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius, Planet Planet, Vector3D<double> At, double Width);
 
     /// <param name="Pose">Where its space lies in the one that is drawn.</param>
@@ -109,7 +109,9 @@ public sealed class SceneGeometrySystem : EntitySystem
 
     private readonly Dictionary<Matrix4x4[], uint> _uploadedPalettes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<List<MaterialSlot>, (uint Offset, uint Count)> _uploadedSlots = new(ReferenceEqualityComparer.Instance);
-    private readonly List<(Entity Entity, uint MeshId, SpacePose? Pose, DescriptorSet Material, bool GlassOnly)> _items = new();
+    private readonly List<(Entity Entity, uint MeshId, SpacePose? Pose, DescriptorSet Material, bool GlassOnly, bool Cutout, int DistBucket)> _items = new();
+    private readonly List<Batch> _opaqueBatches = new();
+    private readonly List<Batch> _cutoutBatches = new();
     private readonly List<Batch> _glassBatches = new();
     private readonly List<(Patch Patch, float DistSq)> _visiblePatches = new();
 
@@ -177,21 +179,44 @@ public sealed class SceneGeometrySystem : EntitySystem
 
             var matSet = _material.DefaultMaterialDescriptorSet;
             bool glassOnly = false;
+            bool cutout = true;
             if (e.Has<MaterialComponent>())
             {
                 ref var mc = ref e.Get<MaterialComponent>();
                 if (mc.DescriptorSet.Handle != 0) matSet = mc.DescriptorSet;
-                if (mc.Slots is { Count: 1 } sl && sl[0].IsGlass) glassOnly = true;
+                if (mc.Slots is { Count: > 0 } sl)
+                {
+                    if (sl.Count == 1 && sl[0].IsGlass) glassOnly = true;
+                    // Pure opaque surface-material meshes (no glass slots, no Bayer-dithered mud roads) use the
+                    // zero-discard gbuffer.frag with layout(early_fragment_tests) in; for native single-pass Early-Z!
+                    cutout = glassOnly;
+                    if (!cutout)
+                    {
+                        for (int si = 0; si < sl.Count; si++)
+                        {
+                            if (sl[si].IsGlass || sl[si].Type == SurfaceMaterial.Mud)
+                            {
+                                cutout = true;
+                                break;
+                            }
+                        }
+                    }
+                }
             }
-            _items.Add((e, mesh.MeshId, pose, matSet, glassOnly));
+            // Coarse 20 m front-to-back distance bucket preserves instancing while drawing foreground roads/houses first!
+            int distBucket = Math.Min((int)(Math.Sqrt(distSq) * (1.0 / 20.0)), 64);
+            _items.Add((e, mesh.MeshId, pose, matSet, glassOnly, cutout, distBucket));
         });
         if (useFrustum) CulledMeshesLastFrame = culled;
-        // Sort by (GlassOnly, Material, MeshId) so opaque entities never interleave with glass-only panes
-        // and all entities sharing a trim sheet & mesh draw in one instanced call!
+        // Sort by (GlassOnly, Cutout, DistBucket, Material, MeshId): opaque front-to-back first, then cutout, then glass.
         _items.Sort((a, b) =>
         {
             int g = a.GlassOnly.CompareTo(b.GlassOnly);
             if (g != 0) return g;
+            int k = a.Cutout.CompareTo(b.Cutout);
+            if (k != 0) return k;
+            int d = a.DistBucket.CompareTo(b.DistBucket);
+            if (d != 0) return d;
             int c = a.Material.Handle.CompareTo(b.Material.Handle);
             return c != 0 ? c : a.MeshId.CompareTo(b.MeshId);
         });
@@ -203,9 +228,11 @@ public sealed class SceneGeometrySystem : EntitySystem
             uint mesh = _items[start].MeshId, first = (uint)region + RenderFrameContext.GlobalInstanceOffset;
             var mat = _items[start].Material;
             bool batchGlassOnly = _items[start].GlassOnly;
+            bool batchCutout = _items[start].Cutout;
+            int batchBucket = _items[start].DistBucket;
             int count = 0;
             bool glass = batchGlassOnly;
-            for (; start + count < _items.Count && _items[start + count].GlassOnly == batchGlassOnly && _items[start + count].MeshId == mesh && _items[start + count].Material.Handle == mat.Handle && count < MaxInstancesPerBatch
+            for (; start + count < _items.Count && _items[start + count].GlassOnly == batchGlassOnly && _items[start + count].Cutout == batchCutout && _items[start + count].DistBucket == batchBucket && _items[start + count].MeshId == mesh && _items[start + count].Material.Handle == mat.Handle && count < MaxInstancesPerBatch
                    && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame; count++, RenderFrameContext.GlobalInstanceOffset++)
             {
                 if (!glass) glass |= HasGlass(_items[start + count].Entity);
@@ -216,7 +243,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 Warn(ref _instanceOverflowWarned, $"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
                 break;
             }
-            scene.Batches.Add(new Batch(mesh, (uint)count, first, glass, batchGlassOnly, mat));
+            scene.Batches.Add(new Batch(mesh, (uint)count, first, glass, batchGlassOnly, batchCutout, mat));
             start += count;
         }
         GatherGround(slot, scene);
@@ -397,11 +424,21 @@ public sealed class SceneGeometrySystem : EntitySystem
     {
         if (!_scenes.TryGetValue(slot, out var scene)) return;
         var viewProjection = (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat();
-        if (scene.Batches.Count > 0) DrawMeshes(cmd, MeshPipeline, scene.Batches, viewProjection, skipGlassOnly: true);
+        if (scene.Batches.Count > 0)
+        {
+            _opaqueBatches.Clear();
+            _cutoutBatches.Clear();
+            for (int i = 0; i < scene.Batches.Count; i++)
+            {
+                var b = scene.Batches[i];
+                if (b.GlassOnly) continue;
+                if (b.Cutout) _cutoutBatches.Add(b);
+                else _opaqueBatches.Add(b);
+            }
+            if (_opaqueBatches.Count > 0) DrawMeshes(cmd, MeshPipeline, _opaqueBatches, viewProjection, skipGlassOnly: true);
+            if (_cutoutBatches.Count > 0) DrawMeshes(cmd, MeshCutoutPipeline, _cutoutBatches, viewProjection, skipGlassOnly: true);
+        }
         if (scene.Patches.Count == 0) return;
-        var ground = Bind(cmd, GroundPipeline, &viewProjection);
-        DescriptorSet bound = default;
-        Buffer indices = default;
         var bounds = new ViewBounds(viewProjection);
         var eyeRelOrigin = (eye - scene.Origin).ToFloat();
         _visiblePatches.Clear();
@@ -412,8 +449,12 @@ public sealed class SceneGeometrySystem : EntitySystem
             if (!bounds.Shows(patch.Middle, patch.Radius)) continue;
             _visiblePatches.Add((patch, Vector3.DistanceSquared(patch.Middle, eyeRelOrigin)));
         }
-        // Front-to-back terrain patch sort maximizes hardware Early-Z rejection of occluded SPOM ground pixels!
+        if (_visiblePatches.Count == 0) return;
+        // Front-to-back terrain patch sort + layout(early_fragment_tests) rejects occluded hills/ground in hardware!
         _visiblePatches.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
+        var ground = Bind(cmd, GroundPipeline, &viewProjection);
+        DescriptorSet bound = default;
+        Buffer indices = default;
         for (int i = 0; i < _visiblePatches.Count; i++)
         {
             var patch = _visiblePatches[i].Patch;
@@ -473,11 +514,11 @@ public sealed class SceneGeometrySystem : EntitySystem
         }
     }
 
-    private unsafe VulkanPipelineBuilder Bind(CommandBuffer cmd, string id, Matrix4x4* viewProjection)
+    private unsafe VulkanPipelineBuilder Bind(CommandBuffer cmd, string id, Matrix4x4* viewProjection, ShaderStageFlags pushStages = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit)
     {
         var pipeline = _pipeline.GetPipeline(id);
         _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
-        _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Matrix4x4), viewProjection);
+        _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, pushStages, 0, (uint)sizeof(Matrix4x4), viewProjection);
         return pipeline;
     }
 

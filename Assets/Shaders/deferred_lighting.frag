@@ -62,6 +62,7 @@ layout(std430, set = 0, binding = 8) readonly buffer LightClusters { uint u_Clus
 #define SKY_VIEW 13
 #define PLANET_SPOM_ALBEDO 17
 #define PLANET_SPOM_HEIGHT 18
+layout(set = 0, binding = 19) uniform sampler2D u_SunShadow; // half-res (0.5x) RT sun shadow mask (RGB shadow, A valid)
 #include "sky.glsl"
 #include "glow.glsl"
 #define MOUTHS 16
@@ -156,8 +157,13 @@ vec3 TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistanc
 
     vec3 rayOrigin = worldPos + (N * normalCoeff) + (rayDir * dirCoeff);
 
-    // The start is small since rayOrigin was already moved, and the end moves with it.
-    return LightThroughMasked(rayOrigin, 0.001, rayDir, maxDistance - (dirCoeff * 2.0), cullMask);
+    // Use pure hardware-opaque traversal (zero candidate-triangle loop) beyond 45 m or on foliage/grass where
+    // colored glass transmission shadows are invisible; keep full multi-pane glass shadows up close (< 45 m).
+    float rayFar = max(maxDistance - (dirCoeff * 2.0), 0.0);
+    if (distToCam > 45.0 || materialId == 13u) {
+        return LightThroughOpaqueMasked(rayOrigin, 0.001, rayDir, rayFar, cullMask);
+    }
+    return LightThroughMasked(rayOrigin, 0.001, rayDir, rayFar, cullMask);
 }
 
 // =============================================================================
@@ -186,6 +192,7 @@ void main() {
     ivec2 pixelCoord = ivec2(gl_FragCoord.xy);
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_DepthMap, 0));
     float depth = texelFetch(u_DepthMap, pixelCoord, 0).r;
+    float depthGrad = fwidth(depth); // uniform control flow (required by GLSL/SPIR-V & Mesa lavapipe)
 
     // Background / Sky Handling (reversed Z: nothing drawn leaves the cleared 0)
     if (depth <= 0.0) {
@@ -272,6 +279,7 @@ void main() {
 
         if (lightType == 0) { // Directional Light
             L = normalize(-light.direction.xyz);
+            maxDistance = distToCam < 80.0 ? 220.0 : (distToCam < 250.0 ? 500.0 : 2000.0);
         } 
         else if (lightType == 1) { // Point Light
             vec3 lightVec = light.position.xyz - worldPos;
@@ -297,18 +305,58 @@ void main() {
             attenuation *= spotIntensity;
         }
 
-        // Early backface culling: skip raytracing if the surface faces away from the light (and the scattering wrap)
+        vec3 radiance = light.color.rgb * light.color.a * attenuation;
+        // Early backface & negligible-radiance culling: skip RT shadow ray if facing away or at negligible falloff tail
         float NdotLRaw = dot(N, L);
         float NdotL = max(NdotLRaw, 0.0);
         float wrapped = wrap > 0.0 ? max((NdotLRaw + wrap) / (1.0 + wrap), 0.0) : NdotL;
         vec3 shadowFactor = vec3(0.0);
 
-        if (wrapped > 0.0 || isCanopyLeaf) {
-            bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
-            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam, materialId, shadowMask) : vec3(1.0);
+        float radPeak = max(radiance.r, max(radiance.g, radiance.b));
+        if ((wrapped > 0.0 || isCanopyLeaf) && (lightType == 0u || radPeak * max(wrapped, 0.25) > 0.004)) {
+            bool farGrass = (materialId == 13u && !isCanopyLeaf && distToCam > 55.0);
+            if (farGrass) {
+                shadowFactor = vec3(1.0);
+            } else if (li == 0u && lightType == 0u) {
+                // Edge-exact half-res RT shadow upsample:
+                // 1) Even-even pixels (25%) are the EXACT pixels traced by sun_shadow.comp -> reuse directly with 0 RT rays!
+                // 2) Uniform depth-continuous 2x2 tiles (~70% more) reuse s00 directly using fwidth(depth) so flat grazing
+                //    roads/floors stay on the fast path while true silhouette & shadow edges (~5%) refine at native 1080p!
+                ivec2 halfSize = textureSize(u_SunShadow, 0);
+                ivec2 fullSize = textureSize(u_DepthMap, 0);
+                ivec2 h00 = min(pixelCoord >> 1, halfSize - 1);
+                vec4 s00 = texelFetch(u_SunShadow, h00, 0);
+                if (((pixelCoord.x | pixelCoord.y) & 1) == 0 && s00.a > 0.5) {
+                    shadowFactor = s00.rgb;
+                } else {
+                    ivec2 h10 = min(h00 + ivec2(1, 0), halfSize - 1);
+                    ivec2 h01 = min(h00 + ivec2(0, 1), halfSize - 1);
+                    ivec2 h11 = min(h00 + ivec2(1, 1), halfSize - 1);
+                    vec4 s10 = texelFetch(u_SunShadow, h10, 0);
+                    vec4 s01 = texelFetch(u_SunShadow, h01, 0);
+                    vec4 s11 = texelFetch(u_SunShadow, h11, 0);
+                    bool allValid = min(min(s00.a, s10.a), min(s01.a, s11.a)) > 0.5;
+                    vec3 sMax = max(max(s00.rgb, s10.rgb), max(s01.rgb, s11.rgb));
+                    vec3 sMin = min(min(s00.rgb, s10.rgb), min(s01.rgb, s11.rgb));
+                    vec3 sDiff = sMax - sMin;
+                    bool uniformShadow = max(sDiff.r, max(sDiff.g, sDiff.b)) < 0.06;
+                    bool depthOk = false;
+                    if (allValid && uniformShadow) {
+                        float d00 = texelFetch(u_DepthMap, min(h00 * 2, fullSize - 1), 0).r;
+                        float d10 = texelFetch(u_DepthMap, min(h10 * 2, fullSize - 1), 0).r;
+                        float d01 = texelFetch(u_DepthMap, min(h01 * 2, fullSize - 1), 0).r;
+                        float d11 = texelFetch(u_DepthMap, min(h11 * 2, fullSize - 1), 0).r;
+                        float dTol = max(depthGrad * 3.5, depth * 0.05) + 1e-5;
+                        depthOk = max(max(abs(depth - d00), abs(depth - d10)), max(abs(depth - d01), abs(depth - d11))) <= dTol;
+                    }
+                    shadowFactor = depthOk ? s00.rgb : TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam, materialId, shadowMask);
+                }
+            } else {
+                bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
+                shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam, materialId, shadowMask) : vec3(1.0);
+            }
         }
 
-        vec3 radiance = light.color.rgb * light.color.a * attenuation;
         // Sunlight comes through the planet's air: redder and weaker when low, gone once the planet is in the way.
         // Uses camera-relative (u_Air.camera.xyz + fromCamera) to stay exact even on 6,371 km Earth-scale planets!
         if (float(lightType == 0u) * u_Air.sunLight.a > 0.5) {
@@ -367,7 +415,8 @@ void main() {
         ambient = mix(min(ambient, open), open, smoothstep(0.7, 1.0, distToCam / (u_ProbePlaces.look.x * float(1 << PROBE_LEVELS))));
         if (materialId != WATER) ambient *= SeaLeavesSky(worldPos);
     }
-    if (pc.clusterParams.z > 0.5) {
+    // Skip expensive 3D probe SSBO fetches past 110 m in open daylight (outdoor hills use fast sky ambient!)
+    if (pc.clusterParams.z > 0.5 && (distToCam < 110.0 || u_ProbePlaces.skyLight.a <= 0.5)) {
         float known = ProbeLight(worldPos, N, bounced);
         ambient = mix(ambient, bounced / PI, known);
     }

@@ -85,3 +85,8 @@
       descriptorType: CombinedImageSampler
       count: 1
       stageFlags: FragmentBit
+    # Half-resolution (0.5x) RT sun shadow mask (sun_shadow.comp) for edge-exact bilateral upsampling
+    - binding: 19
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit

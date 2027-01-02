@@ -285,11 +285,13 @@ public sealed class LocalFluidSystem : EntitySystem
             PlanetInfo        = new Vector4(settings.Radius, settings.MaxElevationInMeters, ground.SeaLevelRatio, Math.Max(_seaImpulses.Count, _windImpulses.Count))
         };
 
+        bool seaActive = altAboveSea < 28.0 && ground.SeaLevelRatio > 0.001f;
         _pass.StageFrame(ubo,
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_seaImpulses),
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_windImpulses),
             deltaTime,
-            requestClear: switchedPlanet);
+            requestClear: switchedPlanet,
+            seaActive: seaActive);
     }
 
     private void QueueTerrainBuild(Entity planet, PlanetGround ground, PlanetComponent settings, Vector3D<double> seaAnchor, Vector3D<double> windAnchor, Vector3 tanU, Vector3 tanV, bool reset)

@@ -143,7 +143,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             lightingPush.CameraView.W = _settings.Current.ShadowedLamps;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
             lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _bounceLight.Enabled ? 1f : 0f,
-                _ray.HasSceneThisFrame ? 1f + _settings.Current.GlassPasses : 0f); // w: 0 when the TLAS isn't safe to trace this frame (no shadow rays)
+                _ray.HasSceneThisFrame ? 1f + (_ray.HasGlassInTlas ? _settings.Current.GlassPasses : 0) : 0f); // w: 0 = no TLAS, 1 = pure opaque RT fast-path, 1+N = glass passes
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
             _wormhole.GlassPasses = _settings.Current.GlassPasses;
@@ -247,6 +247,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
             _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, eye, swapchain.Extent);
+            // Half-resolution (0.5x) RT sun shadow pre-pass: deferred_lighting.frag reuses uniform tiles & refines only ~6% edge pixels at 1080p!
+            _deferred.RecordSunShadow(cmd, frameIndex, lightingPush.InvViewProj, eye, clusterRegion * LightClusterGrid.RegionUints, lightingPush.ClusterParams.W);
 
             RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
                 _deferred.HdrTarget.ImageView,

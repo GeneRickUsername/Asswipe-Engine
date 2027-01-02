@@ -1,5 +1,8 @@
 #version 450
 
+// Terrain has zero discard statements: enforce hardware Early-Z so ground behind buildings/cobbles is rejected before shading!
+layout(early_fragment_tests) in;
+
 layout(location = 0) in vec3 fragNormal;
 layout(location = 1) in vec3 fragClimate;
 layout(location = 2) in vec3 fragTexturePos;
@@ -13,6 +16,7 @@ layout(location = 9) in vec3 fragRelPos;
 layout(location = 10) in vec3 fragPlanetPos;
 layout(location = 11) flat in uvec2 fragInteractInfo;
 layout(location = 12) flat in float fragRelief;
+layout(location = 13) in vec2 fragMacro;
 
 vec3 Turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec3 TurnInv(vec4 q, vec3 v) { return Turn(vec4(-q.xyz, q.w), v); }
@@ -390,12 +394,11 @@ void main() {
         return;
     }
 
-    // Scale-invariant macro breakup: blends crisp meter-scale breakup near ground into unit-sphere continental/regional
-    // detail at aerial & orbital altitudes so planets look detailed from 3 km to 6,371 km Earth scale!
+    // Low-frequency 45 m & 285 m macro breakup evaluated per-vertex in terrain.vert (saves 32 3D hashes/px!)
     bool underwater = height < seaLevel;
     float orbBlend = smoothstep(350.0, 2400.0, camDist);
-    float macroMid = mix(fbm2(fragTexturePos * 0.022), fbm2(sphereDir * 48.0 + vec3(7.3, 19.1, 3.7)), orbBlend);
-    float macroFar = mix(fbm2(fragTexturePos * 0.0035 + vec3(41.7, 17.3, 9.1)), fbm2(sphereDir * 15.0 + vec3(2.1, 5.4, 11.8)), orbBlend);
+    float macroMid = fragMacro.x;
+    float macroFar = fragMacro.y;
 
     // Subtle aerial/orbital mountain-ridge macro normal relief so continents & ranges catch crisp raking sunlight from the air!
     if (orbBlend > 0.05 && !underwater) {
@@ -442,24 +445,32 @@ void main() {
     proj.signUp = sign(geomN);
     proj.camDist = camDist;
     proj.viewPlanet = camDist > 1e-4 ? normalize(TurnInv(fragTurn, -fragRelPos)) : planetUp;
-    // Disable micro-POM underwater (invisible through wavy refracting sea); extend cleanly out to 85 m on rock cliffs & soil
-    proj.pomWeight = underwater ? 0.0 : (1.0 - smoothstep(35.0, 85.0, camDist));
+    // Disable micro-POM underwater (invisible through wavy refracting sea); crisp out to 50 m (sub-pixel beyond 50 m)
+    proj.pomWeight = underwater ? 0.0 : (1.0 - smoothstep(24.0, 50.0, camDist));
 
-    vec3 weights = pow(abs(geomN), vec3(7.0));
+    // Fast 6th-power triplanar weights (3 multiplies instead of 3 transcendental pow() calls!)
+    vec3 absN = abs(geomN);
+    vec3 a2 = absN * absN;
+    vec3 weights = a2 * a2 * a2;
     weights /= max(weights.x + weights.y + weights.z, 1e-5);
     weights = max(weights - 0.02, 0.0);
     proj.weights = weights / max(weights.x + weights.y + weights.z, 1e-5);
+
+    // 3-tap hex stochastic tiling matters up close; past 18 m (10 m secondary), mip filtering + 28 m midDetail +
+    // per-vertex macro breakup eliminate tiling at 1/3 the texture bandwidth!
+    bool primarySimple = underwater || camDist > 18.0;
+    bool secondarySimple = underwater || camDist > 10.0;
 
     uint primaryLayer = ROCK_LAYER;
     Ground ground;
     if (steep >= 0.999) {
         // Pure deep seabed or sheer coastal cliff: skip biome search & biomeA/biomeB sampling entirely!
         float strataBand = 0.88 + 0.20 * sin(height * reliefM * 2.2 + macroMid * 4.5);
-        ground = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar, !underwater, underwater);
+        ground = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar, !underwater, primarySimple);
     } else if (beachMask >= 0.99 && steep <= 0.01) {
         // Pure sandy beach or sunlit shallow sandy bay: skip biome search (fast single-layer sand!)
         primaryLayer = SAND_LAYER;
-        ground = sampleGround(SAND_LAYER, BEACH_SAND_A, BEACH_SAND_B, BEACH_SAND_C, proj, geomN, macroMid, macroFar, !underwater, underwater);
+        ground = sampleGround(SAND_LAYER, BEACH_SAND_A, BEACH_SAND_B, BEACH_SAND_C, proj, geomN, macroMid, macroFar, !underwater, primarySimple);
     } else {
         // Noise-warped climate lookup breaks straight geometric biome lines into natural interlocking transitions
         vec2 climateWarp = vec2(macroMid - 0.5, macroFar - 0.5) * 0.045;
@@ -488,23 +499,23 @@ void main() {
 
         BiomeData a = globalBiomes[fragBiomeOffset + nearest];
         primaryLayer = beachMask > 0.5 ? SAND_LAYER : a.groundLayer;
-        ground = sampleGround(a.groundLayer, a.color.rgb, a.colorB.rgb, a.colorC.rgb, proj, geomN, macroMid, macroFar, true, underwater);
+        ground = sampleGround(a.groundLayer, a.color.rgb, a.colorB.rgb, a.colorC.rgb, proj, geomN, macroMid, macroFar, true, primarySimple);
 
         // Wider organic height-blended biome border (0.085 climate span)
         float border = clamp(0.5 - (secondDistance - nearestDistance) / 0.085, 0.0, 1.0);
         if (count > 1u && border > 0.01) {
             BiomeData b = globalBiomes[fragBiomeOffset + second];
-            ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj, geomN, macroMid, macroFar, false, underwater), border);
+            ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj, geomN, macroMid, macroFar, false, secondarySimple), border);
         }
 
         if (beachMask > 0.01) {
-            Ground sand = sampleGround(SAND_LAYER, BEACH_SAND_A, BEACH_SAND_B, BEACH_SAND_C, proj, geomN, macroMid, macroFar, false, underwater);
+            Ground sand = sampleGround(SAND_LAYER, BEACH_SAND_A, BEACH_SAND_B, BEACH_SAND_C, proj, geomN, macroMid, macroFar, false, secondarySimple);
             ground = heightBlend(ground, sand, beachMask);
         }
 
         if (steep > 0.01) {
             float strataBand = 0.88 + 0.20 * sin(height * reliefM * 2.2 + macroMid * 4.5);
-            Ground rock = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar, false, underwater);
+            Ground rock = sampleGround(ROCK_LAYER, ROCK_COLOR * strataBand, ROCK_COLOR_B * strataBand, ROCK_COLOR_C, proj, geomN, macroMid, macroFar, false, secondarySimple);
             ground = heightBlend(ground, rock, steep);
         }
 
@@ -513,7 +524,7 @@ void main() {
         float snowSlope = 1.0 - smoothstep(0.24, 0.48, slope);
         float snowMask = snowAlt * snowSlope;
         if (snowMask > 0.01 && a.groundLayer != SNOW_LAYER) {
-            Ground snow = sampleGround(SNOW_LAYER, SNOW_COLOR, SNOW_COLOR_B, SNOW_COLOR_C, proj, geomN, macroMid, macroFar, false, false);
+            Ground snow = sampleGround(SNOW_LAYER, SNOW_COLOR, SNOW_COLOR_B, SNOW_COLOR_C, proj, geomN, macroMid, macroFar, false, secondarySimple);
             ground = heightBlend(ground, snow, snowMask);
         }
     }

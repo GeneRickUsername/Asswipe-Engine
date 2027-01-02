@@ -32,6 +32,16 @@ public sealed class ProbeCache(int most, BounceLightPrototype rules)
     public List<ProbeKey> Gone { get; } = [];
     /// <summary>Chunks in sight that aren't finished, as of the last frame.</summary>
     public int Waiting { get; private set; }
+    /// <summary>True when any nearby visible chunk (levels 0..2) is unseen or just suddenly disturbed (Passes &lt;= 1).</summary>
+    public bool HasUrgent(double now)
+    {
+        for (int i = 0; i < _pending.Count; i++)
+        {
+            var c = _pending[i];
+            if (!c.Gone && c.Passes <= 1 && c.Key.Level <= 2 && now - c.Looked <= rules.SeenFor) return true;
+        }
+        return false;
+    }
 
     public ProbeChunk? Find(in ProbeKey key) => _chunks.GetValueOrDefault(key);
 

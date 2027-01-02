@@ -98,6 +98,8 @@ float ProbeSample(int frame, int level, vec3 there, vec3 n, out vec3 irradiance)
         if (slot == 0u) continue;
         vec3 ww = mix(1.0 - w, w, vec3(o));
         float share = ww.x * ww.y * ww.z;
+        // Skip near-zero trilinear corners (< 2% weight): cuts scattered 64-byte SSBO probe reads nearly in half!
+        if (share < 0.02) continue;
         known += share * trust;
         ivec3 at = cell & (PROBE_SIDE - 1);
         uint probe = ((slot - 1u) * uint(PROBE_SIDE * PROBE_SIDE * PROBE_SIDE) + uint((at.z * PROBE_SIDE + at.y) * PROBE_SIDE + at.x)) * 4u;
@@ -126,20 +128,20 @@ float ProbeLightIn(int frame, vec3 there, vec3 facing, out vec3 irradiance) {
     float share = ownKnown * (first < PROBE_LEVELS - 1 ? 1.0 - ProbeBlend(level) : 1.0);
     irradiance = own * share;
     rest -= share;
-    for (int next = first + 1; next < PROBE_LEVELS && rest > 0.004; next++) {
-        float known = ProbeSample(frame, next, there, facing, light) * rest;
+    // Cap cascade fallback to at most 1 coarser level (or 1 finer if completely empty) so partially loaded borders
+    // never cascade across all 5 levels (was up to 40 probes = 160 SSBO reads per pixel!).
+#ifndef PROBE_SINGLE_LEVEL
+    if (rest > 0.08 && first + 1 < PROBE_LEVELS) {
+        float known = ProbeSample(frame, first + 1, there, facing, light) * rest;
         irradiance += light * known;
         rest -= known;
     }
-    if (rest > 0.004) {
-        irradiance += own * (ownKnown * rest);
-        rest *= 1.0 - ownKnown;
-        for (int next = first - 1; next >= 0 && rest > 0.004; next--) {
-            float known = ProbeSample(frame, next, there, facing, light) * rest;
-            irradiance += light * known;
-            rest -= known;
-        }
+    if (rest > 0.5 && first - 1 >= 0) {
+        float known = ProbeSample(frame, first - 1, there, facing, light) * rest;
+        irradiance += light * known;
+        rest -= known;
     }
+#endif
     float found = 1.0 - rest;
     if (found <= 0.0) return 0.0;
     irradiance /= found;
