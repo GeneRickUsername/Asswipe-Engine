@@ -51,6 +51,8 @@ public sealed class AltClickSystem : EntitySystem
 
     /// <summary>How near (m) the cursor's line must pass to an item to pick it.</summary>
     public const float ClickRadius = 0.18f;
+    /// <summary>How far (m) from the feet a hatch can be, overhead as well, and how far from the eye it is looked for.</summary>
+    private const float HatchReach = 2.6f, HatchRay = 8f;
 
     /// <summary>This near (m) to an item's middle, the cursor means it and not what it lies on.</summary>
     private const float OnItem = 0.09f;
@@ -265,6 +267,15 @@ public sealed class AltClickSystem : EntitySystem
             best = miss;
             target = it;
         });
+        // A hatch or a door, unless something nearer is in front of it.
+        if (!ghost && HatchSystem.UnderCursor(Core.World, origin, dir, HatchRay, out float hatchFar) is var hatch && hatch != Entity.Null && !(target != Entity.Null && best <= OnItem) &&
+            !(picked && miss <= AttachedPickupSystem.SlotRadius && depth < hatchFar) && !(_chairs.UnderCursor(origin, dir, out _, out float seatFar) && seatFar < hatchFar))
+        {
+            var lidHit = origin + (dir * hatchFar).ToDouble();
+            string label = Describe($"Hatch #{hatch.Id}", lidHit);
+            InRange = (lidHit - feet).Length <= HatchReach;
+            return InRange ? DispatchAltClick(hatch, label + "   ", lidHit) : label + "   too far";
+        }
         // A chair, unless the cursor is right on something that lies on it or that a body wears in front of it.
         if (!ghost && _chairs.UnderCursor(origin, dir, out var chair, out float chairFar) && !(target != Entity.Null && best <= OnItem) &&
             !(picked && miss <= AttachedPickupSystem.SlotRadius && depth < chairFar))

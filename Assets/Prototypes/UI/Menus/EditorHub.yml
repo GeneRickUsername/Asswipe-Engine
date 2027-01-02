@@ -31,7 +31,7 @@
         name: MapEditorButton
         components:
         - type: WidgetRect
-          size: [149, 46]
+          size: [118, 46]
         - type: WidgetText
           text: Map Editor
         - type: WidgetClickAction
@@ -40,16 +40,25 @@
         name: FactoryFloorButton
         components:
         - type: WidgetRect
-          size: [149, 46]
+          size: [118, 46]
         - type: WidgetText
           text: Factory Floor
         - type: WidgetClickAction
           action: screen:FactoryFloor
       - widget: MenuButton
+        name: HullEditorButton
+        components:
+        - type: WidgetRect
+          size: [118, 46]
+        - type: WidgetText
+          text: Hull Editor
+        - type: WidgetClickAction
+          action: screen:HullEditor
+      - widget: MenuButton
         name: PlantEditorButton
         components:
         - type: WidgetRect
-          size: [149, 46]
+          size: [118, 46]
         - type: WidgetText
           text: Plant Editor
         - type: WidgetClickAction
@@ -58,7 +67,7 @@
         name: ColliderEditorButton
         components:
         - type: WidgetRect
-          size: [149, 46]
+          size: [118, 46]
         - type: WidgetText
           text: Collider Editor
         - type: WidgetClickAction

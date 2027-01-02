@@ -52,6 +52,30 @@ public sealed class HatchSystem : EntitySystem
         return true;
     }
 
+    /// <summary>How much faster than <see cref="HatchComponent.OpenSpeed"/> a lid starts, to get all the way while it slows down.</summary>
+    private const float Push = 1.6f;
+
+    /// <summary>Gives a lid a push that opens it, or shuts it.</summary>
+    public static void Swing(ref HatchComponent hatch, bool open)
+    {
+        if (hatch.Locked) return;
+        (hatch.IsOpen, hatch.ManualDrag, hatch.HingeVelocity) = (open, false, hatch.OpenSpeed * (open ? Push : -Push));
+    }
+
+    /// <summary>The hatch whose lid, or whose opening if it is open, a line from the eye goes through first.</summary>
+    public static Entity UnderCursor(Arch.Core.World world, Vector3D<double> origin, Vector3 dir, float reach, out float distance)
+    {
+        Entity found = Entity.Null;
+        float nearest = reach;
+        world.Query(in Hatches, (Entity e, ref HatchComponent hatch, ref TransformComponent t) =>
+        {
+            var half = Vector3.Max(hatch.LidSize * 0.5f, new Vector3(0.05f));
+            if (Asswipe.Shared.Maps.MapMath.RayBox(Vector3.Zero, dir, (t.Position - origin).ToFloat(), t.Rotation, half, nearest, out float far, out _) && far <= nearest) (found, nearest) = (e, far);
+        });
+        distance = nearest;
+        return found;
+    }
+
     /// <summary>Applies 1D manual hinge drag to a hatch (blocked if dogged/locked from the inside).</summary>
     public static bool DragHatch(ref HatchComponent hatch, float delta, float dt)
     {
@@ -103,7 +127,9 @@ public sealed class HatchSystem : EntitySystem
                 return;
             }
             if (!hatch.IsOpen)
-                ev.Result = "Alt-click: Open hatch";
+                ev.Result = hatch.IsDoor ? "Alt-click: Open door" : "Alt-click: Open hatch";
+            else if (hatch.IsDoor)
+                ev.Result = "Alt-click: Shut door";
             else if (actorInside)
                 ev.Result = ev.Actor.Has<SeatedComponent>() && hatch.SupportsTurnedOut
                     ? (hatch.TurnedOut ? "Alt-click: Button up / Close hatch" : "Alt-click: Turn out / Exit hatch")
@@ -123,9 +149,17 @@ public sealed class HatchSystem : EntitySystem
                 ev.Result = "Hatch is locked from inside.";
                 return;
             }
-            hatch.IsOpen = true;
+            Swing(ref hatch, open: true);
             DirtyReliable<HatchComponent>(entity.Owner);
             ev.Result = "Hatch opened.";
+            return;
+        }
+
+        if (hatch.IsDoor)
+        {
+            Swing(ref hatch, open: false);
+            DirtyReliable<HatchComponent>(entity.Owner);
+            ev.Result = "Door shut.";
             return;
         }
 

@@ -39,6 +39,7 @@ public static class CraftDesign
             "shermanturretwelded" => HullPresets.CreateShermanTurret(castRounded: false),
             "stationring" or "ring" => HullPresets.CreateStationRing(),
             "shuttlehull" or "shuttle" => HullPresets.CreatePlaneFuselage(length: 9.0f, width: 3.6f, height: 2.8f, smooth: false, canopyGlass: true),
+            "shiphull" or "ship" => HullPresets.CreateBoatHull(length: 24.0f, beam: 6.6f, depth: 3.4f, openDeck: false),
             "bargehull" or "barge" => HullPresets.CreateBoatHull(length: 12.0f, beam: 4.6f, depth: 1.5f, hardChine: true),
             "stationbay" or "dock" => HullPresets.CreateStationRing(majorRadius: 8.0f, corridorWidth: 3.4f, corridorHeight: 3.0f, segments: 8, smooth: false),
             _ => HullPresets.CreateArmorPlate()
@@ -115,6 +116,7 @@ public static class CraftDesign
         public List<float[]> V { get; set; } = new();      // [x, y, z, r, g, b, a]
         public List<float[]> E { get; set; } = new();      // [a, b, crease]
         public List<FaceDto> F { get; set; } = new();
+        public List<StampDto>? St { get; set; }
     }
 
     private sealed class FaceDto
@@ -125,6 +127,44 @@ public static class CraftDesign
         public int Slot { get; set; }
         public int S { get; set; }
         public float D { get; set; }
+    }
+
+    /// <summary>A <see cref="HullStamp"/>: P is where it is, O which way it faces, Z its numbers in the order of <see cref="StampNumbers"/>.</summary>
+    private sealed class StampDto
+    {
+        public int I { get; set; }
+        public int On { get; set; }
+        public string N { get; set; } = string.Empty;
+        public float[] P { get; set; } = [];
+        public float[] O { get; set; } = [];
+        public bool U { get; set; }
+        public bool Mi { get; set; }
+        public bool NoRoof { get; set; }
+        public int S { get; set; }
+        public int F { get; set; }
+        public int M { get; set; }
+        public int Slot { get; set; }
+        public float[] Z { get; set; } = [];
+    }
+
+    private static float[] StampNumbers(HullStamp s) =>
+        [R(s.Width), R(s.Height), R(s.Corner), R(s.RimWidth), R(s.RimHeight), R(s.Rise), R(s.Taper), R(s.RoofPeak), R(s.ThicknessMm), R(s.Turn)];
+
+    private static StampDto Pack(HullStamp s) => new()
+    {
+        I = s.Id, On = s.Parent, N = s.Name, P = [R(s.Position.X), R(s.Position.Y), R(s.Position.Z)], O = [R(s.Out.X), R(s.Out.Y), R(s.Out.Z)], U = s.Upright, Mi = s.Mirror, NoRoof = !s.Roof,
+        S = (int)s.Shape, F = (int)s.Fill, M = (int)s.Material, Slot = s.Paint, Z = StampNumbers(s)
+    };
+
+    private static HullStamp? Unpack(StampDto d)
+    {
+        if (d.P.Length < 3 || d.O.Length < 3 || d.Z.Length < 10 || d.I <= 0) return null;
+        return new HullStamp
+        {
+            Id = d.I, Parent = d.On, Name = d.N, Position = new(d.P[0], d.P[1], d.P[2]), Out = new(d.O[0], d.O[1], d.O[2]), Upright = d.U, Mirror = d.Mi, Roof = !d.NoRoof,
+            Shape = (HullStampShape)d.S, Fill = (HullStampFill)d.F, Material = (HullMaterialKind)d.M, Paint = d.Slot,
+            Width = d.Z[0], Height = d.Z[1], Corner = d.Z[2], RimWidth = d.Z[3], RimHeight = d.Z[4], Rise = d.Z[5], Taper = d.Z[6], RoofPeak = d.Z[7], ThicknessMm = d.Z[8], Turn = d.Z[9]
+        };
     }
 
     private sealed class FrameDto
@@ -163,6 +203,7 @@ public static class CraftDesign
                 D = R(f.DetailTileMetres)
             });
         }
+        if (cage.Stamps.Count > 0) dto.St = cage.Stamps.ConvertAll(Pack);
         return JsonSerializer.Serialize(dto, JsonOpts);
     }
 
@@ -192,6 +233,8 @@ public static class CraftDesign
                 if (e.Length >= 3)
                     cage.SetEdgeCrease((int)e[0], (int)e[1], e[2]);
             }
+            foreach (var s in dto.St ?? [])
+                if (Unpack(s) is { } stamp) cage.Stamps.Add(stamp);
             cage.MarkDirty();
             return cage;
         }

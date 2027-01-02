@@ -1,0 +1,401 @@
+# Hull Editor (Editor Selector > Hull Editor). HullEditorSystem drives every named widget.
+# Actions:
+#   hull:hull-dropdown, hull:new:<preset>, hull:revert, hull:save   the hull
+#   hull:group:<group>, hull:stamp:<hullStamp id>                   what the next click stamps into it
+#   hull:slide:<id>                                                 the numbers of what is picked (HullSlider.cs)
+#   hull:shape-dropdown, hull:fill-dropdown, hull:paint-dropdown    the rest of it
+#   hull:mirror, hull:roof, hull:copy, hull:remove
+#   hull:deck                                                       plating over the deck, or none
+#   hull:points, hull:whole, hull:frame                             corners to drag, the whole hull, and the view
+- type: widget
+  id: HullStampButton
+  parent: SmallButton
+  components:
+  - type: WidgetRect
+    size: [148, 24]
+  - type: WidgetText
+    text: ""
+    fontSize: 13
+    padding: [4, 3, 4, 3]
+  - type: WidgetClickAction
+    action: ""
+
+- type: widget
+  id: HullEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: HullEditor
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      pivot: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: HULLS
+        font: stencil
+        fontSize: 24
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorDropButton
+      name: HullLabel
+      components:
+      - type: WidgetRect
+        size: [300, 26]
+      - type: WidgetClickAction
+        action: hull:hull-dropdown
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Start a new one"
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Ship"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:ShipHull
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Boat"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:BoatHull
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Barge"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:BargeHull
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Tank"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:ShermanWelded
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Round tank"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:ShermanCast
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Turret"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:ShermanTurret
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Plane"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:PlaneSmooth
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Shuttle"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:ShuttleHull
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Plate"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:new:ArmorPlate
+    - widget: AnimEditorSection
+      name: StampHint
+      components:
+      - type: WidgetText
+        text: "Stamp: pick one, then click the hull"
+    - name: StampList
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 3
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Save (another name makes a new hull)"
+    - widget: TextField
+      name: NameInput
+      components:
+      - type: WidgetRect
+        size: [300, 28]
+      - type: WidgetText
+        fontSize: 13
+        padding: [8, 4, 8, 4]
+      - type: WidgetTextInput
+        placeholder: hull name
+        action: hull:save
+        maxLength: 64
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 24]
+        - type: WidgetText
+          text: "Revert"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:revert
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 24]
+        - type: WidgetText
+          text: "Save"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:save
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetShortcut
+          key: S
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+  - name: PickedPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [332, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: AnimEditorSection
+      name: PickedLabel
+      components:
+      - type: WidgetText
+        text: "The whole hull"
+    - widget: HRow
+      name: ChoiceRow
+      children:
+      - widget: AnimEditorDropButton
+        name: ShapeLabel
+        components:
+        - type: WidgetRect
+          size: [150, 26]
+        - type: WidgetClickAction
+          action: hull:shape-dropdown
+      - widget: AnimEditorDropButton
+        name: FillLabel
+        components:
+        - type: WidgetRect
+          size: [150, 26]
+        - type: WidgetClickAction
+          action: hull:fill-dropdown
+    - widget: AnimEditorDropButton
+      name: PaintLabel
+      components:
+      - type: WidgetRect
+        size: [304, 26]
+      - type: WidgetClickAction
+        action: hull:paint-dropdown
+    - widget: HRow
+      name: StampButtons
+      children:
+      - widget: SmallButton
+        name: MirrorButton
+        components:
+        - type: WidgetRect
+          size: [108, 24]
+        - type: WidgetText
+          text: "Both sides: off"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:mirror
+      - widget: SmallButton
+        name: RoofButton
+        components:
+        - type: WidgetRect
+          size: [66, 24]
+        - type: WidgetText
+          text: "Roof: on"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:roof
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [48, 24]
+        - type: WidgetText
+          text: "Copy"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:copy
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [58, 24]
+        - type: WidgetText
+          text: "Delete"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:remove
+    - widget: SmallButton
+      name: DeckButton
+      components:
+      - type: WidgetRect
+        size: [304, 24]
+      - type: WidgetText
+        text: "Open the deck"
+        fontSize: 13
+      - type: WidgetClickAction
+        action: hull:deck
+    - name: SliderList
+      components:
+      - type: WidgetRect
+        size: [308, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 3
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PointsButton
+        components:
+        - type: WidgetRect
+          size: [130, 24]
+        - type: WidgetText
+          text: "Reshape the hull"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:points
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [86, 24]
+        - type: WidgetText
+          text: "Whole hull"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:whole
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [80, 24]
+        - type: WidgetText
+          text: "Show all"
+          fontSize: 13
+          padding: [4, 3, 4, 3]
+        - type: WidgetClickAction
+          action: hull:frame
+    - widget: DimMonoLabel
+      name: InfoLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "Click: pick   drag: move   Q/E: turn   Del: delete   RMB: orbit   wheel: zoom   MMB: pan   Ctrl+Z/Y: undo/redo"

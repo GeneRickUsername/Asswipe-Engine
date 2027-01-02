@@ -73,7 +73,7 @@ public static class HullPresets
     /// <summary>
     /// V-hull boat / gunboat with creased keel, knife-edge pinched bow, open deck cockpit, solid foredeck, and transom stern.
     /// </summary>
-    public static HullCage CreateBoatHull(float length = 8.0f, float beam = 2.8f, float depth = 1.4f, bool hardChine = true)
+    public static HullCage CreateBoatHull(float length = 8.0f, float beam = 2.8f, float depth = 1.4f, bool hardChine = true, bool openDeck = true)
     {
         var cage = new HullCage { SubdivisionLevel = hardChine ? 0 : 1 };
         // Cross-section profile (6 points per station, CCW looking from +Z to -Z):
@@ -109,7 +109,7 @@ public static class HullPresets
                 int next = (i + 1) % ringVerts;
                 // Deck sectors (2->3 and 3->4): open cockpit aft/mid, closed foredeck near bow!
                 bool isDeck = i is 2 or 3;
-                var sector = (isDeck && s < 2) ? HullSectorKind.Open : HullSectorKind.Solid;
+                var sector = (isDeck && s < 2 && openDeck) ? HullSectorKind.Open : HullSectorKind.Solid;
                 cage.AddFace([b0 + i, b1 + i, b1 + next, b0 + next],
                     thicknessMm: isDeck ? 18f : 28f,
                     material: HullMaterialKind.StructuralSteel,

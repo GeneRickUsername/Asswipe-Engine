@@ -66,7 +66,7 @@ public sealed class CraftMeshSystem : EntitySystem
             var t = e.Get<TransformComponent>();
             var scl = t.Scale == default ? Vector3.One : t.Scale;
             Sync(e, ViewKind.Hull, cage.Revision, t.Position, NormalizeOrId(t.Rotation), scl, comp.Collide,
-                slots => HullCageMesher.BuildMesh(cage, slots));
+                slots => HullCageMesher.SharedMesh(cage, slots));
         }
 
         _scratch.Clear();
@@ -155,7 +155,7 @@ public sealed class CraftMeshSystem : EntitySystem
             Drop(existing);
         }
 
-        int slotCount = owner.Has<MaterialComponent>() && owner.Get<MaterialComponent>().Slots is { Count: > 0 } sl ? sl.Count : 6;
+        int slotCount = owner.Has<MaterialComponent>() && owner.Get<MaterialComponent>().Slots is { Count: > 0 } sl ? sl.Count : HullMaterials.Paints.Length;
         var meshData = build(slotCount);
         var view = new BuiltView { Revision = revision, Position = pos, Rotation = rot, Scale = scale, Seen = true };
 
@@ -176,10 +176,7 @@ public sealed class CraftMeshSystem : EntitySystem
         if (meshData.SolidIndices.Count > 0)
         {
             var drawn = UploadSubmesh(view, owner, pos, rot, scale, meshData.SolidVertices, meshData.SolidIndices, isGlass: false);
-            if (drawn != Entity.Null && owner.Has<MaterialComponent>())
-                AddComponent(drawn, new MaterialComponent { Slots = owner.Get<MaterialComponent>().Slots.ToList() });
-            else if (drawn != Entity.Null)
-                AddComponent(drawn, DefaultCraftMaterials());
+            if (drawn != Entity.Null) AddComponent(drawn, MaterialsOf(owner));
         }
 
         if (meshData.GlassIndices.Count > 0)
@@ -198,6 +195,23 @@ public sealed class CraftMeshSystem : EntitySystem
     private Entity UploadSubmesh(BuiltView view, Entity owner, Vector3D<double> pos, Quaternion rot, Vector3 scale,
         List<CraftMeshVertex> srcVerts, List<uint> indices, bool isGlass)
     {
+        uint meshId = _meshes.UploadDynamicMesh(ToVertices(srcVerts, isGlass), indices.ToArray());
+        if (meshId == 0) return Entity.Null;
+
+        var drawn = SpawnEntity();
+        AddComponent(drawn, new TransformComponent { Position = pos, Rotation = rot, Scale = scale });
+        AddComponent(drawn, new TransformDirtyComponent());
+        AddComponent(drawn, new RenderMeshComponent { MeshId = meshId });
+        view.Drawn.Add((drawn, meshId));
+        return drawn;
+    }
+
+    /// <summary>The materials that an entity was given, or the usual ones.</summary>
+    internal static MaterialComponent MaterialsOf(Entity owner) =>
+        owner.Has<MaterialComponent>() && owner.Get<MaterialComponent>().Slots is { Count: > 0 } own ? new MaterialComponent { Slots = own.ToList() } : DefaultCraftMaterials();
+
+    internal static Vertex[] ToVertices(List<CraftMeshVertex> srcVerts, bool isGlass)
+    {
         var verts = new Vertex[srcVerts.Count];
         for (int i = 0; i < srcVerts.Count; i++)
         {
@@ -212,17 +226,10 @@ public sealed class CraftMeshSystem : EntitySystem
                 UV2 = s.UV2
             };
         }
-        uint meshId = _meshes.UploadDynamicMesh(verts, indices.ToArray());
-        if (meshId == 0) return Entity.Null;
-
-        var drawn = SpawnEntity();
-        AddComponent(drawn, new TransformComponent { Position = pos, Rotation = rot, Scale = scale });
-        AddComponent(drawn, new TransformDirtyComponent());
-        AddComponent(drawn, new RenderMeshComponent { MeshId = meshId });
-        view.Drawn.Add((drawn, meshId));
-        return drawn;
+        return verts;
     }
 
+    /// <summary>In the order of <see cref="HullMaterials.Paints"/>.</summary>
     private static MaterialComponent DefaultCraftMaterials() => new()
     {
         Slots =
@@ -238,7 +245,13 @@ public sealed class CraftMeshSystem : EntitySystem
             // 4: WoodDeck (marine teak / timber)
             new MaterialSlot(SurfaceMaterial.Wood,  new Vector3(0.44f, 0.29f, 0.15f), new Vector3(0.34f, 0.21f, 0.11f), new Vector3(0.23f, 0.15f, 0.07f)) { Dirty = 0.14f, Damage = 0.06f },
             // 5: DarkIron (structural chassis / tracks / gun metal)
-            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.17f, 0.19f, 0.22f), new Vector3(0.12f, 0.13f, 0.15f), new Vector3(0.16f, 0.09f, 0.06f)) { Dirty = 0.25f, Damage = 0.20f }
+            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.17f, 0.19f, 0.22f), new Vector3(0.12f, 0.13f, 0.15f), new Vector3(0.16f, 0.09f, 0.06f)) { Dirty = 0.25f, Damage = 0.20f },
+            // 6: White paint (deckhouses)
+            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.78f, 0.78f, 0.74f), new Vector3(0.70f, 0.70f, 0.66f), new Vector3(0.58f, 0.54f, 0.48f)) { Dirty = 0.06f, Damage = 0.02f },
+            // 7: Red lead paint
+            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.48f, 0.09f, 0.06f), new Vector3(0.36f, 0.07f, 0.05f), new Vector3(0.20f, 0.11f, 0.08f)) { Dirty = 0.12f, Damage = 0.06f },
+            // 8: Brass
+            new MaterialSlot(SurfaceMaterial.Metal, new Vector3(0.72f, 0.53f, 0.22f), new Vector3(0.56f, 0.40f, 0.16f), new Vector3(0.30f, 0.24f, 0.12f)) { Dirty = 0.10f, Damage = 0.03f }
         ]
     };
 

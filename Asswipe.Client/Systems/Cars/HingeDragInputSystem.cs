@@ -33,6 +33,9 @@ public sealed class HingeDragInputSystem : EntitySystem
     private Entity _active = Entity.Null;
     private bool _isDoor;
     private bool _spinningWheel;
+    /// <summary>How far the mouse pulled. A click that hardly moves opens the lid all the way.</summary>
+    private float _pulled;
+    private const float JustAClick = 0.03f;
 
     private readonly Dictionary<Entity, Entity> _lidVisuals = new();
     private readonly List<Entity> _hatchScratch = new();
@@ -92,6 +95,7 @@ public sealed class HingeDragInputSystem : EntitySystem
         {
             ev.Handled = true;
             hatch.ManualDrag = true;
+            _pulled = 0f;
             (_actor, _active, _isDoor, _spinningWheel) = (ev.Actor, ent.Owner, false, false);
             ev.Result = "Swinging hatch (drag mouse)";
         }
@@ -136,7 +140,12 @@ public sealed class HingeDragInputSystem : EntitySystem
             if (SkeletonHierarchy.IsAlive(_active))
             {
                 if (_isDoor && _active.Has<HingedDoorComponent>()) _active.Get<HingedDoorComponent>().ManualDrag = false;
-                else if (!_isDoor && _active.Has<HatchComponent>()) _active.Get<HatchComponent>().ManualDrag = false;
+                else if (!_isDoor && _active.Has<HatchComponent>())
+                {
+                    ref var let = ref _active.Get<HatchComponent>();
+                    let.ManualDrag = false;
+                    if (!_spinningWheel && _pulled < JustAClick) HatchSystem.Swing(ref let, open: !let.IsOpen);
+                }
             }
             _active = _actor = Entity.Null;
             _spinningWheel = false;
@@ -157,7 +166,10 @@ public sealed class HingeDragInputSystem : EntitySystem
             if (_spinningWheel)
                 HatchSystem.SpinLockWheel(ref hatch, deltaPx.X * 0.006f);
             else
+            {
+                _pulled += MathF.Abs(drag1D);
                 HatchSystem.DragHatch(ref hatch, drag1D, dt);
+            }
         }
     }
 
@@ -170,7 +182,8 @@ public sealed class HingeDragInputSystem : EntitySystem
         for (int i = 0; i < _hatchScratch.Count; i++)
         {
             Entity e = _hatchScratch[i];
-            if (!SkeletonHierarchy.IsAlive(e) || !e.Has<HatchComponent>() || !e.Has<TransformComponent>()) continue;
+            // HullLidMeshSystem draws those that are stamped into a hull.
+            if (!SkeletonHierarchy.IsAlive(e) || e.Has<Asswipe.Shared.Components.Craft.HullLidComponent>() || !e.Has<HatchComponent>() || !e.Has<TransformComponent>()) continue;
             ref var hatch = ref e.Get<HatchComponent>();
             ref var t = ref e.Get<TransformComponent>();
 

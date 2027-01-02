@@ -32,6 +32,9 @@ public sealed class CraftInteriorSystem : EntitySystem
     /// <summary>When true (e.g. while Factory Floor editor is open), runtime interactive hatch lid entities are suppressed so preview hulls never leave stray plates on the hangar floor.</summary>
     public bool SuppressRuntimeHatches;
 
+    private static readonly QueryDescription LidQuery = new QueryDescription().WithAll<HullLidComponent, HatchComponent>();
+    private readonly Dictionary<Entity, int> _openLids = new();
+
     private readonly Dictionary<(Entity Hull, int Face), Entity> _boundHatches = new();
     private readonly List<Entity> _scratch = new();
     private readonly List<Entity> _staleHatches = new();
@@ -66,6 +69,12 @@ public sealed class CraftInteriorSystem : EntitySystem
         });
         for (int i = 0; i < _staleHatches.Count; i++)
             if (_staleHatches[i].IsAlive()) DespawnEntity(_staleHatches[i]);
+
+        _openLids.Clear();
+        Core.World.Query(in LidQuery, (Entity e, ref HullLidComponent lid, ref HatchComponent hatch) =>
+        {
+            if (lid.IntoHull && !HatchSystem.IsSealed(e)) _openLids[lid.Hull] = _openLids.GetValueOrDefault(lid.Hull) + 1;
+        });
 
         _scratch.Clear();
         Core.World.Query(in HullQuery, (Entity e) => _scratch.Add(e));
@@ -175,7 +184,7 @@ public sealed class CraftInteriorSystem : EntitySystem
             comp.BuoyancyVolumeM3 = comp.EnclosedVolumeM3;
         }
 
-        int openCount = 0;
+        int openCount = _openLids.GetValueOrDefault(hull) + (cage.Stamps.Count > 0 ? HullCageMesher.SharedMesh(cage).OpenHoles : 0);
         for (int fi = 0; fi < cage.Faces.Count; fi++)
         {
             var sector = cage.Faces[fi].Sector;
@@ -229,7 +238,7 @@ public sealed class CraftInteriorSystem : EntitySystem
             if (cage == null) return;
             var rot = t.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(t.Rotation) : Quaternion.Identity;
             var scl = t.Scale == default ? Vector3.One : t.Scale;
-            var mesh = HullCageMesher.BuildMesh(cage);
+            var mesh = HullCageMesher.SharedMesh(cage);
             for (int i = 0; i < mesh.RimEdges.Count; i++)
             {
                 var rim = mesh.RimEdges[i];
@@ -306,7 +315,7 @@ public sealed class CraftInteriorSystem : EntitySystem
         length = MathF.Max(0.4f, maxV - minV);
     }
 
-    private static Quaternion BuildFaceOrientation(Vector3 normal, Vector3 tangent)
+    internal static Quaternion BuildFaceOrientation(Vector3 normal, Vector3 tangent)
     {
         Vector3 up = normal.LengthSquared() > 1e-8f ? Vector3.Normalize(normal) : Vector3.UnitY;
         Vector3 right = tangent - up * Vector3.Dot(tangent, up);

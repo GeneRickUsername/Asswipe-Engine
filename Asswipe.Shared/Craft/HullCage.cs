@@ -52,6 +52,20 @@ public static class HullMaterials
         HullMaterialKind.ArmoredGlass           => new(2500f, 0.32f, 5f, 1.00f, new(0.55f, 0.78f, 0.85f)),
         _                                       => new(7850f, 1.00f, 2f, 1.00f, new(0.35f, 0.36f, 0.38f))
     };
+
+    /// <summary>The material slots that a hull has unless its entity brings its own, by what people call them.</summary>
+    public static readonly string[] Paints = ["Olive steel", "Cast steel", "Bare aluminum", "Navy grey", "Wood", "Dark iron", "White paint", "Red paint", "Brass"];
+
+    /// <summary>The slot that looks like a material.</summary>
+    public static int PaintOf(HullMaterialKind kind) => kind switch
+    {
+        HullMaterialKind.CastSteel => 1,
+        HullMaterialKind.AluminumAlloy => 2,
+        HullMaterialKind.CompositeArmor => 3,
+        HullMaterialKind.Wood => 4,
+        HullMaterialKind.StructuralSteel => 5,
+        _ => 0
+    };
 }
 
 public struct HullVertex
@@ -116,6 +130,9 @@ public sealed class HullCage
     public List<HullVertex> Vertices { get; set; } = new();
     public List<HullEdge> Edges { get; set; } = new();
     public List<HullFace> Faces { get; set; } = new();
+
+    /// <summary>Hatches, windows, doors and houses. They are cut into the faces when the mesh is made, and the faces stay as they are.</summary>
+    public List<HullStamp> Stamps { get; set; } = new();
 
     /// <summary>Adaptive creased Catmull-Clark subdivision depth (0 = flat/direct, 1-2 = smooth/cast curves).</summary>
     public int SubdivisionLevel { get; set; } = 0;
@@ -248,6 +265,18 @@ public sealed class HullCage
             massKg += faceMass;
             weightedPos += centroid * faceMass;
         }
+        if (Stamps.Count > 0)
+        {
+            (massKg, weightedPos) = (0f, Vector3.Zero);
+            foreach (var panel in HullCageMesher.SharedShell(this).Panels)
+            {
+                foreach (var c in panel.Corners) (boundsMin, boundsMax) = (Vector3.Min(boundsMin, c.Outer), Vector3.Max(boundsMax, c.Outer));
+                if (!panel.IsPlating) continue;
+                float mass = panel.Area * panel.ThicknessMm * 0.001f * HullMaterials.SpecOf(panel.Material).DensityKgPerM3;
+                massKg += mass;
+                weightedPos += panel.Middle * mass;
+            }
+        }
         centerOfMass = massKg > 1e-4f ? weightedPos / massKg : (boundsMin + boundsMax) * 0.5f;
     }
 
@@ -266,7 +295,11 @@ public sealed class HullCage
                 vol += Vector3.Dot(p0, Vector3.Cross(p1, p2)) / 6.0;
             }
         }
-        return (float)Math.Abs(vol);
+        float houses = 0f;
+        foreach (var placed in Stamps.Count > 0 ? HullCageMesher.SharedShell(this).Placed : [])
+            if (placed is { Loose: false, Stamp: { IsHouse: true, Roof: true } house })
+                houses += house.Width * house.Height * (house.Rise + house.RoofPeak * 0.5f) * (1f - house.Taper * 0.5f) * (house.Shape == HullStampShape.Square ? 1f : MathF.PI / 4f);
+        return (float)Math.Abs(vol) + houses;
     }
 
     public float FaceArea(HullFace f, out Vector3 centroid)
@@ -298,6 +331,7 @@ public sealed class HullCage
         hit = default;
         if (localDir.LengthSquared() < 1e-8f || Faces.Count == 0) return false;
         Vector3 dir = Vector3.Normalize(localDir);
+        if (Stamps.Count > 0) return RaycastStamped(localOrigin, dir, maxDist, out hit);
         var eval = HullCageMesher.EvaluateSubdividedSurface(this);
         float best = maxDist;
         bool found = false;
@@ -324,6 +358,27 @@ public sealed class HullCage
                 best = t;
                 hit = new HullArmorHit(t, localOrigin + dir * t, n, quad.SourceFaceIndex, quad.ThicknessMm, effMm, impactAngleDeg, mat, quad.Sector);
                 found = true;
+            }
+        }
+        return found;
+    }
+
+    /// <summary>The same with holes in the plating, and with the walls and windows of what is stamped onto it.</summary>
+    private bool RaycastStamped(Vector3 origin, Vector3 dir, float maxDist, out HullArmorHit hit)
+    {
+        hit = default;
+        float best = maxDist;
+        bool found = false;
+        foreach (var panel in HullCageMesher.SharedShell(this).Panels)
+        {
+            if (!panel.IsPlating) continue;
+            for (int i = 1; i < panel.Corners.Count - 1; i++)
+            {
+                if (!RayTriangle(origin, dir, panel.Corners[0].Outer, panel.Corners[i].Outer, panel.Corners[i + 1].Outer, out float t) || t >= best) continue;
+                float cos = MathF.Abs(Vector3.Dot(dir, panel.Normal));
+                float through = panel.ThicknessMm / MathF.Max(0.15f, cos) * HullMaterials.SpecOf(panel.Material).BallisticFactor;
+                (best, found) = (t, true);
+                hit = new HullArmorHit(t, origin + dir * t, panel.Normal, panel.Face, panel.ThicknessMm, through, MathF.Acos(Math.Clamp(cos, 0f, 1f)) * (180f / MathF.PI), panel.Material, panel.Sector);
             }
         }
         return found;
