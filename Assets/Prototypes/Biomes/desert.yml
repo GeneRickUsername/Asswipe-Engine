@@ -7,6 +7,19 @@
   precipitation: 0.05
   temperature: 105
   foliage:
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: SaguaroCactus
+      densityPerHectare: 9
+      clusterScale: 150
+      clusterThreshold: 0.40
+    - species: BarrelCactus
+      densityPerHectare: 16
+      clusterScale: 70
+      clusterThreshold: 0.42
+    - species: Agave
+      densityPerHectare: 14
+      clusterScale: 80
+      clusterThreshold: 0.42
     - species: RockBoulder
       densityPerHectare: 10
       clusterScale: 130

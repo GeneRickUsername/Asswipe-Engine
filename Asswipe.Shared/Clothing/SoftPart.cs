@@ -27,7 +27,9 @@ public enum SoftKind : byte
     /// <summary>A flat piece that lies on whatever is under it: a pocket, a lapel, a tie. Small, round and in rows it is buttons or rivets.</summary>
     Panel,
     /// <summary>A strap round both arms.</summary>
-    Band
+    Band,
+    /// <summary>A flowing cape or cloak draped from the neck and shoulders down the back, flaring and billowing freely.</summary>
+    Cape
 }
 
 /// <summary>
@@ -127,13 +129,13 @@ public sealed class SoftPart
     /// <summary>How much of what hangs below the waist goes into the trousers, if they are worn over it.</summary>
     [Dial("Tucked into trousers", 0f, 1f, Shirt, Share = true)] public float Tuck;
     /// <summary>1 doesn't flutter at all, as if there were plates in it.</summary>
-    [Dial("Stiffness", 0f, 1f, Shirt, Pants, Suit, Share = true)] public float Stiff;
+    [Dial("Stiffness", 0f, 1f, Shirt, Pants, Suit, Cape, Share = true)] public float Stiff;
     /// <summary>It is open in front from the hem up to here, over the hem.</summary>
     [Dial("Open from hem up", 0f, 1.5f, Shirt)] public float Slit;
     [Dial("Opening at hem", 0f, 0.4f, Shirt)] public float SlitWidth = 0.1f;
 
     /// <summary>It lies on every part with a lower number. The cloth itself is 0.</summary>
-    [Dial("Lies on top (1 to 9)", 1f, 9f, Crest, SoftKind.Collar, Panel, Band, Belt, Plain = true)] public float Stack = 1f;
+    [Dial("Lies on top (1 to 9)", 1f, 9f, Crest, SoftKind.Collar, Panel, Band, Belt, Cape, Plain = true)] public float Stack = 1f;
 
     /// <summary>How far above the brow (+) or below it (-) the rim is, in front, at the ears and behind.</summary>
     [Dial("Rim in front", -0.3f, 0.015f, Helmet)] public float RimFront;
@@ -220,9 +222,22 @@ public sealed class SoftPart
     [Dial("Column gap", 0f, 0.5f, Panel)] public float ColumnGap;
     [Dial("Rows", 1f, 40f, Panel, Plain = true)] public float Rows = 1f;
     [Dial("Row gap", 0f, 0.5f, Panel)] public float RowGap = 0.05f;
+    /// <summary>0 lies pinned flat; 1 lets the bottom edge lift and flap freely in the wind (storm flaps, coat yokes, coattails).</summary>
+    [Dial("Free-hanging flap", 0f, 1f, Panel, Share = true)] public float Flap;
 
     /// <summary>Share of the way from the shoulder to the wrist.</summary>
     [Dial("Along the arm", 0.1f, 1f, Band, Share = true)] public float ArmAt = 0.92f;
+
+    /// <summary>How far down the back a cape hangs from the shoulders (m).</summary>
+    [Dial("Cape length", 0.25f, 1.65f, Cape)] public float CapeLength = 1.10f;
+    /// <summary>Half-angle the cape wraps around the shoulders from center back (degrees).</summary>
+    [Dial("Shoulder wrap (degrees)", 45f, 170f, Cape, Plain = true)] public float CapeWrap = 122f;
+    /// <summary>How much wider the hem flares out toward the bottom (m).</summary>
+    [Dial("Hem flare", 0f, 0.65f, Cape)] public float CapeFlare = 0.24f;
+    /// <summary>Backward drape sweep from shoulders to hem so the cloak clears belts and legs (m).</summary>
+    [Dial("Back sweep", 0f, 0.35f, Cape)] public float CapeSweep = 0.09f;
+    /// <summary>Depth of soft vertical pleated folds hanging along the cape (m).</summary>
+    [Dial("Pleat folds", 0f, 0.18f, Cape)] public float CapeDrape = 0.045f;
 
     /// <summary>What lies flat on the ground when nobody wears it. A helmet keeps its shape.</summary>
     public static bool IsStiff(SoftKind kind) => kind is Helmet or Crest;

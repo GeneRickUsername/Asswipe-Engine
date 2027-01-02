@@ -13,14 +13,14 @@
       clusterThreshold: 0.18
       tint: [0.92, 1.05, 0.86, 1.0]
     - species: OakTree
-      densityPerHectare: 20
+      densityPerHectare: 8
       clusterScale: 160
       clusterThreshold: 0.20
       tint: [0.76, 0.96, 0.74, 1.0]
     - species: ForestBush
-      densityPerHectare: 90
+      densityPerHectare: 45
       clusterScale: 60
-      clusterThreshold: 0.18
+      clusterThreshold: 0.22
       tint: [0.78, 0.98, 0.74, 1.0]
     # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
     - species: JunglePalm
@@ -32,17 +32,25 @@
       clusterScale: 150
       clusterThreshold: 0.20
     - species: JungleBush
-      densityPerHectare: 150
+      densityPerHectare: 115
       clusterScale: 45
-      clusterThreshold: 0.20
+      clusterThreshold: 0.22
     - species: CurlyVine
-      densityPerHectare: 75
+      densityPerHectare: 70
       clusterScale: 40
       clusterThreshold: 0.30
     - species: PurpleFlower
-      densityPerHectare: 120
+      densityPerHectare: 55
       clusterScale: 30
-      clusterThreshold: 0.35
+      clusterThreshold: 0.48
+    - species: TreeFern
+      densityPerHectare: 34
+      clusterScale: 70
+      clusterThreshold: 0.24
+    - species: Fern
+      densityPerHectare: 125
+      clusterScale: 38
+      clusterThreshold: 0.24
     - species: RockBoulder
       densityPerHectare: 7
       clusterScale: 110

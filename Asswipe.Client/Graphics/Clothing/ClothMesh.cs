@@ -44,6 +44,7 @@ public sealed class ClothMesh
             case SoftKind.Collar: return ClothCollar.Build(body, part, under ?? new ClothSurface(body, [], lift));
             case SoftKind.Panel: return ClothPanel.Build(body, part, under ?? new ClothSurface(body, [], lift));
             case SoftKind.Band: return ClothBand.Build(body, part, under ?? new ClothSurface(body, [], lift));
+            case SoftKind.Cape: return ClothCape.Build(body, part, under ?? new ClothSurface(body, [], lift));
         }
         if (part.Kind is SoftKind.Scabbard or SoftKind.Holster) return ClothScabbard.Build(body, part, layer);
         var cloth = new ClothMesh(body, part, layer);

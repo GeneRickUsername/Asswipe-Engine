@@ -174,4 +174,55 @@ public sealed class FurMeshAndCombatDefenseTests
             });
         }
     }
+
+    [Fact]
+    public void HairPhysicsSim_TenPointGuidesReactToSprintTurnAndAdaptToHats()
+    {
+        var sim = new HairPhysicsSim();
+        var headPos = new Vector3(0f, 1.65f, 0f);
+        var headRot = Quaternion.Identity;
+        sim.Reset(headPos, headRot, HairHatFit.None);
+
+        // Sprint forward (+Z): hanging hair guides should stream backward (-Z) smoothly and stay finite!
+        for (int i = 0; i < 20; i++)
+        {
+            headPos += new Vector3(0f, 0f, 0.12f); // ~7.2 m/s sprint
+            sim.Step(1f / 60f, headPos, headRot, Vector3.Zero, 0.34f, HairHatFit.None);
+        }
+        Assert.Equal(10, sim.Displacements.Length);
+        Assert.True(sim.Displacements[4].Z < -0.01f, $"Expected rear hair guide to trail backward during sprint, got {sim.Displacements[4]}");
+        for (int k = 0; k < HairPhysicsSim.GuideCount; k++)
+            Assert.True(float.IsFinite(sim.Displacements[k].Length()) && sim.Displacements[k].Length() <= 0.17f);
+
+        // Equipping a Fedora (open-bottom hat) compresses crown (HatCompress -> 1, FullTuck == 0)
+        var fedoraClothing = new ClothingComponent
+        {
+            Soft = new Dictionary<string, Asswipe.Shared.Clothing.SoftPart>
+            {
+                ["Felt"] = new() { Kind = Asswipe.Shared.Clothing.SoftKind.Helmet, RimFront = -0.005f, RimSide = 0.002f, RimBack = -0.012f }
+            }
+        };
+        var fedoraFit = HairHatFit.FromHeadwear(fedoraClothing, "Head");
+        Assert.Equal(1f, fedoraFit.Coverage);
+        Assert.Equal(0f, fedoraFit.FullTuck);
+
+        // Equipping a Corinthian helmet or mail coif engages FullTuck
+        var corinthianClothing = new ClothingComponent
+        {
+            Soft = new Dictionary<string, Asswipe.Shared.Clothing.SoftPart>
+            {
+                ["Bronze"] = new() { Kind = Asswipe.Shared.Clothing.SoftKind.Helmet, RimFront = -0.26f, RimSide = -0.165f, RimBack = -0.18f }
+            }
+        };
+        var corinthianFit = HairHatFit.FromHeadwear(corinthianClothing, "Head");
+        Assert.Equal(1f, corinthianFit.FullTuck);
+
+        for (int i = 0; i < 30; i++)
+            sim.Step(1f / 60f, headPos, headRot, Vector3.Zero, 0.34f, fedoraFit);
+        Assert.True(sim.HatCompress > 0.95f);
+
+        sim.PackGpuMatrices(new Vector3(0f, 1.66f, 0f), new Vector3(0.09f), out var m0, out var m1, out var m2);
+        Assert.True(m2.M14 > 0.95f); // hatCompress packed in m2[0].w
+        Assert.Equal(0f, m2.M24, 2); // fullTuck packed in m2[1].w
+    }
 }

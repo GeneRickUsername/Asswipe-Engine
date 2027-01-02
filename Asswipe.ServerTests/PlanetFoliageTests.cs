@@ -41,9 +41,8 @@ public sealed class PlanetFoliageTests
         Assert.Contains("MeadowGrass", species.Keys);
         Assert.Contains("RockBoulder", species.Keys);
 
-        // Verify separated texture overrides & rock Silhouette POM config
-        Assert.False(string.IsNullOrWhiteSpace(species["OakTree"].BarkAlbedoPath));
-        Assert.False(string.IsNullOrWhiteSpace(species["OakTree"].LeafAlbedoPath));
+        // The oak is grown by the Plant Editor; the rock is a model with Silhouette POM
+        Assert.Equal("OakTree", species["OakTree"].Plant);
         Assert.True(species["RockBoulder"].SilhouettePom);
         Assert.True(species["RockBoulder"].PomDepth > 0.05f);
 

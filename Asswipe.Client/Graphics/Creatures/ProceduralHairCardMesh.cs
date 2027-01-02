@@ -21,6 +21,58 @@ public static class ProceduralHairCardMesh
     public const string KeySuffix = ":haircards";
     private const int SegsAlong = 8;
 
+    /// <summary>
+    /// Measures the bind-pose cranium center, ellipsoid radii, and primary head bone index from a creature/human mesh.
+    /// Shared by both <see cref="Build"/> and <see cref="HairPhysicsSim"/> so hat rims and 10-point guide zones align exactly.
+    /// </summary>
+    public static void MeasureCranium(MeshData sourceMesh, out Vector3 craniumCenter, out Vector3 craniumRadii, out int headBoneIdx)
+    {
+        var verts = sourceMesh.Vertices;
+        var boneNames = sourceMesh.Skeleton?.BoneNames.ToArray() ?? Array.Empty<string>();
+        headBoneIdx = FindBone(boneNames, "head");
+
+        Vector3 meshMin = new(float.MaxValue), meshMax = new(float.MinValue);
+        Vector3 headMin = new(float.MaxValue), headMax = new(float.MinValue);
+        int headCount = 0;
+
+        for (int i = 0; i < verts.Length; i++)
+        {
+            var p = verts[i].Position;
+            meshMin = Vector3.Min(meshMin, p);
+            meshMax = Vector3.Max(meshMax, p);
+            int b = (int)verts[i].BoneIndices.X;
+            if ((uint)b < (uint)boneNames.Length && boneNames[b].Equals("head", StringComparison.OrdinalIgnoreCase))
+            {
+                headMin = Vector3.Min(headMin, p);
+                headMax = Vector3.Max(headMax, p);
+                headCount++;
+            }
+        }
+
+        if (headCount < 8)
+        {
+            float topCut = meshMax.Y - (meshMax.Y - meshMin.Y) * 0.22f;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var p = verts[i].Position;
+                if (p.Y >= topCut)
+                {
+                    headMin = Vector3.Min(headMin, p);
+                    headMax = Vector3.Max(headMax, p);
+                }
+            }
+        }
+
+        craniumCenter = new(
+            (headMin.X + headMax.X) * 0.5f,
+            float.Lerp(headMin.Y, headMax.Y, 0.56f),
+            float.Lerp(headMin.Z, headMax.Z, 0.45f));
+        craniumRadii = new(
+            MathF.Max(0.065f, (headMax.X - headMin.X) * 0.48f),
+            MathF.Max(0.075f, (headMax.Y - headMin.Y) * 0.46f),
+            MathF.Max(0.075f, (headMax.Z - headMin.Z) * 0.47f));
+    }
+
     public static MeshData? Build(CreatureHair? hair, MeshData sourceMesh)
     {
         if (hair is not { Active: true } || sourceMesh.Vertices.Length == 0 || sourceMesh.Skeleton is not { } skel)

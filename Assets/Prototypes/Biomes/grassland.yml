@@ -29,6 +29,15 @@
       clusterScale: 42
       clusterThreshold: 0.36
       tint: [1.00, 1.00, 0.96, 1.0]
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: Poppy
+      densityPerHectare: 125
+      clusterScale: 40
+      clusterThreshold: 0.46
+    - species: Lavender
+      densityPerHectare: 30
+      clusterScale: 45
+      clusterThreshold: 0.52
     - species: RockBoulder
       densityPerHectare: 6
       clusterScale: 120
