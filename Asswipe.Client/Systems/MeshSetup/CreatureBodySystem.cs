@@ -7,6 +7,7 @@ using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
@@ -23,6 +24,8 @@ public sealed class CreatureBodySystem : EntitySystem
     [Dependency] private VulkanMeshManager _meshes = default!;
 
     private readonly Dictionary<string, (CreatureBody Body, CreatureMotion Motion)> _bodies = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (CreatureFur Fur, uint FurMeshId)> _furs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (CreatureHair Hair, uint HairMeshId)> _hairs = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, CreaturePrototype> _drafts = new(StringComparer.Ordinal);
 
@@ -33,6 +36,10 @@ public sealed class CreatureBodySystem : EntitySystem
     {
         _drafts.Remove(id);
         _bodies.Remove(id);
+        if (_furs.Remove(id, out var fur) && fur.FurMeshId != 0)
+            _meshes.UnloadMesh(fur.FurMeshId);
+        if (_hairs.Remove(id, out var hair) && hair.HairMeshId != 0)
+            _meshes.UnloadMesh(hair.HairMeshId);
     }
 
     public override void RegisterSystem() { }
@@ -43,18 +50,61 @@ public sealed class CreatureBodySystem : EntitySystem
     {
         var creature = _drafts.GetValueOrDefault(id) ?? Proto.TryIndex<CreaturePrototype>(id) ?? throw new InvalidOperationException($"There is no creature '{id}'.");
         var mesh = CreatureMesh.Build(creature, Proto, path => _meshes.ReadFile(path), out var sources);
-        if (creature.Posed) return mesh;
+        if (creature.Posed)
+        {
+            CacheFur(id, creature, mesh, sources);
+            return mesh;
+        }
         var motion = CreatureMotion.Of(mesh, sources, part => Proto.TryIndex<CreaturePartPrototype>(part));
         mesh = CreatureMotion.Lifted(mesh, motion.Lift);
+        CacheFur(id, creature, mesh, sources);
         var body = CreatureBody.Of(CreatureMesh.Prefix + id, mesh, sources, part => Proto.TryIndex<CreaturePartPrototype>(part));
         Proto.RegisterDataPrototype(body.Profile);
         _bodies[id] = (body, motion);
         return mesh;
     }
 
+    private void CacheFur(string id, CreaturePrototype creature, MeshData mesh, BoneSource[] sources)
+    {
+        if (_furs.Remove(id, out var old) && old.FurMeshId != 0)
+            _meshes.UnloadMesh(old.FurMeshId);
+        var (effFur, furMesh) = CreatureFurMesh.Build(creature, mesh, sources);
+        if (effFur != null && furMesh != null)
+        {
+            string furKey = CreatureMesh.Prefix + id + CreatureFurMesh.KeySuffix;
+            _meshes.Forget(furKey);
+            uint furMeshId = _meshes.GetOrMake(furKey, () => furMesh);
+            _furs[id] = (effFur, furMeshId);
+        }
+        if (_hairs.Remove(id, out var oldHair) && oldHair.HairMeshId != 0)
+            _meshes.UnloadMesh(oldHair.HairMeshId);
+        if (creature.Hair is { Active: true } h && ProceduralHairCardMesh.Build(h, mesh) is { } hairMesh)
+        {
+            string hairKey = CreatureMesh.Prefix + id + ProceduralHairCardMesh.KeySuffix;
+            _meshes.Forget(hairKey);
+            uint hairMeshId = _meshes.GetOrMake(hairKey, () => hairMesh);
+            _hairs[id] = (h, hairMeshId);
+        }
+    }
+
     /// <summary>What the entity's own prototype says goes first.</summary>
     public void Fit(Entity entity, string id)
     {
+        if (_furs.TryGetValue(id, out var furInfo))
+        {
+            if (entity.Has<FurComponent>()) entity.Get<FurComponent>() = FurComponent.From(furInfo.Fur, furInfo.FurMeshId);
+            else AddComponent(entity, FurComponent.From(furInfo.Fur, furInfo.FurMeshId));
+        }
+        else if (_bodies.ContainsKey(id) && entity.Has<FurComponent>())
+        {
+            RemoveComponent<FurComponent>(entity);
+        }
+        if (_hairs.TryGetValue(id, out var hairInfo))
+        {
+            var hc = HairCardsComponent.From(hairInfo.Hair, hairInfo.HairMeshId);
+            if (entity.Has<HairCardsComponent>()) entity.Get<HairCardsComponent>() = hc;
+            else AddComponent(entity, hc);
+        }
         if (!_bodies.TryGetValue(id, out var known)) return;
         var (made, motion) = known;
         if (!entity.Has<CreatureRigComponent>()) AddComponent(entity, new CreatureRigComponent());

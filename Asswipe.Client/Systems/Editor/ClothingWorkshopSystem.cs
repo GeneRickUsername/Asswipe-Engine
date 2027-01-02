@@ -222,6 +222,11 @@ public sealed class ClothingWorkshopSystem : EntitySystem
             SoftKind.Coif => "Hood",
             SoftKind.Helmet or SoftKind.Crest => "Head",
             SoftKind.Collar => "Neck",
+            SoftKind.Cape => "Back",
+            SoftKind.Shoe => "Feet",
+            SoftKind.Sock => "Socks",
+            SoftKind.Mask => "Face",
+            SoftKind.Bandolier => "Vest",
             _ => "Shirt"
         };
         draft.Piece = new ArmorPieceComponent { Name = $"New {name.ToLowerInvariant()}", Socket = socket, Bone = BoneOf(socket) };

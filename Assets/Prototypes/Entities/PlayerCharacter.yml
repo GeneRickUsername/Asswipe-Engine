@@ -76,6 +76,16 @@
   # enemies that also inherit PlayerEntity stay as they are.
   # - type: LoadKit
   #   inventory: PlayerKit
+  # Zero-texture procedural hair cards (console: `hair ShortHair|ShaggyHair|LongHair|Beard|None`).
+  - type: HairCards
+    preset: LongHair
+    length: 0.34
+    cardWidth: 0.031
+    cardCount: 188
+    curl: 0.20
+    rootColor: [0.10, 0.065, 0.04]
+    tipColor: [0.27, 0.17, 0.095]
+    seed: 37
   # The sword belt every human body wears (Inventories/SwordBeltKit.yml): the sword hangs in its scabbard on the right
   # hip. Its armor socket is the waist (same fit as PlayerEntity's).
   - type: LoadKit
@@ -99,3 +109,6 @@
     - { name: "Vest", bone: "chest" }
     - { name: "Jacket", bone: "chest" }
     - { name: "Coat", bone: "chest" }
+    - { name: "Socks", bone: "hips" }
+    - { name: "Feet", bone: "hips" }
+    - { name: "Face", bone: "head" }

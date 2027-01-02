@@ -30,6 +30,9 @@
     - { name: "Vest", bone: "chest" }
     - { name: "Jacket", bone: "chest" }
     - { name: "Coat", bone: "chest" }
+    - { name: "Socks", bone: "hips" }
+    - { name: "Feet", bone: "hips" }
+    - { name: "Face", bone: "head" }
   # - type: Player
   - type: NaturalWeapons
     unarmed: Fists

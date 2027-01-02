@@ -8,9 +8,9 @@
   temperature: -30
   foliage:
     - species: PineTree
-      densityPerHectare: 74
+      densityPerHectare: 98
       clusterScale: 185
-      clusterThreshold: 0.20
+      clusterThreshold: 0.18
       tint: [0.82, 0.94, 0.90, 1.0]
     - species: BirchTree
       densityPerHectare: 18
@@ -29,17 +29,17 @@
       tint: [0.92, 0.90, 0.84, 1.0]
     # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
     - species: BlueberryBush
-      densityPerHectare: 130
+      densityPerHectare: 105
       clusterScale: 42
       clusterThreshold: 0.28
     - species: Fern
-      densityPerHectare: 50
+      densityPerHectare: 38
       clusterScale: 42
-      clusterThreshold: 0.40
+      clusterThreshold: 0.42
     - species: Fireweed
-      densityPerHectare: 90
+      densityPerHectare: 55
       clusterScale: 36
-      clusterThreshold: 0.44
+      clusterThreshold: 0.50
     - species: RockBoulder
       densityPerHectare: 14
       clusterScale: 95

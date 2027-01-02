@@ -108,12 +108,18 @@ public sealed class LimbConditionSystem : EntitySystem
         {
             var a = rig.Get<CombatActionComponent>();
             byte now = (byte)a.State;
-            // An attack is charged as it starts, by how heavy it is.
+            // An attack is charged as it starts, by how heavy it is and the fighter's style familiarity cost.
             if (a.State == CombatActionState.Windup && c.PrevAction != now)
-                Spend(rig, c.AttackOxygen * (a.HeavyAttack ? 1.8f : 1f));
+            {
+                float styleMult = rig.Has<CombatStyleComponent>() ? MathF.Max(0.5f, rig.Get<CombatStyleComponent>().ActiveCost.StaminaMult) : 1f;
+                Spend(rig, c.AttackOxygen * (a.HeavyAttack ? 1.8f : 1f) * styleMult);
+            }
             c.PrevAction = now;
             if (a.Blocking) draw += c.GuardOxygen;
+            if (a.ClinchWith != Entity.Null) draw += c.GuardOxygen * 1.6f;
         }
+        if (rig.Has<BindComponent>() && rig.Get<BindComponent>().Bound)
+            draw += c.GuardOxygen * 1.4f;
         // In deep water the sea carries it, so its speed says nothing.
         if (rig.Has<SwimmingComponent>() && rig.Has<CombatMovementComponent>() && rig.Get<CombatMovementComponent>().Mode == MovementMode.Swim)
             draw += c.WalkOxygen * rig.Get<SwimmingComponent>().Effort;

@@ -54,6 +54,9 @@ public sealed class FoliageModelAsset
     public uint ImpostorNormalDepthTexId { get; init; }
     public int ImpostorGridSize { get; init; } = 8;
 
+    /// <summary>Hierarchical skeletal wind bones (trunk -> branch -> twig -> root) for the foliage skeleton debug overlay.</summary>
+    public Asswipe.Shared.Nature.PlantWindBone[]? WindBones { get; init; }
+
     /// <summary>Descriptor set binding: 0 = ImpostorInstance SSBO, 1 = ImpostorAlbedoArray, 2 = ImpostorNormalDepthArray.</summary>
     public DescriptorSet ImpostorDescriptorSet;
 }

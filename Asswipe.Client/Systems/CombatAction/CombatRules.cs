@@ -79,6 +79,7 @@ public static class CombatRules
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
         a.HeavyAttack = false;
+        a.Countering = false;
         a.Feinting = false;
         a.ChainQueued = a.ThrowQueued = false;
     }
@@ -91,6 +92,7 @@ public static class CombatRules
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
         a.HeavyAttack = false;
+        a.Countering = false;
         a.Feinting = false;
         a.ChainQueued = a.ThrowQueued = false;
     }
@@ -240,9 +242,32 @@ public static class CombatRules
 
     public static bool IsKick(AttackDefinition atk) => atk.Limb is AttackLimb.FootL or AttackLimb.FootR or AttackLimb.KneeL or AttackLimb.KneeR;
 
-    /// <summary>The auto-defence is a block (intercept or check) and is going in, not out.</summary>
+    /// <summary>The auto-defence is a block (intercept or check) that has actually begun moving into the line.</summary>
     public static bool DefenseBlocks(in CombatActionComponent a) =>
-        a.Defense is AutoDefense.Intercept or AutoDefense.Check && a.DefendFrom != Entity.Null && a.DefendTimer < 0f && a.DefendVelocity >= -0.05f;
+        a.Defense is AutoDefense.Intercept or AutoDefense.Check && a.DefendFrom != Entity.Null && a.DefendTimer < 0f
+        && (a.DefendWeight >= 0.25f || a.DefendVelocity > 0.05f) && a.DefendVelocity >= -0.05f;
+
+    /// <summary>Vertical height line covered by a procedural combat guard posture.</summary>
+    public static AttackHeight GuardLineOf(CombatGuardKind guard) => guard switch
+    {
+        CombatGuardKind.VomTag or CombatGuardKind.Ochs or CombatGuardKind.Kron
+            or CombatGuardKind.Jodan or CombatGuardKind.Kasumi
+            or CombatGuardKind.BoxingHighGuard or CombatGuardKind.MuayThaiLongGuard => AttackHeight.High,
+        CombatGuardKind.Alber or CombatGuardKind.Nebenhut or CombatGuardKind.Schrankhut
+            or CombatGuardKind.Gedan or CombatGuardKind.Waki
+            or CombatGuardKind.WrestlingStance => AttackHeight.Low,
+        _ => AttackHeight.Mid,
+    };
+
+    /// <summary>+1 when the defender's guard line already matches the incoming strike height, -1 when opposite (High vs Low), 0 when adjacent.</summary>
+    public static int GuardLineMatch(CombatGuardKind guard, AttackHeight incoming)
+    {
+        var line = GuardLineOf(guard);
+        if (line == incoming) return 1;
+        if ((line == AttackHeight.High && incoming == AttackHeight.Low)
+            || (line == AttackHeight.Low && incoming == AttackHeight.High)) return -1;
+        return 0;
+    }
 
     /// <summary>How far an attack reaches: the move's range or the fighter's combat reach, plus the configured margins.</summary>
     public static float ReachOf(in CombatWeaponryConfigComponent cfg, float combatReach, AttackDefinition atk) =>

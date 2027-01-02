@@ -29,4 +29,10 @@ public struct InstanceData
     public float ClothWindX;
     public float ClothWindZ;
     public float ClothTime;
+
+    /// <summary>Absolute index into GlobalBoneSsbo holding 4 Matrix4x4s of selective 4x4 XPBD proxy cloth displacements (0 = wind-only).</summary>
+    public uint ClothSimOffset;
+    public uint Pad0;
+    public uint Pad1;
+    public uint Pad2;
 }

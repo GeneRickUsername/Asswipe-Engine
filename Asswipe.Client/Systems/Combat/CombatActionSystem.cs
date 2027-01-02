@@ -280,7 +280,8 @@ public sealed class CombatActionSystem : EntitySystem
         bool wasBlocking = a.Blocking;
         a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Idle && CombatRules.DefenseBlocks(a));
         // The guard comes up over the guarding weapon's raise time (at agility) and only counts once it is up.
-        float raise = _weaponry.DefenderGuard(e)?.GuardRaiseTime ?? 0f;
+        var guardDef = _weaponry.DefenderGuard(e);
+        float raise = guardDef is { GuardRaiseTime: > 0f } ? guardDef.GuardRaiseTime : DefenseSystem.Config(e).FallbackGuardRaise;
         if (a.Blocking) a.GuardRaise = raise <= 0f ? 1f : MathF.Min(1f, a.GuardRaise + dt * speed / raise);
         else a.GuardRaise = raise <= 0f ? 0f : MathF.Max(0f, a.GuardRaise - dt * speed / (raise * cfg.GuardLowerScale));
         // An auto-defence block counts once the limb is in the blow's path (its own spring, at agility), whatever the timer.
@@ -419,6 +420,7 @@ public sealed class CombatActionSystem : EntitySystem
         style.ActiveCost = cost;
 
         a.HeavyAttack = heavy;
+        a.Countering = false;
         a.ComboIndex = nextCombo;
         a.ChainCount = chained ? a.ChainCount + 1 : 1;
         a.ChainQueued = false;

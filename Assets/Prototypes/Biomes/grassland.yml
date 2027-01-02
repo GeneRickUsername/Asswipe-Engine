@@ -31,9 +31,9 @@
       tint: [1.00, 1.00, 0.96, 1.0]
     # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
     - species: Poppy
-      densityPerHectare: 170
+      densityPerHectare: 125
       clusterScale: 40
-      clusterThreshold: 0.44
+      clusterThreshold: 0.46
     - species: Lavender
       densityPerHectare: 30
       clusterScale: 45

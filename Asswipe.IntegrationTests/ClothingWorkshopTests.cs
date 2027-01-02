@@ -36,6 +36,21 @@ public sealed class ClothingWorkshopTests(ClothingWorkshopRun fixture) : IClassF
     [InlineData("Fedora")]
     [InlineData("SuitJacket")]
     [InlineData("Slacks")]
+    [InlineData("LeatherShoes")]
+    [InlineData("WoolSocks")]
+    [InlineData("FaceScarf")]
+    [InlineData("BlankMask")]
+    [InlineData("TricornHat")]
+    [InlineData("PirateHeadscarf")]
+    [InlineData("EyePatch")]
+    [InlineData("PirateShirt")]
+    [InlineData("CaptainCoat")]
+    [InlineData("PirateSash")]
+    [InlineData("PirateBreeches")]
+    [InlineData("BucketBoots")]
+    [InlineData("PennyLoafers")]
+    [InlineData("CombatBoots")]
+    [InlineData("WorkBoots")]
     public void WhatTheGameHasCanBeMadeFromScratch(string id) => _run.Assert("scratch." + id);
 
     [Fact] public void NothingIsOverwrittenByAccident() => _run.Assert("taken");

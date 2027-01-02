@@ -151,9 +151,10 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
     protected override unsafe VulkanTextureAsset LoadAsset(string path)
     {
-        if (!File.Exists(path)) throw new FileNotFoundException($"Texture not found: {path}");
+        string resolved = Asswipe.Shared.Engine.AssetPaths.Resolve(path);
+        if (!File.Exists(resolved)) throw new FileNotFoundException($"Texture not found: {path}");
 
-        using var stream = File.OpenRead(path);
+        using var stream = File.OpenRead(resolved);
         ImageResult image = ImageResult.FromStream(stream, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
 
         _averages[path] = AverageOf(image.Data);

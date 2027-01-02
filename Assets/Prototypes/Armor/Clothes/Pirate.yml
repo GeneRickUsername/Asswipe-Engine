@@ -1,0 +1,158 @@
+# Black felt with its brim turned up on three sides and a gold edge, as on https://www.metmuseum.org/art/collection/search/108649.
+- type: entity
+  id: TricornHat
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 8
+  - type: Transform
+  - type: ArmorPiece
+    name: "Three-cornered hat"
+    socket: "Head"
+    bone: "head"
+  - type: Clothing
+    layer: 5
+    soft:
+      "Felt": { kind: Helmet, color: [0.022, 0.02, 0.02], accent: [0.018, 0.016, 0.016], pattern: 30, thicknessMm: 2, thickness: 0.004, loose: 0.01, crown: 0.02, peak: -0.1, rimFront: 0.005, rimSide: 0.0, rimBack: -0.02, brimFront: 0.15, brimSide: 0.11, brimBack: 0.1, brimSlope: 0, brimFold: 72 }
+      "Gold edge": { kind: Helmet, color: [0.62, 0.43, 0.14], accent: [0.45, 0.3, 0.09], material: "", pattern: 34, thickness: 0.013, loose: 0.01, crown: 0.02, peak: -0.1, rimFront: 0.005, rimSide: 0.0, rimBack: -0.02, brimFront: 0.15, brimSide: 0.11, brimBack: 0.1, brimSlope: 0, brimFold: 72, brimFrom: 0.8 }
+      "Button": { kind: Panel, surface: Metal, material: "", color: [0.68, 0.47, 0.16], accent: [0.6, 0.4, 0.13], loose: 0, thickness: 0.003, bulge: 0.004, round: 1, above: 0.955, around: 62, wide: 0.022, long: 0.022, stack: 2 }
+
+# Tied behind the head.
+- type: entity
+  id: PirateHeadscarf
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1
+  - type: Transform
+  - type: ArmorPiece
+    name: "Headscarf"
+    socket: "Hood"
+    bone: "head"
+  - type: Clothing
+    layer: 3
+    soft:
+      "Scarf": { kind: Helmet, color: [0.33, 0.025, 0.025], accent: [0.26, 0.018, 0.018], pattern: 16, thickness: 0.003, loose: 0.005, crown: 0.0, rimFront: 0.012, rimSide: -0.03, rimBack: -0.1 }
+      "Band": { kind: Mask, material: "", color: [0.33, 0.025, 0.025], accent: [0.26, 0.018, 0.018], pattern: 16, thickness: 0.004, loose: 0.009, smooth: 0.9, maskTop: 0.035, maskTopBack: -0.03, maskBottom: 0.01, maskBottomBack: -0.075 }
+      "Knot": { kind: Panel, material: "", color: [0.33, 0.025, 0.025], accent: [0.26, 0.018, 0.018], pattern: 16, loose: 0.002, thickness: 0.006, smooth: 0.6, above: 0.845, around: 180, wide: 0.05, long: 0.05, bulge: 0.02, round: 0.7, stack: 2 }
+      "Ends": { kind: Panel, material: "", color: [0.33, 0.025, 0.025], accent: [0.26, 0.018, 0.018], pattern: 16, loose: 0.004, thickness: 0.003, smooth: 0.9, above: 0.75, around: 180, columns: 2, columnStep: 0, columnGap: 0.04, turn: 12, wide: 0.022, long: 0.17, narrow: 2.2, flap: 0.7, stack: 2 }
+
+# For the left eye.
+- type: entity
+  id: EyePatch
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 1
+  - type: Transform
+  - type: ArmorPiece
+    name: "Eye patch"
+    socket: "Face"
+    bone: "head"
+  - type: Clothing
+    layer: 2
+    soft:
+      "Patch": { kind: Panel, surface: Leather, material: Leather, color: [0.03, 0.022, 0.018], accent: [0.02, 0.015, 0.012], thicknessMm: 2, loose: 0.001, thickness: 0.003, smooth: 1, above: 0.843, aside: 0.05, turn: -8, wide: 0.058, long: 0.052, narrow: 0.75, bulge: 0.006, round: 0.8, stack: 2 }
+      "Strap": { kind: Mask, surface: Leather, material: "", color: [0.03, 0.022, 0.018], accent: [0.02, 0.015, 0.012], thickness: 0.0015, loose: 0.001, smooth: 0.6, maskTop: -0.01, maskTopBack: -0.02, maskBottom: -0.018, maskBottomBack: -0.028, maskTilt: -0.04 }
+
+# Undyed linen with wide sleeves, open at the neck.
+- type: entity
+  id: PirateShirt
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4
+  - type: Transform
+  - type: ArmorPiece
+    name: "Loose linen shirt"
+    socket: "Shirt"
+    bone: "chest"
+  - type: Clothing
+    layer: 1
+    soft:
+      "Shirt": { kind: Shirt, color: [0.66, 0.62, 0.52], accent: [0.57, 0.53, 0.44], pattern: 14, thickness: 0.003, loose: 0.028, smooth: 0.5, sleeve: 0.95, sleeveFlare: 0.045, flareFrom: 0.3, neckDrop: 0.24, neckWidth: 0.07, tail: 0.2, tailFlare: 0.04, tuck: 1 }
+      "Collar": { kind: Collar, color: [0.66, 0.62, 0.52], accent: [0.57, 0.53, 0.44], pattern: 14, thickness: 0.003, loose: 0.014, stand: 0.03, fall: 0.055, spread: 0.05, gap: 32, points: 0.03, dip: 0.05 }
+      "Cuffs": { kind: Band, material: "", color: [0.66, 0.62, 0.52], accent: [0.57, 0.53, 0.44], pattern: 14, width: 0.05, armAt: 0.95, thickness: 0.004, loose: 0.001 }
+      "Laces": { kind: Panel, material: "", color: [0.3, 0.2, 0.11], accent: [0.22, 0.14, 0.08], loose: 0.002, thickness: 0.003, smooth: 1, above: 0.5, wide: 0.1, long: 0.006, rows: 3, rowGap: 0.04, turn: 14, stack: 2 }
+
+# Red wool with wide dark cuffs, gold edges and big buttons, open in front as on https://www.metmuseum.org/art/collection/search/80404.
+- type: entity
+  id: CaptainCoat
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 40
+  - type: Transform
+  - type: ArmorPiece
+    name: "Captain's coat"
+    socket: "Coat"
+    bone: "chest"
+  - type: Clothing
+    layer: 5
+    soft:
+      "Coat": { kind: Shirt, color: [0.24, 0.018, 0.022], accent: [0.19, 0.012, 0.016], pattern: 18, thicknessMm: 2.5, thickness: 0.005, loose: 0.032, smooth: 0.7, sleeve: 0.9, sleeveFlare: 0.02, neckDrop: 0.4, neckWidth: 0.1, tail: 0.58, tailFlare: 0.14, cinch: 0.55, slit: 0.75, slitWidth: 0.34 }
+      "Cuffs": { kind: Band, material: "", color: [0.035, 0.028, 0.03], accent: [0.025, 0.02, 0.022], pattern: 18, width: 0.15, armAt: 0.82, thickness: 0.006, loose: 0.018 }
+      "Cuff edge": { kind: Band, material: "", color: [0.62, 0.43, 0.14], accent: [0.45, 0.3, 0.09], pattern: 34, width: 0.014, armAt: 0.71, thickness: 0.003, loose: 0.002, stack: 2 }
+      "Facings": { kind: Panel, material: "", color: [0.035, 0.028, 0.03], accent: [0.025, 0.02, 0.022], pattern: 18, loose: 0.002, thickness: 0.004, smooth: 0.9, above: 0.3, columns: 2, columnStep: 0, columnGap: 0.22, wide: 0.07, long: 0.44, narrow: 0.8, slant: -0.05 }
+      "Facing edge": { kind: Panel, material: "", color: [0.62, 0.43, 0.14], accent: [0.45, 0.3, 0.09], pattern: 34, loose: 0.002, thickness: 0.003, smooth: 0.9, above: 0.3, columns: 2, columnStep: 0, columnGap: 0.292, wide: 0.01, long: 0.44, slant: -0.056, stack: 2 }
+      "Buttons": { kind: Panel, surface: Metal, material: "", color: [0.68, 0.47, 0.16], accent: [0.6, 0.4, 0.13], loose: 0, thickness: 0.003, bulge: 0.005, round: 1, above: 0.47, columns: 2, columnStep: 0, columnGap: 0.24, wide: 0.026, long: 0.026, rows: 6, rowGap: 0.07, stack: 3 }
+      "Pocket flaps": { kind: Panel, material: "", color: [0.24, 0.018, 0.022], accent: [0.19, 0.012, 0.016], pattern: 18, loose: 0.002, thickness: 0.005, smooth: 0.6, above: -0.13, columns: 2, columnStep: 110, wide: 0.17, long: 0.075, point: 0.02 }
+      "Pocket buttons": { kind: Panel, surface: Metal, material: "", color: [0.68, 0.47, 0.16], accent: [0.6, 0.4, 0.13], loose: 0, thickness: 0.003, bulge: 0.004, round: 1, above: -0.135, columns: 2, columnStep: 110, wide: 0.02, long: 0.02, stack: 3 }
+      "Collar": { kind: Collar, color: [0.035, 0.028, 0.03], accent: [0.025, 0.02, 0.022], pattern: 18, thickness: 0.005, loose: 0.036, stand: 0.04, fall: 0.07, spread: 0.055, gap: 40, points: 0.03, dip: 0.05, stack: 4 }
+
+# Wound round the waist and tied at the side.
+- type: entity
+  id: PirateSash
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 2
+  - type: Transform
+  - type: ArmorPiece
+    name: "Sash"
+    socket: "Belt"
+    bone: "hips"
+  - type: Clothing
+    layer: 3
+    soft:
+      "Sash": { kind: Belt, color: [0.5, 0.3, 0.05], accent: [0.4, 0.23, 0.035], pattern: 12, width: 0.12, height: 0.01, thickness: 0.006, loose: 0.006 }
+      "Knot": { kind: Panel, material: "", color: [0.5, 0.3, 0.05], accent: [0.4, 0.23, 0.035], pattern: 12, loose: 0.002, thickness: 0.006, smooth: 0.8, above: 0.0, around: 62, wide: 0.06, long: 0.07, bulge: 0.012, round: 0.6, stack: 3 }
+      "Ends": { kind: Panel, material: "", color: [0.5, 0.3, 0.05], accent: [0.4, 0.23, 0.035], pattern: 12, loose: 0.006, thickness: 0.004, smooth: 1, above: -0.18, around: 62, columns: 2, columnStep: 0, columnGap: 0.04, turn: 4, wide: 0.034, long: 0.3, narrow: 1.5, flap: 0.6, stack: 2 }
+
+# Wide, and no longer than just below the knee.
+- type: entity
+  id: PirateBreeches
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 4
+  - type: Transform
+  - type: ArmorPiece
+    name: "Baggy breeches"
+    socket: "Legs"
+    bone: "hips"
+  - type: Clothing
+    layer: 2
+    soft:
+      "Legs": { kind: Pants, color: [0.075, 0.085, 0.12], accent: [0.055, 0.062, 0.09], pattern: 14, thicknessMm: 1.5, thickness: 0.004, loose: 0.04, smooth: 0.7, leg: 0.5, flare: 0.01 }
+      "Waistband": { kind: Belt, material: "", color: [0.075, 0.085, 0.12], accent: [0.055, 0.062, 0.09], pattern: 14, width: 0.045, thickness: 0.003, loose: 0.001 }
+
+# Up to the knee, with a wide top that is folded down.
+- type: entity
+  id: BucketBoots
+  components:
+  - type: Worth
+    money: OldEnglish
+    amount: 15
+  - type: Transform
+  - type: ArmorPiece
+    name: "Bucket-top boots"
+    socket: "Feet"
+    bone: "hips"
+  - type: Clothing
+    layer: 3
+    soft:
+      "Boots": { kind: Shoe, surface: Leather, material: Leather, color: [0.17, 0.085, 0.04], accent: [0.1, 0.05, 0.025], thicknessMm: 4, pattern: 14, thickness: 0.004, loose: 0.007, shoeTop: 0.56, shoeFlare: 0.035, shoeFold: 0.13, shoeFoldOut: 0.03, toeLong: 0.02, toePoint: 0.2 }
+      "Soles": { kind: Shoe, surface: Leather, material: "", color: [0.025, 0.02, 0.016], accent: [0.02, 0.016, 0.013], thickness: 0.004, loose: 0.012, toeLong: 0.02, toePoint: 0.2, soleTop: 0.014 }
+      "Heels": { kind: Shoe, surface: Leather, material: "", color: [0.025, 0.02, 0.016], accent: [0.02, 0.016, 0.013], thickness: 0.004, loose: 0.014, soleTop: 0.032, heelOnly: 0.32 }
+      "Buckles": { kind: Panel, surface: Metal, material: "", color: [0.68, 0.47, 0.16], accent: [0.6, 0.4, 0.13], loose: 0.002, thickness: 0.003, smooth: 0.8, above: -0.96, pitch: 42, columns: 2, columnStep: 16, columnGap: 0.42, wide: 0.05, long: 0.035, round: 0.2 }

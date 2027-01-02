@@ -4,6 +4,7 @@ using Asswipe.Client.Graphics.Creatures;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Shared.Clothing;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.YAML;
 using Xunit;
 using Xunit.Abstractions;
@@ -95,6 +96,9 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
     [InlineData("Hat")]
     [InlineData("Hat ribbon")]
     [InlineData("Crest")]
+    [InlineData("Hair crest")]
+    [InlineData("Fur collar")]
+    [InlineData("Fur cuffs")]
     [InlineData("Cheek guards")]
     [InlineData("Collar")]
     [InlineData("Lapels")]
@@ -109,6 +113,18 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
     [InlineData("Tie knot")]
     [InlineData("Tie")]
     [InlineData("Creases")]
+    [InlineData("Shoes")]
+    [InlineData("Loafers")]
+    [InlineData("Boots")]
+    [InlineData("Soles")]
+    [InlineData("Socks")]
+    [InlineData("Mask")]
+    [InlineData("Face scarf")]
+    [InlineData("Head strap")]
+    [InlineData("Three-cornered hat")]
+    [InlineData("Cape")]
+    [InlineData("Coat flap")]
+    [InlineData("Bandolier")]
     public void EveryStartMakesSomethingOnTheBody(string start)
     {
         var mesh = ClothMesh.Build(Body.Value, Fit.Starts[start], 1);
@@ -134,6 +150,113 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
         Assert.True(inside <= mesh.Vertices.Length / 20, $"{inside} of {mesh.Vertices.Length} points are inside the body");
     }
 
+    /// <summary>The hair stands on the helmet and is as high as was asked, and only the outside of a collar has fur.</summary>
+    [Fact]
+    public void ACrestHasHairAndACollarHasFur()
+    {
+        var (body, helmet, crest, collar) = (Body.Value, Fit.Starts["Helmet"], Fit.Starts["Hair crest"], Fit.Starts["Fur collar"]);
+        var outfit = new ClothOutfit(body, [helmet, crest, collar], 5);
+        var (shell, hair, cloth) = (outfit.Build(helmet), outfit.Hair(crest), outfit.Build(collar));
+        float Top(MeshData mesh) => mesh.Vertices.Max(v => v.Position.Y);
+        Assert.InRange(Top(hair) - Top(shell), crest.CrestHeight, crest.CrestHeight + crest.CrestGap + 0.03f);
+        Assert.True(hair.Vertices.Min(v => v.Position.Y) < shell.Vertices.Min(v => v.Position.Y), "It hangs down behind.");
+        Assert.All(hair.Vertices, v => Assert.True(float.IsFinite(v.Position.Length() + v.Normal.Length())));
+        Assert.All(cloth.Vertices, v => Assert.InRange(v.Color.W, -0.001f, 0f));
+        Assert.InRange(ClothHair.Coat(cloth).Indices.Length, cloth.Indices.Length / 4, cloth.Indices.Length * 3 / 4);
+    }
+
+    /// <summary>Long hair stays under a hat, and is left alone below it.</summary>
+    [Fact]
+    public void HairIsPressedDownUnderAHat()
+    {
+        var (body, hat) = (Body.Value, ClothMesh.Build(Body.Value, Fit.Starts["Hat"], 5));
+        var skin = CreatureMesh.Build(CreatureMesh.IdIn(Fit.Body)!, Loaded.Value, MachineModelTests.Read);
+        var hair = ProceduralHairCardMesh.Build(CreatureHair.FromPreset(HairCardPreset.LongHair), skin)!;
+        var pressed = ClothHair.Pressed(body, hair, [hat]);
+        var over = new ClothSurface(body, [hat], 0f);
+        int before = Through(hair), after = Through(pressed);
+        output.WriteLine($"{before} points through the hat before, {after} after");
+        Assert.True(before > 0 && after == 0);
+        Assert.Equal(hair.Vertices.Min(v => v.Position.Y), pressed.Vertices.Min(v => v.Position.Y), 0.001f);
+
+        int Through(MeshData mesh) => mesh.Vertices.Count(v =>
+        {
+            var away = Vector3.Normalize(v.Position - body.HeadMiddle);
+            return over.Cast(body.HeadMiddle + away * 0.6f, -away, 0.6f, null, out var on, out _) && !over.Bare && Vector3.Distance(v.Position, body.HeadMiddle) > Vector3.Distance(on.At, body.HeadMiddle) + 0.001f;
+        });
+    }
+
+    /// <summary>Shoes go round the whole foot and the sock on it, stand on the ground, and leave the leg bare. Nobody's stand there upright.</summary>
+    [Fact]
+    public void ShoesGoOverSocks()
+    {
+        var (body, sock, shoe) = (Body.Value, Fit.Starts["Socks"], Fit.Starts["Shoes"]);
+        var socks = new ClothOutfit(body, [sock], 1);
+        var shoes = new ClothOutfit(body, [shoe], 2, [socks]);
+        var (inner, outer) = (socks.Build(sock), shoes.Build(shoe));
+        Assert.Equal(sock.SockTop, inner.Vertices.Max(v => v.Position.Y), 0.02f);
+        Assert.Equal(shoe.ShoeTop, outer.Vertices.Max(v => v.Position.Y), 0.01f);
+        Assert.Equal(0f, outer.Vertices.Min(v => v.Position.Y), 0.01f);
+        var foot = inner.Vertices.Where(v => v.Position.Y is > 0.01f and < 0.05f).ToList();
+        Assert.True(foot.Max(v => v.Position.Z) < outer.Vertices.Max(v => v.Position.Z) && foot.Max(v => v.Position.X) < outer.Vertices.Max(v => v.Position.X) && foot.Min(v => v.Position.Z) > outer.Vertices.Min(v => v.Position.Z));
+        var stands = ClothMesh.Folded(body, outer, shoes.Stands);
+        Assert.InRange(stands.Vertices.Max(v => v.Position.Y), 0.08f, 0.12f);
+        Assert.Null(socks.Stands);
+    }
+
+    /// <summary>A loafer is lower beside the ankle than over the foot, and a shoe that starts above the ground is only an edge.</summary>
+    [Fact]
+    public void ALoaferDipsAndABootHasACollar()
+    {
+        var (body, loafer) = (Body.Value, Fit.Starts["Loafers"]);
+        var (low, even) = (Rim(loafer), Rim(new SoftPart { Kind = SoftKind.Shoe, ShoeTop = loafer.ShoeTop }));
+        Assert.Equal(loafer.ShoeTop, low.Max(), 0.005f);
+        Assert.Equal(loafer.ShoeTop - loafer.ShoeDip, low.Min(), 0.01f);
+        Assert.Equal(loafer.ShoeTop, even.Min(), 0.005f);
+
+        var collar = ClothMesh.Build(body, new SoftPart { Kind = SoftKind.Shoe, ShoeTop = 0.3f, ShoeFrom = 0.26f }, 2);
+        Assert.InRange(collar.Vertices.Min(v => v.Position.Y), 0.25f, 0.265f);
+
+        // The highest point of the left shoe in each of 12 directions.
+        float[] Rim(SoftPart part)
+        {
+            var left = ClothMesh.Build(body, part, 2).Vertices.Select(v => v.Position).Where(p => p.X > 0f).ToList();
+            var top = left.Where(p => p.Y > part.ShoeTop - part.ShoeDip - 0.01f).ToList();
+            var middle = new Vector3(top.Average(p => p.X), 0f, top.Average(p => p.Z));
+            return top.GroupBy(p => (int)(MathF.Atan2(p.X - middle.X, p.Z - middle.Z) * 6f / MathF.PI + 12f) % 12).Select(g => g.Max(p => p.Y)).ToArray();
+        }
+    }
+
+    /// <summary>The shins are behind the middle of the body, and a flat piece still lies on them.</summary>
+    [Fact]
+    public void APanelLiesOnTheShins()
+    {
+        var (body, crease) = (Body.Value, Fit.Starts["Creases"]);
+        var made = ClothMesh.Build(body, crease, 2);
+        foreach (var v in made.Vertices.Where(v => v.Position.Y < 0.45f)) Assert.True(body.Points.Min(p => Vector3.Distance(p.At, v.Position)) < 0.04f, $"{v.Position}");
+    }
+
+    /// <summary>A mask is open at the eyes and nowhere else on the front of the face, and its brim turns a hat up on three sides.</summary>
+    [Fact]
+    public void AMaskHasEyesAndATricornHasThreeCorners()
+    {
+        var (body, mask, hat) = (Body.Value, Fit.Starts["Mask"], Fit.Starts["Three-cornered hat"]);
+        var over = new ClothSurface(body, [ClothMesh.Build(body, mask, 3)], 0f);
+        bool Covered(float x, float y) => over.Cast(new Vector3(body.HeadMiddle.X + x, y, 1f), -Vector3.UnitZ, 1.5f, null, out _, out _) && !over.Bare;
+        float eyes = body.HeadLow.Y - mask.EyeDown;
+        Assert.False(Covered(mask.EyeApart, eyes));
+        Assert.False(Covered(-mask.EyeApart, eyes));
+        Assert.True(Covered(0f, eyes) && Covered(0f, eyes - 0.08f) && Covered(mask.EyeApart, eyes + 0.05f));
+
+        var made = ClothMesh.Build(body, hat, 5);
+        float Edge(float degrees)
+        {
+            var way = new Vector3(MathF.Sin(degrees * MathF.PI / 180f), 0f, MathF.Cos(degrees * MathF.PI / 180f));
+            return made.Vertices.Where(v => Vector3.Dot(Vector3.Normalize((v.Position - body.HeadMiddle) with { Y = 0f }), way) > 0.99f).MaxBy(v => ((v.Position - body.HeadMiddle) with { Y = 0f }).Length()).Position.Y;
+        }
+        foreach (float corner in new[] { 0f, 120f, 240f }) Assert.True(Edge(corner + 60f) > Edge(corner) + 0.04f, $"{corner}: {Edge(corner)}, {Edge(corner + 60f)}");
+    }
+
     /// <summary>A coat goes over a tie, and the tie goes over the shirt.</summary>
     [Fact]
     public void WhatIsWornOverItClearsIt()
@@ -148,6 +271,41 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
         output.WriteLine($"shirt {a:F4}, tie {b:F4}, coat {c:F4}");
         Assert.True(a < b && b < c);
         Assert.NotEqual(new ClothOutfit(Body.Value, [tie], 3).KeyOf(tie), over.KeyOf(tie));
+    }
+
+    [Fact]
+    public void ClothProxySim_OnlySimulatesLongPartsAndReactsToSprintWithCapsuleCollision()
+    {
+        // Selectivity: capes, long coats, and free-hanging flaps opt in; tight shirts, pants, vests, helmets, bandoliers stay 0-cost!
+        Assert.True(ClothProxySim.NeedsDynamics(Fit.Starts["Cape"]));
+        Assert.True(ClothProxySim.NeedsDynamics(Fit.Starts["Coat flap"]));
+        Assert.True(ClothProxySim.NeedsDynamics(new SoftPart { Kind = SoftKind.Shirt, Tail = 0.58f }));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Shirt"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Pants"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Bandolier"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Helmet"]));
+        Assert.False(ClothProxySim.NeedsDynamics(new SoftPart { Kind = SoftKind.Cape, Stiff = 1f }));
+
+        var capePart = Fit.Starts["Cape"];
+        var capeMesh = ClothMesh.Build(Body.Value, capePart, 6);
+        var sim = new ClothProxySim(capePart, capeMesh, Body.Value);
+        var bodyMat = Matrix4x4.Identity;
+        sim.Reset(bodyMat);
+
+        Span<ClothCapsule> caps = [new ClothCapsule(new Vector3(0, 1.4f, 0), new Vector3(0, 0.85f, 0), 0.16f)];
+        // Sprint forward (+Z): cape hem (row 3) should stream smoothly backward (-Z) and remain bounded & finite!
+        for (int i = 0; i < 24; i++)
+        {
+            bodyMat = Matrix4x4.CreateTranslation(0f, 0f, (i + 1) * 0.12f);
+            sim.Step(1f / 60f, bodyMat, new Vector3(0f, -9.81f, 0f), Vector3.Zero, caps);
+        }
+
+        Vector3 hemDisp = sim.GetDisplacement(1, 3);
+        Assert.True(hemDisp.Z < -0.02f, $"Expected sprinting cape hem to stream backward (-Z), got {hemDisp}");
+        Assert.True(float.IsFinite(hemDisp.Length()) && hemDisp.Length() <= 0.47f);
+        sim.PackGpuMatrices(out var m0, out var m1, out var m2, out var m3);
+        Assert.True(m3.M12 > m3.M13); // topY > bottomY
+        Assert.Equal(0f, m3.M14);     // non-cyclic flat span for Cape
     }
 
     private static float[] Width(MeshData mesh, Func<Vector3, bool> where)

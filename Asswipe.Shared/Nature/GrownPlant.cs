@@ -2,10 +2,14 @@ using System.Numerics;
 
 namespace Asswipe.Shared.Nature;
 
+/// <summary>One hierarchical skeletal wind bone of a grown plant (Depth 0 = trunk, 1 = primary branch, 2 = twig, 3 = root).</summary>
+public readonly record struct PlantWindBone(Vector3 Start, Vector3 End, Vector3 Pivot, float BranchFlex, float Phase, byte Depth);
+
 /// <summary>A plant that <see cref="PlantGrower"/> grew. It stands on the origin and up is +Y.</summary>
 public sealed class GrownPlant
 {
     public readonly PlantMesh Stems = new(), Vines = new(), Leaves = new(), Petals = new(), Cores = new();
+    public readonly List<PlantWindBone> Bones = new();
     public int StemCount, LeafCount, BloomCount;
 
     public IEnumerable<PlantMesh> Meshes => [Stems, Vines, Leaves, Petals, Cores];

@@ -1,0 +1,22 @@
+- type: shader
+  id: hair_card
+  vertexShaderPath: Assets/Shaders/hair_card.vert
+  fragmentShaderPath: Assets/Shaders/hair_card.frag
+  cullMode: None
+  depthTest: true
+  depthWrite: true
+  depthCompareOp: Greater # reversed Z (1 near, 0 far)
+  blendEnable: false
+  additiveBlend: false
+  pushConstantSize: 128
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+  depthFormat: DeviceDefault
+  descriptorLayouts:
+    - gbufferMaterial
+    - skinning
+    - surfaceMaterial
+  shaderType: GBuffer

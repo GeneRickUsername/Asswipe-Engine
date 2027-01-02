@@ -1,4 +1,5 @@
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Engine;
 
 namespace Asswipe.Shared.Maps;
 
@@ -27,20 +28,27 @@ public static class MapFiles
         return full;
     }
 
-    /// <summary>Every .yml/.yaml in the folder (not recursive), sorted by file name.</summary>
+    /// <summary>Every .yml/.yaml in the folder (not recursive), sorted by file name. Includes mounted game overlays when using the default map directory.</summary>
     public static List<Entry> List(string directory = RuntimeDirectory)
     {
-        string full = EnsureDirectory(directory);
-        var list = new List<Entry>();
-        if (!Directory.Exists(full)) return list;
-        foreach (string path in Directory.EnumerateFiles(full)
-                     .Where(f => f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
-                     .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+        var byId = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+        var dirs = string.Equals(directory, RuntimeDirectory, StringComparison.OrdinalIgnoreCase) && AssetPaths.Overlays.Count > 0
+            ? AssetPaths.EnumerateDirectories(directory)
+            : new List<string> { EnsureDirectory(directory) };
+
+        foreach (string full in dirs)
         {
-            var (name, format, objects, players, error) = MapSerializer.Summarize(path);
-            list.Add(new Entry(Path.GetFileName(path), path, name, format, objects, players, error));
+            if (!Directory.Exists(full)) continue;
+            foreach (string path in Directory.EnumerateFiles(full)
+                         .Where(f => f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
+                         .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+            {
+                var (name, format, objects, players, error) = MapSerializer.Summarize(path);
+                var entry = new Entry(Path.GetFileName(path), path, name, format, objects, players, error);
+                byId[entry.Id] = entry;
+            }
         }
-        return list;
+        return byId.Values.OrderBy(e => e.FileName, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>Playable world maps plus stampable level modules in <c>Assets/Maps/Modules</c> (never crafts).</summary>
@@ -75,15 +83,22 @@ public static class MapFiles
         return list;
     }
 
-    /// <summary>Path of a playable world map in <c>Assets/Maps</c> only (never resolves crafts or level modules).</summary>
+    /// <summary>Path of a playable world map in <c>Assets/Maps</c> (checking game overlays first, then base engine).</summary>
     public static string? ResolvePlayable(string idOrPath, string directory = RuntimeDirectory)
     {
         if (string.IsNullOrWhiteSpace(idOrPath)) return null;
-        string full = EnsureDirectory(directory);
-        foreach (string ext in new[] { "", ".yml", ".yaml" })
+        var dirs = string.Equals(directory, RuntimeDirectory, StringComparison.OrdinalIgnoreCase) && AssetPaths.Overlays.Count > 0
+            ? AssetPaths.EnumerateDirectories(directory)
+            : new List<string> { EnsureDirectory(directory) };
+
+        for (int i = dirs.Count - 1; i >= 0; i--)
         {
-            string candidate = Path.Combine(full, idOrPath + ext);
-            if (File.Exists(candidate)) return candidate;
+            string full = dirs[i];
+            foreach (string ext in new[] { "", ".yml", ".yaml" })
+            {
+                string candidate = Path.Combine(full, idOrPath + ext);
+                if (File.Exists(candidate)) return candidate;
+            }
         }
         return null;
     }

@@ -48,12 +48,35 @@ public sealed class SceneGeometrySystem : EntitySystem
     [Dependency] private SurfaceInteractionPass _interaction = default!;
 
     private const int MaxInstancesPerBatch = 512;
-    private const string MeshPipeline = "gbuffer", MeshCutoutPipeline = "gbuffer_cutout", GlassPipeline = "glass", GroundPipeline = "terrain";
+    private const string MeshPipeline = "gbuffer", MeshCutoutPipeline = "gbuffer_cutout", FurShellPipeline = "fur_shell", HairCardPipeline = "hair_card", HairCardSoftBackPipeline = "hair_card_soft_back", HairCardSoftFrontPipeline = "hair_card_soft_front", GlassPipeline = "glass", GroundPipeline = "terrain";
     /// <summary>A whole number of ground texture tiles (m).</summary>
     private const double TexturePeriod = 16384;
 
     private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance, bool Glass, bool GlassOnly, bool Cutout, DescriptorSet Material);
+    private readonly record struct FurDraw(uint MeshId, uint InstanceIndex, DescriptorSet Material, FurComponent Fur, float DistSq, Vector3 Wind);
+    private readonly record struct HairDraw(uint MeshId, uint InstanceIndex, DescriptorSet Material, HairCardsComponent Hair, Vector3 Wind);
+    private readonly record struct PendingHair(Entity Entity, uint MeshId, uint BaseInstanceIndex, DescriptorSet Material, HairCardsComponent Hair, Vector3 Wind);
     private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius, Planet Planet, Vector3D<double> At, double Width);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct FurPushConstants
+    {
+        public Matrix4x4 ViewProjection;
+        public Vector4 FurGeom;
+        public Vector4 FurShell;
+        public Vector4 FurColor;
+        public Vector4 FurWind;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct HairPushConstants
+    {
+        public Matrix4x4 ViewProjection;
+        public Vector4 HairRootColor;
+        public Vector4 HairTipColor;
+        public Vector4 HairWind;
+        public Vector4 HairCamera; // xyz = world cameraPos, w = pre-exposure scale
+    }
 
     /// <param name="Pose">Where its space lies in the one that is drawn.</param>
     private sealed record Planet(GroundTree Tree, PlanetFrame Frame, SpacePose Pose);
@@ -63,6 +86,8 @@ public sealed class SceneGeometrySystem : EntitySystem
     {
         public Vector3D<double> Origin;
         public readonly List<Batch> Batches = [];
+        public readonly List<FurDraw> FurDraws = [];
+        public readonly List<HairDraw> HairDraws = [];
         public readonly List<Patch> Patches = [];
         /// <summary>Those that aren't behind the horizon from <see cref="Eye"/>.</summary>
         public readonly List<Patch> Above = [];
@@ -72,6 +97,8 @@ public sealed class SceneGeometrySystem : EntitySystem
         {
             Origin = origin;
             Batches.Clear();
+            FurDraws.Clear();
+            HairDraws.Clear();
             Patches.Clear();
             Above.Clear();
             Eye = null;
@@ -79,6 +106,8 @@ public sealed class SceneGeometrySystem : EntitySystem
     }
 
     [Dependency] private Animation.AnimationEvaluationSystem _animation = default!;
+    [Dependency] private MeshSetup.HairCardSystem _hairCards = default!;
+    [Dependency] private Clothing.ClothingSystem _clothing = default!;
     private WindSystem? _wind;
     private float _clothTime;
     private static readonly QueryDescription Meshes = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
@@ -121,6 +150,7 @@ public sealed class SceneGeometrySystem : EntitySystem
     private readonly List<Batch> _opaqueBatches = new();
     private readonly List<Batch> _cutoutBatches = new();
     private readonly List<Batch> _glassBatches = new();
+    private readonly List<PendingHair> _pendingHair = new();
     private readonly List<(Patch Patch, float DistSq)> _visiblePatches = new();
 
     /// <summary>Uploads what is in a space, unless it already was this frame.</summary>
@@ -133,6 +163,7 @@ public sealed class SceneGeometrySystem : EntitySystem
         scene.Reset(from);
         _scenes[slot] = scene;
         _items.Clear();
+        _pendingHair.Clear();
         var viewOrigin = from;
         const double MaxSkinnedDistSq = 220.0 * 220.0;
         bool useFrustum = FrustumCullingEnabled && from == RenderFrameContext.Eye && RenderFrameContext.ViewFromEye != Matrix4X4<double>.Identity;
@@ -246,8 +277,42 @@ public sealed class SceneGeometrySystem : EntitySystem
             for (; start + count < _items.Count && _items[start + count].GlassOnly == batchGlassOnly && _items[start + count].Cutout == batchCutout && _items[start + count].DistBucket == batchBucket && _items[start + count].MeshId == mesh && _items[start + count].Material.Handle == mat.Handle && count < MaxInstancesPerBatch
                    && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame; count++, RenderFrameContext.GlobalInstanceOffset++)
             {
-                if (!glass) glass |= HasGlass(_items[start + count].Entity);
-                instances[region + (int)RenderFrameContext.GlobalInstanceOffset] = InstanceOf(_items[start + count].Entity, _items[start + count].Pose, scene.Origin);
+                var item = _items[start + count];
+                if (!glass) glass |= HasGlass(item.Entity);
+                uint instIdx = (uint)(region + (int)RenderFrameContext.GlobalInstanceOffset);
+                instances[(int)instIdx] = InstanceOf(item.Entity, item.Pose, scene.Origin);
+                if (item.Entity.Has<FurComponent>())
+                {
+                    var fur = item.Entity.Get<FurComponent>();
+                    if (fur.Length > 0.001f && fur.MaxShells > 0)
+                    {
+                        var wPos = item.Entity.Get<TransformComponent>().WorldMatrix.GetTranslation();
+                        if (item.Pose is { } pLink) wPos = pLink.Of(wPos);
+                        float dSq = (float)(wPos - scene.Origin).LengthSquared;
+                        if (dSq < 19.0f * 19.0f)
+                        {
+                            uint furMeshId = fur.FurMeshId != 0 && _mesh.GetMesh(fur.FurMeshId) != null ? fur.FurMeshId : item.MeshId;
+                            _wind ??= Asswipe.Engine.IoCManager.TryResolve<WindSystem>();
+                            Vector3 wVec = _wind != null && _wind.Field.Any ? _wind.Field.At(wPos, out _) : new Vector3(0.4f, 0f, 0.2f);
+                            scene.FurDraws.Add(new FurDraw(furMeshId, instIdx, item.Material, fur, dSq, wVec));
+                        }
+                    }
+                }
+                if (item.Entity.Has<HairCardsComponent>())
+                {
+                    var hair = item.Entity.Get<HairCardsComponent>();
+                    if (hair.Preset != Asswipe.Shared.Prototypes.Body.HairCardPreset.None && hair.HairMeshId != 0 && _mesh.GetMesh(hair.HairMeshId) is { IndexCount: > 0 })
+                    {
+                        var wPos = item.Entity.Get<TransformComponent>().WorldMatrix.GetTranslation();
+                        if (item.Pose is { } pLink) wPos = pLink.Of(wPos);
+                        if ((wPos - scene.Origin).LengthSquared < 38.0 * 38.0)
+                        {
+                            _wind ??= Asswipe.Engine.IoCManager.TryResolve<WindSystem>();
+                            Vector3 wVec = _wind != null && _wind.Field.Any ? _wind.Field.At(wPos, out _) : new Vector3(0.45f, 0f, 0.22f);
+                            _pendingHair.Add(new PendingHair(item.Entity, hair.HairMeshId, instIdx, item.Material, hair, wVec));
+                        }
+                    }
+                }
             }
             if (count == 0)
             {
@@ -256,6 +321,40 @@ public sealed class SceneGeometrySystem : EntitySystem
             }
             scene.Batches.Add(new Batch(mesh, (uint)count, first, glass, batchGlassOnly, batchCutout, mat));
             start += count;
+        }
+        // Allocate dedicated hair-card InstanceData slots AFTER all contiguous instanced batches!
+        for (int hi = 0; hi < _pendingHair.Count; hi++)
+        {
+            var ph = _pendingHair[hi];
+            uint hairInstIdx = ph.BaseInstanceIndex;
+            if (_hairCards.TryGetSimMatrices(ph.Entity, out var hm0, out var hm1, out var hm2)
+                && _bones + 3u <= GBufferRenderPass.MaxBoneMatricesPerFrame
+                && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame)
+            {
+                uint simBase = (uint)_gbuffer.BoneRegionBase(_frame) + _bones;
+                var boneSpan = _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
+                boneSpan[(int)simBase] = hm0;
+                boneSpan[(int)simBase + 1] = hm1;
+                boneSpan[(int)simBase + 2] = hm2;
+                _bones += 3u;
+
+                hairInstIdx = (uint)(region + (int)RenderFrameContext.GlobalInstanceOffset);
+                RenderFrameContext.GlobalInstanceOffset++;
+                var hairInst = instances[(int)ph.BaseInstanceIndex];
+                hairInst.MaterialSlotOffset = simBase;
+                hairInst.MaterialSlotCount = 1u;
+                instances[(int)hairInstIdx] = hairInst;
+            }
+            else if (instances[(int)ph.BaseInstanceIndex] is { MaterialSlotCount: > 0 } plain)
+            {
+                // Hair without the simulation, such as a helmet's crest: the shader would take its material slots for guide motion.
+                if (RenderFrameContext.GlobalInstanceOffset >= GBufferRenderPass.MaxInstancesPerFrame) continue;
+                hairInstIdx = (uint)(region + (int)RenderFrameContext.GlobalInstanceOffset);
+                RenderFrameContext.GlobalInstanceOffset++;
+                (plain.MaterialSlotOffset, plain.MaterialSlotCount) = (0u, 0u);
+                instances[(int)hairInstIdx] = plain;
+            }
+            scene.HairDraws.Add(new HairDraw(ph.MeshId, hairInstIdx, ph.Material, ph.Hair, ph.Wind));
         }
         GatherGround(slot, scene);
     }
@@ -322,6 +421,7 @@ public sealed class SceneGeometrySystem : EntitySystem
             else Warn(ref _materialSlotOverflowWarned, $"Material slot SSBO full ({GBufferRenderPass.MaxMaterialSlotsPerFrame} slots per frame); extra meshes draw without materials.");
         }
         float clothWindX = 0f, clothWindZ = 0f, clothTime = 0f;
+        uint clothSimOffset = 0u;
         if (e.Has<Asswipe.Client.Components.WornClothComponent>())
         {
             _wind ??= Asswipe.Engine.IoCManager.TryResolve<WindSystem>();
@@ -334,6 +434,19 @@ public sealed class SceneGeometrySystem : EntitySystem
             clothWindZ = wVec.Z + ambientSpeed * 0.42f;
             bool isMail = e.Has<MaterialComponent>() && e.Get<MaterialComponent>().Slots is { Count: > 0 } ms && ms[0].Type == SurfaceMaterial.Mail;
             clothTime = isMail ? -(_clothTime + 1f) : (_clothTime + 1f);
+
+            // Selective XPBD proxy cloth grid (capes, trench coat tails, flaps): upload 4 Matrix4x4s into GlobalBoneSsbo
+            if (_clothing.TryGetClothSimMatrices(e, out var cm0, out var cm1, out var cm2, out var cm3)
+                && _bones + 4u <= GBufferRenderPass.MaxBoneMatricesPerFrame)
+            {
+                clothSimOffset = (uint)_gbuffer.BoneRegionBase(_frame) + _bones;
+                var boneSpan = _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
+                boneSpan[(int)clothSimOffset] = cm0;
+                boneSpan[(int)clothSimOffset + 1] = cm1;
+                boneSpan[(int)clothSimOffset + 2] = cm2;
+                boneSpan[(int)clothSimOffset + 3] = cm3;
+                _bones += 4u;
+            }
         }
 
         return new InstanceData
@@ -347,7 +460,8 @@ public sealed class SceneGeometrySystem : EntitySystem
             Glow = e.Has<GlowComponent>() ? MathF.Max(e.Get<GlowComponent>().Strength, 0f) : 0f,
             ClothWindX = clothWindX,
             ClothWindZ = clothWindZ,
-            ClothTime = clothTime
+            ClothTime = clothTime,
+            ClothSimOffset = clothSimOffset
         };
     }
 
@@ -469,6 +583,8 @@ public sealed class SceneGeometrySystem : EntitySystem
             }
             if (_opaqueBatches.Count > 0) DrawMeshes(cmd, MeshPipeline, _opaqueBatches, viewProjection, skipGlassOnly: true);
             if (_cutoutBatches.Count > 0) DrawMeshes(cmd, MeshCutoutPipeline, _cutoutBatches, viewProjection, skipGlassOnly: true);
+            if (scene.FurDraws.Count > 0) DrawFurShells(cmd, scene.FurDraws, viewProjection);
+            if (scene.HairDraws.Count > 0) DrawHairCards(cmd, scene.HairDraws, viewProjection);
         }
         if (scene.Patches.Count == 0) return;
         var bounds = new ViewBounds(viewProjection);
@@ -497,6 +613,46 @@ public sealed class SceneGeometrySystem : EntitySystem
                 _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, ground.PipelineLayout, 0, 1, &set, 0, null);
             }
             DrawMesh(cmd, patch.MeshId, 1, patch.Instance, ref indices);
+        }
+    }
+
+    /// <summary>Whether anything in a space that was gathered this frame has hair cards.</summary>
+    public bool HasHairCards(int slot) => _scenes.TryGetValue(slot, out var scene) && scene.HairDraws.Count > 0;
+
+    /// <summary>
+    /// Pass 2 of Scheuermann's TAA-Free Dual-Pass Hair Rendering: draws soft alpha-blended hair skirts &amp; Kajiya-Kay/Marschner
+    /// sheen directly into the linear HDR target (backfaces first, then frontfaces; depth-tested, depth-write off).
+    /// </summary>
+    public unsafe void DrawHairCardsForward(CommandBuffer cmd, int slot, in Vector3D<double> eye, in Matrix4X4<double> fromEye, DescriptorSet deferredSet0, Vector4 cameraAndExposure)
+    {
+        if (!_scenes.TryGetValue(slot, out var scene) || scene.HairDraws.Count == 0) return;
+        var viewProjection = (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat();
+        DescriptorSet* sets = stackalloc DescriptorSet[2];
+        sets[0] = deferredSet0;
+        sets[1] = _gbuffer.SkinningDescriptorSet;
+
+        // Pass 2a: Backfaces (inner/far hair layer) first, then Pass 2b: Frontfaces (outer hair layer) on top!
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var pipeline = _pipeline.GetPipeline(pass == 0 ? HairCardSoftBackPipeline : HairCardSoftFrontPipeline);
+            _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
+            _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 2, sets, 0, null);
+            Buffer indexed = default;
+
+            for (int i = 0; i < scene.HairDraws.Count; i++)
+            {
+                var hd = scene.HairDraws[i];
+                var pc = new HairPushConstants
+                {
+                    ViewProjection = viewProjection,
+                    HairRootColor = new Vector4(hd.Hair.RootColor, hd.Hair.Curl),
+                    HairTipColor = new Vector4(hd.Hair.TipColor, _clothTime),
+                    HairWind = new Vector4(hd.Wind, 0.92f),
+                    HairCamera = cameraAndExposure,
+                };
+                _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(HairPushConstants), &pc);
+                DrawMesh(cmd, hd.MeshId, 1, hd.InstanceIndex, ref indexed);
+            }
         }
     }
 
@@ -543,6 +699,89 @@ public sealed class SceneGeometrySystem : EntitySystem
                 _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &m, 0, null);
             }
             DrawMesh(cmd, batch.MeshId, batch.Count, batch.FirstInstance, ref indexed);
+        }
+    }
+
+    /// <summary>
+    /// Draws procedural shell-textured fur layers outer-to-inner with distance-scaled shell counts so close creatures
+    /// show lush clumped 3D fur (~0.10-0.25 ms) and distant creatures drop cleanly to 0 shells past 19 m.
+    /// </summary>
+    private unsafe void DrawFurShells(CommandBuffer cmd, List<FurDraw> draws, Matrix4x4 viewProjection)
+    {
+        var pipeline = _pipeline.GetPipeline(FurShellPipeline);
+        _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
+        DescriptorSet boundMat = _material.DefaultMaterialDescriptorSet;
+        DescriptorSet* sets = stackalloc DescriptorSet[3];
+        sets[0] = boundMat;
+        sets[1] = _gbuffer.SkinningDescriptorSet;
+        sets[2] = _material.SurfaceMaterialDescriptorSet;
+        _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 3, sets, 0, null);
+        Buffer indexed = default;
+
+        for (int i = 0; i < draws.Count; i++)
+        {
+            var fd = draws[i];
+            float dist = MathF.Sqrt(MathF.Max(0f, fd.DistSq));
+            int maxS = Math.Clamp(fd.Fur.MaxShells, 4, 24);
+            int shells = dist < 5.5f ? maxS : (dist < 11.5f ? Math.Max(4, maxS / 2) : (dist < 18.5f ? 4 : 0));
+            if (shells <= 0) continue;
+
+            if (fd.Material.Handle != boundMat.Handle && fd.Material.Handle != 0)
+            {
+                boundMat = fd.Material;
+                var m = boundMat;
+                _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &m, 0, null);
+            }
+
+            var pc = new FurPushConstants
+            {
+                ViewProjection = viewProjection,
+                FurGeom = new Vector4(fd.Fur.Length, fd.Fur.Density, fd.Fur.Clumpiness, fd.Fur.Droop),
+                FurColor = new Vector4(fd.Fur.TipColor, fd.Fur.TipMix),
+                FurWind = new Vector4(fd.Wind, 0.24f),
+            };
+
+            // Draw outer-to-inner so outer fur tips write depth first and reject occluded inner layers!
+            for (int s = shells - 1; s >= 0; s--)
+            {
+                pc.FurShell = new Vector4(s, shells, fd.Fur.Thickness, _clothTime);
+                _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(FurPushConstants), &pc);
+                DrawMesh(cmd, fd.MeshId, 1, fd.InstanceIndex, ref indexed);
+            }
+        }
+    }
+
+    private unsafe void DrawHairCards(CommandBuffer cmd, List<HairDraw> draws, Matrix4x4 viewProjection)
+    {
+        var pipeline = _pipeline.GetPipeline(HairCardPipeline);
+        _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
+        DescriptorSet boundMat = _material.DefaultMaterialDescriptorSet;
+        DescriptorSet* sets = stackalloc DescriptorSet[3];
+        sets[0] = boundMat;
+        sets[1] = _gbuffer.SkinningDescriptorSet;
+        sets[2] = _material.SurfaceMaterialDescriptorSet;
+        _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 3, sets, 0, null);
+        Buffer indexed = default;
+
+        for (int i = 0; i < draws.Count; i++)
+        {
+            var hd = draws[i];
+            if (hd.Material.Handle != boundMat.Handle && hd.Material.Handle != 0)
+            {
+                boundMat = hd.Material;
+                var m = boundMat;
+                _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &m, 0, null);
+            }
+            var pc = new HairPushConstants
+            {
+                ViewProjection = viewProjection,
+                HairRootColor = new Vector4(hd.Hair.RootColor, hd.Hair.Curl),
+                HairTipColor = new Vector4(hd.Hair.TipColor, _clothTime),
+                HairWind = new Vector4(hd.Wind, 0.92f),
+                HairCamera = new Vector4(0f, 0f, 0f, 1f),
+            };
+            _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(HairPushConstants), &pc);
+            DrawMesh(cmd, hd.MeshId, 1, hd.InstanceIndex, ref indexed);
         }
     }
 

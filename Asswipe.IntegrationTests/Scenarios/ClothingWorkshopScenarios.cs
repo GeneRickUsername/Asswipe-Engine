@@ -176,7 +176,8 @@ public static class ClothingWorkshopScenarios
     }
 
     private const string Scratch = "WorkshopTestScratch";
-    private static readonly string[] Shipped = ["TrenchCoat", "BulletproofVest", "RedTie", "DressShirt", "PasgtHelmet", "CorinthianHelmet", "RomanHelmet", "Brigandine", "Fedora", "SuitJacket", "Slacks"];
+    private static readonly string[] Shipped = ["TrenchCoat", "BulletproofVest", "RedTie", "DressShirt", "PasgtHelmet", "CorinthianHelmet", "RomanHelmet", "Brigandine", "Fedora", "SuitJacket", "Slacks",
+        "LeatherShoes", "WoolSocks", "FaceScarf", "BlankMask", "TricornHat", "PirateHeadscarf", "EyePatch", "PirateShirt", "CaptainCoat", "PirateSash", "PirateBreeches", "BucketBoots", "PennyLoafers", "CombatBoots", "WorkBoots"];
 
     /// <summary>The same but for what the table rounds away: a tenth of a millimeter, and a step of color.</summary>
     private static bool Alike(SoftPart a, SoftPart b) => typeof(SoftPart).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).All(f => (f.GetValue(a), f.GetValue(b)) switch

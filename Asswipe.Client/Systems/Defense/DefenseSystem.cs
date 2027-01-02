@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
@@ -197,7 +198,8 @@ public sealed class DefenseSystem : EntitySystem
             // the shin) into its path takes the guard's raise time at this fighter's agility, slower for a hurt limb.
             float remaining = a.SignalFrom == attacker ? a.SignalEta - a.SignalAge : timeLeft + cfg.ReactionSlack / MathF.Max(cfg.MinRate, speed);
             var guardWeapon = _weaponry.DefenderGuard(e);
-            float raise = (guardWeapon?.GuardRaiseTime ?? cfg.FallbackGuardRaise) / MathF.Max(cfg.MinRate, speed);
+            float baseRaise = guardWeapon is { GuardRaiseTime: > 0f } ? guardWeapon.GuardRaiseTime : cfg.FallbackGuardRaise;
+            float raise = baseRaise / MathF.Max(cfg.MinRate, speed);
             float sideNow = BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip, cfg);
             // The block for where it lands: the weapon's block pose for that height (its limb and side), else a hand for a
             // high blow and a foot for a low one, whichever on that side is free, else the other side's.
@@ -206,7 +208,15 @@ public sealed class DefenseSystem : EntitySystem
             Limb blockLimb = low ? (sideNow >= 0f ? Limb.LegL : Limb.LegR) : (sideNow >= 0f ? Limb.ArmL : Limb.ArmR);
             float limb = MathF.Max(cfg.MinLimbStrength, e.Has<LimbConditionComponent>()
                 ? e.Get<LimbConditionComponent>().Function(blockLimb) : 1f);
-            float blockTime = raise * (low ? cfg.CheckRaiseScale : 1f) / limb * (manualBlock ? cfg.ManualBlockTimeShare : 1f);
+            float lineScale = 1f;
+            if (e.Has<CombatStyleComponent>())
+            {
+                var blockCfg = BlockSystem.Config(e);
+                var incomingBand = BlockMath.BandOf(tipHeight, blockCfg.LegBlockHeight, blockCfg.HighBlockHeight);
+                int match = CombatRules.GuardLineMatch(e.Get<CombatStyleComponent>().ActiveGuard, incomingBand);
+                lineScale = match > 0 ? 0.68f : match < 0 ? 1.38f : 1f;
+            }
+            float blockTime = raise * lineScale * (low ? cfg.CheckRaiseScale : 1f) / limb * (manualBlock ? cfg.ManualBlockTimeShare : 1f);
             bool canBlock = limbFree && remaining >= blockTime;
             a.Defense = !canBlock ? AutoDefense.None : low ? AutoDefense.Check : AutoDefense.Intercept;
             LastBlockDecision = (canBlock, false, remaining, blockTime);
