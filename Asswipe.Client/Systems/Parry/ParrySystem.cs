@@ -162,6 +162,14 @@ public sealed class ParrySystem : EntitySystem
         float hold = AttributesComponent.StrengthOf(target) * MathF.Max(cfg.MinGuardPower, guard.GuardPower) * LimbConditionComponent.StrengthOf(target, holdLimb)
                      * (checkedLeg ? cfg.ShinHoldScale : 1f);
         float quality = timing * placement * ParryMath.StrengthFactor(attack, hold);
+        if (target.Has<CombatStyleComponent>())
+        {
+            var blockCfg = BlockSystem.Config(target);
+            float hitH = Vector3.Dot((hit.Point - tt.Position).ToFloat(), up);
+            var incomingBand = BlockMath.BandOf(hitH, blockCfg.LegBlockHeight, blockCfg.HighBlockHeight);
+            int lineMatch = CombatRules.GuardLineMatch(target.Get<CombatStyleComponent>().ActiveGuard, incomingBand);
+            quality = Math.Clamp(quality + (lineMatch > 0 ? 0.16f : lineMatch < 0 ? -0.14f : 0f), 0.05f, 1.25f);
+        }
 
         // ---- the exchange
         float closing = MathF.Max(cfg.MinClosingSpeed, input.VelocityMps);
@@ -227,6 +235,27 @@ public sealed class ParrySystem : EntitySystem
             }
             CombatRules.Enter(ref a, CombatActionState.Recovery, recoverFor);
         }
+        // Simultaneous mid-swing clash: interrupt defender's active swing too so two crossing blades clash symmetrically.
+        if (ta.State == CombatActionState.Active)
+        {
+            ref var taMut = ref target.Get<CombatActionComponent>();
+            taMut.ChainQueued = taMut.QueuedStart = false;
+            CombatRules.Enter(ref taMut, CombatActionState.Recovery, cfg.MinBlockedRecovery);
+        }
+        // Guard break: an overwhelming blow against a non-parried guard breaks posture and staggers the defender.
+        float guardThreshold = MathF.Max(1f, guard.GuardStrength) * (ta.Intent.Block ? 1.15f : 0.95f)
+            * LimbConditionComponent.StrengthOf(target, holdLimb);
+        bool guardBroken = !met.Bound && !ex.Parried && (outcome == DefenseOutcome.GuardBroken || input.Momentum > guardThreshold);
+        if (guardBroken)
+        {
+            ref var taMut = ref target.Get<CombatActionComponent>();
+            taMut.Blocking = false;
+            taMut.GuardRaise = 0f;
+            taMut.Defense = AutoDefense.None;
+            taMut.DefendWeight = taMut.DefendVelocity = 0f;
+        }
+        // Blocking/parrying an impact draws oxygen proportional to absorbed impulse.
+        LimbConditionSystem.Spend(target, Math.Clamp(ex.Impulse * 0.010f, 0.015f, 0.14f));
         if (!met.Bound)
         {
             _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
@@ -273,9 +302,10 @@ public sealed class ParrySystem : EntitySystem
         _balance.Push(target, dir * (input.Momentum * cfg.BalancePushShare * ex.Quality / MathF.Max(cfg.MinBalanceMass, CombatRules.MassOf(target))));
 
         // The riposte, and AI and the rest of the game hearing about it.
-        if (!met.Bound) _riposte.BlockedBy(e, target, guardBone, recovery);
-        _sendingParryEvent = true;
-        var ev = new HitDefendedEvent(target, e, hit.Bone, ex.Parried ? DefenseOutcome.Parried : DefenseOutcome.Blocked, input.Type, ex.Impulse,
+        if (!met.Bound && !guardBroken) _riposte.BlockedBy(e, target, guardBone, recovery);
+        var resolvedOutcome = guardBroken ? DefenseOutcome.GuardBroken : (ex.Parried ? DefenseOutcome.Parried : DefenseOutcome.Blocked);
+        _sendingParryEvent = !guardBroken;
+        var ev = new HitDefendedEvent(target, e, hit.Bone, resolvedOutcome, input.Type, ex.Impulse,
             ex.DefenderKick.Length() * defSpring.PeakPerSpeed, met.Bound);
         EventBus.Send(ref ev);
         _sendingParryEvent = false;

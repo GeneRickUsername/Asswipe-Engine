@@ -89,6 +89,105 @@ public sealed class ClothMeshTests(ITestOutputHelper output)
         Assert.True(rim[0] > 0.05f);
     }
 
+    /// <summary>What lies on the body, started from the workshop's list, has a front, faces outward and moves with the body.</summary>
+    [Theory]
+    [InlineData("Helmet")]
+    [InlineData("Hat")]
+    [InlineData("Hat ribbon")]
+    [InlineData("Crest")]
+    [InlineData("Cheek guards")]
+    [InlineData("Collar")]
+    [InlineData("Lapels")]
+    [InlineData("Pockets")]
+    [InlineData("Pouches")]
+    [InlineData("Plate")]
+    [InlineData("Straps")]
+    [InlineData("Shoulder straps")]
+    [InlineData("Sleeve straps")]
+    [InlineData("Buttons")]
+    [InlineData("Rivets")]
+    [InlineData("Tie knot")]
+    [InlineData("Tie")]
+    [InlineData("Creases")]
+    [InlineData("Cape")]
+    [InlineData("Coat flap")]
+    [InlineData("Bandolier")]
+    public void EveryStartMakesSomethingOnTheBody(string start)
+    {
+        var mesh = ClothMesh.Build(Body.Value, Fit.Starts[start], 1);
+        int all = mesh.Indices.Length / 3, wrong = 0;
+        Assert.InRange(all, 30, 40000);
+        for (int i = 0; i < mesh.Indices.Length; i += 3)
+        {
+            var (a, b, c) = (mesh.Vertices[mesh.Indices[i]], mesh.Vertices[mesh.Indices[i + 1]], mesh.Vertices[mesh.Indices[i + 2]]);
+            var n = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+            if (n.Length() > 1e-6f && Vector3.Dot(n, a.Normal + b.Normal + c.Normal) < 0f) wrong++;
+        }
+        int inside = 0;
+        foreach (var v in mesh.Vertices)
+        {
+            Assert.InRange(v.BoneWeights.X + v.BoneWeights.Y + v.BoneWeights.Z + v.BoneWeights.W, 0.99f, 1.01f);
+            Assert.True(float.IsFinite(v.Position.Length() + v.Normal.Length() + v.UV2.Length()));
+            var skin = Body.Value.Points.MinBy(p => Vector3.DistanceSquared(p.At, v.Position));
+            if (Vector3.Dot(v.Position - skin.At, skin.Out) < -0.004f) inside++;
+        }
+        output.WriteLine($"{all} triangles, {wrong} turned over, {inside} of {mesh.Vertices.Length} inside the body");
+        // Where a collar is folded over, its normals are between both sides.
+        Assert.True(wrong <= all / 30, $"{wrong} of {all} triangles face the wrong way");
+        Assert.True(inside <= mesh.Vertices.Length / 20, $"{inside} of {mesh.Vertices.Length} points are inside the body");
+    }
+
+    /// <summary>A coat goes over a tie, and the tie goes over the shirt.</summary>
+    [Fact]
+    public void WhatIsWornOverItClearsIt()
+    {
+        var shirt = new ClothOutfit(Body.Value, [Fit.Starts["Shirt"]], 1);
+        var tie = Fit.Starts["Tie"];
+        var over = new ClothOutfit(Body.Value, [tie], 3, [shirt]);
+        var coat = Fit.Starts["Shirt"];
+        var coats = new ClothOutfit(Body.Value, [coat], 4, [shirt, over]);
+        float Front(MeshData mesh) => mesh.Vertices.Where(v => MathF.Abs(v.Position.X) < 0.02f && MathF.Abs(v.Position.Y - Body.Value.Waist - 0.3f) < 0.03f).Max(v => v.Position.Z);
+        var (a, b, c) = (Front(shirt.Build(Fit.Starts["Shirt"])), Front(over.Build(tie)), Front(coats.Build(coat)));
+        output.WriteLine($"shirt {a:F4}, tie {b:F4}, coat {c:F4}");
+        Assert.True(a < b && b < c);
+        Assert.NotEqual(new ClothOutfit(Body.Value, [tie], 3).KeyOf(tie), over.KeyOf(tie));
+    }
+
+    [Fact]
+    public void ClothProxySim_OnlySimulatesLongPartsAndReactsToSprintWithCapsuleCollision()
+    {
+        // Selectivity: capes, long coats, and free-hanging flaps opt in; tight shirts, pants, vests, helmets, bandoliers stay 0-cost!
+        Assert.True(ClothProxySim.NeedsDynamics(Fit.Starts["Cape"]));
+        Assert.True(ClothProxySim.NeedsDynamics(Fit.Starts["Coat flap"]));
+        Assert.True(ClothProxySim.NeedsDynamics(new SoftPart { Kind = SoftKind.Shirt, Tail = 0.58f }));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Shirt"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Pants"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Bandolier"]));
+        Assert.False(ClothProxySim.NeedsDynamics(Fit.Starts["Helmet"]));
+        Assert.False(ClothProxySim.NeedsDynamics(new SoftPart { Kind = SoftKind.Cape, Stiff = 1f }));
+
+        var capePart = Fit.Starts["Cape"];
+        var capeMesh = ClothMesh.Build(Body.Value, capePart, 6);
+        var sim = new ClothProxySim(capePart, capeMesh, Body.Value);
+        var bodyMat = Matrix4x4.Identity;
+        sim.Reset(bodyMat);
+
+        Span<ClothCapsule> caps = [new ClothCapsule(new Vector3(0, 1.4f, 0), new Vector3(0, 0.85f, 0), 0.16f)];
+        // Sprint forward (+Z): cape hem (row 3) should stream smoothly backward (-Z) and remain bounded & finite!
+        for (int i = 0; i < 24; i++)
+        {
+            bodyMat = Matrix4x4.CreateTranslation(0f, 0f, (i + 1) * 0.12f);
+            sim.Step(1f / 60f, bodyMat, new Vector3(0f, -9.81f, 0f), Vector3.Zero, caps);
+        }
+
+        Vector3 hemDisp = sim.GetDisplacement(1, 3);
+        Assert.True(hemDisp.Z < -0.02f, $"Expected sprinting cape hem to stream backward (-Z), got {hemDisp}");
+        Assert.True(float.IsFinite(hemDisp.Length()) && hemDisp.Length() <= 0.47f);
+        sim.PackGpuMatrices(out var m0, out var m1, out var m2, out var m3);
+        Assert.True(m3.M12 > m3.M13); // topY > bottomY
+        Assert.Equal(0f, m3.M14);     // non-cyclic flat span for Cape
+    }
+
     private static float[] Width(MeshData mesh, Func<Vector3, bool> where)
     {
         var at = mesh.Vertices.Select(v => v.Position).Where(where).ToList();

@@ -57,17 +57,17 @@ public sealed class CombatInputSystem : EntitySystem
             Read(e, ref move, e.Has<CharacterRigComponent>() && e.Get<CharacterRigComponent>().FirstPerson);
             if (e.Has<CombatActionComponent>())
             {
-                ReadCombat(ref e.Get<CombatActionComponent>());
+                ReadCombat(e, ref e.Get<CombatActionComponent>());
                 if (Asswipe.Shared.Items.CloseLookView.Active(e) || Asswipe.Client.Systems.Hands.HandReachSystem.Busy(e))
                 {
                     ref var input = ref e.Get<CombatActionComponent>().Intent;
-                    input.Attack = input.AttackHeld = input.Heavy = input.HoldToStrike = input.Throw = false;
+                    input.Attack = input.AttackHeld = input.Heavy = input.HoldToStrike = input.Throw = input.Block = false;
                 }
                 // The hands are on the wall, or busy in the water: no swing while climbing or swimming. Nor from a chair.
                 if (move.Mode is MovementMode.Swim or MovementMode.Sit or MovementMode.Climb or MovementMode.Scramble or MovementMode.LedgeHang or MovementMode.LedgeClimb)
                 {
                     ref var ci = ref e.Get<CombatActionComponent>().Intent;
-                    ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
+                    ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false; ci.Block = false;
                 }
             }
             if (e.Has<FirearmComponent>()) ReadFirearm(e);
@@ -185,15 +185,31 @@ public sealed class CombatInputSystem : EntitySystem
         }
     }
 
-    /// <summary>J / left mouse attack (hold to strike and keep striking, let go early to feint; hold to draw a bow), T throw (during a swing's recovery: cut-to-throw),
-    /// C duck, R reload,
-    /// G grab,
-    /// Alt opens the item menu (draw and stow). Default keys; all are actions. Blocking is automatic (DefenseSystem).</summary>
-    private void ReadCombat(ref CombatActionComponent a)
+    /// <summary>True when the currently equipped weapon is ranged (firearm or bow) and not mid-swap.</summary>
+    private bool RangedInHand(Entity e)
+    {
+        if (!e.Has<NaturalWeaponsComponent>()) return e.Has<FirearmComponent>();
+        var l = new WeaponView(e);
+        if (l.Current < 0 || l.Current >= l.Count) return false;
+        if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Swapping) return false;
+        var id = l.IdAt(l.Current);
+        return id != null && Proto.TryIndex<CombatWeaponPrototype>(id) is { IsRanged: true };
+    }
+
+    /// <summary>J / left mouse attack (hold to strike and keep striking, let go early to feint; Shift+attack for heavy; hold to draw a bow),
+    /// right mouse active melee block/guard (when not holding a firearm/bow), T throw (during a swing's recovery: cut-to-throw),
+    /// C duck, R reload, G grab, Alt opens the item menu (draw and stow).</summary>
+    private void ReadCombat(Entity e, ref CombatActionComponent a)
     {
         var intent = a.Intent;
-        if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = intent.HoldToStrike = true;
+        bool interactDown = InputActions.IsDown(GameAction.Interact);
+        if (InputActions.IsPressed(GameAction.Attack))
+        {
+            intent.Attack = intent.HoldToStrike = true;
+            if (InputActions.IsDown(GameAction.Run)) intent.Heavy = true;
+        }
         intent.AttackHeld = InputActions.IsDown(GameAction.Attack);
+        intent.Block = !interactDown && !RangedInHand(e) && InputActions.IsDown(GameAction.AimDownSights);
         // The direction held picks among the move map's moves (forward and back win over the sides).
         intent.Direction = InputActions.IsDown(GameAction.MoveForward) ? MoveDirection.Forward
             : InputActions.IsDown(GameAction.MoveBack) ? MoveDirection.Back
@@ -205,7 +221,7 @@ public sealed class CombatInputSystem : EntitySystem
         if (InputActions.IsPressed(GameAction.Reload)) intent.Reload = true;
         if (InputActions.IsPressed(GameAction.Grab)) intent.Grab = true;
         // Alt takes the mouse: a click is an interaction (AltClickSystem), not an attack.
-        if (InputActions.IsDown(GameAction.Interact)) { intent.Attack = intent.AttackHeld = intent.Heavy = false; }
+        if (interactDown) { intent.Attack = intent.AttackHeld = intent.Heavy = intent.Block = false; }
         a.Intent = intent;
     }
 

@@ -7,6 +7,15 @@
   precipitation: 0.15
   temperature: -135
   foliage:
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: FrostMoss
+      densityPerHectare: 30
+      clusterScale: 60
+      clusterThreshold: 0.50
+    - species: ArcticPoppy
+      densityPerHectare: 12
+      clusterScale: 50
+      clusterThreshold: 0.58
     - species: RockBoulder
       densityPerHectare: 8
       clusterScale: 130

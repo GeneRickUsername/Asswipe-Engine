@@ -145,9 +145,9 @@
         - type: WidgetRect
           size: [96, 26]
         - type: WidgetText
-          text: "Show all"
+          text: "Cactus"
         - type: WidgetClickAction
-          action: plt:frame
+          action: plt:new:cactus
     - widget: AnimEditorSection
       components:
       - type: WidgetText
@@ -166,18 +166,26 @@
         name: SeedLabel
         components:
         - type: WidgetRect
-          size: [96, 26]
+          size: [56, 26]
         - type: WidgetText
           text: ""
           horizontalAlignment: Center
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [152, 26]
+          size: [94, 26]
         - type: WidgetText
           text: "New seed"
         - type: WidgetClickAction
           action: plt:seed
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [92, 26]
+        - type: WidgetText
+          text: "Show all"
+        - type: WidgetClickAction
+          action: plt:frame
     - widget: AnimEditorSection
       components:
       - type: WidgetText

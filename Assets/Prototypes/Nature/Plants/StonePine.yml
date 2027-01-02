@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: StonePine
+  kind: Tree
+  starter: false
+  seed: 17
+  height: 10.5
+  bend: 0.06
+  crook: 0.25
+  stems: 1
+  stemRadius: 0.26
+  spread: 35
+  bark: Furrows
+  stemColor: [0.46, 0.32, 0.22]
+  ribs: 14
+  roots: 4
+  rootReach: 1.9
+  branches: 11
+  splits: 2
+  branchLength: 3.1
+  branchAngle: 72
+  branchStart: 0.8
+  leaf: Frond
+  leaves: 9
+  leafLength: 0.95
+  leafWidth: 0.6
+  droop: 15
+  fold: 0.2
+  leafColor: [0.1, 0.24, 0.1]
+  leafTipColor: [0.28, 0.42, 0.17]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 0
+  bloomSize: 0.25
+  petal: Petal
+  petals: 6
+  petalWidth: 0.5
+  open: 45
+  coreSize: 0.26
+  petalColor: [0.25, 0.06, 0.36]
+  petalTipColor: [0.62, 0.16, 0.68]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: StonePine
+  modelPath: ''
+  plant: StonePine
+  category: Tree
+  minScale: 0.85
+  maxScale: 1.25
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.2
+  alignToSlope: 0.05
+  lod0Distance: 60
+  impostorDistance: 1000
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0.16
+  windFlutter: 0.0475
+  colliderKind: TrunkCapsule
+  colliderRadius: 0.26
+  colliderHeight: 9.45
+  castShadows: true
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0.025
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Canopy
+  crownRadius: 3.27
+  shadeTolerance: 0.1
+  moisturePreference: -0.2
+  edgeAffinity: 0.18
+  cohortSpread: 0.68
+  clumpAffinity: 0.35
+
+- type: entity
+  id: StonePine
+  parent: Plant
+  components:
+  - type: Plant
+    species: StonePine

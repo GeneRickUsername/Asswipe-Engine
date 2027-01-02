@@ -1,0 +1,89 @@
+# Made with the Plant Editor.
+- type: plantDesign
+  id: BarrelCactus
+  kind: Cactus
+  starter: false
+  seed: 3
+  height: 0.62
+  bend: 0
+  crook: 0.1
+  stems: 4
+  stemRadius: 0.24
+  spread: 24
+  bark: Spines
+  stemColor: [0.3, 0.42, 0.18]
+  ribs: 18
+  roots: 0
+  rootReach: 3.5
+  branches: 0
+  splits: 1
+  branchLength: 2
+  branchAngle: 50
+  branchStart: 0.6
+  leaf: Oval
+  leaves: 10
+  leafLength: 0.5
+  leafWidth: 0.25
+  droop: 40
+  fold: 0.2
+  leafColor: [0.16, 0.42, 0.14]
+  leafTipColor: [0.5, 0.7, 0.22]
+  curl: 1.5
+  hangingVines: 0
+  wrappingVines: 0
+  vineColor: [0.2, 0.42, 0.16]
+  blooms: 4
+  bloomSize: 0.1
+  petal: Petal
+  petals: 9
+  petalWidth: 0.5
+  open: 55
+  coreSize: 0.26
+  petalColor: [0.85, 0.25, 0.32]
+  petalTipColor: [0.96, 0.55, 0.45]
+  coreColor: [0.92, 0.72, 0.18]
+
+- type: foliageSpecies
+  id: BarrelCactus
+  modelPath: ''
+  plant: BarrelCactus
+  category: Shrub
+  minScale: 0.6
+  maxScale: 1.3
+  minSlopeDot: 0.75
+  minAltitude: 1.5
+  maxAltitude: 600
+  sinkMeters: 0.04
+  alignToSlope: 0.4
+  lod0Distance: 46
+  impostorDistance: 0
+  crossFadeMeters: 10
+  alphaCutoff: 0.45
+  windStrength: 0
+  windFlutter: 0
+  colliderKind: None
+  colliderRadius: 0
+  colliderHeight: 0
+  castShadows: false
+  barkTint: [1, 1, 1, 1]
+  leafTint: [1, 1, 1, 1]
+  solidMaterialId: 3
+  leafMaterialId: 13
+  impostorCellSize: 128
+  pomDepth: 0.025
+  silhouettePom: false
+  silhouetteCurvature: 0.85
+  stratum: Shrub
+  crownRadius: 0.73
+  shadeTolerance: 0.05
+  moisturePreference: -0.8
+  edgeAffinity: 0.18
+  cohortSpread: 0.4
+  clumpAffinity: 0.5
+
+- type: entity
+  id: BarrelCactus
+  parent: Plant
+  components:
+  - type: Plant
+    species: BarrelCactus

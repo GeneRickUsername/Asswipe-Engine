@@ -4,6 +4,47 @@ public class Program
 {
     public static void Main(string[] args)
     {
+        // Mount a standalone game overlay (--game <folder-or-game.yml>) before Core/Systems initialize.
+        Asswipe.Shared.Engine.GameManifest? gameManifest = null;
+        int gameArg = Array.IndexOf(args, "--game");
+        if (gameArg >= 0 && gameArg + 1 < args.Length)
+        {
+            gameManifest = Asswipe.Shared.Engine.GameManifest.Load(args[gameArg + 1]);
+            gameManifest.Activate();
+            Console.WriteLine($"[Game] Activated '{gameManifest.Title}' from {gameManifest.GameDirectory}");
+        }
+
+        // Release baker CLI: --bake-game <game.yml-or-dir> <outDir> [--skip-generated-textures|--include-generated-textures] [--maps MapA,MapB] [--zip [out.zip]]
+        int bakeGameArg = Array.IndexOf(args, "--bake-game");
+        if (bakeGameArg >= 0 && bakeGameArg + 2 < args.Length)
+        {
+            var manifest = Asswipe.Shared.Engine.GameManifest.Load(args[bakeGameArg + 1]);
+            var opts = new Asswipe.Shared.Engine.BakeOptions
+            {
+                Manifest = manifest,
+                OutputDirectory = args[bakeGameArg + 2],
+                SkipGeneratedTextures = Array.IndexOf(args, "--include-generated-textures") < 0 && manifest.SkipGeneratedTextures
+            };
+            int mapsArg = Array.IndexOf(args, "--maps");
+            if (mapsArg >= 0 && mapsArg + 1 < args.Length)
+                opts.Maps.AddRange(args[mapsArg + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            int zipArg = Array.IndexOf(args, "--zip");
+            if (zipArg >= 0)
+            {
+                string defaultZip = Path.GetFullPath(opts.OutputDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + ".zip";
+                opts.ZipOutputPath = (zipArg + 1 < args.Length && !args[zipArg + 1].StartsWith("--")) ? args[zipArg + 1] : defaultZip;
+            }
+
+            var report = Asswipe.Shared.Engine.ReleaseBaker.Bake(opts);
+            Console.WriteLine($"[Baker] Baked '{manifest.Name}' -> {Path.GetFullPath(opts.OutputDirectory)}");
+            Console.WriteLine($"  Maps: {report.MapsCopied}, Prototypes: {report.PrototypeDocsKept} kept / {report.PrototypeDocsStripped} stripped ({report.PrototypeFilesWritten} files)");
+            Console.WriteLine($"  Assets copied: {report.AssetFilesCopied}, Generated textures skipped: {report.GeneratedTextureFilesSkipped} ({report.SkippedGeneratedBytes / 1024.0:F1} KB), Dev files skipped: {report.DevFilesSkipped}");
+            Console.WriteLine($"  Total baked Assets size: {report.TotalBytesWritten / (1024.0 * 1024.0):F2} MB");
+            if (!string.IsNullOrWhiteSpace(opts.ZipOutputPath) && File.Exists(opts.ZipOutputPath))
+                Console.WriteLine($"  Compressed ZIP: {Path.GetFullPath(opts.ZipOutputPath)} ({new FileInfo(opts.ZipOutputPath).Length / (1024.0 * 1024.0):F2} MB)");
+            return;
+        }
+
         // Writes the planet ground textures to a folder and exits, without opening the game.
         int bakeArg = Array.IndexOf(args, "--bake-ground");
         if (bakeArg >= 0)
@@ -30,7 +71,7 @@ public class Program
             (winW, winH) = (Math.Clamp(w, 640, 3840), Math.Clamp(h, 480, 2160));
 
         // GameApp owns the GLFW window, the Vulkan context and the main loop.
-        using var app = new GameApp(winW, winH);
+        using var app = new GameApp(winW, winH, gameManifest?.Title ?? "Asswipe Engine");
 
         // CLI screenshot mode: --screenshot <mapId> <out.png> [frames] [--wormhole-exit] [--forest] [--coast] [--overlay-colliders] [--profilers] [--debug-ground <0|1|2>]
         int shotArg = Array.IndexOf(args, "--screenshot");
@@ -106,6 +147,22 @@ public class Program
         {
             string outDir = plantArg + 1 < args.Length ? args[plantArg + 1] : "plant_shots";
             app.ConfigurePlantCapture(outDir);
+        }
+
+        // Creature Fur + Foliage Wind-Bone Overlay visual capture mode: --capture-fur-overlay <outDir>
+        int furArg = Array.IndexOf(args, "--capture-fur-overlay");
+        if (furArg >= 0)
+        {
+            string outDir = furArg + 1 < args.Length ? args[furArg + 1] : "fur_overlay_shots";
+            app.ConfigureFurOverlayCapture(outDir);
+        }
+
+        // Topic Dialogue UI visual capture mode: --capture-dialogue <outDir>
+        int dlgArg = Array.IndexOf(args, "--capture-dialogue");
+        if (dlgArg >= 0)
+        {
+            string outDir = dlgArg + 1 < args.Length ? args[dlgArg + 1] : "dialogue_shots";
+            app.ConfigureDialogueCapture(outDir);
         }
 
         app.InitializeAndRun();

@@ -8,15 +8,28 @@
   temperature: 105
   foliage:
     - species: AcaciaTree
-      densityPerHectare: 18
+      densityPerHectare: 24
       clusterScale: 165
-      clusterThreshold: 0.38
+      clusterThreshold: 0.36
       tint: [1.02, 0.96, 0.76, 1.0]
     - species: DesertScrub
       densityPerHectare: 26
       clusterScale: 95
       clusterThreshold: 0.38
       tint: [1.02, 0.94, 0.74, 1.0]
+    # Made with the Plant Editor (Assets/Prototypes/Nature/Plants).
+    - species: BaobabTree
+      densityPerHectare: 2.5
+      clusterScale: 220
+      clusterThreshold: 0.45
+    - species: FeatherGrass
+      densityPerHectare: 190
+      clusterScale: 45
+      clusterThreshold: 0.24
+    - species: TorchLily
+      densityPerHectare: 55
+      clusterScale: 40
+      clusterThreshold: 0.42
     - species: RockBoulder
       densityPerHectare: 9
       clusterScale: 115

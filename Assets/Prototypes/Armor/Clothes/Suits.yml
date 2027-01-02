@@ -1,0 +1,44 @@
+# Single breasted, with two buttons and narrow lapels.
+- type: entity
+  id: SuitJacket
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 90
+  - type: Transform
+  - type: ArmorPiece
+    name: "Suit jacket"
+    socket: "Jacket"
+    bone: "chest"
+  - type: Clothing
+    layer: 4
+    soft:
+      "Jacket": { kind: Shirt, color: [0.115, 0.105, 0.1], accent: [0.085, 0.078, 0.075], pattern: 18, thicknessMm: 2, thickness: 0.004, loose: 0.02, smooth: 0.6, sleeve: 0.93, sleeveFlare: 0.01, neckDrop: 0.36, neckWidth: 0.085, tail: 0.24, tailFlare: 0.03, cinch: 0.3, slit: 0.1, slitWidth: 0.07 }
+      "Front edge": { kind: Panel, loose: 0.002, material: "", color: [0.115, 0.105, 0.1], accent: [0.085, 0.078, 0.075], pattern: 18, thickness: 0.003, smooth: 0.9, above: 0.1, aside: 0.012, wide: 0.055, long: 0.24 }
+      "Lapels": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.006, smooth: 0.9, above: 0.4, columns: 2, columnStep: 0, columnGap: 0.16, wide: 0.085, long: 0.38, narrow: 0.1, slant: -0.1, stack: 2 }
+      "Buttons": { kind: Panel, loose: 0, material: "", surface: Plastic, color: [0.035, 0.03, 0.028], accent: [0.03, 0.025, 0.022], thickness: 0.003, bulge: 0.002, round: 1, above: 0.18, aside: 0.005, wide: 0.022, long: 0.022, rows: 2, rowGap: 0.1, stack: 3 }
+      "Pocket flaps": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.004, smooth: 0.3, above: -0.04, columns: 2, columnStep: 76, wide: 0.15, long: 0.05, round: 0.2 }
+      "Breast pocket": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.004, smooth: 0.6, above: 0.38, around: 42, turn: 6, wide: 0.1, long: 0.025 }
+      "Collar": { kind: Collar, color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.004, loose: 0.03, stand: 0.035, fall: 0.06, spread: 0.05, gap: 35, points: 0.03, dip: 0.05, stack: 4 }
+
+# Dress trousers with pressed creases.
+- type: entity
+  id: Slacks
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 40
+  - type: Transform
+  - type: ArmorPiece
+    name: "Slacks"
+    socket: "Legs"
+    bone: "hips"
+  - type: Clothing
+    layer: 2
+    soft:
+      "Legs": { kind: Pants, color: [0.115, 0.105, 0.1], accent: [0.085, 0.078, 0.075], pattern: 18, thicknessMm: 1.5, thickness: 0.003, loose: 0.018, smooth: 0.6, leg: 0.99, flare: 0.012 }
+      "Waistband": { kind: Belt, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, width: 0.04, thickness: 0.003, loose: 0.001 }
+      "Creases": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.001, smooth: 0.3, above: -0.5, columns: 2, columnStep: 0, columnGap: 0.24, slant: 0.05, wide: 0.006, long: 0.72, bulge: 0.0032 }
+      "Fly": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.002, smooth: 0.7, above: -0.085, aside: 0.008, wide: 0.03, long: 0.11, narrow: 0.5 }
+      "Pockets": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.002, above: -0.1, columns: 2, columnStep: 120, wide: 0.012, long: 0.14, turn: 12 }
+      "Belt loops": { kind: Panel, loose: 0.002, material: "", color: [0.13, 0.12, 0.113], accent: [0.1, 0.092, 0.088], pattern: 18, thickness: 0.003, above: 0.0, columns: 6, columnStep: 60, wide: 0.01, long: 0.045, stack: 2 }

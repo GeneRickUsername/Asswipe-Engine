@@ -23,6 +23,21 @@ public sealed class ClothingWorkshopTests(ClothingWorkshopRun fixture) : IClassF
 
     [Fact] public void AModelBecomesAnEntity() => _run.Assert("entity");
 
+    /// <summary>Each is made again from an empty workshop with what its table shows, and comes out the same.</summary>
+    [Theory]
+    [InlineData("TrenchCoat")]
+    [InlineData("BulletproofVest")]
+    [InlineData("RedTie")]
+    [InlineData("DressShirt")]
+    [InlineData("PasgtHelmet")]
+    [InlineData("CorinthianHelmet")]
+    [InlineData("RomanHelmet")]
+    [InlineData("Brigandine")]
+    [InlineData("Fedora")]
+    [InlineData("SuitJacket")]
+    [InlineData("Slacks")]
+    public void WhatTheGameHasCanBeMadeFromScratch(string id) => _run.Assert("scratch." + id);
+
     [Fact] public void NothingIsOverwrittenByAccident() => _run.Assert("taken");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.Equal(0, _run.ExitCode);

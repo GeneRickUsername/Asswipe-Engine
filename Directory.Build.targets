@@ -33,13 +33,18 @@
           StandardOutputImportance="Low" />
   </Target>
 
-  <!-- Standalone publish: copy runtime assets only, excluding raw CAD (.step/.FCStd), Blender (.blend/.blend1), and scripts. -->
+  <!-- Standalone publish: copy runtime assets only, excluding raw CAD (.step/.FCStd), Blender (.blend/.blend1), and scripts.
+       Pass -p:SkipCopyRuntimeAssetsOnPublish=true when a downstream game uses ReleaseBaker to populate Assets/.
+       Pass -p:SkipGeneratedTexturesOnPublish=true to omit procedurally regenerated textures (Ground, Trims, Generated, Cache). -->
   <Target Name="CopyRuntimeAssetsOnPublish"
           AfterTargets="Publish"
-          Condition="$(MSBuildProjectName.StartsWith('Asswipe.')) And Exists('$(_RepoAssetsDir)') And '$(PublishDir)' != ''">
+          Condition="$(MSBuildProjectName.StartsWith('Asswipe.')) And Exists('$(_RepoAssetsDir)') And '$(PublishDir)' != '' And '$(SkipCopyRuntimeAssetsOnPublish)' != 'true'">
+    <PropertyGroup>
+      <_GeneratedTexExcludes Condition="'$(SkipGeneratedTexturesOnPublish)' == 'true'">;$(_RepoAssetsDir)\Textures\Ground\**;$(_RepoAssetsDir)\Textures\Trims\**;$(_RepoAssetsDir)\Textures\Generated\**;$(_RepoAssetsDir)\Cache\**;$(_RepoAssetsDir)\**\*.spom</_GeneratedTexExcludes>
+    </PropertyGroup>
     <ItemGroup>
       <_PublishRuntimeAssets Include="$(_RepoAssetsDir)\**\*"
-                             Exclude="$(_RepoAssetsDir)\**\*.step;$(_RepoAssetsDir)\**\*.stp;$(_RepoAssetsDir)\**\*.FCStd;$(_RepoAssetsDir)\**\*.FCStd1;$(_RepoAssetsDir)\**\*.blend;$(_RepoAssetsDir)\**\*.blend1;$(_RepoAssetsDir)\**\parts_step\**;$(_RepoAssetsDir)\**\*.py;$(_RepoAssetsDir)\**\*.pyc;$(_RepoAssetsDir)\**\__pycache__\**" />
+                             Exclude="$(_RepoAssetsDir)\**\*.step;$(_RepoAssetsDir)\**\*.stp;$(_RepoAssetsDir)\**\*.FCStd;$(_RepoAssetsDir)\**\*.FCStd1;$(_RepoAssetsDir)\**\*.blend;$(_RepoAssetsDir)\**\*.blend1;$(_RepoAssetsDir)\**\parts_step\**;$(_RepoAssetsDir)\**\*.py;$(_RepoAssetsDir)\**\*.pyc;$(_RepoAssetsDir)\**\__pycache__\**$(_GeneratedTexExcludes)" />
     </ItemGroup>
     <Copy SourceFiles="@(_PublishRuntimeAssets)"
           DestinationFiles="@(_PublishRuntimeAssets->'$(PublishDir)Assets\%(RecursiveDir)%(Filename)%(Extension)')"

@@ -318,6 +318,73 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _timers.Mark(cmd, "Glass");
             _deferred.HdrTarget.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
 
+            // Pass 2 of Scheuermann's TAA-Free Dual-Pass Hair Rendering: forward alpha-blended wispy hair strands + Marschner Kajiya-Kay sheen
+            if (_geometry.HasHairCards(slot))
+            {
+                var depthToReadOnly = new ImageMemoryBarrier
+                {
+                    SType = StructureType.ImageMemoryBarrier,
+                    OldLayout = ImageLayout.ShaderReadOnlyOptimal,
+                    NewLayout = ImageLayout.DepthStencilReadOnlyOptimal,
+                    SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                    DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                    Image = _deferred.DepthTarget.Image,
+                    SubresourceRange = new ImageSubresourceRange(aspect, 0, 1, 0, 1),
+                    SrcAccessMask = AccessFlags.ShaderReadBit,
+                    DstAccessMask = AccessFlags.DepthStencilAttachmentReadBit
+                };
+                _vulkan.Vk.CmdPipelineBarrier(cmd,
+                    PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit,
+                    PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit,
+                    0, 0, null, 0, null, 1, &depthToReadOnly);
+
+                RenderingAttachmentInfo hairColorAtt = new()
+                {
+                    SType = StructureType.RenderingAttachmentInfo,
+                    ImageView = _deferred.HdrTarget.ImageView,
+                    ImageLayout = ImageLayout.ColorAttachmentOptimal,
+                    LoadOp = AttachmentLoadOp.Load,
+                    StoreOp = AttachmentStoreOp.Store
+                };
+                RenderingAttachmentInfo hairDepthAtt = new()
+                {
+                    SType = StructureType.RenderingAttachmentInfo,
+                    ImageView = _deferred.DepthTarget.ImageView,
+                    ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal,
+                    LoadOp = AttachmentLoadOp.Load,
+                    StoreOp = AttachmentStoreOp.DontCare
+                };
+                RenderingInfo hairPassInfo = new()
+                {
+                    SType = StructureType.RenderingInfo,
+                    RenderArea = new Rect2D { Extent = swapchain.Extent },
+                    LayerCount = 1,
+                    ColorAttachmentCount = 1,
+                    PColorAttachments = &hairColorAtt,
+                    PDepthAttachment = &hairDepthAtt
+                };
+                _vulkan.Vk.CmdBeginRendering(cmd, &hairPassInfo);
+                _geometry.DrawHairCardsForward(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye, _deferred.DescriptorSet, new Vector4(eye, lightingPush.AmbientFallback.W));
+                _vulkan.Vk.CmdEndRendering(cmd);
+
+                var depthBackToSampled = new ImageMemoryBarrier
+                {
+                    SType = StructureType.ImageMemoryBarrier,
+                    OldLayout = ImageLayout.DepthStencilReadOnlyOptimal,
+                    NewLayout = ImageLayout.ShaderReadOnlyOptimal,
+                    SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                    DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                    Image = _deferred.DepthTarget.Image,
+                    SubresourceRange = new ImageSubresourceRange(aspect, 0, 1, 0, 1),
+                    SrcAccessMask = AccessFlags.DepthStencilAttachmentReadBit,
+                    DstAccessMask = AccessFlags.ShaderReadBit
+                };
+                _vulkan.Vk.CmdPipelineBarrier(cmd,
+                    PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit,
+                    PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit,
+                    0, 0, null, 0, null, 1, &depthBackToSampled);
+            }
+
             _wormhole.Show(cmd, frameIndex);
             _timers.Mark(cmd, "Wormhole 4D RT");
 

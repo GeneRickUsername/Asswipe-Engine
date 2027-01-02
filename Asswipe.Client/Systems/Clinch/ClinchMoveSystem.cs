@@ -31,6 +31,7 @@ public sealed class ClinchMoveSystem : EntitySystem
     [Dependency] private GripSystem _grips = default!;
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private RagdollSystem _ragdolls = default!;
+    [Dependency] private DamageSystem _damage = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -67; // after the clinch, before its grips are stepped
@@ -90,19 +91,33 @@ public sealed class ClinchMoveSystem : EntitySystem
     private bool TryDirectClinchMove(Entity e, ref CombatActionComponent a, Entity o)
     {
         if (!CloseQuarters.Able(e) || !CloseQuarters.Able(o)) return false;
-        bool holding = _grips.GripsOf(e).Any(g => g.Held == o);
+        bool holding = false;
+        bool holdingArm = false;
+        bool holdingWrist = false;
+        foreach (var g in _grips.GripsOf(e))
+        {
+            if (g.Held != o) continue;
+            holding = true;
+            string sname = g.Socket.Name;
+            if (sname is "WristL" or "WristR") { holdingArm = true; holdingWrist = true; }
+            else if (sname is "UnderarmL" or "UnderarmR" or "ShoulderL" or "ShoulderR") holdingArm = true;
+        }
+        var myWeapon = _weaponry.CurrentWeapon(e);
+        bool armed = myWeapon != null && myWeapon.Kind != WeaponKind.Unarmed && !myWeapon.IsRanged;
 
-        // 1. Disarm / Weapon Strip (T while holding opponent's weapon wrist)
-        if (a.Intent.Throw && holding)
+        // 1. Disarm / Weapon Strip (T while controlling opponent's weapon arm or wrist)
+        if (a.Intent.Throw && holdingArm)
         {
             a.Intent.Throw = false;
             Entity weapon = new WeaponView(o).Held;
             if (weapon != Entity.Null && SkeletonHierarchy.IsAlive(weapon))
             {
                 _directCooldown[e] = 0.85f;
+                LimbConditionSystem.Spend(e, 0.05f);
                 TriggerClinchAnim(e, CombatTechniqueKind.WeaponStripDisarm, 0.55f);
+                int wristBonus = holdingWrist ? 2 : 0;
                 int margin = CloseQuarters.Contest(e, o, Asswipe.Shared.Combat.RollKind.Grapple,
-                    _weaponry.ModifiersOf(e).AttackRoll + Asswipe.Shared.Combat.AbilityContest.ModifierOf(e, Ability.Strength),
+                    _weaponry.ModifiersOf(e).AttackRoll + Asswipe.Shared.Combat.AbilityContest.ModifierOf(e, Ability.Strength) + wristBonus,
                     _weaponry.ModifiersOf(o).DefenseRoll + Asswipe.Shared.Combat.AbilityContest.ModifierOf(o, Ability.Strength));
                 if (margin > 0 && _hands.LetGo(o, weapon))
                 {
@@ -120,6 +135,7 @@ public sealed class ClinchMoveSystem : EntitySystem
         {
             a.Intent.Attack = a.Intent.Heavy = false;
             _directCooldown[e] = 0.8f;
+            LimbConditionSystem.Spend(e, 0.04f);
             TriggerClinchAnim(e, CombatTechniqueKind.ClinchShove, 0.48f);
             Shove(e, o, new AttackDefinition { BalancePush = 2.8f });
             return true;
@@ -130,16 +146,39 @@ public sealed class ClinchMoveSystem : EntitySystem
         {
             a.Intent.Attack = a.Intent.Heavy = false;
             _directCooldown[e] = 0.75f;
+            LimbConditionSystem.Spend(e, 0.045f);
             TriggerClinchAnim(e, CombatTechniqueKind.FootSweepDeAshi, 0.56f);
             Trip(e, o, new AttackDefinition { Limb = AttackLimb.FootR, BalancePush = 2.6f });
             return true;
         }
 
-        // 4. Left / Right + LMB (or Heavy) while holding a grip -> Hip Toss / Judo O-Goshi Throw
+        // 4. Armed Ringen am Schwert: Forward + LMB -> Pommel Strike (or Heavy -> Mordhau armor smash!)
+        if (armed && a.Intent.Direction == MoveDirection.Forward)
+        {
+            bool heavyStrike = a.Intent.Heavy;
+            a.Intent.Attack = a.Intent.Heavy = false;
+            _directCooldown[e] = heavyStrike ? 0.82f : 0.62f;
+            LimbConditionSystem.Spend(e, heavyStrike ? 0.075f : 0.045f);
+            TriggerClinchAnim(e, heavyStrike ? CombatTechniqueKind.Mordhau : CombatTechniqueKind.PommelStrike, heavyStrike ? 0.58f : 0.44f);
+            Vector3 dir = CloseQuarters.Across(e, o);
+            float strScale = CloseQuarters.Strength(e, Limb.ArmL, Limb.ArmR) / MathF.Max(0.4f, CloseQuarters.Strength(o, Limb.LegL, Limb.LegR));
+            float push = (heavyStrike ? 3.0f : 2.0f) * strScale;
+            _balance.Push(o, dir * push);
+            float mass = MathF.Max(0.9f, myWeapon!.MassKg);
+            float speed = heavyStrike ? 7.4f : 5.4f;
+            float dmg = (heavyStrike ? 26f : 15f) * strScale;
+            var hitIn = DamageInput.Melee(DamageType.Blunt, mass, speed, dmg).WithDirection(dir);
+            _damage.Strike(o, heavyStrike ? "head" : "chest", hitIn, dir, out _, e);
+            LastMoveEffect = (e, o, MoveKind.Strike, dir * push);
+            return true;
+        }
+
+        // 5. Left / Right + LMB (or Heavy) while holding a grip -> Hip Toss / Judo O-Goshi Throw
         if (holding && (a.Intent.Heavy || a.Intent.Direction is MoveDirection.Left or MoveDirection.Right))
         {
             a.Intent.Attack = a.Intent.Heavy = false;
             _directCooldown[e] = 1.1f;
+            LimbConditionSystem.Spend(e, 0.08f);
             TriggerClinchAnim(e, CombatTechniqueKind.HipThrowOGoshi, 0.68f);
             int margin = CloseQuarters.Contest(e, o, Asswipe.Shared.Combat.RollKind.Grapple,
                 _weaponry.ModifiersOf(e).AttackRoll + Asswipe.Shared.Combat.AbilityContest.ModifierOf(e, Ability.Strength),
@@ -164,17 +203,18 @@ public sealed class ClinchMoveSystem : EntitySystem
             return true;
         }
 
-        // 5. Forward + LMB -> Close-range Thai Plum Clinch Knee
+        // 6. Forward + LMB -> Close-range Thai Plum Clinch Knee (routed through real armor/wound DamageSystem!)
         if (a.Intent.Direction == MoveDirection.Forward && holding)
         {
             a.Intent.Attack = a.Intent.Heavy = false;
             _directCooldown[e] = 0.65f;
+            LimbConditionSystem.Spend(e, 0.05f);
             TriggerClinchAnim(e, CombatTechniqueKind.ClinchKnee, 0.48f);
             Vector3 dir = CloseQuarters.Across(e, o);
             float power = 2.2f * CloseQuarters.Strength(e, Limb.LegL, Limb.LegR) / MathF.Max(0.4f, CloseQuarters.Strength(o, Limb.LegL, Limb.LegR));
             _balance.Push(o, dir * power);
-            if (o.Has<NerveComponent>())
-                o.Get<NerveComponent>().PendingPain += 16f;
+            var kneeIn = DamageInput.Melee(DamageType.Blunt, 10f, Math.Clamp(4.8f * power, 3f, 11f), 16f).WithDirection(dir);
+            _damage.Strike(o, "spine", kneeIn, dir, out _, e);
             LastMoveEffect = (e, o, MoveKind.Strike, dir * power);
             return true;
         }

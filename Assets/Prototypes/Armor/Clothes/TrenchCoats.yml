@@ -1,0 +1,27 @@
+# Double breasted, to the knee, with five pairs of buttons, a storm flap, a yoke behind, straps and a belt.
+- type: entity
+  id: TrenchCoat
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 180
+  - type: Transform
+  - type: ArmorPiece
+    name: "Trench coat"
+    socket: "Coat"
+    bone: "chest"
+  - type: Clothing
+    layer: 5
+    soft:
+      "Coat": { kind: Shirt, color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, thicknessMm: 2, thickness: 0.004, loose: 0.034, smooth: 0.7, sleeve: 0.97, sleeveFlare: 0.015, neckDrop: 0.16, neckWidth: 0.055, tail: 0.58, tailFlare: 0.07, cinch: 0.7, slit: 0.34, slitWidth: 0.16 }
+      "Front": { kind: Panel, loose: 0.002, material: "", color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, thickness: 0.004, smooth: 0.9, above: -0.14, aside: 0.02, wide: 0.22, long: 0.84 }
+      "Storm flap": { kind: Panel, loose: 0.003, material: "", color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, thickness: 0.004, smooth: 0.85, flap: 0.75, above: 0.43, around: -32, wide: 0.17, long: 0.2, slant: 0.02, round: 0.25 }
+      "Back yoke": { kind: Panel, loose: 0.003, material: "", color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, thickness: 0.004, smooth: 0.85, flap: 0.8, above: 0.42, around: 180, wide: 0.38, long: 0.26, round: 0.2 }
+      "Lapels": { kind: Panel, loose: 0.002, material: "", color: [0.5, 0.395, 0.245], accent: [0.45, 0.355, 0.22], pattern: 14, thickness: 0.008, smooth: 0.9, above: 0.46, columns: 2, columnStep: 0, columnGap: 0.16, wide: 0.11, long: 0.3, narrow: 0.1, slant: -0.09, stack: 2 }
+      "Buttons": { kind: Panel, loose: 0, material: "", surface: Plastic, color: [0.07, 0.04, 0.02], accent: [0.05, 0.03, 0.015], thickness: 0.003, bulge: 0.002, round: 1, above: 0.27, wide: 0.028, long: 0.028, columns: 2, columnStep: 0, columnGap: 0.15, rows: 5, rowGap: 0.12, stack: 3 }
+      "Shoulder straps": { kind: Panel, loose: 0.002, material: "", color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, thickness: 0.004, smooth: 0.5, above: 0.3, pitch: 90, turn: -90, columns: 2, columnStep: 0, columnGap: 0.34, wide: 0.055, long: 0.14, point: 0.02, stack: 2 }
+      "Pockets": { kind: Panel, loose: 0.002, material: "", color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, thickness: 0.005, smooth: 0, above: -0.14, columns: 2, columnStep: 100, wide: 0.045, long: 0.19, turn: 14, round: 0.1 }
+      "Belt": { kind: Belt, material: "", color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, width: 0.055, thickness: 0.005, loose: 0.004, stack: 4 }
+      "Buckle": { kind: Panel, loose: 0.002, material: "", surface: Plastic, color: [0.07, 0.04, 0.02], accent: [0.05, 0.03, 0.015], thickness: 0.006, smooth: 1, above: 0.0, wide: 0.06, long: 0.075, round: 0.15, stack: 5 }
+      "Sleeve straps": { kind: Band, material: "", color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, width: 0.035, armAt: 0.88, thickness: 0.004, loose: 0.003 }
+      "Collar": { kind: Collar, color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, thickness: 0.004, loose: 0.012, stand: 0.05, fall: 0.09, spread: 0.06, gap: 18, points: 0.03, dip: 0.04, stack: 4 }

@@ -1,0 +1,307 @@
+# Hyperlinked topic & branching choice dialogue overlay (TopicDialogueSystem.cs).
+# Left pane: NPC header + disposition + word-wrapped transcript + clickable topic hyperlinks + choices.
+# Right pane: Discovered topics sidebar + Journal toggle + Goodbye button.
+
+- type: widget
+  id: TopicDialogue
+  components:
+  - type: WidgetRoot
+    layer: 40
+  - type: WidgetRect
+    anchorMin: [0.58, 0.71]
+    anchorMax: [0.58, 0.71]
+    pivot: [0.5, 0.5]
+    size: [880, 370]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 8
+    padding: [10, 10, 10, 10]
+  - type: WidgetPanel
+    color: [0.09, 0.08, 0.07, 0.94]
+    cornerRadius: 6
+    borderThickness: 2
+    borderColor: [0.56, 0.45, 0.28, 1.0]
+  - type: WidgetInteractable
+  children:
+  - name: DialogueHeader
+    components:
+    - type: WidgetRect
+      size: [0, 32]
+    - type: WidgetLayout
+      direction: Horizontal
+      spacing: 10
+      padding: [6, 3, 6, 3]
+    - type: WidgetPanel
+      color: [0.14, 0.12, 0.10, 1.0]
+      cornerRadius: 4
+    children:
+    - widget: MonoLabel
+      name: NpcNameLabel
+      components:
+      - type: WidgetRect
+        size: [460, 26]
+      - type: WidgetText
+        text: "NPC"
+        fontSize: 17
+        color: [0.95, 0.86, 0.64, 1.0]
+        horizontalAlignment: Start
+    - widget: DimMonoLabel
+      name: DispositionLabel
+      components:
+      - type: WidgetRect
+        size: [160, 26]
+      - type: WidgetText
+        text: "Disposition: 50"
+        fontSize: 13
+        color: [0.78, 0.72, 0.58, 1.0]
+        horizontalAlignment: End
+    - widget: DialogueTabButton
+      name: JournalToggleButton
+      components:
+      - type: WidgetClickAction
+        action: "dlg:journal"
+      children:
+      - widget: MonoLabel
+        name: JournalToggleLabel
+        components:
+        - type: WidgetRect
+          size: [82, 24]
+        - type: WidgetText
+          text: "Journal"
+          fontSize: 13
+          horizontalAlignment: Center
+    - widget: DialogueTabButton
+      name: GoodbyeButton
+      components:
+      - type: WidgetClickAction
+        action: "dlg:close"
+      children:
+      - widget: MonoLabel
+        components:
+        - type: WidgetRect
+          size: [82, 24]
+        - type: WidgetText
+          text: "Goodbye"
+          fontSize: 13
+          horizontalAlignment: Center
+
+  - name: DialogueBody
+    components:
+    - type: WidgetRect
+      size: [0, 310]
+    - type: WidgetLayout
+      direction: Horizontal
+      spacing: 10
+    children:
+    - name: LeftPane
+      components:
+      - type: WidgetRect
+        size: [604, 310]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 5
+        padding: [8, 8, 8, 8]
+      - type: WidgetPanel
+        color: [0.12, 0.10, 0.08, 1.0]
+        cornerRadius: 4
+        borderThickness: 1
+        borderColor: [0.36, 0.30, 0.20, 1.0]
+      children:
+      - name: TranscriptList
+        components:
+        - type: WidgetRect
+          size: [588, 136]
+          clipChildren: true
+        - type: WidgetLayout
+          direction: Vertical
+          spacing: 2
+      - widget: DimMonoLabel
+        name: LinksHeader
+        components:
+        - type: WidgetRect
+          size: [588, 16]
+        - type: WidgetText
+          text: "Keywords mentioned (click to ask & learn):"
+          fontSize: 11
+          color: [0.68, 0.74, 0.88, 1.0]
+          horizontalAlignment: Start
+      - name: HyperlinkRow
+        components:
+        - type: WidgetRect
+          size: [588, 28]
+          clipChildren: true
+        - type: WidgetLayout
+          direction: Horizontal
+          spacing: 6
+      - name: ChoiceList
+        components:
+        - type: WidgetRect
+          size: [588, 100]
+          clipChildren: true
+        - type: WidgetLayout
+          direction: Vertical
+          spacing: 4
+
+    - name: RightPane
+      components:
+      - type: WidgetRect
+        size: [246, 310]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 4
+        padding: [8, 8, 8, 8]
+      - type: WidgetPanel
+        color: [0.10, 0.09, 0.08, 1.0]
+        cornerRadius: 4
+        borderThickness: 1
+        borderColor: [0.36, 0.30, 0.20, 1.0]
+      children:
+      - widget: MonoLabel
+        name: TopicsHeader
+        components:
+        - type: WidgetRect
+          size: [230, 20]
+        - type: WidgetText
+          text: "Topics"
+          fontSize: 14
+          color: [0.90, 0.80, 0.56, 1.0]
+          horizontalAlignment: Start
+      - name: TopicList
+        components:
+        - type: WidgetRect
+          size: [230, 268]
+          clipChildren: true
+        - type: WidgetLayout
+          direction: Vertical
+          spacing: 2
+
+- type: widget
+  id: DialogueTabButton
+  components:
+  - type: WidgetRect
+    size: [90, 26]
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [4, 1, 4, 1]
+  - type: WidgetPanel
+    cornerRadius: 3
+    borderThickness: 1
+    borderColor: [0.48, 0.40, 0.26, 1.0]
+  - type: WidgetStateColors
+    normal: [0.20, 0.17, 0.13, 1.0]
+    hovered: [0.30, 0.25, 0.18, 1.0]
+    pressed: [0.14, 0.12, 0.09, 1.0]
+  - type: WidgetInteractable
+
+- type: widget
+  id: DialogueTranscriptLine
+  components:
+  - type: WidgetRect
+    size: [584, 18]
+    clipChildren: true
+  - type: WidgetText
+    font: mono
+    text: ""
+    fontSize: 13
+    color: [0.93, 0.90, 0.83, 1.0]
+    horizontalAlignment: Start
+
+- type: widget
+  id: DialogueHyperlinkPill
+  components:
+  - type: WidgetRect
+    size: [134, 26]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [8, 1, 8, 1]
+  - type: WidgetPanel
+    cornerRadius: 4
+    borderThickness: 1
+    borderColor: [0.36, 0.54, 0.86, 1.0]
+  - type: WidgetStateColors
+    normal: [0.12, 0.18, 0.30, 1.0]
+    hovered: [0.20, 0.30, 0.50, 1.0]
+    pressed: [0.09, 0.13, 0.22, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: "dlg:topic"
+  - type: ListRow
+    list: dlg-link
+  children:
+  - widget: MonoLabel
+    name: Label
+    components:
+    - type: WidgetRect
+      size: [118, 22]
+    - type: WidgetText
+      text: ""
+      fontSize: 12
+      color: [0.62, 0.82, 1.0, 1.0]
+      horizontalAlignment: Center
+
+- type: widget
+  id: DialogueChoiceRow
+  components:
+  - type: WidgetRect
+    size: [584, 28]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [10, 2, 10, 2]
+  - type: WidgetPanel
+    cornerRadius: 3
+    borderThickness: 1
+    borderColor: [0.42, 0.36, 0.24, 1.0]
+  - type: WidgetStateColors
+    normal: [0.17, 0.15, 0.11, 1.0]
+    hovered: [0.28, 0.24, 0.17, 1.0]
+    pressed: [0.12, 0.10, 0.08, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: "dlg:choice"
+  - type: ListRow
+    list: dlg-choice
+  children:
+  - widget: MonoLabel
+    name: Label
+    components:
+    - type: WidgetRect
+      size: [564, 22]
+    - type: WidgetText
+      text: ""
+      fontSize: 13
+      color: [0.96, 0.90, 0.72, 1.0]
+      horizontalAlignment: Start
+
+- type: widget
+  id: DialogueTopicRow
+  components:
+  - type: WidgetRect
+    size: [228, 24]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [8, 1, 8, 1]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.14, 0.13, 0.11, 1.0]
+    hovered: [0.22, 0.26, 0.38, 1.0]
+    pressed: [0.10, 0.10, 0.09, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: "dlg:topic"
+  - type: ListRow
+    list: dlg-topic
+  children:
+  - widget: MonoLabel
+    name: Label
+    components:
+    - type: WidgetRect
+      size: [212, 20]
+    - type: WidgetText
+      text: ""
+      fontSize: 13
+      color: [0.58, 0.80, 1.0, 1.0]
+      horizontalAlignment: Start

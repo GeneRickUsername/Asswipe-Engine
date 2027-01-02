@@ -20,5 +20,11 @@ public sealed class CreaturePrototype : IPrototype
     public List<ClayBall> Shape { get; set; } = new();
     /// <summary>Its colors. Null, with none on the parts either: those of its material.</summary>
     public CreaturePaint? Paint { get; set; }
+    /// <summary>Procedural shell-textured fur coat on the body (and parts without their own fur override).</summary>
+    public CreatureFur? Fur { get; set; }
+    /// <summary>Bone-local zero-texture fur brush stamps (grow tufts/manes or trim bald zones).</summary>
+    public List<FurBrushStroke> FurBrushes { get; set; } = new();
+    /// <summary>Optional procedural hair cards (scalp hair, beard, mane, wolf ruff, tail plume).</summary>
+    public CreatureHair? Hair { get; set; }
     public List<CreatureJoint> Parts { get; set; } = new();
 }

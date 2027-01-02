@@ -55,6 +55,12 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
             return best;
         }
 
+        if (Covers(SoftKind.Shirt) && part.Slit > 0f && p.At.Z > body.Middle.Z)
+        {
+            float up = End + part.Slit - p.At.Y;
+            if (up > 0f) Take(MathF.Abs(p.At.X - body.Middle.X) - part.SlitWidth * 0.5f * up / part.Slit, ClothEdge.Top, ref best, ref edge);
+        }
+
         bool legs = part.Kind is SoftKind.Pants or SoftKind.Suit;
         // An arm hangs beside the body, lower than the hem of a shirt. It is never cut by the hem.
         Take(p.At.Y - Bottom + (legs && part.Kind == SoftKind.Pants ? 0f : p.Arm * 4f), ClothEdge.Hem, ref best, ref edge);
@@ -71,7 +77,17 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
             float across = MathF.Abs(p.At.X - body.Middle.X) / MathF.Max(0.01f, part.NeckWidth);
             line -= (part.NeckDrop + MathF.Max(0f, part.Collar)) * MathF.Max(0f, 1f - across) * MathF.Min(1f, part.NeckDrop / 0.03f) * front;
         }
-        Take(line - p.At.Y, ClothEdge.Neck, ref best, ref edge);
+        float open = line - p.At.Y;
+        if (Covers(SoftKind.Shirt) && part.NeckHole > 0f)
+        {
+            // It goes over the shoulders, however high they are, and the hole is round.
+            var neck = body.Joints[Limb.Head][0];
+            line = body.NeckBase - float.Lerp(0.02f, MathF.Max(0.02f, part.NeckDrop), front);
+            float round = new Vector2(p.At.X - neck.X, p.At.Z - neck.Z).Length() - part.NeckHole;
+            open = MathF.Max(round, line - p.At.Y);
+            if (p.Head > 0.5f) open = MathF.Min(open, 0.5f - p.Head);
+        }
+        Take(open, ClothEdge.Neck, ref best, ref edge);
         Sleeve(Limb.LeftArm, p, p.LeftArm, ref best, ref edge);
         Sleeve(Limb.RightArm, p, p.RightArm, ref best, ref edge);
         return best;
@@ -79,6 +95,16 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
 
     private void Sleeve(Limb arm, in SkinPoint p, float share, ref float best, ref ClothEdge edge)
     {
+        if (part.Kind == SoftKind.Shirt && part.Armhole > 0f)
+        {
+            // Straight down from the shoulder, and then wider, so that the chest and the back stay covered.
+            var joint = body.Joints[arm][0];
+            float side = MathF.Sign(joint.X - body.Middle.X), wide = (joint.X - body.Middle.X) * side - part.Armhole + MathF.Max(0f, joint.Y - p.At.Y - 0.06f) * 0.5f;
+            Take(wide - (p.At.X - body.Middle.X) * side + MathF.Max(0f, 0.15f - share) * 2f, ClothEdge.Cuff, ref best, ref edge);
+            // And none of the arm itself.
+            Take((0.6f - share) * 0.2f, ClothEdge.Cuff, ref best, ref edge);
+            return;
+        }
         if (share <= 0.2f) return;
         float along = body.Along(arm, p.At, out float whole);
         Take(part.Sleeve * whole - along * Math.Clamp((share - 0.2f) / 0.4f, 0f, 1f), ClothEdge.Cuff, ref best, ref edge);
@@ -92,6 +118,15 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
     /// <summary>If the part is over a place on the skin, or hangs in front of it.</summary>
     public bool Protects(in SkinPoint p)
     {
+        switch (part.Kind)
+        {
+            case SoftKind.Helmet: return p.Head > 0.5f && new ClothHelmet(body, part, 0f).Inside(p.At) >= 0f;
+            case SoftKind.Panel: return ClothPanel.Covers(body, part, p);
+            case SoftKind.Collar: return ClothCollar.Covers(body, part, p);
+            case SoftKind.Cape: return ClothCape.Covers(body, part, p);
+            case SoftKind.Bandolier: return ClothBandolier.Covers(body, part, p);
+            case SoftKind.Crest or SoftKind.Band or SoftKind.Scabbard or SoftKind.Holster: return false;
+        }
         if (Inside(p, out var edge) >= 0f) return true;
         return edge == ClothEdge.Hem && part.Kind != SoftKind.Coif && p.Arm < 0.5f && p.At.Y >= End && p.At.Y < Bottom;
     }

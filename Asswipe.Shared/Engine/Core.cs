@@ -41,6 +41,8 @@ public sealed class Core : EngineClass, IDisposable
     /// <summary>Simulation and real-time clock (SS14-style <see cref="IGameTiming"/>).</summary>
     public IGameTiming Timing { get; }
     public bool IsServer;
+    private readonly List<IGameModule> _gameModules = new();
+    public IReadOnlyList<IGameModule> GameModules => _gameModules;
 
     public Core(bool server = false)
     {
@@ -69,13 +71,54 @@ public sealed class Core : EngineClass, IDisposable
 
     public void Initialize(string prototypesDirectory = "Assets/Prototypes")
     {
-        PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
+        if (string.Equals(prototypesDirectory, "Assets/Prototypes", StringComparison.OrdinalIgnoreCase) && AssetPaths.Overlays.Count > 0)
+        {
+            PrototypeManager.LoadPrototypesFromDirectories(AssetPaths.EnumerateDirectories(prototypesDirectory));
+        }
+        else
+        {
+            PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
+        }
+
+        // Load Excel (.xlsx), CSV, and TSV dialogue tables across base + game overlays
+        foreach (string dlgDir in AssetPaths.EnumerateDirectories("Assets/Dialogue"))
+            Asswipe.Shared.Dialogue.DialogueSpreadsheetLoader.LoadDirectoryInto(PrototypeManager, dlgDir);
+
+        DiscoverGameModules();
+        foreach (var mod in _gameModules) mod.OnPrototypesLoaded(this);
+    }
+
+    private void DiscoverGameModules()
+    {
+        if (_gameModules.Count > 0) return;
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type[] types;
+            try { types = assembly.GetTypes(); }
+            catch { continue; }
+            foreach (var t in types)
+            {
+                if (!typeof(IGameModule).IsAssignableFrom(t) || t.IsInterface || t.IsAbstract) continue;
+                if (t.GetConstructor(Type.EmptyTypes) == null) continue;
+                try
+                {
+                    var mod = (IGameModule)Activator.CreateInstance(t)!;
+                    _gameModules.Add(mod);
+                    LogInfo($"Loaded Game Module: '{mod.Name}' ({t.FullName})");
+                }
+                catch (Exception ex)
+                {
+                    LogError($"Failed to initialize Game Module '{t.FullName}': {ex.Message}");
+                }
+            }
+        }
     }
 
     public void RegisterSystems()
     {
         SystemRegistry.AutoRegisterAllSystems(this, World);
         EventBus.Initialize(SystemRegistry.GetAllSystems());
+        foreach (var mod in _gameModules) mod.OnSystemsRegistered(this);
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)

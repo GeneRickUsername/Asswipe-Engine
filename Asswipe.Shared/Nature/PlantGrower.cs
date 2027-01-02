@@ -40,6 +40,7 @@ public sealed class PlantGrower
             case PlantKind.Vine: grower.Vines(); break;
             case PlantKind.Bush: grower.Bush(); break;
             case PlantKind.Flower: grower.Flowers(); break;
+            case PlantKind.Cactus: grower.Cactus(); break;
         }
         grower._plant.Shade(design.Kind is PlantKind.Tree or PlantKind.Bush ? 0.5f : 0.75f);
         return grower._plant;
@@ -165,7 +166,22 @@ public sealed class PlantGrower
             return (pos, fluteAo * groundAo, Vector3.Zero, 0f);
         });
         _plant.StemCount++;
+        RecordBoneChain(line, Vector3.Zero, 0f, 0f, depth: 0);
         return (line, radii, roots, gnarlPhase);
+    }
+
+    private void RecordBoneChain(Vector3[] line, Vector3 pivot, float flex, float phase, byte depth)
+    {
+        if (line.Length < 2) return;
+        int stride = line.Length > 6 ? 2 : 1;
+        Vector3 prev = line[0];
+        for (int i = stride; i < line.Length; i += stride)
+        {
+            _plant.Bones.Add(new PlantWindBone(prev, line[i], pivot, flex, phase, depth));
+            prev = line[i];
+        }
+        if (prev != line[^1])
+            _plant.Bones.Add(new PlantWindBone(prev, line[^1], pivot, flex, phase, depth));
     }
 
     private void Palm()
@@ -247,6 +263,7 @@ public sealed class PlantGrower
             : null;
         _plant.Stems.Tube(line, radii, sides, isPrimary ? 1.5f : 1f, Sway, rootPivot, flex, phase, collarDeform);
         _plant.StemCount++;
+        RecordBoneChain(line, rootPivot, flex, phase, isPrimary ? (byte)1 : (byte)2);
         _anchors.Add(line[Points / 2]);
         _anchors.Add(line[^2]);
         ends.Add((line[^1], heading, rootPivot, MathF.Min(1f, flex + 0.18f), phase));
@@ -522,6 +539,95 @@ public sealed class PlantGrower
         BloomsAt(tips, 0f);
     }
 
+    // ---- Cacti ------------------------------------------------------------------------------------------
+
+    private const float ArmThickness = 0.62f, RibDepth = 0.16f;
+
+    private void Cactus()
+    {
+        int count = Math.Max(1, _design.Stems);
+        float r = _design.StemRadius;
+        var tops = new List<(Vector3 At, Vector3 Way, Vector3 Pivot, float Flex, float Phase)>();
+        var columns = new List<(Vector3[] Line, float Radius)>();
+        for (int i = 0; i < count; i++)
+        {
+            // The ones further out are smaller and lean away.
+            var dice = Dice(Part.Trunk, i);
+            float out_ = count == 1 ? 0f : MathF.Sqrt(i / (float)count), size = (1f - 0.45f * out_) * Between(dice, 0.9f, 1.1f);
+            float heading = i * GoldenAngle + Between(dice, -0.3f, 0.3f), lean = _design.Spread * Degrees * out_;
+            const int Points = 9;
+            var line = new Vector3[Points];
+            var at = Flat(heading) * (r * 1.9f * MathF.Sqrt(i)) - Vector3.UnitY * (r * 0.3f);
+            float step = (_design.Height * size + r * 0.3f) / (Points - 1);
+            for (int k = 0; k < Points; k++)
+            {
+                line[k] = at;
+                float s = k / (Points - 1f);
+                heading += Between(dice, -1f, 1f) * _design.Crook * 0.4f;
+                at += Lean(heading, lean * (1f - 0.5f * s) + _design.Bend * s) * step;
+            }
+            Column(line, r * size, true, tops);
+            columns.Add((line, r * size));
+        }
+        for (int i = 0; i < _design.Branches; i++)
+        {
+            var dice = Dice(Part.Branch, i);
+            var (line, radius) = columns[i % columns.Count];
+            float share = Between(dice, _design.BranchStart, MathF.Min(0.85f, _design.BranchStart + 0.3f)) * (line.Length - 1), thick = radius * ArmThickness;
+            int on = Math.Min((int)share, line.Length - 2);
+            var from = Vector3.Lerp(line[on], line[on + 1], share - on);
+            var away = Flat(i * GoldenAngle + Between(dice, -0.4f, 0.4f));
+            // Straight out of the trunk, round the elbow and up.
+            float elbow = radius + thick * 1.4f, up = _design.BranchLength * Between(dice, 0.65f, 1.15f);
+            const int Turn = 6, Rise = 5;
+            var arm = new Vector3[Turn + Rise + 1];
+            arm[0] = from + away * (radius * 0.5f);
+            for (int k = 0; k < Turn; k++)
+            {
+                var (sin, cos) = MathF.SinCos(MathF.PI * 0.5f * k / (Turn - 1f));
+                arm[1 + k] = from + away * (radius + elbow * sin) + Vector3.UnitY * (elbow * (1f - cos));
+            }
+            for (int k = 1; k <= Rise; k++)
+                arm[Turn + k] = arm[Turn] + (Vector3.UnitY + away * (_design.Crook * 0.25f)) * (up * k / Rise);
+            Column(arm, thick, false, tops);
+        }
+        BloomsAt(tops, 0f);
+    }
+
+    /// <summary>A ribbed column with a round top, which <paramref name="line"/> reaches up to.</summary>
+    private void Column(Vector3[] line, float radius, bool foot, List<(Vector3 At, Vector3 Way, Vector3 Pivot, float Flex, float Phase)> tops)
+    {
+        const int Dome = 6;
+        var way = SafeNormalize(line[^1] - line[^2], Vector3.UnitY);
+        float length = 0f;
+        for (int k = 1; k < line.Length; k++) length += (line[k] - line[k - 1]).Length();
+        // A low one is a ball: its dome goes down to half its height.
+        float dome = MathF.Min(radius * 1.15f, length * 0.5f), walked = 0f;
+        var (points, radii) = (new List<Vector3>(), new List<float>());
+        for (int k = 0; k < line.Length; k++)
+        {
+            if (k > 0) walked += (line[k] - line[k - 1]).Length();
+            if (walked > length - dome) break;
+            points.Add(line[k]);
+            radii.Add(radius * (foot ? 0.82f + 0.18f * Smoothstep(0f, 0.3f, walked / length) : 1f));
+        }
+        for (int k = 0; k < Dome; k++)
+        {
+            var (sin, cos) = MathF.SinCos(MathF.PI * 0.5f * (k + 0.5f) / Dome);
+            points.Add(line[^1] - way * (dome * (1f - sin)));
+            radii.Add(radius * cos);
+        }
+        int ribs = Math.Max(3, _design.Ribs);
+        // Two sides to a rib, so that every other corner is the edge of one. The texture goes around once for each.
+        _plant.Stems.Tube(points, radii, ribs * 2, ribs, _ => 0f, deform: (_, angle, center, _, pos) =>
+        {
+            bool edge = (int)MathF.Round(angle * ribs / MathF.PI) % 2 == 0;
+            return (edge ? pos : center + (pos - center) * (1f - RibDepth), edge ? 1f : 0.6f, Vector3.Zero, 0f);
+        });
+        _plant.StemCount++;
+        tops.Add((line[^1], way, default, 0f, 0f));
+    }
+
     // ---- Leaves and blooms ------------------------------------------------------------------------------
 
     private void Leaf(Vector3 foot, Vector3 along, float size, float droop, Random dice, Func<Vector3, float>? swayFn = null, Vector3 pivot = default, float branchFlex = 0f, float phase = 0f)
@@ -599,7 +705,7 @@ public sealed class PlantGrower
             // The upper side of a petal looks into the bloom, and the tips turn outward.
             _plant.Petals.Stick(_petal, at, way * co + out_ * so, way * so - out_ * co, size, size * _design.PetalWidth, open * 0.7f, 0.25f, sway, 0.3f, pivot, branchFlex, phase);
         }
-        _plant.Cores.Ball(at + way * (size * 0.1f), size * 0.13f, sway, pivot, branchFlex, phase);
+        _plant.Cores.Ball(at + way * (size * 0.1f), size * _design.CoreSize * 0.5f, sway, pivot, branchFlex, phase);
         _plant.BloomCount++;
     }
 }

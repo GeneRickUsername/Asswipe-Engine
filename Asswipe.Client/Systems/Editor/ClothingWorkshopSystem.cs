@@ -59,7 +59,7 @@ public sealed class ClothingWorkshopSystem : EntitySystem
     private readonly List<string> _garments = new(), _hardSources = new();
     private string _id = string.Empty, _part = string.Empty, _withId = string.Empty, _status = string.Empty;
     private bool _hard, _placing, _uiStale = true, _rowsStale = true;
-    private SoftKind _kind;
+    private string _kind = nameof(SoftKind.Shirt);
     private int _row, _source, _revision;
     private HardShape? _skin;
     private ClothBody? _skinOf;
@@ -94,7 +94,7 @@ public sealed class ClothingWorkshopSystem : EntitySystem
         _drops = new EditorDropdowns(Proto, _interaction, "cloth");
         _drops.Add("garment", "GarmentLabel", () => _garments, () => _garments.IndexOf(_id), i => _leaveGuard.Switch(Edits.Changed, _garments[i], SetStatus, Load));
         _drops.Add("part", "PartLabel", PartNames, () => _part.Length == 0 ? 0 : 1 + AllParts().FindIndex(p => p == (_part, _hard)), i => Pick(i - 1));
-        _drops.Add("kind", "KindLabel", Enum.GetNames<SoftKind>, () => (int)_kind, i => _kind = (SoftKind)i);
+        _drops.Add("kind", "KindLabel", StartNames, () => StartNames().ToList().IndexOf(_kind), i => _kind = StartNames()[i]);
         _drops.Add("source", "SourceLabel", () => _hardSources, () => _source, i => _source = i);
         _drops.Add("with", "WithLabel", () => [NothingWith, .. _garments], () => _withId.Length == 0 ? 0 : 1 + _garments.IndexOf(_withId), i => WearWith(i == 0 ? string.Empty : _garments[i - 1]));
     }
@@ -208,21 +208,37 @@ public sealed class ClothingWorkshopSystem : EntitySystem
     }
 
     /// <summary>Something new, with one soft part.</summary>
-    public void Start(SoftKind kind)
+    public void Start(SoftKind kind) => Start(kind.ToString());
+
+    /// <summary>Something new, from one of the <see cref="ClothFitPrototype.Starts"/>.</summary>
+    public void Start(string name)
     {
         var draft = new ClothingDraft();
-        string socket = kind switch { SoftKind.Pants => "Legs", SoftKind.Belt => "Belt", SoftKind.Coif => "Hood", _ => "Shirt" };
-        draft.Piece = new ArmorPieceComponent { Name = $"New {kind.ToString().ToLowerInvariant()}", Socket = socket, Bone = BoneOf(socket) };
-        draft.Clothing.Soft[kind.ToString()] = New(kind);
+        var part = New(name);
+        string socket = part.Kind switch
+        {
+            SoftKind.Pants => "Legs",
+            SoftKind.Belt => "Belt",
+            SoftKind.Coif => "Hood",
+            SoftKind.Helmet or SoftKind.Crest => "Head",
+            SoftKind.Collar => "Neck",
+            SoftKind.Cape => "Back",
+            SoftKind.Bandolier => "Vest",
+            _ => "Shirt"
+        };
+        draft.Piece = new ArmorPieceComponent { Name = $"New {name.ToLowerInvariant()}", Socket = socket, Bone = BoneOf(socket) };
+        draft.Clothing.Soft[name] = part;
         Open(string.Empty, draft);
         SetStatus("Shape it with the numbers on the right, and give it a name to save it.");
     }
 
-    private SoftPart New(SoftKind kind)
-    {
-        var fit = Body?.Fit ?? Proto.TryIndex<ClothFitPrototype>(ClothFitPrototype.DefaultId);
-        return fit?.Starts.GetValueOrDefault(kind.ToString()) is { } start ? StateCopy.Of(start) : new SoftPart { Kind = kind };
-    }
+    private ClothFitPrototype? Fit => Body?.Fit ?? Proto.TryIndex<ClothFitPrototype>(ClothFitPrototype.DefaultId);
+
+    private SoftPart New(string name) =>
+        Fit?.Starts.GetValueOrDefault(name) is { } start ? StateCopy.Of(start) : new SoftPart { Kind = Enum.TryParse<SoftKind>(name, out var kind) ? kind : SoftKind.Shirt };
+
+    /// <summary>What a part can be started from.</summary>
+    private string[] StartNames() => Fit is { Starts.Count: > 0 } fit ? [.. fit.Starts.Keys] : Enum.GetNames<SoftKind>();
 
     private void MakeVariant()
     {
@@ -283,9 +299,9 @@ public sealed class ClothingWorkshopSystem : EntitySystem
         }
         switch (action)
         {
-            case "cloth:new": _leaveGuard.Switch(Edits.Changed, _kind.ToString(), SetStatus, k => Start(Enum.Parse<SoftKind>(k))); break;
+            case "cloth:new": _leaveGuard.Switch(Edits.Changed, _kind, SetStatus, Start); break;
             case "cloth:variant": MakeVariant(); break;
-            case "cloth:add-soft": AddSoft(); break;
+            case "cloth:add-soft": AddSoft(_kind); break;
             case "cloth:add-hard": AddHard(_hardSources.ElementAtOrDefault(_source) ?? string.Empty); break;
             case "cloth:remove": Remove(); break;
             case "cloth:copy": Copy(); break;
@@ -329,6 +345,16 @@ public sealed class ClothingWorkshopSystem : EntitySystem
         _worn.Get<ClothingComponent>() = StateCopy.Of(Draft.Clothing) with { Revision = ++_revision };
     }
 
+    /// <summary>The rows that are listed for what is picked.</summary>
+    public IReadOnlyList<PropertyTable.Row> Rows
+    {
+        get
+        {
+            if (_rowsStale) ListRows();
+            return _rows;
+        }
+    }
+
     private void ListRows()
     {
         _rowsStale = false;
@@ -345,10 +371,11 @@ public sealed class ClothingWorkshopSystem : EntitySystem
 
     private string BoneOf(string socket) => Sockets().FirstOrDefault(s => s.Name == socket)?.Bone ?? "chest";
 
-    private void AddSoft()
+    /// <summary>One more soft part, from one of the <see cref="ClothFitPrototype.Starts"/>.</summary>
+    public void AddSoft(string start)
     {
-        string name = Draft.FreeName(_kind.ToString());
-        Draft.Clothing.Soft[name] = New(_kind);
+        string name = Draft.FreeName(start);
+        Draft.Clothing.Soft[name] = New(start);
         Select(name, false);
         Touch();
         SetStatus($"Added {name}.");
@@ -605,7 +632,7 @@ public sealed class ClothingWorkshopSystem : EntitySystem
         SetText("StatusLabel", _status);
         SetText("GarmentLabel", (_id.Length > 0 ? _id : "(not saved yet)") + (Edits.Changed ? " *" : ""));
         SetText("PartLabel", _part.Length == 0 ? WholeGarment : PartNames()[1 + AllParts().IndexOf((_part, _hard))]);
-        SetText("KindLabel", _kind.ToString());
+        SetText("KindLabel", _kind);
         SetText("SourceLabel", _hardSources.ElementAtOrDefault(_source) is { } source ? Path.GetFileName(source) : "-");
         SetText("WithLabel", _withId.Length > 0 ? _withId : NothingWith);
         SetText("PlaceButton", _placing ? "Stop" : "Move with mouse");

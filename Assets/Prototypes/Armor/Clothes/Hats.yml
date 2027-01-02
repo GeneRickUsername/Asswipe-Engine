@@ -1,0 +1,18 @@
+# A felt hat with a crease along the top, pinched in front, and its brim down in front and up behind.
+- type: entity
+  id: Fedora
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 30
+  - type: Transform
+  - type: ArmorPiece
+    name: "Fedora"
+    socket: "Head"
+    bone: "head"
+  - type: Clothing
+    layer: 5
+    soft:
+      "Felt": { kind: Helmet, color: [0.12, 0.095, 0.075], accent: [0.11, 0.087, 0.068], pattern: 30, thicknessMm: 2, thickness: 0.004, loose: 0.01, crown: 0.055, peak: -0.35, rimFront: -0.005, rimSide: 0.002, rimBack: -0.012, brimFront: 0.07, brimSide: 0.06, brimBack: 0.065, brimSlope: 16, brimUp: 30, dent: 0.04, pinch: 0.022 }
+      "Ribbon": { kind: Helmet, material: "", color: [0.025, 0.022, 0.02], accent: [0.02, 0.018, 0.016], pattern: 30, thickness: 0.002, loose: 0.0135, crown: 0.055, peak: -0.35, rimFront: 0.0, rimSide: 0.007, rimBack: -0.007, bandTop: 0.038 }
+      "Bow": { kind: Panel, loose: 0.002, material: "", color: [0.025, 0.022, 0.02], accent: [0.02, 0.018, 0.016], thickness: 0.003, smooth: 0.8, above: 0.917, around: 90, wide: 0.045, long: 0.03, bulge: 0.003 }

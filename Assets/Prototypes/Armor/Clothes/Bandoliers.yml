@@ -1,0 +1,33 @@
+# Diagonal leather cross-chest bandolier with raised cartridge loops.
+- type: entity
+  id: Bandolier
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 45
+  - type: Transform
+  - type: ArmorPiece
+    name: "Bandolier"
+    socket: "Vest"
+    bone: "chest"
+  - type: Clothing
+    layer: 6
+    soft:
+      "Strap": { kind: Bandolier, surface: Leather, material: Leather, thicknessMm: 4, thickness: 0.0045, loose: 0.005, width: 0.068, strapSide: 1, drop: -0.02, loops: 12, loopSize: 0.020, loopBulge: 0.016, color: [0.22, 0.12, 0.06], accent: [0.14, 0.08, 0.04], stack: 1 }
+
+# Double X-cross leather bandolier across both shoulders with cartridge loops.
+- type: entity
+  id: DoubleBandolier
+  components:
+  - type: Worth
+    money: Dollar
+    amount: 75
+  - type: Transform
+  - type: ArmorPiece
+    name: "Double bandolier"
+    socket: "Vest"
+    bone: "chest"
+  - type: Clothing
+    layer: 6
+    soft:
+      "Straps": { kind: Bandolier, surface: Leather, material: Leather, thicknessMm: 4, thickness: 0.0045, loose: 0.005, width: 0.062, strapSide: 0, drop: -0.02, loops: 10, loopSize: 0.019, loopBulge: 0.015, color: [0.20, 0.11, 0.055], accent: [0.12, 0.07, 0.035], stack: 1 }

@@ -95,6 +95,8 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
 
     /// <summary>The plants that stand on their own this frame (<see cref="Show"/>).</summary>
     private readonly List<(int Species, Vector3D<double> At, Quaternion Turn, float Scale)> _single = [];
+    /// <summary>Snapshot of the last frame's standalone / Plant Editor plants kept alive into the Overlay phase for debug visualization.</summary>
+    private readonly List<(int Species, Vector3D<double> At, Quaternion Turn, float Scale)> _lastSingle = [];
 
     private FoliageModelLoader? _loader;
     private Dictionary<string, FoliageSpeciesPrototype> _speciesDict = new(StringComparer.OrdinalIgnoreCase);
@@ -231,9 +233,10 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
             var planetWorldRot = Quaternion.Normalize(planetToCam.TurnFloat * frame.TurnFloat);
             ViewBounds planetFrustum = useFrustum ? new ViewBounds(Matrix4x4.CreateFromQuaternion(planetWorldRot) * viewProjEye) : default;
 
-            StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, planetFrustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierMacro, MacroStreamRadius);
+            // The few cells of small plants around the camera go first: behind the hundreds of cells with trees they would show up seconds late.
             if (eyeAlt < ground.Highest + ClutterStreamRadius + 35.0)
                 StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, planetFrustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierClutter, ClutterStreamRadius);
+            StreamAndCollectTier(planet, comp, ground, planetWorldRot, eye, eyeInPlanet, horizon, planetFrustum, useFrustum, cache, overrides, overrideVer, PlanetFoliage.TierMacro, MacroStreamRadius);
 
             if (cache.Cells.Count > MaxCachedCells && (_frame & 31) == 0)
                 EvictOldCells(cache);
@@ -591,6 +594,8 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     private void CollectSingle(in Vector3D<double> eye, in Matrix4x4 viewProjEye, bool useFrustum)
     {
         ViewBounds frustum = useFrustum ? new ViewBounds(viewProjEye) : default;
+        _lastSingle.Clear();
+        _lastSingle.AddRange(_single);
         foreach (var (index, at, turn, scale) in _single)
             if (Resolve(index, at, turn, scale, Vector4.One, 0f) is { } inst)
                 CollectInstance(inst, at - eye, Quaternion.Identity, eye.ToFloat(), frustum, useFrustum);
@@ -709,5 +714,50 @@ public sealed class FoliageRenderSystem : EntitySystem, IDisposable
     {
         _loader?.Dispose();
         _planets.Clear();
+    }
+
+    /// <summary>
+    /// Visits nearby LOD0 planetary &amp; standalone plants with hierarchical wind bones for the skeletal foliage debug overlay.
+    /// </summary>
+    public void VisitNearbyPlantBones(
+        in Vector3D<double> eye,
+        double maxDist,
+        Action<PlantWindBone[], Vector3D<double>, Quaternion, float, float, float, float> visitor)
+    {
+        double maxDistSq = maxDist * maxDist;
+        float windTime = (float)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency;
+        // 1. Standalone / Plant Editor plants (snapshot preserved from Render phase into Overlay phase!)
+        for (int i = 0; i < _lastSingle.Count; i++)
+        {
+            var s = _lastSingle[i];
+            if (s.Species < 0 || s.Species >= _modelsArr.Length) continue;
+            var model = _modelsArr[s.Species];
+            if (model?.WindBones is not { Length: > 0 } bones) continue;
+            if ((s.At - eye).LengthSquared > maxDistSq) continue;
+            visitor(bones, s.At, s.Turn, s.Scale, model.Species.WindStrength, 1f, windTime);
+        }
+        // 2. Nearby planetary scattered trees/shrubs
+        int visited = 0;
+        foreach (var (planet, cache) in _planets)
+        {
+            if (!planet.IsAlive() || !planet.Has<TransformComponent>()) continue;
+            var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+            foreach (var cell in cache.NearbyMacro)
+            {
+                if (cell.Resolved is not { Length: > 0 } resolved) continue;
+                for (int i = 0; i < resolved.Length; i++)
+                {
+                    ref readonly var inst = ref resolved[i];
+                    if (inst.SpeciesIdx < 0 || inst.SpeciesIdx >= _modelsArr.Length) continue;
+                    var model = _modelsArr[inst.SpeciesIdx];
+                    if (model?.WindBones is not { Length: > 0 } bones) continue;
+                    var wPos = frame.Out(inst.PlanetLocalPos);
+                    if ((wPos - eye).LengthSquared > maxDistSq) continue;
+                    var wRot = Quaternion.Normalize(frame.TurnFloat * inst.PlanetLocalRot);
+                    visitor(bones, wPos, wRot, inst.Scale, model.Species.WindStrength, inst.Shelter, windTime);
+                    if (++visited >= 48) return;
+                }
+            }
+        }
     }
 }

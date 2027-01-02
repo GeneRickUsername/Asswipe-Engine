@@ -9,7 +9,7 @@ public static class ClothBelt
 {
     private const int Steps = 56;
 
-    public static MeshData Build(ClothBody body, SoftPart part, int layer)
+    public static MeshData Build(ClothBody body, SoftPart part, int layer, ClothSurface? under = null)
     {
         var write = new ClothWriter(body, part);
         float middle = body.Waist + part.Height, half = part.Width * 0.5f;
@@ -17,13 +17,14 @@ public static class ClothBelt
         if (skin.Count < 3) return write.Done();
 
         // The widest of what is under it, so that it clears the body at both edges.
-        var hull = Hull(skin.Concat(Slice(body, middle + half)).Concat(Slice(body, middle - half)).Select(p => new Vector2(p.At.X, p.At.Z)).ToList());
+        var over = under == null ? [] : new[] { middle, middle + half * 0.4f, middle - half * 0.4f }.SelectMany(under.Slice).ToList();
+        var hull = Hull((over.Count > 0 ? skin.Concat(over) : skin.Concat(Slice(body, middle + half)).Concat(Slice(body, middle - half))).Select(p => new Vector2(p.At.X, p.At.Z)).ToList());
         if (hull.Count < 3) return write.Done();
         float round = 0f;
         for (int i = 0; i < hull.Count; i++) round += Vector2.Distance(hull[i], hull[(i + 1) % hull.Count]);
         if (round < 1e-4f) return write.Done();
 
-        float off = body.Fit.SkinGap + MathF.Max(0, layer) * body.Fit.LayerGap + part.Loose;
+        float off = (over.Count > 0 ? 0f : body.Fit.SkinGap + MathF.Max(0, layer) * body.Fit.LayerGap) + part.Loose;
         var ring = new (Vector3 At, Vector3 Out, SkinPoint Skin)[Steps];
         int side = 0;
         float passed = 0f;
@@ -35,9 +36,9 @@ public static class ClothBelt
             var (a, b) = (hull[side], hull[(side + 1) % hull.Count]);
             float length = Vector2.Distance(a, b);
             var at = Vector2.Lerp(a, b, length > 1e-6f ? Math.Clamp((want - passed) / length, 0f, 1f) : 0f);
-            var under = skin.MinBy(p => Vector2.DistanceSquared(new Vector2(p.At.X, p.At.Z), at));
+            var near = skin.MinBy(p => Vector2.DistanceSquared(new Vector2(p.At.X, p.At.Z), at));
             float droop = part.Droop * Math.Clamp((at.Y - body.Middle.Z) / 0.15f, -1f, 1f) * 0.5f;
-            ring[s] = (new Vector3(at.X, middle - droop, at.Y), default, under with { At = new Vector3(at.X, middle - droop, at.Y) });
+            ring[s] = (new Vector3(at.X, middle - droop, at.Y), default, near with { At = new Vector3(at.X, middle - droop, at.Y) });
         }
         for (int s = 0; s < Steps; s++)
         {
@@ -70,7 +71,7 @@ public static class ClothBelt
     }
 
     /// <summary>Where the skin of the body, without the arms, crosses a height.</summary>
-    private static List<SkinPoint> Slice(ClothBody body, float height)
+    internal static List<SkinPoint> Slice(ClothBody body, float height)
     {
         var points = new List<SkinPoint>();
         foreach (var (a, b, c) in body.Triangles)
@@ -83,7 +84,7 @@ public static class ClothBelt
         return points;
     }
 
-    private static List<Vector2> Hull(List<Vector2> points)
+    internal static List<Vector2> Hull(List<Vector2> points)
     {
         points.Sort((a, b) => a.X != b.X ? a.X.CompareTo(b.X) : a.Y.CompareTo(b.Y));
         var hull = new List<Vector2>();
