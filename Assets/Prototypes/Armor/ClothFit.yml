@@ -41,3 +41,4 @@
     Creases: { kind: Panel, loose: 0.002, material: "", color: [0.12, 0.16, 0.28], accent: [0.17, 0.22, 0.35], thickness: 0.001, smooth: 0.3, above: -0.52, columns: 2, columnStep: 0, columnGap: 0.24, slant: 0.05, wide: 0.007, long: 0.82, bulge: 0.0032 }
     Cape: { kind: Cape, color: [0.10, 0.18, 0.11], accent: [0.07, 0.13, 0.08], pattern: 14, thicknessMm: 2, thickness: 0.004, loose: 0.008, capeLength: 1.10, capeWrap: 122, capeFlare: 0.24, capeSweep: 0.09, capeDrape: 0.045 }
     Coat flap: { kind: Panel, loose: 0.003, material: "", color: [0.46, 0.36, 0.22], accent: [0.41, 0.32, 0.195], pattern: 14, thickness: 0.004, smooth: 0.85, flap: 0.8, above: 0.42, around: 180, wide: 0.36, long: 0.26, round: 0.2 }
+    Bandolier: { kind: Bandolier, surface: Leather, material: Leather, thicknessMm: 4, thickness: 0.0045, loose: 0.004, width: 0.068, strapSide: 1, drop: -0.02, loops: 12, loopSize: 0.020, loopBulge: 0.015, color: [0.22, 0.12, 0.06], accent: [0.14, 0.08, 0.04] }

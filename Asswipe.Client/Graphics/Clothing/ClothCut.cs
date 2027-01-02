@@ -124,6 +124,7 @@ public sealed class ClothCut(ClothBody body, SoftPart part)
             case SoftKind.Panel: return ClothPanel.Covers(body, part, p);
             case SoftKind.Collar: return ClothCollar.Covers(body, part, p);
             case SoftKind.Cape: return ClothCape.Covers(body, part, p);
+            case SoftKind.Bandolier: return ClothBandolier.Covers(body, part, p);
             case SoftKind.Crest or SoftKind.Band or SoftKind.Scabbard or SoftKind.Holster: return false;
         }
         if (Inside(p, out var edge) >= 0f) return true;

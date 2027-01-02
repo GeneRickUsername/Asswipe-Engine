@@ -15,7 +15,7 @@ public sealed class ClothOutfit(ClothBody body, IReadOnlyCollection<SoftPart> pa
     private readonly Dictionary<int, ClothSurface> _surfaces = new();
 
     /// <summary>0 is cut from the body. Everything else lies on what is lower.</summary>
-    public static int Rank(SoftPart part) => part.Kind is SoftKind.Crest or SoftKind.Collar or SoftKind.Panel or SoftKind.Band or SoftKind.Belt or SoftKind.Cape ? Math.Clamp((int)MathF.Round(part.Stack), 1, 9) : 0;
+    public static int Rank(SoftPart part) => part.Kind is SoftKind.Crest or SoftKind.Collar or SoftKind.Panel or SoftKind.Band or SoftKind.Belt or SoftKind.Cape or SoftKind.Bandolier ? Math.Clamp((int)MathF.Round(part.Stack), 1, 9) : 0;
 
     private IEnumerable<SoftPart> Below(int rank) => parts.Where(p => Rank(p) < rank && p.Kind is not (SoftKind.Scabbard or SoftKind.Holster));
 

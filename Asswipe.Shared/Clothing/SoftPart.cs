@@ -29,7 +29,9 @@ public enum SoftKind : byte
     /// <summary>A strap round both arms.</summary>
     Band,
     /// <summary>A flowing cape or cloak draped from the neck and shoulders down the back, flaring and billowing freely.</summary>
-    Cape
+    Cape,
+    /// <summary>A diagonal cross-body strap (bandolier, baldric, sash, or sling) wrapping from shoulder to opposite hip with optional cartridge loops.</summary>
+    Bandolier
 }
 
 /// <summary>
@@ -87,7 +89,7 @@ public sealed class SoftPart
 
     /// <summary>How far above the waist its middle is.</summary>
     [Dial("Height on waist", -0.15f, 0.35f, Belt)] public float Height;
-    [Dial("Strap width", 0.01f, 0.25f, Belt, Band)] public float Width = 0.045f;
+    [Dial("Strap width", 0.01f, 0.25f, Belt, Band, Bandolier)] public float Width = 0.045f;
     /// <summary>How much lower it hangs in front than behind.</summary>
     [Dial("Front droop", -0.1f, 0.15f, Belt)] public float Droop;
 
@@ -130,7 +132,7 @@ public sealed class SoftPart
     [Dial("Opening at hem", 0f, 0.4f, Shirt)] public float SlitWidth = 0.1f;
 
     /// <summary>It lies on every part with a lower number. The cloth itself is 0.</summary>
-    [Dial("Lies on top (1 to 9)", 1f, 9f, Crest, SoftKind.Collar, Panel, Band, Belt, Cape, Plain = true)] public float Stack = 1f;
+    [Dial("Lies on top (1 to 9)", 1f, 9f, Crest, SoftKind.Collar, Panel, Band, Belt, Cape, Bandolier, Plain = true)] public float Stack = 1f;
 
     /// <summary>How far above the brow (+) or below it (-) the rim is, in front, at the ears and behind.</summary>
     [Dial("Rim in front", -0.3f, 0.015f, Helmet)] public float RimFront;
@@ -228,6 +230,17 @@ public sealed class SoftPart
     [Dial("Back sweep", 0f, 0.35f, Cape)] public float CapeSweep = 0.09f;
     /// <summary>Depth of soft vertical pleated folds hanging along the cape (m).</summary>
     [Dial("Pleat folds", 0f, 0.18f, Cape)] public float CapeDrape = 0.045f;
+
+    /// <summary>-1 = right shoulder to left hip, 0 = double X-cross bandolier, +1 = left shoulder to right hip.</summary>
+    [Dial("Side (-1 right, 0 X, 1 left)", -1f, 1f, Bandolier, Plain = true)] public float StrapSide = 1f;
+    /// <summary>How far above (+) or below (-) the waist the opposite hip end sits (m).</summary>
+    [Dial("Hip height", -0.15f, 0.20f, Bandolier)] public float Drop = -0.02f;
+    /// <summary>Number of cartridge loops / ammo pouches spaced evenly along the front diagonal strap.</summary>
+    [Dial("Cartridge loops", 0f, 24f, Bandolier, Plain = true)] public float Loops = 12f;
+    /// <summary>Width of each cartridge loop / ammo pouch along the strap (m).</summary>
+    [Dial("Loop size", 0.008f, 0.065f, Bandolier)] public float LoopSize = 0.020f;
+    /// <summary>How far each cartridge loop / ammo pouch protrudes outward (m).</summary>
+    [Dial("Loop depth", 0f, 0.045f, Bandolier)] public float LoopBulge = 0.015f;
 
     /// <summary>What lies flat on the ground when nobody wears it. A helmet keeps its shape.</summary>
     public static bool IsStiff(SoftKind kind) => kind is Helmet or Crest;
